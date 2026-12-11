@@ -24,6 +24,7 @@ import { Format } from '../../format.ts'
 import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { HostCall } from '@maocode/web-plugin/host-call'
+import { FleetLink, FleetLinks } from './fleet-link.ts'
 import { ThreadAccess, ThreadRights } from './thread-rights.ts'
 import { pageRegistry } from '../page-registry.ts'
 import { ToolViews } from '@maocode/runtime-contracts/tool-view'
@@ -324,6 +325,8 @@ export const ThreadViewModel = Schema.Struct({
   hostMenuOpened: Schema.Number,
   /** What this page's person may do on the thread (`thread-rights.ts`); null offers every action. */
   rights: ThreadRights,
+  /** The link to the machine a paired server's thread lives on (`fleet-link.ts`); null for a thread of this server. */
+  fleetLink: Schema.NullOr(FleetLink),
   /**
    * Replay mode (`replay/thread-replay.ts`): the thread as it was at a playhead, read-only, with the scrubber in the
    * composer's place; null for the live thread.
@@ -440,6 +443,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ReceivedLastRun: { runId: Schema.String, active: Schema.Boolean, agent: Schema.String, model: Schema.String },
   /** `threads.access` answered for the open thread: the rights it names, null on a server without the members plugin. */
   ReceivedAccess: { thread: Schema.String, rights: ThreadRights },
+  /** `web.servers` answered for the machine the open fleet thread lives on. */
+  ReceivedFleetLink: { thread: Schema.String, link: Schema.NullOr(FleetLink) },
   /** `agents.ofThread` answered for the open thread: its agent's id and name (`''` when it has none). */
   ReceivedThreadAgent: { thread: Schema.String, id: Schema.String, name: Schema.String },
   /** `runs.watch` saw the followed run reach a terminal state: the turn is over whatever runtime ran it. */
@@ -1824,6 +1829,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     }
     case 'ReceivedAccess':
       return message.thread === model.threadId ? only({ ...model, rights: message.rights }) : only(model)
+    case 'ReceivedFleetLink':
+      return message.thread === model.threadId ? only({ ...model, fleetLink: message.link }) : only(model)
     case 'ReceivedThreadAgent':
       return message.thread === model.threadId
         ? only({
@@ -2117,6 +2124,9 @@ const subscriptions = <M>(
           : [
               Subscription.make(`${prefix}seen`, model.threadId, threadId => readSeen(threadId).pipe(Stream.map(wrap))),
               Subscription.make(`${prefix}access`, model.threadId, threadId => readAccess(threadId).pipe(Stream.map(wrap))),
+              Subscription.make(`${prefix}fleet`, model.threadId, threadId =>
+                FleetLinks.watch(threadId).pipe(Stream.map(link => wrap(ThreadViewMessage.ReceivedFleetLink({ thread: threadId, link })))),
+              ),
               Subscription.make(`${prefix}threadAgent`, model.threadId, threadId => readThreadAgent(threadId).pipe(Stream.map(wrap))),
               Subscription.make(`${prefix}visible`, model.threadId, () => returns.pipe(Stream.map(wrap))),
             ]),
@@ -2204,6 +2214,7 @@ const emptyModel: ThreadViewModel = {
   reopenHost: false,
   hostMenuOpened: 0,
   rights: null,
+  fleetLink: null,
   scrub: null,
 }
 

@@ -16,14 +16,16 @@ this server's store.
 
 ## What maocode shows
 
-| State                           | Desktop                                                                                        | Phone                                                                                                      |
-| ------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Merged list, machine on the row | [fleet-list-desktop](artifacts/fleet-threads-2026-12-11/captures/fleet-list-desktop.png)       | [fleet-list-phone](artifacts/fleet-threads-2026-12-11/captures/fleet-list-phone.png)                       |
-| Group by machine                | [fleet-grouped-desktop](artifacts/fleet-threads-2026-12-11/captures/fleet-grouped-desktop.png) | [fleet-grouped-phone](artifacts/fleet-threads-2026-12-11/captures/fleet-grouped-phone.png)                 |
-| Opened, message sent from A     | [fleet-open-desktop](artifacts/fleet-threads-2026-12-11/captures/fleet-open-desktop.png)       | [fleet-open-phone](artifacts/fleet-threads-2026-12-11/captures/fleet-open-phone.png)                       |
-| B stopped: rows kept, offline   | [fleet-offline-desktop](artifacts/fleet-threads-2026-12-11/captures/fleet-offline-desktop.png) | [fleet-offline-grouped-phone](artifacts/fleet-threads-2026-12-11/captures/fleet-offline-grouped-phone.png) |
+| State                           | Desktop                                                                                                  | Phone                                                                                                      |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Merged list, machine on the row | [fleet-list-desktop](artifacts/fleet-threads-2026-12-11/captures/fleet-list-desktop.png)                 | [fleet-list-phone](artifacts/fleet-threads-2026-12-11/captures/fleet-list-phone.png)                       |
+| Group by machine                | [fleet-grouped-desktop](artifacts/fleet-threads-2026-12-11/captures/fleet-grouped-desktop.png)           | [fleet-grouped-phone](artifacts/fleet-threads-2026-12-11/captures/fleet-grouped-phone.png)                 |
+| Opened, message sent from A     | [fleet-open-desktop](artifacts/fleet-threads-2026-12-11/captures/fleet-open-desktop.png)                 | [fleet-open-phone](artifacts/fleet-threads-2026-12-11/captures/fleet-open-phone.png)                       |
+| Opened while the machine is off | [fleet-open-offline-desktop](artifacts/fleet-threads-2026-12-11/captures/fleet-open-offline-desktop.png) | [fleet-open-offline-phone](artifacts/fleet-threads-2026-12-11/captures/fleet-open-offline-phone.png)       |
+| B stopped: rows kept, offline   | [fleet-offline-desktop](artifacts/fleet-threads-2026-12-11/captures/fleet-offline-desktop.png)           | [fleet-offline-grouped-phone](artifacts/fleet-threads-2026-12-11/captures/fleet-offline-grouped-phone.png) |
 
-The ✓ and ⋯ row icons measure 44 × 44 at 390 px (`apps/web/test/thread-row-targets.system.test.ts`).
+An open fleet thread's folder chip names its machine (no "Pick a folder"); while the machine is off the composer's
+place says "cachyos is offline · last answered …" and the thread keeps its last screen. The ✓ and ⋯ row icons measure 44 × 44 at 390 px (`apps/web/test/thread-row-targets.system.test.ts`).
 
 ## Visual council
 

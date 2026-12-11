@@ -14,9 +14,9 @@ import type { WebServer } from '@maocode/runtime-contracts/servers'
 import { usageThreadRoutes } from '@maocode/observability/contracts'
 import { UsageStoreError } from '@maocode/runtime-contracts/usage'
 import { JournalError, runsApprove, runsGet, runsList, runsReject, runsWatch } from '@maocode/runs/contracts'
-import { messagesList, messagesSend, messagesWatch, threadsGet, ThreadsStorageFailure } from '@maocode/threads/contracts'
+import { type Message, type MessagesEvent, messagesList, messagesSend, messagesWatch, threadsGet, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { encodedOperation } from '@maocode/transport/client'
-import { Duration, Effect, Option, Schema, Stream } from 'effect'
+import { Duration, Effect, Exit, Option, Schedule, Schema, Stream } from 'effect'
 import type { ServerLinks } from './server-links.ts'
 import { ServerThreadIds } from './server-threads.ts'
 
@@ -90,7 +90,12 @@ export interface ServerThreadRouteOptions {
   readonly links: ServerLinks
   /** How long one read waits for the server, a redial included, before the view shows it did not answer. Default 15 s. */
   readonly readTimeout?: Duration.Input | undefined
+  /** How often an open thread whose machine is off asks for it again. Default 2 s. */
+  readonly redial?: Duration.Input | undefined
 }
+
+/** Messages a fleet thread's last screen keeps while its machine is off. */
+const lastScreenSize = 200
 
 /**
  * Opening a paired server's thread here (plans/work/fleet-threads-web.md, slice 2): each read the thread view makes
@@ -186,7 +191,45 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
 
   const getThere = forward(threadsGet, threadFailure)
   const listThere = forward(messagesList, threadFailure)
-  const watchThere = watch(messagesWatch, threadFailure)
+  const watchLive = watch(messagesWatch, threadFailure)
+
+  /**
+   * What each fleet thread last showed: a page opened while its machine is off still draws it (the last screen), and
+   * the watch resumes from its cursor once the machine answers. Memory only: the thread is that machine's to keep.
+   */
+  const lastScreen = new Map<string, { readonly messages: ReadonlyArray<Message>; readonly cursor: number }>()
+  // A snapshot after a cursor (a resumed watch) holds only what followed it: merge by seq, never replace.
+  const remember = (thread: string, event: MessagesEvent) => {
+    const fresh = event._tag === 'Snapshot' ? event.messages : [event.message]
+    const bySeq = new Map((lastScreen.get(thread)?.messages ?? []).map(message => [message.seq, message]))
+    for (const message of fresh) bySeq.set(message.seq, message)
+    const messages = [...bySeq.values()].sort((left, right) => left.seq - right.seq).slice(-lastScreenSize)
+    lastScreen.set(thread, { messages, cursor: Math.max(event.cursor, lastScreen.get(thread)?.cursor ?? 0) })
+  }
+  /** Answers once the link is welcomed: an offline link is dialed again, a redialing one waited on. */
+  const online = (server: WebServer) =>
+    Effect.gen(function* () {
+      yield* Effect.ignore(options.links.client(server))
+      const link = yield* options.links.status(server)
+      if (link.status !== 'online') return yield* Effect.fail('not yet')
+    })
+  const reachable = (server: WebServer) => online(server).pipe(Effect.retry({ schedule: Schedule.spaced(options.redial ?? '2 seconds') }), Effect.ignore)
+
+  const watchThere = (server: WebServer, input: typeof messagesWatch.input.Type) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        // The cached screen is the owner's like the thread: refused before anything is shown.
+        yield* ownerOnly(messagesWatch.id)
+        const live = (from: typeof messagesWatch.input.Type) =>
+          watchLive(server, from).pipe(Stream.tap(event => Effect.sync(() => remember(input.thread, event))))
+        const known = lastScreen.get(input.thread)
+        if (known === undefined || Exit.isSuccess(yield* Effect.exit(online(server)))) return live(input)
+        const shown = input.tail === undefined ? known.messages : known.messages.slice(-input.tail)
+        const snapshot: MessagesEvent = { _tag: 'Snapshot', thread: input.thread, messages: [...shown], cursor: known.cursor }
+        // The last screen now; the rest once the machine answers, from where that screen ended.
+        return Stream.concat(Stream.make(snapshot), Stream.unwrap(Effect.as(reachable(server), live({ thread: input.thread, cursor: known.cursor }))))
+      }),
+    )
   const runsListThere = forward(runsList, runFailure(runsList.id))
   const runsGetThere = forward(runsGet, runFailure(runsGet.id))
   const runsWatchThere = watch(runsWatch, runFailure(runsWatch.id))

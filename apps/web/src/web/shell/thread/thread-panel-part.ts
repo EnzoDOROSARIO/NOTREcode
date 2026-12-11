@@ -22,6 +22,7 @@ import { HoldsMessage, HoldsModel, HoldsPart } from './holds-part.ts'
 import { ReviewCardMessage, ReviewCardModel, ReviewCardPart } from './review-card-part.ts'
 import { RunControlMessage, RunControlModel, RunControlPart } from './run-control-part.ts'
 import { ThreadRegions, type ThreadRegionName } from './thread-regions.ts'
+import { type FleetLink, FleetLinks } from './fleet-link.ts'
 import { ThreadAccess } from './thread-rights.ts'
 import { ScrubberEvents } from '../../replay/scrub.ts'
 import { ThreadReplayEvent, type ThreadReplayState } from '../../replay/thread-replay.ts'
@@ -1295,9 +1296,15 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                 panel: inputs.panel,
                                 wrap: toThreadView,
                               }),
-                            'core:reader': () => (model.threadView.threadId !== '' && !ThreadAccess.may(model.threadView.rights, 'queue') ? viewOnly(h) : null),
+                            'core:reader': () =>
+                              FleetLinks.down(model.threadView.fleetLink)
+                                ? machineOffline(h, model.threadView.fleetLink)
+                                : model.threadView.threadId !== '' && !ThreadAccess.may(model.threadView.rights, 'queue')
+                                  ? viewOnly(h)
+                                  : null,
                             'core:composer': () =>
-                              model.threadView.threadId !== '' && !ThreadAccess.may(model.threadView.rights, 'queue')
+                              FleetLinks.down(model.threadView.fleetLink) ||
+                              (model.threadView.threadId !== '' && !ThreadAccess.may(model.threadView.rights, 'queue'))
                                 ? null
                                 : h.div
                                     .class(styles.card)
@@ -1452,6 +1459,19 @@ const viewOnly = <M>(h: Html.H<M>) =>
     .attr('role', 'status')
     .class(styles.viewOnly)
     .children(h.span.class(iconMasks.eye).attr('aria-hidden', 'true'), 'View only')
+
+/**
+ * Where the composer would be while the machine a paired server's thread lives on does not answer: one line that says
+ * so and since when (Tailscale's last seen), in "View only"'s place. The thread above keeps what it last showed, and
+ * the composer comes back by itself once the machine answers: nothing here can be sent that would only fail.
+ */
+const machineOffline = <M>(h: Html.H<M>, link: FleetLink) =>
+  h.p
+    .attr('id', scopedId('machine-offline'))
+    .attr('data-part', 'machine-offline')
+    .attr('role', 'status')
+    .class(styles.viewOnly)
+    .children(h.span.class(iconMasks.monitor).attr('aria-hidden', 'true'), FleetLinks.sentence(link))
 
 /**
  * The folder chip: on the new-thread page the start bar's lead, browsing the chosen host's folders; on an open thread a

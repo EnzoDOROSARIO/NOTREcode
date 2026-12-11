@@ -145,7 +145,7 @@ const scenario = (
             webAppPlugin({
               servers: [{ name: 'b', url: bServer.url, token: alias }],
               resolveSecret: ref => (ref === alias ? Effect.succeed(token) : Effect.fail({ message: `no secret ${ref}` })),
-              links: { openTimeout: '1 second', retryAfter: '0 millis', listBudget: '500 millis' },
+              links: { openTimeout: '1 second', retryAfter: '0 millis', listBudget: '500 millis', redial: '100 millis' },
             }),
           ],
           'a',
@@ -267,6 +267,46 @@ describe("fleet threads: opening a paired server's thread here", () => {
     }),
   )
 
+  scenario('a view opened while B is off shows its last screen, then continues once B answers', ({ a, b, bServer }) =>
+    Effect.gen(function* () {
+      const onB = yield* b.invoke(threadsCreate, { title: 'There on B' }).pipe(withInvocation(owner))
+      yield* say(b, onB.id, 'one')
+      const id = `server:b/${onB.id}`
+      const follow = Effect.gen(function* () {
+        const events = yield* Queue.unbounded<MessagesEvent>()
+        yield* a.stream(messagesWatch, { thread: id }).pipe(
+          Stream.provideService(CurrentInvocation, owner),
+          Stream.runForEach(event => Queue.offer(events, event)),
+          Effect.forkScoped,
+        )
+        return events
+      })
+      const first = yield* follow
+      const opening = yield* Queue.take(first)
+      assert.deepStrictEqual(textsOf(opening), ['one'])
+      // A second page resumes after what it already has: its snapshot holds nothing, and must not shrink the last screen.
+      const resumed = yield* Queue.unbounded<MessagesEvent>()
+      yield* a.stream(messagesWatch, { thread: id, cursor: opening.cursor }).pipe(
+        Stream.provideService(CurrentInvocation, owner),
+        Stream.runForEach(event => Queue.offer(resumed, event)),
+        Effect.forkScoped,
+      )
+      assert.deepStrictEqual(textsOf(yield* Queue.take(resumed)), [])
+
+      yield* bServer.stop
+      // A list read finds B gone, so the link stops waiting on it.
+      yield* a.invoke(threadsList, {}).pipe(withInvocation(owner))
+      const opened = yield* follow
+      assert.deepStrictEqual(textsOf(yield* Queue.take(opened)), ['one'], 'the last screen, while B is off')
+
+      yield* serveB(b, bServer.port)
+      yield* say(b, onB.id, 'two')
+      const next = [...textsOf(yield* Queue.take(opened))]
+      while (!next.includes('two')) next.push(...textsOf(yield* Queue.take(opened)))
+      assert.deepStrictEqual(next, ['two'], 'then B again, from where the screen ended')
+    }),
+  )
+
   scenario('refuses a caller that is not the owner before anything reaches B', ({ a, b }) =>
     Effect.gen(function* () {
       const onB = yield* b.invoke(threadsCreate, { title: 'There on B' }).pipe(withInvocation(owner))
@@ -355,7 +395,7 @@ describe('fleet threads: a restart of this server while a paired one is off', ()
             webAppPlugin({
               servers: [{ name: 'b', url: bServer.url, token: alias }],
               resolveSecret: ref => (ref === alias ? Effect.succeed(token) : Effect.fail({ message: `no secret ${ref}` })),
-              links: { openTimeout: '1 second', retryAfter: '0 millis', listBudget: '500 millis' },
+              links: { openTimeout: '1 second', retryAfter: '0 millis', listBudget: '500 millis', redial: '100 millis' },
             }),
           ]).pipe(Effect.provideContext(database))
         })

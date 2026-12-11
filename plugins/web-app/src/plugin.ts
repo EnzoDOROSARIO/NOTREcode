@@ -35,6 +35,7 @@ export interface WebAppPluginOptions extends WebAppSettings {
         readonly retryAfter?: Duration.Input | undefined
         readonly listBudget?: Duration.Input | undefined
         readonly readTimeout?: Duration.Input | undefined
+        readonly redial?: Duration.Input | undefined
       }
     | undefined
 }
@@ -297,7 +298,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
           ? []
           : [
               ...serverThreadContributions({ servers, links, listBudget: options.links?.listBudget, store, initial }),
-              ...serverThreadRoutes({ servers, links, readTimeout: options.links?.readTimeout }),
+              ...serverThreadRoutes({ servers, links, readTimeout: options.links?.readTimeout, redial: options.links?.redial }),
             ].map(whenLoaded)),
         contribute(webServers).impl({ name: 'config', strength: 'default', run: listServers }),
         contribute(webOpen).impl({ name: 'web', strength: 'default', run: openOnServer }),
