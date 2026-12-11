@@ -231,6 +231,10 @@ const runtimeDispatch = (file: string, argument: string) =>
   // A plugin module's `api.stream`: it follows whatever subscription the module names (`presence.changed`, scanned in the
   // module itself), checked on the server as any call.
   (file === 'apps/web/src/web/shell/plugin-contributions.ts' && argument.startsWith('encodedOperation(operation')) ||
+  // A run card's declared answer: the operation its plugin's `ApprovalView` (`ui.contributions`) names, checked on the server.
+  (file === 'apps/web/src/web/shell/thread/run-control-part.ts' && argument === 'operation') ||
+  // The inbox ask row's chips run the same declared answers.
+  (file === 'plugins/inbox/src/ui/notifications.ts' && argument === 'input.operation') ||
   // A reference chip's lookup: the operation its plugin's `MentionSource.chip.read` names (R13-D), checked on the server.
   (file === 'apps/web/src/web/views/mention-labels.ts' && argument === 'read.operation') ||
   // A setting's id picker: the query its plugin's config Schema names (`x-source`), checked on the server as any call.

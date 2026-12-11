@@ -975,6 +975,8 @@ export const uiOperations: ReadonlyArray<string> = [
   'checks.list',
   'checks.runs',
   'questions.get',
+  // A run card waiting on a question reads that thread's open questions to show the one it waits on.
+  'questions.list',
   'questions.answer',
   // Settings › Notifications: this browser's own push subscription (no endpoint or key ever leaves the server).
   'push.publicKey',
