@@ -43,6 +43,13 @@ describe('model picker rows', () => {
     assert.strictEqual(Picker.accountFor(row, '')?.id, 'work', '88% beats 17%, and the spent one is never the default')
     assert.strictEqual(Picker.accountFor(row, 'personal')?.id, 'personal')
     assert.strictEqual(Picker.accountFor(row, 'spent')?.id, 'spent', 'a spent account the person picked stays picked')
+    // Council r3 (Opus): searching "personal" left every row on Work. The row shows the account a search names, a spent
+    // one included (a pick of it still asks first); a signed-out one cannot run and is not shown as the payer.
+    assert.strictEqual(Picker.shownAccount(row, '', 'reserve')?.id, 'spent')
+    assert.strictEqual(Picker.shownAccount(row, '', 'personal')?.id, 'personal')
+    assert.strictEqual(Picker.shownAccount(row, '', '')?.id, 'work')
+    const signedOut = { ...personal, unavailable: 'Signed out' }
+    assert.strictEqual(Picker.shownAccount({ ...row, accounts: [work, signedOut] }, '', 'personal')?.id, 'work')
     const unknown = { ...work, id: 'key', left: null }
     assert.strictEqual(Picker.accountFor({ ...row, accounts: [unknown, personal] }, '')?.id, 'personal', 'a measured reading before an unknown one')
   })

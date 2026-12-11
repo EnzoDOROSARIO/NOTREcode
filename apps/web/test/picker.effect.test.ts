@@ -210,4 +210,65 @@ describe('the picker draws the shell’s picker state', () => {
       s.expect(Locator.attr('id', 'picker-start')).toHaveText('Used for new threads')
     }),
   )
+
+  // Council r3 (Opus): searching a provider whose accounts are all signed out left the details pane empty, a dead end.
+  // The pane names the provider and why nothing runs, and its one step opens the section that signs an account in.
+  it.effect('a provider whose every account is signed out shows the sign-in step instead of an empty pane', () =>
+    Effect.gen(function* () {
+      const remove = pageRegistry.registerSettingsSection({
+        plugin: 'ai-accounts',
+        id: 'ai-accounts.accounts',
+        title: 'Accounts',
+        group: 'harness',
+        fixes: ['AgentModelMissing'],
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(remove))
+      const openaiKey = { id: 'openai-key', name: 'OpenAI key', kind: 'api', provider: 'openai', left: null, unavailable: 'Signed out', reset: null }
+      pickerChannel.publish(facts({ models: [model('openai/gpt-5', false), model('scripted/default', true)], accounts: [openaiKey], query: 'openai' }))
+      const s = yield* HtmlScene.make(PickerPanel, { scope: '' })
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
+      s.expect(Locator.attr('data-value', 'model:openai/gpt-5')).toHaveAttribute('data-active', 'false')
+      s.expect(Locator.attr('id', 'picker-signin')).toHaveText(/^openai\s*Signed out\s*Sign in…$/u)
+      s.click(Locator.attr('id', 'picker-signin-button'))
+      s.expectExact(OpenSettingsFix.make({ section: 'plugin:ai-accounts.accounts' })).resolve(OpenSettingsFix, PickerMessage.Focused())
+    }),
+  )
+
+  it.effect('with no plugin that signs accounts in, the sign-in step names the host command', () =>
+    Effect.gen(function* () {
+      const openaiKey = { id: 'openai-key', name: 'OpenAI key', kind: 'api', provider: 'openai', left: null, unavailable: 'Signed out', reset: null }
+      pickerChannel.publish(facts({ models: [model('openai/gpt-5', false), model('scripted/default', true)], accounts: [openaiKey], query: 'openai' }))
+      const s = yield* HtmlScene.make(PickerPanel, { scope: '' })
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
+      s.expect(Locator.attr('id', 'picker-signin')).toHaveText(/Sign an account in with mao accounts add on the host\.$/u)
+      s.expect(Locator.attr('id', 'picker-signin-button')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a search naming a spent account shows it on the rows, and Enter asks before running on it', () =>
+    Effect.gen(function* () {
+      const reserve = { ...claudeWork, id: 'claude-reserve', name: 'Claude Reserve', left: 0, unavailable: 'Spent', reset: Date.UTC(2026, 11, 12, 14) }
+      const both: AgentInfo = {
+        ...claude,
+        modelChoices: [{ id: 'claude-opus-5-5', source: 'discovered', accounts: ['claude-work', 'claude-reserve'], available: true }],
+      }
+      pickerChannel.publish(facts({ agents: [agent('default'), both], accounts: [claudeWork, reserve], query: 'reserve' }))
+      const s = yield* HtmlScene.make(PickerPanel, { scope: '' })
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
+      const row = Locator.attr('data-value', 'choice:claude:claude-opus-5-5')
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'row-account'))).toHaveText('Claude Reserve')
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'row-left'))).toHaveText('Spent')
+      s.expect(Locator.attr('data-account', 'claude-reserve')).toHaveAttribute('aria-checked', 'true')
+      // The first Enter asks, as the spent chip's first press does; the second runs on that account.
+      s.keydown(Locator.attr('id', 'picker-search'), 'Enter')
+      s.expectNone()
+      s.expect(Locator.attr('data-account', 'claude-reserve')).toHaveText('Claude ReserveUse anyway? · resets Dec 12')
+      s.keydown(Locator.attr('id', 'picker-search'), 'Enter').emitted(
+        PickerEvents.Ran({ key: 'choice:claude:claude-opus-5-5', effort: null, account: 'claude-reserve' }),
+      )
+    }),
+  )
 })

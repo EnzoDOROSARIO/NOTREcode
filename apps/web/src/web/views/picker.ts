@@ -211,6 +211,16 @@ export class Picker {
     return row.accounts.filter(usable).toSorted((left, right) => (right.left ?? -1) - (left.left ?? -1))[0]
   }
 
+  /**
+   * The account a row names: one a search names when it can pay (a spent one included, whose pick asks first), else
+   * `accountFor`'s. A signed-out or disabled account cannot run the row, so it is never shown as the payer.
+   */
+  static shownAccount(row: PickerRow, selected: string, query = ''): PickerAccount | undefined {
+    const terms = query.toLowerCase().split(/\s+/u).filter(Boolean)
+    const searched = row.accounts.find(account => pickable(account) && terms.some(term => `${account.name} ${account.id}`.toLowerCase().includes(term)))
+    return searched ?? Picker.accountFor(row, selected, query)
+  }
+
   /** The key the next arrow press lands on, wrapping through the available rows. */
   static nextKey(rows: ReadonlyArray<PickerRow>, active: string, delta: number): string {
     const available = rows.filter(row => row.available)

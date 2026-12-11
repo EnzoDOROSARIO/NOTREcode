@@ -320,16 +320,23 @@ const styles = {
   name: css.class({ flex: 1, minWidth: 0, fontWeight: 'medium' }),
   // The model's name gives way last: the account tag shrinks first.
   rowName: css.class({ flex: '1 0 auto', minWidth: 0, maxWidth: '60%', fontWeight: 'medium' }),
-  // DSH's row tag: the account it would run on, then what is left.
-  rowAccount: css.class({ flex: '0 1 auto', minWidth: 0, maxWidth: '14ch', marginLeft: 'auto', color: 'fg-muted', fontSize: 'sm' }),
+  // DSH's row tag: the account it would run on, then what is left. It takes the room the name leaves, so a short model
+  // name shows the whole account ("Claude Pro · Personal", council r3) and a long one cuts the tag, never the name.
+  rowAccount: css.class({ flex: '0 1 auto', minWidth: 0, marginLeft: 'auto', color: 'fg-muted', fontSize: 'sm' }),
   chips: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
-  // One account per line, DSH's account buttons with maocode's radii: the picked one bordered in the accent.
+  // One account per line, DSH's account buttons with maocode's radii: the picked one bordered in the accent. A name and
+  // its state that do not fit on one line wrap the state under the name, never cut the name (council r3: "Claude Pro ·
+  // Perso…").
   chip: css.class({
     display: 'flex',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 1,
+    columnGap: 1,
+    rowGap: 0.25,
     minHeight: '36px',
     paddingInline: 1.25,
+    paddingBlock: 0.5,
+    boxSizing: 'border-box',
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
@@ -349,10 +356,11 @@ const styles = {
     '&[data-confirm]': { borderColor: 'warning', color: 'fg', backgroundColor: 'warning-subtle' },
     phone: { minHeight: '44px' },
   }),
-  chipName: css.class({ flex: 1, minWidth: 0 }),
+  chipName: css.class({ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' }),
   // The phone's details, under the picked row inside the list.
   inlineDetails: css.class({ display: 'flex', flexDirection: 'column', gap: 1.25, paddingInline: 1, paddingBlock: 1.25 }),
   quota: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', '&[data-spent]': { color: 'warning-ink' } }),
+  chipQuota: css.class({ marginLeft: 'auto' }),
   mark: css.class({ display: 'grid', flex: 'none', placeItems: 'center', width: '16px', color: 'fg' }),
   // The details pane.
   head: css.class({ display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 1.25, rowGap: 0.25, alignItems: 'center' }),
@@ -509,9 +517,9 @@ const startRouteOf = (row: PickerRow, model: PickerModel): ThreadModelRoute | un
   return Option.getOrUndefined(decodeRoute({ model: Picker.runnableId(row), account: payer?.id ?? null, effort: effort === '' ? null : effort }))
 }
 
-/** The account a row would run on: the thread's own on its picked model, else the best usable one. */
+/** The account a row names: one the search names, else the thread's own on its picked model, else the best usable one. */
 const payerOf = (row: PickerRow, facts: PickerFacts, query: string) =>
-  Picker.accountFor(row, selectedRow(row, facts) ? (facts.selectedAccount ?? '') : '', query)
+  Picker.shownAccount(row, selectedRow(row, facts) ? (facts.selectedAccount ?? '') : '', query)
 
 /** What an account chip says about paying: percent left, "quota unknown" for a key, or why it cannot run now. */
 const chipQuota = (account: PickerAccount, confirming: boolean) => {
@@ -575,6 +583,18 @@ const PickerProps = Schema.Struct({ scope: Schema.String })
 
 const PickerDef = Html.component({ name: 'Picker', props: PickerProps, model: PickerModel, message: PickerMessage, events: PickerEvents })
 
+/**
+ * What a row's pick does: it runs on the account the row names. A spent one (a search named it) asks first, as its chip
+ * does: the first press or Enter shows "Use anyway?" on its chip, the second runs on it.
+ */
+const rowPick = (model: PickerModel, key: string) => {
+  const row = listed(model).rows.find(each => each.key === key)
+  const payer = row === undefined ? undefined : payerOf(row, model.facts, model.query)
+  if (payer?.unavailable !== 'Spent') return { confirm: '', run: true, account: null }
+  if (model.confirmSpent !== payer.id) return { confirm: payer.id, run: false, account: null }
+  return { confirm: '', run: true, account: payer.id }
+}
+
 const PickerNoDeps = PickerDef.make({
   init: $ => {
     const facts = pickerChannel.current()
@@ -611,7 +631,11 @@ const PickerNoDeps = PickerDef.make({
       const { rows, active } = listed($.model)
       if (key === 'Enter') {
         if (active === '') return $
-        if ($.model.addingFallbackTo === '') return $.emit(PickerEvents.Ran({ key: active, effort: null, account: null }))
+        if ($.model.addingFallbackTo === '') {
+          const pick = rowPick($.model, active)
+          const next = $.evolve({ confirmSpent: pick.confirm })
+          return pick.run ? next.emit(PickerEvents.Ran({ key: active, effort: null, account: pick.account })) : next
+        }
         const fallback = rows.find(row => row.key === active)?.model
         if (fallback === undefined || fallback === $.model.addingFallbackTo) return $
         const chains = withFallback({ chains: $.model.chains, model: $.model.addingFallbackTo, fallback, remove: false })
@@ -621,7 +645,11 @@ const PickerNoDeps = PickerDef.make({
       return next === '' ? $ : $.emit(PickerEvents.Moved({ key: next })).run(RevealActive.make({ key: next }))
     },
     Picked: ($, { key }) => {
-      if ($.model.addingFallbackTo === '') return $.emit(PickerEvents.Ran({ key, effort: null, account: null }))
+      if ($.model.addingFallbackTo === '') {
+        const pick = rowPick($.model, key)
+        const next = $.evolve({ confirmSpent: pick.confirm })
+        return pick.run ? next.emit(PickerEvents.Ran({ key, effort: null, account: pick.account })) : next
+      }
       const row = Picker.rows({ ...$.model.facts.picker, query: '' }).find(each => each.key === key)
       if (row === undefined || row.model === '' || row.model === $.model.addingFallbackTo) return $.evolve({ addingFallbackTo: '' })
       const chains = withFallback({ chains: $.model.chains, model: $.model.addingFallbackTo, fallback: row.model, remove: false })
@@ -710,8 +738,33 @@ const PickerNoDeps = PickerDef.make({
     }
     const shown = rows.find(row => row.key === active)
     const selectedEffort = shown !== undefined && selectedRow(shown, model.facts) ? model.facts.selectedEffort : ''
+    // Nothing the keys can land on (every account signed out, council r3): the pane names the provider and why, and its one
+    // step opens the section that signs an account in, or names the host command when no plugin does.
+    const blocked = rows.find(row => !row.available)
+    const signIn = () =>
+      blocked === undefined
+        ? []
+        : [
+            h.div
+              .attr('id', 'picker-signin')
+              .class(styles.head)
+              .children(
+                h.span.class(styles.mark).children(providerIcon(h, { agent: blocked.agentId, provider: blocked.provider, model: blocked.model })),
+                h.h2.class(classes(styles.title, truncate)).children(blocked.group),
+                h.p.class(styles.headLine).children(blocked.accounts[0]?.unavailable || 'No account'),
+                model.fix === null
+                  ? h.p.class(styles.headLine).children('Sign an account in with mao accounts add on the host.')
+                  : h.button
+                      .attr('type', 'button')
+                      .attr('id', 'picker-signin-button')
+                      .class(classes(styles.startButton, styles.start))
+                      .attr('data-tip', `Open ${model.fix.title}`)
+                      .on('click', PickerMessage.PressedFix({ section: model.fix.section }))
+                      .children('Sign in…'),
+              ),
+          ]
     const details = () => {
-      if (shown === undefined) return []
+      if (shown === undefined) return signIn()
       if (shown.listModels)
         return [
           h.div
@@ -782,8 +835,8 @@ const PickerNoDeps = PickerDef.make({
                         .disabled(account.unavailable !== '' && account.unavailable !== 'Spent')
                         .on('click', PickerMessage.PickedAccount({ key: shown.key, account: account.id }))
                         .children(
-                          h.span.class(classes(styles.chipName, truncate)).children(account.name),
-                          h.span.class(styles.quota).children(chipQuota(account, model.confirmSpent === account.id)),
+                          h.span.class(styles.chipName).children(account.name),
+                          h.span.class(classes(styles.quota, styles.chipQuota)).children(chipQuota(account, model.confirmSpent === account.id)),
                         ),
                     ),
                   ),
@@ -926,6 +979,14 @@ const PickerNoDeps = PickerDef.make({
                   ),
                 ),
             ),
+            ...(compact && shown === undefined
+              ? [
+                  h.div
+                    .key('signin')
+                    .class(styles.inlineDetails)
+                    .children(...signIn()),
+                ]
+              : []),
             ...(rows.length === 0
               ? [
                   h.p
