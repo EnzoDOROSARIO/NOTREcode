@@ -172,6 +172,68 @@ describe.each(stores)('usage.threadTiming on the %s store', (_, store) => {
   )
 })
 
+/** An external CLI turn: its CLI journals no tool step, it posts each call and result as messages under the run id. */
+const cliTurns = definePlugin({
+  id: 'cli-turns',
+  version: '1.0.0',
+  setup: Effect.succeed(
+    runKind({
+      kind: 'agent.external.claude-code',
+      description: 'One scripted CLI turn.',
+      input: Schema.Struct({}),
+      output: Schema.Struct({}),
+      run: () => Effect.succeed({}),
+    }),
+  ),
+})
+
+/** The thread's messages as the text view pages them: a 4 s call of the CLI turn, and a call of another run it ignores. */
+const messagesListStub = defineOperation({
+  id: 'messages.list',
+  kind: 'query',
+  description: 'A thread page for the tool time.',
+  input: Schema.Struct({
+    thread: Schema.String,
+    limit: Schema.optionalKey(Schema.Number),
+    view: Schema.optionalKey(Schema.String),
+    cursor: Schema.optionalKey(Schema.Number),
+  }),
+  output: Schema.Json,
+})
+const threadMessages = (runId: string) =>
+  definePlugin({
+    id: 'thread-messages',
+    version: '1.0.0',
+    operations: [messagesListStub],
+    setup: Effect.succeed([
+      contribute(messagesListStub).impl({
+        name: 'stub',
+        run: () =>
+          Effect.succeed({
+            messages: [
+              { correlationId: runId, at: 1_000, parts: [{ _tag: 'ToolCall', callId: 'c1' }] },
+              { correlationId: runId, at: 5_000, parts: [{ _tag: 'ToolResult', callId: 'c1' }] },
+              { correlationId: 'other-run', at: 1_000, parts: [{ _tag: 'ToolCall', callId: 'c2' }] },
+              { correlationId: 'other-run', at: 9_000, parts: [{ _tag: 'ToolResult', callId: 'c2' }] },
+            ],
+            next: null,
+          }),
+      }),
+    ]),
+  })
+
+describe.each(stores)('usage.threadTiming of external CLI turns on the %s store', (_, store) => {
+  // Owner 2026-12-11: Thread statistics had no Tool time on a thread of Claude Code turns.
+  it.effect('adds the time from each call message to its result message', () =>
+    Effect.gen(function* () {
+      const runId = 'cli-run-1'
+      const kernel = yield* makeKernel([runsPlugin(), cliTurns, threadMessages(runId), usagePlugin])
+      yield* kernel.invoke(runsStart, { kind: 'agent.external.claude-code', input: {}, threadId: 'th-1', runId }).pipe(asBuilder)
+      assert.strictEqual((yield* kernel.invoke(usageThreadTiming, { threadId: 'th-1' })).toolMs, 4_000)
+    }).pipe(Effect.provide(Layer.merge(store(), SqliteClient.layer({ filename: ':memory:' })))),
+  )
+})
+
 /** The threads plugin's model history, as `usage.threadRoutes` reads it by id: `vibe/flash` at high effort, then low. */
 const threadsModelStub = defineOperation({
   id: 'threads.model',
