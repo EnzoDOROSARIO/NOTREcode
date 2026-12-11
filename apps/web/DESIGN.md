@@ -64,7 +64,8 @@ keeps its geometry (see "Panels").
     rather than a bare Revert or Undo.
 15. **One container level** (owner, 2026-12-11: "so many cards in cards"). A view draws at most one bordered or
     filled surface around a piece of content; what sits inside it is grouped by space and hairlines, never by another
-    box. Options are rows, not tiles; a field inside a surface is a borderless line under a hairline; a list is rows
+    box. Options are rows, not tiles; a field inside a surface draws the surface's own hairline and darkens only while it
+    has the caret (the Ask card); a list is rows
     between hairlines with no frame around them; sections are a heading and space. Linear's issue view, Zed's panels
     and DSH's jj panel are the reference: count the boxes around any word, and the answer is one or zero.
 

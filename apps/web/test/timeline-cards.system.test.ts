@@ -230,7 +230,35 @@ describe('web: the ask-the-user card in the timeline', () => {
             // A finger gets the 44 px target (AGENTS.md plugin rule 5); a pointer keeps DSH's 32 px density.
             const target = viewport.touch === true ? 44 : 32
             for (const height of boxes) assert.isAtLeast(height, target - 0.5, `every control is ${target} px tall, measured ${height}`)
+            // The typed answer sits in the card's own hairline at rest and darkens while it has the caret.
+            const edges = () =>
+              Effect.promise(() =>
+                page.evaluate(() => {
+                  const color = (selector: string) => {
+                    const element = document.querySelector(selector)
+                    return element === null ? '' : getComputedStyle(element).borderTopColor
+                  }
+                  return { card: color('[data-question]'), field: color('[data-question] textarea') }
+                }),
+              )
+            const atRest = yield* edges()
+            assert.strictEqual(atRest.field, atRest.card, 'the field at rest draws the card hairline')
             yield* fill(page, '[data-question] textarea', typed)
+            yield* Effect.promise(() =>
+              page
+                .waitForFunction(
+                  () => {
+                    const card = document.querySelector('[data-question]')
+                    const field = document.querySelector('[data-question] textarea')
+                    return card !== null && field !== null && getComputedStyle(field).borderTopColor !== getComputedStyle(card).borderTopColor
+                  },
+                  undefined,
+                  { timeout: 5_000 },
+                )
+                .catch(() => {
+                  throw new Error('the focused field kept the card hairline')
+                }),
+            )
             yield* shoot('01-pending')
 
             // Answer as a person: the card sends the choices and the typed answer together.

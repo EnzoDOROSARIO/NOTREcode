@@ -24,6 +24,7 @@ const shapes = api => {
     question: Schema.NullOr(Question),
     selected: Schema.Array(Schema.String),
     custom: Schema.String,
+    typing: Schema.Boolean,
     busy: Schema.Boolean,
     error: Schema.NullOr(Schema.String),
   })
@@ -148,7 +149,9 @@ const action = ({ primary, ready }) => ({
 const frame = { display: 'block', width: '100%', border: hairline, borderRadius: 'var(--mao-radius-md, 4px)', background: 'var(--mao-color-bg)' }
 const previewStyle = { ...frame, width: 'calc(100% - 24px)', height: '320px', margin: '0 12px 8px' }
 const optionPreviewStyle = { ...frame, width: 'calc(100% - 50px)', height: '200px', margin: '0 12px 8px 38px' }
-const customStyle = {
+// The field sits in the card's hairline at rest and darkens to the field edge while it has the caret, as Linear's
+// comment box does; an inline style has no `:focus`, so the card tracks it.
+const customStyle = typing => ({
   display: 'block',
   boxSizing: 'border-box',
   width: 'calc(100% - 24px)',
@@ -160,13 +163,13 @@ const customStyle = {
   fontSize: '13px',
   lineHeight: '1.4',
   color: 'inherit',
-  border: hairline,
+  border: typing ? '1px solid var(--mao-color-fg-muted)' : hairline,
   borderRadius: 'var(--mao-radius-md, 4px)',
   background: 'var(--mao-color-bg)',
   resize: 'none',
   fieldSizing: 'content',
-  outlineOffset: '-1px',
-}
+  outline: 'none',
+})
 const settledLine = { margin: '0', padding: '0 12px 12px', color: 'var(--mao-color-fg-muted)' }
 const alertLine = { margin: '0', padding: '0 12px 12px', color: 'var(--mao-color-danger-ink, var(--mao-color-fg))' }
 
@@ -186,6 +189,7 @@ const effectUi = api => {
     Failed: { error: Schema.String },
     Toggled: { label: Schema.String },
     Typed: { text: Schema.String },
+    Typing: { on: Schema.Boolean },
     Submitted: {},
     Skipped: {},
     UseReply: { messageId: Schema.String },
@@ -229,12 +233,13 @@ const effectUi = api => {
   }
 
   const Card = api.html.Html.component({ name: 'QuestionCard', model: State, message: Message, events: Events }).make({
-    init: $ => $.set({ question: null, selected: [], custom: '', busy: false, error: null }).run(Load.make()),
+    init: $ => $.set({ question: null, selected: [], custom: '', typing: false, busy: false, error: null }).run(Load.make()),
     update: {
       Loaded: ($, { question }) => $.evolve({ question, busy: false, error: null }),
       Failed: ($, { error }) => $.evolve({ busy: false, error }),
       Toggled: ($, { label }) => $.evolve({ selected: toggled($.model, label) }),
       Typed: ($, { text }) => $.evolve({ custom: text }),
+      Typing: ($, { on }) => $.evolve({ typing: on }),
       Submitted: $ => send($, false),
       Skipped: $ => send($, true),
       UseReply: ($, { messageId }) => confirmReply($, messageId),
@@ -324,7 +329,9 @@ const effectUi = api => {
                         .attr('rows', '1')
                         .value(state.custom)
                         .on('input', ({ value }) => Message.Typed({ text: value }))
-                        .style(customStyle),
+                        .on('focus', Message.Typing({ on: true }))
+                        .on('blur', Message.Typing({ on: false }))
+                        .style(customStyle(state.typing)),
                     ]
                   : []),
                 h.div.style(footer).children(
