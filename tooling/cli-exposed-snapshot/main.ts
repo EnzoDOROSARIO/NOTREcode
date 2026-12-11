@@ -4,6 +4,7 @@ import { Cause, ConfigProvider, Effect, FileSystem, Layer, Path, Queue, Schema, 
 import { bufferedOutput } from '../../apps/cli/src/output.ts'
 import type { ExposedOperation } from '../../apps/cli/src/exposed/manifest.ts'
 import type { BuiltinPlacement } from '../../apps/cli/src/exposed/plugin-state.ts'
+import { requireBuiltinOperations } from './coverage.ts'
 
 /**
  * The generated commands a default installation exposes, as data the CLI can read without booting: `mao --help` in a
@@ -148,7 +149,11 @@ const program = Effect.gen(function* () {
   const check = args.includes('--check')
   const root = args.find(arg => !arg.startsWith('-')) ?? path.resolve(import.meta.dirname, '../..')
   const file = path.join(root, target)
-  const text = `${render(yield* snapshot, yield* placementsOf)}\n`
+  const operations = yield* snapshot
+  const placements = yield* placementsOf
+  // A boot that lost an enabled plugin's operations writes a table where its commands vanish, and every regen copies it.
+  yield* requireBuiltinOperations({ operations, placements })
+  const text = `${render(operations, placements)}\n`
   if (!check) {
     yield* fs.writeFileString(file, text)
     return
