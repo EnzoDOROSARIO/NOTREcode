@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { claudeCodeProtocol } from '../src/protocols.ts'
 
 /**
  * What the recorded `claude` 2.1.332 / 2.1.314 live sessions prove (fixtures/claude-live, plans/work/claude-runtime.md
@@ -20,7 +21,12 @@ const Result = Schema.Struct({
   /** Absent on a wake turn's result: no message started it. */
   user_message_uuids: Schema.optionalKey(Schema.Array(Schema.String)),
 })
-const TaskNotification = Schema.Struct({ type: Schema.Literal('system'), subtype: Schema.Literal('task_notification'), task_id: Schema.String })
+const TaskNotification = Schema.Struct({
+  type: Schema.Literal('system'),
+  subtype: Schema.Literal('task_notification'),
+  task_id: Schema.String,
+  status: Schema.String,
+})
 const ControlResponse = Schema.Struct({
   type: Schema.Literal('control_response'),
   response: Schema.Struct({ request_id: Schema.String, response: Schema.Struct({ still_queued: Schema.optionalKey(Schema.Array(Schema.String)) }) }),
@@ -28,12 +34,14 @@ const ControlResponse = Schema.Struct({
 const ControlCancel = Schema.Struct({ type: Schema.Literal('control_cancel_request'), request_id: Schema.String })
 const Exit = Schema.Struct({ code: Schema.NullOr(Schema.Number) })
 
-type Entry = { readonly at: number; readonly dir: string; readonly data: typeof Schema.Json.Type }
+type Entry = { readonly at: number; readonly t: number; readonly dir: string; readonly data: typeof Schema.Json.Type }
 
 const pick =
   <A>(decode: (data: typeof Schema.Json.Type) => Option.Option<A>, dir: string) =>
   (entries: ReadonlyArray<Entry>) =>
-    entries.flatMap(entry => (entry.dir === dir ? Option.match(decode(entry.data), { onNone: () => [], onSome: value => [{ at: entry.at, value }] }) : []))
+    entries.flatMap(entry =>
+      entry.dir === dir ? Option.match(decode(entry.data), { onNone: () => [], onSome: value => [{ at: entry.at, t: entry.t, value }] }) : [],
+    )
 const sentUsers = pick(Schema.decodeUnknownOption(SentUser), 'stdin')
 const lifecycles = pick(Schema.decodeUnknownOption(Lifecycle), 'stdout')
 /** The uuids of the messages written to the CLI, in order: each one named, or the case fails here. */
@@ -60,7 +68,7 @@ const read = (name: string) =>
       .filter(line => line !== '')
       .map((line, at): Entry => {
         const record = decodeRecord(line)
-        return { at, dir: record.dir, data: record.data }
+        return { at, t: record.t, dir: record.dir, data: record.data }
       })
   })
 
@@ -203,6 +211,21 @@ describe('recorded claude live sessions', () => {
           assert.isBelow(late?.at ?? Number.POSITIVE_INFINITY, wake?.at ?? 0)
         }),
       )
+
+    it.effect('with stdin closed, the CLI stops its background agent 10 min after the last result; claude-code turns raise that ceiling', () =>
+      Effect.gen(function* () {
+        const entries = yield* read('background-agent-stdin-closed-long')
+        const [launched] = results(entries)
+        const [stopped] = notifications(entries)
+        assert.strictEqual(stopped?.value.status, 'stopped')
+        assert.approximately((stopped?.t ?? 0) - (launched?.t ?? 0), 600_000, 5_000)
+        assert.isTrue(
+          entries.some(entry => entry.dir === 'stderr' && JSON.stringify(entry.data).includes('CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS')),
+          'the CLI names the variable that lifts the ceiling',
+        )
+        assert.isAbove(Number(claudeCodeProtocol.environment?.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS), 600_000)
+      }),
+    )
 
     it.effect('with stdin closed after the result, the CLI waits for its background agent before it exits', () =>
       Effect.gen(function* () {

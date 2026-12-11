@@ -414,6 +414,11 @@ export interface ExternalProtocol {
    * environment (OpenCode's inline config). Absent when `args` carries the gateway or the CLI takes no MCP config.
    */
   readonly gatewayEnvironment?: (gateway: McpGatewayServer) => Readonly<Record<string, string>>
+  /**
+   * Variables every turn of this CLI starts with, under the caller's terminal and the account profile (either may set
+   * one otherwise): a behaviour switch the CLI only takes from its environment.
+   */
+  readonly environment?: Readonly<Record<string, string>>
   /** How the CLI asks permission mid-turn on its stdin; absent when it cannot (`asks` is then never set). */
   readonly permissionPrompt?: ExternalPermissionPrompt
   /** How the timeline reads the CLI's own tools (its tool names), like maocode's tools read; undeclared ones read generically. */

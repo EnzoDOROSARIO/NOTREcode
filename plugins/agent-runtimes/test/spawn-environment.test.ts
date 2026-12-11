@@ -25,4 +25,17 @@ describe('the environment a CLI child spawns with', () => {
       { PATH: '/usr/bin', CLAUDE_CONFIG_DIR: '/profile/claude-work', MAO_THREAD_ID: 'thread-1' },
     )
   })
+
+  it('starts from the protocol defaults, which the terminal and the profile override', () => {
+    assert.deepStrictEqual(
+      spawnEnvironment({
+        protocol: { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '14400000', SHARED: 'protocol' },
+        environment: {},
+        profile: { SHARED: 'profile' },
+        terminal: { PATH: '/bin' },
+        gateway: {},
+      }),
+      { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '14400000', SHARED: 'profile', PATH: '/bin' },
+    )
+  })
 })

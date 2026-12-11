@@ -497,6 +497,11 @@ export const claudeCodeProtocol: ExternalProtocol = {
     { tool: 'Task', label: 'Subagent', summary: ['{input.description}'] },
     { tool: 'TodoWrite', label: 'Plan' },
   ],
+  // A headless claude whose stdin closed stops its background agents and commands 10 min after its last result and exits
+  // 0 (claude 2.1.332: "Background tasks still running 10m after the last turn … stopping them", recorded in
+  // test/fixtures/claude-live/background-agent-stdin-closed-long.ndjson; the owner's subagents died this way). The turn
+  // waits for them instead, as `turnEnds` does, up to 4 h (t3code's background pin): an agent.interrupt still stops it.
+  environment: { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: String(4 * 60 * 60 * 1000) },
   // `--setting-sources project,local` still reads `~/.claude/CLAUDE.md` (claude 2.1.314, measured): this switch drops every
   // CLAUDE.md, the project's included, and keeps the OAuth login that `--bare` would refuse.
   withoutGlobalInstructions: () => ({ CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1' }),
