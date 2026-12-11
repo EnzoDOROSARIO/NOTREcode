@@ -407,7 +407,7 @@ const sheet = (h: View, model: ThreadContextModel, report: Report) => {
 
 /**
  * The sheet on `@effect/ui-kit`'s Popover, the page's one popover system (the model picker and the account cards use
- * it): in the top layer above the composer card, at the ring's end, flipped and shifted inside the window, closed by Escape or a press outside, with
+ * it): in the top layer above the ring that opens it, at its end, flipped and shifted inside the window, closed by Escape or a press outside, with
  * the focus back on the ring.
  */
 const popover = (h: View, model: ThreadContextModel) => {
@@ -418,9 +418,10 @@ const popover = (h: View, model: ThreadContextModel) => {
     props: {
       open: model.open && report !== null,
       id: id('context-sheet-layer'),
+      // Anchored to the ring that opens it (owner 2026-12-11: hung off the composer card, it read as unrelated to the
+      // ring), above it and aligned to its end, flipped and shifted inside the window.
       triggerId: id('context-meter'),
-      // Above the composer card, as the model picker opens: on a phone it leaves the draft readable.
-      anchor: id('composer-card'),
+      anchor: id('context-meter'),
       side: 'top',
       align: 'end',
       sideOffset: 8,

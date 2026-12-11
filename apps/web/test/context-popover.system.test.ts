@@ -39,7 +39,9 @@ describe('web: the context ring’s popover', () => {
               page.evaluate(() => {
                 const sheet = document.getElementById('context-sheet')
                 const box = sheet?.getBoundingClientRect()
+                const ring = document.getElementById('context-meter')?.getBoundingClientRect()
                 return {
+                  gap: box === undefined || ring === undefined ? -1 : ring.top - box.bottom,
                   topLayer: sheet?.closest('dialog')?.matches(':modal, :popover-open, [open]') === true,
                   inside: box !== undefined && box.left >= 0 && box.right <= globalThis.innerWidth && box.top >= 0 && box.bottom <= globalThis.innerHeight,
                 }
@@ -47,6 +49,9 @@ describe('web: the context ring’s popover', () => {
             )
             assert.isTrue(placed.topLayer, 'the sheet sits in the top layer, not inside the composer card')
             assert.isTrue(placed.inside, 'the sheet stays inside the window')
+            // Owner 2026-12-11: the sheet hung off the composer card, far above the ring that opened it.
+            assert.isAtLeast(placed.gap, 0, `the sheet opens above the ring (${viewport.name})`)
+            assert.isAtMost(placed.gap, 16, `the sheet opens right above the ring, ${String(placed.gap)} px away (${viewport.name})`)
             yield* paths.shoot(page, `context-popover/${viewport.name}-01-open.png`)
 
             // A press outside closes it, as any popover.
