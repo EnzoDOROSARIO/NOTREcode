@@ -3,7 +3,7 @@ import { TextKit } from '@maocode/runtime-contracts/text'
 import { ToolViews } from '@maocode/runtime-contracts/tool-view'
 import type { ToolView } from '@maocode/runtime-contracts/ui'
 import { Option, Schema } from 'effect'
-import type { TurnChild } from './contracts.ts'
+import type { SubagentStep, TurnChild } from './contracts.ts'
 
 /**
  * The external CLI's own subagents in one turn: Claude Code's `Agent` (and the older `Task`) calls the runtime posted in
@@ -76,11 +76,44 @@ export class ChildOutcome {
       .flatMap(message => message.parts.filter(part => part._tag === 'ToolCall').toReversed())
       .at(0)
     if (newest === undefined || newest._tag !== 'ToolCall') return null
-    const view = input.views.get(newest.tool)
-    const summary = view === undefined ? argumentOf(newest.input) : ToolViews.summary(view, newest)
-    return oneLine(`${ToolViews.label(view, newest.tool)} ${oneLine(summary, 80)}`, 100)
+    return ChildOutcome.callLine({ call: newest, views: input.views })
+  }
+
+  /** One call in words, as its timeline row reads: the declared label and summary, else the generic label and argument. */
+  static readonly callLine = (input: {
+    readonly call: { readonly tool: string; readonly input: Schema.Json }
+    readonly views: ReadonlyMap<string, ToolView>
+  }): string => {
+    const view = input.views.get(input.call.tool)
+    const summary = view === undefined ? argumentOf(input.call.input) : ToolViews.summary(view, input.call)
+    return oneLine(`${ToolViews.label(view, input.call.tool)} ${oneLine(summary, 80)}`, 100)
   }
 }
+
+/**
+ * What a CLI subagent did, as the runtime posts it (`agent.subagent`, decoded here so delegation holds no contract of the
+ * optional agent-runtimes plugin): `parent` is the `Agent` call that started it.
+ */
+const SubagentPart = Schema.Struct({
+  parent: Schema.String,
+  activity: Schema.Union([
+    Schema.TaggedStruct('Started', { background: Schema.Boolean }),
+    Schema.TaggedStruct('Text', { text: Schema.String }),
+    Schema.TaggedStruct('ToolCall', { callId: Schema.String, tool: Schema.String, input: Schema.Json }),
+    Schema.TaggedStruct('ToolResult', { callId: Schema.String, output: Schema.Json, isError: Schema.Boolean }),
+  ]),
+})
+const decodeSubagentPart = Schema.decodeUnknownOption(SubagentPart)
+const subagentPartKind = 'agent.subagent'
+
+/** A subagent's transcript keeps its newest steps: a row opens to what it does, not its whole history. */
+const transcriptSteps = 40
+
+/**
+ * How long a background subagent the CLI never reported back still counts as running after its last step: the Claude
+ * runtime's own ceiling for a turn that waits on its background agents (4 h).
+ */
+const backgroundCeilingMs = 4 * 60 * 60 * 1000
 
 const stampOf = (message: Message) => {
   for (const part of message.parts) if (part._tag === 'Extension' && part.kind === 'agent.step') return decodeStamp(part.data)
@@ -103,6 +136,37 @@ const askedOf = (input: Schema.Json) => {
   return { name, task: oneLine(decoded?.prompt ?? decoded?.description ?? '') || name }
 }
 
+type Activity = (typeof SubagentPart.Type)['activity'] & { readonly at: number }
+
+/**
+ * A CLI subagent's transcript, its newest steps last: what it wrote and each tool it called, with that call's state (its
+ * answer came in its own `tool_result`, or in a `task_notification` the runtime posts as the agent's own result).
+ */
+const stepsOf = (input: {
+  readonly activity: ReadonlyArray<Activity>
+  readonly results: ReadonlyMap<string, { readonly isError: boolean }>
+  readonly views: ReadonlyMap<string, ToolView>
+}): ReadonlyArray<SubagentStep> => {
+  const answered = new Map<string, boolean>()
+  for (const each of input.activity) if (each._tag === 'ToolResult') answered.set(each.callId, each.isError)
+  return input.activity
+    .flatMap((each): ReadonlyArray<SubagentStep> => {
+      if (each._tag === 'Text')
+        return each.text.trim() === '' ? [] : [{ kind: 'text', text: TextKit.clip({ text: each.text.trim(), max: 1_000 }), state: 'finished', at: each.at }]
+      if (each._tag !== 'ToolCall') return []
+      const failed = answered.get(each.callId) ?? input.results.get(each.callId)?.isError
+      return [
+        {
+          kind: 'tool',
+          text: ChildOutcome.callLine({ call: each, views: input.views }),
+          state: failed === undefined ? 'running' : failed ? 'failed' : 'finished',
+          at: each.at,
+        },
+      ]
+    })
+    .slice(-transcriptSteps)
+}
+
 /**
  * The CLI subagents of `runId` among `messages` (any order, the turn's and every later run's). A call with no answer is
  * running while the turn runs, and failed once the turn settled without one: the CLI never reported it back.
@@ -111,9 +175,15 @@ export const cliTurnChildren = (input: {
   readonly messages: ReadonlyArray<Message>
   readonly runId: string
   readonly turnSettled: boolean
+  /** Tool views by tool id, so a step reads as its timeline row (`Run sleep 30`); empty reads every tool generically. */
+  readonly views?: ReadonlyMap<string, ToolView>
+  /** Now, in epoch milliseconds: a background subagent silent past the ceiling is no longer running. */
+  readonly now?: number
 }): ReadonlyArray<TurnChild> => {
+  const views = input.views ?? new Map<string, ToolView>()
   const results = new Map<string, { readonly output: Schema.Json; readonly isError: boolean; readonly at: number }>()
   const calls: Array<{ readonly callId: string; readonly input: Schema.Json; readonly at: number }> = []
+  const activity = new Map<string, Array<{ readonly part: typeof SubagentPart.Type; readonly at: number; readonly seq: number }>>()
   for (const message of input.messages) {
     const stamp = stampOf(message)
     if (Option.isNone(stamp)) continue
@@ -122,6 +192,10 @@ export const cliTurnChildren = (input: {
       if (own && part._tag === 'ToolCall' && subagentTools.has(part.tool)) calls.push({ callId: part.callId, input: part.input, at: message.at })
       // Any run's: a warm session's background subagent reports in the wake run that its `task_notification` started.
       if (part._tag === 'ToolResult') results.set(part.callId, { output: part.output, isError: part.isError, at: message.at })
+      if (part._tag !== 'Extension' || part.kind !== subagentPartKind) continue
+      const decoded = decodeSubagentPart(part.data)
+      if (Option.isNone(decoded)) continue
+      activity.set(decoded.value.parent, [...(activity.get(decoded.value.parent) ?? []), { part: decoded.value, at: message.at, seq: message.seq }])
     }
   }
   return calls
@@ -130,7 +204,16 @@ export const cliTurnChildren = (input: {
       const result = results.get(call.callId)
       const asked = askedOf(call.input)
       const answer = result === undefined ? null : answerText(result.output)
-      const state: TurnChild['state'] = result === undefined ? (input.turnSettled ? 'failed' : 'running') : result.isError ? 'failed' : 'finished'
+      const own = (activity.get(call.callId) ?? []).toSorted((a, b) => a.seq - b.seq)
+      const background = own.some(each => each.part.activity._tag === 'Started' && each.part.activity.background)
+      const lastAt = own.at(-1)?.at ?? call.at
+      // A background subagent outlives its turn: it reports later, in a wake run, unless it went silent past the ceiling.
+      const outlives = background && (input.now ?? lastAt) - lastAt < backgroundCeilingMs
+      const state: TurnChild['state'] = result === undefined ? (!input.turnSettled || outlives ? 'running' : 'failed') : result.isError ? 'failed' : 'finished'
+      const written = stepsOf({ activity: own.map(each => ({ ...each.part.activity, at: each.at })), results, views })
+      // Its closing words are its answer, which the opened row reads once, under its steps.
+      const closing = written.at(-1)
+      const steps = closing?.kind === 'text' && answer !== null && closing.text === answer.trim() ? written.slice(0, -1) : written
       return {
         source: 'cli',
         id: call.callId,
@@ -141,7 +224,8 @@ export const cliTurnChildren = (input: {
         detail: answer === null ? null : TextKit.clip({ text: answer, max: 4_000 }),
         startedAt: call.at,
         finishedAt: result?.at ?? null,
-        current: null,
+        current: state === 'running' ? (steps.findLast(step => step.kind === 'tool')?.text ?? null) : null,
+        steps,
         threadId: null,
         callId: call.callId,
         retryBlockedBy: state === 'failed' ? 'Claude Code ran this subagent inside its turn: ask the turn again to retry it.' : null,

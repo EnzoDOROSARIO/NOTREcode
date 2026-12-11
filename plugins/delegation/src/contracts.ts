@@ -98,6 +98,15 @@ export const delegationActivity = defineOperation({
   error: DelegationError,
 })
 
+/** One step of a CLI subagent's transcript: what it wrote, or a tool it called in words (`Bash sleep 20`) and that call's state. */
+export const SubagentStep = Schema.Struct({
+  kind: Schema.Literals(['text', 'tool']),
+  text: Schema.String,
+  state: Schema.Literals(['running', 'finished', 'failed']),
+  at: Schema.Number,
+})
+export type SubagentStep = typeof SubagentStep.Type
+
 /**
  * One subagent a turn started, whoever ran it: a maocode delegation (`agent.delegate`, its own thread) or the external
  * CLI's own `Agent` call (Claude Code's subagent, whose work stays inside the turn). DSH's per-turn subagent rows.
@@ -115,8 +124,10 @@ export const TurnChild = Schema.Struct({
   result: Schema.NullOr(Schema.String),
   /** What a row opens to: its full closing message, or for a failed one its error; null while it runs or when it left none. */
   detail: Schema.NullOr(Schema.String),
-  /** What a running maocode child does now, its latest tool call on one line (`shell.run sleep 30`); null otherwise. */
+  /** What a running child does now, its latest tool call on one line (`Run sleep 30`); null otherwise. */
   current: Schema.NullOr(Schema.String),
+  /** A CLI subagent's transcript, newest last (its 40 latest steps), followed live while it runs; empty for maocode, whose thread is its transcript. */
+  steps: Schema.Array(SubagentStep),
   startedAt: Schema.Number,
   finishedAt: Schema.NullOr(Schema.Number),
   /** The child's own thread (maocode); null for a CLI subagent. */

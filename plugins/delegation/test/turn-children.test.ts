@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { ToolView } from '@maocode/runtime-contracts/ui'
 import type { Message } from '@maocode/threads/contracts'
-import { Effect } from 'effect'
+import { Effect, type Schema } from 'effect'
 import { ChildOutcome, cliTurnChildren, oneLine } from '../src/turn-children.ts'
 
 /** Claude Code's own subagents in a turn: its `Agent` calls, as the agent-runtimes plugin posts them, stamped per step. */
@@ -73,6 +73,61 @@ describe('the CLI subagents of a turn', () => {
       assert.deepStrictEqual([row?.state, row?.result, row?.finishedAt], ['finished', 'counted', 900])
     }),
   )
+
+  describe("a Claude Code subagent's own steps (agent.subagent parts)", () => {
+    const sub = (activity: Record<string, Schema.Json>): Message['parts'][number] => ({
+      _tag: 'Extension',
+      kind: 'agent.subagent',
+      data: { parent: 'bg', activity },
+    })
+    const launched = [
+      step('run-1', 1, 100, [{ _tag: 'ToolCall', callId: 'bg', tool: 'Agent', input: { description: 'count' } }]),
+      step('run-1', 2, 110, [sub({ _tag: 'Started', background: true })]),
+      step('run-1', 3, 120, [sub({ _tag: 'ToolCall', callId: 'sh', tool: 'Bash', input: { command: 'sleep 20; echo counted' } })]),
+    ]
+    const answered = [
+      ...launched,
+      step('run-1', 4, 140, [sub({ _tag: 'ToolResult', callId: 'sh', output: { text: 'counted' }, isError: false })]),
+      step('run-1', 5, 150, [sub({ _tag: 'Text', text: 'counted' })]),
+    ]
+
+    it.effect('a running one says the call it is on and lists its steps, newest last', () =>
+      Effect.sync(() => {
+        const [row] = cliTurnChildren({ messages: launched, runId: 'run-1', turnSettled: false })
+        assert.strictEqual(row?.current, 'Bash sleep 20; echo counted')
+        assert.deepStrictEqual(row?.steps, [{ kind: 'tool', text: 'Bash sleep 20; echo counted', state: 'running', at: 120 }])
+        const [later] = cliTurnChildren({ messages: answered, runId: 'run-1', turnSettled: false })
+        assert.deepStrictEqual(
+          later?.steps.map(each => [each.kind, each.text, each.state]),
+          [
+            ['tool', 'Bash sleep 20; echo counted', 'finished'],
+            ['text', 'counted', 'finished'],
+          ],
+        )
+      }),
+    )
+
+    it.effect('a background one still runs after its turn settled, until it reports or goes silent past the ceiling', () =>
+      Effect.sync(() => {
+        const [row] = cliTurnChildren({ messages: launched, runId: 'run-1', turnSettled: true, now: 60_000 })
+        assert.deepStrictEqual([row?.state, row?.current], ['running', 'Bash sleep 20; echo counted'])
+        const [silent] = cliTurnChildren({ messages: launched, runId: 'run-1', turnSettled: true, now: 120 + 4 * 60 * 60 * 1000 })
+        assert.strictEqual(silent?.state, 'failed')
+      }),
+    )
+
+    it.effect('a finished one keeps its steps and reads no current step', () =>
+      Effect.sync(() => {
+        const done = [
+          ...answered,
+          step('wake-1', 1, 900, [{ _tag: 'ToolResult', callId: 'bg', output: { status: 'completed', summary: 'counted' }, isError: false }]),
+        ]
+        const [row] = cliTurnChildren({ messages: done, runId: 'run-1', turnSettled: true })
+        // Its closing words are its answer: the opened row reads them once, not again as its last step.
+        assert.deepStrictEqual([row?.state, row?.result, row?.current, row?.steps.map(each => each.kind)], ['finished', 'counted', null, ['tool']])
+      }),
+    )
+  })
 
   it.effect("a failure's row reads a verdict from the error's tag or the run's end, never the raw error", () =>
     Effect.sync(() => {

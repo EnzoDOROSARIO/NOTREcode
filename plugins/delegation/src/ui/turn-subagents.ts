@@ -25,6 +25,8 @@ import { delegationTurnChildren, TurnChild } from '../contracts.ts'
  * with the composer stack; a failed one a red bar and a verdict ("Failed · the model rejected the request"), kept when
  * the row opens, its raw error a muted detail below. A press opens a row in place (a chevron down, up once open): its
  * whole task, its closing message and Open thread, a delegation's own thread, or Show its call, the `Agent` call's row here. A slot item of `timeline.turn.footer`; a turn that started none draws nothing.
+ * A Claude Code subagent has no thread: its opened row lists its own steps (what it wrote, each tool it called), as
+ * Claude Code folds a subagent's transcript under its `Agent` call, followed live with the rest of the list.
  *
  * Also under a running turn's Working line (`timeline.turn.live`), where a Claude Code turn waits on its `Agent` calls.
  * Every value is `delegation.turnChildren` for the slot's thread and run, read at mount, on each new message of the
@@ -410,6 +412,39 @@ const styles = {
   }),
   // A Retry the run cannot take: why, in the muted words under it.
   reason: css.class({ flexBasis: '100%', margin: 0, color: 'fg-muted', fontSize: 'xs' }),
+  // A CLI subagent's own steps (Claude Code's subagent transcript, folded under its Agent call): one quiet line each, its
+  // newest last, a running call with the same turning ring as its row. Long ones scroll inside, newest in view.
+  steps: css.class({
+    alignSelf: 'stretch',
+    display: 'flex',
+    flexDirection: 'column-reverse',
+    maxHeight: '240px',
+    overflowY: 'auto',
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
+  }),
+  step: css.class({
+    display: 'grid',
+    gridTemplateColumns: '12px minmax(0, 1fr)',
+    alignItems: 'start',
+    columnGap: 1,
+    paddingBlock: 0.5,
+    color: 'fg-muted',
+    fontSize: 'xs',
+    '&[data-kind="text"]': { color: 'fg' },
+    '&[data-state="failed"]': { color: 'danger-ink' },
+  }),
+  stepGlyph: css.class({ width: '12px', height: '12px', $raw: { marginTop: '2px' } }),
+  stepRunning: css.class({
+    $raw: { marginTop: '2px' },
+    borderWidth: '2px',
+    borderColor: 'accent-subtle',
+    borderTopColor: 'accent',
+    '@media (prefers-reduced-motion: reduce)': { animation: 'none', borderColor: 'accent' },
+  }),
+  stepText: css.class({ minWidth: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
+  stepTool: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'mono' }),
 }
 
 const Model = Schema.Struct({
@@ -468,6 +503,43 @@ const retryView = Def.fragment((h, model: Model, row: TurnChild) => {
   )
 })
 
+/** A CLI subagent's transcript in its opened row, newest step last (the list is drawn reversed so it stays scrolled there). */
+const stepsView = Def.fragment((h, row: TurnChild) =>
+  h.ol
+    .class(styles.steps)
+    .attr('data-part', 'steps')
+    .attr('aria-label', `${row.name}'s steps`)
+    .children(
+      ...row.steps.toReversed().map((step, index) =>
+        h.li
+          .key(`${row.steps.length - index}`)
+          .class(styles.step)
+          .attr('data-kind', step.kind)
+          .attr('data-state', step.state)
+          .children(
+            step.kind === 'text'
+              ? h.span.attr('aria-hidden', 'true')
+              : step.state === 'running'
+                ? h.span.class(classes(stackRow.spinner, styles.stepRunning)).attr('aria-hidden', 'true')
+                : h.span
+                    .class(
+                      classes(
+                        step.state === 'failed' ? iconMasks.alert : iconMasks.circleCheck,
+                        styles.stepGlyph,
+                        step.state === 'failed' ? styles.failed : styles.finished,
+                      ),
+                    )
+                    .attr('aria-hidden', 'true'),
+            h.span
+              .class(step.kind === 'text' ? styles.stepText : styles.stepTool)
+              .attr('data-tip', step.kind === 'tool' ? step.text : undefined)
+              .attr('data-tip-when', step.kind === 'tool' ? 'cut' : undefined)
+              .children(step.text),
+          ),
+      ),
+    ),
+)
+
 const rowView = Def.fragment((h, model: Model, row: TurnChild) => {
   const outcome = outcomeOf(row, model.ended)
   const duration = TurnSubagentRows.duration(row, model.now)
@@ -509,8 +581,12 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild) => {
           .attr('data-part', 'body')
           .attr('data-state', row.state)
           .children(
+            // A CLI subagent has no thread to open: its steps read here, followed live while it runs.
+            row.steps.length === 0 ? null : stepsView(h, row),
             // The whole closing message, nothing cut: the row above only had room for its first line.
-            h.p.class(styles.text).attr('data-part', 'detail').children(closingOf(row)),
+            row.steps.length > 0 && row.state === 'running' && row.detail === null
+              ? null
+              : h.p.class(styles.text).attr('data-part', 'detail').children(closingOf(row)),
             h.div.class(styles.actions).children(
               row.state === 'failed' ? retryView(h, model, row) : null,
               h.button

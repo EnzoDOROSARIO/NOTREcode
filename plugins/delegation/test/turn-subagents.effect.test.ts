@@ -23,7 +23,7 @@ import turnSubagentsIsland, {
  * subagent in the order they started, with its task, slug, duration and outcome in fixed tracks, and a press that opens it.
  */
 
-const base = { startedAt: 1_000, finishedAt: null, result: null, detail: null, current: null, retryBlockedBy: null } as const
+const base = { startedAt: 1_000, finishedAt: null, result: null, detail: null, current: null, steps: [], retryBlockedBy: null } as const
 const delegated: TurnChild = {
   ...base,
   source: 'maocode',
@@ -228,6 +228,53 @@ describe('the subagents under a turn', () => {
       s.click(Locator.inside(Locator.attr('id', 'turn-subagent-body-toolu_1'), Locator.attr('data-part', 'open'))).emitted(
         IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId: 'toolu_1' } }),
       )
+    }),
+  )
+
+  it.effect('an open Claude Code subagent lists its own steps, newest last, and follows them as the list reloads', () =>
+    Effect.gen(function* () {
+      const working: TurnChild = {
+        ...cli,
+        current: 'Bash sleep 20; echo counted',
+        steps: [
+          { kind: 'text', text: 'Counting now.', state: 'finished', at: 1_100 },
+          { kind: 'tool', text: 'Bash sleep 20; echo counted', state: 'running', at: 1_200 },
+        ],
+      }
+      const s = yield* loaded([working])
+      s.expect(part('toolu_1', 'outcome')).toHaveText('Running · Bash sleep 20; echo counted')
+      s.click(row('toolu_1'))
+      const steps = Locator.inside(Locator.attr('id', 'turn-subagent-body-toolu_1'), Locator.attr('data-part', 'steps'))
+      // Drawn newest first in a reversed column, so the newest step reads last and stays in view.
+      s.expect(steps).toHaveText(/^Bash sleep 20; echo counted\s*Counting now\.$/u)
+      s.expect(Locator.inside(Locator.attr('id', 'turn-subagent-body-toolu_1'), Locator.attr('data-part', 'detail'))).toBeAbsent()
+      // It reported: the next read settles the steps and shows its answer under them.
+      s.subscription(
+        'poll',
+        TurnSubagentsMessage.Loaded({
+          threadId: 'parent',
+          runId: 'turn-1',
+          rows: [
+            {
+              ...working,
+              state: 'finished',
+              current: null,
+              result: 'counted',
+              detail: 'counted',
+              finishedAt: 30_000,
+              steps: [
+                ...working.steps.slice(0, 1),
+                { kind: 'tool', text: 'Bash sleep 20; echo counted', state: 'finished', at: 1_200 },
+                { kind: 'text', text: 'counted', state: 'finished', at: 29_000 },
+              ],
+            },
+          ],
+          now: 66_000,
+          ended: true,
+        }),
+      )
+      s.expect(steps).toHaveText(/^counted\s*Bash sleep 20; echo counted\s*Counting now\.$/u)
+      s.expect(Locator.inside(Locator.attr('id', 'turn-subagent-body-toolu_1'), Locator.attr('data-part', 'detail'))).toHaveText('counted')
     }),
   )
 

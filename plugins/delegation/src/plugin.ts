@@ -750,6 +750,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                   startedAt: Option.match(run, { onNone: () => row.created_at, onSome: detail => detail.createdAt }),
                   finishedAt: settled ? Option.match(run, { onNone: () => null, onSome: detail => detail.updatedAt }) : null,
                   current,
+                  steps: [],
                   threadId: row.child_thread,
                   callId: null,
                   retryBlockedBy,
@@ -759,10 +760,14 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             { concurrency: 4 },
           )
           const started = Option.match(turn, { onNone: () => 0, onSome: detail => detail.createdAt })
+          const messages = yield* turnMessages(input.threadId, started)
           const cli = cliTurnChildren({
-            messages: yield* turnMessages(input.threadId, started),
+            messages,
             runId: input.runId,
             turnSettled: Option.match(turn, { onNone: () => true, onSome: detail => RunStates.isTerminal(detail.state) }),
+            // A CLI subagent's steps read through the tool views, read only when the turn has one.
+            views: messages.some(message => message.parts.some(part => part._tag === 'Extension' && part.kind === 'agent.subagent')) ? yield* views : new Map(),
+            now: yield* Clock.currentTimeMillis,
           })
           return [...delegated, ...cli].toSorted((a, b) => a.startedAt - b.startedAt)
         }).pipe(Effect.withSpan('turn subagents list', { attributes: { thread: input.threadId, run: input.runId } }))
