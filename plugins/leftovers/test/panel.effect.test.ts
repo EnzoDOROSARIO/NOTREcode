@@ -106,6 +106,22 @@ const receipt: LeftoverPreview = {
 }
 
 describe('the Leftovers panel', () => {
+  it.effect('scene: while the read is in flight, the table draws row-shaped skeletons and no count says 0', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PanelNoDeps, {})
+      s.resolve(url.reading, url.defaults)
+      // The loaded table's header is already there, over card rows of bars: nothing jumps when the data lands.
+      s.expect(Locator.text('Copy')).toExist()
+      s.expect(Locator.attr('data-leftover-skeleton')).toHaveCount(6)
+      s.expect(Locator.text('Reading…')).toBeAbsent()
+      // Before the read lands no filter claims a count: `All 0` said the installation was empty while it was being read.
+      s.expect(Locator.attr('data-reason-filter', '')).toHaveText('All')
+      s.expect(Locator.attr('data-reason-filter', 'safe')).toHaveText('Safe')
+      // Settle the read the scene showed waiting, after the loading state was asserted.
+      s.resolve(LoadLeftovers, loaded([]))
+    }),
+  )
+
   it.effect('scene: the summary counts what needs a decision, and rows group by reason with their work and size', () =>
     Effect.gen(function* () {
       const s = yield* opened()

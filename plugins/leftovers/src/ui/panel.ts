@@ -569,7 +569,23 @@ const styles = {
   clip: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   receiptFoot: css.class({ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }),
   danger: css.class({ color: 'danger-ink' }),
-  skeleton: css.class({ height: '48px', '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
+  /** The loading rows share the loaded table's columns, so data landing never resizes the box around them. */
+  skeletonRow: css.class({
+    boxSizing: 'border-box',
+    display: 'grid',
+    gridTemplateColumns: rowColumns,
+    alignItems: 'center',
+    columnGap: 2,
+    minHeight: '44px',
+    paddingInline: 2,
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    paneNarrow: { gridTemplateColumns: '20px minmax(0, 1fr) 5rem' },
+    phone: { gridTemplateColumns: '20px minmax(0, 1fr) 5rem' },
+  }),
+  skeletonBar: css.class({ height: '12px', borderRadius: 'xs', backgroundColor: 'bg-muted', animation: 'pulse 1.6s ease-in-out infinite' }),
+  skeletonShort: css.class({ width: '40%' }),
+  skeletonMid: css.class({ width: '65%' }),
+  skeletonWide: css.class({ paneNarrow: { display: 'none' }, phone: { display: 'none' } }),
 }
 
 const groupLabels = { reason: 'Reason', kind: 'Kind', project: 'Project' } as const
@@ -1276,8 +1292,11 @@ export const PanelNoDeps = PanelDef.make({
       )
         .map(([value, label]) => ({ value, label, count: countReason(model.items, value) }))
         // A filter that would show nothing is noise; the one a link selected stays, so the URL still reads.
-        .filter(option => option.count > 0 || model.reason === option.value),
+        .filter(option => !model.loaded || option.count > 0 || model.reason === option.value),
     ]
+    // No count before the read lands: `All 0` claimed an empty installation while the panel was still reading it.
+    const filterLabel = (option: { readonly label: string; readonly count: number }) =>
+      model.loaded ? `${option.label} ${String(option.count)}` : option.label
     return h.section
       .attr('data-panel-page', '')
       .attr('data-leftovers-panel', '')
@@ -1332,7 +1351,7 @@ export const PanelNoDeps = PanelDef.make({
               label: 'Show',
               value: model.reason,
               marker: 'data-reason-filter',
-              options: filters.map(option => ({ value: option.value, label: `${option.label} ${String(option.count)}` })),
+              options: filters.map(option => ({ value: option.value, label: filterLabel(option) })),
               onPick: value => PanelMessage.PickedReason({ value }),
             }),
           ),
@@ -1345,7 +1364,7 @@ export const PanelNoDeps = PanelDef.make({
                   label: 'Show',
                   // A select cannot show an empty value: All reads as `all`, which the reason filter takes as no filter.
                   value: model.reason === '' ? 'all' : model.reason,
-                  options: filters.map(option => ({ value: option.value === '' ? 'all' : option.value, label: `${option.label} ${String(option.count)}` })),
+                  options: filters.map(option => ({ value: option.value === '' ? 'all' : option.value, label: filterLabel(option) })),
                 },
                 onEmit: ({ value }) => PanelMessage.PickedReason({ value }),
               }),
@@ -1373,18 +1392,34 @@ export const PanelNoDeps = PanelDef.make({
           ),
         ),
         !model.loaded
-          ? h.div
-              .key('skeleton')
-              .class(styles.card)
-              .children(
-                [...Array(6)].map((_, index) =>
-                  h.div
-                    .key(`skeleton-${String(index)}`)
-                    .attr('data-leftover-skeleton', '')
-                    .class(styles.skeleton)
-                    .children(index === 0 ? h.span.class(styles.note).children('Reading…') : null),
+          ? [
+              columnHeader(h),
+              // The skeleton keeps the loaded table's shape: the same header over cards of row-shaped bars, so the
+              // list does not jump when the data lands.
+              h.div
+                .key('skeleton')
+                .attr('role', 'status')
+                .attr('aria-busy', 'true')
+                .attr('aria-label', 'Reading leftovers')
+                .class(styles.card)
+                .children(
+                  [...Array(6)].map((_, index) =>
+                    h.div
+                      .key(`skeleton-${String(index)}`)
+                      .attr('data-leftover-skeleton', '')
+                      .attr('aria-hidden', 'true')
+                      .class(styles.skeletonRow)
+                      .children(
+                        h.span.class(`${styles.skeletonBar} ${styles.skeletonShort}`),
+                        h.span.class(`${styles.skeletonBar} ${styles.skeletonMid}`),
+                        h.span.class(`${styles.skeletonBar} ${styles.skeletonMid}`),
+                        h.span.class(`${styles.skeletonBar} ${styles.skeletonShort} ${styles.skeletonWide}`),
+                        h.span.class(`${styles.skeletonBar} ${styles.skeletonMid} ${styles.skeletonWide}`),
+                        h.span.class(`${styles.skeletonBar} ${styles.skeletonShort} ${styles.skeletonWide}`),
+                      ),
+                  ),
                 ),
-              )
+            ]
           : rows.length === 0
             ? PanelParts.empty(h, {
                 title: empty ? 'Nothing left over.' : 'No leftovers match.',
