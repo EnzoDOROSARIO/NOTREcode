@@ -1,7 +1,7 @@
 import { Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'
-import { runsGet } from '@maocode/runs/contracts'
+import { runsGet, runsWatch } from '@maocode/runs/contracts'
 import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@maocode/web-plugin/stack-card'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { classes, phoneTargets, srOnly } from '../design/common.ts'
@@ -105,6 +105,25 @@ const watchCalls = ([threadId]: readonly [string]) =>
     Stream.catch(() => Stream.empty),
   )
 
+/**
+ * The calls the running turn made before this card was there to hear them, from its run journal (`runs.watch`, oldest
+ * first, then live): a page opened, reloaded or reconnected mid-call showed "Thinking" for as long as that call ran
+ * (owner 2026-12-11: minutes of a long shell command). A call already seen live changes nothing (`Called` keeps the
+ * first), so the live events still bring each call's detail.
+ */
+const readJournal = ([runId]: readonly [string]) =>
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { runId })))).pipe(
+    Stream.map(entry => {
+      const event = entry.event
+      if (event._tag !== 'Progress') return null
+      if (event.phase === 'started')
+        return LiveWorkMessage.Called({ runId, callId: event.key, tool: event.label ?? '', detail: Format.toolLabel(event.label ?? ''), at: entry.at })
+      return LiveWorkMessage.Finished({ runId, callId: event.key, failed: event.phase === 'failed', at: entry.at })
+    }),
+    Stream.filter(message => message !== null),
+    Stream.catch(() => Stream.empty),
+  )
+
 const ticks = wallSeconds.pipe(Stream.map(now => LiveWorkMessage.Ticked({ now })))
 
 /** The call the turn is in now, else the last one it made; none before its first call. */
@@ -162,6 +181,7 @@ export const LiveWork = LiveWorkDef.make({
     return [
       Subscription.make('calls', [$.props.threadId] as const, watchCalls),
       running ? Subscription.make('turn', [$.props.runId] as const, readTurn) : false,
+      running ? Subscription.make('journal', [$.props.runId] as const, readJournal) : false,
       running ? Subscription.make('tick', ticks) : false,
     ]
   },
@@ -173,7 +193,12 @@ export const LiveWork = LiveWorkDef.make({
       }),
     Called: ($, step) => {
       const turn = step.runId === $.model.turn.runId ? $.model.turn : { runId: step.runId, startedAt: step.at, steps: [] }
-      if (turn.steps.some(each => each.callId === step.callId)) return $
+      const known = turn.steps.find(each => each.callId === step.callId)
+      // A call the journal named first carries its tool only: the live event's detail (the command, the file) fills it.
+      if (known !== undefined)
+        return known.detail === Format.toolLabel(known.tool) && step.detail !== known.detail
+          ? $.evolve({ turn: { ...turn, steps: withStep(turn.steps, step.callId, each => ({ ...each, detail: step.detail })) } })
+          : $
       const next: Step = { callId: step.callId, tool: step.tool, detail: step.detail, startedAt: step.at, endedAt: null, status: 'running' }
       // A turn of hundreds of calls keeps its last 200 in the fold: the timeline holds them all.
       return $.evolve({ turn: { ...turn, steps: [...turn.steps, next].slice(-200) }, now: Math.max($.model.now, step.at) })
