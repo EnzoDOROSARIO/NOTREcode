@@ -311,6 +311,11 @@ export const ThreadViewModel = Schema.Struct({
   /** The run waits out a rate limit or an outage (its run control counts down): the timeline draws no "Working" line. */
   waitingOut: Schema.Boolean,
   /**
+   * The run waits on a question it asked (`ApprovalView.question`): nothing runs, so the composer offers no Stop and says
+   * the question is answered above.
+   */
+  answerWait: Schema.Boolean,
+  /**
    * The seq to read the page before the oldest loaded message from (`messages.list` with `order: "desc"`), from the
    * snapshot's `earlier`; null when the thread's first message is loaded, so nothing is left to ask for.
    */
@@ -2388,6 +2393,7 @@ const emptyModel: ThreadViewModel = {
   shown: timelinePage,
   seek: null,
   waitingOut: false,
+  answerWait: false,
   earlier: null,
   find: { open: false, query: '', kinds: [...FindInThread.defaultKinds], opens: 0, index: -1, matches: [], truncated: false, loading: false },
   replay: false,
@@ -2863,6 +2869,7 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     draftCaret: model.draftCaret ?? null,
     recalling: PromptRecall.showing(model.recall, model.draft),
     busy: model.busy,
+    answerWait: model.answerWait,
     runId: model.runId,
     pending: model.pending,
     busyEnter: model.busyEnter,
