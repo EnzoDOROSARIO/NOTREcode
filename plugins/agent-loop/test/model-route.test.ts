@@ -116,4 +116,43 @@ describe('a thread’s model route', () => {
     // Boots the local runtime profile once and runs two model calls: about 2 s on an M-series laptop.
     20_000,
   )
+
+  it.live(
+    'a turn naming only the default agent, which has no model of its own, starts on the installation’s route',
+    () => {
+      const requests: Array<ModelRequest> = []
+      const answer = (request: ModelRequest) => {
+        requests.push(request)
+        return { text: ['ok'] }
+      }
+      return Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, workspace: dirs.workspace, config: true, turns: [answer] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(configSet, { key: 'agent-loop.modelRoute', value: { model, account: null, effort: 'low' }, scope: 'installation' })
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'first send' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'say one word' }] })
+            // What a composer sends before anything was picked: the default agent it listed, no model and no route.
+            assert.deepInclude(yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'default', wait: true }), { started: true, state: 'completed' })
+          }),
+        )
+      }).pipe(
+        Effect.tap(() =>
+          Effect.sync(() =>
+            assert.deepStrictEqual(
+              requests.map(request => [request.model, request.reasoningEffort]),
+              [[model, 'low']],
+              'the installation’s route, not AgentModelMissing or a recommended model',
+            ),
+          ),
+        ),
+        Effect.scoped,
+        Effect.provide(NodeServices.layer),
+      )
+    },
+    // Boots the local runtime profile once and runs one model call: about 2 s on an M-series laptop.
+    20_000,
+  )
 })

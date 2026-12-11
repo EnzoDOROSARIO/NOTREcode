@@ -102,7 +102,7 @@ const turn = (): ReadonlyArray<ReplayRecord> => [
     input: { thread: threadId, parts: [{ _tag: 'Text', text: 'Hello there' }] },
   },
   { kind: 'result', ...at(13), source: 'operation', call: 'call:3', output: userMessage },
-  { kind: 'call', ...at(14), source: 'operation', call: 'call:4', operation: 'agent.run', input: { threadId, agent: 'default', model: 'scripted/test' } },
+  { kind: 'call', ...at(14), source: 'operation', call: 'call:4', operation: 'agent.run', input: { threadId } },
   { kind: 'result', ...at(15), source: 'operation', call: 'call:4', output: { runId: 'run-1', started: true, state: 'running' } },
   { kind: 'witness', ...at(16), source: 'operation', message: 'StartedRun' },
   // The live preview of the step, then the posted answer: both streams deliver interleaved, each on its own call.
@@ -155,7 +155,7 @@ const failure = (): ReadonlyArray<ReplayRecord> => [
     input: { thread: threadId, parts: [{ _tag: 'Text', text: 'Hello there' }] },
   },
   { kind: 'result', ...at(13), source: 'operation', call: 'call:3', output: userMessage },
-  { kind: 'call', ...at(14), source: 'operation', call: 'call:4', operation: 'agent.run', input: { threadId, agent: 'default', model: 'scripted/test' } },
+  { kind: 'call', ...at(14), source: 'operation', call: 'call:4', operation: 'agent.run', input: { threadId } },
   {
     kind: 'fail',
     ...at(15),

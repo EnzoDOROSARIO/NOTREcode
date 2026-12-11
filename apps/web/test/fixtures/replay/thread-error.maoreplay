@@ -13,7 +13,7 @@
 {"kind":"ui-input","seq":11,"offsetNanos":11000000,"source":"ui","input":{"_tag":"Submitted"}}
 {"kind":"call","seq":12,"offsetNanos":12000000,"source":"operation","call":"call:3","operation":"messages.send","input":{"thread":"t1","parts":[{"_tag":"Text","text":"Hello there"}]}}
 {"kind":"result","seq":13,"offsetNanos":13000000,"source":"operation","call":"call:3","output":{"id":"m1","thread":"t1","seq":1,"parts":[{"_tag":"Text","text":"Hello there"}],"author":{"id":"replay","kind":"human","installation":null},"onBehalfOf":null,"correlationId":"c1","at":1700000000100}}
-{"kind":"call","seq":14,"offsetNanos":14000000,"source":"operation","call":"call:4","operation":"agent.run","input":{"threadId":"t1","agent":"default","model":"scripted/test"}}
+{"kind":"call","seq":14,"offsetNanos":14000000,"source":"operation","call":"call:4","operation":"agent.run","input":{"threadId":"t1"}}
 {"kind":"fail","seq":15,"offsetNanos":15000000,"source":"operation","call":"call:4","error":{"_tag":"AgentLoopFailure","message":"The provider refused the request.","hint":"Check the provider account, then retry the turn."}}
 {"kind":"witness","seq":16,"offsetNanos":16000000,"source":"operation","message":"SendFailed"}
-{"kind":"footer","status":"complete","seq":17,"digest":"f8f900a36a910913a5a5b4dedc9d6c5c874c18f7d5993e6937ae2627d369affa"}
+{"kind":"footer","status":"complete","seq":17,"digest":"23b12ace2c9a74eee9b860a4d2726e9795d489537ff8597f33566f72032866c4"}

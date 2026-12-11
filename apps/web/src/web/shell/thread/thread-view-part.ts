@@ -1366,6 +1366,13 @@ const steerNow = (model: ThreadViewModel, correlationId: string): ThreadViewStep
   )
 }
 
+/**
+ * The agent and model a send names: none while the composer only shows the listed default, so the server starts the
+ * thread on the installation's route ("Use for new threads") rather than on a default agent that has no model.
+ */
+const askedAgent = (model: ThreadViewModel): ThreadViewModel['agent'] =>
+  !model.agentPicked && model.agent.id === model.defaultAgent.id && model.agent.model === model.defaultAgent.model ? { id: '', model: '' } : model.agent
+
 const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
   if (model.sending !== null) return only(model)
   if (model.busy && model.pending.length > 0) return queuedWithFiles(model, correlationId)
@@ -1400,8 +1407,8 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
       SendMessage.make({
         threadId: model.threadId,
         text,
-        agentId: model.agent.id,
-        model: model.agent.model,
+        agentId: askedAgent(model).id,
+        model: askedAgent(model).model,
         effort: model.effort,
         route: model.route,
         keepRoute: false,
@@ -1775,8 +1782,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
           SendMessage.make({
             threadId: message.threadId,
             text: message.text,
-            agentId: model.agent.id,
-            model: model.agent.model,
+            agentId: askedAgent(model).id,
+            model: askedAgent(model).model,
             effort: model.effort,
             route: model.route,
             keepRoute: true,

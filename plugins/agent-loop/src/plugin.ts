@@ -367,9 +367,21 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
                 hint: `Name the one to run: ${listing.map(entry => `--model ${entry.model}`).join(' or ')}.`,
               })
           }
+          // Naming the default agent when it has no model, preset or harness of its own picks nothing: a caller echoing
+          // what agents.list marked default (a composer before any pick) gets the same start as one naming no agent.
+          const ownsNothing = (id: string) => {
+            const entry = settings.agents.find(agent => agent.id === id)
+            return (
+              id === settings.defaultAgentId && entry !== undefined && entry.model === undefined && entry.presetId === undefined && entry.harness === undefined
+            )
+          }
           // A thread nobody picked anything for starts on the installation's route ("Use for new threads").
           const unchosen =
-            input.route === undefined && savedRoute === undefined && input.model === undefined && named === undefined && Option.isNone(overrides.model)
+            input.route === undefined &&
+            savedRoute === undefined &&
+            input.model === undefined &&
+            (named === undefined || ownsNothing(named)) &&
+            Option.isNone(overrides.model)
           const startRoute = unchosen ? yield* ThreadSettings.startRoute : undefined
           if (startRoute !== undefined) {
             // A CLI's model (`codex/gpt-6-sol`) runs on that CLI: its runtime serves the turn on that route.

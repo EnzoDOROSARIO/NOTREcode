@@ -13,7 +13,7 @@
 {"kind":"ui-input","seq":11,"offsetNanos":11000000,"source":"ui","input":{"_tag":"Submitted"}}
 {"kind":"call","seq":12,"offsetNanos":12000000,"source":"operation","call":"call:3","operation":"messages.send","input":{"thread":"t1","parts":[{"_tag":"Text","text":"Hello there"}]}}
 {"kind":"result","seq":13,"offsetNanos":13000000,"source":"operation","call":"call:3","output":{"id":"m1","thread":"t1","seq":1,"parts":[{"_tag":"Text","text":"Hello there"}],"author":{"id":"replay","kind":"human","installation":null},"onBehalfOf":null,"correlationId":"c1","at":1700000000100}}
-{"kind":"call","seq":14,"offsetNanos":14000000,"source":"operation","call":"call:4","operation":"agent.run","input":{"threadId":"t1","agent":"default","model":"scripted/test"}}
+{"kind":"call","seq":14,"offsetNanos":14000000,"source":"operation","call":"call:4","operation":"agent.run","input":{"threadId":"t1"}}
 {"kind":"result","seq":15,"offsetNanos":15000000,"source":"operation","call":"call:4","output":{"runId":"run-1","started":true,"state":"running"}}
 {"kind":"witness","seq":16,"offsetNanos":16000000,"source":"operation","message":"StartedRun"}
 {"kind":"item","seq":17,"offsetNanos":17000000,"source":"operation","call":"stream:2","item":{"_tag":"Delivery","cursor":1,"event":{"_tag":"StepStarted","runId":"run-1","threadId":"t1","step":0}}}
@@ -27,4 +27,4 @@
 {"kind":"item","seq":25,"offsetNanos":25000000,"source":"operation","call":"stream:2","item":{"_tag":"Delivery","cursor":4,"event":{"_tag":"TurnFinished","runId":"run-1","threadId":"t1","step":0,"stopReason":"stop"}}}
 {"kind":"witness","seq":26,"offsetNanos":26000000,"source":"operation","message":"ReceivedAgentEvent"}
 {"kind":"render","seq":27,"offsetNanos":27000000,"source":"ui","frame":1}
-{"kind":"footer","status":"complete","seq":28,"digest":"dbf8f1b8a5d08be20fb2eaf19ab2aeb97e94f3dccb64eb4a2b8619116c7002e6"}
+{"kind":"footer","status":"complete","seq":28,"digest":"e783c8142979d0f3010cba7f9dbecdac238dfa15409f27bdc3cc1c13cdbb325e"}

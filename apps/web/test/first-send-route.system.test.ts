@@ -1,0 +1,135 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Page } from '@playwright/test'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+import { openSession, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { openFolds } from './fixtures/folds.ts'
+
+/**
+ * QA 2026-12-11 row 2: with "Use for new threads" saved on a Claude Code route and no native model, a fresh page's first
+ * Send saved the message, started no run and said "no model is connected yet". The new-thread composer named the default
+ * agent agents.list returned (the native one, which has no model) and the server read that as a pick, so it skipped the
+ * installation's route. The page here sends once its facts have arrived, which a new thread's composer never turns into a
+ * route of its own: exactly one external run starts, on the fake `claude`, and the reply is drawn.
+ */
+const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
+
+const prompt = 'first send on the saved route'
+
+/** Executable `claude` on `PATH`, answering from the agent-runtimes fixture: never a real provider CLI. */
+const claudeShim = (directory: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.makeDirectory(directory, { recursive: true })
+    const fixture = path.join(import.meta.dirname, '..', '..', '..', 'plugins', 'agent-runtimes', 'test', 'fixtures', 'fake-cli.mjs')
+    const file = path.join(directory, 'claude')
+    yield* fs.writeFileString(file, `#!/bin/sh\nexec '${process.execPath}' '${fixture}' "$@"\n`)
+    yield* fs.chmod(file, 0o755)
+  })
+
+const meta = (page: Page, name: string) =>
+  Effect.map(
+    Effect.promise(() => page.locator(`meta[name="${name}"]`).getAttribute('content')),
+    value => value ?? '',
+  )
+
+const invoke = (options: { readonly server: string; readonly token: string; readonly operation: string; readonly input: Schema.Json }) =>
+  Effect.gen(function* () {
+    const response = yield* Effect.tryPromise(() =>
+      fetch(`${options.server}/invoke/${options.operation}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(options.input),
+      }),
+    )
+    const body = yield* Effect.tryPromise(() => response.text())
+    if (response.status !== 200) return yield* Effect.die(new Error(`${options.operation} answered ${response.status}: ${body}`))
+    return body
+  })
+
+const Threads = Schema.fromJsonString(Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.String })) }))
+const Runs = Schema.fromJsonString(Schema.Array(Schema.Struct({ kind: Schema.String, state: Schema.String })))
+
+describe('web: the first send of a new thread', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'starts the saved installation route when nothing was picked, as exactly one external run',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-first-send-' })
+          const shims = path.join(scratch, 'bin')
+          const loginHome = path.join(scratch, 'login')
+          yield* fs.makeDirectory(path.join(loginHome, '.claude'), { recursive: true })
+          const project = path.join(scratch, 'project')
+          yield* fs.makeDirectory(project, { recursive: true })
+          yield* claudeShim(shims)
+
+          const { open, pageErrors } = yield* openSession('[]', {
+            devArgs: ['--project', project],
+            env: {
+              HOME: loginHome,
+              CLAUDE_CONFIG_DIR: path.join(loginHome, '.claude'),
+              PATH: `${shims}:${process.env.PATH ?? ''}`,
+              MAOCODE_WEB_ENABLE: 'agent-runtimes',
+              // The page is the owner's session: an external run kind is owner-only.
+              MAOCODE_WEB_OWNER: '1',
+              // No native model, as on the QA host: the native default agent has nothing to run on its own.
+              MAOCODE_SCRIPTED_MODEL: undefined,
+            },
+          })
+          const setup = yield* open(desktop)
+          const server = yield* meta(setup, 'maocode-server')
+          const token = yield* meta(setup, 'maocode-token')
+          const call = (operation: string, input: Schema.Json) => invoke({ server, token, operation, input })
+          yield* call('config.set', {
+            key: 'agent-loop.modelRoute',
+            value: { model: 'claude-code/sonnet', account: null, effort: null },
+            scope: 'installation',
+          })
+
+          // A fresh page, as a fresh browser context: its first Send after the agent list arrived.
+          const page = yield* open(desktop)
+          // Reloaded with a listener on its socket: the send waits until the agent list (the default agent, which has no
+          // model) has reached the page, the state the QA page was in. A send before it named no agent and always worked.
+          const listed = Effect.promise(
+            () =>
+              new Promise<void>(resolve =>
+                page.on('websocket', socket =>
+                  socket.on('framereceived', frame => {
+                    if (String(frame.payload).includes('"isDefault":true')) resolve()
+                  }),
+                ),
+              ),
+          )
+          yield* Effect.all([listed, Effect.promise(() => page.reload())], { concurrency: 'unbounded' })
+          yield* seeAttached(page, '#connection[data-status="connected"]')
+          yield* seeAttached(page, '#message-draft')
+          yield* seeAttached(page, '#model-chip')
+          yield* Effect.promise(() => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))))
+          yield* Effect.promise(() => page.locator('#message-draft').fill(prompt))
+          yield* Effect.promise(() => page.locator('#message-draft').press('Enter'))
+
+          // Whichever comes first, the reply or the refusal: the refusal fails at once with what the person saw.
+          const refusal = page.getByText('no model is connected yet')
+          yield* Effect.promise(() => page.locator('#messages', { hasText: 'done' }).or(refusal).first().waitFor({ timeout: 45_000 }))
+          assert.strictEqual(yield* Effect.promise(() => refusal.count()), 0, 'no false no-model refusal')
+          yield* seeText(page, '#messages', 'done')
+          yield* openFolds(page)
+          yield* seeText(page, '#messages', `prompt:${prompt}`)
+          const threads = (yield* Schema.decodeUnknownEffect(Threads)(yield* call('threads.list', {}))).threads
+          assert.strictEqual(threads.length, 1, 'one thread was created')
+          const runs = yield* Schema.decodeUnknownEffect(Runs)(yield* call('runs.list', { threadId: threads[0]?.id ?? '' }))
+          assert.deepStrictEqual(
+            runs.map(run => [run.kind, run.state]),
+            [['agent.external.claude-code', 'completed']],
+            'exactly one run, on the saved Claude Code route',
+          )
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Boots the dev server (Vite + runtime), Chromium with two pages and one fake CLI turn.
+      120_000,
+    )
+  })
+})

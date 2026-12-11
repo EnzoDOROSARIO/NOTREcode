@@ -271,6 +271,18 @@ describe('thread view messages', () => {
     assert.deepInclude(argsOf(steered.commands[0]), { runId: 'run-1', correlationId })
   })
 
+  it('a first send with nothing picked names no agent, model or route, so the server starts the installation’s route', () => {
+    const context = ThreadViewMessage.ReceivedContext({ me: 'alice', agentId: 'default', model: '', agents: {} })
+    const fresh = send({ ...threadViewInitial('', ''), draft: 'Hi' }, context).model
+    const created = send(fresh, { _tag: 'Submitted' })
+    const sent = send(created.model, ThreadViewMessage.CreatedThread({ threadId: 't9', title: 'Hi', text: 'Hi', correlationId: '' }))
+    assert.deepInclude(argsOf(sent.commands[0]), { threadId: 't9', agentId: '', model: '', route: null })
+    const existing = send({ ...threadViewInitial('t1', 'Fix login'), draft: 'Again' }, context).model
+    assert.deepInclude(argsOf(send(existing, { _tag: 'Submitted' }).commands[0]), { agentId: '', model: '', route: null })
+    const picked = openThread(fresh, 't2', 'Picked', { id: 'codex', model: 'codex/gpt-6-sol' })
+    assert.deepInclude(argsOf(send({ ...picked, draft: 'Go' }, { _tag: 'Submitted' }).commands[0]), { agentId: 'codex', model: 'codex/gpt-6-sol' })
+  })
+
   it('a run that settles without a TurnFinished (an external CLI runtime) still gives the composer Send back', () => {
     const busy = {
       ...threadViewInitial('t1', 'Fix login'),
