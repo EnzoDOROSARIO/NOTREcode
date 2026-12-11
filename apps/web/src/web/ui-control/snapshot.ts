@@ -44,6 +44,7 @@ interface WebThreadTab {
   readonly threadView: {
     readonly threadId: string
     readonly draft: string
+    readonly answering: string
     readonly busy: boolean
     readonly pending: ReadonlyArray<unknown>
     readonly starters: ReadonlyArray<{ readonly id: string }>
@@ -85,6 +86,8 @@ export class WebItems {
   static readonly approvals = 'approvals'
   static readonly reviews = 'reviews'
   static readonly runs = 'runs'
+  /** The Answering chip, present while Send answers a question instead of posting a message. */
+  static readonly answering = 'answering'
   /** The tool rows the reader opened; `selected` is the row's expanded state. */
   static readonly tools = 'tools'
   /** The timeline's own rows: `earlier`, while a page before the loaded ones is left to read. */
@@ -178,6 +181,7 @@ const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> =>
     ...(runControl.pendingApproval === null ? [] : rows(WebItems.approvals, [runControl.pendingApproval.key])),
     ...(review === null || (review.status !== 'pending' && review.status !== 'reviewing') ? [] : rows(WebItems.reviews, [review.id])),
     ...(threadView.busy && runControl.runId !== '' ? rows(WebItems.runs, [runControl.runId]) : []),
+    ...(threadView.answering === '' ? [] : rows(WebItems.answering, ['answering'])),
     // The tool rows the reader opened: a driver reads a row's expanded state off `selected`, and toggles it by `callId`.
     ...threadView.expanded.map(callId => marked(WebItems.tools, callId, true)),
     // A page before the loaded ones is left to read (the timeline reads it as the reader nears the top, or on

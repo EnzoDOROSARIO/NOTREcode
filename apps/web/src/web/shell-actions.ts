@@ -2684,6 +2684,7 @@ export const paletteless = {
   'composer.attach': 'the palette has no file contents; it lists Attach files (page.composer.pickFiles)',
   'composer.removeattachment': 'each attached file has its own × button in the tray',
   'composer.sendnow': 'the message box has its own interrupt-and-send button, and ⌘/Ctrl+Enter',
+  'composer.answering.close': 'the Answering chip above the message box has its own × button',
   'timeline.tool.toggle': 'each tool row’s head is the toggle',
   'timeline.message.lines': 'each long message has its own button',
   'timeline.calls.toggle': 'each group of tool calls has its own head',

@@ -24,7 +24,13 @@ const byId = new Map(commands.map(command => [command.id, command]))
 
 /** The shell with one thread tab focused on `t1`, its gates as the options name them. */
 const page = (
-  options: { readonly draft?: string; readonly busy?: boolean; readonly expanded?: ReadonlyArray<string>; readonly earlier?: number } = {},
+  options: {
+    readonly draft?: string
+    readonly answering?: string
+    readonly busy?: boolean
+    readonly expanded?: ReadonlyArray<string>
+    readonly earlier?: number
+  } = {},
 ): ShellModel => {
   const shell = bootModel()
   const panel = showThread(ThreadPanelPart.init().model, {
@@ -38,6 +44,7 @@ const page = (
     threadView: {
       ...panel.threadView,
       draft: options.draft ?? '',
+      answering: options.answering ?? '',
       busy: options.busy ?? false,
       expanded: options.expanded ?? [],
       earlier: options.earlier ?? null,
@@ -95,6 +102,18 @@ describe('the thread’s click-only rows as commands', () => {
     assert.isTrue(byId.get(WebCommands.id('timeline.earlier'))?.allows(frame({ earlier: 41 })))
     const settings = { ...page({}), settings: { ...bootModel().settings, isOpen: true } }
     assert.isTrue(byId.get(WebCommands.id('settings.expand'))?.allows(webUiSnapshot(settings, place, 1)))
+  })
+
+  it('offers closing the Answering chip only while it is drawn', () => {
+    const close = byId.get(WebCommands.id('composer.answering.close'))
+    const answering = frame({ answering: 'codex' })
+    assert.deepEqual(close?.affects, [`items.${WebItems.answering}`])
+    assert.isFalse(close?.allows(frame()))
+    assert.isTrue(close?.allows(answering))
+    assert.deepEqual(
+      answering.items.filter(item => item.list === WebItems.answering),
+      [{ list: WebItems.answering, id: 'answering' }],
+    )
   })
 
   it('reads back which tool rows are open, that an earlier page is left, and the dialog’s size', () => {
