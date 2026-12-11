@@ -1,7 +1,12 @@
 {
   "name": "maocode",
   "private": true,
+  "description": "Our coding harness. Every part is a plugin — yours to swap.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/astahmer/maocode.git"
+  },
   "type": "module",
   "scripts": {
     "check": "node tooling/check-changed/main.ts",
