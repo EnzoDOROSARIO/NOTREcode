@@ -163,12 +163,14 @@ export const waitConnected = (options: {
 
 /**
  * One interaction before a capture, in the order the flags gave it: visible text (`--click`), a CSS selector
- * (`--select`), or an ARIA role and exact accessible name (`--role tab:Usage`). Selector and role steps refuse anything
- * but exactly one visible match, searched in the topmost open dialog first.
+ * (`--select`), a selector and the text typed into it (`--type`), or an ARIA role and exact accessible name
+ * (`--role tab:Usage`). Selector, type and role steps refuse anything but exactly one visible match, searched in the
+ * topmost open dialog first.
  */
 export type ShotStep =
   | { readonly kind: 'text'; readonly text: string }
   | { readonly kind: 'select'; readonly selector: string }
+  | { readonly kind: 'type'; readonly selector: string; readonly text: string }
   | { readonly kind: 'role'; readonly role: string; readonly name: string }
 
 /** The last open dialog in DOM order, the one drawn on top; nothing when none is open. */
@@ -338,7 +340,9 @@ const runSteps = async (page: Page, steps: ReadonlyArray<ShotStep>): Promise<voi
         ? `--click '${step.text}'`
         : step.kind === 'select'
           ? `--select '${step.selector}'${where}`
-          : `--role '${step.role}:${step.name}'${where}`
+          : step.kind === 'type'
+            ? `--type '${step.selector}=${step.text}'${where}`
+            : `--role '${step.role}:${step.name}'${where}`
     try {
       switch (step.kind) {
         case 'text':
@@ -346,6 +350,11 @@ const runSteps = async (page: Page, steps: ReadonlyArray<ShotStep>): Promise<voi
           break
         case 'select':
           await clickAndAwaitDialog(page, await onlyVisible(dialog === undefined ? page.locator(step.selector) : dialog.locator(step.selector)))
+          break
+        // `fill` replaces whatever the field held and fires its input event, so a filter narrows to the typed text and a
+        // person's next step (or the shot itself) reads the filtered list, not the whole one.
+        case 'type':
+          await (await onlyVisible(dialog === undefined ? page.locator(step.selector) : dialog.locator(step.selector))).fill(step.text)
           break
         case 'role': {
           const role = roleOf(step.role)

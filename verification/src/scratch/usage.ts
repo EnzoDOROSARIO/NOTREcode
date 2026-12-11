@@ -9,7 +9,7 @@ export class UsageError extends Schema.TaggedError<UsageError>()('UsageError', {
 export interface Parsed {
   readonly command: string | undefined
   readonly flags: ReadonlyMap<string, string>
-  /** `--click`, `--select` and `--role` in the order they were given: one ordered list per viewport. */
+  /** `--click`, `--select`, `--type` and `--role` in the order they were given: one ordered list per viewport. */
   readonly steps: ReadonlyArray<ShotStep>
   /** `--config key=value`, every one in order: `up` writes each through `mao config set` before the server boots. */
   readonly configs: ReadonlyArray<string>
@@ -38,21 +38,25 @@ One scripted scratch maocode instance: web + kernel on --port 0, its own MAOCODE
                                            run the real CLI on the scratch home; appended to <evidence>/cli.txt;
                                            --pass-env hands this call those variables too, as up does
   shot --dir <dir> --name <n> [--at /path] [--expect <text>] [--click <text>]
-                                           [--select <css>] [--role <role>:<name>] [--phone-tap <button>]
+                                           [--select <css>] [--type <css>=<text>] [--role <role>:<name>] [--phone-tap <button>]
                                            [--viewport desktop|phone|both]
                                            full-page screenshots <evidence>/<n>-<viewport>.png;
-                                           --click/--select/--role run in the order given, on every viewport, before the
-                                           shot; --click opens what that text names first (a sidebar thread, so its timeline
-                                           is shown); --select clicks the one visible element that CSS selector matches;
-                                           --role clicks the one visible element with that ARIA role and exact accessible name
-                                           (like --role tab:Usage); both search the topmost open dialog first when one is open,
-                                           and fail naming the selector/role unless exactly one visible element matches;
+                                           --click/--select/--type/--role run in the order given, on every viewport, before
+                                           the shot; --click opens what that text names first (a sidebar thread, so its
+                                           timeline is shown); --select clicks the one visible element that CSS selector
+                                           matches; --type fills that one visible element and types the text after the
+                                           first = ('#search=foo'; text that holds one is quoted, "#search='a=b'"), so a
+                                           filter or a search box opens filtered before the shot; --role clicks the one
+                                           visible element with that ARIA role and exact accessible name (like
+                                           --role tab:Usage); all of them search the topmost open dialog first when one
+                                           is open, and fail naming the selector/role unless exactly one visible
+                                           element matches;
                                            --phone-tap Threads opens the phone's thread list first
   shot --dir <dir> --feature <plugin>/<id> [--update]
                                            walk the feature's \`reach\` (at/expect/phoneTap) at both viewports, name the
                                            pair <plugin>-<id>; --update copies it onto the feature's screenshot proof
   shot --url <url> --token secret:ALIAS …  drive an already-running \`mao serve\` on another machine (e.g. over Tailscale):
-                                           --name/--feature, --at, --expect, --click, --select, --role, --phone-tap and
+                                           --name/--feature, --at, --expect, --click, --select, --type, --role, --phone-tap and
                                            --viewport work as above.
                                            The remote web page is used as is when it serves the app; otherwise the repo's
                                            web app is served locally against that transport. The token is read from
@@ -82,6 +86,7 @@ const valued = new Set([
   '--expect',
   '--click',
   '--select',
+  '--type',
   '--role',
   '--phone-tap',
   '--viewport',
@@ -122,6 +127,20 @@ const splitRole = (value: string) => {
   return Option.some([role, name] as const)
 }
 
+/**
+ * `<selector>=<text>` as `--type` takes it. The first `=` splits the two, so text that itself holds one is quoted
+ * (`#search='a=b'`) and loses that pair of quotes; a missing or empty selector is the mistake to name.
+ */
+const splitType = (value: string) => {
+  const equals = value.indexOf('=')
+  if (equals === -1) return Option.none<readonly [string, string]>()
+  const selector = value.slice(0, equals).trim()
+  if (selector === '') return Option.none<readonly [string, string]>()
+  const text = value.slice(equals + 1)
+  const quoted = text.length >= 2 && text.startsWith("'") && text.endsWith("'")
+  return Option.some([selector, quoted ? text.slice(1, -1) : text] as const)
+}
+
 export const parse = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const flags = new Map<string, string>()
@@ -146,6 +165,14 @@ export const parse = (args: ReadonlyArray<string>) =>
               hint: `Pass the selector as one quoted argument, like --select '#open-settings' or --select '[data-settings-panel]'. ${usage}`,
             })
           steps.push({ kind: 'select', selector: value })
+        } else if (arg === '--type') {
+          const split = splitType(value)
+          if (Option.isNone(split))
+            return yield* new UsageError({
+              message: `--type ${value} is not <selector>=<text>`,
+              hint: `Pass --type '<css>=<text>', like --type '#thread-search=typescript': the first = separates the CSS selector from the text typed into the one visible element it matches, and text that itself holds one is quoted, like --type '#thread-search=\\'a=b\\''. ${usage}`,
+            })
+          steps.push({ kind: 'type', selector: split.value[0], text: split.value[1] })
         } else if (arg === '--role') {
           const split = splitRole(value)
           if (Option.isNone(split))

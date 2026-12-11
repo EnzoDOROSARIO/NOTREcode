@@ -23,6 +23,37 @@ it.effect('preserves repeated interaction flags in the order they were given', (
   }),
 )
 
+it.effect('--type fills the one element its selector names, in the order it was given, and keeps the text after the first =', () =>
+  Effect.gen(function* () {
+    const parsed = yield* parse(['shot', '--type', '#thread-search=typescript', '--click', 'Menu', '--type', "#thread-search='a=b'"])
+    expect(parsed.steps).toEqual([
+      { kind: 'type', selector: '#thread-search', text: 'typescript' },
+      { kind: 'text', text: 'Menu' },
+      { kind: 'type', selector: '#thread-search', text: 'a=b' },
+    ])
+    // An empty text is a real step: it clears a field that starts filtered.
+    const cleared = yield* parse(['shot', '--type', '#thread-search='])
+    expect(cleared.steps).toEqual([{ kind: 'type', selector: '#thread-search', text: '' }])
+  }),
+)
+
+it.effect('--type refuses a value without a selector or an =, naming the shape to pass', () =>
+  Effect.gen(function* () {
+    for (const value of ['typescript', '=typescript', '  =typescript']) {
+      const refused = yield* Effect.result(parse(['shot', '--name', 'x', '--type', value]))
+      expect(refused._tag, value).toBe('Failure')
+      if (refused._tag === 'Failure') {
+        expect(refused.failure._tag).toBe('UsageError')
+        expect(refused.failure.message).toContain(`--type ${value} is not <selector>=<text>`)
+        expect(refused.failure.hint).toContain("--type '#thread-search=typescript'")
+      }
+    }
+    const missing = yield* Effect.result(parse(['shot', '--name', 'x', '--type']))
+    expect(missing._tag).toBe('Failure')
+    if (missing._tag === 'Failure') expect(missing.failure.message).toBe('--type needs a value')
+  }),
+)
+
 it.effect('--role refuses a value that is not <role>:<name>, naming the shape to pass', () =>
   Effect.gen(function* () {
     for (const value of ['Usage', ':Usage', 'tab:', ' :Usage']) {

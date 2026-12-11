@@ -66,16 +66,20 @@ $S gc --dry-run                          # lists instances whose owner died or l
 4. `shot` waits for the live connection and for `--expect` to be **visible** before shooting; on failure it saves
    `<name>-<viewport>-failed.png`: look at it first. `--click <text>` clicks that exact text first, which is how a
    screenshot opens a thread's timeline (click its sidebar row) rather than the new-thread page.
-5. `--click`, `--select <css>` and `--role <role>:<name>` form one ordered list, run in flag order on **every** viewport.
-   `--select '#open-settings'` clicks the one visible element that selector matches; `--role 'tab:Usage'` clicks the one
-   visible element with that ARIA role and exact accessible name. Both search the topmost open dialog first, so a tab
-   inside Settings is never confused with the rail tab behind it, and both refuse, naming the selector or role, when
-   nothing or more than one visible element matches. Reach Settings › Usage on both viewports (a phone opens its Menu
-   drawer first; the selector and role steps are the same list):
+5. `--click`, `--select <css>`, `--type <css>=<text>` and `--role <role>:<name>` form one ordered list, run in flag
+   order on **every** viewport. `--select '#open-settings'` clicks the one visible element that selector matches;
+   `--type '#config-search=token'` fills that one visible element with the text after the first `=` (a search box, a
+   filter, a field), quoting text that itself holds one: `--type "#config-search='a=b'"`; `--role 'tab:Usage'` clicks
+   the one visible element with that ARIA role and exact accessible name. All of them search the topmost open dialog
+   first, so a tab inside Settings is never confused with the rail tab behind it, and all refuse, naming the selector or
+   role, when nothing or more than one visible element matches. Reach Settings › Usage on both viewports (a phone opens
+   its Menu drawer first; the steps are the same list), and show a filtered Settings list with a typed query:
 
    ```sh
    $S shot --name settings-usage --phone-tap Menu --select '#open-settings' --role 'tab:Usage' \
      --expect "No model calls recorded per thread yet."
+   $S shot --name settings-token-filter --select '#open-settings' --type '#config-search=token' \
+     --expect "Token"
    ```
 
 6. On a phone (390×844) the thread list is the `Threads` switcher item, not a sidebar: pass `--phone-tap Threads`.
