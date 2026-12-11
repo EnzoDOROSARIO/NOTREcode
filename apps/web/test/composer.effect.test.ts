@@ -205,6 +205,9 @@ describe('the composer reports what the person does', () => {
       s.expect(Locator.attr('data-image-number')).toHaveCount(2)
       s.expect(Locator.inside(second, HtmlLocator.role('button', { name: 'Open Image 2, diagram.webp' }))).toExist()
       s.expect(Locator.inside(second, Locator.attr('data-part', 'file-meta'))).toHaveCount(0)
+      // Owner 2026-12-11: which thumbnail is `@Image2` reads off the thumbnail itself, as in the gallery's strip.
+      s.expect(Locator.inside(second, Locator.attr('data-part', 'image-number'))).toHaveText('2')
+      s.expect(second).toHaveAttribute('data-tip', 'Image 2 · diagram.webp · 4 KB')
       s.click(HtmlLocator.role('button', { name: 'Open Image 2, diagram.webp' })).emitted(ComposerTrayEvents.OpenedPending({ index: 2 }))
     }),
   )

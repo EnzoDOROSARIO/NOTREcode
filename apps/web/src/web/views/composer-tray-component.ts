@@ -69,7 +69,27 @@ const styles = {
     flex: 'none',
     width: '64px',
     height: '64px',
-    _hover: { '& > [data-part="tray-remove"]': { opacity: 1 } },
+    _hover: { '& > [data-part="tray-remove"], & > [data-part="image-number"]': { opacity: 1 } },
+    '&:focus-within > [data-part="image-number"]': { opacity: 1 },
+  }),
+  /** The number its `@Image` token names, as the gallery's strip prints it: shown under the pointer or the focus. */
+  imageNumber: css.class({
+    position: 'absolute',
+    left: '3px',
+    bottom: '3px',
+    minWidth: '16px',
+    paddingInline: 0.5,
+    borderRadius: 'sm',
+    backgroundColor: 'bg-inverse',
+    color: 'fg-inverse',
+    fontSize: '2xs',
+    lineHeight: 'tight',
+    textAlign: 'center',
+    fontVariantNumeric: 'tabular-nums',
+    pointerEvents: 'none',
+    opacity: 0,
+    transition: 'opacity 120ms ease-out',
+    touch: { opacity: 1 },
   }),
   // DSH's thumbnail: a 64 px square, a half-pixel quiet edge, a 6 px radius and the zoom cursor.
   thumbnail: css.class({
@@ -187,7 +207,7 @@ export const ComposerTray = TrayDef.make({
           .key(file.imageRef ?? `${index}:${file.name}`)
           .class(styles.imageItem)
           .attr('data-part', 'pending-file')
-          .attr('data-tip', `${file.name} · ${size}`)
+          .attr('data-tip', `Image ${String(number)} · ${file.name} · ${size}`)
           .attr('data-image-number', String(number))
           .children(
             h.button
@@ -196,6 +216,7 @@ export const ComposerTray = TrayDef.make({
               .attr('aria-label', `Open Image ${number}, ${file.name}`)
               .on('click', ComposerTrayMessage.OpenedPending({ index }))
               .children(h.img.class(styles.image).attr('src', file.dataUrl).attr('alt', '')),
+            h.span.class(styles.imageNumber).attr('data-part', 'image-number').attr('aria-hidden', 'true').children(String(number)),
             remove(styles.imageRemove),
           )
       return h.li
