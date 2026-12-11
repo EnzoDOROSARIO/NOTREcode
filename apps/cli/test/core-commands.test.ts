@@ -25,8 +25,7 @@ const coreCommands = {
   'repl.ts': 'keep: the REPL entry',
   'replay.ts': 'keep: `mao replay` records and plays a session offline, with no kernel reached',
   'serve-install.ts': 'keep: `mao serve install` writes the service unit',
-  'serve-restart-client.ts':
-    'keep: `mao serve restart` starts a local takeover from the invoking entry before booting a kernel; --same-binary invokes serve.restart instead',
+  'serve-replace.ts': 'keep: `mao serve` meeting another build starts a local takeover from the invoking entry before booting a kernel',
   'serve-restart.ts':
     'keep: the managed-service restart an update owes is a module the update path calls, not a command (`mao serve install` keeps its own beside it)',
   'serve.ts': 'keep: `mao serve` entry',

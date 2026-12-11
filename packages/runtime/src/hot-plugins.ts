@@ -191,7 +191,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
     const path = yield* Path.Path
     const digest = yield* Digest.Digest
     const packages = yield* hotPackages
-    if (packages.length === 0) return yield* options.report('hot: no built-in plugin sources to watch (a bundle has none); edits need mao serve restart')
+    if (packages.length === 0) return yield* options.report('hot: no built-in plugin sources to watch (a bundle has none); edits need mao serve --restart')
     const graphs = yield* Ref.make(new Map<string, ModuleGraph>())
     /** The packages whose last save was kept out, with the problem their health entry is keyed on. */
     const failing = yield* Ref.make(new Map<string, string>())
@@ -459,7 +459,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
     const baseline = yield* Ref.make<Baseline | undefined>(undefined)
     const handOver = (file: string) =>
       Effect.gen(function* () {
-        if (options.onCoreEdit === undefined) return yield* options.report(`hot: ${file} is core code; it applies after mao serve restart`)
+        if (options.onCoreEdit === undefined) return yield* options.report(`hot: ${file} is core code; it applies after mao serve --restart`)
         if (yield* Ref.getAndSet(handedOver, true)) return
         const since = yield* Clock.currentTimeMillis
         const paths = yield* listCore
@@ -517,7 +517,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
           Stream.map(event => (path.isAbsolute(event.path) ? event.path : path.join(core.directory, event.path))),
           Stream.filter(core.matches),
           Stream.catch(error =>
-            Stream.fromEffect(options.report(`hot: ${core.directory} is not watched (${error.message}); its edits need mao serve restart`)).pipe(
+            Stream.fromEffect(options.report(`hot: ${core.directory} is not watched (${error.message}); its edits need mao serve --restart`)).pipe(
               Stream.tap(() => Effect.sync(onReady)),
               Stream.drain,
             ),
@@ -537,7 +537,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
           Stream.filter(event => isSourceFile(path.relative(hot.source, event.file))),
           // A package whose directory cannot be watched is left out and said so; the others keep reloading.
           Stream.catch(error =>
-            Stream.fromEffect(options.report(`hot: ${hot.name} is not watched (${error.message}); its edits need mao serve restart`)).pipe(
+            Stream.fromEffect(options.report(`hot: ${hot.name} is not watched (${error.message}); its edits need mao serve --restart`)).pipe(
               Stream.tap(() => Effect.sync(onReady)),
               Stream.drain,
             ),

@@ -78,7 +78,7 @@ export interface StartServerOptions extends ServerSettings {
   readonly kernel: KernelShape
   /** The process's connection registry when it tracks clients (the server-clients plugin); absent keeps today's path. */
   readonly connections?: ConnectionRegistry | undefined
-  /** Take the port over from the server that holds it (`mao serve --takeover`): see `ServerHandoff`. */
+  /** Take the port over from the server that holds it (`mao serve --restart`): see `ServerHandoff`. */
   readonly handoff?: ServerHandoff | undefined
 }
 

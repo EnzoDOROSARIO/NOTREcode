@@ -18,7 +18,7 @@ const field = '\u001f'
 const record = '\u001e'
 /** The changelog lists this many upstream revisions; `behind` still counts every one. */
 const listed = 200
-const restart = 'mao serve restart   # the new build takes the port over; turns in progress finish first'
+const restart = 'mao serve   # the new build takes the port over; turns in progress finish first'
 const hint = 'Check that git (and jj for a jj checkout) is installed and that the checkout is a repository, then try again.'
 
 const failed = (message: string, next = hint) => new ForkSyncFailed({ message, hint: next })

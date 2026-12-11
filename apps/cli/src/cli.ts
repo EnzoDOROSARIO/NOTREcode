@@ -292,25 +292,6 @@ const serveInstall = Command.make(
     ),
 ).pipe(described('serve install'))
 
-const serveRestartCommand = Command.make(
-  'restart',
-  {
-    sameBinary: Flag.Boolean('same-binary').pipe(
-      Flag.withDefault(false),
-      Flag.withDescription('Use the running server’s entry and environment instead of this CLI’s.'),
-    ),
-    open: Flag.Boolean('open').pipe(
-      Flag.withDefault(false),
-      Flag.withDescription('Open the one-use login link in the default browser once the new server serves.'),
-    ),
-  },
-  config =>
-    run(
-      () => import('./commands/serve-restart-client.ts'),
-      module => module.restartServe({ open: config.open, sameBinary: config.sameBinary }),
-    ),
-).pipe(described('serve restart'))
-
 const serve = Command.make(
   'serve',
   {
@@ -320,21 +301,22 @@ const serve = Command.make(
         'Address to bind instead of server.host. Loopback or a tailnet address with no server.tokens mints the owner token; anything else refuses.',
       ),
     ),
-    takeover: Flag.Boolean('takeover').pipe(
+    restart: Flag.Boolean('restart').pipe(
       Flag.withDefault(false),
       Flag.withDescription(
-        'Replace the `mao serve` this home runs on its port: boot first, take the port over, and let the old one finish its turns and exit (what `mao serve restart` starts).',
+        'Replace the `mao serve` this home runs even when it is this build (a wedged server): a new one boots, takes the port over, and the old one finishes its turns and exits.',
       ),
+    ),
+    successor: Flag.Boolean('successor').pipe(
+      Flag.withDefault(false),
+      Flag.withHidden,
+      Flag.withDescription('Internal: the server a takeover starts, which takes the port over in this process.'),
     ),
     hot: Flag.Boolean('hot').pipe(
       Flag.withDefault(false),
       Flag.withDescription(
         'From a source checkout: reload a built-in plugin in this server when its source is saved, keeping every connection and run. An edit that fails keeps the version serving and shows in mao health list.',
       ),
-    ),
-    noTakeover: Flag.Boolean('no-takeover').pipe(
-      Flag.withDefault(false),
-      Flag.withDescription('Refuse when this home already runs a `mao serve`, even an older build of it, instead of opening or taking it over.'),
     ),
     open: Flag.Boolean('open').pipe(Flag.withDefault(false), Flag.withDescription('Open the one-use login link in the default browser once it is printed.')),
   },
@@ -345,13 +327,13 @@ const serve = Command.make(
         module.runServe({
           port: Option.getOrUndefined(config.port),
           host: Option.getOrUndefined(config.host),
-          takeover: config.takeover,
-          noTakeover: config.noTakeover,
+          restart: config.restart,
+          successor: config.successor,
           open: config.open,
           hot: config.hot,
         }),
     ),
-).pipe(described('serve'), Command.withSubcommands([serveInstall, serveRestartCommand]))
+).pipe(described('serve'), Command.withSubcommands([serveInstall]))
 
 /**
  * The shared terminal server's hidden entry point: one daemon per home, build and secret set, spawned on demand by the

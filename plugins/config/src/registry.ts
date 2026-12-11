@@ -191,7 +191,7 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
   },
   {
     path: ['server', 'restartReadyMs'],
-    description: 'How long `mao serve restart` waits for the next server before it reports that the old one keeps serving, in milliseconds.',
+    description: 'How long `mao serve` waits for the next server of a takeover before it reports that the old one keeps serving, in milliseconds.',
     default: 120_000,
   },
   {

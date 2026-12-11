@@ -850,42 +850,42 @@ Recorded: [artifacts/upgrade.txt](artifacts/upgrade.txt) (check with a pending m
 older than the data). `mao` does not replace a nix, npm or binary install itself: it prints the command (plans/13-cli.md
 open question 6).
 
-### Restarting `mao serve` without interrupting anything
+### One `mao serve`
 
-`mao serve restart` starts `mao serve --takeover` from the CLI entry and environment you invoked. It waits until the
-successor serves, then prints the old → new version and a fresh login link. Use `--same-binary` to have the running
-server launch its own entry with its own environment instead, through the same `serve.restart` operation used by the
-web Update panel. Either way, the successor writes to `<home>/logs/serve.log`, boots its kernel, takes `servers/serve.lock`,
-and binds the same port once the old server lets go (SIGUSR2). The old one stops accepting, so open pages reconnect and
-resume their streams, finishes every run it drives (external CLI turns included) and exits; past
-`MAOCODE_SERVE_DRAIN_MS` (default 15 min) it interrupts the rest, and the successor resumes them from the journal. A
-build swapped in place by `mao-update` (`dist-swap.ts`) keeps the old server's lazy chunks until it exits.
+`mao serve` is the only command that starts, opens or replaces this home's server (`src/commands/serve.ts`). A home runs
+one server, because two would run its triggers and schedules twice, and every record names the build that wrote it
+(`servers/served.json`, schema 3), so:
+
+1. **Nothing serves**: it starts and stays in the foreground.
+2. **The same build serves**: it prints `already running at <url>` and a one-use login link minted by that server (the
+   store the code belongs in is its own), then exits 0; `--json` says `alreadyRunning: true`. A `--port`/`--host` it
+   cannot honour is named on the same line, never ignored in silence.
+3. **Another build serves**, older or newer (`relationOf`, `src/shared-server/build-id.ts`; a source checkout compares
+   its commit with the one the server recorded): it is replaced without interrupting anything, then the command prints
+   the old → new version and a fresh login link and exits (`src/commands/serve-replace.ts`).
+4. **`--restart`** replaces the same build too: the one case with no automatic trigger, a wedged server.
+
+`--open` opens the printed login link in the default browser (`src/browser-open.ts`: `BROWSER` when set, the platform
+opener otherwise, never from a test's own pipe).
+
+The replacement is a successor started from the CLI entry and environment you invoked. It writes to
+`<home>/logs/serve.log`, boots its kernel, takes `servers/serve.lock`, and binds the same port once the old server lets
+go (SIGUSR2). The old one stops accepting, so open pages reconnect and resume their streams, finishes every run it drives
+(external CLI turns included) and exits; past `MAOCODE_SERVE_DRAIN_MS` (default 15 min) it interrupts the rest, and the
+successor resumes them from the journal. The web Update panel and a `--hot` core edit run the same handoff from inside the
+server through the `serve.restart` operation, with the server's own entry. A build swapped in place by `mao-update`
+(`dist-swap.ts`) keeps the old server's lazy chunks until it exits.
 
 The old server watches its successor for `server.probationMs` (default 30 s; `MAOCODE_SERVE_PROBATION_MS` overrides it)
 and starts no new run meanwhile. A successor that dies before it binds, or within that window, gives the port back: the
 old server binds the same address again, names itself in the lock and in `servers/served.json`, starts work again and
-takes back the runs the successor leased once their leases lapse; `mao serve restart` says the new server stopped and
-names its log. Proof: [two Node bundle versions](artifacts/serve-restart-version.txt) and
-[`serve-takeover.system.test.ts`](test/serve-takeover.system.test.ts) (caller source SHA, and rollback after a successor
-is killed at boot or just after it binds). Design: plans/03-harness.md "Zero-downtime `mao serve` restart".
+takes back the runs the successor leased once their leases lapse; `mao serve` says the new server stopped and names its
+log. `mao serve` waits `server.restartReadyMs` (2 min by default) for the successor.
 
-### Running `mao serve` when one already runs
-
-A home runs one server, because two would run its triggers and schedules twice. `mao serve` on such a home therefore
-works instead of refusing (`src/commands/serve.ts`): every record names the build that wrote it
-(`servers/served.json`, schema 3), so:
-
-1. The same build — or a newer one than this CLI (`relationOf`, `src/shared-server/build-id.ts`) — prints
-   `already running at <url>` and a one-use login link minted by that server (the store the code belongs in is its own),
-   then exits 0. A `--port`/`--host` it cannot honour is named on the same line, never ignored in silence.
-2. An older build, or one no timestamp can order (a source run, a record written before the stamp), is taken over
-   exactly as `mao serve restart` does: handoff, drain, and a rollback that returns the home's claim to the server it
-   displaced when this one fails before binding.
-3. `--no-takeover` keeps the refusal. `--open` opens the printed login link in the default browser
-   (`src/browser-open.ts`: `BROWSER` when set, the platform opener otherwise, never from a test's own pipe).
-   `mao serve restart` prints its own fresh link for the same reason.
-
-Proof: `test/serve-once.system.test.ts` (sources) and `test/serve-running.system.test.ts` (the bundle).
+Proof: `test/serve-once.system.test.ts` (sources), `test/serve-running.system.test.ts` (the bundle: same build,
+`--restart`, an older and a newer build) and [`serve-takeover.system.test.ts`](test/serve-takeover.system.test.ts) (a
+checkout at another commit, a turn in flight, rollback after a successor is killed at boot or just after it binds).
+Design: plans/03-harness.md "Zero-downtime `mao serve` restart".
 
 ## Backup and plugin scaffolds
 

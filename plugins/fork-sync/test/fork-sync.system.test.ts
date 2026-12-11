@@ -138,7 +138,7 @@ describe('fork-sync against real git', () => {
         assert.strictEqual(done.status.behind, 0)
         assert.strictEqual(done.status.ahead, 2, 'its own revision and the merge')
         assert.isFalse(done.status.due)
-        assert.include(done.next.join('\n'), 'mao serve restart')
+        assert.include(done.next.join('\n'), 'mao serve')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )

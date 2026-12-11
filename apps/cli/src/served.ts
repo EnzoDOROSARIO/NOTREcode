@@ -104,11 +104,11 @@ const record = (options: { readonly home: string; readonly url: string; readonly
     yield* fs.writeFileString(`${file}.${String(host.pid)}.tmp`, JSON.stringify(address), { mode: 0o600 })
     yield* fs.rename(`${file}.${String(host.pid)}.tmp`, file)
   }).pipe(
-    // The record is how another command finds this server (`mao web login`, `mao serve restart`): a boot that cannot
+    // The record is how another command finds this server (`mao web login`, `mao serve --restart`): a boot that cannot
     // write it still serves, but says so instead of leaving those commands waiting on a file that never appears.
     Effect.catchCause(cause =>
       Effect.logWarning(
-        `served record: ${options.home}/servers/served.json could not be written, so \`mao web login\` and \`mao serve restart\` will not find this server at ${options.url}; check that ${options.home} is writable`,
+        `served record: ${options.home}/servers/served.json could not be written, so \`mao web login\` and \`mao serve --restart\` will not find this server at ${options.url}; check that ${options.home} is writable`,
         cause,
       ),
     ),
@@ -306,7 +306,7 @@ const heldBy = (options: { readonly home: string; readonly pid: number; readonly
  * the home's triggers, schedules and recorded address. `wx` on the lock decides a race; a lock whose pid died is removed
  * and claimed once. A lock that cannot be read or decoded refuses (fail closed) and names the file.
  *
- * `takeover` (`mao serve --takeover`) claims a home a live server holds: the lock is renamed over with this pid, and the
+ * `takeover` (`mao serve --restart`) claims a home a live server holds: the lock is renamed over with this pid, and the
  * answer is the pid it replaces, which then hands its port over and drains. `None` when nobody held it.
  */
 const claim = (options: { readonly home: string; readonly maoCommand: string; readonly takeover?: boolean }) =>

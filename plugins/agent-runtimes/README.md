@@ -143,7 +143,7 @@ same CLI session.
 ## The keeper: a CLI turn outlives its server
 
 A local CLI turn on an installation with a home (the built-in entry gives it one) runs under a keeper
-(`src/keeper/keeper-main.ts`; `mao __keeper` from a bundle or a binary), so `mao serve restart` does not wait for it
+(`src/keeper/keeper-main.ts`; `mao __keeper` from a bundle or a binary), so `mao serve --restart` does not wait for it
 (plans/03-harness.md, zero-downtime restart):
 
 1. The turn starts one small detached process per run and hands it the CLI's command, directory and whole environment

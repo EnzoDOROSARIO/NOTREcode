@@ -26,7 +26,7 @@ import { setupLeft, startOwnedServe } from './served-app.ts'
  * The web half (S3): under `--hot` the server rebuilds the web UI on save, and the open page swaps the edited view in
  * place, keeping its draft, its window and its socket; a view the server never imports reloads no server code.
  *
- * A core edit (S5): a kernel file saved under `--hot` runs the takeover `mao serve restart` runs, so a server on the new
+ * A core edit (S5): a kernel file saved under `--hot` runs the takeover `mao serve --restart` runs, so a server on the new
  * code takes the address over; the page reconnects without a reload and the turn finishes in the draining one.
  *
  * A swapped view keeps each panel's state (P1): the new build's instance starts from the Model the old one held, decoded

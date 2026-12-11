@@ -89,7 +89,7 @@ describe('Update maocode: the checkout it runs from', () => {
         assert.strictEqual(applied.count, 3)
         assert.notStrictEqual(applied.from, applied.to)
         assert.strictEqual(applied.status.behind, 0)
-        assert.include(applied.next.join('\n'), 'mao serve restart')
+        assert.include(applied.next.join('\n'), 'mao serve')
         assert.strictEqual(yield* git(checkout, 'rev-parse', 'HEAD'), yield* git(checkout, 'rev-parse', 'origin/main'))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
@@ -173,7 +173,7 @@ describe('Update maocode: the checkout it runs from', () => {
         assert.strictEqual(applied.status.behind, 0)
         assert.deepStrictEqual(applied.ran, ['git config maocode.built yes'])
         assert.isNull(applied.problem)
-        assert.deepStrictEqual(applied.next, ['mao serve restart   # the new build takes the port over; turns in progress finish first'])
+        assert.deepStrictEqual(applied.next, ['mao serve   # the new build takes the port over; turns in progress finish first'])
         assert.strictEqual(yield* git(checkout, 'config', 'maocode.built'), 'yes')
         // The working copy sits on the fetched trunk, empty: jj's own history, not a git fast-forward under it.
         assert.strictEqual(yield* jj(checkout, 'log', '--no-graph', '-r', '@-', '-T', 'commit_id'), yield* git(origin, 'rev-parse', 'HEAD'))

@@ -625,7 +625,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: 'trust.grant' },
-  // `mao serve restart` is hand-written (it waits until the new server serves); this entry is the agent tool, the MCP
+  // `mao serve --restart` is hand-written (it waits until the new server serves); this entry is the agent tool, the MCP
   // tool and the palette row of the same operation.
   {
     _tag: 'Tool',

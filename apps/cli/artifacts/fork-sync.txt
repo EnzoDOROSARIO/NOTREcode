@@ -22,4 +22,4 @@ merge: 1 ahead, 3 behind · 3 files · installs: false
 $ mao fork sync --yes
 synced 40fa0aff → a1d2abb9 (merge, 3 revisions)
 next:
-  mao serve restart   # the new build takes the port over; turns in progress finish first
+  mao serve   # the new build takes the port over; turns in progress finish first

@@ -242,7 +242,7 @@ export interface ProfileOptions {
   readonly pluginLoad?: PluginLoad
   /**
    * Overrides `server.host` / `server.port` for this process (the server profile and `mao serve --port` use it);
-   * `handoff` takes a taken port over from the server holding it (`mao serve --takeover`).
+   * `handoff` takes a taken port over from the server holding it (`mao serve --restart`).
    */
   readonly server?: {
     readonly host?: string
@@ -992,7 +992,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             cacheDir: path.join(paths.home, 'cache', 'hot'),
             report: line => Effect.logWarning(line),
             reportHealth,
-            // A core edit runs the takeover `mao serve restart` runs: make-before-break, rolled back if the successor dies.
+            // A core edit runs the takeover `mao serve --restart` runs: make-before-break, rolled back if the successor dies.
             onCoreEdit:
               restartForHot === undefined
                 ? undefined

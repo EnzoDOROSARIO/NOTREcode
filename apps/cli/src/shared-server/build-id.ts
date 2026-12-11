@@ -30,10 +30,21 @@ export const builtAtOf = (id: string): number | undefined => {
  */
 export type BuildRelation = 'same' | 'newer' | 'older' | 'different'
 
-/** Two build ids, ordered when both carry their build time (`mao serve` deciding to take a home over). */
-export const relationOf = (options: { readonly mine: string; readonly theirs: string | undefined }): BuildRelation => {
+/**
+ * Two build ids, ordered when both carry their build time (`mao serve` deciding to take a home over). One source checkout
+ * keeps one id across commits, so two source runs of it are the same build only at the same commit, when both are known.
+ */
+export const relationOf = (options: {
+  readonly mine: string
+  readonly theirs: string | undefined
+  readonly mineCommit?: string | undefined
+  readonly theirsCommit?: string | undefined
+}): BuildRelation => {
   if (options.theirs === undefined) return 'different'
-  if (options.mine === options.theirs) return 'same'
+  if (options.mine === options.theirs) {
+    if (options.mineCommit === undefined || options.theirsCommit === undefined) return 'same'
+    return options.mineCommit.startsWith(options.theirsCommit) || options.theirsCommit.startsWith(options.mineCommit) ? 'same' : 'different'
+  }
   const mine = builtAtOf(options.mine)
   const theirs = builtAtOf(options.theirs)
   if (mine === undefined || theirs === undefined) return 'different'

@@ -1,20 +1,19 @@
 import { Host } from '@maocode/host'
-import { serveRestart, type ServeRestarted } from '@maocode/runtime-contracts/serve-restart'
 import { Duration, Effect, Option, Schedule } from 'effect'
-import { browserOpen } from '../browser-open.ts'
+import type { BrowserOpener } from '../browser-open.ts'
 import { diskConfig } from '../disk-config.ts'
 import { cliErrors } from '../errors.ts'
 import { loginLinkFor, loginLinkLine } from '../login-link.ts'
 import { Output } from '../output.ts'
 import { projectPath } from '../project.ts'
-import { ServerCalls, thinServerTarget } from '../remote.ts'
+import { thinServerTarget } from '../remote.ts'
 import { served, type LiveServer } from '../served.ts'
 import { startSuccessor } from '../serve-successor.ts'
 import { ServerHttp } from '../server-call.ts'
 import { CliSettings } from '../settings.ts'
 
 /**
- * How long `mao serve restart` waits for the next server to serve: `server.restartReadyMs`, 2 minutes by default. A host
+ * How long `mao serve` waits for the next server to serve: `server.restartReadyMs`, 2 minutes by default. A host
  * that booted the successor on a loaded machine can take longer, and the wait is a setting rather than a fixed number.
  */
 const readyWithin = Effect.gen(function* () {
@@ -41,32 +40,29 @@ const serverVersion = Effect.fn('serve restart version')(function* (server: Live
   return Option.getOrNull(found)
 })
 
-export const restartServe = Effect.fn('serve restart command')(function* (options: { readonly open: boolean; readonly sameBinary: boolean }) {
+/**
+ * `mao serve` meeting another build (or `--restart`): start a successor on this CLI's build that takes the port over while
+ * the running one finishes its turns, wait until it serves, then print the version change and a one-use link and exit.
+ */
+export const replaceServe = Effect.fn('serve replace command')(function* (options: {
+  readonly live: LiveServer
+  readonly open: boolean
+  readonly opener: BrowserOpener
+  /** The test owner pipe this command holds: the successor inherits it, so the test that started this owns that one too. */
+  readonly ownerPipe: boolean
+  readonly hot: boolean
+}) {
   const out = yield* Output
   const settings = yield* CliSettings
   const home = yield* served.home
-  const live = yield* served.liveServer(home)
-  if (Option.isNone(live))
-    return yield* cliErrors.failure(
-      'no `mao serve` is running for this home, so there is nothing to restart',
-      'Start one with `mao serve`; under a service manager, `mao serve install --now`.',
-      'server_unreachable',
-    )
-  const previousVersion = yield* serverVersion(live.value)
-  const started: ServeRestarted = yield* options.sameBinary
-    ? thinServerTarget({ url: live.value.url }).pipe(
-        Effect.flatMap(target =>
-          Option.isSome(target)
-            ? ServerCalls.rendered(target.value, serveRestart, {})
-            : cliErrors.failure(
-                'could not resolve credentials for the running server',
-                'Check this home’s server.tokens, or run `mao serve restart` without --same-binary.',
-              ),
-        ),
-      )
-    : startSuccessor({ home, url: live.value.url, previousPid: live.value.pid, hot: live.value.hot, ownerPipe: false }).pipe(
-        Effect.mapError(cliErrors.renderError),
-      )
+  const previousVersion = yield* serverVersion(options.live)
+  const started = yield* startSuccessor({
+    home,
+    url: options.live.url,
+    previousPid: options.live.pid,
+    hot: options.hot,
+    ownerPipe: options.ownerPipe,
+  }).pipe(Effect.mapError(cliErrors.renderError))
   const within = yield* readyWithin
   const ready = yield* nextServer({ home, pid: started.nextPid }).pipe(
     Effect.repeat({ schedule: Schedule.spaced('250 millis'), while: state => state === 'booting' }),
@@ -77,12 +73,12 @@ export const restartServe = Effect.fn('serve restart command')(function* (option
   if (ready === 'gone')
     return yield* cliErrors.failure(
       `the next \`mao serve\` (pid ${String(started.nextPid)}) stopped before it served ${started.url}; pid ${String(started.previousPid)} keeps serving`,
-      `Read why in ${started.log}, fix what it reports, then run \`mao serve restart\` again.`,
+      `Read why in ${started.log}, fix what it reports, then run \`mao serve --restart\`.`,
     )
   if (ready === undefined || ready === 'booting')
     return yield* cliErrors.failure(
       `the next \`mao serve\` (pid ${String(started.nextPid)}) did not serve ${started.url} within ${Duration.format(within)}; pid ${String(started.previousPid)} keeps serving`,
-      `Read why in ${started.log}, fix what it reports, or raise server.restartReadyMs (\`mao config set server.restartReadyMs 300000\`), then run \`mao serve restart\` again.`,
+      `Read why in ${started.log}, fix what it reports, or raise server.restartReadyMs (\`mao config set server.restartReadyMs 300000\`), then run \`mao serve --restart\`.`,
     )
   const nextVersion = yield* serverVersion(ready)
   const link = yield* loginLinkFor(home)
@@ -91,12 +87,12 @@ export const restartServe = Effect.fn('serve restart command')(function* (option
       JSON.stringify({ previousPid: started.previousPid, nextPid: started.nextPid, url: started.url, log: started.log, previousVersion, nextVersion }),
     )
   } else {
-    yield* out.line(`restarted ${started.url}: pid ${String(started.nextPid)} serves it now`)
+    yield* out.line(`took ${started.url} over: pid ${String(started.nextPid)} serves it now`)
     yield* out.line(`version: ${previousVersion ?? 'unknown'} → ${nextVersion ?? 'unknown'}`)
     yield* out.line(`pid ${String(started.previousPid)} finishes the turns it drives, then exits; its log is ${started.log}`)
     if (Option.isSome(link)) yield* out.line(loginLinkLine(link.value))
     else yield* out.status(`web UI: ${started.url} — sign in with: mao web login`)
   }
   if (options.open)
-    yield* browserOpen.open({ url: Option.match(link, { onNone: () => started.url, onSome: each => each.link }), asked: true }).pipe(Effect.asVoid)
+    yield* options.opener({ url: Option.match(link, { onNone: () => started.url, onSome: each => each.link }), asked: true }).pipe(Effect.asVoid)
 })

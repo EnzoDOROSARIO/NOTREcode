@@ -20,7 +20,7 @@ export const startSuccessor = Effect.fn('serve restart start')(
     const words = [
       ...entryWords(host),
       'serve',
-      '--takeover',
+      '--successor',
       '--port',
       address.port,
       '--host',
@@ -61,7 +61,7 @@ export const startSuccessor = Effect.fn('serve restart start')(
     error =>
       new ServeRestartFailed({
         message: `the next \`mao serve\` could not be started: ${error.message}`,
-        hint: 'Check that the installation home is writable, then run `mao serve restart` again; the old server keeps serving meanwhile.',
+        hint: 'Check that the installation home is writable, then run `mao serve --restart`; the old server keeps serving meanwhile.',
       }),
   ),
 )

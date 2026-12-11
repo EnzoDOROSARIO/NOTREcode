@@ -1,4 +1,4 @@
-import { Cause, Deferred, Effect, FileSystem, Option, Path, Queue, Ref, Result, Schedule, Schema, Stream } from 'effect'
+import { Cause, Deferred, type Duration, Effect, FileSystem, Option, Path, Queue, Ref, Result, Schedule, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
 import { inject } from 'vitest'
 import { stopSupervisorOnClose } from './scratch-supervisor.ts'
@@ -297,7 +297,7 @@ export const Lock = Schema.fromJsonString(Schema.Struct({ pid: Schema.Int }))
 
 /**
  * `mao <args>` from the bundle against the scratch home; its exit code and both outputs. `env` reaches what it starts: the
- * server `mao serve restart` boots runs with it.
+ * successor a `mao serve --restart` starts runs with this command's environment.
  */
 export const runMao = (options: {
   readonly bundle: string
@@ -325,7 +325,7 @@ export const runMao = (options: {
  * child's stdin when that child exits, so a pipe written straight to the old server would end with it and take the
  * successor (which inherits it) down too. Here the pipe lives until the test closes the queue `cat` reads, the way a
  * launcher that owns a server and its successor would. Its stderr is kept for a failure message. For the proofs that
- * restart a server under a client (`mao serve restart`).
+ * restart a server under a client (`mao serve --restart`).
  */
 export const startOwnedServe = (options: {
   readonly bundle: string
@@ -353,10 +353,17 @@ export const startOwnedServe = (options: {
           Effect.orElseSucceed(() => Option.none()),
         )
         const pids = [...new Set([...Option.toArray(lock).map(each => each.pid), ...Option.toArray(yield* Ref.get(booted))])]
-        yield* Effect.sync(() => pids.some(alive)).pipe(
-          Effect.repeat({ schedule: Schedule.spaced('100 millis'), while: running => running }),
-          Effect.timeoutOption('30 seconds'),
-        )
+        const exited = (within: Duration.Input) =>
+          Effect.sync(() => pids.some(alive)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), while: running => running }),
+            Effect.timeoutOption(within),
+            Effect.map(Option.isSome),
+          )
+        if (yield* exited('30 seconds')) return
+        // A successor `mao serve --restart` started from a one-shot CLI holds no owner pipe: it serves this test's scratch
+        // home, so it is this test's to stop.
+        yield* Effect.sync(() => pids.filter(alive).forEach(pid => globalThis.process.kill(pid, 'SIGTERM')))
+        yield* exited('15 seconds')
       }),
     )
     const command = Result.getOrThrow(

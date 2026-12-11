@@ -231,7 +231,7 @@ export interface CliRuntimeOptions {
   readonly autoWorkspace?: boolean
   /** `mao serve --hot`: a built-in plugin's source saved in this checkout reloads in this process. */
   readonly hot?: boolean
-  /** `server.host` / `server.port` override for the transport the server profile binds (`mao serve --port`), and `--takeover`'s handoff. */
+  /** `server.host` / `server.port` override for the transport the server profile binds (`mao serve --port`), and a takeover's handoff. */
   readonly server?: {
     readonly host?: string
     readonly port?: number | undefined

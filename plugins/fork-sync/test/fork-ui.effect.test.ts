@@ -126,13 +126,13 @@ describe('fork-sync: the Settings card', () => {
               from: 'a1b2c3d4',
               to: 'e5f6a7b8',
               count: 3,
-              next: ['mao serve restart'],
+              next: ['mao serve'],
               status: status({ behind: 0, ahead: 2, due: false, reasons: [], changes: [], releases: [] }),
             },
           }),
         )
         .expect(part('done'))
-        .toHaveText('Synced a1b2c3d4 → e5f6a7b8Restart maocode to run the new code:mao serve restart')
+        .toHaveText('Synced a1b2c3d4 → e5f6a7b8Restart maocode to run the new code:mao serve')
     }),
   )
 

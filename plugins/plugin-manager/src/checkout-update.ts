@@ -115,7 +115,7 @@ const named = 5
 const nameSome = (items: ReadonlyArray<string>) =>
   items.length <= named ? items.join(', ') : `${items.slice(0, named).join(', ')} and ${items.length - named} more`
 
-const restart = 'mao serve restart   # the new build takes the port over; turns in progress finish first'
+const restart = 'mao serve   # the new build takes the port over; turns in progress finish first'
 
 /**
  * The checkout reader and updater. `checkout` is the directory maocode runs from (`null`: not a checkout); `remote` and

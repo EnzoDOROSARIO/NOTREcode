@@ -11,8 +11,8 @@ import { contributedReplaces } from './replaces.gen.ts'
  */
 export const replacedOperations: ReadonlyMap<string, string> = new Map<string, string>([
   ...contributedReplaces,
-  // The hand-written commands that replace an operation (`mao status`, `mao serve restart`). Last, because a `Map` keeps
+  // The hand-written commands that replace an operation (`mao status`, `mao serve --restart`). Last, because a `Map` keeps
   // the row it read last and the table places its hand-written rows before the generated ones.
   ['runtime.info', 'status'],
-  ['serve.restart', 'serve restart'],
+  ['serve.restart', 'serve'],
 ])

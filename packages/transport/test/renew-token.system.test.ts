@@ -7,7 +7,7 @@ import { type Authenticated, layerStaticTokens, serve } from '../src/index.ts'
 import { logAppend, makeFixtures } from './fixtures.ts'
 
 /**
- * A server that replaced the one a client first reached (`mao serve --takeover`) may not know the client's token: the
+ * A server that replaced the one a client first reached (`mao serve --restart`) may not know the client's token: the
  * loopback page's `/web/local` credential is minted per server process. `renewToken` lets such a client ask for a new
  * one on the refused reconnect and carry on, instead of ending and reloading the page; without it, or when it has none,
  * the refusal ends the client as before.

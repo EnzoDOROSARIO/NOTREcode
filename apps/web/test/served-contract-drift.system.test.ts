@@ -109,8 +109,8 @@ describe('web: a page older than the server it reconnects to', () => {
           // `mao-update` then a takeover: the new server reads the newer build at boot.
           yield* fs.remove(served, { recursive: true })
           yield* fs.copy(newer, served)
-          const restarted = yield* runMao({ bundle: cliEntry, home, cwd: project, args: ['serve', 'restart', '--json'], env: { MAOCODE_WEB_DIST: served } })
-          assert.strictEqual(restarted.code, 0, `mao serve restart: ${restarted.stderr}${restarted.stdout}`)
+          const restarted = yield* runMao({ bundle: cliEntry, home, cwd: project, args: ['serve', '--restart', '--json'], env: { MAOCODE_WEB_DIST: served } })
+          assert.strictEqual(restarted.code, 0, `mao serve --restart: ${restarted.stderr}${restarted.stdout}`)
 
           const bar = page.locator('#connection-notice[data-status="update"]')
           yield* seen(bar, 'the reload bar')

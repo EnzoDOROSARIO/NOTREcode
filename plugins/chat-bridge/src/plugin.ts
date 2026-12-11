@@ -169,7 +169,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         if (owners.length > 0) return { who: `the ${where} bot’s owner${owners.length > 1 ? ` (${owners.length} team members)` : ''}`, hint: null }
         return {
           who: 'nobody yet',
-          hint: `chat-bridge.prompters is \`owner\`, but this server could not read who owns the ${where} bot, so no message starts a turn. Check the bot token (\`mao secrets set DISCORD_BOT_TOKEN\`, then \`mao serve restart\`), or name yourself: copy your ${where} user id (Developer Mode, right-click your name, Copy User ID) and run \`mao config set chat-bridge.prompters '["<your id>"]'\`.`,
+          hint: `chat-bridge.prompters is \`owner\`, but this server could not read who owns the ${where} bot, so no message starts a turn. Check the bot token (\`mao secrets set DISCORD_BOT_TOKEN\`, then \`mao serve --restart\`), or name yourself: copy your ${where} user id (Developer Mode, right-click your name, Copy User ID) and run \`mao config set chat-bridge.prompters '["<your id>"]'\`.`,
         }
       })
 

@@ -117,7 +117,7 @@ export interface ConnectOptions {
   readonly token: string
   /**
    * Asked when the server refuses the token on a reconnect, never on the first dial: a server that replaced the one this
-   * client first reached (`mao serve --takeover`) may hand out per-process credentials, such as the loopback page's
+   * client first reached (`mao serve --restart`) may hand out per-process credentials, such as the loopback page's
    * `/web/local` token. `Some` dials again with the new token, and streams resume from their cursors as after any drop;
    * `None` ends the client as a refusal does without it.
    */

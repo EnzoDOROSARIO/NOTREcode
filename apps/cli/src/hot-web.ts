@@ -21,7 +21,7 @@ export const watchHotWeb = (options: { readonly kernel: KernelShape; readonly re
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const host = yield* Host
     const script = yield* path.fromFileUrl(new URL('../../web/src/build.ts', import.meta.url))
-    if (!(yield* fs.exists(script))) return yield* options.report('hot: this build has no web UI sources; web edits need a new build and mao serve restart')
+    if (!(yield* fs.exists(script))) return yield* options.report('hot: this build has no web UI sources; web edits need a new build and mao serve --restart')
     const override = yield* Config.option(Config.String('MAOCODE_WEB_DIST'))
     const outDir = Option.isSome(override) ? override.value : yield* path.fromFileUrl(new URL('../../web/dist', import.meta.url))
     const child = yield* spawner.spawn(

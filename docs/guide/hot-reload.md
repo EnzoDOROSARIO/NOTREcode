@@ -66,7 +66,7 @@ when the shell changed. A file under `src/` that a package's server code never i
 `--hot` follows each package's relative import graph from its entry.
 
 Only a new process can serve a core edit: under `--hot`, a save in a package that is not a built-in plugin (`packages/kernel`,
-`packages/runtime`, …), in `apps/cli/src`, or of `pnpm-lock.yaml` runs the takeover `mao serve restart` runs. A successor
+`packages/runtime`, …), in `apps/cli/src`, or of `pnpm-lock.yaml` runs the takeover `mao serve --restart` runs. A successor
 on the new code (`--hot` too) boots, takes the address over, and the old server finishes its runs and exits; a
 successor that dies hands the address back. Open pages reconnect without a reload, and the handed-off server stops its
 web build watcher.

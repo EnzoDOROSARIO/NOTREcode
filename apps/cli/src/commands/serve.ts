@@ -1,4 +1,5 @@
 import { contribute, definePlugin, type KernelShape, whenLoaded } from '@maocode/kernel'
+import { captureProcess } from '@maocode/kernel/bounded-output'
 import { Host, testOwnerLoss, titleProcess } from '@maocode/host'
 import { ConfigStores, LocalSignIn, OwnerTokens, maoCommandFor, ownerAuthorityOf, Runtime, type RuntimeShape, runtimePaths, uiExposure } from '@maocode/runtime'
 import { webLogin, webRequestAccess } from '@maocode/web-auth/contracts'
@@ -11,6 +12,7 @@ import { Output, type OutputShape } from '../output.ts'
 import { withCliRuntime, type CliRequirements } from '../runtime.ts'
 import { served, type LiveServer, type ServedAddress } from '../served.ts'
 import { serveHandoff } from '../serve-handoff.ts'
+import { servingDecision } from '../serve-decision.ts'
 import { buildKey, relationOf, type BuildRelation } from '../shared-server/build-id.ts'
 import { setupLink } from '../setup-link.ts'
 import { CliSettings } from '../settings.ts'
@@ -22,10 +24,10 @@ export interface ServeOptions {
   readonly host: string | undefined
   /** `setup` (from `mao setup --web`): announce the setup page (`?setup`) instead of the app, and open it from a terminal. */
   readonly page?: 'setup'
-  /** `--takeover`: replace the `mao serve` this home runs on its port, interrupting nothing (`../serve-handoff.ts`). */
-  readonly takeover?: boolean
-  /** `--no-takeover`: keep the refusal when this home already serves, even for an older build. */
-  readonly noTakeover?: boolean
+  /** `--restart`: replace the `mao serve` this home runs even when it is this build (a wedged server). */
+  readonly restart?: boolean
+  /** The hidden `--successor`: this process is the server a takeover started, so it takes the port over itself (`../serve-handoff.ts`). */
+  readonly successor?: boolean
   /** `--open`: open the login link in the default browser once it is printed. */
   readonly open?: boolean
   /** The browser opener `--open` uses; a test injects one so it never opens the machine's browser. */
@@ -295,20 +297,19 @@ const ownerPipeLoss: Effect.Effect<Option.Option<Effect.Effect<void>>, CliFailur
 })
 
 /**
- * What a `mao serve` on this home already means for the command the person just ran: open the one that runs, replace it
- * (`mao serve restart`'s handoff), or keep today's refusal (`--no-takeover`). A running build that is this one, or newer
- * than this CLI, is the one to open; anything a timestamp cannot order — an older bundle, a source run, a record written
- * before the stamp existed — is replaced, because it is not the build this command runs.
+ * This source checkout's HEAD, which the running server recorded at boot as `<version> (source <sha>)`: one checkout keeps
+ * one build id across commits, so the commit is what says a source server runs older or newer code. `undefined` where git
+ * cannot read it (a jj workspace with no git HEAD), which then compares as the same build.
  */
-const servingDecision = (options: {
-  readonly relation: BuildRelation
-  readonly takeover: boolean
-  readonly noTakeover: boolean
-}): 'open' | 'takeover' | 'refuse' => {
-  if (options.takeover) return 'takeover'
-  if (options.noTakeover) return 'refuse'
-  return options.relation === 'same' || options.relation === 'newer' ? 'open' : 'takeover'
-}
+const checkoutCommit = Effect.gen(function* () {
+  const stamped = globalThis.MAO_SOURCE_COMMIT
+  if (stamped !== undefined) return stamped
+  const path = yield* Path.Path
+  const root = yield* path.fromFileUrl(new URL('../../../..', import.meta.url))
+  const run = yield* captureProcess({ command: 'git', args: ['-C', root, 'rev-parse', 'HEAD'], timeout: '5 seconds', maxBytes: 4096 })
+  const commit = run.stdout.trim()
+  return run.exitCode === 0 && /^[\da-f]{40,64}$/u.test(commit) ? commit : undefined
+}).pipe(Effect.orElseSucceed(() => undefined))
 
 /** `--port`/`--host` a second `mao serve` was given while one serves: one server per home, so they took no effect. */
 const ignoredFlags = (options: { readonly live: LiveServer; readonly port: number | undefined; readonly host: string | undefined }) => {
@@ -327,7 +328,6 @@ const ignoredFlags = (options: { readonly live: LiveServer; readonly port: numbe
  */
 const announceRunning = Effect.fn('serve already running')(function* (options: {
   readonly live: LiveServer
-  readonly relation: BuildRelation
   readonly port: number | undefined
   readonly host: string | undefined
   readonly open: boolean
@@ -335,14 +335,13 @@ const announceRunning = Effect.fn('serve already running')(function* (options: {
 }) {
   const out = yield* Output
   const settings = yield* CliSettings
-  const newer = options.relation === 'newer' ? ` (its build ${options.live.build ?? 'is'} is newer than this CLI)` : ''
   const ignored = ignoredFlags(options)
   const flags = ignored.length === 0 ? '' : `; ${ignored.join(' and ')} ignored (one server per home)`
   const link = yield* loginLinkFor(yield* served.home)
   if (settings.json) {
     yield* out.line(JSON.stringify({ url: options.live.url, alreadyRunning: true, link: Option.getOrNull(Option.map(link, each => each.link)) }))
   } else {
-    yield* out.line(`already running at ${options.live.url}${newer}${flags}`)
+    yield* out.line(`already running at ${options.live.url}${flags}`)
     if (Option.isSome(link)) yield* printLink({ out, link: link.value, qr: yield* (yield* Stdio.Stdio).stdoutIsTerminal })
     else yield* out.line(`web UI: ${options.live.url} — sign in with: mao web login`)
   }
@@ -357,9 +356,9 @@ const announceRunning = Effect.fn('serve already running')(function* (options: {
  * A terminal also gets a one-use login link for the web UI (QR code included): the person serving from their laptop should
  * not have to mint a second one. `mao web login` mints another at any time.
  *
- * When this home already runs a `mao serve`, this command opens THAT one instead of refusing: the same (or a newer) build
- * prints its address and a one-use link and exits 0, while an older build is taken over exactly as `mao serve restart`
- * does, so an upgraded CLI's `mao serve` never leaves the old build serving. `--no-takeover` keeps the old refusal.
+ * When this home already runs a `mao serve`, this command never holds the terminal: the same build prints its address and
+ * a one-use link and exits 0, and any other build (or any build with `--restart`) is replaced by a successor on this CLI's
+ * build that takes the port over while the old one finishes its turns, then the version change and a link are printed.
  */
 export const runServe = (options: ServeOptions) =>
   Effect.gen(function* () {
@@ -367,18 +366,27 @@ export const runServe = (options: ServeOptions) =>
     const home = yield* served.home
     const live = yield* served.liveServer(home)
     const build = yield* buildKey
-    const relation = Option.map(live, server => relationOf({ mine: build, theirs: server.build }))
+    const mineCommit = Option.isSome(live) && build.startsWith('source-') ? yield* checkoutCommit : undefined
+    const relation = Option.map(live, server =>
+      relationOf({ mine: build, theirs: server.build, mineCommit, theirsCommit: /\(source ([\da-f]+)\)/u.exec(server.version ?? '')?.[1] }),
+    )
     const current = Option.getOrElse(relation, (): BuildRelation => 'different')
-    const decision = Option.isSome(live)
-      ? servingDecision({ relation: current, takeover: options.takeover === true, noTakeover: options.noTakeover === true })
-      : 'none'
-    // One server per home: opening it boots no kernel here. Two runtimes on one home would run its triggers and schedules
-    // twice, and the running server already holds the store the login code belongs in.
-    if (decision === 'open' && Option.isSome(live))
-      return yield* announceRunning({ ...options, live: live.value, relation: current, open: options.open === true, opener })
-    const takeover = decision === 'takeover' || options.takeover === true
-    // Either owner going away ends the server: the pipe a bundle proof hands it, or the test run that spawned it.
     const pipeLoss = yield* ownerPipeLoss
+    // One server per home: opening or replacing it boots no kernel here. Two runtimes on one home would run its triggers
+    // and schedules twice, and the running server already holds the store the login code belongs in.
+    if (Option.isSome(live) && options.successor !== true) {
+      if (servingDecision({ relation: current, restart: options.restart === true }) === 'open')
+        return yield* announceRunning({ ...options, live: live.value, open: options.open === true, opener })
+      return yield* (yield* Effect.promise(() => import('./serve-replace.ts'))).replaceServe({
+        live: live.value,
+        open: options.open === true,
+        opener,
+        ownerPipe: Option.isSome(pipeLoss),
+        hot: options.hot === true || live.value.hot,
+      })
+    }
+    const takeover = options.successor === true
+    // Either owner going away ends the server: the pipe a bundle proof hands it, or the test run that spawned it.
     const losses = Arr.getSomes([pipeLoss, yield* testOwnerLoss])
     const ownerLoss = losses.length === 0 ? Option.none<Effect.Effect<void>>() : Option.some(Effect.raceAll(losses))
     const serving = Effect.gen(function* () {

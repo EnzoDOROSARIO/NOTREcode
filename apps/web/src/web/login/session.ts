@@ -325,7 +325,7 @@ export interface HeldCredential {
 }
 
 /**
- * The local credential lives as long as the server process: one that took this server's place (`mao serve --takeover`)
+ * The local credential lives as long as the server process: one that took this server's place (`mao serve --restart`)
  * refuses it, and the page asks this machine's server for its own instead of reloading.
  */
 const localCredential = (initial: string): HeldCredential & { readonly renew: Effect.Effect<Option.Option<string>> } => {

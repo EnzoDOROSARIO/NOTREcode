@@ -370,9 +370,10 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     path: 'serve',
     featured: true,
     summary:
-      'Serve the transport (WebSocket + HTTP) and print its URL and the web login link. With no server.tokens, a loopback or tailnet bind mints the owner token itself; a public bind refuses with the one-line fix. When this home already serves, it prints that address and a one-use login link and exits 0, or takes an older build over like `mao serve restart`; --no-takeover keeps the refusal, and --open opens the link in your browser.',
-    target: local('runtime server profile (long-running)'),
-    json: '{url, wsUrl} once bound; {url, alreadyRunning: true, link|null} when this home already serves',
+      'Serve the transport (WebSocket + HTTP) and print its URL and the web login link. With no server.tokens, a loopback or tailnet bind mints the owner token itself; a public bind refuses with the one-line fix. When this home already serves this build, it prints that address and a one-use login link and exits 0; any other build is taken over without interrupting a turn (the new server boots, takes the port, the old one finishes its turns), and it prints the version change and a link. --restart takes over this build too (a wedged server), and --open opens the link in your browser.',
+    target: local('runtime server profile (long-running), or a takeover it waits for'),
+    json: '{url, wsUrl} once bound; {url, alreadyRunning: true, link|null} when this home already serves this build; {previousPid, nextPid, url, log, previousVersion, nextVersion} after a takeover',
+    replaces: ['serve.restart'],
     repl: false,
   },
   {
@@ -381,15 +382,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
       'Install `mao serve` as a systemd user unit (a launchd agent on macOS) that runs this binary on the current host and port. --now enables and starts it, --remove disables and deletes it and stops the process supervisor, --dir writes the unit beside you instead of into the service directory. Prints whether linger is on and the one command to turn it on.',
     target: local('writes and (with --now) enables a user-level service unit on this machine'),
     json: 'not applicable (prints the unit path, the ExecStart line, linger and what it enabled or removed)',
-    repl: false,
-  },
-  {
-    path: 'serve restart',
-    summary:
-      "Restart this home's `mao serve` using this CLI's build, interrupting nothing: the new server takes the port over and the old one finishes its turns. Prints the version change and a fresh one-use login link; --open opens it.",
-    target: local('starts a takeover here, or asks the running server to start one with --same-binary, then waits until it serves'),
-    json: 'ServeRestarted plus previousVersion and nextVersion (strings or null)',
-    replaces: ['serve.restart'],
     repl: false,
   },
   {

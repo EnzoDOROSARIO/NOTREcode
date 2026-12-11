@@ -121,8 +121,8 @@ project-checks.afterTurn           (plugin default)       default
   off (default), report (run when a turn stops) or verify (also keep a failing
   turn going once).
 server.restartReadyMs              120000                 default
-  How long `mao serve restart` waits for the next server before it reports that
-  the old one keeps serving, in milliseconds.
+  How long `mao serve` waits for the next server of a takeover before it reports
+  that the old one keeps serving, in milliseconds.
 swarm.executor                     (plugin default)       default
   The agent every task that names none runs: the `executor` preset (files,
   shell, report), never the whole catalog. Default `executor`.

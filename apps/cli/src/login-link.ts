@@ -15,7 +15,7 @@ export const loginLinkLine = (link: LoginLink) => `web UI: ${link.link}  (one us
 /**
  * A one-use login link for the `mao serve` this home runs, minted by that server over its own HTTP surface with the owner
  * credential this installation holds: what `mao serve` prints when it finds one already running, and what
- * `mao serve restart` prints once the next server serves. Neither boots a kernel of its own — a second runtime on one
+ * `mao serve --restart` prints once the next server serves. Neither boots a kernel of its own — a second runtime on one
  * home would run its triggers and schedules twice, and the running server already has the store the code belongs in.
  *
  * `None` when that server answers no link (sign-in off, the web-auth built-in disabled) or this shell cannot reach it.

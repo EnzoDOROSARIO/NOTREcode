@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { Host } from '@maocode/host'
 import { Effect, FileSystem, Option, Path, Ref, Schedule, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { ServedAddress } from '../src/served.ts'
@@ -7,10 +8,10 @@ import { ServedAddress } from '../src/served.ts'
 const main = new URL('../src/main.ts', import.meta.url)
 
 /**
- * A second `mao serve` on a home that already serves works instead of refusing (owner, 2026-12-07): the same build prints
- * `already running at <url>` plus a one-use login link and exits 0, an older build is taken over exactly like
- * `mao serve restart`, `--no-takeover` keeps the old refusal, and `--open` calls the browser opener `BROWSER` names. One
- * home still runs one server, because two would both run its triggers and schedules.
+ * A second `mao serve` on a home that already serves works instead of refusing (owner, 2026-12-07, one command since
+ * 2026-12-11): the same build prints `already running at <url>` plus a one-use login link and exits 0, `--restart` and an
+ * older build are taken over and the command exits once the successor serves, and `--open` calls the browser opener
+ * `BROWSER` names. One home still runs one server, because two would both run its triggers and schedules.
  *
  * A source run's build is `source-<checkout>`, so "older" is faked where a build would record it: this file rewrites the
  * home's `servers/served.json` with an older stamp, which is exactly what the next `mao serve` compares.
@@ -34,6 +35,8 @@ describe('mao serve: a home that already serves', () => {
           MAOCODE_SHARED_SERVER: 'off',
           MAOCODE_OPEN: '0',
           NO_COLOR: '1',
+          // A replaced server watches its successor this long before it drains and exits.
+          MAOCODE_SERVE_PROBATION_MS: '2000',
           ...extra,
         })
 
@@ -131,12 +134,15 @@ describe('mao serve: a home that already serves', () => {
         assert.include(flagged.stdout, `already running at ${url}`)
         assert.include(flagged.stdout, '--port ignored (one server per home)')
 
-        // 2. --no-takeover keeps today's refusal: one server per home, named with how to open or stop it.
-        const refused = yield* run({ installation: home, args: ['serve', '--port', '0', '--no-takeover'] })
-        assert.strictEqual(refused.code, 1, 'with --no-takeover a second server is an error again')
-        assert.include(refused.stderr, 'two servers on one home would run its triggers and schedules twice')
-        assert.include(refused.stderr, url)
-        assert.include(refused.stderr, String(first.child.pid))
+        // 2. The old spellings are gone, not aliased.
+        for (const args of [
+          ['serve', 'restart'],
+          ['serve', '--takeover'],
+          ['serve', '--no-takeover'],
+        ]) {
+          const removed = yield* run({ installation: home, args })
+          assert.notStrictEqual(removed.code, 0, `\`mao ${args.join(' ')}\` is refused: ${removed.stdout}`)
+        }
 
         // 3. --open runs the browser opener `BROWSER` names, with the one-use link it printed.
         const opened = path.join(root, 'opened')
@@ -154,43 +160,34 @@ describe('mao serve: a home that already serves', () => {
         assert.include(printed, '#login=', 'the printed line is a login link')
         assert.strictEqual((yield* fs.readFileString(opened)).trim(), printed, 'the browser was handed that same link')
 
-        // 4. `mao serve restart` prints the way in too: the owner could not find the web UI line after a restart.
-        const beforeRestart = Option.getOrThrow(yield* record(() => true))
-        const restarted = yield* run({ installation: home, args: ['serve', 'restart'] })
-        assert.strictEqual(restarted.code, 0, `mao serve restart: ${restarted.stderr}`)
-        assert.include(restarted.stdout, `restarted ${url}`)
-        assert.match(restarted.stdout, /web UI: \S+#login=\S+/u, 'the restart prints a fresh one-use link')
-        const afterRestart = Option.getOrThrow(
-          yield* eventually(
-            record(() => true),
-            found => Option.match(found, { onNone: () => false, onSome: next => next.pid !== beforeRestart.pid }),
-            'the restart successor to record itself',
-          ),
-        )
-        assert.notStrictEqual(afterRestart.pid, beforeRestart.pid, 'a new pid serves it now')
-
-        // 5. An older build is taken over as `mao serve restart` does: the port changes hands, the old one drains, and the
-        //    successor prints its own one-use link. The stamp is fixed, and older than any bundle the harness builds
-        //    (`mjuohs00` is 2026-01-01 in base36).
-        const currentRecord = Option.getOrThrow(yield* record(() => true))
-        yield* fs.writeFileString(path.join(home, 'servers', 'served.json'), JSON.stringify({ ...currentRecord, build: 'mjuohs00-0badc0de' }))
-        const successor = yield* serve({ installation: home, args: ['serve'] })
-        assert.strictEqual(successor.url, url, 'the successor serves the address it took over')
-        yield* eventually(
-          record(() => true),
-          found => Option.match(found, { onNone: () => false, onSome: next => next.pid !== currentRecord.pid }),
-          'the successor to record itself',
-        )
-        // The takeover is a status line on stderr (stdout stays the address and the link a script parses), then the link.
-        assert.include(
-          yield* successor.output.errors(),
-          `took ${url} over from pid ${String(currentRecord.pid)}`,
-          'it says it took the server over, in one line',
-        )
-        yield* eventually(successor.output.text(), text => /#login=[\w-]{10,}/u.test(text), 'the takeover to print its one-use link')
-        assert.isTrue(Option.isSome(yield* first.child.exitCode.pipe(Effect.timeoutOption('30 seconds'))), 'the replaced server drained and exited')
-        yield* successor.child.kill().pipe(Effect.ignore)
-        assert.isTrue(Option.isSome(yield* successor.child.exitCode.pipe(Effect.timeoutOption('30 seconds'))), 'the successor stopped')
+        // 4. `--restart` replaces the same build and prints the way in: the owner could not find the web UI line after a
+        //    restart. 5. An older build is replaced without being asked, the same way. Both exit once the successor serves.
+        //    The stamp is fixed, and older than any bundle the harness builds (`mjuohs00` is 2026-01-01 in base36).
+        const host = yield* Host
+        for (const step of [
+          { args: ['serve', '--restart'], stamp: undefined },
+          { args: ['serve'], stamp: 'mjuohs00-0badc0de' },
+        ]) {
+          const before = Option.getOrThrow(yield* record(() => true))
+          if (step.stamp !== undefined) yield* fs.writeFileString(path.join(home, 'servers', 'served.json'), JSON.stringify({ ...before, build: step.stamp }))
+          const replaced = yield* run({ installation: home, args: step.args })
+          assert.strictEqual(replaced.code, 0, `mao ${step.args.join(' ')}: ${replaced.stderr}`)
+          assert.include(replaced.stdout, `took ${url} over`)
+          assert.match(replaced.stdout, /web UI: \S+#login=\S+/u, 'the takeover prints a fresh one-use link')
+          const after = Option.getOrThrow(
+            yield* eventually(
+              record(() => true),
+              found => Option.match(found, { onNone: () => false, onSome: next => next.pid !== before.pid }),
+              'the successor to record itself',
+            ),
+          )
+          assert.strictEqual(after.url, url, 'the successor serves the address it took over')
+          yield* eventually(host.isAlive(before.pid), alive => !alive, 'the replaced server to drain and exit')
+        }
+        // The last successor was started by a one-shot command, so it is this test's to stop.
+        const last = Option.getOrThrow(yield* record(() => true))
+        yield* host.signal({ pid: last.pid, signal: 'SIGTERM' }).pipe(Effect.ignore)
+        yield* eventually(host.isAlive(last.pid), alive => !alive, 'the last successor to stop')
 
         // Another home still serves its own server, untouched.
         const elsewhere = yield* serve({ installation: other, args: ['serve', '--port', '0'] })

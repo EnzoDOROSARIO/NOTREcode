@@ -118,7 +118,7 @@ export const operationsContracts = defineOperation({
 /** What `serve.restart` answers in a process that runs no `mao serve`: the command that asks the one that does. */
 const noServerHere = new ServeRestartFailed({
   message: 'this process runs no `mao serve`, so it has no server to restart',
-  hint: 'Run `mao serve restart`: it asks the `mao serve` this home runs; start one with `mao serve` if none is running.',
+  hint: 'Run `mao serve --restart`: it asks the `mao serve` this home runs; start one with `mao serve` if none is running.',
 })
 
 /**

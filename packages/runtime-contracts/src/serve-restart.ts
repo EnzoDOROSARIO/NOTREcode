@@ -35,7 +35,7 @@ export const serveRestart = defineOperation({
   id: 'serve.restart',
   kind: 'mutation',
   description:
-    "Restarts this installation's `mao serve` on the build installed now, interrupting nothing: a new server boots, takes the same port over, and the old one stops accepting, finishes the turns it drives (external CLI turns included, up to its drain cap) and exits, while open pages reconnect and resume their streams. Answers once the new server is started; `mao serve restart` waits until it serves. Runs only when the user asked.",
+    "Restarts this installation's `mao serve` on the build installed now, interrupting nothing: a new server boots, takes the same port over, and the old one stops accepting, finishes the turns it drives (external CLI turns included, up to its drain cap) and exits, while open pages reconnect and resume their streams. Answers once the new server is started; `mao serve --restart` waits until it serves. Runs only when the user asked.",
   input: Schema.Struct({}),
   output: ServeRestarted,
   error: ServeRestartFailed,

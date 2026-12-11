@@ -11,7 +11,7 @@ import { startSuccessor } from './serve-successor.ts'
 /**
  * A `mao serve` restart that interrupts nothing (plans/03-harness.md "Zero-downtime `mao serve` restart", VISION 7.20).
  *
- * The successor (`mao serve --takeover`) boots its whole kernel, renames the home's `serve.lock` over with its pid, then
+ * The successor (`mao serve --restart`) boots its whole kernel, renames the home's `serve.lock` over with its pid, then
  * binds: the port is still the old server's, so it sends that pid SIGUSR2 and retries the bind until the old listener is
  * gone (`ServerHandoff` in `@maocode/runtime`). The old server closes its listener (open WebSockets get 1001, and a page
  * reconnects to the same address with its stream cursors), hands its external CLI turns to their keepers

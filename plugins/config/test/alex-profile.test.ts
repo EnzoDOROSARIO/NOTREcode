@@ -15,7 +15,7 @@ import { Effect, FileSystem, Path, Result, Schema } from 'effect'
  *
  * The third rule is the one the 16:10 notification landing needed: it removed `inbox.desktopNotifications` (delivery
  * moved to `notification-os`, pre-release, no migration) while the committed profile still set it, and nothing read a
- * profile's plugin config before the boot did: `mao doctor` and `mao serve --takeover` then refused the whole
+ * profile's plugin config before the boot did: `mao doctor` and `mao serve --restart` then refused the whole
  * configuration with `Expected no excess property — at ["desktopNotifications"]`, naming a key and no file.
  */
 

@@ -5,7 +5,7 @@ import { platform } from './dev-session.ts'
 import { runMao, servedBundle, setupLeft, startOwnedServe } from './served-app.ts'
 
 /**
- * A page open on this machine's server stays the same page when `mao serve restart` hands the port to a new server: no
+ * A page open on this machine's server stays the same page when `mao serve --restart` hands the port to a new server: no
  * reload, the composer's draft and the address kept, and what happens after the handoff reaches it once. The loopback
  * page signs in with the server's per-process `/web/local` credential, which the new server does not know: the page
  * asks for the new one when its reconnect is refused, instead of reloading onto it.
@@ -35,7 +35,7 @@ declare global {
 describe('web: a page survives a server takeover', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'mao serve restart under an open page: no reload, the draft kept, and a thread created after it listed once',
+      'mao serve --restart under an open page: no reload, the draft kept, and a thread created after it listed once',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -93,8 +93,8 @@ describe('web: a page survives a server takeover', () => {
             }),
           )
 
-          const restarted = yield* runMao({ bundle, home, cwd: project, args: ['serve', 'restart', '--json'] })
-          assert.strictEqual(restarted.code, 0, `mao serve restart: ${restarted.stderr}${restarted.stdout}`)
+          const restarted = yield* runMao({ bundle, home, cwd: project, args: ['serve', '--restart', '--json'] })
+          assert.strictEqual(restarted.code, 0, `mao serve --restart: ${restarted.stderr}${restarted.stdout}`)
           const after = 'created after the restart'
           yield* createThread(after)
           yield* seen(page.getByText(after, { exact: true }).first(), 'the thread created after the restart')
