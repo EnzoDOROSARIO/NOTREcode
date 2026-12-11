@@ -560,18 +560,16 @@ const styles = {
     flex: '1 1 auto',
     minHeight: 0,
     minWidth: 0,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg-raised',
+    // No frame (DESIGN.md principle 15, as the phone already drew it): the list hangs from one hairline on the page,
+    // like Linear's issue list; the board's lanes sit on the page, one surface each (council round 14).
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
     overflow: 'hidden',
-    // The board's body has no frame of its own (council round 14): its lanes sit on the page, one surface each.
-    '&:is([data-work-body="board"], [data-work-body="compact-changelog"])': { borderWidth: 0, borderRadius: 0, backgroundColor: 'transparent' },
+    '&:is([data-work-body="board"], [data-work-body="compact-changelog"])': { borderTopWidth: 0 },
     // The list is the page's width: the shared width handle owns the column, so an inner lane cap would make widening
     // the page a no-op here (the page column is the only limit).
     '&[data-work-body="list"]': { boxSizing: 'border-box', width: '100%' },
-    phone: { borderWidth: 0, borderRadius: 0, backgroundColor: 'transparent' },
   }),
   scroller: css.class({ flex: '1 1 auto', minHeight: 0, minWidth: 0, overflowY: 'auto', overscrollBehavior: 'contain' }),
   /** A quiet Filter field: a search glyph inside a borderless field that shows its edge on hover and focus. */
@@ -656,8 +654,11 @@ const styles = {
     '& > button': { justifyContent: 'space-between' },
   }),
   group: css.class({ margin: 0, padding: 0, listStyle: 'none' }),
-  /** Air between groups (council round 11): the next stage's header starts 12 px under the last row. */
-  groupSection: css.class({ '&:not(:first-child) > [data-work-group-head]': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
+  /**
+   * A group adds no hairline of its own (flat-UI council, round 1: one weight for group and item rows): the last row's
+   * bottom hairline is the line above the next stage's header, which drew 2 px where both met.
+   */
+  groupSection: css.class({ minWidth: 0 }),
   /**
    * A group header (council round 15): sticky over its rows on a light tinted band, the stage's glyph, its name in the
    * list's heaviest weight and its count, so the header reads one step above the rows under it.
@@ -671,8 +672,8 @@ const styles = {
     minHeight: '36px',
     margin: 0,
     paddingInline: 1,
-    // Flat (council round 19): the list's own surface under a hairline, no tinted band; sticky still needs it opaque.
-    backgroundColor: 'bg-raised',
+    // Flat (council round 19): the page's own ground under a hairline, no tinted band; sticky still needs it opaque.
+    backgroundColor: 'bg',
     borderBottomWidth: '1px',
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
