@@ -19,6 +19,7 @@ import {
 import { Clock, Duration, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, srOnly, truncate } from '@maocode/web-plugin/design'
 import { css } from '@maocode/design/css'
+import { ThreadGlyph } from './thread-glyph.ts'
 import { shellChannel, ShellSnapshot, threadOrderChannel } from '@maocode/web-plugin/shell-channel'
 import { pageApprovalViews } from '@maocode/web-plugin/approval-views'
 import { pageSlots, pageTurns } from '@maocode/web-plugin/page-sources'
@@ -950,37 +951,7 @@ const styles = {
     fontSize: 'xs',
     lineHeight: 'tight',
   }),
-  /**
-   * The row's state glyph (DSH's): a ring that pulses while a turn works, a half ring while it waits, a cross when it
-   * failed, a check when done, an empty ring when idle. Its words stay for a screen reader.
-   */
-  glyph: css.class({
-    flex: 'none',
-    display: 'grid',
-    placeItems: 'center',
-    width: '14px',
-    height: '14px',
-    color: 'fg-subtle',
-    lineHeight: 'none',
-    // The mark is drawn, the words are the element's text: a screen reader reads them, the eye reads the mark.
-    fontSize: 0,
-    '&::before': { content: 'attr(data-mark)', fontSize: 'sm' },
-    // A working turn spins, as DSH's and Linear's working rows do: a pulsing dotted ring read as idle (owner 2026-12-11).
-    '&[data-state="running"]::before, &[data-state="working"]::before': {
-      content: '""',
-      boxSizing: 'border-box',
-      width: '11px',
-      height: '11px',
-      borderWidth: '1.5px',
-      borderStyle: 'solid',
-      borderColor: 'border-strong',
-      borderTopColor: 'accent',
-      borderRadius: 'full',
-      animation: 'spin 0.9s linear infinite',
-    },
-    '&[data-state="waiting"]': { color: 'warning-ink' },
-    '&[data-state="failed"]': { color: 'danger-ink' },
-  }),
+  glyph: ThreadGlyph.style,
   /** The row's two lines: what the thread is, then where and what it does. */
   lines: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', flex: 1, minWidth: 0 }),
   line: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
@@ -1417,13 +1388,7 @@ const sectionTitles = {
 } satisfies Record<Section, string>
 
 /** Each row state's mark and the words a screen reader says for it. */
-const glyphs = {
-  failed: ['✕', 'The last turn failed'],
-  working: ['◌', 'A turn is running'],
-  waiting: ['◔', 'Waiting for you'],
-  done: ['✓', 'Done'],
-  idle: ['○', 'Idle'],
-} as const
+const glyphs = ThreadGlyph.marks
 
 /** A project's avatar colour, the same for a project on every row: a hash of its label over three quiet tones. */
 const avatarTone = (label: string) => [styles.avatarAccent, styles.avatarSuccess, styles.avatarWarning][ThreadRow.toneOf(label)] ?? styles.avatarAccent
