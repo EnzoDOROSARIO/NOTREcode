@@ -1,0 +1,81 @@
+# How should a thread show the subagents its turns started, running and finished, and let you follow one?
+
+Owner, 2026-12-11: "seems like i cant see subagents at all?? ongoing/finished etc", then: not "just like dshfiles";
+look at dshfiles, t3code, Claude Code's desktop app, Cursor background agents, and note where each puts them.
+
+What maocode shows today (main, batch `l-subagents-r4`): under each turn, a list of the subagents it started
+(maocode delegations and Claude Code `Agent` calls) with a state glyph, the task, a duration and the outcome; a
+"N subagents ↗" link on the composer's Working line. A Claude Code subagent had no live step, nothing to open and,
+when it ran in the background on a warm session, could read **Failed** after it succeeded (fixed by `l-x1-wake-answer`).
+
+## References (real pictures, in [subagents-display-2026-12-11/](subagents-display-2026-12-11/))
+
+| Product                            | Where the subagents are                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Picture                                                                |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| dshfiles (DSH)                     | 1. a card **docked above the composer** per running child: name, current step in words, model, elapsed, Open thread; opened, "Running a command · tool calls so far: 1", Open beside, Stop subagent. 2. child threads **nested under the parent in the sidebar**. 3. "1 subagent ⌄" in the thread header. 4. the turn's run fold counts background jobs ("3 background jobs · 1 failed · 1 running · 1 done · longest 3m 35s").                                                                      | `dshfiles-dock-and-sidebar.png`, `dshfiles-run-folds.webp`             |
+| Claude Code (agent view, terminal) | One list of all sessions **grouped by state** ("Needs input", "Working", "Completed") under a count line "1 awaiting input · 1 working · 2 completed"; one line each: name, what it does now or its result, age. Enter opens, space replies. Ctrl+O is the transcript mode. Source: [agent view docs](https://code.claude.com/docs/en/agent-view).                                                                                                                                                   | `claude-code-agent-view.png`                                           |
+| Cursor background agents           | A **list in the side bar** (spinner or check, title, "Just now"); one opens as an editor **tab** (task, changes) while the **right panel streams its transcript** ("Read …", "Planning next moves", "Generating… Stop") with its own follow-up input. Source: [madewithlove, 2025-06](https://madewithlove.com/blog/using-cursor-background-agents/).                                                                                                                                                | `cursor-background-agent-live.png`, `cursor-background-agent-done.png` |
+| Codex app                          | Subagents as **child rows under the parent thread in the sidebar**: spinner, task, the agent's colored name, elapsed. Source: [deepakness, 2026-03](https://deepakness.com/raw/codex-subagents/).                                                                                                                                                                                                                                                                                                    | `codex-app-subagents-sidebar.webp`                                     |
+| t3code                             | A **subagent card in the conversation**, and "Agents" in the thread; pressing one opens its timeline as a **tab in the right panel** (Cmd-click: main view). A provider-native subagent (Claude's own) opens **read-only**: its composer is replaced by a bar "Runs on its own · Open parent". Source: `~/.references/t3code/docs/user/subagents.md`, `apps/web/src/components/chat/ProviderSubagentBar.tsx`; the picture shows the right-panel surface, not a subagent (none in their docs images). | `t3code-right-panel.webp`                                              |
+
+## Neutral ask (ask-rephrased, round 1)
+
+The need was described without our names or screens (prompt kept beside the answers). Answers verbatim:
+[flash-mathias](subagents-display-2026-12-11/answer-flash-mathias.md), [flash-alex](subagents-display-2026-12-11/answer-flash-alex.md),
+Sol: see below.
+
+Both Flash seats, independently:
+
+1. **Inline anchor under the step that started them** (Claude Code's Task fold): a summary line, rows expand. We have it.
+2. **A persistent dock above the composer** that survives scrolling and coming back (dshfiles' card, Flash's
+   "picture-in-picture" strip): the running one's last event and elapsed time, expanding to its view.
+3. **Open in a side panel / phone full-screen sheet without losing the thread's place** (Cursor, Slack, t3code); an
+   event-only helper opens to a timeline of start → tool call → answer → text → result, auto-following the tail and
+   pausing when the reader scrolls up ("N new events").
+4. A finished background one: the row and the dock flip to done with a one-line result and an unread mark; never steal
+   focus.
+5. Row: state glyph, name, current step, elapsed; 44 px on a phone. GitHub Actions' job list for the anatomy.
+
+## Element → best → maocode today → verdict
+
+| Element                                                      | Best                                     | maocode today                                                | Verdict                                                                                                     |
+| ------------------------------------------------------------ | ---------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| Under the turn that started them                             | Claude Code Task fold, dshfiles run fold | ✓ turn list                                                  | keep                                                                                                        |
+| Count line, needs-you first                                  | Claude Code agent view                   | ✓ "3 subagents · 1 failed · 1 running · 1 succeeded"         | keep                                                                                                        |
+| Rows grouped by state                                        | Claude Code agent view                   | ✗ start order with a bar (round 1: 7.5)                      | **adopt**: Failed, Running, Succeeded headings                                                              |
+| Running row says what it does now                            | Claude Code agent view, dshfiles dock    | ✓ maocode delegations; ✗ Claude Code subagents               | **build** (data: `agent.subagent` parts → `current`)                                                        |
+| Open one, read its work, follow live                         | Cursor right panel, t3code side tab      | ✓ maocode delegations (Open thread); ✗ Claude Code subagents | **build**: its steps in the opened row, live; side-panel view later                                         |
+| Read-only bar instead of a composer for a CLI-owned subagent | t3code                                   | n/a (no view)                                                | adapt with the side view                                                                                    |
+| Persistent strip above the composer with the live step       | dshfiles dock, Flash PiP                 | "3 subagents ↗" link only                                    | **adapt**: name the running one and its step on the dock line                                               |
+| Background one finished after its turn: its result           | Cursor, Codex                            | ✗ could read Failed                                          | **fixed** (`l-x1-wake-answer`)                                                                              |
+| Nested child rows in the thread sidebar                      | Codex, dshfiles                          | ✗                                                            | skip for now: maocode delegations already show as threads; CLI subagents have no thread                     |
+| Steer a running subagent                                     | Cursor follow-up input                   | maocode delegation: its thread's composer                    | skip for CLI subagents: Claude Code takes no message for a subagent (t3code also says "message the parent") |
+
+## Pick
+
+1. Keep the turn list as the anchor; a Claude Code subagent row now says its live step ("Running · Run sleep 20; echo
+   counted") and, opened, lists its own steps (what it wrote, each tool call with its state), newest last, following
+   live; a finished one shows its answer under them once.
+2. Next slice (after the council): the composer dock line names the running subagent and its step instead of a bare
+   count, and "Open beside" opens the same steps as a right-panel view with t3code's read-only bar.
+
+## Visual council
+
+One scratch fixture for both rounds' maocode side: a Claude Code turn replaying `three-subagents.ndjson` (beside this file) through the fake CLI,
+held mid-turn in stages (`FAKE_CLAUDE_HOLD_AFTER=13,26,28` with `FAKE_CLAUDE_GATE`), so one subagent finished, one
+failed and one still runs, with real durations. Light theme, 1280 and 390 px. References: Cursor's background agent
+panel (desktop) and Claude Code's agent view (list). Seats: DeepSeek 4.1 Flash ×2 (pixels) and Opus 5.5.
+
+| Round                                                       | maocode desktop | maocode phone | Median (maocode) | Answers                 |
+| ----------------------------------------------------------- | --------------- | ------------- | ---------------- | ----------------------- |
+| 1 (one subagent, start order)                               | 8, 8            | 7, 7          | 7.5              | `council-r1-flash-*.md` |
+| 2 (grouped by state, CLI failure words, no repeated answer) | 9, 9, 8.5       | 9, 8, 8       | **8.5**          | `council-r2-*.md`       |
+
+Round 2 captures: `maocode-r2-open-1280.png`, `maocode-r2-list-390.png`, `maocode-r2-open-390.png`,
+`maocode-r2-list-1280.png`. Follow-ups the seats named, not blockers: a one-line task title on a phone (whole once
+opened), Show its call as a quiet link rather than the only bordered button.
+
+## What none of them do that maocode needs
+
+Two kinds of subagent in one list (a full thread vs. a CLI's event stream) with the same row and the same verbs, each
+verb present only where the engine allows it (Stop and Retry for delegations; "ask the turn again" for a CLI one).
