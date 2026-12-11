@@ -803,6 +803,15 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
             yield* pick(page, '[data-work-view="changelog"]')
             yield* seeText(page, '[data-work-changelog]', 'Highlighted lines stay lit while you scroll')
             yield* seeText(page, '[data-work-changelog]', "Copy a file's path")
+            // The revision lines are off by default: one bullet per landed line under its day and area.
+            yield* seeAttached(page, '[data-work-changelog-revs="false"]')
+            assert.strictEqual(
+              yield* Effect.promise(() => page.locator('[data-work-entry]').count()),
+              0,
+              'the compact changelog draws no revision entry',
+            )
+            yield* pick(page, '[data-work-revs]')
+            yield* Effect.promise(() => page.locator('[data-work-entry]').first().waitFor({ state: 'attached', timeout: 15_000 }))
             yield* workShot(page, `work-${viewport.name}-05-changelog.png`)
             yield* pick(page, '[data-work-view="list"]')
 

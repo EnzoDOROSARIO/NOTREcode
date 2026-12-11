@@ -1186,6 +1186,15 @@ describe('Workstreams panel', () => {
       const heard: Array<string> = []
       const stop = toasts.subscribe(input => heard.push(input.message))
       const c = yield* opened({ view: 'changelog' })
+      // Off by default: the landed lines alone, one bullet each, under their day and area, with no revision title.
+      c.expect(Locator.attr('data-work-changelog-revs')).toHaveAttribute('data-work-changelog-revs', 'false')
+      c.expect(Locator.attr('data-work-entry')).toBeAbsent()
+      c.expect(Locator.attr('data-work-changelog')).toHaveText(/.*Highlighted lines stay lit.*/u)
+      c.click(Locator.attr('data-work-revs'))
+        .expectHas(workUrl.save({ ...workUrl.defaults, view: 'changelog', revs: 'yes' }))
+        .resolve(workUrl.writing, undefined)
+        .expect(Locator.attr('data-work-revs'))
+        .toHaveAttribute('aria-pressed', 'true')
       c.expect(Locator.attr('data-work-entry', 'aaaaaaaa1111'))
         .toHaveText(/Highlighted lines stay lit/u)
         .click(Locator.attr('data-work-window', '30d'))

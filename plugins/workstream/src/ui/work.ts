@@ -62,13 +62,15 @@ const workUrlFields = {
   thread: Schema.String,
   item: Schema.String,
   window: Window,
+  /** The changelog's revision lines under each entry: off by default, so the view reads as one bullet per landed line. */
+  revs: Schema.Literals(['', 'yes']),
 }
 const WorkUrlValues = Schema.Struct(workUrlFields)
 
 export const workUrl = PanelUrl.make({
   plugin: 'workstream',
   fields: workUrlFields,
-  defaults: { view: 'list', q: '', stage: 'all', project: '', kind: 'all', needs: '', thread: '', item: '', window: '7d' },
+  defaults: { view: 'list', q: '', stage: 'all', project: '', kind: 'all', needs: '', thread: '', item: '', window: '7d', revs: '' },
 })
 
 type WorkUrl = typeof workUrl.defaults
@@ -2208,8 +2210,11 @@ const changelogView = WorkDef.fragment((h, model: WorkModel) => {
       title: 'Nothing landed for users in this window',
       text: 'A landed revision names what changed in a Changelog: line.',
     })
+  // Off (the default): the landed lines alone, one bullet each, under their day and area. On: each revision and its lines.
+  const linesOnly = model.revs !== 'yes'
   return h.div
     .attr('data-work-changelog', '')
+    .attr('data-work-changelog-revs', String(!linesOnly))
     .class(styles.changelog)
     .children(
       ...weeks.map(week =>
@@ -2222,27 +2227,32 @@ const changelogView = WorkDef.fragment((h, model: WorkModel) => {
             ...week.projects.map(group =>
               h.div.key(group.root).children(
                 (model.board?.projects.length ?? 0) > 1 ? h.h3.class(styles.projectHead).children(nameOf(group.root)) : [],
-                h.ul.class(panelClasses.list).children(
-                  ...group.entries.map(entry =>
-                    h.li
-                      .key(entry.commit)
-                      .attr('data-work-entry', entry.commit)
-                      .class(styles.entry)
-                      .children(
-                        h.ul.class(styles.entryLines).children(...entry.lines.map(line => h.li.children(line))),
-                        h.div.class(styles.entryMeta).children(
-                          h.span.class(truncate).children(entry.title),
-                          h.button
-                            .attr('type', 'button')
-                            .attr('data-tip', `Copy ${entry.commit}`)
-                            .attr('data-work-copy', entry.commit)
-                            .class(styles.linkButton)
-                            .on('click', WorkMessage.ClickedCopy({ text: entry.commit, what: 'commit id' }))
-                            .children(entry.commit.slice(0, 8)),
-                        ),
+                linesOnly
+                  ? h.ul
+                      .attr('data-work-entry-lines', group.root)
+                      .class(panelClasses.list)
+                      .children(...group.entries.flatMap(entry => entry.lines.map((line, index) => h.li.key(`${entry.commit}-${String(index)}`).children(line))))
+                  : h.ul.class(panelClasses.list).children(
+                      ...group.entries.map(entry =>
+                        h.li
+                          .key(entry.commit)
+                          .attr('data-work-entry', entry.commit)
+                          .class(styles.entry)
+                          .children(
+                            h.ul.class(styles.entryLines).children(...entry.lines.map(line => h.li.children(line))),
+                            h.div.class(styles.entryMeta).children(
+                              h.span.class(truncate).children(entry.title),
+                              h.button
+                                .attr('type', 'button')
+                                .attr('data-tip', `Copy ${entry.commit}`)
+                                .attr('data-work-copy', entry.commit)
+                                .class(styles.linkButton)
+                                .on('click', WorkMessage.ClickedCopy({ text: entry.commit, what: 'commit id' }))
+                                .children(entry.commit.slice(0, 8)),
+                            ),
+                          ),
                       ),
-                  ),
-                ),
+                    ),
               ),
             ),
           ),
@@ -2714,6 +2724,13 @@ const toolbarView = WorkDef.fragment((h, model: WorkModel) => {
             ],
             onPick: value => WorkMessage.Picked({ patch: { window: value } }),
           }),
+          // The changelog's display option (Linear's Display): the landed lines first, each revision on request.
+          Button(h, { props: { type: 'button' }, onPress: WorkMessage.Picked({ patch: { revs: model.revs === 'yes' ? '' : 'yes' } }) })
+            .attr('data-work-revs', String(model.revs === 'yes'))
+            .attr('aria-pressed', String(model.revs === 'yes'))
+            .attr('data-tip', 'Show each revision and its lines')
+            .class(buttonClasses.secondarySm)
+            .children('Revision lines'),
         ]
       : [
           wide
@@ -3253,6 +3270,7 @@ const workUrlValues = (model: WorkModel): WorkUrl => ({
   thread: model.thread,
   item: model.item,
   window: model.window,
+  revs: model.revs,
 })
 
 /** The panel's pure reads of a board, for its tests: the rows the filters keep, their order, the changelog by day and the sheet's parts. */
