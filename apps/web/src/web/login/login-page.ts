@@ -6,6 +6,7 @@ import { copyText } from '@maocode/web-plugin/clipboard'
 import { inlineError, phoneTargets } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
+import { LoginLink } from './link-fragment.ts'
 import { type AccessStatus, AccessStatus as AccessStatusSchema, LoginSession } from './session.ts'
 
 /**
@@ -57,6 +58,8 @@ const Message = UiSchema.TaggedEnum({
   TypedCode: { value: Schema.String },
   TypedName: { value: Schema.String },
   Submitted: {},
+  /** A login link opened in this tab while it shows this screen: only its fragment changed, so the page did not reload. */
+  LinkOpened: { code: Schema.String },
   PressedRequest: {},
   Requested: {
     requestId: Schema.String,
@@ -310,6 +313,7 @@ const Login = LoginDef.make({
       TypedCode: ({ value }) => $.evolve({ code: value, error: '', hint: '' }),
       TypedName: ({ value }) => $.evolve({ name: value }),
       Submitted: () => $.run(SubmitCode.make({ code: codeOf($.model.code) })),
+      LinkOpened: ({ code }) => $.evolve({ code: '', error: '', hint: '' }).run(SubmitCode.make({ code })),
       PressedRequest: () => $.run(RequestAccessCommand.make({ name: $.model.name })),
       Requested: ({ requestId, matchCode, host, expiresAt, approveCommand, otherHome }) =>
         $.evolve({
@@ -387,6 +391,9 @@ const Login = LoginDef.make({
       Failed: ({ message: error, hint }) => $.evolve({ error, hint }),
     }),
   subscriptions: ({ model }) => [
+    Subscription.make('login-link', 'hashchange', () =>
+      LoginLink.opened({ target: globalThis, page: LoginLink.current() }).pipe(Stream.map(code => Message.LinkOpened({ code }))),
+    ),
     model.outcome === 'waiting' && model.requestId !== ''
       ? Subscription.make('access-request', model.requestId, requestId =>
           Stream.tick('2 seconds').pipe(

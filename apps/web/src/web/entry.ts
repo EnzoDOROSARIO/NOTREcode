@@ -18,6 +18,7 @@ import { BootFlags } from './url-state.ts'
 import { loadShellActions } from './views/palette.ts'
 import { remoteView, viewer } from '@maocode/web-plugin/viewer'
 import type { HeldCredential } from './login/session.ts'
+import { LoginLink } from './login/link-fragment.ts'
 
 const meta = (name: string): string => document.querySelector(`meta[name="${name}"]`)?.getAttribute('content') ?? ''
 
@@ -28,14 +29,7 @@ viewer.served = served
 // is another machine's browser, and the first-run card is only ever the host's own setup.
 viewer.remote = remoteView({ served, hostname: globalThis.location.hostname })
 
-const loginCodeOf = (hash: string): string => (hash.startsWith('#login=') ? hash.slice('#login='.length) : '')
-
-/**
- * A login link's fragment is a one-use credential. Read it, take it out of the URL, and only then do anything that can
- * await: nothing this page logs, keeps in history or hands to a `Referer` may carry the code.
- */
-const fragmentCode = loginCodeOf(globalThis.location.hash)
-if (fragmentCode !== '') globalThis.history.replaceState(null, '', `${globalThis.location.pathname}${globalThis.location.search}`)
+const fragmentCode = LoginLink.take(LoginLink.current())
 
 // The theme this browser painted last, before the first frame; the installation's `web.theme` follows once connected.
 PageTheme.apply(PageTheme.stored())

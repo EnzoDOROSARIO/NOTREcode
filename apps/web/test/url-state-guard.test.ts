@@ -15,7 +15,7 @@ import { PageUrl } from '../src/web/url-state.ts'
  * link that reloads must keep `?relay=1`, `?replay=` or `?gallery`, and the fragment code is stripped once before the
  * page runs.
  */
-const bootModules: ReadonlyArray<string> = ['connection-choice.ts', 'entry.ts', 'pair.ts', 'replay/page.ts']
+const bootModules: ReadonlyArray<string> = ['connection-choice.ts', 'entry.ts', 'login/link-fragment.ts', 'pair.ts', 'replay/page.ts']
 
 /** What only the typed module may do: read or write the address bar. */
 const addressBar = /\b(?:history\.(?:pushState|replaceState)|location\.(?:search|assign|replace))\b/u
