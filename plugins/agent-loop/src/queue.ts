@@ -219,10 +219,10 @@ export const queueContributions = Effect.gen(function* () {
                 : { threadId, agent, model }
           return (yield* kernel.invoke(agentRun, turn).pipe(posted)).runId
         })
-      // A steer carries text only: a message with pictures waits for the running turn to end, then posts whole.
+      // A steer carries text only: a message with pictures or annotations waits for the running turn to end, then posts whole.
       if (attachments.length > 0 && Option.isSome(last) && activeStates.includes(last.value.state))
         return yield* new QueueFailure({
-          message: 'a message with pictures or files is sent as the next turn, not into the running one',
+          message: 'a message with pictures, files or annotations is sent as the next turn, not into the running one',
           hint: 'Wait for the turn to end (it is sent then), or Stop the turn and press Send now.',
         })
       const started =

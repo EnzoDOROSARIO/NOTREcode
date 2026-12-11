@@ -12,10 +12,11 @@ import {
   annotationsWatch,
   type AnnotationEvent,
 } from '@maocode/annotations/contracts'
-import { Kernel, withInvocation } from '@maocode/kernel'
+import { agentQueueAdd, agentQueueRemove } from '@maocode/agent-loop/queue'
+import { contribute, defineOperation, definePlugin, Kernel, withInvocation } from '@maocode/kernel'
 import type { ModelRequest } from '@maocode/models/contracts'
-import { Message, messagesList, messagesSend, Quotes, threadsCreate, threadsGet } from '@maocode/threads/contracts'
-import { Effect, Queue, Schema, Stream } from 'effect'
+import { Message, messagesList, messagesSend, messagesWatch, Quotes, threadsCreate, threadsGet } from '@maocode/threads/contracts'
+import { Deferred, Effect, Fiber, Queue, Schema, Stream } from 'effect'
 import { scratch, session } from './harness.ts'
 
 /**
@@ -250,4 +251,85 @@ describe('annotations', () => {
       )
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   )
+
+  it.live('a message queued while a turn runs takes the drafts with it, gives them back when it is taken out, and posts them once', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      yield* session(
+        {
+          home: dirs.home,
+          turns: [{ toolCalls: [{ name: 'fixture_wait', params: {} }] }, { text: ['first done'] }, { text: ['read them'] }],
+          plugins: [gate(gates)],
+          tools: ['fixture.wait'],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'Queue' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          yield* kernel.invoke(agentRun, { threadId: thread.id })
+          yield* Deferred.await(gates.reached)
+          yield* kernel.invoke(annotationsAdd, { threadId: thread.id, text: 'Use a queue', comment: 'why not a lock?' })
+          yield* kernel.invoke(annotationsAdd, { threadId: thread.id, text: 'Ship on Friday' })
+          const drafts = () => Effect.map(kernel.invoke(annotationsList, { threadId: thread.id }), found => found.annotations.map(each => each.text))
+
+          // Owner 2026-12-11: the queue row showed the words while the composer kept the 4 annotations. One truth: the row.
+          const queued = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'look at these' })
+          assert.deepStrictEqual(
+            Quotes.of(queued.queued?.attachments ?? []).map(quote => quote.text),
+            ['Use a queue', 'Ship on Friday'],
+          )
+          assert.deepStrictEqual(yield* drafts(), [], 'the composer has none left once the queue answered')
+          // Taken out (Remove, or Edit back into the composer): the drafts come back.
+          yield* kernel.invoke(agentQueueRemove, { threadId: thread.id, id: queued.queued?.id ?? '' })
+          assert.deepStrictEqual(yield* drafts(), ['Use a queue', 'Ship on Friday'])
+          const again = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'look at these' })
+          assert.lengthOf(Quotes.of(again.queued?.attachments ?? []), 2)
+
+          // The queued message's turn answers once the running one completed.
+          const answered = yield* Effect.forkChild(
+            kernel.stream(messagesWatch, { thread: thread.id }).pipe(
+              Stream.flatMap(event => Stream.fromIterable(event._tag === 'Delta' ? [event.message] : event.messages)),
+              Stream.filter(message => message.parts.some(part => part._tag === 'Text' && part.text === 'read them')),
+              Stream.runHead,
+            ),
+            { startImmediately: true },
+          )
+          yield* Deferred.succeed(gates.release, undefined)
+          yield* Fiber.join(answered)
+          const posted = (yield* kernel.invoke(messagesList, { thread: thread.id })).messages.find(message =>
+            message.parts.some(part => part._tag === 'Text' && part.text === 'look at these'),
+          )
+          assert.deepStrictEqual(
+            Quotes.of(posted?.parts ?? []).map(quote => quote.text),
+            ['Use a queue', 'Ship on Friday'],
+            'posted once each: the queue carried them, the send adds no second copy',
+          )
+          assert.deepStrictEqual(yield* drafts(), [])
+        }),
+      )
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  )
 })
+
+const fixtureWait = defineOperation({
+  id: 'fixture.wait',
+  kind: 'query',
+  description: 'Waits until the test releases it.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ waited: Schema.Boolean }),
+})
+
+/** A tool the first turn calls and waits on: the turn runs until the test releases it. */
+const gate = (gates: { readonly reached: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }) =>
+  definePlugin({
+    id: 'fixture-gate',
+    version: '1.0.0',
+    operations: [fixtureWait],
+    setup: Effect.succeed([
+      contribute(fixtureWait).impl({
+        name: 'gate',
+        run: () => Effect.as(Effect.andThen(Deferred.succeed(gates.reached, undefined), Deferred.await(gates.release)), { waited: true }),
+      }),
+    ]),
+  })

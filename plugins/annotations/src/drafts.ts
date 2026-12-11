@@ -40,6 +40,14 @@ const quoteOf = (annotation: Annotation): Quote => {
   return annotation.side === 'old' ? { ...file, side: 'old' } : file
 }
 
+/** Whether a quote is the one `annotation` writes: the same passage, place and comment. */
+const carries = (quote: Quote, annotation: Annotation) =>
+  quote.text === annotation.text &&
+  quote.comment === annotation.comment &&
+  quote.messageId === annotation.messageId &&
+  (quote.path ?? '') === annotation.path &&
+  (quote.startLine ?? 0) === annotation.startLine
+
 /** A new thread's title: the file the comments are on, or how many files. */
 const titleFor = (drafts: ReadonlyArray<Annotation>) => {
   const files = [...new Set(drafts.map(draft => draft.path).filter(path => path !== ''))]
@@ -157,13 +165,44 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
     )
 
   /**
-   * The parts a message the caller sends to `thread` gains: one quote per draft, in order. The drafts stay until the
-   * message is written (`sent`), so a send that fails keeps them.
+   * The parts a message the caller sends to `thread` gains: one quote per draft it does not carry already (a queued
+   * message took its drafts with it), in order. The drafts stay until the message is written (`sent`), so a send that
+   * fails keeps them.
    */
-  const quotesFor = Effect.fn('annotations attach')(function* (thread: string) {
+  const quotesFor = Effect.fn('annotations attach')(function* (thread: string, carried: ReadonlyArray<Quote> = []) {
     const owner = yield* ownerOf(thread)
-    const annotations = yield* store.list(owner)
+    const left = [...carried]
+    const annotations = (yield* store.list(owner)).filter(annotation => {
+      const at = left.findIndex(quote => carries(quote, annotation))
+      if (at < 0) return true
+      left.splice(at, 1)
+      return false
+    })
     return annotations.map((annotation): MessagePart => ({ _tag: 'Extension', kind: quotePartKind, data: { ...quoteOf(annotation) } }))
+  })
+
+  /**
+   * Quotes a message took with it come back as drafts: a queued message taken out of the queue (Remove, or Edit back
+   * into the composer) gives its annotations back to the composer it took them from.
+   */
+  const restore = Effect.fn('annotations restore')(function* (thread: string, quotes: ReadonlyArray<Quote>) {
+    if (quotes.length === 0) return
+    const owner = yield* ownerOf(thread)
+    let createdAt = Math.max(yield* Clock.currentTimeMillis, ((yield* store.list(owner)).at(-1)?.createdAt ?? 0) + 1)
+    for (const quote of quotes)
+      yield* store.insert({
+        ...owner,
+        id: crypto.randomUUID(),
+        text: quote.text,
+        comment: quote.comment,
+        messageId: quote.messageId,
+        path: quote.path ?? '',
+        startLine: quote.startLine ?? 0,
+        endLine: quote.endLine ?? 0,
+        side: quote.side ?? 'new',
+        createdAt: createdAt++,
+      })
+    yield* answer(owner)
   })
 
   /**
@@ -175,14 +214,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
     const owner = yield* ownerOf(thread)
     const left = [...delivered]
     const settled = (yield* store.list(owner)).filter((annotation: Annotation) => {
-      const at = left.findIndex(
-        quote =>
-          quote.text === annotation.text &&
-          quote.comment === annotation.comment &&
-          quote.messageId === annotation.messageId &&
-          (quote.path ?? '') === annotation.path &&
-          (quote.startLine ?? 0) === annotation.startLine,
-      )
+      const at = left.findIndex(quote => carries(quote, annotation))
       if (at < 0) return false
       left.splice(at, 1)
       return true
@@ -250,5 +282,5 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
     return { threadId: target.id, messageId: message.id }
   })
 
-  return { list, add, update, remove, reveal, send, watch, quotesFor, sent }
+  return { list, add, update, remove, reveal, send, watch, quotesFor, sent, restore }
 }

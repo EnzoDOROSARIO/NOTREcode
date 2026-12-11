@@ -1,3 +1,4 @@
+import { agentQueueAdd, agentQueueRemove, QueueFailure } from '@maocode/agent-loop/queue'
 import { contribute, definePlugin, whenLoaded } from '@maocode/kernel'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { migrate } from '@maocode/storage'
@@ -47,7 +48,7 @@ export const annotationsPlugin = () =>
           contribute(messagesSend).prepare({
             name: 'annotations-attach',
             map: input =>
-              drafts.quotesFor(input.thread).pipe(
+              drafts.quotesFor(input.thread, Quotes.of(input.parts)).pipe(
                 Effect.map(quotes => (quotes.length === 0 ? input : { ...input, parts: [...input.parts, ...quotes] })),
                 // Never a send that silently drops the person's annotations: it fails, and the drafts wait for a retry.
                 Effect.mapError(error => new MessageAttachmentFailed({ message: `the annotations could not be attached: ${error.message}`, hint: error.hint })),
@@ -63,6 +64,43 @@ export const annotationsPlugin = () =>
                 Effect.catchCause(cause => Effect.logWarning('the sent annotations stayed in the drafts', cause)),
                 Effect.as(output),
               ),
+          }),
+        ),
+        // A message queued while a turn runs takes the drafts with it, so the queue row is what carries them and the
+        // composer's chip empties when the queue answers (owner 2026-12-11: the row showed the words, the chip kept the 4
+        // annotations). Taken out of the queue, it gives them back.
+        whenLoaded(
+          contribute(agentQueueAdd).prepare({
+            name: 'annotations-queue',
+            map: input =>
+              drafts.quotesFor(input.threadId, Quotes.of(input.attachments ?? [])).pipe(
+                Effect.map(quotes => (quotes.length === 0 ? input : { ...input, attachments: [...(input.attachments ?? []), ...quotes] })),
+                Effect.mapError(error => new QueueFailure({ message: `the annotations could not be queued: ${error.message}`, hint: error.hint })),
+              ),
+          }),
+        ),
+        whenLoaded(
+          contribute(agentQueueAdd).finalize({
+            name: 'annotations-queued',
+            map: output =>
+              output.queued === null
+                ? Effect.succeed(output)
+                : drafts.sent(output.queued.threadId, Quotes.of(output.queued.attachments)).pipe(
+                    Effect.catchCause(cause => Effect.logWarning('the queued annotations stayed in the drafts', cause)),
+                    Effect.as(output),
+                  ),
+          }),
+        ),
+        whenLoaded(
+          contribute(agentQueueRemove).finalize({
+            name: 'annotations-unqueued',
+            map: output =>
+              output.removed === null
+                ? Effect.succeed(output)
+                : drafts.restore(output.removed.threadId, Quotes.of(output.removed.attachments)).pipe(
+                    Effect.catchCause(cause => Effect.logWarning('the annotations of a removed queued message were not given back', cause)),
+                    Effect.as(output),
+                  ),
           }),
         ),
         exposures,

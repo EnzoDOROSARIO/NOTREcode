@@ -1,6 +1,7 @@
 import { Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { agentQueueList, QueuedMessage } from '@maocode/agent-loop/queue'
+import { Quotes } from '@maocode/threads/contracts'
 import { Effect, Queue as Mailbox, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
@@ -216,6 +217,7 @@ const styles = {
     _focusWithin: { opacity: 1 },
     touch: { opacity: 1 },
   }),
+  carries: css.class({ flex: 'none', fontSize: 'xs', color: 'fg-muted', whiteSpace: 'nowrap' }),
   /** A row that did not go out: its state in words, the reason on hover and focus. */
   state: css.class({
     flex: 'none',
@@ -226,6 +228,18 @@ const styles = {
   }),
   /** ↑ and ↓ give way on a phone: the handle drags by touch there, and the row keeps its text. */
   arrow: css.class({ phone: { display: 'none' } }),
+}
+
+const counted = (count: number, one: string) => (count === 0 ? [] : [`${count} ${one}${count === 1 ? '' : 's'}`])
+
+/**
+ * What a queued message carries besides its words, which goes out with it: its pictures, files and annotations (the
+ * annotations plugin moves the composer's drafts into the row it queues). `''` for words alone.
+ */
+const carried = (attachments: QueuedMessage['attachments']): string => {
+  const files = attachments.flatMap(part => (part._tag === 'AttachmentRef' ? [part] : []))
+  const images = files.filter(file => file.mediaType.startsWith('image/')).length
+  return [...counted(images, 'image'), ...counted(files.length - images, 'file'), ...counted(Quotes.of(attachments).length, 'annotation')].join(' · ')
 }
 
 /** What a row that is not simply waiting says about itself: sending, not sent (with why) or maybe already sent. */
@@ -297,8 +311,9 @@ export const Queue = QueueDef.make({
     if (model.messages.length === 0 && model.error === '') return h.div.attr('data-part', 'queue')
     const count = model.messages.length
     const last = count - 1
-    const rows = model.messages.map((queued, index) =>
-      h.li
+    const rows = model.messages.map((queued, index) => {
+      const carries = carried(queued.attachments)
+      return h.li
         .key(queued.id)
         .class(classes(styles.row, 'group'))
         .attr('data-queued', queued.id)
@@ -306,7 +321,10 @@ export const Queue = QueueDef.make({
         .attr('data-drop', dropSide(model, queued.id, index) ?? '')
         .attr('tabindex', '0')
         .attr('data-queue-state', queued.state)
-        .attr('aria-label', `Queued ${index + 1} of ${count}${queued.state === 'queued' ? '' : ` (${stateWords[queued.state]})`}: ${queued.text}`)
+        .attr(
+          'aria-label',
+          `Queued ${index + 1} of ${count}${queued.state === 'queued' ? '' : ` (${stateWords[queued.state]})`}: ${queued.text}${carries === '' ? '' : `, with ${carries}`}`,
+        )
         .attr('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown')
         .on(
           'keydown',
@@ -326,6 +344,7 @@ export const Queue = QueueDef.make({
             .attr('aria-hidden', 'true')
             .children(h.span.class(gripGlyph)),
           h.span.class(classes(styles.text, stackText)).attrs(stackReadable(queued.text)).children(queued.text),
+          carries === '' ? null : h.span.class(styles.carries).attr('data-queue-carries', '').attr('aria-hidden', 'true').children(carries),
           queued.state === 'queued'
             ? null
             : h.span
@@ -401,8 +420,8 @@ export const Queue = QueueDef.make({
               disabled: h.props.busy && index === 0,
             }),
           ),
-        ),
-    )
+        )
+    })
     return h.div
       .class(classes(stackCard, styles.card))
       .attr('data-part', 'queue')

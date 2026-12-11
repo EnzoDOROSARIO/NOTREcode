@@ -106,6 +106,32 @@ describe('the queue in the composer stack', () => {
     }),
   )
 
+  it.effect('a row names the pictures, files and annotations it carries, which go out with it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(Queue, { threadId: 't1', version: 'v1', busy: true })
+      const picture = (n: number) => ({ _tag: 'AttachmentRef' as const, uri: `artifact:${n}`, mediaType: 'image/png', imageRef: `@Image${n}` })
+      const quote = (text: string) => ({ _tag: 'Extension' as const, kind: 'quote', data: { text, comment: '', messageId: '' } })
+      const carrying = {
+        ...queued('q1', 'look at these'),
+        attachments: [
+          picture(1),
+          picture(2),
+          { _tag: 'AttachmentRef' as const, uri: 'artifact:3', mediaType: 'text/plain' },
+          quote('a'),
+          quote('b'),
+          quote('c'),
+          quote('d'),
+        ],
+      }
+      s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [carrying, queued('q2', 'plain')] })).expectMount(
+        DragQueued({}),
+      )
+      s.expect(Locator.inside(row('q1'), Locator.attr('data-queue-carries'))).toHaveText('2 images · 1 file · 4 annotations')
+      s.expect(row('q1')).toHaveAttribute('aria-label', 'Queued 1 of 2: look at these, with 2 images · 1 file · 4 annotations')
+      s.expect(Locator.inside(row('q2'), Locator.attr('data-queue-carries'))).toBeAbsent()
+    }),
+  )
+
   it.effect('an empty queue draws nothing but its anchor', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(Queue, { threadId: 't1', version: 'v1', busy: false })
