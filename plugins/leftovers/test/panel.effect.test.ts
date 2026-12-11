@@ -197,6 +197,40 @@ describe('the Leftovers panel', () => {
     }),
   )
 
+  it.effect('scene: a copy with a build cache lists its first files, secrets first, and the rest on demand', () =>
+    Effect.gen(function* () {
+      const files = [
+        ...Array.from({ length: 1515 }, (_, index) => ({ path: `docs/site/.astro/chunk-${String(index)}.mjs`, sizeBytes: null, looksSecret: false })),
+        { path: '.env', sizeBytes: null, looksSecret: true },
+      ]
+      const s = yield* opened()
+      s.click(Locator.attr('data-leftover-title', holdingFiles.id))
+        .expectExact(InspectLeftovers.make({ id: holdingFiles.id }))
+        .resolve(
+          InspectLeftovers,
+          PanelMessage.LoadedDetail({
+            id: holdingFiles.id,
+            detail: { id: holdingFiles.id, path: holdingFiles.path ?? null, target: null, commits: [], files, inUse: null, sizeBytes: null, error: null },
+          }),
+        )
+        .expect(Locator.attr('data-ignored-file', '.env'))
+        .toExist()
+        .expect(Locator.attr('data-ignored-file', 'docs/site/.astro/chunk-6.mjs'))
+        .toExist()
+        .expect(Locator.attr('data-ignored-file', 'docs/site/.astro/chunk-7.mjs'))
+        .toBeAbsent()
+        // Nothing measured the files: no column of `0 B`.
+        .expect(Locator.text('0 B'))
+        .toBeAbsent()
+        .click(Locator.attr('data-files-toggle', 'all'))
+        .expect(Locator.attr('data-ignored-file', 'docs/site/.astro/chunk-1514.mjs'))
+        .toExist()
+        .click(Locator.attr('data-files-toggle', 'fewer'))
+        .expect(Locator.attr('data-ignored-file', 'docs/site/.astro/chunk-7.mjs'))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('scene: selecting a row shows the bar, and Remove opens a receipt that names what it will do', () =>
     Effect.gen(function* () {
       const s = yield* opened()

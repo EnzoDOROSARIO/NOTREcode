@@ -1,6 +1,7 @@
 import { contribute, Kernel, whenLoaded } from '@maocode/kernel'
 import { leftoverFailure, leftoversReap, leftoversScan } from '@maocode/leftovers/contracts'
 import type { Leftover, Outcome } from '@maocode/leftovers/contracts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 import { Clock, Effect, type FileSystem, type Path, Result } from 'effect'
 import type { Workspace } from './contracts.ts'
 import { workspacesList, workspaceRepos } from './contracts.ts'
@@ -218,7 +219,7 @@ const scanStale = (deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; 
                   ? []
                   : [
                       {
-                        message: `It holds ${String(held.length)} commit(s) nothing durable keeps: land them onto a bookmark, or abandon them.`,
+                        message: `It holds ${TextKit.plural({ count: held.length, one: 'commit' })} nothing durable keeps: land ${held.length === 1 ? 'it' : 'them'} onto a bookmark, or abandon ${held.length === 1 ? 'it' : 'them'}.`,
                         action: 'land' as const,
                       },
                     ]),
@@ -226,7 +227,7 @@ const scanStale = (deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; 
                   ? []
                   : [
                       {
-                        message: `It holds ${String(ignored.length)} ignored file(s) a delete would destroy: save them first.`,
+                        message: `It holds ${TextKit.plural({ count: ignored.length, one: 'ignored file' })} a delete would destroy: save ${ignored.length === 1 ? 'it' : 'them'} first.`,
                         action: 'rescue' as const,
                       },
                     ]),

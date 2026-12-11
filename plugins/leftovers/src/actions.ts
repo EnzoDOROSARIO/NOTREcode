@@ -192,7 +192,8 @@ const rescueFiles = (input: {
           const to = input.path.join(destination, file.path.replace(/^\/+/u, ''))
           yield* input.fs.makeDirectory(input.path.dirname(to), { recursive: true })
           yield* input.fs.copyFile(input.path.join(input.root, file.path), to)
-          return { path: file.path, to, sizeBytes: file.sizeBytes }
+          const copied = yield* input.fs.stat(to)
+          return { path: file.path, to, sizeBytes: Number(copied.size) }
         }),
       { concurrency: 4 },
     )

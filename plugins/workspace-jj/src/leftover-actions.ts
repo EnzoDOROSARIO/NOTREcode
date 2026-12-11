@@ -113,7 +113,7 @@ const ignoredOf = (deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; 
   ignoredFilesIn(deps, root).pipe(
     Effect.map((ignored): ReadonlyArray<IgnoredFile> =>
       ignored._tag === 'Checked'
-        ? ignored.ignored.map(path => ({ path, sizeBytes: 0, looksSecret: /(^|\/)\.env|\.pem$|\.key$|secret|credential/iu.test(path) }))
+        ? ignored.ignored.map(path => ({ path, sizeBytes: null, looksSecret: /(^|\/)\.env|\.pem$|\.key$|secret|credential/iu.test(path) }))
         : [],
     ),
     Effect.catch(() => Effect.succeed<ReadonlyArray<IgnoredFile>>([])),

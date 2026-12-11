@@ -359,7 +359,8 @@ export type HeldCommit = typeof HeldCommit.Type
 /** One ignored file a delete would destroy: the path, what it costs and a name-and-pattern hint, never its contents. */
 export const IgnoredFile = Schema.Struct({
   path: Schema.String,
-  sizeBytes: Schema.Int,
+  /** `null`: its owner did not measure it. */
+  sizeBytes: Schema.NullOr(Schema.Int),
   /** Its name looks like a secret (`.env`, a key, a credential store): the receipt says so before anything is deleted. */
   looksSecret: Schema.Boolean,
 })

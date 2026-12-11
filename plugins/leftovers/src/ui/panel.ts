@@ -89,6 +89,8 @@ export const PanelMessage = UiSchema.TaggedEnum({
   SelectGroup: { ids: Schema.Array(Schema.String) },
   ClearedSelection: {},
   ToggledExpand: { id: Schema.String },
+  /** Lists every ignored file of this copy, or (`''`) only the first few again. */
+  ShowedAllFiles: { id: Schema.String },
   Asked: { action: LeftoverAction },
   /** A row's own verb, or a section's bulk one: the preview for exactly these copies, whatever else is selected. */
   AskedFor: { action: LeftoverAction, ids: Schema.Array(Schema.String) },
@@ -504,6 +506,7 @@ const styles = {
   mono: css.class({ fontFamily: 'mono', color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
   secret: css.class({ color: 'warning-ink', fontSize: 'xs', whiteSpace: 'nowrap' }),
   more: css.class({ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }),
+  filesToggle: css.class({ alignSelf: 'flex-start', marginTop: 0.5 }),
   blocked: css.class({ margin: 0, color: 'danger-ink', fontSize: 'xs', overflowWrap: 'anywhere' }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
   // The card's footer, GitHub's "View more branches": here the section's one bulk verb.
@@ -609,6 +612,8 @@ const PanelModel = Schema.Struct({
   path: Schema.String,
   selected: Schema.Array(Schema.String),
   expanded: Schema.String,
+  /** The copy whose ignored files are all listed; the others show the first few. */
+  allFiles: Schema.String,
   /** What each opened row answered; `null` means its owner listed nothing it could read. */
   details: Schema.Record(Schema.String, Schema.NullOr(LeftoverDetail)),
   receipt: Schema.NullOr(LeftoverPreview),
@@ -831,11 +836,18 @@ const commitRows = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMode
     ),
   )
 
-const fileRows = (h: Html.H<typeof PanelMessage.Type>, files: LeftoverDetail['files']) =>
-  h.div.class(styles.block).children(
+/** How many ignored files a drawer lists before "Show all": a build cache holds thousands nobody reads one by one. */
+const filesShown = 8
+
+const fileRows = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, id: string, files: LeftoverDetail['files']) => {
+  const all = model.allFiles === id
+  const ordered = [...files.filter(file => file.looksSecret), ...files.filter(file => !file.looksSecret)]
+  const shown = all ? ordered : ordered.slice(0, filesShown)
+  const sized = files.some(file => file.sizeBytes !== null)
+  return h.div.class(styles.block).children(
     h.h4.class(styles.blockTitle).children(`${TextKit.plural({ count: files.length, one: 'ignored file' })} a removal would delete`),
-    h.div.class(classes(styles.item, styles.itemHead)).children(h.span.children('Path'), h.span.children('Size'), h.span.children('Flag')),
-    ...files.map(file =>
+    h.div.class(classes(styles.item, styles.itemHead)).children(h.span.children('Path'), sized ? h.span.children('Size') : null, h.span.children('Flag')),
+    ...shown.map(file =>
       h.div
         .key(file.path)
         .attr('data-ignored-file', file.path)
@@ -843,11 +855,18 @@ const fileRows = (h: Html.H<typeof PanelMessage.Type>, files: LeftoverDetail['fi
         .class(styles.item)
         .children(
           h.span.class(classes(styles.subject, styles.mono)).attr('data-tip', file.path).children(file.path),
-          h.span.class(styles.muted).children(bytes(file.sizeBytes)),
+          sized ? h.span.class(styles.muted).children(bytes(file.sizeBytes)) : null,
           h.span.class(file.looksSecret ? styles.secret : styles.muted).children(file.looksSecret ? 'looks secret' : ''),
         ),
     ),
+    files.length <= filesShown
+      ? null
+      : Button(h, { props: { type: 'button' }, onPress: PanelMessage.ShowedAllFiles({ id: all ? '' : id }) })
+          .attr('data-files-toggle', all ? 'fewer' : 'all')
+          .class(classes(buttonClasses.ghostSm, phoneTargets, styles.filesToggle))
+          .children(all ? 'Show fewer' : `Show all ${String(files.length)}`),
   )
+}
 
 /** The drawer under an opened row: where it is, the work and files it holds as lines, and the verbs the row has no room for. */
 const detailView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, item: Leftover) => {
@@ -862,16 +881,17 @@ const detailView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMode
     .attr('data-leftover-detail', item.id)
     .class(styles.detail)
     .children(
+      // Why Remove waits, first: under a long file list it scrolled out of view the moment the list arrived.
+      (item.blockers ?? []).length === 0
+        ? null
+        : h.div.children(...(item.blockers ?? []).map((blocker, index) => h.p.key(String(index)).class(styles.note).children(blocker.message))),
       detail === undefined || detail === null || detail.error !== null
         ? detailBody(h, model, detail)
         : [
             detail.commits.length === 0 ? null : commitRows(h, model, detail),
-            detail.files.length === 0 ? null : fileRows(h, detail.files),
+            detail.files.length === 0 ? null : fileRows(h, model, item.id, detail.files),
             detail.commits.length === 0 && detail.files.length === 0 ? h.p.class(styles.note).children('Nothing in it that is not kept elsewhere.') : null,
           ],
-      (item.blockers ?? []).length === 0
-        ? null
-        : h.div.children(...(item.blockers ?? []).map((blocker, index) => h.p.key(String(index)).class(styles.blocked).children(blocker.message))),
       others.length === 0
         ? null
         : h.div.class(styles.more).children(
@@ -1196,6 +1216,7 @@ export const PanelNoDeps = PanelDef.make({
       path: '',
       selected: [],
       expanded: '',
+      allFiles: '',
       details: {},
       receipt: null,
       results: [],
@@ -1252,6 +1273,7 @@ export const PanelNoDeps = PanelDef.make({
       if (id === '') return $.evolve({ expanded: '' })
       return $.evolve({ expanded: id, busy: true }).run(InspectLeftovers.make({ id }))
     },
+    ShowedAllFiles: ($, { id }) => $.evolve({ allFiles: id }),
     Asked: ($, { action }) => {
       const ids = $.model.selected.length > 0 ? $.model.selected : $.model.expanded === '' ? [] : [$.model.expanded]
       if (ids.length === 0) return $.evolve({ notice: 'Select a copy first, or open one.' })
