@@ -54,6 +54,36 @@ describe('the CLI subagents of a turn', () => {
     }),
   )
 
+  // Owner 2026-12-11: the subagent rows showed no model: a Claude Code `Agent` call rarely names one, and its subagent
+  // runs on the turn's own model, which every message of the turn is stamped with.
+  it.effect("names the model a subagent runs on: the call's own, else the turn's the call message was stamped with", () =>
+    Effect.sync(() => {
+      const stamped: Message = {
+        ...step('run-9', 1, 100, [
+          { _tag: 'ToolCall', callId: 'x', tool: 'Agent', input: { description: 'Inherits' } },
+          { _tag: 'ToolCall', callId: 'y', tool: 'Agent', input: { description: 'Picks haiku', model: 'haiku' } },
+        ]),
+      }
+      const withModel: Message = {
+        ...stamped,
+        parts: stamped.parts.map(part =>
+          part._tag === 'Extension' && part.kind === 'agent.step'
+            ? { ...part, data: { runId: 'run-9', step: 1, model: { model: 'claude-opus-5-5', provider: 'claude-code', effort: null } } }
+            : part,
+        ),
+      }
+      const rows = cliTurnChildren({ messages: [withModel], runId: 'run-9', turnSettled: false })
+      assert.deepStrictEqual(
+        rows.map(row => [row.id, row.model]),
+        [
+          ['x', 'claude-code/claude-opus-5-5'],
+          ['y', 'haiku'],
+        ],
+      )
+      assert.isNull(cliTurnChildren({ messages: [stamped], runId: 'run-9', turnSettled: false })[0]?.model ?? null, 'an unstamped turn names none')
+    }),
+  )
+
   // Owner 2026-12-11: four live forks read "succeeded" while each waited on its own background check. Claude Code
   // reports a background subagent `completed` each time it stops for now, and starts it again later.
   describe('a background subagent that reported for now', () => {

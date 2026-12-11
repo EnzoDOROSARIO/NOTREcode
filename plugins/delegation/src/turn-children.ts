@@ -14,7 +14,12 @@ import type { SubagentStep, TurnChild } from './contracts.ts'
 const subagentTools: ReadonlySet<string> = new Set(['Agent', 'Task'])
 
 /** Every agent step (the loop's and an external runtime's) carries its run and step under this extension kind. */
-const StepStamp = Schema.Struct({ runId: Schema.String, step: Schema.Int })
+const StepStamp = Schema.Struct({
+  runId: Schema.String,
+  step: Schema.Int,
+  /** The model that wrote the step (an external runtime stamps it on every message): what a subagent naming none runs on. */
+  model: Schema.optionalKey(Schema.Struct({ model: Schema.String, provider: Schema.String })),
+})
 const decodeStamp = Schema.decodeUnknownOption(StepStamp)
 
 const AgentInput = Schema.Struct({
@@ -199,14 +204,17 @@ export const cliTurnChildren = (input: {
 }): ReadonlyArray<TurnChild> => {
   const views = input.views ?? new Map<string, ToolView>()
   const results = new Map<string, { readonly output: Schema.Json; readonly isError: boolean; readonly at: number; readonly seq: number }>()
-  const calls: Array<{ readonly callId: string; readonly input: Schema.Json; readonly at: number }> = []
+  const calls: Array<{ readonly callId: string; readonly input: Schema.Json; readonly at: number; readonly turnModel: string | null }> = []
   const activity = new Map<string, Array<{ readonly part: typeof SubagentPart.Type; readonly at: number; readonly seq: number }>>()
   for (const message of input.messages) {
     const stamp = stampOf(message)
     if (Option.isNone(stamp)) continue
     const own = stamp.value.runId === input.runId
     for (const part of message.parts) {
-      if (own && part._tag === 'ToolCall' && subagentTools.has(part.tool)) calls.push({ callId: part.callId, input: part.input, at: message.at })
+      if (own && part._tag === 'ToolCall' && subagentTools.has(part.tool)) {
+        const turnModel = stamp.value.model === undefined ? null : `${stamp.value.model.provider}/${stamp.value.model.model}`
+        calls.push({ callId: part.callId, input: part.input, at: message.at, turnModel })
+      }
       // Any run's: a warm session's background subagent reports in the wake run that its `task_notification` started.
       // Messages come in any order: a call answered twice (a subagent that reported for now, then again) keeps its newest.
       if (part._tag === 'ToolResult' && message.seq >= (results.get(part.callId)?.seq ?? -1))
@@ -265,7 +273,8 @@ export const cliTurnChildren = (input: {
               ? oneLine(answer)
               : (steps.findLast(step => step.kind === 'tool')?.text ?? null),
         steps,
-        model: asked.model,
+        // A call that names no model runs its subagent on the turn's own (owner 2026-12-11: rows showed no model at all).
+        model: asked.model ?? call.turnModel,
         threadId: null,
         callId: call.callId,
         retryBlockedBy: state === 'failed' ? 'Claude Code ran this subagent inside its turn: ask the turn again to retry it.' : null,
