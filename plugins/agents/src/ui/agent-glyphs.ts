@@ -1,6 +1,5 @@
 import { css } from '@maocode/design/css'
 import { Identity } from '@maocode/web-plugin/identity'
-import { iconMasks } from '@maocode/web-plugin/icons'
 
 /**
  * The marks an agent can wear and the directory's own controls: 24-unit stroked outlines (after Lucide, ISC) as CSS masks
@@ -18,20 +17,7 @@ const maskBase = {
   maskSize: 'contain',
 } as const
 
-/** One per `AgentGlyph` name (`contracts.ts`): the page's own icons (`@maocode/web-plugin/icons`), so a glyph reads the same in the `@` menu. */
-export const glyphMasks = {
-  bot: iconMasks.bot,
-  search: iconMasks.search,
-  compass: iconMasks.compass,
-  wrench: iconMasks.wrench,
-  pen: iconMasks.pen,
-  flask: iconMasks.flask,
-  ruler: iconMasks.ruler,
-  shield: iconMasks.shield,
-  book: iconMasks.book,
-  bolt: iconMasks.bolt,
-}
-
+/** The directory's own controls: a lock, the ⋯, a plus, send, back, up and down, close. */
 export const chromeMasks = {
   lock: css.class(maskBase, {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2'/%3E%3Cpath d='M8 11V7a4 4 0 0 1 8 0v4'/%3E%3C/svg%3E")`,

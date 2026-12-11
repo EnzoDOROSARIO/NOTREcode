@@ -42,8 +42,30 @@ describe('web: the composer agent menu', () => {
 
             // The composer's agent menu (owner round 51): the thread runs the default profile until it picks another.
             yield* seeAttached(page, '[data-thread-agent="default"] [data-thread-tools]:not([disabled])')
-            // Owner d22#1099: the select right of `+` reads "Agent" until a role is picked.
-            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-thread-tools]').innerText()), 'Agent')
+            // Owner d22#1099: the select reads "Agent" until a role is picked; the tile beside it is the profile's own.
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-thread-tools] [data-part="tools-label"]').innerText()), 'Agent')
+            // The trigger wears the profile's tile — its declared glyph, else the first letter, on its tone — not a robot.
+            const triggerTile = yield* Effect.promise(() =>
+              page
+                .locator('[data-thread-agent="default"] [data-agent-glyph]')
+                .first()
+                .evaluate(element => ({
+                  glyph: element.getAttribute('data-agent-glyph'),
+                  tone: element.getAttribute('data-agent-tone'),
+                  text: element.textContent,
+                  fill: getComputedStyle(element).backgroundColor,
+                })),
+            )
+            assert.strictEqual(triggerTile.glyph, 'letter', 'a profile that declares no glyph wears its initial')
+            assert.strictEqual(triggerTile.text, 'M')
+            assert.notStrictEqual(triggerTile.fill, 'rgba(0, 0, 0, 0)', 'the tile is tinted, never a colourless outline')
+            // On a phone the trigger is the 44 px mark alone; its accessible name and box keep it operable.
+            if (viewport.touch === true) {
+              const trigger = page.getByRole('button', { name: 'Agent for this thread: Agent' })
+              const box = yield* Effect.promise(() => trigger.boundingBox())
+              assert.isAtLeast(box?.width ?? 0, 44, 'a phone’s trigger is a 44 px target')
+              assert.isAtLeast(box?.height ?? 0, 44, 'a phone’s trigger is a 44 px target')
+            }
             yield* Effect.promise(() => page.locator('[data-thread-tools]').click())
             yield* seeAttached(page, '[data-agent-option="reviewer"]')
             // The popover floats against the control once it is measured, a frame after it opened.
@@ -58,6 +80,10 @@ describe('web: the composer agent menu', () => {
               ),
             )
             yield* paths.shoot(page, `presets-${viewport.name}-01-picker.png`)
+            // The details hug the shown row: a one-line brief no longer reserves the empty three-line block (94 px) it used
+            // to, so this fails on the old fixed height.
+            const detail = yield* Effect.promise(() => page.locator('[data-agent-detail]').boundingBox())
+            assert.isAtMost(detail?.height ?? 0, 64, 'the default profile’s one-line brief and policy fit one tight block')
 
             yield* Effect.promise(() => page.locator('[data-agent-option="reviewer"]').click())
             yield* seeAttached(page, '[data-thread-agent="reviewer"]')

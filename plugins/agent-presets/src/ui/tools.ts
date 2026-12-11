@@ -3,7 +3,8 @@ import { Html } from '@effect/ui/html'
 import { Menu } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
-import { iconMasks, isMask } from '@maocode/web-plugin/icons'
+import { agentTile, agentToneSlot } from '@maocode/web-plugin/agent-tile'
+import { iconMasks } from '@maocode/web-plugin/icons'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { describeError } from '@maocode/web-plugin/errors'
 import { agentsList, agentsOfThread } from '@maocode/agent-loop/contracts'
@@ -46,6 +47,8 @@ const Profile = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   glyph: Schema.String,
+  /** The colour the agent chose, or `null` for the stable hash of its handle; the tile reads the pair. */
+  tone: Schema.NullOr(Schema.Number),
   description: Schema.String,
   policy: Schema.NullOr(Schema.String),
   isDefault: Schema.Boolean,
@@ -92,6 +95,7 @@ export class Load extends Command.Service<Load>()('agent-presets-tools/Load', { 
                       id: agent.id,
                       name: agent.name ?? agent.id,
                       glyph: agent.glyph ?? '',
+                      tone: agent.tone ?? null,
                       description: agent.description,
                       policy: agent.preset ?? null,
                       isDefault: agent.isDefault,
@@ -127,11 +131,9 @@ const toolsLine = (preset: Entry | undefined) => {
   return `Has all tools.${refuses}`
 }
 
-/** A profile's glyph (the page's masks, as the Agents panel draws it), else the robot every agent wore before. */
-const profileIcon = <M>(h: Html.H<M>, profile: Profile) => {
-  const name = isMask(profile.glyph) ? profile.glyph : 'bot'
-  return h.span.class(iconMasks[name]).attr('aria-hidden', 'true').attr('data-agent-icon', profile.id).attr('data-icon', name)
-}
+/** A profile's mark: the tile the Agents panel draws, from the glyph and tone that profile declares. */
+const profileIcon = <M>(h: Html.H<M>, profile: Profile) =>
+  agentTile(h, { glyph: profile.glyph, name: profile.name, tone: agentToneSlot({ handle: profile.id, tone: profile.tone }) })
 
 const styles = {
   trigger: css.class({
@@ -200,19 +202,18 @@ const styles = {
   list: css.class({ flex: '1 1 auto', minHeight: 0, overflowY: 'auto' }),
   entryLabel: css.class({ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   separator: css.class({ height: '1px', marginBlock: 0.5, backgroundColor: 'border' }),
-  // A fixed height: three lines of description (13 px at 1.5) and the policy line, so hovering a long row never moves the menu
-  // (owner round 51). What runs longer is cut; the Agents panel holds the whole text.
+  // The details hug the row: two lines of brief at most, then the policy (owner r-y3: a one-line brief reserved an empty
+  // three-line block and made the menu 300 px tall). A long brief is cut at two lines; the Agents panel holds the whole text.
   detail: css.class({
     display: 'flex',
     flexDirection: 'column',
-    gap: 0.5,
+    gap: 0.25,
     boxSizing: 'border-box',
-    height: '96px',
     overflow: 'hidden',
     paddingInline: 1.75,
-    paddingBlock: 0.75,
+    paddingBlock: 0.5,
   }),
-  detailText: css.class({ flex: 'none', maxHeight: '59px', margin: 0, overflow: 'hidden', fontSize: 'sm', lineHeight: 'tight' }),
+  detailText: css.class({ flex: 'none', maxHeight: '39px', margin: 0, overflow: 'hidden', fontSize: 'sm', lineHeight: 'tight' }),
   detailTools: css.class({
     flex: 'none',
     margin: 0,
@@ -329,7 +330,7 @@ export const ThreadToolsNoDeps = ToolsDef.make({
                       .class(styles.detail)
                       .attr('data-agent-detail', shown.id)
                       .children(
-                        h.p.class(styles.detailText).children(shown.description),
+                        ...(shown.description === '' ? [] : [h.p.class(styles.detailText).attr('data-agent-brief', '').children(shown.description)]),
                         h.p
                           .class(styles.detailTools)
                           .attr('data-agent-policy', shown.policy ?? 'all')

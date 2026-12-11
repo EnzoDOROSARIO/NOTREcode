@@ -34,7 +34,8 @@ import {
   AgentThread,
   builtInHandle,
 } from '../contracts.ts'
-import { AgentTones, chromeMasks, glyphMasks } from './agent-glyphs.ts'
+import { AgentTones, chromeMasks } from './agent-glyphs.ts'
+import { agentTile } from '@maocode/web-plugin/agent-tile'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
@@ -926,25 +927,6 @@ const styles = {
   harnesses: css.class({ display: 'flex', marginTop: 1, paddingTop: 1, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' }),
   harnessesButton: css.class({ flex: 1, minWidth: 0, justifyContent: 'flex-start', gap: 1.25 }),
   harnessesLabel: css.class({ flex: 'none', color: 'fg' }),
-  tile: css.class({
-    display: 'inline-flex',
-    flex: 'none',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minWidth: '20px',
-    height: '20px',
-    paddingInline: 0.25,
-    boxSizing: 'border-box',
-    borderRadius: 'xs',
-    fontSize: 'xs',
-    fontWeight: 'semibold',
-    lineHeight: 'none',
-    whiteSpace: 'nowrap',
-    userSelect: 'none',
-  }),
-  tileLarge: css.class({ minWidth: '28px', height: '28px', borderRadius: 'md', fontSize: 'base' }),
-  mark: css.class({ width: '14px', height: '14px' }),
-  markLarge: css.class({ width: '18px', height: '18px' }),
   switchTarget: css.class({
     display: 'inline-flex',
     flex: 'none',
@@ -1450,14 +1432,7 @@ const toneSwatches = [
 const toneNames = ['Azure', 'Olive', 'Copper', 'Violet', 'Magenta', 'Teal']
 
 /** An agent's glyph on its colour tile; decoration, so the name beside it is the label. */
-const glyphTile = AgentsDef.fragment((h, glyph: AgentGlyph, name: string, slot: number, large: boolean) =>
-  h.span
-    .attr('aria-hidden', 'true')
-    .attr('data-agent-glyph', glyph === '' ? 'letter' : glyph)
-    .attr('data-agent-tone', String(slot))
-    .class(classes(styles.tile, large && styles.tileLarge, AgentTones.tiles[slot] ?? AgentTones.tiles[0] ?? ''))
-    .children(glyph === '' ? name.slice(0, 1).toUpperCase() : h.span.class(classes(glyphMasks[glyph], large ? styles.markLarge : styles.mark))),
-)
+const glyphTile = AgentsDef.fragment((h, glyph: AgentGlyph, name: string, slot: number, large: boolean) => agentTile(h, { glyph, name, tone: slot, large }))
 
 /** A control's outlined icon, decoration beside its words. */
 const chromeIcon = AgentsDef.fragment((h, name: keyof typeof chromeMasks) => h.span.attr('aria-hidden', 'true').class(chromeMasks[name]))
