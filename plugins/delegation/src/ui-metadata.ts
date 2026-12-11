@@ -70,6 +70,20 @@ export const turnSubagentsLiveItem = {
 } satisfies UiContribution
 
 /**
+ * A working thread's subagents under its row in the thread list (`thread.row.children`), as dshfiles lists them: the
+ * running turn's delegations and the CLI's own `Agent` calls, read by `delegation.running`.
+ */
+export const rowSubagentsItem = {
+  _tag: 'SlotItem',
+  plugin: 'delegation',
+  slot: 'thread.row.children',
+  id: 'delegation.row',
+  rank: 100,
+  title: 'Running subagents',
+  source: { _tag: 'Island', module: '@maocode/delegation/ui/row-subagents' },
+} satisfies UiContribution
+
+/**
  * The moment the subagents reported back (DSH's "Subagent run completed 22:04", owner round 11, r11-img4): the message
  * `delegation.report` posts to the coordinator, drawn from its `delegation.results` part in place of its text as one
  * line; each child's state and outcome are the delegating turn's subagent list.

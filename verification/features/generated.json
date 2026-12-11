@@ -1161,6 +1161,25 @@
         ]
       }
     },
+    "delegation/running-rows": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/delegation.running.txt"
+        ],
+        "from": [
+          "op:delegation.running"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-subagents-desktop.png",
+          "apps/web/artifacts/generated/panel-subagents-phone.png"
+        ],
+        "from": [
+          "panel:subagents"
+        ]
+      }
+    },
     "delegation/stack-rows": {
       "web": {
         "files": [

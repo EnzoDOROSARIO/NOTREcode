@@ -148,6 +148,39 @@
       ]
     },
     {
+      "id": "running-rows",
+      "title": "See a working thread's subagents under its row in the thread list",
+      "summary": "Under a thread whose turn works, the subagents that turn started so far, a maocode delegation or the Claude Code CLI's own Agent call alike, as dshfiles lists them: the running ones first, each with a glyph by state, its name and its model, three shown then N more… and Show less · N finished. A delegation opens its own thread; a CLI subagent opens the parent thread, where its call is a row. delegation.running is the read for a whole list, on every channel.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["delegation.running"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/delegation.test.ts",
+          "test": "lists a running turn's delegated child and its CLI Agent call in one read, and nothing once the turn ended"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/row-subagents.effect.test.ts",
+          "test": "shows the running ones first, three at a time, each with its model, then N more… and Show less"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/generated/delegation.running.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/row-subagents/desktop-01-running.png",
+          "phone": "apps/web/artifacts/row-subagents/phone-01-running.png"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/row-subagents.system.test.ts",
+          "test": "the thread list draws the running turn's delegated child and CLI subagent under the row, and drops them once it ends"
+        }
+      ]
+    },
+    {
       "id": "report-notice",
       "title": "See a subagents' report as one quiet line",
       "summary": "The message delegation.report posts to the coordinator draws from its delegation.results part as one quiet line, with no row per child: how many reported back, how many failed (a stopped child counts as failed) and when. A report of a turn's subagents is a link to that turn's list, which already counts them; a child that handed its task back keeps its own line with Open thread. The timeline draws the part through the timeline.part:delegation.results slot and knows nothing of delegation.",

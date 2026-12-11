@@ -103,6 +103,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   { name: 'thread.replay', params: ['threadId'], what: "Replay mode's dock in the composer's place: the scrubber over the thread's markers." },
   { name: 'thread.context', params: ['threadId'], what: "The context column beside a thread's conversation: the cards plugins declare (ContextCard)." },
   { name: 'thread.row.badges', params: ['threadId', 'inPanel', 'selected'], what: "Beside a thread row's title in the thread list (inline)." },
+  {
+    name: 'thread.row.children',
+    params: ['threadId', 'working'],
+    what: 'Under a thread row in the thread list: what its running turn started (its subagents).',
+  },
   { name: 'timeline.card:<tool>', params: ['threadId', 'callId'], what: 'Under every timeline row of that tool.' },
   {
     name: 'timeline.tool.body:<tool>',

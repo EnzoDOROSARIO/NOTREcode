@@ -4,7 +4,7 @@ import { threadFactsContribution } from './thread-facts.ts'
 import { firstModelResponse, makeStagger, type StaggerOptions } from '@maocode/fanout'
 import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, withInvocation, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { runsGet, runsList } from '@maocode/runs'
+import { runsGet, runsKinds, runsList } from '@maocode/runs'
 import { type Migration, migrate } from '@maocode/storage'
 import { type Message, messagesList, messagesSend, threadsCreate, threadsGet, threadsLink, threadsModel } from '@maocode/threads/contracts'
 import { triggersCreate, triggersDisable, triggersUpdate } from '@maocode/triggers/contracts'
@@ -23,12 +23,21 @@ import {
   DelegationRefused,
   delegationReport,
   type DelegationResults,
+  delegationRunning,
   delegationTurnChildren,
   operations,
   type TurnChild,
 } from './contracts.ts'
 import { ChildOutcome, cliTurnChildren, oneLine } from './turn-children.ts'
-import { resultsNoticeItem, subagentRowsItem, subagentsPanel, subagentWorkingItem, turnSubagentsItem, turnSubagentsLiveItem } from './ui-metadata.ts'
+import {
+  resultsNoticeItem,
+  rowSubagentsItem,
+  subagentRowsItem,
+  subagentsPanel,
+  subagentWorkingItem,
+  turnSubagentsItem,
+  turnSubagentsLiveItem,
+} from './ui-metadata.ts'
 import { RunStates } from '@maocode/runs/contracts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
@@ -147,7 +156,7 @@ const describeFailure = (what: string, error: { readonly _tag: string; readonly 
  * subagent rows of the composer stack, the notices of its reports in the timeline).
  */
 const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly slot: string | undefined }): ReadonlyArray<unknown> => {
-  const items = [subagentRowsItem, subagentWorkingItem, resultsNoticeItem, turnSubagentsItem, turnSubagentsLiveItem]
+  const items = [subagentRowsItem, subagentWorkingItem, resultsNoticeItem, turnSubagentsItem, turnSubagentsLiveItem, rowSubagentsItem]
   if (input.slot === undefined) return [...input.entries, subagentsPanel, ...items]
   return [...input.entries, ...items.filter(item => item.slot === input.slot)]
 }
@@ -777,8 +786,38 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           return [...delegated, ...cli].toSorted((a, b) => a.startedAt - b.startedAt)
         }).pipe(Effect.withSpan('turn subagents list', { attributes: { thread: input.threadId, run: input.runId } }))
 
+      /**
+       * Each thread's latest turn while it runs, with its subagents (`turnChildren`): the thread list's child rows. A
+       * turn is any run `agent.run` starts, the native loop's or an external runtime's, read from the run kinds so a
+       * runtime loaded later counts without this plugin naming it.
+       */
+      const running = (input: typeof delegationRunning.input.Type) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const kinds = (yield* kernel.invoke(runsKinds, {})).filter(kind => kind.startOperation === 'agent.run').map(kind => kind.kind)
+          const rows = yield* Effect.forEach(
+            [...new Set(input.threads)],
+            threadId =>
+              Effect.gen(function* () {
+                const latest = (yield* Effect.forEach(kinds, kind => kernel.invoke(runsList, { kind, threadId, limit: 1 }), {
+                  concurrency: 'unbounded',
+                })).flat()
+                const turn = latest.toSorted((a, b) => b.updatedAt - a.updatedAt)[0]
+                if (turn === undefined || RunStates.isTerminal(turn.state)) return []
+                const children = yield* turnChildren({ threadId, runId: turn.runId })
+                return children.length === 0 ? [] : [{ threadId, runId: turn.runId, children }]
+              }),
+            { concurrency: 4 },
+          )
+          return rows.flat()
+        }).pipe(
+          Effect.mapError(error => (error._tag === 'DelegationFailure' ? error : failure('reading the running turns')(error))),
+          Effect.withSpan('running subagents read', { attributes: { threads: input.threads.length } }),
+        )
+
       return [
         contribute(agentDelegate).impl({ name: 'threads', run: delegate }),
+        contribute(delegationRunning).impl({ name: 'threads', run: running }),
         contribute(delegationTurnChildren).impl({ name: 'threads', run: turnChildren }),
         DecisionCallers.declare({
           plugin: 'delegation',
@@ -833,6 +872,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               { _tag: 'Tool', operation: agentChildren.id },
               { _tag: 'Tool', operation: delegationActivity.id },
               { _tag: 'Tool', operation: delegationTurnChildren.id },
+              { _tag: 'Tool', operation: delegationRunning.id },
             ],
           }),
         ].map(whenLoaded),

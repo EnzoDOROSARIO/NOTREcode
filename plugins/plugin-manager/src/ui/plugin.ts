@@ -606,6 +606,7 @@ const slotWords = {
   'thread.header.actions': 'Thread header',
   'thread.header.lead': 'Thread header, start',
   'thread.row.badges': 'Thread list rows',
+  'thread.row.children': 'Under thread list rows',
   'thread.composer.attachments': 'Composer attachments',
   'settings.sections': 'Settings',
   'sidebar.sections': 'Sidebar',

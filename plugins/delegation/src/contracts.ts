@@ -157,6 +157,27 @@ export const delegationTurnChildren = defineOperation({
   error: DelegationError,
 })
 
+/** One thread's latest turn while it runs, with every subagent it started so far: a row of `delegation.running`. */
+export const RunningSubagents = Schema.Struct({
+  threadId: Schema.String,
+  /** The running turn (an `agent.run` run of any runtime). */
+  runId: Schema.String,
+  children: Schema.Array(TurnChild),
+})
+export type RunningSubagents = typeof RunningSubagents.Type
+
+export const delegationRunning = defineOperation({
+  id: 'delegation.running',
+  kind: 'query',
+  description:
+    "For each thread whose latest turn still runs, that turn's subagents so far, running and settled: maocode delegations (each its own thread) and the external CLI's own Agent calls (rows of the parent thread, never threads), with their state, model and start time. A thread with no running turn, or whose running turn started none, is left out. One read for a whole thread list. Read-only.",
+  input: Schema.Struct({
+    threads: Schema.Array(Schema.String).check(Schema.isMaxLength(100)).annotate({ description: 'The threads to read, up to 100.' }),
+  }),
+  output: Schema.Array(RunningSubagents),
+  error: DelegationError,
+})
+
 export const delegationReport = defineOperation({
   id: 'delegation.report',
   kind: 'mutation',
@@ -180,4 +201,4 @@ export const DelegationResults = Schema.Struct({
 })
 export type DelegationResults = typeof DelegationResults.Type
 
-export const operations = [agentDelegate, agentChildren, delegationActivity, delegationTurnChildren, delegationReport]
+export const operations = [agentDelegate, agentChildren, delegationActivity, delegationTurnChildren, delegationRunning, delegationReport]

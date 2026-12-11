@@ -2027,6 +2027,19 @@ const makeThreadList = (compact: boolean) =>
         })
 
       /**
+       * What plugins draw under a top-level row (`thread.row.children`, delegation's running subagents, as dshfiles lists
+       * them under an active thread): each item gets the row's thread and whether a turn of it works now.
+       */
+      const rowChildren = (threadId: string) => {
+        const state = stateOf(threadId)
+        return slotItems(h, {
+          slot: 'thread.row.children',
+          params: { threadId, working: String(state === 'working' || state === 'waiting') },
+          key: `children:${threadId}`,
+        })
+      }
+
+      /**
        * DSH's filters popover (\"All threads ▾\"): the presets with every thread's count, the list's order and grouping,
        * and Select threads. A radio item keeps the popover open, as DSH's does; a preset closes it.
        */
@@ -2582,6 +2595,7 @@ const makeThreadList = (compact: boolean) =>
                     }).children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
                   ]),
             ),
+            ...(nested ? [] : rowChildren(thread.id)),
           )
 
       const hitRow = (hit: ThreadSearchHit) =>

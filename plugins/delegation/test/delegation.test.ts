@@ -10,7 +10,7 @@ import { messagesList, messagesSend, type Message, messagesWatch, ModelChanges, 
 import { runsList, runsWatch } from '@maocode/runs'
 import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@maocode/triggers'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
-import { agentChildren, agentDelegate, delegationActivity, delegationPlugin, delegationTurnChildren } from '../src/index.ts'
+import { agentChildren, agentDelegate, delegationActivity, delegationPlugin, delegationRunning, delegationTurnChildren } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 const decodeRecap = Schema.decodeUnknownEffect(Schema.Struct({ status: Schema.String, subagentsRunning: Schema.Number }))
@@ -28,6 +28,12 @@ const router = (request: ModelRequest) => {
   const text = contentOf(request)
   if (request.system?.includes('AUDITOR') === true)
     return request.messages.at(-1)?.role === 'tool' ? { text: ['checked'] } : { toolCalls: [{ name: 'fixture_whoami', params: {} }] }
+  // LEAD delegates a held subagent, then holds its own turn open until the test releases it.
+  if (request.system?.includes('LEAD') === true) {
+    if (request.messages.at(-1)?.role !== 'tool')
+      return { toolCalls: [{ name: 'agent_delegate', params: { tasks: [{ task: 'Task: hold the line', agent: 'holder', title: 'line' }] } }] }
+    return text.includes('released') ? { text: ['Both done.'] } : { toolCalls: [{ name: 'fixture_hold', params: {} }] }
+  }
   if (request.system?.includes('HOLDER') === true)
     return request.messages.at(-1)?.role === 'tool'
       ? { text: ['released'] }
@@ -90,6 +96,7 @@ const session = <A, E>(
             { id: 'worker', systemPrompt: 'WORKER: do the task and answer briefly.', tools: [] },
             { id: 'auditor', systemPrompt: 'AUDITOR: call the tool.', tools: ['fixture.whoami'] },
             { id: 'holder', systemPrompt: 'HOLDER: call the tool and wait.', tools: ['fixture.hold'] },
+            { id: 'lead', systemPrompt: 'LEAD: delegate, then hold.', tools: ['agent.delegate', 'fixture.hold'] },
           ],
         }),
       ],
@@ -532,6 +539,72 @@ describe('coordinator and subagents', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs one delegating turn and one held subagent turn.
     15_000,
+  )
+})
+
+describe('the subagents of each running turn', () => {
+  // Owner 2026-12-11: the thread list showed no subagent of a running thread, and a CLI's own Agent calls nowhere.
+  it.live(
+    "lists a running turn's delegated child and its CLI Agent call in one read, and nothing once the turn ended",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-delegation-' })
+        const released = yield* Deferred.make<void>()
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'lead' })
+            const quiet = yield* kernel.invoke(threadsCreate, { title: 'quiet' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Lead both kinds.' }] })
+            const turn = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'lead' })
+            // The lead's own hold call: the turn delegated, and now stays running.
+            yield* kernel.stream(messagesWatch, { thread: thread.id }).pipe(
+              Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+              Stream.filter(message => message.parts.some(part => part._tag === 'ToolCall' && part.tool === 'fixture.hold')),
+              Stream.runHead,
+            )
+            // What an external runtime posts for Claude Code's own subagent: an `Agent` call stamped with the turn.
+            yield* kernel.invoke(messagesSend, {
+              thread: thread.id,
+              parts: [
+                { _tag: 'Extension', kind: 'agent.step', data: { runId: turn.runId, step: 99 } },
+                { _tag: 'ToolCall', callId: 'cli-1', tool: 'Agent', input: { description: 'Map the plugin', model: 'haiku' } },
+              ],
+            })
+            const running = yield* kernel.invoke(delegationRunning, { threads: [thread.id, quiet.id] })
+            assert.deepStrictEqual(
+              running.map(row => [row.threadId, row.runId, row.children.map(child => [child.source, child.name, child.state, child.model])]),
+              [
+                [
+                  thread.id,
+                  turn.runId,
+                  [
+                    ['maocode', 'line', 'running', 'scripted/default'],
+                    ['cli', 'Map the plugin', 'running', 'haiku'],
+                  ],
+                ],
+              ],
+              'one row for the running thread, none for the quiet one',
+            )
+            const [delegated, cli] = running[0]?.children ?? []
+            assert.isString(delegated?.threadId, 'a delegated child links to its own thread')
+            assert.strictEqual(cli?.callId, 'cli-1', 'a CLI subagent links to its call in the parent thread')
+            assert.isNull(cli?.threadId, 'a CLI subagent is never a thread')
+
+            yield* Deferred.succeed(released, undefined)
+            yield* kernel.stream(runsWatch, { runId: turn.runId }).pipe(
+              Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'completed'),
+              Stream.runHead,
+            )
+            assert.deepStrictEqual(yield* kernel.invoke(delegationRunning, { threads: [thread.id] }), [], 'an ended turn has no running row')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [holdFixture(released)],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and runs one held lead turn and one held subagent turn.
+    20_000,
   )
 })
 

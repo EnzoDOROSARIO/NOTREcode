@@ -147,6 +147,10 @@ const designRows = {
     raw: 'catalog',
     why: 'The JSON Schema of every operation in this generation, the cross-language contract agents and SDKs compile against.',
   },
+  'delegation.running': {
+    raw: 'catalog',
+    why: 'The running subagents of up to 100 threads, the snapshot the thread list draws under each row; `mao delegation turn-children` reads one turn.',
+  },
   'operations.explain': { raw: 'catalog', why: 'An operation’s winning implementation and the contributions around it, as the plan a plugin author diffs.' },
   'operations.options': {
     raw: 'catalog',
