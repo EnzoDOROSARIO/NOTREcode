@@ -63,6 +63,7 @@ describe('the generated list', () => {
       'apps/cli/src/contributed-syntax.gen.ts',
       'apps/cli/src/contributed.gen.ts',
       'apps/cli/src/exposed/builtin-operations.gen.ts',
+      'apps/cli/src/replaces.gen.ts',
       'apps/tui/src/app/screens.gen.ts',
       'apps/web/src/web/plugin-islands.gen.ts',
       'apps/web/src/web/theme-decorations.gen.ts',

@@ -76,11 +76,11 @@ describe('the plugin surface tables', () => {
     { timeout: 20_000 },
   )
 
-  it.effect('collect a declared command into the index, its flag syntax and a lazy loader', () =>
+  it.effect('collect a declared command into the index, its flag syntax, a lazy loader and the operation it replaces', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const scratch = yield* fs.makeTempDirectoryScoped()
-      yield* writePlugin(scratch, 'hello', { id: 'hello', cli: [declaration()] })
+      yield* writePlugin(scratch, 'hello', { id: 'hello', cli: [declaration({ replaces: ['hello.say'] })] })
       const generated = yield* renderPluginSurfaces({ root: scratch, distribution: ships('@fixture/hello') })
       const [index, flags, loaders] = generated
       assert.isTrue(index.startsWith(header, 'the generated index names its source'))
@@ -93,6 +93,8 @@ describe('the plugin surface tables', () => {
         `['hello', () => import('@fixture/hello/cli/hello').then(module => module.status)]`,
         'the loader imports the plugin export lazily',
       )
+      const replaces = generated[surfaceFiles.indexOf('apps/cli/src/replaces.gen.ts')]
+      assert.include(replaces, '["hello.say","hello"]', 'an invalid input’s hint names the command without the table behind it')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

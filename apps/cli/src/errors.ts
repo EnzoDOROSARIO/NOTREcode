@@ -1,16 +1,16 @@
 import { GenerationRejected, InvalidInput, WireError } from '@maocode/kernel'
 import { errorHint } from '@maocode/runtime-contracts/error-hints'
 import { Cause, Option, Schema } from 'effect'
-import { commandTable } from './command-table.ts'
+import { replacedOperations } from './replaced-operations.ts'
 
 import { CliFailure, type ErrorCode, errorCodes, failure } from '@maocode/cli-plugin'
 export { CliFailure, type ErrorCode, errorCodes } from '@maocode/cli-plugin'
 
 const inputHint = (error: InvalidInput): string => {
-  const replaced = commandTable.find(entry => entry.replaces?.includes(error.operationId) === true)
+  const replaced = replacedOperations.get(error.operationId)
   const description = `\`mao ops describe ${error.operationId}\` prints the exact input.`
   if (replaced === undefined) return `Run ${description}`
-  return `Run \`mao ${replaced.path} --help\` for the flags it takes; ${description}`
+  return `Run \`mao ${replaced} --help\` for the flags it takes; ${description}`
 }
 
 /** Typed operation errors cross the kernel boundary as `OperationFailed`; their hint and message are plain fields. */

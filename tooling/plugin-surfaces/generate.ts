@@ -28,6 +28,7 @@ export const surfaceFiles = [
   'apps/cli/src/contributed-loaders.gen.ts',
   'apps/cli/src/contributed-entries.gen.ts',
   'apps/tui/src/app/screens.gen.ts',
+  'apps/cli/src/replaces.gen.ts',
 ] as const
 
 class InvalidSurface extends Schema.TaggedError<InvalidSurface>()('InvalidSurface', { message: Schema.String }) {}
@@ -182,6 +183,14 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
   // One row per `maocode.entries` module, loaded by the name its plugin declared: a host that names the entry writes no
   // plugin's package, so a build without that plugin has no row instead of an import it cannot resolve.
   const entryLoaders = entries.map(({ name, specifier }) => `  ['${name}', () => import('${specifier}')],`)
+  // The only thing a failure's hint reads out of the command surface, kept on its own so the hint does not bundle the
+  // whole table (and the plugin index behind it) into every thin client: see `apps/cli/src/replaced-operations.ts`.
+  // Two commands may replace one operation (`mao drop` and `mao drop send`): the first row wins, as the table's own
+  // lookup does.
+  const replaces = commands.reduce<Array<readonly [string, string]>>((rows, { route, command }) => {
+    for (const operation of command.replaces ?? []) if (!rows.some(([replaced]) => replaced === operation)) rows.push([operation, route])
+    return rows
+  }, [])
   const screenLoaders = screens.map(
     ({ screen, specifier }) =>
       `  { screen: ${JSON.stringify(screen.screen)}, title: ${JSON.stringify(screen.title)}, slash: ${JSON.stringify(screen.slash)}, operations: ${JSON.stringify(screen.operations)},${screen.needsThread ? ' needsThread: true,' : ''} load: () => import('${specifier}').then(module => module.default) },`,
@@ -192,5 +201,6 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
     `${header}import type { CliCommand } from '@maocode/cli-plugin'\n\nexport const contributedLoaders = new Map<string, () => Promise<CliCommand>>([\n${loaders.join('\n')}\n])\n`,
     `${header}import type { PluginEntryModule } from '../../../packages/runtime/src/manifest.ts'\n\n// One row per \`maocode.entries\` module a shipped plugin declares, by the name the manifest gives it.\n// oxfmt-ignore\nexport const contributedEntries = new Map<string, () => Promise<PluginEntryModule>>([\n${entryLoaders.join('\n')}\n])\n`,
     `${header}import type { ContributedScreen } from '@maocode/cli-plugin/tui'\n\n// oxfmt-ignore\nexport const contributedScreens: ReadonlyArray<ContributedScreen> = [\n${screenLoaders.join('\n')}\n]\n`,
+    `${header}// The operation each generated command stands in for, and the command's path: what an invalid input's hint names.\n// oxfmt-ignore\nexport const contributedReplaces: ReadonlyArray<readonly [string, string]> = ${JSON.stringify(replaces)}\n`,
   ] as const
 })

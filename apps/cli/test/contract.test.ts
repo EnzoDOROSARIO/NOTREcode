@@ -7,6 +7,7 @@ import { CommandSpec } from 'effect/cli'
 import { Effect, Option, Schema, type Scope } from 'effect'
 import { cliTree } from '../src/cli.ts'
 import { commandGroups, commandTable, replCommands, visibleCommands } from '../src/command-table.ts'
+import { replacedOperations } from '../src/replaced-operations.ts'
 import { contractsPlugin } from '../src/contracts.ts'
 import { runCliIn, runMainIn, scratch } from './harness.ts'
 
@@ -64,6 +65,18 @@ describe('command table', () => {
       }
     }),
   )
+
+  it('the hint’s replaced-operation map is the table’s own rows', () => {
+    const fromTable = new Map<string, string>()
+    for (const entry of commandTable) {
+      for (const operation of entry.replaces ?? []) if (!fromTable.has(operation)) fromTable.set(operation, entry.path)
+    }
+    assert.deepStrictEqual(
+      Object.fromEntries(replacedOperations),
+      Object.fromEntries(fromTable),
+      'an invalid input’s hint names the command the table says replaced the operation',
+    )
+  })
 
   it('the parsed command tree and the table agree in both directions', () => {
     const inTree = treePaths()

@@ -85,8 +85,15 @@ const bundle = (entry: string): Effect.Effect<Bundled> =>
   )
 
 const entries = [
-  { name: 'the thin REPL', file: 'thin-repl.ts' },
-  { name: 'the thin TUI', file: 'thin-tui.ts' },
+  { name: 'the thin REPL', file: 'thin-repl.ts', forbidden: [] },
+  {
+    name: 'the thin TUI',
+    file: 'thin-tui.ts',
+    // A REPL lists mao's own commands on `/` and needs the table; the TUI lists exposed operations and keys, so the
+    // 57 519 B of summaries and plugin index behind it are dead weight there. An invalid input's hint names the command
+    // standing in for the operation, and `replaced-operations.ts` answers that from the generated rows alone.
+    forbidden: [{ label: 'the CLI command table', pattern: /apps\/cli\/src\/command-table\.ts$/u }],
+  },
 ] as const
 
 describe('the thin clients’ import graph', () => {
@@ -97,7 +104,7 @@ describe('the thin clients’ import graph', () => {
         for (const entry of entries) {
           const built = yield* bundle(`${import.meta.dirname}/../src/shared-server/${entry.file}`)
           assert.isAbove(built.modules.length, 0, `${entry.name} bundled no module`)
-          for (const rule of forbidden) {
+          for (const rule of [...forbidden, ...entry.forbidden]) {
             const pulled = built.modules.filter(id => rule.pattern.test(id))
             assert.deepStrictEqual(pulled, [], `${entry.name} pulls ${rule.label}: find the import that reaches it`)
           }
