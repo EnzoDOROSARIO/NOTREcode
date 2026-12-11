@@ -116,6 +116,9 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'disk', migrations })
       const store = makeDiskStore(sql)
+      // The walk and the watcher live as long as the server: a walk forked out of it outlived a restart and wrote its
+      // snapshot into the database the server had already closed (owner 2026-12-11).
+      const forkScope = yield* Effect.scope
 
       const configuredHome = env('MAOCODE_HOME')
       const home = configuredHome !== undefined && configuredHome !== '' ? configuredHome : (env('HOME') ?? '/')
@@ -332,7 +335,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           if (started) return
           yield* Ref.set(watcherStarted, true)
           const interval = options.watchIntervalMs ?? 5 * 60_000
-          yield* Effect.forkDetach(Effect.forever(Effect.andThen(Effect.sleep(interval), watchOnce())))
+          yield* Effect.forkIn(Effect.forever(Effect.andThen(Effect.sleep(interval), watchOnce())), forkScope)
         })
 
       const runningProcess = (rows: ReadonlyArray<{ name: string; cwd: string; status: string }>, rootPath: string): string | null =>
@@ -472,7 +475,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
             const finished = yield* Ref.get(scanState)
             return { state: finished.state, startedAt: finished.startedAt ?? startedAt }
           }
-          yield* Effect.forkDetach(runScan())
+          yield* Effect.forkIn(runScan(), forkScope)
           return { state: 'queued' as const, startedAt }
         })
 

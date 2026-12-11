@@ -4,7 +4,7 @@ import { contribute, defineOperation, definePlugin, makeKernel, withInvocation, 
 import { agent, human } from '@maocode/kernel-test/invocation'
 import { notifyPublish, notifyResolve } from '@maocode/runtime-contracts/notifications'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Deferred, Effect, FileSystem, Path, Schema } from 'effect'
 import { diskHeadroom, diskLiveness, diskPreview, diskReclaim, diskScan, diskSizes, diskUsage } from '../src/contracts.ts'
 import { makeDiskPlugin } from '../src/plugin.ts'
 
@@ -54,6 +54,8 @@ interface Fixtures {
   readonly volume: { availableBytes: number }
   readonly notifications: Array<{ kind: string; title: string }>
   readonly resolved: Array<string>
+  /** Set: `processes.list` signals `entered` and never answers, recording whether the walk waiting on it was interrupted. */
+  readonly hold?: { readonly entered: Deferred.Deferred<void>; interrupted: boolean }
 }
 
 const standIns = (fixtures: Fixtures) =>
@@ -72,7 +74,22 @@ const standIns = (fixtures: Fixtures) =>
             next: null,
           }),
       }),
-      contribute(processesList).impl({ name: 'rows', strength: 'default', run: () => Effect.succeed(fixtures.processes) }),
+      contribute(processesList).impl({
+        name: 'rows',
+        strength: 'default',
+        run: () => {
+          const hold = fixtures.hold
+          if (hold === undefined) return Effect.succeed(fixtures.processes)
+          return Deferred.succeed(hold.entered, undefined).pipe(
+            Effect.andThen(Effect.never),
+            Effect.onInterrupt(() =>
+              Effect.sync(() => {
+                hold.interrupted = true
+              }),
+            ),
+          )
+        },
+      }),
       contribute(hostMetrics).impl({
         name: 'volume',
         strength: 'default',
@@ -165,6 +182,34 @@ describe('the disk plugin', () => {
         assert.strictEqual(usage.scan.state, 'done')
         assert.isAtLeast(usage.scan.files, 2)
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  // Owner 2026-12-11: during a restart the old server logged "the disk snapshot could not be saved … database is not
+  // open": a background walk outlived the server and wrote into its closed database.
+  it.live('a background walk stops with the server, so it never writes into a closed database', () =>
+    Effect.gen(function* () {
+      const filename = yield* databaseFile
+      const tree = yield* makeTree
+      const hold = { entered: yield* Deferred.make<void>(), interrupted: false }
+      const fixtures: Fixtures = {
+        workspaces: [{ thread: 't1', path: tree.one, project: '/project' }],
+        processes: [],
+        removed: [],
+        volume: { availableBytes: 40 * gib },
+        notifications: [],
+        resolved: [],
+        hold,
+      }
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([
+          standIns(fixtures),
+          makeDiskPlugin({ liveWriteMs: 0, staleAfterMs: 60 * 60_000, scan: true, includeCaches: false, watch: false }),
+        ])
+        yield* kernel.invoke(diskScan, {}).pipe(withInvocation(human('alice', { correlationId: 'test-disk-scan' })))
+        yield* Deferred.await(hold.entered)
+      }).pipe(Effect.scoped, Effect.provide(SqlitePlatform.node({ filename })))
+      assert.isTrue(hold.interrupted, 'the walk in flight ended with the server instead of reaching its save')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
