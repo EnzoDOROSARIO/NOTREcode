@@ -62,6 +62,18 @@ describe('the CLI subagents of a turn', () => {
     }),
   )
 
+  it.effect('a background subagent whose answer a later wake run posted is finished, not failed, under its turn', () =>
+    Effect.sync(() => {
+      // A warm session: the turn settled after launching the subagent, its `task_notification` arrived in a wake run.
+      const woken = [
+        step('run-1', 1, 100, [{ _tag: 'ToolCall', callId: 'bg', tool: 'Agent', input: { description: 'count', run_in_background: true } }]),
+        step('wake-1', 1, 900, [{ _tag: 'ToolResult', callId: 'bg', output: { status: 'completed', summary: 'counted' }, isError: false }]),
+      ]
+      const [row] = cliTurnChildren({ messages: woken, runId: 'run-1', turnSettled: true })
+      assert.deepStrictEqual([row?.state, row?.result, row?.finishedAt], ['finished', 'counted', 900])
+    }),
+  )
+
   it.effect("a failure's row reads a verdict from the error's tag or the run's end, never the raw error", () =>
     Effect.sync(() => {
       const raw = 'ModelError: scripted rejected the request: scripted invalid request — Check the model id and request options.'

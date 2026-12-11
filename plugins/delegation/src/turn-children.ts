@@ -104,8 +104,8 @@ const askedOf = (input: Schema.Json) => {
 }
 
 /**
- * The CLI subagents of `runId` among `messages` (any order). A call with no answer is running while the turn runs, and
- * failed once the turn settled without one: the CLI never reported it back.
+ * The CLI subagents of `runId` among `messages` (any order, the turn's and every later run's). A call with no answer is
+ * running while the turn runs, and failed once the turn settled without one: the CLI never reported it back.
  */
 export const cliTurnChildren = (input: {
   readonly messages: ReadonlyArray<Message>
@@ -116,9 +116,11 @@ export const cliTurnChildren = (input: {
   const calls: Array<{ readonly callId: string; readonly input: Schema.Json; readonly at: number }> = []
   for (const message of input.messages) {
     const stamp = stampOf(message)
-    if (Option.isNone(stamp) || stamp.value.runId !== input.runId) continue
+    if (Option.isNone(stamp)) continue
+    const own = stamp.value.runId === input.runId
     for (const part of message.parts) {
-      if (part._tag === 'ToolCall' && subagentTools.has(part.tool)) calls.push({ callId: part.callId, input: part.input, at: message.at })
+      if (own && part._tag === 'ToolCall' && subagentTools.has(part.tool)) calls.push({ callId: part.callId, input: part.input, at: message.at })
+      // Any run's: a warm session's background subagent reports in the wake run that its `task_notification` started.
       if (part._tag === 'ToolResult') results.set(part.callId, { output: part.output, isError: part.isError, at: message.at })
     }
   }
