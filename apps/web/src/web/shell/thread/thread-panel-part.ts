@@ -66,6 +66,43 @@ export const ThreadPanelOut = Schema.Union([
 ])
 export type ThreadPanelOut = typeof ThreadPanelOut.Type
 
+/**
+ * A reading position as the first message in view and how far its top sits from the pane's top, not as a pixel offset:
+ * rows at the foot that appear or grow (the back-to-bottom button, a plugin row, a finished run) move every offset
+ * from the bottom of the reversed column, but not the message being read. `top` (0 at the newest message) still says
+ * whether the reader left the bottom.
+ */
+const ReadingPlace = Schema.Struct({ top: Schema.Number, messageId: Schema.NullOr(Schema.String), offset: Schema.Number })
+type ReadingPlace = typeof ReadingPlace.Type
+
+/** How far up the reversed column the reader can be and still count as at the newest message. */
+const followSlack = 40
+const isFollowing = (reading: ReadingPlace | null) => (reading?.top ?? 0) > -followSlack
+
+const readingPlace = (scroller: Element): ReadingPlace => {
+  const top = Math.min(0, scroller.scrollTop)
+  const paneTop = scroller.getBoundingClientRect().top
+  for (const message of scroller.querySelectorAll('[data-message-id]')) {
+    const box = message.getBoundingClientRect()
+    if (box.bottom > paneTop) return { top, messageId: message.getAttribute('data-message-id'), offset: box.top - paneTop }
+  }
+  return { top, messageId: null, offset: 0 }
+}
+
+/** Puts the saved message back at its place in the pane; false while the timeline cannot show it yet. */
+const restoreReading = (scroller: Element, saved: ReadingPlace) => {
+  if (isFollowing(saved) || saved.messageId === null) {
+    const top = isFollowing(saved) ? 0 : saved.top
+    scroller.scrollTop = top
+    return Math.abs(scroller.scrollTop - top) <= 1
+  }
+  const message = scroller.querySelector(`[data-message-id="${CSS.escape(saved.messageId)}"]`)
+  if (message === null) return false
+  const offset = () => message.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+  scroller.scrollBy({ top: offset() - saved.offset })
+  return Math.abs(offset() - saved.offset) <= 1
+}
+
 export const ThreadPanelModel = Schema.Struct({
   /** What the last update asked the shell for; the next update clears it. */
   outbox: Schema.NullOr(ThreadPanelOut),
@@ -73,8 +110,8 @@ export const ThreadPanelModel = Schema.Struct({
   reviewCard: ReviewCardModel,
   holds: HoldsModel,
   threadView: ThreadViewModel,
-  /** The reader is at the newest message: false once they scroll up, which shows DSH's back-to-bottom button. */
-  following: Schema.Boolean,
+  /** Where this panel's reader was in the thread; null lets a fresh thread land on its unread line. */
+  reading: Schema.NullOr(ReadingPlace),
   /**
    * The conversation column's width in px, from its handle (DSH's width handle); `null` is the default 768 px. Each
    * panel keeps its own, and a new panel starts from the last one chosen (`localStorage`).
@@ -104,8 +141,8 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   PressedTurn: { elementId: Schema.String },
   /** The timeline scrolled the message into view (`ScrollToTurn`). */
   ScrolledToTurn: {},
-  /** The scroll column left or reached the newest message (`FollowTail`). */
-  Followed: { following: Schema.Boolean },
+  /** A scroll in this panel's current thread (`FollowTail`). */
+  Scrolled: { threadId: Schema.String, place: ReadingPlace },
   /** The back-to-bottom button: scroll to the newest message. */
   PressedBottom: {},
   /** The "Jump to composer" skip link at the top of a thread with messages: the focus goes to the draft. */
@@ -239,12 +276,13 @@ const seenAttribute = 'data-seen'
  * there while later rows draw or grow (older pages, a plugin's row at the foot). The reader scrolling, tapping or
  * pressing a key ends both the wait and the hold; no line by then, the pane stays at its newest message.
  */
-const landOnSince = (scroller: Element) =>
+const landOnSince = (scroller: Element, saved: ReadingPlace | null) =>
   Effect.acquireRelease(
     Effect.sync(() => {
       const document = scroller.ownerDocument
-      let landed = false
+      let landed = saved !== null
       let held = false
+      let restoring = saved !== null
       const toLine = () => {
         const line = scroller.querySelector('[data-part="since"]')
         if (line === null) return false
@@ -252,12 +290,12 @@ const landOnSince = (scroller: Element) =>
         return true
       }
       const land = () => {
-        // A thread switch in this pane reads the next place first: the pane lands again on that thread's line.
-        if (scroller.getAttribute(seenAttribute) !== 'read') {
-          landed = false
-          held = false
+        if (restoring && saved !== null) {
+          // A rebuilt timeline may not hold the anchor, or be tall enough to reach it, until its rows arrive.
+          restoring = !restoreReading(scroller, saved)
           return
         }
+        if (scroller.getAttribute(seenAttribute) !== 'read') return
         if (landed) {
           if (held) toLine()
           return
@@ -268,6 +306,7 @@ const landOnSince = (scroller: Element) =>
         held = true
       }
       const release = () => {
+        restoring = false
         held = false
         if (scroller.getAttribute(seenAttribute) === 'read') landed = true
       }
@@ -279,22 +318,26 @@ const landOnSince = (scroller: Element) =>
       const acts = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
       for (const act of acts) document.addEventListener(act, release, { passive: true, capture: true })
       land()
-      return () => {
-        observer.disconnect()
-        resized.disconnect()
-        for (const act of acts) document.removeEventListener(act, release, { capture: true })
+      return {
+        restoring: () => restoring,
+        stop: () => {
+          observer.disconnect()
+          resized.disconnect()
+          for (const act of acts) document.removeEventListener(act, release, { capture: true })
+        },
       }
     }),
-    stop => Effect.sync(stop),
+    setup => Effect.sync(setup.stop),
   )
 
-const FollowTail = Mount.makeStream('FollowTail', { args: {} }, (element: Element) =>
+const FollowTail = Mount.makeStream('FollowTail', { args: { reading: Schema.NullOr(ReadingPlace) } }, (element: Element, { reading }) =>
   Stream.unwrap(
-    landOnSince(element).pipe(
-      Effect.as(
+    landOnSince(element, reading).pipe(
+      Effect.map(setup =>
         Stream.fromEventListener<Event>(element, 'scroll', { passive: true }).pipe(
-          Stream.map(() => element.scrollTop > -40),
-          Stream.changes,
+          Stream.filter(() => element.isConnected && !setup.restoring()),
+          Stream.map(() => readingPlace(element)),
+          Stream.changesWith((left, right) => left.top === right.top && left.messageId === right.messageId && left.offset === right.offset),
         ),
       ),
     ),
@@ -354,7 +397,7 @@ const init = (): ThreadPanelStep => {
       reviewCard: ReviewCardPart.init(''),
       holds: HoldsPart.initial,
       threadView: opened.model,
-      following: true,
+      reading: null,
       reminders: 0,
       queue: 0,
       dropping: false,
@@ -393,7 +436,7 @@ const answeredApproval = (view: ThreadPanelModel['threadView'], before: RunContr
 }
 
 const threadViewStepped = (model: ThreadPanelModel, step: ThreadViewStep): ThreadPanelStep => {
-  const next = { ...model, threadView: step.model }
+  const next = { ...model, threadView: step.model, reading: model.threadView.threadId === step.model.threadId ? model.reading : null }
   return { model: step.out === undefined ? next : onThreadViewOut(next, step.out), commands: wrapped(step.commands, fromThreadView) }
 }
 
@@ -429,8 +472,11 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       return { model, commands: [ScrollToTurn.make({ elementId: message.elementId })] }
     case 'ScrolledToTurn':
       return { model, commands: [] }
-    case 'Followed':
-      return { model: model.following === message.following ? model : { ...model, following: message.following }, commands: [] }
+    case 'Scrolled':
+      return {
+        model: message.threadId === model.threadView.threadId ? { ...model, reading: message.place } : model,
+        commands: [],
+      }
     case 'Remind':
       return model.threadView.threadId === ''
         ? { model, commands: [] }
@@ -522,7 +568,7 @@ export const showThread = (
     runControl: RunControlPart.init(thread.runId),
     reviewCard: ReviewCardPart.init(thread.threadId),
     holds: HoldsPart.initial,
-    following: true,
+    reading: null,
     reminders: 0,
     queue: 0,
     dropping: false,
@@ -1302,7 +1348,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                           h.span
                             .class(styles.host)
                             .children(
-                              model.following
+                              isFollowing(model.reading)
                                 ? null
                                 : h.button
                                     .attr('type', 'button')
@@ -1425,13 +1471,17 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                 .children(inputs.region(ThreadRegions.composerMeter, {}, itemEvent)),
                         ),
                   h.div
-                    .key('thread-scroll')
+                    .key(`thread-scroll:${model.threadView.threadId}`)
                     .attr('id', scopedId('thread-scroll'))
                     .attr('data-part', 'thread-scroll')
                     // Whether the reader's place was read yet (`threads.seen`): a "Since you left" line can only follow it.
                     .attr('data-seen', model.threadView.seen.thread === model.threadView.threadId ? 'read' : 'reading')
                     .class(styles.scroll)
-                    .onMount(FollowTail({}).pipe(Mount.map(following => inputs.wrap(ThreadPanelMessage.Followed({ following })))))
+                    .onMount(
+                      FollowTail({ reading: model.reading }).pipe(
+                        Mount.map(place => inputs.wrap(ThreadPanelMessage.Scrolled({ threadId: model.threadView.threadId, place }))),
+                      ),
+                    )
                     .children(
                       h.div
                         .class(styles.timelineColumn)

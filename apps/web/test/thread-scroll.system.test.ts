@@ -1,0 +1,83 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
+import type { Locator } from '@playwright/test'
+import { openSession, platform } from './dev-session.ts'
+
+const viewport = { name: 'desktop', width: 1280, height: 800 }
+const transcript = Array.from({ length: 60 }, (_, index) => `Paragraph ${index + 1}. Reading an earlier reply.`).join('\n\n')
+const activeGroup = '[data-wb-group]:has([data-thread-panel])'
+const tab = (panel: string) => `[data-wb-tab="${panel}"]`
+const scroller = (panel: string) => `[data-wb-body="${panel}"] [data-part="thread-scroll"]`
+
+/** The first paragraph whose top is in view, and how far below the pane's top it sits. */
+const firstInView = (scroll: Locator) =>
+  scroll.evaluate(element => {
+    const paneTop = element.getBoundingClientRect().top
+    for (const paragraph of element.querySelectorAll('p')) {
+      const top = paragraph.getBoundingClientRect().top - paneTop
+      if (top >= 0 && paragraph.textContent?.startsWith('Paragraph ')) return { text: paragraph.textContent, top }
+    }
+    throw new Error('No paragraph is in view')
+  })
+
+describe('web: thread panel scroll', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'keeps the paragraph being read in place across a tab switch and keeps the bottom pinned',
+      () =>
+        Effect.gen(function* () {
+          const { open, paths } = yield* openSession(JSON.stringify([{ text: [transcript] }]))
+          const page = yield* open(viewport)
+          yield* Effect.promise(async () => {
+            const composer = page.locator(`${activeGroup} mao-composer-editor`).first()
+            await composer.fill('Long thread')
+            await composer.press('Enter')
+            await page.getByText('Paragraph 60. Reading an earlier reply.', { exact: true }).waitFor()
+            const first = await page.locator(`${activeGroup} [data-wb-tab]`, { hasText: 'Long thread' }).getAttribute('data-wb-tab')
+            if (first === null) throw new Error('The thread tab has no panel id')
+            const scroll = page.locator(scroller(first))
+            await scroll.evaluate(element => {
+              element.scrollTop = -500
+            })
+            await page.getByRole('button', { name: 'Back to the newest message' }).waitFor({ state: 'visible' })
+            const reading = await firstInView(scroll)
+            await page.locator(`${activeGroup} [data-wb-menu]`).first().click()
+            await page.locator('[data-wb-open-kind="thread"]').first().click()
+            await scroll.waitFor({ state: 'detached' })
+            const second = await page.locator(`${activeGroup} [data-wb-tab]`, { hasText: 'New thread' }).getAttribute('data-wb-tab')
+            if (second === null) throw new Error('The second tab has no panel id')
+            assert.strictEqual(await page.locator(scroller(second)).evaluate(element => element.scrollTop), 0, 'another panel starts at its own position')
+            await page.locator(tab(first)).click()
+            const paragraph = scroll.getByText(reading.text, { exact: true })
+            await paragraph.waitFor()
+            // The timeline redraws over a few frames: wait for the restore to settle rather than read the first frame.
+            await page
+              .waitForFunction(
+                ({ selector, text, top }) => {
+                  const pane = document.querySelector(selector)
+                  const found = [...(pane?.querySelectorAll('p') ?? [])].find(each => each.textContent === text)
+                  return pane !== null && found !== undefined && Math.abs(found.getBoundingClientRect().top - pane.getBoundingClientRect().top - top) <= 1
+                },
+                { selector: scroller(first), text: reading.text, top: reading.top },
+                { timeout: 10_000 },
+              )
+              .catch(() => undefined)
+            const restored = await firstInView(scroll)
+            assert.strictEqual(restored.text, reading.text, 'switching back shows the paragraph being read first')
+            assert.isAtMost(Math.abs(restored.top - reading.top), 1, 'switching back keeps that paragraph where it was')
+            await scroll.evaluate(element => {
+              element.scrollTop = 0
+            })
+            await page.getByRole('button', { name: 'Back to the newest message' }).waitFor({ state: 'hidden' })
+            await page.locator(tab(second)).click()
+            await scroll.waitFor({ state: 'detached' })
+            await page.locator(tab(first)).click()
+            await page.getByText('Paragraph 60. Reading an earlier reply.', { exact: true }).waitFor()
+            assert.strictEqual(await scroll.evaluate(element => element.scrollTop), 0, 'switching back at the bottom stays pinned')
+          })
+          yield* paths.shoot(page, 'thread-scroll-pinned-desktop.png')
+        }).pipe(Effect.scoped),
+      120_000,
+    )
+  })
+})
