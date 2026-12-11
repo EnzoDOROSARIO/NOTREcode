@@ -465,7 +465,7 @@ export const callGenerated = (options: GeneratedCall & { readonly target?: CallT
     if (verdict !== undefined && reported !== undefined && verdict.fail.includes(String(reported))) {
       return yield* cliErrors.failure(
         `${usage} reported ${verdict.field} ${String(reported)}`,
-        'Fix each failing entry above: its own hint says what to change, and running it again is the check.',
+        verdict.hint ?? 'Fix each failing entry above: its own hint says what to change, and running it again is the check.',
       )
     }
     // An empty sign-in list says which installation it read: the page's server may run under another `MAOCODE_HOME`.

@@ -102,8 +102,14 @@ const partOf = (event: ExternalEvent): MessagePart | undefined => {
 const guardedActionRoute =
   ' A CLI turn cannot ask a person, so a guarded write is refused instead of parked. Run that action with the native agent on the same thread (agent.run without `agent`): it waits on the approval card, and runs once you approve it.'
 
-const failureHint = (binary: string, fullAccess: boolean, protocolHint: string | undefined) =>
-  `Check that ${binary} is authenticated and can run in the workspace, read its stderr in the run reason, then call agent.run again. If the CLI says its session is gone, start a fresh one: run the turn again with freshSession: true (\`mao ops run agent.run '{"threadId":"<id>","freshSession":true}'\`).${protocolHint === undefined ? '' : ` ${protocolHint}`}${fullAccess ? '' : guardedActionRoute}`
+const failureHint = (input: {
+  readonly binary: string
+  readonly threadId: string
+  readonly agent: string
+  readonly fullAccess: boolean
+  readonly protocolHint: string | undefined
+}) =>
+  `Check that ${input.binary} is authenticated and can run in the workspace, read its stderr in the run reason, then call agent.run again. If the CLI says its session is gone, start a fresh one: \`mao ops run agent.run '{"threadId":"${input.threadId}","agent":"${input.agent}","freshSession":true}'\` sends the thread's last message again in a new CLI session.${input.protocolHint === undefined ? '' : ` ${input.protocolHint}`}${input.fullAccess ? '' : guardedActionRoute}`
 
 /** Quota first: a provider's rate-limit text often also says "sign in to upgrade". */
 const refusalOf = (text: string): 'quota' | 'auth' | null => {
@@ -1252,7 +1258,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         warm: Option.flatMap(Option.fromNullishOr(record.entries.findLast(entry => entry.name === warmStep)), entry => ExternalReceipt.readWarm(entry.data)),
       })),
       // A record that cannot be read leaves the fence a guess, and a guess must not start a CLI: refuse instead.
-      Effect.mapError(error => ExternalReceipt.unreadableDispatch({ runId, threadId: input.threadId, cause: error._tag })),
+      Effect.mapError(error => ExternalReceipt.unreadableDispatch({ runId, threadId: input.threadId, agent: input.agent, cause: error._tag })),
     )
     const dispatch = (options: { readonly fenced: boolean }) =>
       Effect.gen(function* () {
@@ -1281,11 +1287,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      */
     const authorizeLaunch = Effect.gen(function* () {
       const intent = dispatched === null ? (yield* dispatchRecord).intent : Option.some(dispatched)
-      if (Option.isNone(intent)) return yield* ExternalReceipt.unreadableDispatch({ runId, threadId: input.threadId, cause: 'no dispatch intent' })
+      if (Option.isNone(intent))
+        return yield* ExternalReceipt.unreadableDispatch({ runId, threadId: input.threadId, agent: input.agent, cause: 'no dispatch intent' })
       yield* scope.record(launchStep, { nonce: intent.value.nonce })
       const kept = yield* dispatchRecord
       if (!Option.exists(kept.launch, launch => launch.nonce === intent.value.nonce))
-        return yield* ExternalReceipt.unreadableDispatch({ runId, threadId: input.threadId, cause: 'the launch was not recorded' })
+        return yield* ExternalReceipt.unreadableDispatch({ runId, threadId: input.threadId, agent: input.agent, cause: 'the launch was not recorded' })
     })
 
     /**
@@ -1316,7 +1323,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         Effect.catchCause(cause => Effect.logWarning('the keeper of a settled turn was not finished; the boot sweep removes its spool', { cause })),
       )
     const settled = ExternalReceipt.read(receipt)
-    if (Option.isNone(settled)) return yield* ExternalReceipt.unreadableReceipt({ runId, threadId: input.threadId })
+    if (Option.isNone(settled)) return yield* ExternalReceipt.unreadableReceipt({ runId, threadId: input.threadId, agent: input.agent })
     // A cancel that arrived while the CLI ran applies here, before its outcome is interpreted.
     yield* activity('settle', () => Effect.succeed({}), { output: Schema.Struct({}) })
     // Everything below reads the receipt and nothing else: the drive that replays this run filled no ref it could read.
@@ -1334,7 +1341,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         })
       return yield* new ExternalAgentFailure({
         message: `the external agent reported a failure: ${reportedFailure}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
-        hint: failureHint(deps.binary, fullAccess, deps.protocol.failureHint),
+        hint: failureHint({ binary: deps.binary, threadId: input.threadId, agent: input.agent, fullAccess, protocolHint: deps.protocol.failureHint }),
       })
     }
     // The worker killed the turn at its limit: that is a timeout, not a crash, and the recovery path raises the limit.
@@ -1353,7 +1360,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     if (outcome.exitCode !== 0)
       return yield* new ExternalAgentFailure({
         message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
-        hint: failureHint(deps.binary, fullAccess, deps.protocol.failureHint),
+        hint: failureHint({ binary: deps.binary, threadId: input.threadId, agent: input.agent, fullAccess, protocolHint: deps.protocol.failureHint }),
       })
     // A live reader waits for this before it closes the answer it streamed (`mao chat`, `-p`), as for a native turn.
     yield* deps.publish({ _tag: 'TurnFinished', runId, threadId: input.threadId, step: yield* Ref.get(step), stopReason: 'stop' })

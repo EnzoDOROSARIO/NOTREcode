@@ -47,4 +47,29 @@ describe.concurrent('a fresh CLI session on demand', () => {
       ),
     spawns(3),
   )
+
+  /**
+   * qs-2026-12-11 row 3: a turn whose delivery is uncertain already read its message, so the fresh turn its hint names
+   * found nothing pending and answered NothingToRun. A fresh session with nothing pending sends the latest input again.
+   */
+  live(
+    'freshSession with nothing pending sends the last message again, and only that one, in a new CLI session',
+    () =>
+      withSession('claude', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('first')
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })).state, 'completed')
+          yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'second' }] })
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })).state, 'completed')
+
+          const fresh = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', freshSession: true, wait: true })
+          assert.strictEqual(fresh.state, 'completed')
+          const text = textOf(yield* messagesOf(threadId))
+          assert.strictEqual(text.split('prompt:second resume:none').length - 1, 1, 'the fresh turn sent the last message, without --resume')
+          assert.strictEqual(text.split('prompt:first').length - 1, 1, 'an input an earlier turn answered is not sent again')
+        }),
+      ),
+    spawns(3),
+  )
 })

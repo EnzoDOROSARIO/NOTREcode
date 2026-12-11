@@ -225,4 +225,25 @@ describe('the parked-turn hint on a pipe', () => {
       assert.include(failure.hint, '`mao runs approve run-1 --yes`')
     }),
   )
+
+  /**
+   * qs-2026-12-11 row 3: an agent CLI that asked mid-turn is answered through the drive in this process. Failing here
+   * ended that drive, so the printed `mao runs approve` found a run that had already failed.
+   */
+  live('a live wait on a pipe waits for an answer given elsewhere and names the command, instead of failing the run', () =>
+    Effect.gen(function* () {
+      const buffered = yield* bufferedOutput
+      const answer = yield* turnRender
+        .oneShotDecide({ yes: false, interactive: true })(
+          { key: 'cli:toolu-w:abc', reason: 'claude-code wants to run Write', live: true },
+          { ...parked, kind: 'agent.external.claude-code' },
+        )
+        .pipe(
+          Effect.provide(buffered.layer),
+          Effect.provide(Layer.mergeAll(Stdio.layerTest({ stdin: Stream.make(new Uint8Array()), stdinIsTerminal: Effect.succeed(false) }), NodeServices.layer)),
+        )
+      assert.strictEqual(answer, 'elsewhere')
+      assert.include(yield* buffered.stderr, '`mao runs approve run-1 --yes`')
+    }),
+  )
 })

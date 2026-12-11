@@ -14,9 +14,14 @@ const CliPositional = Schema.Union([Schema.NonEmptyString, Schema.Struct({ field
 /**
  * What a command's own output decides about its exit code. A query whose result is a verdict (`installation.doctor`
  * answers `worst: fail`) must not exit 0: a script that runs it would pass on a broken installation. `field` is the
- * dotted output field, `fail` the values that mean "did not pass".
+ * dotted output field, `fail` the values that mean "did not pass", `hint` the next step when the generic one (each
+ * failing entry's own hint) does not fit the output.
  */
-export const CliVerdict = Schema.Struct({ field: Schema.NonEmptyString, fail: Schema.NonEmptyArray(Schema.NonEmptyString) })
+export const CliVerdict = Schema.Struct({
+  field: Schema.NonEmptyString,
+  fail: Schema.NonEmptyArray(Schema.NonEmptyString),
+  hint: Schema.optionalKey(Schema.NonEmptyString),
+})
 export type CliVerdict = typeof CliVerdict.Type
 
 /**

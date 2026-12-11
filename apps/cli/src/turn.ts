@@ -72,8 +72,11 @@ export interface Emitted {
   readonly event: TurnEvent
 }
 
-/** What a parked approval gets: answered now, or left parked for someone else (the REPL's `/approve`, another shell). */
-type ApprovalAnswer = 'approve' | 'reject' | 'park'
+/**
+ * What a parked approval gets: answered now, left parked for someone else (the REPL's `/approve`, another shell), or
+ * `elsewhere`: this process keeps driving a live wait (an agent CLI asking mid-turn) while another surface answers it.
+ */
+type ApprovalAnswer = 'approve' | 'reject' | 'park' | 'elsewhere'
 
 export type Decide<R = never> = (pending: PendingApproval, run: RunSummary) => Effect.Effect<ApprovalAnswer, CliFailure, R>
 
@@ -205,10 +208,30 @@ export interface TurnOutcome {
 const settle = <R>(calls: ReplCalls, runId: string, decide: Decide<R>) =>
   Effect.gen(function* () {
     let run: RunSummary = yield* calls.invoke(runsGet, { runId }).pipe(Effect.mapError(cliErrors.renderError))
+    /** Follows the journal past the answered live wait `key` to the run's next rest, then reads the run again. */
+    const pastLiveWait = (key: string) =>
+      Effect.gen(function* () {
+        yield* RunStates.untilResting(
+          calls
+            .stream(runsWatch, { runId })
+            .pipe(
+              Stream.dropUntil(
+                entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'waitingApproval' && entry.event.pendingApproval?.key === key,
+              ),
+            ),
+        ).pipe(Effect.mapError(cliErrors.renderError))
+        return yield* calls.invoke(runsGet, { runId }).pipe(Effect.mapError(cliErrors.renderError))
+      })
     while (run.state === 'waitingApproval' && run.pendingApproval !== null) {
       const pending = run.pendingApproval
       const answer = yield* decide(pending, run)
       if (answer === 'park') return run
+      // The CLI that asked runs under this process's drive: leaving would end the only process that can hand it the
+      // answer, so this one stays until the answer given on another surface moved the run on.
+      if (answer === 'elsewhere') {
+        run = yield* pastLiveWait(pending.key)
+        continue
+      }
       const signalled =
         answer === 'approve'
           ? yield* (
@@ -228,18 +251,7 @@ const settle = <R>(calls: ReplCalls, runId: string, decide: Decide<R>) =>
       run = signalled.run
       // A live wait (an agent CLI asking mid-turn) hands the answer to the drive that asked, which keeps going on its
       // own: follow the journal past the answered wait to the next rest instead of reading a run that has not moved yet.
-      if (pending.live === true) {
-        yield* RunStates.untilResting(
-          calls
-            .stream(runsWatch, { runId: run.runId })
-            .pipe(
-              Stream.dropUntil(
-                entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'waitingApproval' && entry.event.pendingApproval?.key === pending.key,
-              ),
-            ),
-        ).pipe(Effect.mapError(cliErrors.renderError))
-        run = yield* calls.invoke(runsGet, { runId: run.runId }).pipe(Effect.mapError(cliErrors.renderError))
-      }
+      if (pending.live === true) run = yield* pastLiveWait(pending.key)
     }
     return run
   })

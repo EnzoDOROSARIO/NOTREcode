@@ -406,7 +406,20 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     render: { _tag: 'Text', lines: ['{recorded|yes:pausing}{recorded|no:nothing to pause}\t{run.state}'] },
   },
   { _tag: 'Tool', operation: 'runs.resume', cli: { positional: [runArgument] }, render: { _tag: 'Text', lines: ['resumed\t{state}'] } },
-  { _tag: 'Tool', operation: 'runs.retry', cli: { positional: [runArgument] }, render: { _tag: 'Text', lines: ['retrying\t{state}'] } },
+  // A retry that ends `failed` again (a turn whose delivery is uncertain starts nothing) exits non-zero with its reason.
+  {
+    _tag: 'Tool',
+    operation: 'runs.retry',
+    cli: {
+      positional: [runArgument],
+      verdict: {
+        field: 'state',
+        fail: ['failed'],
+        hint: 'The retry did not get the run past its failure: the line above says why and what to run instead (`mao runs show <run-id>` has the rest).',
+      },
+    },
+    render: { _tag: 'Text', lines: ['retrying\t{state}', { when: '{reason}', lines: [{ status: '{reason}' }] }] },
+  },
   { _tag: 'Tool', operation: 'runs.signal' },
   // The workflow inspector's data: `mao runs timeline <run>`, an MCP tool, the palette; the web view draws the same entries.
   {

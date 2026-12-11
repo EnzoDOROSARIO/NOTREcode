@@ -486,13 +486,23 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               const posted = input.message === undefined ? {} : yield* post(input.message)
               if (running !== null) return { _tag: 'Joined' as const, ...running, posted }
               const messages = yield* ExternalThreadHistory.messages(thread.id)
-              const after = ExternalThreadHistory.lastOwnSeq(messages, definition.id)
-              const through = ExternalThreadHistory.pendingThrough(messages, { after, agent: definition.id })
-              if (through === null)
+              const frontier = ExternalThreadHistory.lastOwnSeq(messages, definition.id)
+              const pendingThrough = ExternalThreadHistory.pendingThrough(messages, { after: frontier, agent: definition.id })
+              // A fresh session asked for with nothing pending sends the latest input again: the reviewed way out of a turn
+              // that failed or whose delivery is uncertain (its message was already read, so nothing else is pending).
+              const range =
+                pendingThrough !== null
+                  ? { after: frontier, through: pendingThrough }
+                  : input.freshSession === true
+                    ? ExternalThreadHistory.lastInput(messages, definition.id)
+                    : null
+              if (range === null)
                 return yield* new NothingToRun({
                   thread: thread.id,
                   hint: 'Post a message with messages.send (or agent.steer), then call agent.run.',
                 })
+              const after = range.after
+              const through = range.through
               // The thread's own `agent-loop.defaultModel` selects the model when the caller names none, read here at the
               // turn's boundary: this turn runs what the thread asked for, not what the next one sets.
               const selected = yield* resolveSetting({ key: 'agent-loop.defaultModel', threadId: thread.id, schema: Schema.String, threadOnly: true })

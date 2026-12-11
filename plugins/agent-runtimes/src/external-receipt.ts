@@ -77,8 +77,8 @@ export type ExternalTurnReceipt = typeof ExternalTurnReceipt.Type
 const bounded = (text: string, limit: number) => (text.length > limit ? `${text.slice(0, limit - 1)}…` : text)
 
 /** The recovery a person can act on: what to read, and the one call that starts a new turn. */
-const freshTurnHint = (threadId: string) =>
-  `Read what already happened before you retry (\`mao runs show <runId>\`, and \`git status\` in the thread's workspace), then call agent.run again: \`mao ops run agent.run '{"threadId":"${threadId}","freshSession":true}'\` starts a new CLI session instead of resuming one that may be half-written.`
+const freshTurnHint = (input: { readonly threadId: string; readonly agent: string }) =>
+  `Read what already happened before you retry (\`mao runs show <runId>\`, and \`git status\` in the thread's workspace), then call agent.run again: \`mao ops run agent.run '{"threadId":"${input.threadId}","agent":"${input.agent}","freshSession":true}'\` sends the thread's last message again in a new CLI session instead of resuming one that may be half-written.`
 
 /**
  * The dispatch intent and the receipt as one seam: what a turn writes before a CLI exists, what it commits with the
@@ -165,23 +165,28 @@ export class ExternalReceipt {
   static lostDispatch(intent: ExternalTurnIntent): ExternalAgentFailure {
     return new ExternalAgentFailure({
       message: `delivery uncertain: this ${intent.agent} turn was dispatched (intent ${intent.nonce}) and its outcome was never journaled, so a CLI may already have run: this turn starts nothing`,
-      hint: freshTurnHint(intent.threadId),
+      hint: freshTurnHint(intent),
     })
   }
 
   /** The record could not be read, so the fence is a guess: refuse instead of starting a CLI that may have a twin. */
-  static unreadableDispatch(input: { readonly runId: string; readonly threadId: string; readonly cause: string }): ExternalAgentFailure {
+  static unreadableDispatch(input: {
+    readonly runId: string
+    readonly threadId: string
+    readonly agent: string
+    readonly cause: string
+  }): ExternalAgentFailure {
     return new ExternalAgentFailure({
       message: `this turn cannot tell whether a CLI was already started for it: its run record could not be read (${input.cause})`,
-      hint: freshTurnHint(input.threadId),
+      hint: freshTurnHint(input),
     })
   }
 
   /** The turn's own receipt is not one this runtime can settle from: say so, and name the fresh turn instead of a guess. */
-  static unreadableReceipt(input: { readonly runId: string; readonly threadId: string }): ExternalAgentFailure {
+  static unreadableReceipt(input: { readonly runId: string; readonly threadId: string; readonly agent: string }): ExternalAgentFailure {
     return new ExternalAgentFailure({
       message: `the receipt this turn committed for run ${input.runId} cannot be read, so nothing is known about the CLI it ran`,
-      hint: freshTurnHint(input.threadId),
+      hint: freshTurnHint(input),
     })
   }
 }

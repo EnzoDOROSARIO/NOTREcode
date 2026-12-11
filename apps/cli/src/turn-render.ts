@@ -112,9 +112,11 @@ interface ApprovalPolicy {
 }
 
 /**
- * The one-shot approval policy: `--yes` approves, a terminal asks `y/n`, anything else fails fast with the explicit
- * opt-ins instead of hanging. The default mode stays `ask`: a headless run is never loosened on its own. The run stays
- * parked, so `mao runs approve` can still answer it.
+ * The one-shot approval policy: `--yes` approves, a terminal asks `y/n`. Anywhere else a parked native turn fails fast
+ * with the explicit opt-ins instead of hanging: its run stays parked, so `mao runs approve` still answers it. A live
+ * wait (an agent CLI that asked mid-turn) cannot stay parked without this process: the CLI's answer goes through the
+ * drive that asked, here, so this process says how to answer it elsewhere and waits for that answer instead of exiting
+ * and failing the run. The default mode stays `ask`: a headless run is never loosened on its own.
  */
 const oneShotDecide =
   (policy: ApprovalPolicy): Decide<Output | Command.Environment> =>
@@ -123,6 +125,14 @@ const oneShotDecide =
       if (policy.yes) return 'approve' as const
       const stdio = yield* Stdio.Stdio
       const terminal = policy.interactive && (yield* stdio.stdinIsTerminal)
+      if (!terminal && pending.live === true) {
+        const out = yield* Output
+        yield* out.status(`approval needed: ${pending.reason}`)
+        yield* out.status(
+          `waiting for an answer from another terminal or the web: \`mao runs approve ${run.runId} --yes\` or \`mao runs reject ${run.runId}\` (Ctrl-C stops the turn)`,
+        )
+        return 'elsewhere' as const
+      }
       if (!terminal)
         return yield* cliErrors.failure(
           `the run needs approval for a tool call (${pending.reason}), but stdin is not a terminal`,

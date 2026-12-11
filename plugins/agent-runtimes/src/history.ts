@@ -141,6 +141,18 @@ export class ExternalThreadHistory {
     return highest
   }
 
+  /**
+   * The range of the latest input, answered or not: from the agent's last writing before it, through the last message
+   * with prompt text. What a fresh session sends again when nothing is pending (a turn that failed after it answered
+   * part of it, or whose delivery is uncertain), or null on a thread with no input at all.
+   */
+  static readonly lastInput = (messages: ReadonlyArray<Message>, agent: string): { readonly after: number; readonly through: number } | null => {
+    const through = ExternalThreadHistory.pendingThrough(messages, { after: 0, agent })
+    if (through === null) return null
+    const before = messages.filter(message => message.seq < through)
+    return { after: ExternalThreadHistory.lastOwnSeq(before, agent), through }
+  }
+
   /** The user input this turn sends: messages after `after` and up to `through`, never the agent's own writing. */
   static readonly pending = (messages: ReadonlyArray<Message>, input: { readonly after: number; readonly through: number; readonly agent: string }) =>
     messages.filter(message => message.seq > input.after && message.seq <= input.through && message.author.id !== participantIdOf(input.agent))

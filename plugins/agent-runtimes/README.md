@@ -500,7 +500,8 @@ turn that had opened a new session would have posted a second marker with anothe
    before a crash is lost (streamed stdout lines could be forwarded to a live feed).
 4. **Resume failure is manual.** If the stored CLI session was deleted/expired, the turn fails with the CLI's stderr;
    there is no automatic fresh-session retry (which could duplicate work). Run the turn again with `freshSession: true`
-   (`mao ops run agent.run '{"threadId":"<id>","freshSession":true}'`) and the next turn resumes the session it created.
+   (`mao ops run agent.run '{"threadId":"<id>","agent":"claude-code","freshSession":true}'`): with nothing pending it
+   sends the thread's latest message again, and the next turn resumes the session it created.
 5. **Remote edits come back as a patch, not a merge.** The worker reports the files it changed (compared with the
    snapshot's manifest), and `fleet.exec` applies them three-way, with the manifest hash as the base: untouched paths are
    written, paths that changed here meanwhile are reported as conflicts and left alone. A merge is deliberately not
