@@ -4,7 +4,7 @@ import { makeOscScanner, type TerminalNotification } from '@maocode/inbox/osc'
 import { shellEnvironment } from '@maocode/tools-core/contracts'
 import { Secrets } from '@maocode/runtime-contracts/secrets'
 import { Host } from '@maocode/host'
-import { Cause, Clock, Effect, Exit, type FileSystem, Option, type Path, PlatformError, Queue, Redacted, Ref, Schema, Stream } from 'effect'
+import { Cause, Clock, Deferred, Effect, Exit, type FileSystem, Option, type Path, PlatformError, Queue, Redacted, Ref, Schema, Stream } from 'effect'
 import {
   ExternalAgentFailure,
   type ExternalEvent,
@@ -67,14 +67,55 @@ interface WarmSession {
   readonly maxWarmIdle: number
 }
 
-/** A Claude Code result names the messages it answered (`user_message_uuids`); a background task's wake names none. */
-const decodeAnswered = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ type: Schema.Literal('result'), user_message_uuids: Schema.optionalKey(Schema.Array(Schema.String)) })),
+/**
+ * The warm-session lines that move a message: a result names the messages it answered (`user_message_uuids`; a
+ * background task's wake names none), and `command_lifecycle` says one of them started (claude 2.1.332, recorded).
+ */
+const decodeSessionLine = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Union([
+      Schema.Struct({ type: Schema.Literal('result'), user_message_uuids: Schema.optionalKey(Schema.Array(Schema.String)) }),
+      Schema.Struct({ type: Schema.Literal('command_lifecycle'), command_uuid: Schema.String, state: Schema.String }),
+    ]),
+  ),
 )
 
-/** Whether a warm session's line is the result that answered every message of this turn. */
-const answeredTurn = (text: string, session: WarmSession) =>
-  Option.exists(decodeAnswered(text), result => session.messages.every(message => result.user_message_uuids?.includes(message.uuid) === true))
+/**
+ * Where each message a warm turn wrote is: started by the CLI (`delivered`) and answered by a result (`applied`). The
+ * turn settles once every message it wrote, its own and the steers that joined it, is answered.
+ */
+const makeTracker = Effect.fn('claude session tracker')(function* (uuids: ReadonlyArray<string>) {
+  const tracked = new Map<string, { readonly delivered: Deferred.Deferred<void>; readonly applied: Deferred.Deferred<void> }>()
+  const expect = (uuid: string) =>
+    Effect.gen(function* () {
+      const known = tracked.get(uuid)
+      if (known !== undefined) return known
+      const entry = { delivered: yield* Deferred.make<void>(), applied: yield* Deferred.make<void>() }
+      tracked.set(uuid, entry)
+      return entry
+    })
+  yield* Effect.forEach(uuids, expect, { discard: true })
+  /** Moves the messages a line names; true once every tracked message has its result. */
+  const observe = (text: string) =>
+    Effect.gen(function* () {
+      const line = decodeSessionLine(text)
+      if (Option.isNone(line)) return false
+      if (line.value.type === 'command_lifecycle') {
+        const entry = tracked.get(line.value.command_uuid)
+        if (entry !== undefined && line.value.state === 'started') yield* Deferred.succeed(entry.delivered, undefined)
+        return false
+      }
+      for (const uuid of line.value.user_message_uuids ?? []) {
+        const entry = tracked.get(uuid)
+        if (entry === undefined) continue
+        yield* Deferred.succeed(entry.delivered, undefined)
+        yield* Deferred.succeed(entry.applied, undefined)
+      }
+      const pending = yield* Effect.forEach([...tracked.values()], entry => Deferred.isDone(entry.applied))
+      return pending.every(Boolean)
+    })
+  return { expect, observe }
+})
 
 export interface ProcessRequest<E> {
   readonly binary: string
@@ -418,6 +459,7 @@ export const runExternalProcess = <E>(
           if (keeper.spooled !== undefined) return yield* spooled(keeper.spooled)
           const host = yield* Host
           const session = keeper.session
+          const tracker = session === undefined ? undefined : yield* makeTracker(session.messages.map(message => message.uuid))
           // A warm session's keeper is the thread's, named by its identity, and outlives this turn; any other is this run's.
           const keeperId =
             session === undefined
@@ -472,11 +514,16 @@ export const runExternalProcess = <E>(
             // A warm session keeps its stdin open across turns: only the session's idle reap closes it.
             launch: lines === null ? { input: stdin, end: prompt === undefined } : { input: lines, end: false },
             after: reused ? null : 0,
-            until: session === undefined ? undefined : text => answeredTurn(text, session),
+            until: tracker?.observe,
             onConnected: controls =>
               Effect.gen(function* () {
                 yield* Ref.set(kill, controls.kill)
                 if (lines !== null && reused) yield* controls.write(lines)
+                // While this turn runs, a steer may write to its CLI and join it (plans/work/claude-runtime.md S9).
+                if (session !== undefined && tracker !== undefined) {
+                  ClaudeSessions.follow(keeper.runId, { threadId: session.threadId, write: controls.write, expect: tracker.expect })
+                  yield* Effect.addFinalizer(() => Effect.sync(() => ClaudeSessions.unfollow(keeper.runId)))
+                }
                 if (prompt === undefined) return
                 yield* Stream.fromQueue(answers).pipe(
                   Stream.runForEach(controls.write),
@@ -489,7 +536,8 @@ export const runExternalProcess = <E>(
                 Ref.set(kill, attached.kill),
                 Effect.sync(() => request.register({ kill: attached.kill, pid: attached.childPid, kept: true })),
               ),
-            onLine: keptLine,
+            // A warm session's lines are this turn's from `after` on: none of them was applied by another server (S11 adds that).
+            onLine: session === undefined ? keptLine : line => keptLine({ ...line, replay: false }),
           }).pipe(
             Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : stopUnlessHandedOver)),
             Effect.scoped,

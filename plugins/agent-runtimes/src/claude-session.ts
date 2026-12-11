@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Option, Path } from 'effect'
+import { type Deferred, Effect, FileSystem, Option, Path } from 'effect'
 import { KeeperClient } from './keeper/client.ts'
 
 /**
@@ -74,7 +74,42 @@ const makeRoom = Effect.fn('claude session make room')(function* (input: { reado
   return over
 })
 
+/**
+ * What a warm Claude Code reads to take a message while a turn runs (claude 2.1.332, recorded in claude-live): `next`
+ * joins the running turn at its next tool boundary, or becomes the turn after it; `now` first interrupts the running
+ * turn (`control_request` interrupt, answered with the interrupted result), then sends the message as the next turn.
+ */
+const steerInput = (input: { readonly text: string; readonly uuid: string; readonly mode: 'next-step' | 'now'; readonly requestId: string }) => {
+  const message = { role: 'user', content: [{ type: 'text', text: input.text }] }
+  if (input.mode === 'now')
+    return `${JSON.stringify({ type: 'control_request', request_id: input.requestId, request: { subtype: 'interrupt' } })}\n${JSON.stringify({
+      type: 'user',
+      message,
+      uuid: input.uuid,
+      session_id: '',
+      parent_tool_use_id: null,
+    })}\n`
+  return `${JSON.stringify({ type: 'user', message, uuid: input.uuid, session_id: '', parent_tool_use_id: null, priority: 'next' })}\n`
+}
+
+/**
+ * A warm-session turn this process follows now, by run: how to write to its CLI's stdin while it runs (a steer, plans
+ * S9), and where each written message is. The turn waits for the result of every message added with `expect`.
+ */
+export interface WarmTurn {
+  readonly threadId: string
+  readonly write: (text: string) => Effect.Effect<void>
+  /** Adds a message the turn answers before it settles: a steer joins the running turn, or becomes the CLI's next one. */
+  readonly expect: (uuid: string) => Effect.Effect<{ readonly delivered: Deferred.Deferred<void>; readonly applied: Deferred.Deferred<void> }>
+}
+const turns = new Map<string, WarmTurn>()
+
 export const ClaudeSessions = {
+  steerInput,
+  /** The warm turn a run is answering in this process, if any. */
+  turnOf: (runId: string): WarmTurn | undefined => turns.get(runId),
+  follow: (runId: string, turn: WarmTurn) => void turns.set(runId, turn),
+  unfollow: (runId: string) => void turns.delete(runId),
   keeperIdOf,
   makeRoom,
   begin: (id: string) => void inFlight.add(id),

@@ -93,6 +93,8 @@ const ClaudeLine = Schema.Union([
     type: Schema.Literal('result'),
     subtype: Schema.String,
     is_error: Schema.Boolean,
+    /** Why the turn ended (claude 2.1.332): `completed`, or `aborted_tools` / `aborted_streaming` after an interrupt. */
+    terminal_reason: Schema.optionalKey(Schema.String),
     result: Schema.optionalKey(Schema.String),
     session_id: Schema.String,
     total_cost_usd: Schema.optionalKey(Schema.Number),
@@ -246,7 +248,10 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
       costMicros,
     })
   }
-  if (value.is_error) events.push({ _tag: 'Failure', message: short(value.result ?? 'the Claude Code result reported an error', 2_000) })
+  // A turn interrupted on request (a `now` steer, an interrupt control request) ends `aborted_tools` / `aborted_streaming`
+  // (claude 2.1.332, recorded): what was asked for, not a failure of the turn that goes on with the next message.
+  const interrupted = value.terminal_reason?.startsWith('aborted') === true
+  if (value.is_error && !interrupted) events.push({ _tag: 'Failure', message: short(value.result ?? 'the Claude Code result reported an error', 2_000) })
   return Option.some(events)
 }
 

@@ -1,11 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentRun } from '@maocode/agent-loop'
+import { agentRun, agentSteer } from '@maocode/agent-loop'
 import { Kernel } from '@maocode/kernel'
 import { runsGet } from '@maocode/runs'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Fiber, FileSystem, Option, Path, Schedule, type Scope } from 'effect'
 import { KeeperClient } from '../src/keeper/client.ts'
+import { ClaudeSessions } from '../src/claude-session.ts'
 import { messagesOf, scratch, session, textOf, type Scratch } from './harness.ts'
 
 /**
@@ -183,6 +184,87 @@ describe('warm Claude Code sessions', () => {
           )
         }),
       )
+    }),
+  )
+})
+
+/** A recorded session replayed by the fake claude, a turn started on it, and a steer written while it runs. */
+const steered = (input: { readonly capture: string; readonly prompt: string; readonly steer: string; readonly mode: 'next-step' | 'now' }) =>
+  Effect.gen(function* () {
+    const dirs = yield* scratch
+    yield* reapedAtEnd(dirs.home)
+    const path = yield* Path.Path
+    const spawns = path.join(path.dirname(dirs.home), 'spawns.log')
+    const capture = yield* path.fromFileUrl(new URL(`./fixtures/claude-live/${input.capture}.ndjson`, import.meta.url))
+    const claude = yield* shim(dirs, 'replay', { FAKE_CLAUDE_CAPTURE: capture, FAKE_CLI_SPAWNS: spawns })
+    const outcome = yield* session(
+      { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const thread = yield* kernel.invoke(threadsCreate, { title: input.capture })
+        yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: input.prompt }] })
+        const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code' })
+        // The turn is live on its warm CLI: a steer can be written to it.
+        yield* Effect.sync(() => ClaudeSessions.turnOf(run.runId)).pipe(
+          Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn !== undefined }),
+          Effect.timeout('15 seconds'),
+        )
+        const steer = yield* kernel.invoke(agentSteer, { runId: run.runId, text: input.steer, mode: input.mode })
+        const settled = yield* kernel
+          .invoke(runsGet, { runId: run.runId })
+          .pipe(
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: detail => detail.state === 'completed' || detail.state === 'failed' }),
+            Effect.timeout('20 seconds'),
+          )
+        return { steer, settled, text: textOf(yield* messagesOf(thread.id)) }
+      }),
+    )
+    return { ...outcome, spawns: yield* spawnsOf(spawns) }
+  })
+
+describe('steering a warm Claude Code turn', () => {
+  live('a next-step steer during a running tool joins the turn: one run, one result answers both', () =>
+    Effect.gen(function* () {
+      const outcome = yield* steered({
+        capture: 'priority-next-during-running-tool',
+        prompt: 'TOOL-GATED run the gated command',
+        steer: 'STEER-NEXT also mention this',
+        mode: 'next-step',
+      })
+      assert.strictEqual(outcome.steer.delivered, 'next-step', 'written to the running CLI, not queued for later')
+      assert.strictEqual(outcome.settled.state, 'completed', outcome.settled.reason ?? '')
+      assert.include(outcome.text, 'tool done; I also read STEER-NEXT')
+      assert.lengthOf(outcome.spawns, 1)
+    }),
+  )
+
+  live('a next-step steer during the final request becomes the next turn of the same run', () =>
+    Effect.gen(function* () {
+      const outcome = yield* steered({
+        capture: 'priority-next-during-final-request',
+        prompt: 'TOOL-READ please read the file',
+        steer: 'STEER-NEXT also mention this',
+        mode: 'next-step',
+      })
+      assert.strictEqual(outcome.steer.delivered, 'next-step')
+      assert.strictEqual(outcome.settled.state, 'completed', outcome.settled.reason ?? '')
+      assert.include(outcome.text, 'echo: STEER-NEXT also mention this', 'the run waited for the steer’s own answer')
+      assert.lengthOf(outcome.spawns, 1)
+    }),
+  )
+
+  live('a now steer interrupts the running tool, then the message is answered, and the turn does not fail', () =>
+    Effect.gen(function* () {
+      const outcome = yield* steered({
+        capture: 'interrupt-running-tool',
+        prompt: 'TOOL-SLEEP run the slow command',
+        steer: 'after the interrupt',
+        mode: 'now',
+      })
+      assert.strictEqual(outcome.steer.delivered, 'next-step')
+      assert.strictEqual(outcome.settled.state, 'completed', outcome.settled.reason ?? '')
+      assert.include(outcome.text, 'after the interrupt')
+      assert.lengthOf(outcome.spawns, 1)
     }),
   )
 })

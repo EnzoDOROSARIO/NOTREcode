@@ -22,7 +22,7 @@ import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { Config, Effect, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
+import { Config, Deferred, Effect, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
 import {
   type ExternalAgentDefinition,
   ExternalAgentDefinition as ExternalAgentDefinitionSchema,
@@ -50,6 +50,7 @@ import { cliInstalled } from './cli-installed.ts'
 import { CliLedger, makeCliLedger } from './cli-ledger.ts'
 import { KeeperClient } from './keeper/client.ts'
 import { RunStates } from '@maocode/runs/contracts'
+import { ClaudeSessions, type WarmTurn } from './claude-session.ts'
 
 const activeStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused'] as const
 const runErrorTags = ['RunNotFound', 'UnknownRunKind', 'RunStateConflict', 'JournalError', 'StaleEpoch'] as const
@@ -207,6 +208,39 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       const protocol = resolved.value
       const binary = definition.binary ?? protocol.binary
       const args = definition.args ?? []
+      /**
+       * A steer on a warm session's running turn: posted to the thread, then written to the CLI's stdin named by the
+       * message id (`next` joins the turn at its next tool boundary or becomes the next one; `now` interrupts first). The
+       * turn waits for its answer too. SteerDelivery events say when the CLI started it (`delivered`) and answered it
+       * (`applied`).
+       */
+      const steerLive = (input: { readonly runId: string; readonly warm: WarmTurn; readonly text: string; readonly mode: 'next-step' | 'now' }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const message = yield* kernel.invoke(messagesSend, { thread: input.warm.threadId, parts: [{ _tag: 'Text', text: input.text }] })
+          const progress = yield* input.warm.expect(message.id)
+          const requestId = `req_${globalThis.crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`
+          yield* input.warm.write(ClaudeSessions.steerInput({ text: input.text, uuid: message.id, mode: input.mode, requestId }))
+          const event = (state: 'queued' | 'delivered' | 'applied') =>
+            bus.publish(agentEventsTopic, {
+              _tag: 'SteerDelivery',
+              runId: input.runId,
+              threadId: input.warm.threadId,
+              step: 0,
+              messageId: message.id,
+              messageSeq: message.seq,
+              mode: input.mode,
+              state,
+            })
+          yield* event('queued')
+          yield* Deferred.await(progress.delivered).pipe(
+            Effect.andThen(event('delivered')),
+            Effect.andThen(Deferred.await(progress.applied)),
+            Effect.andThen(event('applied')),
+            Effect.forkIn(forkScope),
+          )
+          return { runId: input.runId, messageSeq: message.seq, messageId: message.id, mode: input.mode, delivered: 'next-step' as const }
+        })
       /** How to stop each CLI this process started, by run. */
       const kills = new Map<string, Effect.Effect<void>>()
       /** Each CLI this process runs on this machine, by run: `harness.processes` names its thread to the host dashboard. */
@@ -566,6 +600,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 .pipe(Effect.catchTag(runErrorTags, error => (error._tag === 'RunNotFound' ? Effect.succeed(null) : Effect.fail(runsFailure(error)))))
               if (detail === null || detail.kind !== kind) return yield* next(input)
               const mode = input.mode ?? 'next-step'
+              // A warm session's running turn reads the message on its live stdin (plans/work/claude-runtime.md S9).
+              const warm = activeStates.some(state => state === detail.state) ? ClaudeSessions.turnOf(input.runId) : undefined
+              if (warm !== undefined) return yield* steerLive({ runId: input.runId, warm, text: input.text, mode })
               if (mode === 'now')
                 return yield* new SteerUnsupported({
                   runId: input.runId,

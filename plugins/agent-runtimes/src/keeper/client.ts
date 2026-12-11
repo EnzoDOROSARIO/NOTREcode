@@ -150,7 +150,7 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
   /** The last line this server has: 0 reads every line, null only the ones printed from now on (a warm session's turn). */
   readonly after?: number | null | undefined
   /** A warm session's turn ends at the line that answers it, not at its CLI's end: the CLI keeps running for the next. */
-  readonly until?: ((text: string) => boolean) | undefined
+  readonly until?: ((text: string) => Effect.Effect<boolean>) | undefined
 }) {
   const { dialKeeper } = yield* Effect.promise(() => import('./node.ts'))
   const socket = yield* dialKeeper(options.record.port)
@@ -199,7 +199,7 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
           conn.write(encodeClientFrame({ _tag: 'Ack', seq: frame.seq })),
         ),
       )
-      if (options.until?.(frame.text) === true) return { exitCode: 0, signal: null, stderr: '' }
+      if (options.until !== undefined && (yield* options.until(frame.text))) return { exitCode: 0, signal: null, stderr: '' }
       continue
     }
     if (frame._tag === 'Exit') return { exitCode: frame.exitCode, signal: frame.signal, stderr: frame.stderr.join('\n') }
