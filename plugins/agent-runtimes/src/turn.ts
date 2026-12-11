@@ -65,6 +65,20 @@ import { cliQuestionTool } from './tool-views.ts'
 
 const participantIdOf = (agent: string) => `agent:${agent}`
 
+/** The words of a model id: `claude-opus-5-5` holds `opus`; a provider prefix (`claude/opus`) is not one of them. */
+const modelWords = (model: string) => (model.split('/').at(-1) ?? model).split(/[-_.\s]+/u)
+
+/**
+ * Whether two model names are one model: equal, or one is the alias a CLI resolves into the other (`opus` and
+ * `claude-opus-5-5`), so a turn that named the alias before the CLI reported the full id records no change.
+ */
+const sameModel = (left: string, right: string) => {
+  if (left === right) return true
+  const [shorter, longer] = modelWords(left).length <= modelWords(right).length ? [left, right] : [right, left]
+  const alias = modelWords(shorter)
+  return alias.length === 1 && modelWords(longer).includes(alias[0] ?? '')
+}
+
 /**
  * The journal key of the sandbox policy a non-full-access external turn imposes, and the policy it names: a mode that
  * asks runs read-only, and `auto-edit` writes inside the workspace only (plus the store a workspace keeps outside it).
@@ -526,13 +540,16 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               Effect.map(report => report.current),
               Effect.orElseSucceed(() => null),
             )
-      // A CLI that named no model (a warm session's wake turn) did not change it: the thread keeps the one on record.
-      if (reported === null && from !== null && from.provider === to.provider) {
+      // A CLI that named no model (a warm session's wake turn) did not change it: the thread keeps the one on record. Nor
+      // did the alias this turn asked for (`opus`) before the CLI reported the model it resolved to (`claude-opus-5-5`):
+      // naming the alias first flipped every turn's model to the alias and back (owner 2026-12-11).
+      const named = yield* Ref.get(model)
+      if (from !== null && from.provider === to.provider && (reported === null || (named === null && sameModel(from.model, to.model)))) {
         yield* Ref.set(recorded, from)
         return undefined
       }
       yield* Ref.set(recorded, to)
-      if (from !== null && from.model === to.model && from.provider === to.provider) return undefined
+      if (from !== null && from.provider === to.provider && sameModel(from.model, to.model)) return undefined
       const change: ModelChange = {
         from,
         to,

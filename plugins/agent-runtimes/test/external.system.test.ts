@@ -10,7 +10,7 @@ import { messagesSend, messagesWatch, type Message, threadsModel } from '@maocod
 import { Deferred, Effect, Fiber, FileSystem, Stream } from 'effect'
 import { harnessProcesses } from '../src/index.ts'
 import { agentOscKind } from '../src/notification.ts'
-import { findPart, live, messagesOf, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
+import { findPart, live, messagesOf, scratch, session, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
 
 const claudeTurnKind = 'agent.external.claude-code'
 
@@ -345,6 +345,33 @@ describe.concurrent('external agent runtimes', () => {
             [['initial', 'claude-sonnet-4-5']],
           )
         }),
+      ),
+    spawns(3),
+  )
+
+  // Owner 2026-12-11: a thread on the `opus` alias logged "claude-opus-5-5 → opus" and back on every warm turn.
+  live(
+    'a turn whose CLI reports no model records no change from the id its alias resolved to',
+    () =>
+      Effect.flatMap(scratch, dirs =>
+        session(
+          { ...dirs, mode: 'claude', runtimeOptions: { model: 'sonnet' } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('first')
+            yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+            yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'silent-model' }] })
+            yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+            yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'third' }] })
+            yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+            const report = yield* kernel.invoke(threadsModel, { thread: threadId })
+            assert.deepStrictEqual(report.current, { model: 'claude-sonnet-4-5', provider: 'claude-code', effort: null })
+            assert.deepStrictEqual(
+              report.changes.map(change => [change.reason, change.from?.model ?? null, change.to.model]),
+              [['initial', null, 'claude-sonnet-4-5']],
+            )
+          }),
+        ),
       ),
     spawns(3),
   )

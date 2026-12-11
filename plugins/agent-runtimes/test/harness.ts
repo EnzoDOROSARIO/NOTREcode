@@ -127,6 +127,8 @@ export interface SessionOptions {
         readonly claudeSessions?: boolean
         readonly claudeIdleMs?: number
         readonly maxWarmIdleSessions?: number
+        /** The model the runtime's profile names: an alias (`sonnet`) the CLI resolves into the id it reports. */
+        readonly model?: string
       }
     | undefined
   /** The `claude` the Claude Code runtime runs instead of the fake CLI: a shim for a recorded session (claude-live). */
