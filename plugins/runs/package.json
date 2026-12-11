@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./authoring": "./src/authoring.ts",
     "./contracts": "./src/contracts.ts",
+    "./run-control": "./src/run-control.ts",
     "./scope": "./src/run-scope.ts",
     "./cli/threads": "./src/cli/threads.ts",
     "./cli/runs": "./src/cli/runs.ts",

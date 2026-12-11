@@ -1,6 +1,7 @@
 import { Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { RunWaits } from '@maocode/runs/contracts'
+import { RunReason } from '@maocode/runs/run-control'
 import { Clock, Schedule, Schema, Stream } from 'effect'
 import { classes, inlineError } from '../design/common.ts'
 import { css } from '../design/css.ts'
@@ -257,7 +258,8 @@ const styles = {
   waitDetail: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
   // DSH and Linear put the way out next to the failure: the line, then Retry at its end, on its first line.
   failure: css.class({ display: 'flex', alignItems: 'baseline', gap: 1.5, phone: { flexDirection: 'column', alignItems: 'stretch' } }),
-  failureText: css.class({ flex: '1', minWidth: 0 }),
+  failureText: css.class({ flex: '1', minWidth: 0, display: 'grid', gap: 0.25 }),
+  failureGlyph: css.class({ display: 'inline-block', width: '14px', height: '14px', marginRight: 0.75, verticalAlign: '-2px', color: 'danger-ink' }),
   actions: css.class(answersRow),
   answer: css.class(answerSeat),
   declaredActions: css.class(declaredRow),
@@ -431,6 +433,9 @@ export const RunControl = RunControlDef.make({
   },
   view: (h, facts) => {
     const id = (base: string) => (facts.scope === '' ? base : `${base}--${facts.scope}`)
+    // What went wrong in words, the way out under it; the error's name, the raw line and a command to run by hand fold
+    // under Details (owner 2026-12-11: a red wall with `ExternalAgentFailure:` and a whole `env -u … claude -p …` in it).
+    const parsed = RunReason.parse(facts.reason)
     const failure =
       facts.state === 'failed' && facts.reason !== ''
         ? [
@@ -438,7 +443,32 @@ export const RunControl = RunControlDef.make({
               .attr('id', id('run-failure'))
               .class(styles.failure)
               .children(
-                h.p.attr('id', id('run-reason')).class(classes(inlineError, styles.failureText)).attr('role', 'alert').children(facts.reason),
+                h.div.class(styles.failureText).children(
+                  h.p
+                    .attr('id', id('run-reason'))
+                    .class(inlineError)
+                    .attr('role', 'alert')
+                    .children(
+                      h.span.class(classes(iconMasks.alert, styles.failureGlyph)).attr('aria-hidden', 'true'),
+                      parsed.detail === '' ? facts.reason : parsed.detail,
+                    ),
+                  parsed.hint === '' ? null : h.p.attr('id', id('run-hint')).class(styles.waitDetail).children(parsed.hint),
+                  parsed.name === '' && parsed.byHand.length === 0
+                    ? null
+                    : h.details
+                        .class(styles.more)
+                        .attr('data-part', 'run-details')
+                        .children(
+                          h.summary.class(styles.moreToggle).children('Details'),
+                          ...parsed.byHand.map((command, index) =>
+                            h.code
+                              .attr('id', id(index === 0 ? 'run-by-hand' : `run-by-hand-${index}`))
+                              .class(styles.args)
+                              .children(command),
+                          ),
+                          h.p.attr('id', id('run-raw')).class(styles.waitDetail).children(facts.reason),
+                        ),
+                ),
                 h.button
                   .attr('type', 'button')
                   .attr('id', id('retry'))

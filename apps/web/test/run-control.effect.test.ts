@@ -174,9 +174,25 @@ describe('the run control card draws the run the thread panel publishes', () => 
   it.effect('a failed run offers Retry next to its reason, and Retry reports itself (dogfood 2026-12-04 #5)', () =>
     Effect.gen(function* () {
       const s = yield* opened('rc-failed', { ...parked, state: 'failed', reason: 'ModelError: the output did not match', pendingApproval: null })
-      s.expect(Locator.attr('id', 'run-reason')).toHaveText('ModelError: the output did not match')
+      s.expect(Locator.attr('id', 'run-reason')).toHaveText('the output did not match')
       s.expect(Locator.attr('id', 'retry')).toHaveText('Retry')
       s.click(Locator.attr('id', 'retry')).emitted(RunControlEvents.Retry())
+    }),
+  )
+
+  it.effect('a failed run says why in words, the way out under it, and keeps the raw error and the command for Details', () =>
+    Effect.gen(function* () {
+      // Owner 2026-12-11: the failure was a red wall with the error's tag and a whole `env -u … claude -p …` line in it.
+      const command = 'env -u ANTHROPIC_API_KEY claude -p --input-format stream-json --verbose'
+      const reason = `ExternalAgentFailure: no claude account can take a strict claude-code turn: claude-a (quota unknown: claude did not answer within 5s; run it by hand: ${command}) — Add a claude account (accounts.add), then retry.`
+      const s = yield* opened('rc-cli', { ...parked, state: 'failed', reason, pendingApproval: null })
+      s.expect(Locator.attr('id', 'run-reason')).toHaveText(
+        'no claude account can take a strict claude-code turn: claude-a (quota unknown: claude did not answer within 5s)',
+      )
+      s.expect(Locator.attr('id', 'run-hint')).toHaveText('Add a claude account (accounts.add), then retry.')
+      s.expect(Locator.attr('id', 'run-by-hand')).toHaveText(command)
+      s.expect(Locator.attr('id', 'run-raw')).toHaveText(reason)
+      s.expect(Locator.attr('id', 'retry')).toHaveText('Retry')
     }),
   )
 

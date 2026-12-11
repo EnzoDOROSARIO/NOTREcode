@@ -16,12 +16,52 @@ const hintOf = (error: Error): string | undefined => {
 }
 
 /**
+ * A failed run's reason is one line, `<ErrorName>: <detail> — <hint>` (`describe` below): what `runs.get`, `mao runs show`
+ * and the CLI's failed-turn line print. A page reads it back in parts, so the person sees what went wrong in words, the
+ * way out under it, and the error's name and any command to run by hand only when they ask.
+ */
+interface ParsedRunReason {
+  /** The error's name (`ExternalAgentFailure`), or `''` when the reason names none. */
+  readonly name: string
+  /** What went wrong, without the name and without the commands to run by hand. */
+  readonly detail: string
+  /** The way out the error named, or `''`. */
+  readonly hint: string
+  /** The commands an error said to run by hand (`run it by hand: <command>`), in order. */
+  readonly byHand: ReadonlyArray<string>
+}
+
+const hintSeparator = ' — '
+const namePattern = /^([A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+|[A-Z][a-z]*Error): /u
+const byHandPattern = /;?\s*run it by hand: ([^)]*)/gu
+
+const format = (input: { readonly name: string; readonly detail: string; readonly hint: string | undefined }): string => {
+  const detail = `${input.name}: ${input.detail}`
+  return input.hint === undefined || detail.includes(input.hint) ? detail : `${detail}${hintSeparator}${input.hint}`
+}
+
+const parse = (reason: string): ParsedRunReason => {
+  const named = namePattern.exec(reason)
+  const rest = named === null ? reason : reason.slice(named[0].length)
+  const split = rest.lastIndexOf(hintSeparator)
+  const body = split === -1 ? rest : rest.slice(0, split)
+  const byHand = [...body.matchAll(byHandPattern)].map(match => (match[1] ?? '').trim()).filter(command => command !== '')
+  return {
+    name: named?.[1] ?? '',
+    detail: body.replaceAll(byHandPattern, '').trim(),
+    hint: split === -1 ? '' : rest.slice(split + hintSeparator.length).trim(),
+    byHand,
+  }
+}
+
+/** Writing a failed run's reason, and reading it back in parts. */
+export const RunReason = { format, parse }
+
+/**
  * A run's failure reason, kept to one human line: `ModelError: <message>`, plus the error's hint (where to fix it) so
  * `runs.get`, `mao runs show` and the CLI's failed-turn error line all name a recovery (golden rule 4).
  */
 export const describe = (error: unknown): string => {
   if (!(error instanceof Error)) return String(error)
-  const detail = `${error.name}: ${detailOf(error)}`
-  const hint = hintOf(error)
-  return hint === undefined || detail.includes(hint) ? detail : `${detail} — ${hint}`
+  return RunReason.format({ name: error.name, detail: detailOf(error), hint: hintOf(error) })
 }
