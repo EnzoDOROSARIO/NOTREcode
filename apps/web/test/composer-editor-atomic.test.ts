@@ -57,6 +57,43 @@ describe('a reference in the composer is one atomic token', () => {
   })
 })
 
+/**
+ * Owner 2026-12-11: with a chip at the start of a line the caret could not be put left of it, so Backspace could not join
+ * that line with the one above.
+ */
+describe('a reference that starts a line', () => {
+  const lineStart = () => {
+    const field = editor('first\n@Image1 next')
+    field.focus()
+    field.setSelectionRange(6, 6)
+    return field
+  }
+
+  it('has a caret place left of it, which is no character of the draft', () => {
+    const field = lineStart()
+    assert.strictEqual(field.value, 'first\n@Image1 next')
+    const selection = globalThis.getSelection()
+    assert.strictEqual(selection?.anchorNode?.nextSibling, field.querySelector('[data-token]'), 'the caret sits right before the chip')
+    assert.strictEqual(field.selectionStart, 6)
+  })
+
+  it('Backspace there joins the line with the one above, keeping the chip', () => {
+    const field = lineStart()
+    const event = new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'deleteContentBackward' })
+    field.dispatchEvent(event)
+    assert.isTrue(event.defaultPrevented)
+    assert.strictEqual(field.value, 'first @Image1 next')
+    assert.strictEqual(field.querySelector('[data-token]')?.getAttribute('data-token'), '@Image1')
+  })
+
+  it('Delete there picks the chip, and the next Delete removes it whole', () => {
+    const field = lineStart()
+    const event = new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'deleteContentForward' })
+    field.dispatchEvent(event)
+    assert.isTrue(event.defaultPrevented)
+    assert.strictEqual(field.querySelector('[data-token]')?.getAttribute('data-picked'), '')
+  })
+})
 // Owner 2026-12-11: the chip read "@ Image 3", an `@` of its own beside the mention's.
 describe('a picture chip', () => {
   it('reads as the picture it names, without an @ of its own', () => {

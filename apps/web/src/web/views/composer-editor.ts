@@ -45,9 +45,27 @@ const isReference = (node: Node): node is HTMLElement => node instanceof HTMLEle
 const isTail = (node: Node): boolean =>
   node instanceof HTMLBRElement && (node.dataset.tail !== undefined || (node.nextSibling === null && node.parentElement?.localName === composerEditorTag))
 
+/**
+ * A reference that starts a line has no text before it on that line, so a browser has nowhere to put the caret left of it:
+ * a click lands after it and Backspace there cannot join the line with the one above (owner 2026-12-11). A zero-width
+ * space in its own text node before it is that place; it is no character of the draft.
+ */
+const caretStop = '\u200B'
+
+/** How many draft characters `offset` of a text node stands after: a caret stop counts for none. */
+const draftLength = (text: string, offset: number) => text.slice(0, offset).replaceAll(caretStop, '').length
+
+/** The offset in a text node that stands after `length` draft characters, past any caret stop there. */
+const domOffset = (text: string, length: number) => {
+  let index = 0
+  for (let seen = 0; index < text.length && seen < length; index++) if (text[index] !== caretStop) seen++
+  while (text[index] === caretStop) index++
+  return index
+}
+
 /** The text a node stands for in the draft: a reference its token, a line break `\n`, a block its lines. */
 const textOf = (node: Node): string => {
-  if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? ''
+  if (node.nodeType === Node.TEXT_NODE) return (node.textContent ?? '').replaceAll(caretStop, '')
   if (isReference(node)) return node.dataset.token ?? ''
   if (isTail(node)) return ''
   if (node instanceof HTMLBRElement) return '\n'
@@ -303,6 +321,7 @@ export class ComposerEditor extends HTMLElement {
     for (const span of this.#faces(value, kept)) {
       if (span.start < at) continue
       if (span.start > at) nodes.push(document.createTextNode(value.slice(at, span.start)))
+      if (span.start === 0 || value[span.start - 1] === '\n') nodes.push(document.createTextNode(caretStop))
       const reference = document.createElement('span')
       reference.contentEditable = 'false'
       reference.dataset.token = value.slice(span.start, span.end)
@@ -357,7 +376,7 @@ export class ComposerEditor extends HTMLElement {
     const walk = (parent: Node): boolean => {
       for (const child of parent.childNodes) {
         if (child === node) {
-          total += child.nodeType === Node.TEXT_NODE ? offset : textOf(child).length * (offset > 0 ? 1 : 0)
+          total += child.nodeType === Node.TEXT_NODE ? draftLength(child.textContent ?? '', offset) : textOf(child).length * (offset > 0 ? 1 : 0)
           return true
         }
         if (child.contains(node)) {
@@ -384,7 +403,9 @@ export class ComposerEditor extends HTMLElement {
     const children = [...this.childNodes]
     for (const [position, child] of children.entries()) {
       const length = textOf(child).length
-      if (child.nodeType === Node.TEXT_NODE && left <= length) return { node: child, offset: left }
+      // The end of a line's text and the caret stop on the next line are one draft offset: the caret goes on the new line.
+      const stopFollows = left === length && children[position + 1]?.textContent === caretStop
+      if (child.nodeType === Node.TEXT_NODE && left <= length && !stopFollows) return { node: child, offset: domOffset(child.textContent ?? '', left) }
       if (isReference(child) && left < length) return { node: this, offset: left * 2 < length ? position : position + 1 }
       if (isTail(child)) return { node: this, offset: position }
       left -= length
@@ -540,6 +561,7 @@ export class ComposerEditor extends HTMLElement {
 
   /** A line break is a `\n` in the draft wherever the browser would put a `<div>` or a `<br>`. */
   readonly #onBeforeInput = (event: InputEvent) => {
+    if (this.#atCaretStop(event)) return
     const joined = this.#joinedBy(event.inputType)
     if (joined !== null) {
       event.preventDefault()
@@ -549,6 +571,34 @@ export class ComposerEditor extends HTMLElement {
     if (event.inputType !== 'insertParagraph' && event.inputType !== 'insertLineBreak') return
     event.preventDefault()
     this.#insert('\n')
+  }
+
+  /**
+   * A deletion with the caret on a line's caret stop: the browser would delete the invisible stop and nothing else, so
+   * Backspace joins the line with the one above and Delete picks the reference after it, as everywhere else.
+   */
+  #atCaretStop(event: InputEvent): boolean {
+    const backward = event.inputType === 'deleteContentBackward'
+    if (!backward && event.inputType !== 'deleteContentForward') return false
+    const selection = globalThis.getSelection()
+    const node = selection?.anchorNode
+    if (selection === null || node === null || node === undefined || !selection.isCollapsed || node.textContent !== caretStop || node.parentNode !== this)
+      return false
+    event.preventDefault()
+    if (!backward) {
+      const reference = node.nextSibling
+      if (reference !== null && isReference(reference)) this.#pick(reference)
+      return true
+    }
+    const [start] = this.#readSelection()
+    if (start === 0) return true
+    const value = this.value
+    // A word ending the line above would merge with the token into no reference at all: a space keeps them apart.
+    const gap = start > 1 && !/\s/u.test(value.charAt(start - 2)) ? ' ' : ''
+    this.#render(`${value.slice(0, start - 1)}${gap}${value.slice(start)}`)
+    this.setSelectionRange(start - 1 + gap.length, start - 1 + gap.length)
+    this.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }))
+    return true
   }
 
   /**
