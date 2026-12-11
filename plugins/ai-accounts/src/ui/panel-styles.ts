@@ -1,6 +1,6 @@
 import { css } from '@maocode/design/css'
 
-/** The AI accounts panel's look, after DSH's `accounts-panel.tsx` (r7-img3): a list rail and a detail pane. */
+/** The AI accounts panel's look: a one-line header, then the grouped list or one account's detail at full width. */
 export const panelStyles = {
   root: css.class({ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%', containerType: 'inline-size', overflow: 'hidden' }),
   head: css.class({
@@ -8,16 +8,14 @@ export const panelStyles = {
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 2,
-    paddingBlock: 2,
+    paddingBlock: 1.5,
     paddingInline: 3,
     borderBottomWidth: '1px',
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
-    paneCompact: { paddingInline: 2 },
-    // In a sidebar the title keeps its line and Add account wraps under it, not a word per line beside it.
-    paneNarrow: { flexWrap: 'wrap', alignItems: 'flex-start', rowGap: 1.5 },
+    // A narrow pane puts the search and Add account under the title, never a word per line beside it.
+    paneCompact: { paddingInline: 2, flexWrap: 'wrap', rowGap: 1 },
   }),
-  headText: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, flex: '1 1 180px' }),
   title: css.class({ display: 'flex', alignItems: 'center', gap: 1, margin: 0, fontSize: 'lg', fontWeight: 'semibold' }),
   count: css.class({
     display: 'inline-flex',
@@ -31,43 +29,11 @@ export const panelStyles = {
     fontWeight: 'medium',
     fontVariantNumeric: 'tabular-nums',
   }),
-  // One line: a notice in its place never grows the header.
-  subtitle: css.class({
-    margin: 0,
-    color: 'fg-muted',
-    fontSize: 'sm',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    // A phone's pane cuts the line mid-word: it wraps there instead.
-    paneCompact: { whiteSpace: 'normal' },
-  }),
-  body: css.class({
-    display: 'grid',
-    gridTemplateColumns: '320px minmax(0, 1fr)',
-    flex: '1 1 auto',
-    minHeight: 0,
-    paneCompact: { gridTemplateColumns: 'minmax(0, 1fr)' },
-  }),
-  /** On a narrow pane only one column draws: the list, or the detail of the account picked from it. */
-  narrowHidden: css.class({ paneCompact: { display: 'none' } }),
-  rail: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1.5,
-    minHeight: 0,
-    height: '100%',
-    overflowY: 'auto',
-    padding: 2,
-    borderRightWidth: '1px',
-    borderRightStyle: 'solid',
-    borderRightColor: 'border',
-    paneCompact: { borderRightWidth: 0 },
-  }),
-  railTools: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
+  listPane: css.class({ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: 3, paneCompact: { padding: 2 } }),
   search: css.class({
     flex: '1 1 auto',
     minWidth: 0,
+    width: '240px',
     height: '32px',
     paddingInline: 1.25,
     borderWidth: '1px',
@@ -79,9 +45,9 @@ export const panelStyles = {
     fontSize: 'sm',
     phone: { height: '44px', fontSize: 'md' },
   }),
-  cards: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0, padding: 0, listStyle: 'none' }),
   emptyRail: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1 }),
-  detail: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, height: '100%', overflowY: 'auto' }),
+  // The detail scrolls as one column: its header, tabs and sections keep their height instead of sharing the pane's.
+  detail: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minWidth: 0, minHeight: 0, overflowY: 'auto', '& > *': { flexShrink: 0 } }),
   detailHead: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -94,7 +60,7 @@ export const panelStyles = {
   detailText: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, flex: '1 1 12rem', minWidth: 0 }),
   detailName: css.class({ margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'md', fontWeight: 'semibold' }),
   detailMeta: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg-muted', fontSize: 'xs' }),
-  headTools: css.class({ display: 'flex', alignItems: 'center', gap: 1.5, flex: 'none' }),
+  headTools: css.class({ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0, paneCompact: { width: '100%' } }),
   divider: css.class({ alignSelf: 'stretch', width: '1px', backgroundColor: 'border' }),
   tabs: css.class({
     display: 'flex',
@@ -125,7 +91,26 @@ export const panelStyles = {
     phone: { height: '44px' },
   }),
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, paddingBlock: 2, paddingInline: 3, paneCompact: { paddingInline: 2 } }),
-  sectionHead: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
+  // The Settings tab: a 720 px column of quiet bordered groups, not one long sheet across the pane (council r1).
+  settingsColumn: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1.5,
+    maxWidth: '720px',
+    paddingBlock: 2,
+    paddingInline: 3,
+    paneCompact: { paddingInline: 2 },
+    '& > section': {
+      paddingBlock: 1.5,
+      paddingInline: 2,
+      borderWidth: '1px',
+      borderStyle: 'solid',
+      borderColor: 'border',
+      borderRadius: 'lg',
+      backgroundColor: 'bg',
+    },
+  }),
+  stepper: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.25 }),
   sectionTitle: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'semibold' }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
   rules: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, margin: 0, paddingLeft: 0, listStyle: 'none', fontSize: 'sm' }),
@@ -188,7 +173,7 @@ export const panelStyles = {
     textAlign: 'center',
   }),
   notice: css.class({ margin: 0, paddingInline: 3, paddingTop: 1, color: 'fg-muted', fontSize: 'xs' }),
-  back: css.class({ display: 'none', paneCompact: { display: 'inline-flex' } }),
+  back: css.class({ display: 'inline-flex' }),
 }
 
 const mask = {
@@ -224,6 +209,13 @@ export const panelGlyphs = {
   }),
   settings: css.class(mask, {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 7h-9'/%3E%3Cpath d='M14 17H5'/%3E%3Ccircle cx='17' cy='17' r='3'/%3E%3Ccircle cx='7' cy='7' r='3'/%3E%3C/svg%3E")`,
+  }),
+  // Lucide's arrow-up / arrow-down: the routing priority's stepper.
+  up: css.class(mask, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 7-7 7 7M12 19V5'/%3E%3C/svg%3E")`,
+  }),
+  down: css.class(mask, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5v14M19 12l-7 7-7-7'/%3E%3C/svg%3E")`,
   }),
   chevronDown: css.class(mask, {
     width: '12px',

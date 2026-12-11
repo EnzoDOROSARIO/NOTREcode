@@ -86,7 +86,7 @@ const accountHeader = (h: H, model: PanelModel, view: AccountView) => {
         h.span.class(styles.divider).attr('aria-hidden', 'true'),
         AccountParts.switchControl(h, {
           id: `show-${account.id}`,
-          label: 'Show this account',
+          label: 'Use for routing',
           checked: account.enabled,
           showLabel: true,
           disabled: model.busy,
@@ -125,126 +125,126 @@ const tabStrip = (h: H, model: PanelModel) =>
       ),
     )
 
-const section = (h: H, title: string, description: string, ...body: View.Children<PanelMessage>) =>
+/** A titled group of settings, no helper line under the title (the house style drops taglines). */
+const section = (h: H, title: string, ...body: View.Children<PanelMessage>) =>
   h.section
     .class(styles.section)
     .attr('data-settings-section', title)
-    .children(h.div.class(styles.sectionHead).children(h.h4.class(styles.sectionTitle).children(title), h.p.class(styles.note).children(description)), ...body)
+    .children(h.h4.class(styles.sectionTitle).children(title), ...body)
 
 const fact = (h: H, name: string, value: View.Children<PanelMessage>[number]) => [
   h.dt.class(styles.factName).children(name),
   h.dd.class(styles.factValue).children(value),
 ]
 
+const signInWords = { authenticated: 'Signed in', unauthenticated: 'Sign-in expired', unknown: 'Unconfirmed' } as const
+
 const settingsTab = PanelDef.fragment((h, model: PanelModel, view: AccountView) => {
   const account = view.account
   const peers = model.accounts.filter(each => each.account.kind === account.kind)
   const at = peers.findIndex(each => each.account.id === account.id)
   const settings = model.settings?.account === account.id ? model.settings : null
-  return h.div.attr('data-tab-panel', 'settings').children(
-    section(
-      h,
-      'Account details',
-      'Basic information and authentication.',
-      h.dl.class(styles.facts).children(
-        ...fact(
-          h,
-          'Display name',
-          h.span.children(
-            account.displayName,
-            ' ',
+  return h.div
+    .class(styles.settingsColumn)
+    .attr('data-tab-panel', 'settings')
+    .children(
+      section(
+        h,
+        'Account details',
+        h.dl.class(styles.facts).children(
+          ...fact(
+            h,
+            'Display name',
+            h.span.children(
+              account.displayName,
+              ' ',
+              h.button
+                .attr('type', 'button')
+                .attr('data-settings-rename', '')
+                .class(buttonClasses.ghostXs)
+                .on('click', PanelMessage.PickedMenu({ value: 'rename' }))
+                .children('Edit'),
+            ),
+          ),
+          ...fact(h, 'Account ID', h.code.class(styles.mono).children(account.id)),
+          ...fact(h, 'Account type', AccountNames.product(account)),
+          ...(account.provider === null ? [] : fact(h, 'Provider', account.provider)),
+          ...fact(
+            h,
+            'Authentication',
+            // The sign-in alone: a spent quota is the Usage tab's and the header's, not the login's (council r1, Sol).
+            view.auth === null ? 'Not verified' : `${signInWords[view.auth.state]}${view.auth.method === null ? '' : ` · ${view.auth.method}`}`,
+          ),
+          ...fact(h, 'Last checked', view.auth === null ? 'Never' : AccountParts.momentText(view.auth.checkedAt)),
+        ),
+        h.div.children(checkButton(h, model, account.id, 'data-settings-check')),
+      ),
+      section(
+        h,
+        'Model defaults',
+        settings === null || settings.effortChoices.length === 0
+          ? h.p.class(styles.note).children(settings === null ? 'Loading…' : 'This runtime takes no reasoning effort.')
+          : h.div.class(styles.row).children(
+              h.span.children('Default reasoning effort'),
+              SelectField(h, {
+                key: 'default-effort',
+                props: {
+                  id: 'default-effort',
+                  label: 'Default reasoning effort',
+                  value: settings.defaultEffort ?? 'auto',
+                  options: [
+                    { value: 'auto', label: 'Auto' },
+                    ...settings.effortChoices.map(effort => ({ value: effort, label: AccountParts.effortLabel(effort) })),
+                  ],
+                },
+                onEmit: ({ value }) => PanelMessage.PickedDefaultEffort({ value }),
+              }),
+            ),
+      ),
+      // Whether routing uses it at all is the header's switch; here, where it stands among its provider's accounts.
+      section(
+        h,
+        'Routing priority',
+        h.div.class(styles.row).children(
+          h.span.attr('data-priority', String(at + 1)).children(`${at + 1} of ${peers.length} ${AccountNames.product(account)} accounts · tried in this order`),
+          h.span.class(styles.stepper).children(
             h.button
               .attr('type', 'button')
-              .attr('data-settings-rename', '')
-              .class(buttonClasses.ghostXs)
-              .on('click', PanelMessage.PickedMenu({ value: 'rename' }))
-              .children('Edit'),
+              .attr('data-move', 'earlier')
+              .attr('aria-label', 'Move earlier')
+              .attr('data-tip', 'Move earlier')
+              .attr('disabled', at <= 0 ? '' : undefined)
+              .class(buttonClasses.iconSm)
+              .on('click', PanelMessage.PressedMove({ account: account.id, direction: 'earlier' }))
+              .children(h.span.class(panelGlyphs.up).attr('aria-hidden', 'true')),
+            h.button
+              .attr('type', 'button')
+              .attr('data-move', 'later')
+              .attr('aria-label', 'Move later')
+              .attr('data-tip', 'Move later')
+              .attr('disabled', at >= peers.length - 1 ? '' : undefined)
+              .class(buttonClasses.iconSm)
+              .on('click', PanelMessage.PressedMove({ account: account.id, direction: 'later' }))
+              .children(h.span.class(panelGlyphs.down).attr('aria-hidden', 'true')),
           ),
         ),
-        ...fact(h, 'Account ID', h.code.class(styles.mono).children(account.id)),
-        ...fact(h, 'Account type', AccountNames.product(account)),
-        ...(account.provider === null ? [] : fact(h, 'Provider', account.provider)),
-        ...fact(
-          h,
-          'Authentication',
-          view.auth === null ? 'Not verified' : `${AccountParts.accountStatus(view).label}${view.auth.method === null ? '' : ` · ${view.auth.method}`}`,
-        ),
-        ...fact(h, 'Last checked', view.auth === null ? 'Never' : AccountParts.momentText(view.auth.checkedAt)),
       ),
-      h.div.children(checkButton(h, model, account.id, 'data-settings-check')),
-    ),
-    section(
-      h,
-      'Model defaults',
-      'Used for every model that has no value of its own.',
-      settings === null || settings.effortChoices.length === 0
-        ? h.p.class(styles.note).children(settings === null ? 'Loading…' : 'This runtime takes no reasoning effort.')
-        : h.div.class(styles.row).children(
-            h.span.children('Default reasoning effort'),
-            SelectField(h, {
-              key: 'default-effort',
-              props: {
-                id: 'default-effort',
-                label: 'Default reasoning effort',
-                value: settings.defaultEffort ?? 'auto',
-                options: [
-                  { value: 'auto', label: 'Auto' },
-                  ...settings.effortChoices.map(effort => ({ value: effort, label: AccountParts.effortLabel(effort) })),
-                ],
-              },
-              onEmit: ({ value }) => PanelMessage.PickedDefaultEffort({ value }),
-            }),
-          ),
-    ),
-    section(
-      h,
-      'Routing and priority',
-      'How this account is used when several are available.',
-      h.div.class(styles.row).children(
-        h.span.attr('data-priority', String(at + 1)).children(`Routing priority: ${at + 1} of ${peers.length} ${AccountNames.product(account)} accounts`),
-        h.span.children(
-          h.button
-            .attr('type', 'button')
-            .attr('data-move', 'earlier')
-            .attr('disabled', at <= 0 ? '' : undefined)
-            .class(buttonClasses.ghostSm)
-            .on('click', PanelMessage.PressedMove({ account: account.id, direction: 'earlier' }))
-            .children('Move earlier'),
-          h.button
-            .attr('type', 'button')
-            .attr('data-move', 'later')
-            .attr('disabled', at >= peers.length - 1 ? '' : undefined)
-            .class(buttonClasses.ghostSm)
-            .on('click', PanelMessage.PressedMove({ account: account.id, direction: 'later' }))
-            .children('Move later'),
-        ),
+      section(
+        h,
+        'Extra usage',
+        AccountParts.switchControl(h, {
+          id: `extra-${account.id}`,
+          label: 'Use extra usage',
+          checked: account.allowExtraUsage,
+          showLabel: true,
+          disabled: model.busy,
+          onToggle: PanelMessage.ToggledExtraUsage({ account: account.id, enabled: !account.allowExtraUsage }),
+        }),
+        h.p
+          .class(styles.note)
+          .children(account.allowExtraUsage ? 'Spent plan windows draw paid extra usage.' : 'Spent plan windows stop this account instead of drawing overage.'),
       ),
-      AccountParts.switchControl(h, {
-        id: `routing-${account.id}`,
-        label: 'Enable for model routing',
-        checked: account.enabled,
-        showLabel: true,
-        disabled: model.busy,
-        onToggle: PanelMessage.ToggledShown({ account: account.id, enabled: !account.enabled }),
-      }),
-    ),
-    section(
-      h,
-      'Extra usage',
-      "Paid overage past the plan limits, as this account's quota reports it.",
-      AccountParts.switchControl(h, {
-        id: `extra-${account.id}`,
-        label: 'Use extra usage',
-        checked: account.allowExtraUsage,
-        showLabel: true,
-        disabled: model.busy,
-        onToggle: PanelMessage.ToggledExtraUsage({ account: account.id, enabled: !account.allowExtraUsage }),
-      }),
-      h.p
-        .class(styles.note)
-        .children(account.allowExtraUsage ? 'Spent plan windows draw paid extra usage.' : 'Spent plan windows stop this account instead of drawing overage.'),
-    ),
-  )
+    )
 })
 
 /** The budget rules that hold this account, one sentence each; nothing when none does (or budgets is off). */
@@ -254,7 +254,6 @@ const rulesSection = (h: H, model: PanelModel, account: string) => {
   return section(
     h,
     'Budget rules',
-    'Limits budgets set on this account’s windows.',
     h.ul
       .class(styles.rules)
       .attr('data-part', 'account-rules')
@@ -291,7 +290,6 @@ const usageTab = (h: H, model: PanelModel, view: AccountView) => {
     section(
       h,
       'Subscription quota',
-      'Provider-reported subscription allowance, as the last quota read saw it.',
       quota === null
         ? h.p.class(styles.note).children('Not read yet: Check again reads it.')
         : quota.windows.length === 0

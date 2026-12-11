@@ -76,7 +76,7 @@ describe("web: DSH's add-account flow", () => {
           ])
           const page = yield* open(desktop)
           yield* openPanel(page)
-          yield* seeAttached(page, '[data-account-card="codex-alex"]')
+          yield* seeAttached(page, '[data-account-row="codex-alex"]')
           // No built-in provider card: the providers live in the dialog.
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-ai-accounts-panel]').getByText('Built-in provider').count()), 0)
 

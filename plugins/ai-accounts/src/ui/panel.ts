@@ -2,7 +2,7 @@ import { Component, Subscription } from '@effect/ui'
 import { Menu } from '@effect/ui-kit'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
-import { inlineError } from '@maocode/web-plugin/design'
+import { inlineError, srOnly } from '@maocode/web-plugin/design'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { headerChip } from '@maocode/web-plugin/header-chip'
 import { changeSignals } from '@maocode/web-plugin/change-signals'
@@ -11,6 +11,7 @@ import { AccountNames } from '../account-names.ts'
 import { type AccountView, accountsWatch } from '../contracts.ts'
 import type { AccountModelSettingsChange } from '../panel-contracts.ts'
 import { AccountDetail } from './panel-detail.ts'
+import { AccountList } from './panel-list.ts'
 import { modelsTab } from './panel-models.ts'
 import {
   accountsUrl,
@@ -26,15 +27,13 @@ import {
   WriteAccount,
 } from './panel-state.ts'
 import { panelGlyphs, panelStyles as styles } from './panel-styles.ts'
-import { AccountParts } from './parts.ts'
-import { QuotaWindowView } from './quota-window.ts'
 
 /**
- * DSH's AI accounts page as a panel (owner round 7, r7-img3 / r7-img8), ported from `@dshfiles/ai-accounts` 0.1.0 (MIT,
- * `accounts-panel.tsx`, `account-rail.tsx`, `account-detail.tsx`): "AI accounts N" with Add account; the accounts on the
- * left with search and ⋯ (only real accounts: a provider is offered in the add-account dialog, owner round 12); the
- * selected one's header and its Models / Settings / Usage tabs on the right. Opened with `account` (the thread header's route chip does), it starts on that account. Each panel keeps
- * its own selection, search, tab and fold (writing plugins rule 7); a narrow pane shows the list, then the detail.
+ * The AI accounts page (owner round 7, after DSH's `accounts-panel.tsx`; redesigned 2026-12-11): "AI accounts N" with
+ * search, the list's ⋯ and Add account on one line; every account in a list grouped by provider with a column per quota
+ * window (`panel-list.ts`), so 15 accounts compare at a glance; a row opens the account in place with its Models /
+ * Settings / Usage tabs and Back to the list. Opened with `account` (the thread header's route chip does), it starts on
+ * that account. Each panel keeps its own selection, search, tab and fold (writing plugins rule 7).
  */
 
 const accountOf = (target: string) => (target.startsWith('account:') ? target.slice('account:'.length) : '')
@@ -134,12 +133,12 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
   update: {
     Loaded: ($, { accounts, recovery, now, focus }) => {
       const next = $.evolve({ accounts, recovery, now, loaded: true, busy: false, checking: '' })
+      // The list opens on no account; an open one reads its settings again, and one that left the list closes.
       const current = $.model.selected
-      if (current !== '' && accounts.some(view => `account:${view.account.id}` === current)) return next.run(LoadSettings.make({ account: accountOf(current) }))
+      if (current !== '' && accounts.some(view => `account:${view.account.id}` === current))
+        return $.model.showDetail ? next.run(LoadSettings.make({ account: accountOf(current) })) : next
       const focused = current === '' ? accounts.find(view => view.account.id === focus) : undefined
-      const first = focused ?? accounts[0]
-      if (first !== undefined)
-        return next.evolve(selection(`account:${first.account.id}`, focused !== undefined)).run(LoadSettings.make({ account: first.account.id }))
+      if (focused !== undefined) return next.evolve(selection(`account:${focused.account.id}`, true)).run(LoadSettings.make({ account: focused.account.id }))
       return next.evolve(selection('', false))
     },
     LoadedSettings: ($, { settings }) => $.evolve({ settings, busy: false, error: '' }),
@@ -245,59 +244,22 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
         .class(where === 'head' ? buttonClasses.primarySm : buttonClasses.secondarySm)
         .on('click', PanelMessage.PressedAddAccount())
         .children('Add account')
-    const cardMenu = (id: string) =>
-      h.button
-        .attr('type', 'button')
-        .attr('aria-label', 'Account actions')
-        .attr('aria-haspopup', 'menu')
-        .attr('data-account-menu', id)
-        .class(buttonClasses.iconSm)
-        .on('click', ({ x, y }) => PanelMessage.OpenedMenu({ target: `account:${id}`, x, y }))
-        .children(h.span.class(panelGlyphs.more).attr('aria-hidden', 'true'))
-    const rail = h.nav
-      .class(styles.rail)
-      .attr('aria-label', 'Provider accounts')
-      .children(
-        h.div.class(styles.railTools).children(
-          h.input
-            .attr('type', 'search')
-            .attr('aria-label', 'Search accounts')
-            .attr('placeholder', 'Search accounts…')
-            .attr('data-account-search', '')
-            .class(styles.search)
-            .value(model.query)
-            .on('input', ({ value }) => PanelMessage.TypedQuery({ value })),
-          h.button
-            .attr('type', 'button')
-            .attr('aria-label', 'Accounts list actions')
-            .attr('aria-haspopup', 'menu')
-            .attr('data-list-menu', '')
-            .class(buttonClasses.iconSm)
-            .on('click', ({ x, y }) => PanelMessage.OpenedMenu({ target: 'list', x, y }))
-            .children(h.span.class(panelGlyphs.more).attr('aria-hidden', 'true')),
-        ),
-        shownAccounts.length === 0
-          ? h.div
-              .class(styles.emptyRail)
-              .attr('data-accounts-empty', '')
-              .children(
-                h.p.class(styles.note).children(model.accounts.length === 0 ? (model.loaded ? 'No accounts yet.' : 'Loading accounts…') : 'No accounts match.'),
-                model.accounts.length === 0 && model.loaded ? addButton('empty') : null,
-              )
-          : h.ul.class(styles.cards).children(
-              ...shownAccounts.map(view => {
-                const quota = QuotaWindowView.compact(h, { windows: view.quota?.windows ?? [], now: model.now })
-                return AccountParts.accountCard(h, {
-                  view,
-                  selected: model.selected === `account:${view.account.id}`,
-                  onSelect: PanelMessage.Selected({ target: `account:${view.account.id}` }),
-                  actions: [cardMenu(view.account.id)],
-                  detail: 'plan',
-                  quota: quota === null ? [] : [quota],
-                })
-              }),
-            ),
-      )
+    const list =
+      shownAccounts.length === 0
+        ? h.div
+            .class(styles.emptyRail)
+            .attr('data-accounts-empty', '')
+            .children(
+              h.p.class(styles.note).children(model.accounts.length === 0 ? (model.loaded ? 'No accounts yet.' : 'Loading accounts…') : 'No accounts match.'),
+              model.accounts.length === 0 && model.loaded ? addButton('empty') : null,
+            )
+        : AccountList.list(h, {
+            views: shownAccounts,
+            now: model.now,
+            onOpen: account => PanelMessage.Selected({ target: `account:${account}` }),
+            onToggle: (account, enabled) => PanelMessage.ToggledShown({ account, enabled }),
+            onMenu: (account, at) => PanelMessage.OpenedMenu({ target: `account:${account}`, x: at.x, y: at.y }),
+          })
     const detailBody = () => {
       if (selectedAccount !== undefined) {
         const account = selectedAccount.account.id
@@ -350,34 +312,39 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
       .attr('data-ai-accounts-panel', '')
       .attr('data-view', model.showDetail ? 'detail' : 'list')
       .children(
+        // One line: the title, the search, the list's ⋯ and Add account; what a write did goes to the page's toast.
         h.header.class(styles.head).children(
-          h.div.class(styles.headText).children(
-            h.h2
-              .class(styles.title)
-              .children('AI accounts', h.span.class(styles.count).attr('data-accounts-count', '').children(String(model.accounts.length))),
-            // A notice takes the subtitle's line instead of pushing the panel down (owner round 13).
-            model.notice === ''
-              ? h.p.class(styles.subtitle).children('Manage your accounts and model settings.')
-              : h.p.attr('role', 'status').attr('data-panel-notice', '').class(styles.subtitle).children(model.notice),
+          h.h2.class(styles.title).children('AI accounts', h.span.class(styles.count).attr('data-accounts-count', '').children(String(model.accounts.length))),
+          h.div.class(styles.headTools).children(
+            h.input
+              .attr('type', 'search')
+              .attr('aria-label', 'Search accounts')
+              .attr('placeholder', 'Search accounts…')
+              .attr('data-account-search', '')
+              .class(styles.search)
+              .value(model.query)
+              .on('input', ({ value }) => PanelMessage.TypedQuery({ value })),
+            h.button
+              .attr('type', 'button')
+              .attr('aria-label', 'Accounts list actions')
+              .attr('aria-haspopup', 'menu')
+              .attr('data-list-menu', '')
+              .class(buttonClasses.iconSm)
+              .on('click', ({ x, y }) => PanelMessage.OpenedMenu({ target: 'list', x, y }))
+              .children(h.span.class(panelGlyphs.more).attr('aria-hidden', 'true')),
+            addButton('head'),
           ),
-          addButton('head'),
         ),
+        h.p.attr('role', 'status').attr('data-panel-notice', '').class(srOnly).children(model.notice),
         model.error === '' ? null : h.p.attr('role', 'alert').attr('data-panel-error', '').class(styles.notice, inlineError).children(model.error),
-        h.div.class(styles.body).children(
-          h.div
-            .class(model.showDetail ? styles.narrowHidden : '')
-            .attr('data-column', 'list')
-            .children(rail),
-          h.div
-            .class(model.showDetail ? '' : styles.narrowHidden)
-            .attr('data-column', 'detail')
-            .children(
-              h.section
-                .class(styles.detail)
-                .attr('aria-label', 'Selected account')
-                .children(...detailBody()),
-            ),
-        ),
+        // The list takes the whole width; an account opens in its place, with Back to the list (Linear's issue page).
+        model.showDetail && selectedAccount !== undefined
+          ? h.section
+              .class(styles.detail)
+              .attr('data-column', 'detail')
+              .attr('aria-label', 'Selected account')
+              .children(...detailBody())
+          : h.div.class(styles.listPane).attr('data-column', 'list').attr('aria-label', 'Provider accounts').children(list),
         menu,
         model.adding
           ? AddAccountChild(h, {

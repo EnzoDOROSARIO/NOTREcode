@@ -81,6 +81,22 @@ const styles = {
   }),
   compactBar: css.class({ position: 'relative', height: '4px', borderRadius: 'full', backgroundColor: 'bg-active', overflow: 'hidden' }),
   compactLeft: css.class({ fontWeight: 'semibold', color: 'fg', textAlign: 'right' }),
+  // A table cell (the AI accounts list): the bar over one line, what is left then its reset, never wrapping.
+  cell: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'center',
+    gap: 0.5,
+    minWidth: 0,
+    fontSize: 'xs',
+    fontVariantNumeric: 'tabular-nums',
+    whiteSpace: 'nowrap',
+  }),
+  cellLine: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1, minWidth: 0 }),
+  // No colour of its own: a healthy window takes `cellOk`, the others their tone (one colour class per element).
+  cellLeft: css.class({ fontWeight: 'semibold', overflow: 'hidden', textOverflow: 'ellipsis' }),
+  cellOk: css.class({ color: 'fg' }),
+  cellReset: css.class({ flex: 'none', color: 'fg-muted', fontSize: '3xs', phone: { fontSize: '2xs' } }),
 }
 
 /** The bar is what is left, as DSH draws it: a full bar is a fresh window, an empty one a spent window. */
@@ -214,6 +230,42 @@ const compact = <M>(h: Html.Tags<M>, input: { readonly windows: ReadonlyArray<Qu
     )
 }
 
+/** What a table cell says is left: `74%`, `Spent`, `6.13 EUR`, or `—` for a window that is over. */
+const shortLeft = (window: QuotaWindow, now: number) => {
+  if (QuotaSummary.isOver(window, now)) return '—'
+  if (QuotaSummary.isSpent(window, now)) return 'Spent'
+  const amount = amountOf(window)
+  if (amount !== undefined) return `${Math.max(0, amount.limit - amount.used).toFixed(2)} ${amount.currency}`
+  return `${Math.round(QuotaSummary.percentLeft(window))}%`
+}
+
+/**
+ * One window as a cell of the accounts list (a column per window, Datadog's status cells): the bar of what is left,
+ * then what is left and the countdown on one line; the reset's day and time on hover, the window's name in the label.
+ */
+const cell = <M>(h: Html.Tags<M>, input: { readonly window: QuotaWindow; readonly now: number }) => {
+  const window = input.window
+  const over = QuotaSummary.isOver(window, input.now)
+  const windowTone = tone(window, input.now)
+  const reset = over ? null : QuotaSummary.formatResetShort(window.resetsAt, input.now)
+  return h.div
+    .class(styles.cell)
+    .attr('data-account-window', window.id)
+    .attr('data-spent', QuotaSummary.isSpent(window, input.now) ? '' : undefined)
+    .attr('aria-label', `${labelOf(window)}: ${leftWords(window, input.now)}, ${resetWords(window, input.now)}`)
+    .attr('data-tip', window.resetsAt === null ? undefined : `${labelOf(window)} · resets ${TextKit.timestamp({ at: window.resetsAt })}`)
+    .children(
+      meter(h, { left: over ? 0 : QuotaSummary.percentLeft(window), tone: windowTone, compact: true }),
+      h.span
+        .class(styles.cellLine)
+        .attr('aria-hidden', 'true')
+        .children(
+          h.span.class(styles.cellLeft, windowTone === 'ok' ? styles.cellOk : toneText[windowTone]).children(shortLeft(window, input.now)),
+          ...(reset === null ? [] : [h.span.class(styles.cellReset).children(reset)]),
+        ),
+    )
+}
+
 /** DSH's last refresh: "Updated just now · 06/12/2026 02:08:04", the age then the short date and the clock to the second. */
 const updated = (input: { readonly checkedAt: number | null; readonly now: number }) =>
   input.checkedAt === null
@@ -228,4 +280,6 @@ export class QuotaWindowView {
   static readonly row = row
   static readonly amountRow = amountRow
   static readonly compact = compact
+  static readonly cell = cell
+  static readonly labelOf = labelOf
 }

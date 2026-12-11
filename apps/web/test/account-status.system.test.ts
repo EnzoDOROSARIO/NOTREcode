@@ -301,7 +301,7 @@ describe('web: the account chips in the status bar', () => {
             Effect.gen(function* () {
               yield* Effect.promise(async () => {
                 await on.locator('[data-part="account-settings"]').click()
-                await on.locator('[data-account-card="claude-alex"]').first().click()
+                await on.locator('[data-account-open="claude-alex"]').first().click()
                 await on.locator('[data-tab="usage"]').click()
               })
               yield* seeText(on, '[data-tab-panel="usage"] [data-part="account-rules"]', '20% of Weekly · 0% used')

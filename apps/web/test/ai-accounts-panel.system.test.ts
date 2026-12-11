@@ -79,10 +79,8 @@ describe("web: DSH's AI accounts panel", () => {
           yield* Effect.promise(() => page.locator('[data-route-list] [data-route-row="0"]').click())
 
           yield* seeVisible(page, '[data-ai-accounts-panel]', 30_000)
-          yield* seeAttached(page, '[data-account-card="claude-work"][aria-current="true"]')
           yield* seeText(page, '[data-detail-head="claude-work"]', 'Claude Work')
           yield* seeText(page, '[data-accounts-count]', '2')
-          yield* seeAttached(page, '[data-account-card="codex-alex"]')
           yield* seeAttached(page, '[data-tab-panel="models"]')
           yield* paths.shoot(page, 'ai-accounts/ai-accounts-desktop-01-models.png')
 
@@ -93,12 +91,14 @@ describe("web: DSH's AI accounts panel", () => {
           yield* seeAttached(page, '[data-tab-panel="usage"]')
           yield* paths.shoot(page, 'ai-accounts/ai-accounts-desktop-03-usage.png')
 
-          // Another account is one press away; the search narrows the list.
-          yield* Effect.promise(() => page.locator('[data-account-select="codex-alex"]').click())
+          // Back to the list (every account, grouped by provider), another account is one press away; the search narrows it.
+          yield* Effect.promise(() => page.locator('[data-panel-back]').click())
+          yield* Effect.promise(() => page.locator('[data-account-open="codex-alex"]').click())
           yield* seeText(page, '[data-detail-head="codex-alex"]', 'Codex Alex')
+          yield* Effect.promise(() => page.locator('[data-panel-back]').click())
           yield* fill(page, '[data-account-search]', 'claude')
-          yield* Effect.promise(() => page.locator('[data-account-card="codex-alex"]').waitFor({ state: 'detached', timeout: 10_000 }))
-          yield* seeAttached(page, '[data-account-card="claude-work"]')
+          yield* Effect.promise(() => page.locator('[data-account-row="codex-alex"]').waitFor({ state: 'detached', timeout: 10_000 }))
+          yield* seeAttached(page, '[data-account-row="claude-work"]')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       180_000,
@@ -115,6 +115,7 @@ describe("web: DSH's AI accounts panel", () => {
           const page = yield* open(desktop)
           yield* seeAttached(page, '#connection[data-status="connected"]')
           yield* openFromPalette(page)
+          yield* Effect.promise(() => page.locator('[data-account-open="copilot-r13"]').click({ timeout: 60_000 }))
           yield* seeVisible(page, '[data-detail-head="copilot-r13"] [data-status="Not checked"]', 60_000)
           // What `copilot login` leaves in the profile: the server reads who signed in, never the token.
           const fs = yield* FileSystem.FileSystem
@@ -143,13 +144,14 @@ describe("web: DSH's AI accounts panel", () => {
           const statuses = (yield* Effect.promise(() => page.evaluate(() => document.body.dataset['seenStatuses'] ?? ''))).split('|')
           assert.deepInclude(statuses, 'Checking…', 'the press shows its pending state before the answer')
           assert.strictEqual(yield* topOf(), before, 'no line pushes the panel down')
-          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-panel-notice]').count()), 0)
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-panel-notice]').textContent()), '', 'a check says nothing above the panel')
           yield* seeText(page, '[data-detail-head="copilot-r13"]', 'octo')
           yield* paths.shoot(page, 'accounts-r13/accounts-r13-desktop-checked.png')
           yield* Effect.promise(() => page.setViewportSize({ width: phone.width, height: phone.height }))
-          // A narrow pane shows the list first: the card carries the same verdict, then its detail.
-          yield* seeVisible(page, '[data-account-card="copilot-r13"][data-health="healthy"]', 10_000)
-          yield* Effect.promise(() => page.locator('[data-account-select="copilot-r13"]').click())
+          // Back on the list, the row carries the same verdict (a healthy account says nothing beside its windows), then its detail.
+          yield* Effect.promise(() => page.locator('[data-panel-back]').click())
+          yield* seeAttached(page, '[data-account-row="copilot-r13"] [data-part="account-state"][data-health="healthy"]')
+          yield* Effect.promise(() => page.locator('[data-account-open="copilot-r13"]').click())
           yield* seeVisible(page, '[data-detail-head="copilot-r13"] [data-status="Connected"]', 10_000)
           yield* paths.shoot(page, 'accounts-r13/accounts-r13-phone-checked.png')
           assert.deepStrictEqual(pageErrors, [])
@@ -167,14 +169,14 @@ describe("web: DSH's AI accounts panel", () => {
           yield* seeAttached(page, '#connection[data-status="connected"]')
           yield* openFromPalette(page)
           yield* seeVisible(page, '[data-ai-accounts-panel][data-view="list"]', 60_000)
-          yield* seeVisible(page, '[data-account-card="codex-alex"]')
+          yield* seeVisible(page, '[data-account-row="codex-alex"]')
           const target = yield* Effect.promise(() =>
-            page.locator('[data-account-select="codex-alex"]').evaluate(element => element.getBoundingClientRect().height),
+            page.locator('[data-account-open="codex-alex"]').evaluate(element => element.getBoundingClientRect().height),
           )
-          assert.isAtLeast(target, 44, 'an account card is a 44 px target')
+          assert.isAtLeast(target, 44, 'an account row opens from a 44 px target')
           yield* paths.shoot(page, 'ai-accounts/ai-accounts-phone-01-list.png')
 
-          yield* Effect.promise(() => page.locator('[data-account-select="codex-alex"]').click())
+          yield* Effect.promise(() => page.locator('[data-account-open="codex-alex"]').click())
           yield* seeVisible(page, '[data-ai-accounts-panel][data-view="detail"] [data-detail-head="codex-alex"]', 10_000)
           yield* seeAttached(page, '[data-ai-accounts-panel] [data-model-counts]')
           yield* paths.shoot(page, 'ai-accounts/ai-accounts-phone-02-detail.png')

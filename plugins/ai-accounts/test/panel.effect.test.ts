@@ -85,11 +85,14 @@ const loaded = (focus = '') =>
 /** A panel opened on a URL that names none of its state. */
 const fresh = () => Effect.map(HtmlScene.make(AiAccountsPanelNoDeps, {}), s => s.resolve(accountsUrl.reading, accountsUrl.defaults))
 
-/** A panel with its first read answered and the first account's models loaded. */
+/** A panel with its first read answered and the first account opened from its row, its models loaded. */
 const opened = () =>
   Effect.gen(function* () {
     const s = yield* fresh()
-    return s.resolve(LoadAccounts, loaded()).resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('work') }))
+    return s
+      .resolve(LoadAccounts, loaded())
+      .click(Locator.attr('data-account-open', 'work'))
+      .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('work') }))
   })
 
 describe('AI accounts panel', () => {
@@ -100,27 +103,55 @@ describe('AI accounts panel', () => {
       s.subscription('changes', PanelMessage.StoreChanged())
         .expectHas(LoadAccounts.make())
         .resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [work], recovery: [], now: readAt, focus: '' }))
-        .expect(Locator.attr('data-account-card', 'home'))
-        .toBeAbsent()
+        .expect(Locator.attr('data-accounts-count', ''))
+        .toHaveText('1')
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('work') }))
     }),
   )
 
-  it.effect('scene: the list draws each account and no built-in provider, the first selected, its models read', () =>
+  // Owner 2026-12-11: the narrow column of tall cards beside the detail made 15 accounts a scroll; the list now takes the
+  // width, grouped by provider, and a row opens its account in place.
+  it.effect('scene: the list draws every account grouped by provider and no built-in provider; a row opens its account in place', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
       s.resolve(LoadAccounts, loaded())
-        .expectExact(LoadSettings.make({ account: 'work' }))
         .expect(Locator.attr('data-accounts-count', ''))
         .toHaveText('2')
-        .expect(Locator.attr('data-account-card', 'work'))
-        .toHaveAttribute('aria-current', 'true')
-        // A signed-out account says so in words; a healthy one shows its dot alone.
-        .expect(Locator.attr('data-account-card', 'home'))
-        .toHaveText(/Sign-in expired/)
+        .expect(Locator.inside(Locator.attr('data-account-group', 'codex'), Locator.attr('data-account-row', 'work')))
+        .toExist()
+        // A signed-out account says so in words; a healthy one says nothing beside its windows.
+        .expect(Locator.inside(Locator.attr('data-account-row', 'home'), Locator.attr('data-part', 'account-state')))
+        .toHaveText('Sign-in expired')
+        .expect(Locator.inside(Locator.attr('data-account-row', 'work'), Locator.attr('data-part', 'account-state')))
+        .toHaveText('')
         .expect(Locator.text('Built-in provider'))
         .toBeAbsent()
+        .expect(Locator.attr('data-detail-head'))
+        .toBeAbsent()
+        .click(Locator.attr('data-account-open', 'work'))
+        .expectExact(LoadSettings.make({ account: 'work' }))
+        .expect(Locator.attr('data-ai-accounts-panel', ''))
+        .toHaveAttribute('data-view', 'detail')
+        .expect(Locator.attr('data-account-row'))
+        .toBeAbsent()
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('work') }))
+        .click(Locator.attr('data-panel-back', ''))
+        .expect(Locator.attr('data-account-row', 'home'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: a row turns its account off in place, through the same account write', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadAccounts, loaded())
+        .click(Locator.attr('data-account-enable', 'work'))
+        .expectExact(WriteAccount.make({ write: { _tag: 'Enable', account: 'work', enabled: false } }))
+        .resolve(WriteAccount, PanelMessage.Changed({ notice: 'Hidden: routing and the model picker skip it.' }))
+        .resolve(LoadAccounts, loaded())
+        // The header keeps its one line: what the write did is read out, and shown in the page's toast.
+        .expect(Locator.attr('data-panel-notice', ''))
+        .toHaveText(/Hidden/)
     }),
   )
 
@@ -187,7 +218,7 @@ describe('AI accounts panel', () => {
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('work') }))
         .click(Locator.attr('data-tab', 'settings'))
         .expect(Locator.attr('data-tab-panel', 'settings'))
-        .toHaveText(/Account details.*Model defaults.*Routing and priority.*Extra usage/)
+        .toHaveText(/Account details.*Model defaults.*Routing priority.*1 of 2 Codex accounts.*Extra usage/)
         .click(Locator.attr('id', 'extra-work'))
         .expectExact(WriteAccount.make({ write: { _tag: 'ExtraUsage', account: 'work', enabled: true } }))
         .resolve(WriteAccount, PanelMessage.Changed({ notice: '' }))
@@ -204,11 +235,10 @@ describe('AI accounts panel', () => {
       const s = yield* fresh()
       s.resolve(LoadAccounts, loaded('home'))
         .expectExact(LoadSettings.make({ account: 'home' }))
-        .expect(Locator.attr('data-account-card', 'home'))
-        .toHaveAttribute('aria-current', 'true')
+        .expect(Locator.attr('data-detail-head', 'home'))
+        .toExist()
         .expect(Locator.attr('data-ai-accounts-panel', ''))
         .toHaveAttribute('data-view', 'detail')
-        // A narrow pane goes back to the list.
         .click(Locator.attr('data-panel-back', ''))
         .expect(Locator.attr('data-ai-accounts-panel', ''))
         .toHaveAttribute('data-view', 'list')
@@ -225,6 +255,7 @@ describe('AI accounts panel', () => {
       }
       const s = yield* fresh()
       s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [absent], recovery: [], now: readAt, focus: '' }))
+        .click(Locator.attr('data-account-open', 'vibe-dsh'))
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-dsh') }))
         .expect(Locator.inside(Locator.attr('data-detail-head', 'vibe-dsh'), Locator.attr('data-status', 'No local profile')))
         .toExist()
@@ -256,6 +287,7 @@ describe('AI accounts panel', () => {
       }
       const s = yield* fresh()
       s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [before], recovery: [], now: readAt, focus: '' }))
+        .click(Locator.attr('data-account-open', 'vibe-1'))
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-1') }))
         .expect(Locator.attr('data-detail-head', 'vibe-1'))
         .toHaveText(/Not checked yet.*Not checked/)
@@ -271,7 +303,7 @@ describe('AI accounts panel', () => {
         .toBeDisabled()
         .resolve(WriteAccount, PanelMessage.Changed({ notice: '' }))
         .expect(Locator.attr('data-panel-notice', ''))
-        .toBeAbsent()
+        .toHaveText('')
         .resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [after], recovery: [], now: readAt, focus: '' }))
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-1') }))
         // A check that could not confirm the sign-in is Unconfirmed, with its reason on hover, never Not checked.
@@ -284,7 +316,7 @@ describe('AI accounts panel', () => {
     }),
   )
 
-  it.effect('scene: a card carries its plan and the window that limits it; an unknown quota draws no bar; Usage reads like the status card', () =>
+  it.effect('scene: a row carries its plan and a cell per window; an unknown quota draws no bar; Usage reads like the status card', () =>
     Effect.gen(function* () {
       const claude: AccountView = {
         ...view('max', { kind: 'claude', displayName: 'Claude Max' }),
@@ -306,13 +338,19 @@ describe('AI accounts panel', () => {
       }
       const s = yield* fresh()
       s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [claude, work], recovery: [], now: readAt, focus: '' }))
-        .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('max') }))
-        .expect(Locator.attr('data-account-card', 'max'))
+        .expect(Locator.attr('data-account-row', 'max'))
         .toHaveText(/Max · chatgpt/)
-        .expect(Locator.inside(Locator.attr('data-account-card', 'max'), Locator.attr('data-part', 'account-quota')))
-        .toHaveText(/Session.*28% left.*2d 3h.*Weekly.*70% left.*5d/)
-        .expect(Locator.inside(Locator.attr('data-account-card', 'work'), Locator.attr('data-part', 'account-quota')))
+        // The provider's head names the columns; each cell is what is left and its countdown, never wrapping.
+        .expect(Locator.attr('data-account-group', 'claude'))
+        .toHaveText(/Claude.*1.*Session.*Weekly/)
+        .expect(Locator.inside(Locator.attr('data-account-row', 'max'), Locator.attr('data-part', 'account-windows')))
+        .toHaveText(/28%.*2d 3h.*70%.*5d/)
+        .expect(Locator.inside(Locator.attr('data-account-row', 'max'), Locator.attr('data-account-window', 'five_hour')))
+        .toHaveAttribute('aria-label', /Session: 28% left, Resets in 2d 3h/)
+        .expect(Locator.inside(Locator.attr('data-account-row', 'work'), Locator.attr('data-account-window')))
         .toBeAbsent()
+        .click(Locator.attr('data-account-open', 'max'))
+        .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('max') }))
         .click(Locator.attr('data-tab', 'usage'))
         .resolve(LoadRules, PanelMessage.LoadedRules({ rules: [] }))
         .expect(Locator.attr('data-part', 'usage-windows'))
@@ -361,8 +399,8 @@ describe('AI accounts panel', () => {
         .toHaveText('Added Codex home.')
         .resolve(LoadAccounts, loaded())
         .expectExact(LoadSettings.make({ account: 'home' }))
-        .expect(Locator.attr('data-account-card', 'home'))
-        .toHaveAttribute('aria-current', 'true')
+        .expect(Locator.attr('data-detail-head', 'home'))
+        .toExist()
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('home') }))
     }),
   )
@@ -372,19 +410,20 @@ describe('AI accounts panel', () => {
       const one = yield* opened()
       const two = yield* opened()
       one
-        .click(Locator.attr('data-account-select', 'home'))
+        .click(Locator.attr('data-panel-back', ''))
+        .click(Locator.attr('data-account-open', 'home'))
         .expectExact(LoadSettings.make({ account: 'home' }))
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('home') }))
         .click(Locator.attr('data-tab', 'usage'))
         .resolve(LoadRules, PanelMessage.LoadedRules({ rules: [] }))
         .type(Locator.attr('data-account-search', ''), 'home')
         .resolve(accountsUrl.writing, undefined)
-      one.expect(Locator.attr('data-account-card', 'home')).toHaveAttribute('aria-current', 'true')
+      one.expect(Locator.attr('data-detail-head', 'home')).toExist()
       one.expect(Locator.attr('data-tab-panel', 'usage')).toExist()
-      one.expect(Locator.attr('data-account-card', 'work')).toBeAbsent()
-      two.expect(Locator.attr('data-account-card', 'work')).toHaveAttribute('aria-current', 'true')
+      one.expect(Locator.attr('data-account-search', '')).toHaveValue('home')
+      two.expect(Locator.attr('data-detail-head', 'work')).toExist()
       two.expect(Locator.attr('data-tab-panel', 'models')).toExist()
-      two.expect(Locator.attr('data-account-card', 'home')).toExist()
+      two.expect(Locator.attr('data-account-search', '')).toHaveValue('')
     }),
   )
 
@@ -431,10 +470,9 @@ describe('AI accounts panel', () => {
       const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
       s.resolve(accountsUrl.reading, { q: 'work' })
         .resolve(LoadAccounts, loaded())
-        .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('work') }))
         .expect(Locator.attr('data-account-search', ''))
         .toHaveValue('work')
-        .expect(Locator.attr('data-account-card', 'home'))
+        .expect(Locator.attr('data-account-row', 'home'))
         .toBeAbsent()
     }),
   )

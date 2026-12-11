@@ -5,6 +5,7 @@ import { askPerson } from '@maocode/web-plugin/ask-person'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { describeError } from '@maocode/web-plugin/errors'
+import { toasts } from '@maocode/web-plugin/toast'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { Clock, Effect, Schema } from 'effect'
 import { accountsAdopt, accountsDisable, accountsEnable, accountsList, accountsQuota, accountsRemove, accountsStatus, AccountView } from '../contracts.ts'
@@ -198,6 +199,12 @@ export class ChangeSettings extends Command.Service<ChangeSettings>()('ai-accoun
   )
 }
 
+/**
+ * What a write did, said in the page's toast (the thread list's, one at a time, gone on its own): a line in the panel's
+ * header shifted the page and stayed (owner 2026-12-11, "Renamed to ClaudeWork." under the title).
+ */
+const toast = (notice: string) => (notice === '' ? Effect.void : Effect.sync(() => toasts.show({ message: notice })))
+
 /** The account writes a press asks for: each one operation, then the list reads again. */
 const AccountWrite = Schema.Union([
   Schema.TaggedStruct('Enable', { account: Schema.String, enabled: Schema.Boolean }),
@@ -254,6 +261,7 @@ export class WriteAccount extends Command.Service<WriteAccount>()('ai-accounts-p
       }
       return ({ write }: { readonly write: AccountWrite }) =>
         run(write).pipe(
+          Effect.tap(toast),
           Effect.map(notice => PanelMessage.Changed({ notice })),
           Effect.catch(failed),
         )
@@ -283,9 +291,12 @@ export class RemoveAccount extends Command.Service<RemoveAccount>()('ai-accounts
         }).pipe(
           Effect.flatMap(answer =>
             answer === 'yes'
-              ? client
-                  .invoke(accountsRemove, { account, confirm: true })
-                  .pipe(Effect.as(PanelMessage.Changed({ notice: `${name} removed.` })), Effect.catch(failed))
+              ? client.invoke(accountsRemove, { account, confirm: true }).pipe(
+                  Effect.as(`${name} removed.`),
+                  Effect.tap(toast),
+                  Effect.map(notice => PanelMessage.Changed({ notice })),
+                  Effect.catch(failed),
+                )
               : Effect.succeed(answer),
           ),
         )
