@@ -10,7 +10,7 @@ import { type MessagePart, type ModelChange, modelChangePartKind, type ModelRef,
 import { projectsList } from '@maocode/threads/projects'
 import { approvalsGetMode, type ApprovalMode, isFullAccess, workspaceRoot } from '@maocode/tools-core/contracts'
 import type { ChildProcessSpawner } from 'effect/process'
-import { Clock, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Ref, Result, Schema } from 'effect'
+import { Clock, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Ref, Result, Schedule, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import {
   agentExternalAccount,
@@ -340,6 +340,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const questionsLoaded = Option.isSome(yield* Effect.option(kernel.operation(questionsAsk.id)))
     const questionWaits = yield* Ref.make(0)
     const unanswered: CliAnswer = { selected: [], custom: null }
+    const questionStoredPoll = Duration.millis(10)
     const askQuestion = questionsLoaded
       ? (question: CliQuestion) =>
           Effect.gen(function* () {
@@ -354,6 +355,15 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 Effect.flatMap(answered => Deferred.succeed(answer, answered)),
                 Effect.forkChild,
               )
+            // Park only once the question is stored: the card reads it as soon as the run waits, and reads it once.
+            yield* Effect.raceFirst(
+              Fiber.await(asking),
+              kernel.invoke(questionsList, { threadId: input.threadId }).pipe(
+                withInvocation(as),
+                Effect.orElseSucceed(() => []),
+                Effect.repeat({ until: open => open.some(row => row.question === asked), schedule: Schedule.spaced(questionStoredPoll) }),
+              ),
+            )
             const request = {
               tool: cliQuestionTool,
               input: { question: asked, options: question.options.map(option => option.label) },
