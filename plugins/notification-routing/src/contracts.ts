@@ -321,7 +321,11 @@ export const notificationsSendTest = defineOperation({
   version: '1',
   description:
     'Send one clearly labelled test notice through the real notification path to the channels this person has checked for one notification kind (or for every kind when none is named): it appears in the inbox marked as a test and fires the desktop notice where that row allows one. Runs only when the user asked.',
-  input: Schema.Struct({ kind: Schema.optionalKey(BoundedId) }),
+  input: Schema.Struct({
+    kind: Schema.optionalKey(
+      BoundedId.annotate({ description: 'The notification kind whose row to test, as Settings › Notification rules lists it; omitted tests every kind.' }),
+    ),
+  }),
   output: SentTest,
   error: NotificationSettingRefused,
 })

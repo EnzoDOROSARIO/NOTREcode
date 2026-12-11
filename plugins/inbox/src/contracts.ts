@@ -78,9 +78,9 @@ export type NotificationCategory = typeof NotificationCategory.Type
 
 /** What one row gets: the category that matched first, and the channels and sound it names. */
 export const NotificationRoute = Schema.Struct({
-  category: Schema.String,
+  category: Schema.String.annotate({ description: 'The notification category this route belongs to, as `notifications.route` names it.' }),
   channels: Schema.Array(NotificationChannel),
-  sound: Schema.NullOr(Schema.String),
+  sound: Schema.NullOr(Schema.String).annotate({ description: 'The sound the notice plays, or null for none.' }),
 })
 export type NotificationRoute = typeof NotificationRoute.Type
 
