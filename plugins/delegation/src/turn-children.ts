@@ -214,13 +214,16 @@ export const cliTurnChildren = (input: {
       // Its closing words are its answer, which the opened row reads once, under its steps.
       const closing = written.at(-1)
       const steps = closing?.kind === 'text' && answer !== null && closing.text === answer.trim() ? written.slice(0, -1) : written
+      // A CLI's failed subagent reports in words (`lychee is not installed…`), not an error tag: its row says them.
+      const verdict = ChildOutcome.verdict({ cancelled: false, error: answer })
+      const failure = verdict === 'Failed' && answer !== null ? `Failed · ${oneLine(answer)}` : verdict
       return {
         source: 'cli',
         id: call.callId,
         name: asked.name,
         task: asked.task,
         state,
-        result: state === 'failed' ? ChildOutcome.verdict({ cancelled: false, error: answer }) : answer === null ? null : oneLine(answer) || null,
+        result: state === 'failed' ? failure : answer === null ? null : oneLine(answer) || null,
         detail: answer === null ? null : TextKit.clip({ text: answer, max: 4_000 }),
         startedAt: call.at,
         finishedAt: result?.at ?? null,

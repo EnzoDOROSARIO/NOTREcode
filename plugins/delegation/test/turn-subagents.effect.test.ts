@@ -103,10 +103,18 @@ describe('the subagents under a turn', () => {
     }),
   )
 
-  it.effect('rows keep the order they started in: a failed or running one is marked, never moved', () =>
+  it.effect('rows group by state, failed then running then succeeded, each group in the order it started', () =>
     Effect.gen(function* () {
-      const s = yield* loaded([delegated, crashed, cli])
-      s.expect(Locator.attr('id', 'turn-subagents-run-a')).toHaveText(/^Count the apples.*Count the pears.*Map the delegation plugin/su)
+      const later: TurnChild = { ...delegated, id: 'run-d', task: 'Count the plums', startedAt: 2_000 }
+      const s = yield* loaded([delegated, crashed, cli, later])
+      s.expect(Locator.attr('id', 'turn-subagents-run-a')).toHaveText(
+        /^Failed\s*Count the pears.*Running\s*Map the delegation plugin.*Succeeded\s*Count the apples.*Count the plums/su,
+      )
+      s.expect(Locator.attr('data-part', 'group')).toHaveCount(3)
+      // One state names itself in the header's counts: no group heading repeats it.
+      const settled = yield* loaded([delegated, later])
+      settled.expect(Locator.attr('data-part', 'group')).toBeAbsent()
+      settled.expect(Locator.attr('id', 'turn-subagents-run-a')).toHaveText(/^Count the apples.*Count the plums/su)
     }),
   )
 
@@ -132,6 +140,9 @@ describe('the subagents under a turn', () => {
       s.expect(Locator.inside(Locator.attr('data-part', 'summary'), Locator.attr('data-part', 'elapsed'))).toHaveText('1m 05s')
       s.expect(Locator.attr('data-turn-subagents', '3')).toHaveAttribute('data-turn-subagents-run', 'turn-1')
       s.expect(Locator.attr('data-part', 'count')).toHaveText('3 subagents')
+      // One row already shows its own time: the header does not repeat it.
+      const single = yield* loaded([delegated])
+      single.expect(Locator.attr('data-part', 'elapsed')).toBeAbsent()
       s.expect(row('run-a')).toHaveAttribute('data-state', 'finished')
       // The task first, the slug after it: the row reads as what it was asked, then which one.
       s.expect(row('run-a')).toHaveText(/^Count the apples\s*apples\s*8s\s*apples: 3$/u)
@@ -274,7 +285,9 @@ describe('the subagents under a turn', () => {
         }),
       )
       s.expect(steps).toHaveText(/^counted\s*Bash sleep 20; echo counted\s*Counting now\.$/u)
-      s.expect(Locator.inside(Locator.attr('id', 'turn-subagent-body-toolu_1'), Locator.attr('data-part', 'detail'))).toHaveText('counted')
+      // A one-line answer reads whole on the outcome line: the opened row does not say it twice.
+      s.expect(part('toolu_1', 'outcome')).toHaveText('counted')
+      s.expect(Locator.inside(Locator.attr('id', 'turn-subagent-body-toolu_1'), Locator.attr('data-part', 'detail'))).toBeAbsent()
     }),
   )
 

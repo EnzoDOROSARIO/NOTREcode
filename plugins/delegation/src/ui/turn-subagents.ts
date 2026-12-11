@@ -20,8 +20,8 @@ import { delegationTurnChildren, TurnChild } from '../contracts.ts'
  * every subagent that turn started, a maocode delegation or the external CLI's own `Agent` call alike. A header that
  * folds the list ("3 subagents · 1 failed · 1 running · 1 succeeded", failures first), then two lines per row on the
  * same tracks: a glyph by state, its task as the title with its short name (the label every other view of it uses) as a
- * quiet tag after it, and how long it ran; then its outcome. Rows keep the order they started in, so none moves under
- * the reader: a running row has an accent bar and a live whole-second timer on the page's wall-second tick, so it agrees
+ * quiet tag after it, and how long it ran; then its outcome. Rows in more than one state group under a quiet heading
+ * each (Claude Code's agents list): Failed, Running, then Succeeded, each group in the order it started. A running row has an accent bar and a live whole-second timer on the page's wall-second tick, so it agrees
  * with the composer stack; a failed one a red bar and a verdict ("Failed · the model rejected the request"), kept when
  * the row opens, its raw error a muted detail below. A press opens a row in place (a chevron down, up once open): its
  * whole task, its closing message and Open thread, a delegation's own thread, or Show its call, the `Agent` call's row here. A slot item of `timeline.turn.footer`; a turn that started none draws nothing.
@@ -162,10 +162,19 @@ const ticks = wallSeconds.pipe(Stream.map(now => TurnSubagentsMessage.Ticked({ n
 const polls = Stream.tick('3 seconds').pipe(Stream.map(() => TurnSubagentsMessage.Refresh()))
 
 const countWord = { failed: 'failed', running: 'running', finished: 'succeeded' } as const
+const groupWord = { failed: 'Failed', running: 'Running', finished: 'Succeeded' } as const
+const stateOrder = ['failed', 'running', 'finished'] as const
+
+/** Claude Code's agents list: what needs a look first, each group in the order it started. */
+const groupsOf = (rows: ReadonlyArray<TurnChild>) =>
+  stateOrder.flatMap(state => {
+    const members = rows.filter(row => row.state === state)
+    return members.length === 0 ? [] : [{ state, rows: members }]
+  })
 
 /** What needs a look first: `1 failed`, then `1 running`, then `2 succeeded`; a state nobody is in says nothing. */
 const countsOf = (rows: ReadonlyArray<TurnChild>): ReadonlyArray<{ readonly state: TurnChild['state']; readonly text: string }> =>
-  (['failed', 'running', 'finished'] as const).flatMap(state => {
+  stateOrder.flatMap(state => {
     const count = rows.filter(row => row.state === state).length
     return count === 0 ? [] : [{ state, text: `${count} ${countWord[state]}` }]
   })
@@ -244,6 +253,22 @@ const styles = {
     phone: { display: 'none' },
   }),
   list: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none', minWidth: 0 }),
+  // A group's quiet heading (Claude Code's agents list): the state in words, over the rows in it.
+  groupHeading: css.class({
+    margin: 0,
+    paddingInline: 1.5,
+    paddingTop: 1,
+    paddingBottom: 0.5,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    fontWeight: 'medium',
+    '&[data-state="failed"]': { color: 'danger-ink' },
+  }),
+  // Under its heading, a group's first row needs no rule of its own.
+  groupRows: css.class({ '& > li:first-child > button': { borderTopWidth: 0 } }),
   // One grid per row, the same tracks in every row, on two lines at every width (GitHub Actions' job, Linear's sub-issue):
   // what it was asked, its slug after it as a quiet tag, and the duration, then what it came to. The duration column lines up.
   row: css.class({
@@ -288,11 +313,10 @@ const styles = {
       transitionDuration: 'fast',
     },
     '&[aria-expanded="true"] > [data-part="chevron"]': { transform: 'rotate(180deg)' },
-    // A phone gives the task the whole first line (two before it cuts) and the outcome the whole second (three), so
-    // the slug and duration take their own muted last line.
+    // A phone keeps the duration on the task's line, right-aligned like every other row's; the outcome takes the whole
+    // second line (three before it cuts). The slug stays in the row's label, not on a line of its own.
     phone: {
-      gridTemplateColumns: '14px minmax(0, 1fr) auto 14px',
-      gridTemplateAreas: '"glyph title title chevron" ". outcome outcome outcome" ". tag time ."',
+      gridTemplateAreas: '"glyph title time chevron" ". outcome outcome outcome"',
     },
   }),
   glyph: css.class({ gridArea: 'glyph', width: '14px', height: '14px', $raw: { marginTop: '3px' } }),
@@ -333,7 +357,7 @@ const styles = {
     color: 'fg-subtle',
     fontFamily: 'mono',
     fontSize: 'xs',
-    phone: { gridArea: 'tag', justifySelf: 'start', maxWidth: '100%' },
+    phone: { display: 'none' },
   }),
   // What it came to, under the task; a failure's verdict is red, a running row says what it does now. One line; a phone's narrow column wraps it to two before it cuts.
   outcome: css.class({
@@ -583,8 +607,9 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild) => {
           .children(
             // A CLI subagent has no thread to open: its steps read here, followed live while it runs.
             row.steps.length === 0 ? null : stepsView(h, row),
-            // The whole closing message, nothing cut: the row above only had room for its first line.
-            row.steps.length > 0 && row.state === 'running' && row.detail === null
+            // The whole closing message, nothing cut: the row above only had room for its first line. A one-line answer
+            // the outcome line already reads whole is not said twice.
+            closingOf(row) === row.result || (row.steps.length > 0 && row.state === 'running' && row.detail === null)
               ? null
               : h.p.class(styles.text).attr('data-part', 'detail').children(closingOf(row)),
             h.div.class(styles.actions).children(
@@ -612,6 +637,34 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild) => {
           )
       : h.div.attr('id', bodyId).attr('hidden', ''),
   )
+})
+
+/** One state is already named by the header's counts: the rows alone. Several: a heading over each group. */
+const listView = Def.fragment((h, model: Model, listId: string) => {
+  const groups = groupsOf(model.rows)
+  if (groups.length < 2)
+    return h.ul
+      .attr('id', listId)
+      .class(styles.list)
+      .children(...model.rows.map(row => rowView(h, model, row)))
+  return h.ul
+    .attr('id', listId)
+    .class(styles.list)
+    .children(
+      ...groups.map(group =>
+        h.li
+          .key(group.state)
+          .attr('data-part', 'group')
+          .attr('data-state', group.state)
+          .children(
+            h.p.class(styles.groupHeading).attr('id', `${listId}-${group.state}`).attr('data-state', group.state).children(groupWord[group.state]),
+            h.ul
+              .class(classes(styles.list, styles.groupRows))
+              .attr('aria-labelledby', `${listId}-${group.state}`)
+              .children(...group.rows.map(row => rowView(h, model, row))),
+          ),
+      ),
+    )
 })
 
 export const TurnSubagentsNoDeps = Def.make({
@@ -686,14 +739,12 @@ export const TurnSubagentsNoDeps = Def.make({
                 h.span
                   .class(classes(styles.counts, truncate))
                   .children(...countsOf(model.rows).map(count => h.span.key(count.state).attr('data-state', count.state).children(count.text))),
-                h.span.class(styles.elapsed).attr('data-part', 'elapsed').children(TurnSubagentRows.total(model.rows, model.now)),
+                // One row shows its own time: the header says it only for several.
+                model.rows.length < 2
+                  ? null
+                  : h.span.class(styles.elapsed).attr('data-part', 'elapsed').children(TurnSubagentRows.total(model.rows, model.now)),
               ),
-        model.folded
-          ? h.ul.attr('id', listId).attr('hidden', '')
-          : h.ul
-              .attr('id', listId)
-              .class(styles.list)
-              .children(...model.rows.map(row => rowView(h, model, row))),
+        model.folded ? h.ul.attr('id', listId).attr('hidden', '') : listView(h, model, listId),
         model.error === '' ? null : h.p.class(inlineError).attr('role', 'alert').children(model.error),
       )
   },

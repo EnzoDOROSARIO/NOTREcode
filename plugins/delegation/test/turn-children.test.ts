@@ -43,13 +43,13 @@ describe('the CLI subagents of a turn', () => {
         [
           ['a', 'Map the delegation plugin', 'Read plugins/delegation…', 'finished', 'Found 3 slots.', 200, 'a'],
           ['b', 'Agent', 'Find the DSH run fold', 'finished', 'The fold lives in run-fold-model.ts', 300, 'b'],
-          ['c', 'Run the tests', 'Run the tests', 'failed', 'Failed', 400, 'c'],
+          ['c', 'Run the tests', 'Run the tests', 'failed', 'Failed · tests crashed', 400, 'c'],
           ['d', 'Still going', 'Still going', 'running', null, null, 'd'],
         ],
       )
       assert.isTrue(rows.every(row => row.source === 'cli' && row.threadId === null && row.startedAt === 100))
       assert.strictEqual(rows[0]?.detail, 'Found 3 slots.\nMore detail', 'a row opens to the whole answer')
-      assert.strictEqual(rows[2]?.detail, 'tests crashed', 'a failed row says Failed and opens to its error')
+      assert.strictEqual(rows[2]?.detail, 'tests crashed', 'a failed row says Failed with the words the CLI reported, and opens to them whole')
       assert.strictEqual(rows[3]?.detail, null)
     }),
   )
