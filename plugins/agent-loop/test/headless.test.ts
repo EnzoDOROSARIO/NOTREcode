@@ -91,6 +91,8 @@ it.live('with a web shell loaded, the same loop serves its timeline views from i
         // Its row kind: Mod+. on a thread row lists the operations that take a thread.
         'threads.thread',
         'threads:landing',
+        // Its thread header breadcrumb: the parent, the sub-threads and the work the thread is linked to.
+        'threads.breadcrumb',
         // Its command palette tabs: Threads and Messages.
         'threads.threads',
         'threads.messages',

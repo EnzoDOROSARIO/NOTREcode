@@ -796,6 +796,15 @@ const styles = {
         overflow: 'hidden',
       },
       '& [data-header-chip-label]': { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' },
+      // The breadcrumb names a thread that has a family (its title opens the family list): the heading stays for screen readers.
+      '&:has([data-breadcrumb="child"], [data-breadcrumb="root"]) h1': {
+        position: 'absolute',
+        width: '1px',
+        height: '1px',
+        overflow: 'hidden',
+        clipPath: 'inset(50%)',
+        whiteSpace: 'nowrap',
+      },
     },
   }),
   // The tab names the thread on a wide screen; a phone shows one panel and no strip, so the title is drawn there only.
@@ -825,6 +834,10 @@ const styles = {
     '&:not(:has(:is(button, a, p, li, [role])))': { display: 'none' },
     overflowX: 'auto',
     scrollbarWidth: 'none',
+    // A phone's title would take the whole line and squeeze the group to nothing: the group keeps its controls and the
+    // title truncates instead. A thread with a family draws its title in the breadcrumb (the ⌄ opens from it), so the
+    // group takes the line there and the heading steps aside.
+    '@container (inline-size < 768px)': { flex: 'none', '&:has([data-breadcrumb="child"], [data-breadcrumb="root"])': { flex: '1 1 0', minWidth: 0 } },
   }),
   replayButton: css.class({
     display: 'inline-flex',

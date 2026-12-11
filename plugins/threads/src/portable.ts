@@ -1,5 +1,5 @@
 import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { messagesPaletteScope, phoneLandingThreads, threadListPanel, threadRowKind, threadsPaletteScope } from './ui-metadata.ts'
+import { messagesPaletteScope, phoneLandingThreads, threadBreadcrumb, threadListPanel, threadRowKind, threadsPaletteScope } from './ui-metadata.ts'
 import {
   contribute,
   contributeEach,
@@ -235,6 +235,7 @@ export const makePortableThreadsPlugin = (
             threadListPanel,
             threadRowKind,
             phoneLandingThreads,
+            threadBreadcrumb,
             threadsPaletteScope,
             messagesPaletteScope,
             // The composer's `@t:` lists the other threads by title, with their project and age.

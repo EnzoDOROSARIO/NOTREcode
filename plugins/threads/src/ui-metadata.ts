@@ -35,6 +35,24 @@ export const threadRowKind = {
   rowActions: ['threads.archive', 'threads.fork', 'threads.rename', 'threads.unarchive', 'threads.export', 'threads.setProject', 'threads.diff'],
 } satisfies UiContribution
 
+/**
+ * The thread header's breadcrumb (owner 2026-12-12, dshfiles' subagent lineage): `Parent / Current ⌄` on a sub-thread,
+ * `3 sub-threads ⌄` on a root that has some, each with its model. First in the bar's start group (plan progress 100,
+ * ports 200), and on the bar, never in the ⋯: it is where the thread sits.
+ */
+export const threadBreadcrumb = {
+  _tag: 'SlotItem',
+  plugin: 'threads',
+  slot: 'thread.header.lead',
+  id: 'threads.breadcrumb',
+  rank: 50,
+  title: 'Thread lineage',
+  // A phone folds the start chips into the ⋯: the way up and the family list stay on its one line.
+  pinned: true,
+  requires: ['threads.tree', 'threads.model', 'threads.facts'],
+  source: { _tag: 'Island', module: '@maocode/threads/ui/breadcrumb' },
+} satisfies UiContribution
+
 /** A phone's new-thread page opens on the threads to resume, above its composer (plans/09-decisions.md, Phone landing). */
 export const phoneLandingThreads = {
   _tag: 'SlotItem',

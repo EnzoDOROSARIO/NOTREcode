@@ -18,6 +18,7 @@
     "./facts": "./src/facts-contracts.ts",
     "./page-merge": "./src/page-merge.ts",
     "./projects": "./src/projects-contracts.ts",
+    "./ui/breadcrumb": "./src/ui/breadcrumb.ts",
     "./ui/thread-list": "./src/ui/thread-list.ts",
     "./thread-row": "./src/ui/thread-list-helpers.ts",
     "./ui/thread-list-landing": "./src/ui/thread-list-landing.ts",

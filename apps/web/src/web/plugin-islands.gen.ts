@@ -114,6 +114,7 @@ export const pluginIslands = {
   '@maocode/team/ui/team': () => import('@maocode/team/ui/team'),
   '@maocode/terminal/ui/terminal': () => import('@maocode/terminal/ui/terminal'),
   '@maocode/thread-notify/ui/subscriptions': () => import('@maocode/thread-notify/ui/subscriptions'),
+  '@maocode/threads/ui/breadcrumb': () => import('@maocode/threads/ui/breadcrumb'),
   '@maocode/threads/ui/thread-list': () => import('@maocode/threads/ui/thread-list'),
   '@maocode/threads/ui/thread-list-landing': () => import('@maocode/threads/ui/thread-list-landing'),
   '@maocode/timestamps/ui/absolute': () => import('@maocode/timestamps/ui/absolute'),
@@ -139,5 +140,6 @@ export const pluginIslands = {
   '@maocode/workspace-jj/ui/vcs-history': () => import('@maocode/workspace-jj/ui/vcs-history'),
   '@maocode/workspace-jj/ui/workspace-chip': () => import('@maocode/workspace-jj/ui/workspace-chip'),
   '@maocode/workspace-jj/ui/workspaces': () => import('@maocode/workspace-jj/ui/workspaces'),
+  '@maocode/workstream/ui/thread-work-chip': () => import('@maocode/workstream/ui/thread-work-chip'),
   '@maocode/workstream/ui/work': () => import('@maocode/workstream/ui/work'),
 }
