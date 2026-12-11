@@ -7,11 +7,25 @@ import { css } from '@maocode/design/css'
 
 type Align = 'left' | 'center' | 'right'
 
+/** A list item: its text, then the lists indented under it, each its own list that counts from its own first number. */
+interface ListItem {
+  readonly text: string
+  readonly nested: ReadonlyArray<List>
+}
+
+/** `start` is the first item's number when an ordered list does not start at 1. */
+interface List {
+  readonly _tag: 'List'
+  readonly ordered: boolean
+  readonly start?: number
+  readonly items: ReadonlyArray<ListItem>
+}
+
 /** The block shapes the timeline draws: enough Markdown for model answers, drawn as elements (never `innerHTML`). */
 export type Block =
   | { readonly _tag: 'Paragraph'; readonly text: string }
   | { readonly _tag: 'Heading'; readonly level: number; readonly text: string }
-  | { readonly _tag: 'List'; readonly ordered: boolean; readonly items: ReadonlyArray<string> }
+  | List
   | { readonly _tag: 'Code'; readonly language: string; readonly text: string; readonly open?: true }
   | { readonly _tag: 'Quote'; readonly text: string }
   | {
@@ -22,8 +36,7 @@ export type Block =
     }
 
 const fence = /^\s*(```|~~~)\s*([\w+-]*)\s*$/
-const bullet = /^\s*[-*+]\s+(.*)$/
-const numbered = /^\s*\d+[.)]\s+(.*)$/
+const listMarker = /^([ \t]*)([-*+]|\d{1,9}[.)])[ \t]+(.*)$/
 const heading = /^(#{1,6})\s+(.*)$/
 const quote = /^>\s?(.*)$/
 const delimiterCell = /^:?-+:?$/
@@ -68,6 +81,84 @@ const isDelimiter = (line: string, columns: number): boolean => {
   if (columns > 1 && !line.includes('|')) return false
   const cells = rowCells(line)
   return cells.length === columns && cells.every(cell => delimiterCell.test(cell))
+}
+
+const indentOf = (line: string): number => {
+  let width = 0
+  for (const character of line) {
+    if (character === ' ') width += 1
+    else if (character === '\t') width += 4 - (width % 4)
+    else break
+  }
+  return width
+}
+
+interface Marked {
+  readonly indent: number
+  readonly ordered: boolean
+  readonly number: number
+  readonly text: string
+}
+
+const markedOf = (line: string): Marked | undefined => {
+  const match = listMarker.exec(line)
+  if (match === null) return undefined
+  const marker = match[2] ?? '-'
+  const ordered = /\d/.test(marker)
+  return { indent: indentOf(match[1] ?? ''), ordered, number: ordered ? Number.parseInt(marker, 10) : 1, text: match[3] ?? '' }
+}
+
+/**
+ * One list from `lines[index]`, a marked line, to the first line that is not its own: a marker indented deeper opens a
+ * list under the current item, a line indented deeper without a marker continues the item's text, and a blank line
+ * keeps the list going when the next line is one of its items or indented under them (CommonMark's loose list).
+ */
+interface ListRun {
+  readonly list: List
+  readonly next: number
+}
+
+const listFrom = (lines: ReadonlyArray<string>, index: number): ListRun => {
+  const first = markedOf(lines[index] ?? '')
+  const base = first?.indent ?? 0
+  const ordered = first?.ordered ?? false
+  const items: Array<{ text: string; nested: Array<List> }> = []
+  let at = index
+  while (at < lines.length) {
+    const line = lines[at] ?? ''
+    if (line.trim() === '') {
+      let ahead = at + 1
+      while (ahead < lines.length && (lines[ahead] ?? '').trim() === '') ahead += 1
+      const after = lines[ahead] ?? ''
+      const marked = markedOf(after)
+      const continues =
+        marked === undefined ? indentOf(after) > base && after.trim() !== '' : marked.indent > base || (marked.indent === base && marked.ordered === ordered)
+      if (ahead >= lines.length || !continues) break
+      at = ahead
+      continue
+    }
+    const marked = markedOf(line)
+    const current = items.at(-1)
+    if (marked !== undefined) {
+      if (marked.indent < base) break
+      if (marked.indent > base && current !== undefined) {
+        const child = listFrom(lines, at)
+        current.nested.push(child.list)
+        at = child.next
+        continue
+      }
+      if (marked.ordered !== ordered) break
+      items.push({ text: marked.text, nested: [] })
+      at += 1
+      continue
+    }
+    if (current === undefined || indentOf(line) <= base || fence.test(line)) break
+    current.text = `${current.text}\n${line.trim()}`
+    at += 1
+  }
+  const start = first?.number ?? 1
+  const list: List = ordered && start !== 1 ? { _tag: 'List', ordered, start, items } : { _tag: 'List', ordered, items }
+  return { list, next: at }
 }
 
 /**
@@ -132,15 +223,11 @@ export const parseBlocks = (source: string): ReadonlyArray<Block> => {
       index += 1
       continue
     }
-    const listPattern = bullet.test(line) ? bullet : numbered.test(line) ? numbered : undefined
-    if (listPattern !== undefined) {
+    if (listMarker.test(line)) {
       flush()
-      const items: Array<string> = []
-      while (index < lines.length && listPattern.test(lines[index] ?? '')) {
-        items.push(listPattern.exec(lines[index] ?? '')?.[1] ?? '')
-        index += 1
-      }
-      blocks.push({ _tag: 'List', ordered: listPattern === numbered, items })
+      const { list, next } = listFrom(lines, index)
+      blocks.push(list)
+      index = next
       continue
     }
     if (quote.test(line)) {
@@ -296,8 +383,12 @@ export const prose = css.class({
   '& > [data-markdown-heading]:first-child': { marginTop: 0 },
   '& > :last-child': { marginBottom: 0 },
   '& strong': { fontWeight: 'semibold' },
+  '& strong code': { fontWeight: 'normal' },
   '& ul, & ol': { $raw: { paddingLeft: '1.25em' } },
   '& li + li': { marginTop: 0.5 },
+  // DSH: a nested list opens 12 px under its item's text and closes on the 4 px item gap; a nested bullet is a circle.
+  '& li > ul, & li > ol': { marginTop: 1.5, marginBottom: 0 },
+  '& li ul': { listStyleType: 'circle' },
   '& li::marker': { color: 'fg-muted' },
   '& blockquote': { paddingLeft: 1.5, borderLeftWidth: '3px', borderLeftStyle: 'solid', borderLeftColor: 'border-strong', color: 'fg-muted' },
 })

@@ -6,7 +6,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
 import { InlineRefs } from '@maocode/web-plugin/inline-refs'
-import { linkTarget, parseBlocks } from '@maocode/web-plugin/markdown-blocks'
+import { type Block, linkTarget, parseBlocks } from '@maocode/web-plugin/markdown-blocks'
 import { CodeHighlight, type MarkdownRefs, markdownNodes, refNodes } from '@maocode/web-plugin/markdown'
 import { pageSlots } from '@maocode/web-plugin/page-sources'
 
@@ -38,6 +38,87 @@ describe('markdown on Effect UI', () => {
       },
     ])
   })
+
+  // Owner, 2026-12-11: the same DSH answer read in maocode had its nested items flattened into one list numbered 1–19,
+  // and `**The rerun (`qs-1211b`)**` showed its backticks. The fixture is that answer's first section.
+  const nestedAnswer = [
+    'A. Daily-driver status',
+    '',
+    '1. ⚠ **First quality session (08:40): NO.**',
+    '   1. **Blocker:** the REPL’s first prompt sometimes hung.',
+    '   2. **Blocker:** the web’s first send ignored the saved model.',
+    '   3. Plus 4 high and 5 medium findings.',
+    '2. ✓ **All 11 are fixed and landed** (09:11–10:49), each with a test that fails first.',
+    '3. ✓ **Already working in that session:**',
+    '   1. A real edit turn.',
+    '   2. A message sent mid-turn, delivered exactly once.',
+    '      - in the web',
+    '      - in the REPL',
+    '4. ⏳ **The rerun (`qs-1211b`)** retests all 11.',
+  ].join('\n')
+
+  it('keeps nested lists as their own lists under their item, each level counting from its own first number', () => {
+    const item = (text: string, nested: ReadonlyArray<Extract<Block, { _tag: 'List' }>> = []) => ({ text, nested })
+    assert.deepStrictEqual(parseBlocks(nestedAnswer), [
+      { _tag: 'Paragraph', text: 'A. Daily-driver status' },
+      {
+        _tag: 'List',
+        ordered: true,
+        items: [
+          item('⚠ **First quality session (08:40): NO.**', [
+            {
+              _tag: 'List',
+              ordered: true,
+              items: [
+                item('**Blocker:** the REPL’s first prompt sometimes hung.'),
+                item('**Blocker:** the web’s first send ignored the saved model.'),
+                item('Plus 4 high and 5 medium findings.'),
+              ],
+            },
+          ]),
+          item('✓ **All 11 are fixed and landed** (09:11–10:49), each with a test that fails first.'),
+          item('✓ **Already working in that session:**', [
+            {
+              _tag: 'List',
+              ordered: true,
+              items: [
+                item('A real edit turn.'),
+                item('A message sent mid-turn, delivered exactly once.', [{ _tag: 'List', ordered: false, items: [item('in the web'), item('in the REPL')] }]),
+              ],
+            },
+          ]),
+          item('⏳ **The rerun (`qs-1211b`)** retests all 11.'),
+        ],
+      },
+    ])
+  })
+
+  it('keeps a list going across blank lines, starts at its first number, and ends where the marker kind changes', () => {
+    assert.deepStrictEqual(parseBlocks('3. three\n\n4. four\n   more of four\n- dot\n\nAfter'), [
+      {
+        _tag: 'List',
+        ordered: true,
+        start: 3,
+        items: [
+          { text: 'three', nested: [] },
+          { text: 'four\nmore of four', nested: [] },
+        ],
+      },
+      { _tag: 'List', ordered: false, items: [{ text: 'dot', nested: [] }] },
+      { _tag: 'Paragraph', text: 'After' },
+    ])
+  })
+
+  it.effect('draws a nested list inside its item, and inline code inside bold without its backticks', () =>
+    Effect.gen(function* () {
+      const s = yield* drawn(nestedAnswer)
+      s.expect(Locator.inside(Locator.tag('li'), Locator.tag('ol'))).toHaveCount(2)
+      s.expect(Locator.inside(Locator.inside(Locator.tag('li'), Locator.tag('ol')), Locator.tag('ul'))).toHaveCount(1)
+      s.expect(Locator.tag('li')).toHaveCount(11)
+      s.expect(Locator.inside(Locator.tag('strong'), Locator.tag('code'))).toHaveText('qs-1211b')
+      s.expect(Locator.text('`qs-1211b`', { exact: false })).toBeAbsent()
+    }),
+  )
 
   it.effect('keeps a table inside the prose column, scrolling sideways instead of widening it', () =>
     Effect.gen(function* () {

@@ -156,7 +156,7 @@ const inline = <Msg>(h: Html.H<Msg>, text: string, refs: MarkdownRefs<Msg> | und
         const ref = refs === undefined ? null : InlineRefs.of(piece.slice(1, -1))
         return refs === undefined || ref === null ? [code] : refNode(refs, ref, [code])
       }
-      if (piece.length > 4 && piece.startsWith('**') && piece.endsWith('**')) return [h.strong.children(piece.slice(2, -2))]
+      if (piece.length > 4 && piece.startsWith('**') && piece.endsWith('**')) return [h.strong.children(...inline(h, piece.slice(2, -2), refs, links))]
       const embedded = links ? InlineRefs.embed.exec(piece) : null
       if (embedded !== null) {
         const alt = embedded[1] ?? ''
@@ -311,6 +311,11 @@ const table = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Table' }>, ref
         ),
     )
 
+const list = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'List' }>, refs: MarkdownRefs<Msg> | undefined): View.Children<Msg>[number] =>
+  (item.ordered ? h.ol : h.ul)
+    .attr('start', item.start === undefined ? undefined : String(item.start))
+    .children(...item.items.map(entry => h.li.children(...inline(h, entry.text, refs), ...entry.nested.map(nested => list(h, nested, refs)))))
+
 const block = <Msg>(h: Html.H<Msg>, item: Block, refs: MarkdownRefs<Msg> | undefined, at: number) => {
   switch (item._tag) {
     case 'Paragraph':
@@ -321,7 +326,7 @@ const block = <Msg>(h: Html.H<Msg>, item: Block, refs: MarkdownRefs<Msg> | undef
         .attr('data-markdown-heading', String(item.level))
         .children(...inline(h, item.text, refs))
     case 'List':
-      return (item.ordered ? h.ol : h.ul).children(...item.items.map(entry => h.li.children(...inline(h, entry, refs))))
+      return list(h, item, refs)
     case 'Code':
       return codeFrameOf(h, item, refs, at)
     case 'Quote':
