@@ -66,10 +66,10 @@ process lifetime is not turn lifetime.
    config). Deferred while a background task is outstanding, capped by `backgroundPinMs` default 4 h (t3code). Reap =
    close stdin, wait for exit (opencode drain), keeper exits.
 6. **Warm-idle cap (owner, 2026-12-11)**: `maxWarmIdleSessions` is a setting per installation and per account. Its
-   default comes from the host: one per 4 GB of memory, at most 6 (lead, 2026-12-11b: the earlier memory ÷ 4 ÷ 250 MB,
-   at most 16, let the owner's 24 GB M4 keep 16 warm claudes, about 4 GB, and swap). It bounds only **idle**
+   default comes from the host: free memory ÷ the measured per-process size, at most 16. It bounds only **idle**
    processes kept warm for steering. A running turn is never refused or queued by it. When a turn starts over the cap,
    the least recently used idle process is reaped first. dshfiles' fixed 6 is rejected as too limiting.
+   Measured: a warm claude holds about 250 MB (245–270 MB RSS on cachyos), so the default is one per 2 GB of memory, at most 16 (12 on a 24 GB Mac, about 3 GB idle; 2026-12-11b).
 7. Codex's app-server joins the same pool in a later plan (one `SessionPool` service, rule 15), not in these slices.
 
 ### D2 Durable inbound queue — nothing typed is ever lost (PREFERRED)
