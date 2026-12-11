@@ -304,3 +304,44 @@ describe("fleet threads: acting on a paired server's thread", () => {
     }),
   )
 })
+
+describe('fleet threads: a restart of this server while a paired one is off', () => {
+  it.live(
+    "keeps the paired server's last rows and when it last answered",
+    () =>
+      Effect.gen(function* () {
+        const b = yield* kernelOn([threadsPlugin, bWork], 'b-restart')
+        const bServer = yield* serveB(b, 0)
+        yield* b.invoke(threadsCreate, { title: 'There on B' }).pipe(withInvocation(owner))
+        const filename = yield* temporaryDatabaseFile('a-restart.db')
+        const aOn = Effect.gen(function* () {
+          const database = yield* Layer.build(SqlitePlatform.node({ filename }))
+          return yield* makeKernelWithBus([
+            threadsPlugin,
+            aWork,
+            webAppPlugin({
+              servers: [{ name: 'b', url: bServer.url, token: alias }],
+              resolveSecret: ref => (ref === alias ? Effect.succeed(token) : Effect.fail({ message: `no secret ${ref}` })),
+              links: { openTimeout: '1 second', retryAfter: '0 millis', listBudget: '500 millis' },
+            }),
+          ]).pipe(Effect.provideContext(database))
+        })
+        const first = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const a = yield* aOn
+            return titles(yield* a.invoke(threadsList, {}).pipe(withInvocation(owner)))
+          }),
+        )
+        assert.deepStrictEqual(first, ['There on B'])
+        yield* bServer.stop
+
+        // A fresh A on the same home: nothing in memory, B unreachable.
+        const a = yield* aOn
+        assert.deepStrictEqual(titles(yield* a.invoke(threadsList, {}).pipe(withInvocation(owner))), ['There on B'], 'the row survives the restart')
+        const link = (yield* a.invoke(webServers, {})).servers[0]
+        assert.notStrictEqual(link?.status, 'online')
+        assert.isNotNull(link?.lastSeenAt ?? null, 'and so does when B last answered')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+})

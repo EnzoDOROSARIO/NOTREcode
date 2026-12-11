@@ -3,8 +3,9 @@ import type { WebServer } from '@maocode/runtime-contracts/servers'
 import { type Thread, threadsList } from '@maocode/threads/contracts'
 import { type ThreadFacts, threadsFacts } from '@maocode/threads/facts'
 import { ThreadPages } from '@maocode/threads/page-merge'
-import { Duration, Effect, Option, Schema } from 'effect'
+import { Clock, Duration, Effect, Option, Schema } from 'effect'
 import type { ServerLinks } from './server-links.ts'
+import type { LastKnown, ServerRowsStore } from './server-rows-store.ts'
 
 const prefix = 'server:'
 
@@ -25,6 +26,8 @@ export class ServerThreadIds {
 
 const defaultPageSize = 50
 
+const pageKey = (rows: ReadonlyArray<Thread>) => rows.map(row => `${row.id}@${row.updatedAt}:${row.title}:${row.archivedAt ?? ''}`).join('|')
+
 const decodeList = Schema.decodeUnknownEffect(Schema.toCodecJson(threadsList.output))
 const decodeFacts = Schema.decodeUnknownEffect(Schema.toCodecJson(threadsFacts.output))
 
@@ -36,6 +39,9 @@ export interface ServerThreadOptions {
   readonly links: ServerLinks
   /** How long the list waits for one paired server before it uses that server's last-known rows. Default 1.5 s. */
   readonly listBudget?: Duration.Input | undefined
+  /** Where each server's last first page is kept across restarts, and what it held when this generation started. */
+  readonly store: ServerRowsStore
+  readonly initial: ReadonlyMap<string, LastKnown>
 }
 
 /**
@@ -46,7 +52,9 @@ export interface ServerThreadOptions {
 export const serverThreadContributions = (options: ServerThreadOptions): ReadonlyArray<Contribution> => {
   const budget = Duration.fromInputUnsafe(options.listBudget ?? '1500 millis')
   /** What each server last answered, so a server that goes quiet keeps its rows instead of dropping out of the list. */
-  const lastKnown = new Map<string, ReadonlyArray<Thread>>()
+  const lastKnown = new Map<string, ReadonlyArray<Thread>>([...options.initial].map(([server, known]) => [server, known.rows]))
+  /** The page a server last answered, as a key: an unchanged page is not written again. */
+  const savedKey = new Map<string, string>([...options.initial].map(([server, known]) => [server, pageKey(known.rows)]))
   const lastFacts = new Map<string, ThreadFacts>()
 
   const pageOf = (server: WebServer, input: typeof threadsList.input.Type) =>
@@ -59,7 +67,14 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
       const page = yield* decodeList(answer)
       // The project is that machine's folder: nothing here can open it, so the row carries none.
       const rows = page.threads.filter(ownRow).map(thread => ({ ...thread, id: ServerThreadIds.of(server.name, thread.id), project: null }))
-      if (input.cursor === undefined) lastKnown.set(server.name, rows)
+      if (input.cursor === undefined) {
+        lastKnown.set(server.name, rows)
+        const key = pageKey(rows)
+        if (savedKey.get(server.name) !== key) {
+          savedKey.set(server.name, key)
+          yield* options.store.save(server.name, { rows, answeredAt: yield* Clock.currentTimeMillis })
+        }
+      }
       return rows
     }).pipe(
       Effect.timeoutOption(budget),

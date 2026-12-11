@@ -9035,6 +9035,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads

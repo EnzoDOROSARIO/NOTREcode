@@ -8,6 +8,7 @@ import type { Socket } from 'effect/socket'
 import { serversAdd, serversCheck, serversSuggest, WebServerFailure, webOpen, webServerInvoke, webServers, webServerStart } from './contracts.ts'
 import { addServer, checkServer } from './pairing.ts'
 import { makeServerLinks } from './server-links.ts'
+import { makeServerRowsStore } from './server-rows-store.ts'
 import { serverThreadRoutes } from './server-thread-routes.ts'
 import { serverThreadContributions } from './server-threads.ts'
 import { WebAppOptions, type WebAppOptions as WebAppSettings } from './settings.ts'
@@ -279,8 +280,11 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
           return { thread, link: linkToThread(login.link, thread) }
         }).pipe(Effect.withSpan('web server start'))
 
+      const store = yield* makeServerRowsStore
+      const initial = settings.serverThreads === false ? new Map() : yield* store.load
       const links = yield* makeServerLinks({
         servers,
+        lastAnswered: new Map([...initial].map(([server, known]) => [server, known.answeredAt])),
         tokenOf,
         webSocket: options.links?.webSocket,
         openTimeout: options.links?.openTimeout,
@@ -292,7 +296,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
         ...(settings.serverThreads === false
           ? []
           : [
-              ...serverThreadContributions({ servers, links, listBudget: options.links?.listBudget }),
+              ...serverThreadContributions({ servers, links, listBudget: options.links?.listBudget, store, initial }),
               ...serverThreadRoutes({ servers, links, readTimeout: options.links?.readTimeout }),
             ].map(whenLoaded)),
         contribute(webServers).impl({ name: 'config', strength: 'default', run: listServers }),

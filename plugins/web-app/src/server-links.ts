@@ -22,6 +22,8 @@ export interface ServerLinkOptions {
   readonly openTimeout?: Duration.Input | undefined
   /** How long an offline server is left alone before a call dials it again. Default 10 s. */
   readonly retryAfter?: Duration.Input | undefined
+  /** When each server last answered before this generation started (kept across restarts). */
+  readonly lastAnswered?: ReadonlyMap<string, number> | undefined
 }
 
 export interface ServerLinks {
@@ -54,7 +56,13 @@ export const makeServerLinks = Effect.fn('server links make')(function* (options
   const states = new Map(
     yield* Effect.forEach(options.servers, server =>
       Effect.map(
-        SynchronizedRef.make<LinkState>({ client: undefined, scope: undefined, status: 'unknown', failedAt: undefined, lastSeenAt: null }),
+        SynchronizedRef.make<LinkState>({
+          client: undefined,
+          scope: undefined,
+          status: 'unknown',
+          failedAt: undefined,
+          lastSeenAt: options.lastAnswered?.get(server.name) ?? null,
+        }),
         state => [server.name, state] as const,
       ),
     ),
