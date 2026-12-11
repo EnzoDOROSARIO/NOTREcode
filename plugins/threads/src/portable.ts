@@ -17,7 +17,7 @@ import {
 import { leftoverFailure, leftoversOwnerGone } from '@maocode/leftovers'
 import { EventBus, type EventBusShape, EventTopic } from '@maocode/events-bus'
 import { migrate } from '@maocode/storage'
-import { Clock, Context, Effect, Option, Semaphore, Stream, type Types } from 'effect'
+import { Clock, Context, Duration, Effect, Option, Semaphore, Stream, type Types } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   Message,
@@ -111,6 +111,8 @@ export interface ThreadsOptions {
   readonly search?: 'auto' | 'like'
   /** Auto-archive settled threads; absent, no fiber runs and `threads.housekeeping` reports `enabled: false`. */
   readonly housekeeping?: ThreadsHousekeepingOptions
+  /** No write for this long and a thread counts as settled, drawn under Done (`threads.facts`, `threads.counts`). Default 24 h. */
+  readonly settleAfter?: Duration.Input
 }
 
 const toRef = (participant: Participant): ParticipantRef => ({
@@ -189,6 +191,8 @@ export const makePortableThreadsPlugin = (
       const fullTextSearch = options.search === 'like' ? false : yield* ThreadSearchIndex.prepare(sql)
       const store = makeStore({ sql, fullTextSearch })
       const live = yield* liveFor(sql)
+      // The housekeeping sweeper's own delay when it runs, so `threads.housekeeping` and the list's Done agree.
+      const settleMillis = Duration.toMillis(options.settleAfter ?? options.housekeeping?.settleAfter ?? Duration.hours(24))
       // The sweeper reaches the kernel once it is live; `KernelHandle.ready` never resumes during generation 1.
       const housekeeping = options.housekeeping
       if (housekeeping !== undefined) {
@@ -354,6 +358,7 @@ export const makePortableThreadsPlugin = (
                   // Done holds until someone else posts after it was marked.
                   const sinceDone = marks.doneSeq === null ? [] : yield* store.latestMessages({ thread, after: marks.doneSeq, limit: 20 })
                   const [newest] = yield* store.latestMessages({ thread, after: 0, limit: 1 })
+                  const updatedAt = yield* store.updatedAtOf(thread)
                   return {
                     ...emptyFacts(thread),
                     parent: yield* store.parentOf(thread),
@@ -362,6 +367,7 @@ export const makePortableThreadsPlugin = (
                     pinned: marks.pinned,
                     done: marks.doneSeq !== null && !sinceDone.some(message => message.author.id !== me),
                     snoozedUntil: marks.snoozedUntil !== null && marks.snoozedUntil > now ? marks.snoozedUntil : null,
+                    settled: !marks.pinned && updatedAt !== null && updatedAt <= now - settleMillis,
                   }
                 }).pipe(Effect.orElseSucceed(() => emptyFacts(thread))),
               )
@@ -374,7 +380,8 @@ export const makePortableThreadsPlugin = (
           run: input =>
             Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
-              const counts = yield* store.counts({ participant: invocation.participant.id, project: input.project ?? null })
+              const now = yield* Clock.currentTimeMillis
+              const counts = yield* store.counts({ participant: invocation.participant.id, project: input.project ?? null, settledBefore: now - settleMillis })
               return { ...counts, working: 0, attention: 0 }
             }),
         }),

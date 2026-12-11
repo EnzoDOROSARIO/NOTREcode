@@ -380,7 +380,8 @@ const ThreadsConfig = Schema.Struct({
     default: true,
   }),
   settleAfterHours: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8760 }))).annotate({
-    description: 'Hours without a write before a thread counts as settled (what `threads.housekeeping` reports). Default 24.',
+    description:
+      'Hours without a write before a thread counts as settled: the thread list draws it under Done, and `threads.housekeeping` reports it. Default 24.',
     default: 24,
   }),
   archiveAfterDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3650 }))).annotate({
@@ -400,13 +401,18 @@ const ThreadsConfig = Schema.Struct({
 
 type ThreadsConfigShape = typeof ThreadsConfig.Type
 
-/** The threads plugin's options: a sweeper unless the installation turned auto-archive off or the thread's setting says no. */
-const threadsOptions = (config: ThreadsConfigShape) =>
-  config.autoArchive === false
-    ? {}
+/**
+ * The threads plugin's options: the settle delay the list's Done reads, and a sweeper unless the installation turned
+ * auto-archive off or the thread's setting says no.
+ */
+const threadsOptions = (config: ThreadsConfigShape) => {
+  const settleAfter = Duration.hours(config.settleAfterHours ?? 24)
+  return config.autoArchive === false
+    ? { settleAfter }
     : {
+        settleAfter,
         housekeeping: {
-          settleAfter: Duration.hours(config.settleAfterHours ?? 24),
+          settleAfter,
           archiveAfter: Duration.days(config.archiveAfterDays ?? 7),
           sweepEvery: Duration.minutes(config.sweepEveryMinutes ?? 60),
           respectHolds: config.respectHolds !== false,
@@ -416,6 +422,7 @@ const threadsOptions = (config: ThreadsConfigShape) =>
             ),
         },
       }
+}
 
 /** One recipient a notification decides for, and the channels it allows, in the inbox's own channel vocabulary. */
 type ReviewedNotification = ReadonlyArray<{

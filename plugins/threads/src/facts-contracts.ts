@@ -31,6 +31,11 @@ export const ThreadFacts = Schema.Struct({
   done: Schema.Boolean,
   /** The caller snoozed it until then; `null` when not snoozed or the time has passed. */
   snoozedUntil: Schema.NullOr(Schema.Number),
+  /**
+   * No write for the settle delay (`threads.settleAfterHours`, the delay `threads.housekeeping` reads), and not pinned:
+   * the list draws it under Done without anyone marking it. A new message un-settles it.
+   */
+  settled: Schema.Boolean,
   /** The thread it was made from (`threads.link`: a subagent's, a handoff's), so the list nests it there. */
   parent: Schema.NullOr(Schema.String),
   /** No message yet: a draft the list groups apart. */
@@ -75,7 +80,7 @@ export const threadsCounts = defineOperation({
   id: 'threads.counts',
   kind: 'query',
   description:
-    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (and not pinned), unread, working (a turn queued, running, waiting, parked or waiting on the person) and attention (waiting on the caller: an approval or a question). `project` counts that project's threads only. Read-only.",
+    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, working (a turn queued, running, waiting, parked or waiting on the person) and attention (waiting on the caller: an approval or a question). `project` counts that project's threads only. Read-only.",
   input: Schema.Struct({ project: Schema.optionalKey(Schema.String).annotate({ description: "A project's path; `''` counts the threads with no project." }) }),
   output: ThreadCounts,
   error: ReadError,
@@ -93,6 +98,7 @@ export const emptyFacts = (thread: string): ThreadFacts => ({
   pinned: false,
   done: false,
   snoozedUntil: null,
+  settled: false,
   parent: null,
   empty: false,
   host: '',

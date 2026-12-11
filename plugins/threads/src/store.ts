@@ -442,6 +442,13 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             Effect.mapError(storageFailure),
           ),
 
+    /** When `thread` was last written (a message, a rename, a move), or `null` when it is gone. */
+    updatedAtOf: (thread: string) =>
+      sql<{ readonly updated_at: number }>`SELECT updated_at FROM threads WHERE id = ${thread}`.pipe(
+        Effect.map(rows => rows[0]?.updated_at ?? null),
+        Effect.mapError(storageFailure),
+      ),
+
     /** The thread `thread` was made from (`threads.link`), or `null` for a root. */
     parentOf: (thread: string) =>
       sql<{ readonly parent_thread: string }>`SELECT parent_thread FROM thread_links WHERE thread_id = ${thread}`.pipe(
@@ -449,8 +456,11 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         Effect.mapError(storageFailure),
       ),
 
-    /** The thread list's counts for `participant`, over every thread (or `project`'s): `working` is the agent loop's. */
-    counts: (input: { readonly participant: string; readonly project: string | null }) =>
+    /**
+     * The thread list's counts for `participant`, over every thread (or `project`'s): `working` is the agent loop's. Done
+     * counts the threads marked done and the settled ones (no write at or after `settledBefore`); pinned wins over both.
+     */
+    counts: (input: { readonly participant: string; readonly project: string | null; readonly settledBefore: number }) =>
       sql<{
         readonly all: number
         readonly archived: number
@@ -462,10 +472,12 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           (SELECT count(*) FROM threads t WHERE t.archived_at IS NOT NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))) AS archived,
           (SELECT count(*) FROM thread_marks k JOIN threads t ON t.id = k.thread_id
             WHERE k.participant = ${input.participant} AND k.pinned = 1 AND t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))) AS pinned,
-          (SELECT count(*) FROM thread_marks k JOIN threads t ON t.id = k.thread_id
-            WHERE k.participant = ${input.participant} AND k.pinned = 0 AND k.done_seq IS NOT NULL AND t.archived_at IS NULL
+          (SELECT count(*) FROM threads t LEFT JOIN thread_marks k ON k.thread_id = t.id AND k.participant = ${input.participant}
+            WHERE t.archived_at IS NULL AND COALESCE(k.pinned, 0) = 0
               AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))
-              AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = k.thread_id AND m.seq > k.done_seq AND json_extract(m.author, '$.id') != ${input.participant})) AS done,
+              AND (t.updated_at <= ${input.settledBefore}
+                OR (k.done_seq IS NOT NULL
+                  AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = k.thread_id AND m.seq > k.done_seq AND json_extract(m.author, '$.id') != ${input.participant})))) AS done,
           (SELECT count(*) FROM thread_seen s JOIN threads t ON t.id = s.thread_id
             WHERE s.participant = ${input.participant} AND s.seq > 0 AND t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))
               AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = s.thread_id AND m.seq > s.seq AND json_extract(m.author, '$.id') != ${input.participant})) AS unread`.pipe(

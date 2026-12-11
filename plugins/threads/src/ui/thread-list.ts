@@ -70,6 +70,7 @@ const Facts = Schema.Struct({
   pinned: Schema.Boolean,
   done: Schema.Boolean,
   snoozedUntil: Schema.NullOr(Schema.Number),
+  settled: Schema.Boolean,
   parent: Schema.NullOr(Schema.String),
   empty: Schema.Boolean,
   host: Schema.String,
@@ -891,6 +892,8 @@ const styles = {
   title: css.class({ flex: 1, minWidth: 0 }),
   // A done thread's title steps back, as DSH's does; its check says why.
   titleDone: css.class({ color: 'fg-muted' }),
+  // A working thread's title steps forward, as DSH's does: the eye finds what moves without reading the glyphs.
+  titleWorking: css.class({ fontWeight: 'semibold' }),
   snippet: css.class({ display: 'block', width: '100%', color: 'fg-subtle', fontSize: 'xs' }),
   age: css.class(ageBase),
   creator: css.class({ flex: 'none', maxWidth: '7rem', color: 'fg-subtle', fontSize: 'xs' }),
@@ -921,7 +924,20 @@ const styles = {
     // The mark is drawn, the words are the element's text: a screen reader reads them, the eye reads the mark.
     fontSize: 0,
     '&::before': { content: 'attr(data-mark)', fontSize: 'sm' },
-    '&[data-state="running"], &[data-state="working"]': { color: 'accent', animation: 'pulse 1.4s ease-in-out infinite' },
+    // A working turn spins, as DSH's and Linear's working rows do: a pulsing dotted ring read as idle (owner 2026-12-11).
+    '&[data-state="running"]::before, &[data-state="working"]::before': {
+      content: '""',
+      boxSizing: 'border-box',
+      width: '11px',
+      height: '11px',
+      borderWidth: '1.5px',
+      borderStyle: 'solid',
+      borderColor: 'border-strong',
+      borderTopColor: 'accent',
+      borderRadius: 'full',
+      animation: 'spin 0.9s linear infinite',
+    },
+    '&[data-state="waiting"]': { color: 'warning-ink' },
     '&[data-state="failed"]': { color: 'danger-ink' },
   }),
   /** The row's two lines: what the thread is, then where and what it does. */
@@ -1887,12 +1903,21 @@ const makeThreadList = (compact: boolean) =>
         return model.facts[threadId]?.state ?? 'idle'
       }
 
+      /** The title's weight: forward while a turn works or waits, back once done or settled. */
+      const titleTone = (threadId: string) => {
+        const state = stateOf(threadId)
+        if (state === 'working' || state === 'waiting') return styles.titleWorking
+        const facts = model.facts[threadId]
+        return facts?.done === true || facts?.settled === true ? styles.titleDone : false
+      }
+
       /** The glyph before the title: the live run's chip while a turn moves, else the state the facts or the marks say. */
       const glyphOf = (thread: Thread) => {
         if (runState(thread.id) !== undefined) return stateChip(thread.id)
         const facts = model.facts[thread.id]
         const state = stateOf(thread.id)
-        const done = facts?.done === true
+        // Marked done or settled (no write for the settle delay, `threads.settleAfterHours`): both read as Done.
+        const done = facts?.done === true || facts?.settled === true
         const [mark, glyphWords] = state === 'idle' && done ? glyphs.done : glyphs[state]
         // A question the run asked reads as one everywhere: the card, the header and the tab say Needs your answer.
         const words = state === 'waiting' && pageApprovalViews.asksQuestion(facts?.waitingOn) ? 'Needs your answer' : glyphWords
@@ -2426,7 +2451,7 @@ const makeThreadList = (compact: boolean) =>
                 h.span.class(styles.line).children(
                   ...glyphOf(thread),
                   h.span
-                    .class(classes(styles.title, truncate, model.facts[thread.id]?.done === true ? styles.titleDone : false))
+                    .class(classes(styles.title, truncate, titleTone(thread.id)))
                     .attr('data-part', 'row-title')
                     .attr('data-tip', thread.title)
                     .attr('data-tip-when', 'cut')
@@ -2587,7 +2612,7 @@ const makeThreadList = (compact: boolean) =>
 
       /**
        * The section a row sits in (DSH's): archived, a run waiting on the person (a question it asked, an approval), pinned,
-       * a turn working or waiting, done or snoozed, else idle.
+       * a turn working or waiting, done (marked, or settled after the settle delay) or snoozed, else idle.
        */
       const sectionOf = (thread: Thread): Section => {
         const facts = model.facts[thread.id]
@@ -2596,7 +2621,7 @@ const makeThreadList = (compact: boolean) =>
         if (state === 'waiting' && (facts?.waitingOn ?? '') !== '') return 'needs-you'
         if (facts?.pinned === true) return 'pinned'
         if (state === 'working' || state === 'waiting') return 'active'
-        if (facts?.done === true || (facts?.snoozedUntil ?? null) !== null) return 'done'
+        if (facts?.done === true || facts?.settled === true || (facts?.snoozedUntil ?? null) !== null) return 'done'
         return 'idle'
       }
 
@@ -2839,7 +2864,7 @@ const makeThreadList = (compact: boolean) =>
           model.filter === 'working'
             ? drawn.filter(thread => stateOf(thread.id) === 'working' || stateOf(thread.id) === 'waiting')
             : model.filter === 'done'
-              ? drawn.filter(thread => model.facts[thread.id]?.done === true)
+              ? drawn.filter(thread => model.facts[thread.id]?.done === true || model.facts[thread.id]?.settled === true)
               : drawn
         const ordered = ThreadRow.orderThreads(threads, model.sort).filter(thread => placeOf(thread) === 'row')
         // Every thread's count when the list shows every thread (DSH's \"Done 295\" over rows that are not loaded), else the

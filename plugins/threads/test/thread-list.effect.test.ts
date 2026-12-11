@@ -56,6 +56,7 @@ const fact = (id: string, unread: boolean, empty = false) => ({
   pinned: false,
   done: false,
   snoozedUntil: null,
+  settled: false,
   parent: null,
   empty,
   host: '',
@@ -323,6 +324,23 @@ describe('the thread list empty drafts', () => {
       s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'asks', state: 'running', refresh: false } }))
       s.expect(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread', 'asks'))).toExist()
       s.expect(Locator.attr('data-section', 'needs-you')).toBeAbsent()
+    }),
+  )
+
+  // Owner 2026-12-11: four-day-old threads sat under Idle, and the working row read like an idle one.
+  it.effect('scene: a settled thread leaves Idle for Done, and a working row spins its glyph', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('quiet', 1), thread('works', 2), thread('fresh', 3)])
+      s.subscription(
+        Subscription.keyOf('facts', ['quiet,works,fresh', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [{ ...fact('quiet', false), settled: true }, { ...fact('works', false), state: 'working', activity: 'Thinking' }, fact('fresh', false)],
+        }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'quiet'))).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'fresh'))).toExist()
+      s.expect(Locator.attr('data-section', 'done')).toExist()
+      s.expect(Locator.inside(Locator.attr('data-thread', 'works'), Locator.attr('data-state', 'working'))).toExist()
     }),
   )
 
