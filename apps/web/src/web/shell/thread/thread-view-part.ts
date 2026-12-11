@@ -34,6 +34,7 @@ import { describeError, explainError } from '../../errors.ts'
 import { Format } from '../../format.ts'
 import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
+import { Intent } from '@maocode/web-plugin/client'
 import { HostCall } from '@maocode/web-plugin/host-call'
 import { FleetCatalog, FleetLink, FleetLinks } from './fleet-link.ts'
 import { ThreadRow } from '@maocode/threads/thread-row'
@@ -207,6 +208,11 @@ export const ThreadViewModel = Schema.Struct({
   draft: Schema.String,
   /** The draft awaiting an acknowledgement; new typing is not part of this send. */
   sending: Schema.NullOr(Schema.Struct({ draft: Schema.String, files: Schema.Array(Pending) })),
+  /**
+   * The idempotency key of the message being sent: kept when a send failed before anything posted (its answer may have
+   * been lost), so pressing Send again posts once; `''` once a message posted, so the next one gets its own.
+   */
+  sendKey: Schema.String,
   /** ↑ recall (`composer-recall.ts`): the earlier message the draft shows, while it is unedited. */
   recall: ComposerRecall,
   starters: Schema.Array(Starter),
@@ -546,7 +552,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   Interrupt: {},
   Interrupted: {},
   SteerFailed: { message: Schema.String },
-  SendFailed: { message: Schema.String, tag: Schema.String, posted: Schema.Boolean },
+  SendFailed: { message: Schema.String, tag: Schema.String, posted: Schema.Boolean, key: Schema.optionalKey(Schema.String) },
   Failed: { message: Schema.String, tag: Schema.optionalKey(Schema.String) },
   PickFiles: {},
   GotFiles: { files: Schema.Array(PickedFile) },
@@ -596,9 +602,14 @@ const failed = (error: unknown) => {
   return Effect.succeed(ThreadViewMessage.Failed({ message: said.text, tag: said.tag }))
 }
 
-const sendFailed = (error: unknown, posted: boolean) => {
+const sendFailed = (error: unknown, posted: boolean, key = '') => {
   const said = explainError(error)
-  return Effect.succeed(ThreadViewMessage.SendFailed({ message: said.text, tag: said.tag, posted }))
+  // A message that posted needs no key kept: the next send is a new one.
+  return Effect.succeed(
+    posted || key === ''
+      ? ThreadViewMessage.SendFailed({ message: said.text, tag: said.tag, posted })
+      : ThreadViewMessage.SendFailed({ message: said.text, tag: said.tag, posted, key }),
+  )
 }
 
 /** Request options for a kernel call a WebMCP call asked for; none for the user's own. */
@@ -1050,6 +1061,8 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
     keepRoute: Schema.Boolean,
     files: Schema.Array(Pending),
     correlationId: Schema.String,
+    /** The composer's `sendKey`; `''` makes one. */
+    idempotencyKey: Schema.String,
     claim: Schema.optionalKey(DraftClaim),
   },
   success: ThreadViewMessage,
@@ -1057,8 +1070,9 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ threadId, text, agentId, model, effort, route, keepRoute, files, correlationId, claim }) =>
-        Effect.gen(function* () {
+      return ({ threadId, text, agentId, model, effort, route, keepRoute, files, correlationId, idempotencyKey: kept, claim }) => {
+        const idempotencyKey = kept === '' ? Intent.fresh() : kept
+        return Effect.gen(function* () {
           const lost = yield* claimFirst(client, claim)
           if (Option.isSome(lost)) return lost.value
           const attached =
@@ -1070,7 +1084,7 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
                 client.invoke(config.configSet, { key: 'agent-loop.modelRoute', scope: 'thread', thread: threadId, value: route }, correlated(correlationId)),
               ),
             )
-          yield* client.invoke(messagesSend, { thread: threadId, parts }, correlated(correlationId))
+          yield* client.invoke(messagesSend, { thread: threadId, parts, idempotencyKey }, correlated(correlationId))
           const input: Types.Mutable<typeof agentRun.input.Type> = { threadId }
           if (route !== null) input.route = route
           if (agentId !== '') input.agent = agentId
@@ -1081,7 +1095,8 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
             Effect.map(run => ThreadViewMessage.StartedRun({ runId: run.runId })),
             Effect.catch(error => sendFailed(error, true)),
           )
-        }).pipe(Effect.catch(error => sendFailed(error, false)))
+        }).pipe(Effect.catch(error => sendFailed(error, false, idempotencyKey)))
+      }
     }),
   )
 }
@@ -1551,6 +1566,7 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
         keepRoute: false,
         files: model.pending,
         correlationId,
+        idempotencyKey: model.sendKey,
         ...claimOf(model, text),
       }),
     ],
@@ -1932,6 +1948,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
             keepRoute: true,
             files: model.sending?.files ?? model.pending,
             correlationId: message.correlationId,
+            idempotencyKey: model.sendKey,
           }),
         ],
         out: { _tag: 'ThreadCreated', threadId: message.threadId },
@@ -1993,7 +2010,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return { model: next, commands: [imageAction({ action: message.after, uri: message.uri, src: message.dataUrl, model: next })] }
     }
     case 'StartedRun':
-      return { model: { ...sentFrom(model), runId: message.runId, busy: true }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
+      return { model: { ...sentFrom(model), sendKey: '', runId: message.runId, busy: true }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
     case 'Steered': {
       // A runtime that cannot read a steer mid-turn queues it instead (`delivered: 'queued'`, no message id): the
       // message is saved, so it settles like `QueuedMessage` and there is no bubble to advance.
@@ -2228,6 +2245,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     case 'SendFailed':
       return only({
         ...(message.posted ? sentFrom(model) : restoredFrom(model)),
+        sendKey: message.key ?? '',
         sending: null,
         busy: model.busy && model.runId !== '',
         error: message.message,
@@ -2536,6 +2554,7 @@ const emptyModel: ThreadViewModel = {
   messages: [],
   draft: '',
   sending: null,
+  sendKey: '',
   recall: null,
   starters: [],
   live: idleStep,

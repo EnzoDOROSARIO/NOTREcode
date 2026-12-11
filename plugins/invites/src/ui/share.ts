@@ -9,7 +9,7 @@ import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plug
 import { anchoredPanel } from '@maocode/web-plugin/anchored-panel'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
-import { KernelClient } from '@maocode/web-plugin/client'
+import { Intent, KernelClient } from '@maocode/web-plugin/client'
 import { copyText } from '@maocode/web-plugin/clipboard'
 import { classes, phoneTargets } from '@maocode/web-plugin/design'
 import { PageDialog } from '@maocode/web-plugin/dialog'
@@ -165,7 +165,8 @@ export const ShareMessage = UiSchema.TaggedEnum({
   Confirmed: { change: ShareChange },
   Cancelled: {},
   Changed: { notice: Schema.String },
-  ChangeFailed: { message: Schema.String },
+  /** `intent`: the key a failed invite was sent with, kept so pressing it again acts once (`Intent`). */
+  ChangeFailed: { message: Schema.String, intent: Schema.optionalKey(Schema.String) },
 })
 export type ShareMessage = typeof ShareMessage.Type
 
@@ -290,7 +291,15 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
 
 /** `invites.create` from the sheet: one named person, or the link for anyone; the link comes back once. */
 export class CreateShareInvite extends Command.Service<CreateShareInvite>()('invites/CreateShareInvite', {
-  args: { thread: Schema.String, from: Schema.Literals(['link', 'name']), target: LinkTarget, name: Schema.String, role: RoleChoice },
+  args: {
+    thread: Schema.String,
+    from: Schema.Literals(['link', 'name']),
+    target: LinkTarget,
+    name: Schema.String,
+    role: RoleChoice,
+    /** The opened sheet's idempotency key; `''` makes one. */
+    intent: Schema.String,
+  },
   success: ShareMessage,
 }) {
   static readonly layer = this.toLayer(
@@ -302,8 +311,10 @@ export class CreateShareInvite extends Command.Service<CreateShareInvite>()('inv
         readonly target: LinkTarget
         readonly name: string
         readonly role: RoleChoice
+        readonly intent: string
       }) => {
-        const base = { thread: args.thread, target: args.target, role: args.role }
+        const idempotencyKey = args.intent === '' ? Intent.fresh() : args.intent
+        const base = { thread: args.thread, target: args.target, role: args.role, idempotencyKey }
         return client.invoke(invitesCreate, args.target === 'person' && args.name !== '' ? { ...base, name: args.name } : base).pipe(
           Effect.match({
             onSuccess: created =>
@@ -316,7 +327,7 @@ export class CreateShareInvite extends Command.Service<CreateShareInvite>()('inv
                   link: created.link,
                 },
               }),
-            onFailure: error => ShareMessage.ChangeFailed({ message: `${describeError(error)}. Try again.` }),
+            onFailure: error => ShareMessage.ChangeFailed({ message: `${describeError(error)}. Try again.`, intent: idempotencyKey }),
           }),
         )
       }
@@ -559,6 +570,8 @@ const Model = Schema.Struct({
   now: Schema.Number,
   open: Schema.Boolean,
   busy: Schema.Boolean,
+  /** The idempotency key of the invite this opened sheet makes: kept across a retry, new once it succeeded or the sheet opens again. */
+  intent: Schema.String,
   error: Schema.String,
   notice: Schema.String,
   /** The invite row: the name typed and the role picked (a named person defaults to commenter, D17). */
@@ -1059,6 +1072,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       now: 0,
       open: false,
       busy: false,
+      intent: '',
       error: '',
       notice: '',
       inviteName: '',
@@ -1091,13 +1105,14 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       const next = $.evolve({ reach, reaching: false })
       const pending = $.model.pending
       if (pending === null || reach.origin === null) return next.run(LoadShare.make())
-      return next.evolve({ pending: null, busy: true }).run(CreateShareInvite.make({ thread: $.model.threadId, ...pending }))
+      return next.evolve({ pending: null, busy: true }).run(CreateShareInvite.make({ thread: $.model.threadId, ...pending, intent: $.model.intent }))
     },
     ReachFailed: ($, { message, link }) => $.evolve({ reaching: false, reachError: message, reachLink: link }),
     Hidden: $ => $.evolve({ access: null, open: false }),
     Opened: $ =>
       $.evolve({
         open: true,
+        intent: '',
         error: '',
         notice: '',
         minted: null,
@@ -1121,7 +1136,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       if (name === '' || $.model.busy) return $
       if (needsReach($.model)) return $.evolve({ error: '', notice: '', pending: { from: 'name', target: 'person', name, role: $.model.inviteRole } })
       return $.evolve({ busy: true, error: '', notice: '' }).run(
-        CreateShareInvite.make({ thread: $.model.threadId, from: 'name', target: 'person', name, role: $.model.inviteRole }),
+        CreateShareInvite.make({ thread: $.model.threadId, from: 'name', target: 'person', name, role: $.model.inviteRole, intent: $.model.intent }),
       )
     },
     // General access (Docs): Anyone mints the link, read-only by default (D17); Restricted turns every live link off.
@@ -1133,7 +1148,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       if (value === 'restricted' && $.model.pending !== null) return $.evolve({ pending: null })
       if (value === 'anyone' && links.length === 0)
         return $.evolve({ busy: true, error: '', notice: '' }).run(
-          CreateShareInvite.make({ thread: $.model.threadId, from: 'link', target: 'anyone', name: '', role: 'viewer' }),
+          CreateShareInvite.make({ thread: $.model.threadId, from: 'link', target: 'anyone', name: '', role: 'viewer', intent: $.model.intent }),
         )
       if (value === 'restricted' && links.length > 0)
         return $.evolve({ error: '' }).run(
@@ -1168,11 +1183,11 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
     // A person invited by name has their link copied at once: inviting is two clicks, Copy is there for a second time.
     Minted: ($, { minted }) =>
       minted.from === 'name'
-        ? $.evolve({ minted, copied: false, qr: null, qrOpen: false, inviteName: '' }).run(
+        ? $.evolve({ minted, intent: '', copied: false, qr: null, qrOpen: false, inviteName: '' }).run(
             CopyShareLink.make({ thread: $.model.threadId, link: minted.link, from: 'name' }),
             LoadShare.make(),
           )
-        : $.evolve({ minted, copiedLink: false, qr: null, qrOpen: false }).run(LoadShare.make()),
+        : $.evolve({ minted, intent: '', copiedLink: false, qr: null, qrOpen: false }).run(LoadShare.make()),
     ToggledQr: ($, { from }) => {
       const link = from === 'name' ? ($.model.minted?.from === 'name' ? $.model.minted.link : null) : anyoneLinkOf($.model)
       if (link === null) return $
@@ -1206,7 +1221,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
     Confirmed: ($, { change }) => $.evolve({ busy: true }).run(RunShareChange.make({ change })),
     Cancelled: $ => $.evolve({}),
     Changed: ($, { notice }) => $.evolve({ notice }).run(LoadShare.make()),
-    ChangeFailed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    ChangeFailed: ($, { message, intent }) => $.evolve({ busy: false, error: message, intent: intent ?? $.model.intent }),
   },
   view: (h, model) => {
     const access = model.access

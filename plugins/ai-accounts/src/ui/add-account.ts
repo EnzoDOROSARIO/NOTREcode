@@ -5,7 +5,7 @@ import { css } from '@maocode/design/css'
 import { ModelProvider, modelsProviders } from '@maocode/models/providers-contracts'
 import { secretsSet } from '@maocode/runtime-contracts/secret-backends'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
-import { KernelClient } from '@maocode/web-plugin/client'
+import { Intent, KernelClient } from '@maocode/web-plugin/client'
 import { copyText } from '@maocode/web-plugin/clipboard'
 import { classes, inlineError, phoneTargets } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
@@ -80,6 +80,8 @@ const AddAccountModel = Schema.Struct({
   /** The pasted key, redacted so the model never prints it; it lives only until the press that stores it. */
   key: Schema.Redacted(Schema.String),
   pending: Schema.NullOr(Pending),
+  /** The idempotency key of the add this dialog is making: kept across a failed try, new once an add succeeded. */
+  intent: Schema.String,
   moreOpen: Schema.Boolean,
   commandOpen: Schema.Boolean,
   howOpen: Schema.Boolean,
@@ -108,7 +110,8 @@ export const AddAccountMessage = UiSchema.TaggedEnum({
   Copied: {},
   PressedVerify: {},
   Verified: { account: Schema.String },
-  Failed: { message: Schema.String },
+  /** `intent`: the key the failed add was sent with, kept so a retry adds once; absent once nothing it added is left. */
+  Failed: { message: Schema.String, intent: Schema.optionalKey(Schema.String) },
   /** The prepared account is gone; `close` when Cancel asked for it, so the dialog closes only once nothing is left. */
   Discarded: { close: Schema.Boolean },
   PressedClose: {},
@@ -136,21 +139,24 @@ export class LoadProviders extends Command.Service<LoadProviders>()('add-account
 
 /** A disabled account with its own profile (or the one adopted), then the line that signs it in. */
 export class Prepare extends Command.Service<Prepare>()('add-account/Prepare', {
-  args: { kind: CliKind, name: Schema.String, profileDir: Schema.String, replaces: Schema.String },
+  args: { kind: CliKind, name: Schema.String, profileDir: Schema.String, replaces: Schema.String, intent: Schema.String },
   success: AddAccountMessage,
   mode: 'switch',
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return (input: { readonly kind: CliKind; readonly name: string; readonly profileDir: string; readonly replaces: string }) =>
-        Effect.gen(function* () {
+      return (input: { readonly kind: CliKind; readonly name: string; readonly profileDir: string; readonly replaces: string; readonly intent: string }) => {
+        const idempotencyKey = input.intent === '' ? Intent.fresh() : input.intent
+        return Effect.gen(function* () {
           if (input.replaces !== '') yield* client.invoke(accountsRemove, { account: input.replaces, confirm: true, deleteProfile: true })
-          const fields = { kind: input.kind, enabled: false, displayName: input.name }
+          const fields = { kind: input.kind, enabled: false, displayName: input.name, idempotencyKey }
           const account = yield* client.invoke(accountsAdd, input.profileDir === '' ? fields : { ...fields, profileDir: input.profileDir })
           const login = yield* client.invoke(accountsLogin, { account: account.id })
           return AddAccountMessage.Prepared({ account: account.id, shell: login.shell, profileDir: input.profileDir })
-        }).pipe(Effect.catch(failed))
+          // The account it added stays (a failed sign-in line is read again), so a retry with the same key finds it.
+        }).pipe(Effect.catch(error => Effect.succeed(AddAccountMessage.Failed({ message: describeError(error), intent: idempotencyKey }))))
+      }
     }),
   )
 }
@@ -193,27 +199,36 @@ export class Verify extends Command.Service<Verify>()('add-account/Verify', {
 
 /** The API-key path: the key to the secret store, an account holding only its reference, enabled once it resolves. */
 export class AddKey extends Command.Service<AddKey>()('add-account/AddKey', {
-  args: { provider: Schema.String, name: Schema.String, key: Schema.Redacted(Schema.String) },
+  args: { provider: Schema.String, name: Schema.String, key: Schema.Redacted(Schema.String), intent: Schema.String },
   success: AddAccountMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return (input: { readonly provider: string; readonly name: string; readonly key: Redacted.Redacted<string> }) =>
-        Effect.gen(function* () {
+      return (input: { readonly provider: string; readonly name: string; readonly key: Redacted.Redacted<string>; readonly intent: string }) => {
+        const idempotencyKey = input.intent === '' ? Intent.fresh() : input.intent
+        return Effect.gen(function* () {
           const stored = yield* client.invoke(secretsSet, { value: input.key, for: input.provider })
-          const account = yield* client.invoke(accountsAdd, {
-            kind: 'api',
-            provider: input.provider,
-            secret: stored.reference,
-            enabled: false,
-            displayName: input.name,
-          })
+          const added = yield* Effect.result(
+            client.invoke(accountsAdd, {
+              kind: 'api',
+              provider: input.provider,
+              secret: stored.reference,
+              enabled: false,
+              displayName: input.name,
+              idempotencyKey,
+            }),
+          )
+          // Nothing was added, or the answer was lost: the same key again adds at most one account.
+          if (added._tag === 'Failure') return AddAccountMessage.Failed({ message: describeError(added.failure), intent: idempotencyKey })
+          const account = added.success
           yield* client
             .invoke(accountsEnable, { account: account.id, verify: true })
             .pipe(Effect.tapError(() => client.invoke(accountsRemove, { account: account.id, confirm: true }).pipe(Effect.ignore)))
           return AddAccountMessage.Verified({ account: account.id })
+          // A key that did not verify removed its account: the next try is a new add, with a new key.
         }).pipe(Effect.catch(failed))
+      }
     }),
   )
 }
@@ -392,6 +407,7 @@ const fresh: AddAccountModel = {
   profileDir: '',
   key: Redacted.make(''),
   pending: null,
+  intent: '',
   moreOpen: false,
   commandOpen: false,
   howOpen: false,
@@ -426,7 +442,7 @@ export const AddAccountDialogNoDeps = AddAccountDef.make({
       const next = $.evolve({ choice, mode: choice.kind === null ? 'key' : 'subscription', name: choice.label, error: '' })
       return choice.kind === null
         ? next
-        : next.evolve({ busy: 'preparing' }).run(Prepare.make({ kind: choice.kind, name: choice.label, profileDir: '', replaces: '' }))
+        : next.evolve({ busy: 'preparing' }).run(Prepare.make({ kind: choice.kind, name: choice.label, profileDir: '', replaces: '', intent: $.model.intent }))
     },
     PressedBack: $ => {
       const pending = $.model.pending
@@ -436,13 +452,21 @@ export const AddAccountDialogNoDeps = AddAccountDef.make({
     PickedMode: ($, { mode }) => {
       const choice = $.model.choice
       if (choice === null || mode === $.model.mode) return $.evolve({})
-      const next = $.evolve({ mode, error: '', copied: false })
+      const next = $.evolve({ mode, error: '', copied: false, intent: '' })
       const pending = $.model.pending
       if (mode === 'key') return pending === null ? next : next.evolve({ pending: null }).run(Discard.make({ account: pending.account, close: false }))
       if (choice.kind === null) return next
       return next
         .evolve({ busy: 'preparing' })
-        .run(Prepare.make({ kind: choice.kind, name: $.model.name.trim() || choice.label, profileDir: $.model.profileDir.trim(), replaces: '' }))
+        .run(
+          Prepare.make({
+            kind: choice.kind,
+            name: $.model.name.trim() || choice.label,
+            profileDir: $.model.profileDir.trim(),
+            replaces: '',
+            intent: $.model.intent,
+          }),
+        )
     },
     PressedEditName: $ => $.evolve({ editingName: true }),
     TypedName: ($, { value }) => $.evolve({ name: value }),
@@ -460,11 +484,12 @@ export const AddAccountDialogNoDeps = AddAccountDef.make({
           name: $.model.name.trim() || ($.model.choice?.label ?? ''),
           profileDir: $.model.profileDir.trim(),
           replaces: $.model.pending?.account ?? '',
+          intent: $.model.intent,
         }),
       )
     },
     TypedKey: ($, { value }) => $.evolve({ key: Redacted.make(value) }),
-    Prepared: ($, { account, shell, profileDir }) => $.evolve({ pending: { account, shell, profileDir }, busy: '' }),
+    Prepared: ($, { account, shell, profileDir }) => $.evolve({ pending: { account, shell, profileDir }, busy: '', intent: '' }),
     PressedCopy: $ => ($.model.pending === null ? $.evolve({}) : $.run(CopyCommand.make({ shell: $.model.pending.shell }))),
     Copied: $ => $.evolve({ copied: true, error: '' }),
     PressedVerify: $ => {
@@ -474,14 +499,16 @@ export const AddAccountDialogNoDeps = AddAccountDef.make({
       if ($.model.mode === 'key') {
         if (Redacted.value($.model.key).trim() === '') return $.evolve({ error: `Paste a ${keyLabel(choice, $.model.providers)} API key first.` })
         const key = Redacted.make(Redacted.value($.model.key).trim())
-        return $.evolve({ busy: 'verifying', error: '', key: Redacted.make('') }).run(AddKey.make({ provider: choice.provider, name, key }))
+        return $.evolve({ busy: 'verifying', error: '', key: Redacted.make('') }).run(
+          AddKey.make({ provider: choice.provider, name, key, intent: $.model.intent }),
+        )
       }
       const pending = $.model.pending
       if (pending === null) return $.evolve({})
       return $.evolve({ busy: 'verifying', error: '' }).run(Verify.make({ account: pending.account, name }))
     },
     Verified: ($, { account }) => $.set({ ...fresh, providers: $.model.providers }).emit(AddAccountEvents.Closed({ added: account })),
-    Failed: ($, { message }) => $.evolve({ busy: '', error: message }),
+    Failed: ($, { message, intent }) => $.evolve({ busy: '', error: message, intent: intent ?? '' }),
     Discarded: ($, { close }) => (close ? $.set({ ...fresh, providers: $.model.providers }).emit(AddAccountEvents.Closed({ added: '' })) : $.evolve({})),
     PressedClose: $ => {
       const pending = $.model.pending

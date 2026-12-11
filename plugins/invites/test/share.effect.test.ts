@@ -194,7 +194,7 @@ describe('Share', () => {
       s.expect(Locator.attr('data-share', 'copy-link')).toHaveText(/Copied/)
 
       s.childEmit(SelectField, 'general', SelectFieldEvents.Changed({ value: 'anyone' }))
-      s.expectHas(CreateShareInvite.make({ thread: 't1', from: 'link', target: 'anyone', name: '', role: 'viewer' }))
+      s.expectHas(CreateShareInvite.make({ thread: 't1', from: 'link', target: 'anyone', name: '', role: 'viewer', intent: '' }))
       const minted = {
         from: 'link' as const,
         target: 'anyone' as const,
@@ -234,7 +234,7 @@ describe('Share', () => {
       s.type(Locator.attr('data-share', 'invite-name'), 'Mia')
       s.childEmit(SelectField, 'invite-role', SelectFieldEvents.Changed({ value: 'member' }))
       s.submit(Locator.attr('data-share', 'invite-row'))
-      s.expectHas(CreateShareInvite.make({ thread: 't1', from: 'name', target: 'person', name: 'Mia', role: 'member' }))
+      s.expectHas(CreateShareInvite.make({ thread: 't1', from: 'name', target: 'person', name: 'Mia', role: 'member', intent: '' }))
       const minted = {
         from: 'name' as const,
         target: 'person' as const,
@@ -248,6 +248,28 @@ describe('Share', () => {
       s.resolve(LoadShare, shared)
       s.expect(Locator.inside(Locator.attr('data-share', 'minted'), Locator.attr('data-share', 'copy'))).toHaveText('Copy')
       s.expect(Locator.attr('role', 'alert')).toHaveText('This browser refused the clipboard: select the link and copy it.')
+    }),
+  )
+
+  // Owner 2026-12-11: a confirm pressed again must act once. An invite that failed keeps its key, so pressing Invite again
+  // (the first may have reached the server) sends the same one; a new sheet starts a new invite.
+  it.effect('an invite that failed is sent again with the same key, and a reopened sheet makes a new one', () =>
+    Effect.gen(function* () {
+      const s = yield* openSheet
+      s.type(Locator.attr('data-share', 'invite-name'), 'Mia')
+      s.submit(Locator.attr('data-share', 'invite-row'))
+      s.expectHas(CreateShareInvite.make({ thread: 't1', from: 'name', target: 'person', name: 'Mia', role: 'commenter', intent: '' }))
+      s.resolve(CreateShareInvite, ShareMessage.ChangeFailed({ message: 'Disconnected. Try again.', intent: 'key-1' }))
+      s.submit(Locator.attr('data-share', 'invite-row'))
+      s.expectHas(CreateShareInvite.make({ thread: 't1', from: 'name', target: 'person', name: 'Mia', role: 'commenter', intent: 'key-1' }))
+      s.resolve(CreateShareInvite, ShareMessage.ChangeFailed({ message: 'Disconnected. Try again.', intent: 'key-1' }))
+      s.childEmit(Popover, 'share', PopoverEvents.RequestedClose({ reason: 'escape-key' }))
+      s.childEmit(Popover, 'share', pressed)
+      s.resolve(LoadShare, shared)
+      s.type(Locator.attr('data-share', 'invite-name'), 'Mia')
+      s.submit(Locator.attr('data-share', 'invite-row'))
+      s.expectHas(CreateShareInvite.make({ thread: 't1', from: 'name', target: 'person', name: 'Mia', role: 'commenter', intent: '' }))
+      s.resolve(CreateShareInvite, ShareMessage.ChangeFailed({ message: 'Disconnected. Try again.', intent: 'key-2' }))
     }),
   )
 
@@ -389,7 +411,7 @@ describe('Share', () => {
       s.expect(Locator.attr('data-share', 'reach')).toHaveAttribute('data-reach', 'off')
       s.click(Locator.attr('data-share', 'make-reachable'))
       s.resolve(SetReach, ShareMessage.Reached({ reach: online }))
-      s.expectHas(CreateShareInvite.make({ thread: 't1', from: 'link', target: 'anyone', name: '', role: 'viewer' }))
+      s.expectHas(CreateShareInvite.make({ thread: 't1', from: 'link', target: 'anyone', name: '', role: 'viewer', intent: '' }))
       s.resolve(CreateShareInvite, ShareMessage.ChangeFailed({ message: 'settled' }))
     }),
   )

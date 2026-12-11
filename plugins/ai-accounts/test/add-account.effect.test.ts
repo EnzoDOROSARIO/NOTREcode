@@ -61,7 +61,7 @@ describe('add-account dialog', () => {
     Effect.gen(function* () {
       const s = yield* opened()
       s.click(Locator.attr('data-add-provider', 'claude'))
-        .expectExact(Prepare.make({ kind: 'claude', name: 'Claude', profileDir: '', replaces: '' }))
+        .expectExact(Prepare.make({ kind: 'claude', name: 'Claude', profileDir: '', replaces: '', intent: '' }))
         .expect(Locator.attr('data-add-step', 'connect'))
         .toHaveText(/Connect Claude.*Added only after verification\./)
         .expect(Locator.attr('data-add-mode', 'subscription'))
@@ -118,7 +118,12 @@ describe('add-account dialog', () => {
         .toHaveText('Paste a DeepSeek API key first.')
         .type(Locator.attr('data-add-key', ''), ' sk-test ')
         .click(Locator.attr('data-add-verify', ''))
-        .expectExact(AddKey.make({ provider: 'deepseek', name: 'DeepSeek', key: Redacted.make('sk-test') }))
+        .expectExact(AddKey.make({ provider: 'deepseek', name: 'DeepSeek', key: Redacted.make('sk-test'), intent: '' }))
+        // The add may have reached the server: pressing again sends the key it was sent with, so it adds at most one account.
+        .resolve(AddKey, AddAccountMessage.Failed({ message: 'Disconnected', intent: 'key-1' }))
+        .type(Locator.attr('data-add-key', ''), 'sk-test')
+        .click(Locator.attr('data-add-verify', ''))
+        .expectExact(AddKey.make({ provider: 'deepseek', name: 'DeepSeek', key: Redacted.make('sk-test'), intent: 'key-1' }))
         .resolve(AddKey, AddAccountMessage.Verified({ account: 'api-1' }))
         .emitted(AddAccountEvents.Closed({ added: 'api-1' }))
     }),

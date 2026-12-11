@@ -65,6 +65,13 @@ const firstDifferenceOf = (options: {
   return undefined
 }
 
+/**
+ * A call's input without its `idempotencyKey`: the page makes a new one for every confirmed intent, so a recording's key
+ * never matches the replay's, and the rest of the input is what says the replay took the recorded path.
+ */
+const withoutIntentKey = (input: Schema.Json | undefined): Schema.Json | undefined =>
+  isJsonObject(input) && Object.hasOwn(input, 'idempotencyKey') ? Object.fromEntries(Object.entries(input).filter(([key]) => key !== 'idempotencyKey')) : input
+
 /** A record that delivers something to a running stream, as opposed to the call that opened it. */
 const isStreamDelivery = (record: ReplayRecord): record is StreamDelivery => record.kind === 'item' || record.kind === 'end' || record.kind === 'cancel'
 
@@ -192,7 +199,7 @@ export const replayConnection = (options: ReplayConnectionOptions): Effect.Effec
           return yield* divergent({ kind: 'extra', seq: record.seq, operation, path: 'kind', expected: `call ${operation}`, actual: record.kind })
         if (record.operation !== operation)
           return yield* divergent({ kind: 'mismatch', seq: record.seq, operation, path: 'operation', expected: record.operation, actual: operation })
-        const difference = firstDifferenceOf({ path: 'input', expected: record.input, actual: input })
+        const difference = firstDifferenceOf({ path: 'input', expected: withoutIntentKey(record.input), actual: withoutIntentKey(input) })
         if (difference !== undefined)
           return yield* divergent({
             kind: difference.kind === 'missing' ? 'missing' : 'mismatch',

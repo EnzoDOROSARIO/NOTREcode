@@ -181,11 +181,24 @@ describe('thread view messages', () => {
       keepRoute: false,
       files: [],
       correlationId: '',
+      idempotencyKey: '',
     })
     // A picked route rides with the send: the turn runs that account, model and effort.
     const route = { model: 'scripted/alt', account: 'team-key', effort: 'high' as const }
     const routed = send({ ...model, route }, { _tag: 'Submitted' })
     assert.deepInclude(argsOf(routed.commands[0]), { route, keepRoute: false })
+  })
+
+  // Owner 2026-12-11: a confirm pressed again must act once. A send that failed before anything posted may still have
+  // reached the server, so Send again carries the same key; one that posted, or a started run, frees it.
+  it('a send that failed keeps its idempotency key for the next press, and a posted one frees it', () => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Say hi' }
+    const sent = send(model, { _tag: 'Submitted' })
+    const failed = send(sent.model, ThreadViewMessage.SendFailed({ message: 'Disconnected', tag: '', posted: false, key: 'key-1' }))
+    assert.deepInclude(argsOf(send(failed.model, { _tag: 'Submitted' }).commands[0]), { text: 'Say hi', idempotencyKey: 'key-1' })
+    const posted = send(sent.model, ThreadViewMessage.SendFailed({ message: 'No account', tag: '', posted: true }))
+    assert.strictEqual(posted.model.sendKey, '')
+    assert.strictEqual(send(failed.model, ThreadViewMessage.StartedRun({ runId: 'r1' })).model.sendKey, '')
   })
 
   it('an empty draft sends what the attachment row holds alone, for its own thread only, and nothing once it is gone', () => {
