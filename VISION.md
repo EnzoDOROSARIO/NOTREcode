@@ -124,6 +124,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 34. ◐ A CLI turn reaches every folder the person added to maocode, not only the thread's own: `ExternalProtocolArgs.directories` carries the `projects.list` folders to Claude Code as `--add-dir` only in a mode where an edit still asks or is refused (never with acceptEdits, bypassPermissions or auto-edit), the thread's own working directory is never repeated, and a turn that runs on a worker carries none because those paths are not on that machine. missing: the other CLIs' own scope flags (Codex's `--add-dir` grants writes, so it waits for a full-access proof).
 
+35. ◐ A run waiting on a question its agent CLI asked offers Answer and Skip instead of Approve and Reject, on the web run card, the TUI card and the inbox row, and `mao inbox` prints both as commands to copy; the plugin that parks a run on a tool declares those answers as data, and a tool nobody declares keeps the approval buttons. missing: proof against a real Codex question, and the inbox still shows the question's own row beside the waiting run's.
+
 ## 4. Tools and code intelligence
 
 1. ◐ File tools (read, write, edit, patch, find, search) and a shell. Writes, edits and the shell stay in the thread's workspace; a read also reaches the folders `tools.readRoots` names (the home folder by default, never its hidden top folders or a .env file), so an image or a file of another project shows in the thread by its absolute path. missing: a write outside the workspace.
