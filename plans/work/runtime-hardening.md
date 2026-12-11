@@ -1,0 +1,170 @@
+# Hardening the wrapped-CLI + keeper runtime (2026-12-11)
+
+Owner (2026-12-11): "we have to plan to fix all possible issues from this design so we end up with the best", and keep
+a fallback "if we really can't get an excellent implementation of the current design". The design is the one in
+[claude-runtime.md](claude-runtime.md): the official `claude` / `codex` CLI per account profile, run under a keeper,
+behind a durable inbox, warm sessions opt-in. Planner: p1-runtimeplan for the web-ux lead, read-only on `main@origin`
+`a77b44a8`. Status: `PREFERRED` until the owner confirms. Evidence: the quality reports of 2026-12-11
+(`lead-tools/qs-2026-12-11.md` = **Q1**, `qs-2026-12-11b.md` = **Q2**, `qs-2026-12-11-codex.md` = **QC**,
+`qs-remote-2026-12-11.md` = **QR**, `daily-driver-checklist-2026-12-11.md` = **DD**, all outside the repo) and every
+main commit since 2026-12-09 touching `plugins/agent-runtimes`, `plugins/runs` or `plugins/agent-loop` (110, the
+runtime ones below).
+
+## 1. Every failure of the last 3 days, by failure mode
+
+✓ fixed on main (commit), ○ open, ⚠ claim not re-driven. Web-only polish rows of the reports (copy label, `#login`,
+Cmd+F…) are out of scope.
+
+| Mode | ✓ fixed | ○ open |
+| ---- | ------- | ------ |
+| **A Process lifetime / keeper** | keeper ran the CLI before any server attached, answer lost (`15f1fd7f`); background agents stopped 10 min after the last result (`8de7f849`); cancel left the CLI running 40 min (`82dd71d9`); Kill lost when the connection closed (`f8093903`); keeper died while the CLI asked → hang (`93036585`); a run whose driving process died stayed `running` (`610c59c2`); cancel with no live drive never settled (`4ad3f2b0`); one failed lease heartbeat let a second process take a live run (`1f872bc4`); a stopped recovery watch left a run `running` (`669fd7c2`) | idle warm keepers: the cap landed (`d2a193c8`) but Q2 counted 12 alive and real idle reap was never checked ⚠; Codex app-server is not under a keeper and its kill reaches only the server pid (`protocol-codex-app-server.ts:497,533`) |
+| **B Server restart / takeover** | an ask pending at a takeover → `running` forever after Allow (`5190c486`, QR#1); a warm turn and a pending wake did not survive the server (`1ee77cfd`); REPL first message hung after `serve restart` (Q1#1 → Q2 9/9 ✓ ⚠ cause commit not named); a paused run read idle (`2b8afc22`, `8a6ee224`); boot recovery vs the lapse sweep (`50575d07`) | "Allow for this thread" asked again after a takeover (QR#6 ⚠); boot-recovery Fix-B never built (DD#30); contract-mismatch errors after `mao-update` + serve (DD#27, no repro) |
+| **C Multiple clients / terminals** | `now` steer refused and the text lost (`02d4bdf0`, `0a590b65`, `ca567e0b`); the queue watched only `agent.turn` (`ca567e0b`); REPL did not print the queued answer (Q1#10 → Q2 ✓); another page never saw Working (`c004adea`, QR#2); a queued message posted as "project" (`4b9ae633`); a message sent while a turn settled was never read (`a77b44a8`); an answered prompt came back as a draft (Q1#5, `03392ac7`) | text typed before the ack merges into the sent text (Q2 D); "Waiting for you" while an approved tool runs (Q2 F); Working timer starts at the previous run (QR#7); a stopped tool row still reads Running (QR#10) |
+| **D Remote hosts** | a paired server's silent link read online forever (`l-x4-link-heartbeat`, QR#3); a `fleet.exec` turn silent for 1 min says so (`c58d8cff`) | F6 never captured, S12 shipped without it (DD#10 ⚠); Context panel names the wrong machine (QR#4); the Mac list shows a waiting cachyos turn as Idle (QR#5); idle presence polls the peer every 10 s (QR#11); cachyos sleep not proven held (DD#24 ⚠) |
+| **E Delivery uncertainty** | Retry of a turn whose CLI never started looped on `lostDispatch` (`ac8608c3`); answer posted twice / lost between post, Ack and Done (`ca782473`); the printed fresh-session hint queued a run that never ran (`ec8cf696`, Q2 A); `runs retry` exited 0 on failure (Q1#3 → Q2 ✓); a refused wake left a stray message (`3541233a`); a fan-out child read before its row existed (`938fa710`) | Resend with the same uuid is proven only for a *completed* message, not `queued`/`started` (claude-runtime D4.2 ⚠) |
+| **F Approvals / asks** | a piped ask exited instead of waiting (`356087b7`, Q1#3); "a CLI turn cannot ask" told to a CLI that asks (`a57ccb7d`, Q2 C); a question parked before it was stored (`e9419886`, `e7d3041a`) | none Claude-side beyond B's QR#6 |
+| **G CLI output drift** | the 10-min background ceiling, a silent CLI behaviour change, now set by env (`8de7f849`); a warm wake prints no `init`, the model flipped (`ab8821c0`, `8182a100`) | **latent, found here**: one unknown content block (`redacted_thinking`, `server_tool_use`, `image`…) fails the whole `ClaudeLine` union and the assistant line is **dropped silently** (`protocols.ts:39,92,122,162-163`); background launch is detected by the English string "Async agent launched successfully." (`protocols.ts:154-157`); no version probe, no `mao doctor` line, captures exist for 2.1.314/2.1.332 only |
+| **H Warm sessions / steer** | a new `claude` every warm turn (`43a4843e`, Q1#11); idle cap 6 → per-2 GB ≤ 16 (`2b5aea26`, `d2a193c8`); Now drains what the CLI queued (`f3913789`); live-stdin steer and wake runs (`b62a8fce`, `cbf0b009`) | warm is still opt-in (`claudeSessions`); a mid-turn plain steer on warm was never hit in QA (Q2 ⚠); a wake-run child may read "failed" under its turn (DD §3 ⚠); per-turn turns silently lack the account's claude.ai connectors (claude-runtime §5) |
+| **I Quota / routing** | delegation ran a claude model on codex (`64c641e9`); meter 0 turns (`b11414fc`); web first send ignored the saved route (`ccb879b4`, Q1#2); bare model id (`49b9da0a`); short thread id refused (`c8940187`) | quota failure hides its reason, prints UTC, offers no other account (QC#6); CLI lists no Codex models (QC#8); default chip reads "Choose model" (QC#9) and "Unknown" mid-turn (Q2 E); `CLAUDE_CODE_ENTRYPOINT` unset, the `sdk-cli` label may drain the 5 h window faster (dshfiles `claude-cli.ts:488` ⚠); `agent.run {threadId,message}` ModelError (QR#12 ⚠ maybe fixed by `64c641e9`) |
+| **J Codex parity** | ask-mode ran read-only `exec` (`92066d3e`); pictures and workers in ask mode (`c961321a`); unanswered mid-turn requests (`22d3b3a9`) | approvals blind, no command or diff, 5 asks per edit, Allow-for-thread ignored (QC#1); **Stop does not stop the tool**, 86 s, the command ran to completion (QC#2); a TTY chat hangs on a prompt answered elsewhere (QC#3); REPL prints no answer after `/approve`, no `/stop` (QC#4); `/now` drops the text (QC#5); `runs retry` on a quota failure says "delivery uncertain" (QC#7); `request_user_input` never reaches a card (QC#10 ⚠) |
+
+Counts: **fixed 46, open 34** (A 9/2, B 5/3, C 7/4, D 2/5, E 6/1, F 3/0, G 2/3, H 4/4, I 5/5, J 3/7 — one row per
+cited commit or report item). Modes A, E and F are close to closed; G is the latent risk; J is the largest gap.
+
+## 2. Invariants, gaps and the proof that keeps each fixed
+
+| Mode | Invariant that must hold | Remaining gap | Proof |
+| ---- | ------------------------ | ------------- | ----- |
+| A | Every CLI process has exactly one live owner (a keeper with an owner pid); it ends within `killGraceMs` of a cancel, its group included; an idle one ends at `idleMs`. | Codex has no keeper and no group kill; warm reap unproven on a real host. | Chaos matrix §2.2 cells A*; periodic `agent-runtimes/no-orphans` after the real smoke: zero processes carrying the scratch `MAOCODE_HOME` 30 s after `serve stop`. |
+| B | A takeover hands every live turn, ask and wake to the new server; grants ("Allow for this thread") are durable rows, not drive memory. | QR#6 grant lost; Fix-B. | Chaos cells B*; a takeover test with a grant. |
+| C | One durable order per thread; every client sees the same run state from the same events; a send answers a row id before the draft clears. | Q2 D, F; QR#7, #10. | Pure web update tests (fast); one two-page system test. |
+| D | A remote turn's state reaches every viewer within 2 × heartbeat of a change, or the viewer says the machine is offline. | F6 capture; QR#4, #5. | Chaos cells D* through a blackhole proxy (§2.2); QR's numbers become a periodic remote check. |
+| E | Every message ends in exactly one of answered / failed / cancelled / **uncertain**, appears once in the thread, and every printed recovery command runs. | Same-uuid resend after `started`. | Chaos matrix (every cell asserts "once"); `printed-hints.system.test.ts` runs each printed hint verbatim. |
+| F | An ask survives restart and keeper loss: answered once, or withdrawn with a reason. | Codex rows. | Chaos cells at `waitingApproval`. |
+| G | No stdout line is dropped without a counted, visible trace; an unknown CLI version is named before the first turn. | §1 G. | Conformance suite §2.1 + per-version fixtures + version probe + periodic shape diff. |
+| H | Warm and per-turn give the same visible result for the same inputs; warm adds only latency gains and steering. | opt-in; mid-turn steer QA. | Conformance runs every capture in both modes; promotion gate §4 R9. |
+| I | A turn runs on the runtime and account its model names, or is refused before a thread or run exists, in the user's words and local time. | QC#6–9, Q2 E. | Unit tests per row. |
+| J | Codex meets every A–H invariant the fake app-server can express. | §1 J. | The same conformance and chaos matrix, parameterized by runtime. |
+
+### 2.1 Conformance suite against the fake CLIs
+
+`plugins/agent-runtimes/test/conformance.system.test.ts`: one table, one row per capture
+(`test/fixtures/claude-live/<version>/*.ndjson`, `test/fixtures/codex-app-server/<version>/*`), each run through the
+real turn path on the replaying fake, per mode (per-turn, warm). Each row asserts: every stdin uuid settles once; every
+stdout line is either mapped to an event or counted in the existing `unhandledLines` (`process.ts:302,657`; rule 15, no
+second counter), and every unknown content block in `unknownBlocks` beside it (never silently dropped); the posted text
+equals the capture's assistant text; tool calls and results pair up. The Codex app-server hardcodes
+`unhandledLines: 0` (`protocol-codex-app-server.ts:548`) and counts for real before its rows join. A new capture is a
+new row, no new code.
+
+### 2.2 Chaos matrix
+
+`plugins/agent-runtimes/test/chaos.system.test.ts`, one shared fake per file. The fake takes
+`FAKE_CLAUDE_GATE=<step>`: it writes `gate:<step>` to a FIFO and blocks until released, so the test kills at an exact
+step, no sleeps. Victims × steps:
+
+1. Victims: server (`SIGKILL` the test kernel's drive, then boot a second kernel on the same home), keeper
+   (`SIGKILL` its pid from the record), CLI (`SIGKILL` the child pid from the spool).
+2. Steps: launch authorized / CLI spawned, no line / mid-tool / waiting approval / result printed, not posted / posted,
+   not Acked / Acked, not Done / wake pending.
+3. Each cell asserts: the thread holds the answer **once or never**; the run settles in ≤ 1 lease + 1 sweep in one of
+   the four states; an `uncertain` run's printed command runs; no process of the scratch home remains. Deterministic:
+   the kill happens only while the fake is parked on its gate, and the settle wait is on the run's state event, not
+   a timer (`leaseMs`/`sweepMs` set low in the test kernel).
+4. Cells already covered by `keeper.system.test.ts`, `keeper-delivery.system.test.ts`, `claude-live.system.test.ts`
+   and `external-receipt-recovery.system.test.ts` link to the existing test instead of a copy (rule 15); the table in
+   the test file names each cell's owner test.
+5. Remote: an in-process TCP proxy between the paired servers (and between a worker and `fleet.exec`) drops both
+   directions for N s; cells: mid-turn, waiting approval, takeover during the drop.
+6. Bounded: R4 lands the harness and every cell. A red cell lands as `it.fails` naming its fix row (R4.1, R4.2… added
+   to §4 by the R4 executor, one per root cause), so it turns red the day it is fixed; R4 never blocks R5–R12.
+7. Runtime is a parameter: the Codex cells (R4b) reuse the matrix with `fake-app-server.mjs` gated the same way.
+
+### 2.3 Real-CLI smoke per provider version
+
+`verification/src/checks/clis.ts` gains `agent-runtimes/claude-shape` and `agent-runtimes/codex-shape` (spend class:
+tokens, cheapest model). Each re-records three scenarios with `poc/claude-live-capture/capture.mjs` (two turns,
+`next` during a running tool, a background Agent) and diffs the **shape** — line types, subtypes, key sets, the
+lifecycle order — against the committed fixtures of the nearest version. A diff fails with the new fixture written to
+`verification/results/` and the changed keys listed. Run weekly and after every `claude`/`codex` update on the fleet.
+
+## 3. CLI drift defense
+
+1. **Per-version fixtures**: `claude-live/<cli-version>/` (today's files move to `2.1.332/`, the 2.1.314 ones to
+   theirs); `fake-claude.mjs` reads the version from the first `note`.
+2. **Schema decode with unknown passthrough**: `ClaudeBlock` gains a final member `{type: String}` → `Unknown` that
+   is skipped but counted (`unknownBlocks`); `ClaudeLine` gains `{type: String}` → `UnknownLine`, counted in
+   `unhandledLines` with its `type` as a span attribute. Background launch is read from the
+   `task_started.is_backgrounded` already decoded, not from the English string.
+3. **Version probe at boot**: `claude --version` / `codex --version` once per account profile, cached by (resolved
+   binary path, size, mtime), so a replaced or relinked binary is probed again.
+   Newer than the newest fixture → `mao doctor` warning and a one-line notice on the first turn: "claude 2.1.340 is
+   newer than the tested 2.1.332; run `pnpm run verify:periodic --only agent-runtimes/claude-shape`". Older than the
+   oldest → the same warning naming the update command (a warning, not a refusal: an old pinned CLI may still work).
+   Unknown lines per version are a span attribute.
+
+## 4. Slices (≤ 1 day each, failing test first, each lands alone)
+
+| # | Slice | Files | Failing-first test (red today because…) |
+| - | ----- | ----- | --------------------------------------- |
+| R1 | Tolerant Claude decode | `protocols.ts`, `process.ts` (`unknownBlocks` beside `unhandledLines`) | `protocols.test.ts` "an assistant line with an unknown block still posts its text and counts the block" (red: the line is dropped, nothing counted); "an unknown line type is counted in unhandledLines"; "a background launch is read from task_started, not its wording" (red: string match) |
+| R2 | Version probe + per-version fixture folders | new `cli-version.ts`, `plugin.ts` (doctor contribution), `fixtures/claude-live/<v>/`, `fake-claude.mjs` | `cli-version.test.ts` with a fake printing `2.9.0`: "a newer claude warns in doctor with the shape command" (red: no line); "an older one warns with the update command"; "a replaced binary is probed again" |
+| R3 | Conformance suite §2.1 | new `conformance.system.test.ts`, `protocol-codex-app-server.ts:548` (real count) | "every capture settles each uuid once and leaves unhandledLines and unknownBlocks at the capture's expected count, per-turn and warm" (red: no expected counts; Codex always 0) |
+| R4 | Chaos harness + matrix §2.2 for Claude | `fake-claude.mjs` (`FAKE_CLAUDE_GATE`), new `chaos.system.test.ts` | the harness and every cell; new cells today: CLI killed mid-tool; keeper killed at wake pending; server killed after Acked before Done on a **warm** turn. A red cell lands as `it.fails` + a fix row R4.n (§2.2.6) |
+| R4b | Chaos matrix for Codex | `fake-app-server.mjs` gate, `chaos.system.test.ts` | the same cells on the app-server, after R5 |
+| R5 | Codex Stop kills the tool | `protocol-codex-app-server.ts:497,533` (kill the process group, `turn/interrupt` first), `turn.ts` cancel path | `codex-app-server.test.ts` on the fake: "Stop during a running command ends the command and the server in ≤ killGraceMs, run cancelled" (red: 86 s, QC#2) |
+| R6 | Codex approval card shows the call | `codex-server-requests.ts`, approval payload | "a shell ask carries its command line, a file_change its patch" (red: tool+digest only, QC#1); "Allow for this thread answers the next same-kind ask" |
+| R7 | Grants survive takeover | `plugins/runs` approval grants, `turn.ts` | `keeper.system.test.ts` "Allow for this thread before a hand-over is honoured after it" (red, QR#6) |
+| R8 | A terminal leaves a prompt answered elsewhere | `apps/cli` chat/repl approval prompt | PTY test "an ask answered by `mao runs approve` clears the chat's prompt and prints the answer" (red, QC#3/#4); REPL `/stop` |
+| R9 | Warm promotion gate | `plugin.ts` default of `claudeSessions` | flips to on only when R3 and R4 are green in warm mode, a real idle reap is shown by `agent-runtimes/no-orphans`, and a mid-turn plain steer is captured |
+| R10 | Remote chaos + periodic remote check | `chaos.system.test.ts` remote cells, `verification/src/checks/` | "a 2-way drop of 31 s during a turn: offline line ≤ 2 × heartbeat, answer once after" (QR numbers) |
+| R11 | Real-CLI shape checks §2.3 | `verification/src/checks/clis.ts`, `capture.mjs` | `verification/test/periodic.test.ts` lists the two ids; a doctored fixture makes the shape diff fail |
+| R12 | Quota and routing words | `codex-failure.ts`, `ai-accounts`, web model chip | "a quota failure names the reset in local time and one command" (QC#6); Codex ids in `mao models list` (QC#8); the chip shows the saved default and never `Unknown` (QC#9, Q2 E) |
+| R13 | Multi-client run states on the web | `apps/web/src/web/shell/thread/thread-view-part.ts`, timeline, sidebar | pure update tests: "text typed after Send stays in the draft, the sent text does not" (Q2 D); "an approved running tool reads Working" (Q2 F); "the timer starts at this run" (QR#7); "a stopped run's tool row reads Stopped" (QR#10) |
+| R14 | Remote views | `plugins/web-app/src/server-links.ts`, context panel, thread list | "a fleet thread names its machine and folder" (QR#4); "a peer's waiting turn lists as Waiting for you" (QR#5); "an idle fleet view sends no peer read for 60 s" (QR#11) |
+| R15 | Codex steer and questions | `plugin.ts` steer for codex, `codex-server-requests.ts` | "/now on a codex turn queues the text and interrupts" (red: SteerUnsupported drops it, QC#5); a recorded plan-mode capture decides QC#10 before any code |
+| R16 | Quota label measurement | `protocols.ts` environment | measure window drain with and without `CLAUDE_CODE_ENTRYPOINT` (one periodic check, spend class tokens); set it only on a measured gain |
+
+Open rows not sliced here: Fix-B and the post-update contract mismatch (B, DD#27/#30) stay with their own items in
+the open-work ledger; F6 waits for a capture (D); cachyos sleep is a nixfiles change (D). Every other open row of §1
+has a slice.
+
+Order (council r1: Codex Stop is a side-effect risk, so it does not wait): R1 ∥ R5 → R2 → R3 → R4, then R6–R8,
+R13–R15 in parallel (disjoint files), R4b after R5, R10, R11, R12, R16, and R9 last. Chunks: {R1,R2,R3} one
+executor; {R4,R4b,R7} keeper owner; {R5,R6,R15} Codex owner; {R8} CLI owner; {R13,R14} web; {R10,R11}; {R12,R16}.
+Every slice is mechanical: the test names above are the acceptance.
+
+## 5. Fallback: where a Claude turn's tools come from (DEFERRED)
+
+If R1–R10 cannot make the wrapped Claude Code excellent, the next design changes **who owns the tools**, not the
+subscription path. Verified 2026-12-11:
+
+| | Process / auth | Tools | Steer, resume, fork | Pros | Cons |
+| - | - | - | - | - | - |
+| **maocode today** | official `claude -p` stream-json under a keeper, per account profile (`protocols.ts:449-466`) | Claude Code's native tools + maocode's over the MCP gateway (`--allowedTools mcp__<gateway>`, `protocols.ts:421-425`) | live-stdin `priority:next`, interrupt (warm); `--resume` | Claude Code's subagents, background tasks, skills and connectors for free; rule 7 | the CLI owns the loop: every drift (§1 G), approval and background rule is Claude Code's |
+| **DSH / dshfiles** | official `claude -p` per conversation key, `CLAUDE_CODE_ENTRYPOINT=dsh` (dshfiles `4333826a` `ai-accounts/src/claude-cli.ts:483-489`) | **none native**: `--tools ''`, `--strict-mcp-config`, harness tools over an MCP bridge, `--setting-sources ''`, `--no-session-persistence` (`:478,490-513`) | the harness replays its own transcript; no CLI session | harness owns tools, approvals, transcript and recovery; drift shrinks to the text/tool-call stream | no Claude Code subagents, background tasks, skills or connectors; every tool reimplemented |
+| **t3code** | `@anthropic-ai/claude-agent-sdk` ^0.3.321 (`apps/server/package.json:37`), which runs the Claude Code executable (`pathToClaudeCodeExecutable`, t3code `6c0626ae` `ClaudeAdapterV2.ts:1297,1447`) | native, with `canUseTool` in every mode (`:1679-1680`) | `permissionMode`, `resume`, `resumeSessionAt` (`:1287-1290,1434-1437,1854-1878`), `forkSession` (`:47,1016,2390`) | typed SDK instead of parsing stdout; forks at a message | same CLI behaviour underneath; an npm SDK pin to track; whether subscription login through the SDK is allowed for a third-party product is ⚠ unverified |
+| **pi** | its own agent loop calling the Messages API with a claude.ai OAuth token (pi `0c09d43a` `packages/ai/src/auth/oauth/anthropic.ts:15`, `anthropic-messages.ts:1279` `oauth-2025-04-20`) | pi's own | pi's own | full control | **rejected**: extracts the subscription token, golden rule 7, ToS risk |
+
+Recommendation: `DEFERRED` as "Claude tool source per agent: native Claude Code tools (today) vs maocode tools over MCP
+(DSH-style)", a per-agent setting, not a fork: the `claude-code` runtime keeps native tools; a second agent definition
+on the same protocol passes `--tools '' --strict-mcp-config` and the gateway. **Trigger**: after R1–R4, either (a) two
+CLI releases in a row break a conformance row that a passthrough cannot absorb, or (b) a chaos cell stays red because
+the fix needs control Claude Code does not expose (tool cancellation, approval routing), or (c) the owner wants maocode
+tools/approvals uniformly across runtimes. The t3code SDK route reopens only if the SDK's subscription terms are verified.
+
+## Council
+
+Rounds: 1. GPT Sol was not seated: the Codex account had no quota (`codex exec`: usage limit until 22:27). Two
+DeepSeek 4.1 Flash seats (mathias, alex) read this plan with code excerpts; answers in the planner's `.tmp/council/`.
+
+| Seat | Round 1 |
+| ---- | ------- |
+| DeepSeek Flash (mathias) | 6/10 |
+| DeepSeek Flash (alex) | 4/10 |
+
+Folded in: R4 bounded (`it.fails` + fix rows, never blocks), R4b Codex chaos, R1 counts unknown blocks, R3 reuses
+`unhandledLines` and fixes Codex's hardcoded 0 (both checked: `process.ts:657`, `protocol-codex-app-server.ts:548`),
+the version cache keyed by path/size/mtime, an old CLI warns instead of refusing, R13–R16 for the unsliced open rows,
+and R5 moved up beside R1. Disagreement kept: both seats scored "R1–R4 close every class"; they do not and are not
+meant to, the coverage line under §4 says which slice closes which row.

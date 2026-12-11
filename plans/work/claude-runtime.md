@@ -6,6 +6,8 @@ tags: `PREFERRED` until the owner confirms. Council round 1 (Sol, 6/10 for S0–
 `lead-tools/council/claude-runtime-sol-r1.md`) is folded in: durable inbox first with per-turn as the fallback,
 correlation by `command_lifecycle` and `user_message_uuids`, no automatic redispatch, delivery pulled into S1/S2, an
 atomic message+inbox before any live write, Now hidden until drain is proven, and the failure matrix (§2a).
+Hardening of this design after the 2026-12-11 QA (failure modes, conformance, chaos, CLI drift, fallback):
+[runtime-hardening.md](runtime-hardening.md).
 
 ## 0. The six failures, with their measured causes
 
