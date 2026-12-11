@@ -1,5 +1,5 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
-import { Locator } from '@effect/ui/testing'
+import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { IslandEvents } from '@maocode/web-plugin'
@@ -203,6 +203,34 @@ describe('Viewed files in the Review panel', () => {
         .expect(Locator.attr('data-review-progress'))
         .toHaveText('2 of 2 viewed')
         .resolve(MarkViewed, ReviewMessage.MarkedViewed())
+    }),
+  )
+
+  // Owner 2026-12-11: GitHub's "viewed" by reading, as an opt-in. A file scrolled past is marked only when the setting is on,
+  // and it stays open where it is, so the lines being read never jump.
+  it.effect('a file scrolled past is marked viewed only when reviews.markViewedOnScroll is on, and stays open', () =>
+    Effect.gen(function* () {
+      const viewedOf = (story: { readonly model: { readonly diff: ThreadDiff | null } }) =>
+        story.model.diff?.files.filter(file => file.viewed).map(file => file.path)
+      const off = yield* Story.make(ReviewNoDeps, {})
+      off
+        .resolve(reviewUrl.reading, reviewUrl.defaults)
+        .resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoFiles({ a: false, b: false }) }))
+        .resolve(HighlightDiff, plain)
+      off.send(ReviewMessage.ScrolledPast({ path: 'a.ts' }))
+      assert.deepStrictEqual(viewedOf(off), [], 'off by default: scrolling marks nothing')
+      const on = yield* Story.make(ReviewNoDeps, {})
+      on.resolve(reviewUrl.reading, reviewUrl.defaults)
+        .resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoFiles({ a: false, b: false }), markViewedOnScroll: true }))
+        .resolve(HighlightDiff, plain)
+      on.send(ReviewMessage.ScrolledPast({ path: 'a.ts' })).expectExact(
+        MarkViewed.make({ threadId: 't1', files: [{ path: 'a.ts', fingerprint: 'fa' }], viewed: true }),
+      )
+      assert.deepStrictEqual(viewedOf(on), ['a.ts'])
+      assert.strictEqual(on.model.fold['a.ts'], true, 'it stays open where it is, so the lines being read never jump')
+      on.resolve(MarkViewed, ReviewMessage.MarkedViewed())
+      on.send(ReviewMessage.ScrolledPast({ path: 'a.ts' }))
+      assert.deepStrictEqual(viewedOf(on), ['a.ts'], 'scrolling past it again marks nothing twice')
     }),
   )
 

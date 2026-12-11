@@ -7,7 +7,7 @@ import { pagePathOpeners } from '@maocode/web-plugin/path-openers'
 import { type DiffFile, type DiffLine } from '../contracts.ts'
 import { ThreadDiff, reviewsMarkViewed, reviewsThreadDiff } from '../thread-diff.ts'
 import { diffColors } from './diff-colors.ts'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Queue, Schema, Stream } from 'effect'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '@maocode/web-plugin/design'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
@@ -59,13 +59,19 @@ const LineComment = Schema.Struct({ id: Schema.String, path: Schema.String, star
 type LineComment = typeof LineComment.Type
 
 const DraftsAnswer = Schema.Struct({ annotations: Schema.Array(LineComment) })
+const ReviewsConfig = Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Unknown })) })
 
 /** This panel's shareable state: the file tree's filter (`p.reviews.<panel>.q`), so a link opens the same files. */
 export const reviewUrl = PanelUrl.make({ plugin: 'reviews', fields: { q: Schema.String }, defaults: { q: '' } })
 
 export const ReviewMessage = UiSchema.TaggedEnum({
   /** The change set and the comments waiting on it; `comments` is null without the annotations plugin: no comment input. */
-  Loaded: { diff: ThreadDiff, comments: Schema.NullOr(Schema.Array(LineComment)) },
+  Loaded: {
+    diff: ThreadDiff,
+    comments: Schema.NullOr(Schema.Array(LineComment)),
+    /** `reviews.markViewedOnScroll`, read with the change set; absent reads as off. */
+    markViewedOnScroll: Schema.optionalKey(Schema.Boolean),
+  },
   /** The panel was opened without its `threadId` param: its one note is the hint that names it. */
   Refused: { hint: Schema.String },
   /** A tree row pressed: that file opens (a viewed one too) and the lane scrolls to its head. */
@@ -104,6 +110,8 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   MarkedViewed: {},
   /** The mark was not written: the files go back to what they were, and the reason shows. */
   ViewedFailed: { message: Schema.String, paths: Schema.Array(Schema.String), viewed: Schema.Boolean },
+  /** A file's end scrolled above the top of its lane: read through, so the setting may mark it viewed. */
+  ScrolledPast: { path: Schema.String },
   /** A changed image of the thread workspace: a data URL the panel draws as it is. */
   ImageLoaded: { path: Schema.String, src: Schema.String, bytes: Schema.Int },
   /** The image could not be read (too large, gone since the diff): the file keeps its binary note and says why. */
@@ -143,11 +151,17 @@ export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-is
                   Effect.map(answer => answer.annotations.filter(draft => draft.path !== '')),
                   Effect.orElseSucceed(() => null),
                 ),
+                // The panel's own setting; out of reach (no config plugin, a guest) reads as off.
+                client.invokeById('config.get', { plugin: 'reviews' }, { readOnly: true }).pipe(
+                  Effect.flatMap(Schema.decodeUnknownEffect(ReviewsConfig)),
+                  Effect.map(read => read.settings.some(setting => setting.key === 'reviews.markViewedOnScroll' && setting.value === true)),
+                  Effect.orElseSucceed(() => false),
+                ),
               ],
               { concurrency: 'unbounded' },
             ).pipe(
               Effect.match({
-                onSuccess: ([diff, comments]) => ReviewMessage.Loaded({ diff, comments }),
+                onSuccess: ([diff, comments, markViewedOnScroll]) => ReviewMessage.Loaded({ diff, comments, markViewedOnScroll }),
                 onFailure: error => ReviewMessage.Failed({ message: describeError(error) }),
               }),
             ),
@@ -376,9 +390,15 @@ const viewedBase = {
   _hover: { backgroundColor: 'bg-hover' },
 } as const
 
+/**
+ * The summary bar's height: it sticks at the top of the lane, and each file's head and the tree stick right under it
+ * (GitHub's Files changed: the review bar, then the file you are in).
+ */
+const summaryHeight = '44px'
+
 const fileHeadBase = {
   position: 'sticky',
-  top: 0,
+  top: summaryHeight,
   zIndex: 2,
   display: 'flex',
   alignItems: 'center',
@@ -386,7 +406,7 @@ const fileHeadBase = {
   minWidth: 0,
   minHeight: '40px',
   paddingInline: 1,
-  backgroundColor: 'bg-raised',
+  backgroundColor: 'bg-sidebar',
   borderRadius: 'md',
   phone: { minHeight: '48px', gap: 0.5, paddingInline: 0.5 },
 } as const
@@ -410,11 +430,21 @@ const hunkHeadBase = {
 const styles = {
   panel: css.class({ containerType: 'inline-size', containerName: 'review-pane', minWidth: 0 }),
   summary: css.class({
+    position: 'sticky',
+    top: 0,
+    zIndex: 3,
     display: 'flex',
-    flexWrap: 'wrap',
+    flexWrap: 'nowrap',
     alignItems: 'center',
     gap: 1.5,
-    minHeight: '32px',
+    height: summaryHeight,
+    paddingInline: 1,
+    overflow: 'hidden',
+    whiteSpace: 'nowrap',
+    backgroundColor: 'bg',
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
     color: 'fg-muted',
     fontSize: 'sm',
     fontVariantNumeric: 'tabular-nums',
@@ -444,6 +474,8 @@ const styles = {
   // The diff's two inks come from `diffColors` (one home with the header's diff chip); these add only the type.
   added: css.class({ fontFamily: 'mono', fontSize: 'xs' }),
   removed: css.class({ fontFamily: 'mono', fontSize: 'xs' }),
+  /** A summary detail that gives way first when the pane narrows, so the bar keeps one line. */
+  aside: css.class({ color: 'fg-subtle', fontSize: 'xs', '@container review-pane (max-width: 720px)': { display: 'none' } }),
   subtle: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
   blocks: css.class({ display: 'inline-flex', flex: 'none', gap: 'px' }),
   blockAdd: css.class({ width: '7px', height: '7px', borderRadius: 'xs', backgroundColor: 'success' }),
@@ -463,14 +495,14 @@ const styles = {
     flexDirection: 'column',
     gap: 1,
     minWidth: 0,
-    '@container review-pane (min-width: 721px)': { position: 'sticky', top: 0, maxHeight: '100vh', overflowY: 'auto' },
+    '@container review-pane (min-width: 721px)': { position: 'sticky', top: summaryHeight, maxHeight: `calc(100vh - ${summaryHeight})`, overflowY: 'auto' },
   }),
   sideClosed: css.class({
     display: 'flex',
     flexDirection: 'column',
     gap: 1,
     minWidth: 0,
-    '@container review-pane (min-width: 721px)': { position: 'sticky', top: 0, maxHeight: '100vh', overflowY: 'auto' },
+    '@container review-pane (min-width: 721px)': { position: 'sticky', top: summaryHeight, maxHeight: `calc(100vh - ${summaryHeight})`, overflowY: 'auto' },
     '@container review-pane (max-width: 720px)': { display: 'none' },
   }),
   filter: css.class({
@@ -585,7 +617,6 @@ const styles = {
     flex: 'none',
     alignItems: 'center',
     gap: 0.75,
-    '@container review-pane (max-width: 520px)': { display: 'none' },
   }),
   viewed: css.class(viewedBase),
   viewedOn: css.class(viewedBase, { backgroundColor: 'bg-muted', color: 'fg' }),
@@ -818,6 +849,8 @@ const ReviewModel = Schema.Struct({
   context: Schema.Record(Schema.String, Context),
   /** Each file's coloured lines, by path; a line whose text no longer matches its tokens draws plain. */
   tones: Schema.Record(Schema.String, FileTones),
+  /** `reviews.markViewedOnScroll`: a file whose end scrolls past the top is marked viewed (GitHub's "viewed" by reading). */
+  markViewedOnScroll: Schema.Boolean,
 })
 
 type ReviewModel = typeof ReviewModel.Type
@@ -1455,21 +1488,10 @@ const fileView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, fi
             .attr('aria-label', file.status)
             .class(classes(styles.status, statusStyle[file.status]))
             .children(letter[file.status]),
-          h.span
-            .attr('data-tip', pathText(file))
-            .attr('data-tip-when', 'cut')
-            .class(styles.headPath)
-            .children(
-              ...(file.status === 'renamed' && file.oldPath !== null
-                ? [h.span.attr('data-file-old', '').class(styles.headDir).children(`${file.oldPath} → `)]
-                : []),
-              h.span.class(styles.headDir).children(dirOf(file.path)),
-              h.span.class(styles.headName).children(nameOf(file.path)),
-            ),
+          // GitHub's order: the change's size beside the fold, then the path it is about.
           h.span
             .class(styles.headCounts)
             .children(
-              ...(file.binary ? [h.span.class(styles.subtle).children('binary')] : []),
               ...(file.additions + file.deletions === 0
                 ? []
                 : [
@@ -1477,6 +1499,17 @@ const fileView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, fi
                     h.span.class(classes(diffColors.removed, styles.removed)).children(`−${file.deletions}`),
                     blocksView(h, file),
                   ]),
+            ),
+          h.span
+            .attr('data-tip', pathText(file))
+            .attr('data-tip-when', 'cut')
+            .class(styles.headPath)
+            .children(
+              ...(file.status === 'renamed' && file.oldPath !== null
+                ? [h.span.attr('data-file-old', '').class(styles.headDir).children(`${file.oldPath}\u00a0→\u00a0`)]
+                : []),
+              h.span.class(styles.headDir).children(dirOf(file.path)),
+              h.span.class(styles.headName).children(nameOf(file.path)),
             ),
           ...openButton(h, model, file),
           ...fileMenu(h, model, file),
@@ -1601,11 +1634,11 @@ const summaryView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff)
           h.span.class(classes(diffColors.removed, styles.removed)).children(`−${diff.stats.deletions}`),
           blocksView(h, { additions: diff.stats.additions, deletions: diff.stats.deletions }),
         ),
-      ...(diff.stats.binary === 0 ? [] : [h.span.class(styles.subtle).children(`${diff.stats.binary} binary`)]),
-      h.span.class(styles.subtle).children(diff.base === '' ? 'no base' : `base ${diff.base.slice(0, 12)}`),
+      ...(diff.stats.binary === 0 ? [] : [h.span.class(styles.aside).children(`${diff.stats.binary} binary`)]),
+      h.span.class(styles.aside).children(diff.base === '' ? 'no base' : `base ${diff.base.slice(0, 12)}`),
       ...(diff.repos.length === 0
         ? []
-        : [h.span.class(styles.subtle).children(TextKit.plural({ count: diff.repos.length, one: 'repository', many: 'repositories' }))]),
+        : [h.span.class(styles.aside).children(TextKit.plural({ count: diff.repos.length, one: 'repository', many: 'repositories' }))]),
       h.div.class(styles.summaryEnd).children(
         h.div
           .attr('data-review-layout-toggle', '')
@@ -1719,6 +1752,48 @@ const hunkMove = (model: ReviewModel, diff: ThreadDiff, delta: number) => {
 
 const focusFilter = HtmlCommand.focus(FilterField, () => ReviewMessage.Focused())
 
+/**
+ * Files whose end left through the top of their lane, as the reader scrolls down past them. A file leaving through the
+ * bottom (scrolling back up) is not read through. Without an observer (a test's DOM) nothing is reported.
+ */
+const scrolledPast = Stream.callback<string>(queue =>
+  Effect.gen(function* () {
+    if (!('IntersectionObserver' in globalThis && 'MutationObserver' in globalThis && 'document' in globalThis)) return
+    const observer = yield* Effect.acquireRelease(
+      Effect.sync(
+        () =>
+          new IntersectionObserver(entries => {
+            for (const entry of entries) {
+              const path = entry.target.getAttribute('data-review-file')
+              if (entry.isIntersecting || path === null) continue
+              const lane = laneOf(entry.target)
+              const top = lane === null ? 0 : lane.getBoundingClientRect().top
+              if (entry.boundingClientRect.bottom <= top + 1) Queue.offerUnsafe(queue, path)
+            }
+          }),
+      ),
+      each => Effect.sync(() => each.disconnect()),
+    )
+    const watched = new Set<Element>()
+    const scan = () => {
+      for (const node of document.querySelectorAll('[data-review-file]')) {
+        if (watched.has(node)) continue
+        watched.add(node)
+        observer.observe(node)
+      }
+    }
+    scan()
+    yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        const mutations = new MutationObserver(scan)
+        mutations.observe(document.body, { childList: true, subtree: true })
+        return mutations
+      }),
+      mutations => Effect.sync(() => mutations.disconnect()),
+    )
+  }).pipe(Effect.andThen(Effect.never)),
+).pipe(Stream.map(path => ReviewMessage.ScrolledPast({ path })))
+
 export const ReviewNoDeps = ReviewDef.make({
   init: $ =>
     $.set({
@@ -1744,12 +1819,13 @@ export const ReviewNoDeps = ReviewDef.make({
       context: {},
       comments: null,
       tones: {},
+      markViewedOnScroll: false,
     }).run(
       LoadThreadDiff.make(),
       reviewUrl.load(values => ReviewMessage.ReadUrl(values)),
     ),
   update: {
-    Loaded: ($, { diff, comments }) => {
+    Loaded: ($, { diff, comments, markViewedOnScroll }) => {
       const file = diff.files.some(known => known.path === $.model.file)
         ? $.model.file
         : ((shownFiles(diff, '').find(known => !known.viewed) ?? shownFiles(diff, '')[0])?.path ?? '')
@@ -1765,6 +1841,7 @@ export const ReviewNoDeps = ReviewDef.make({
         error: '',
         busy: false,
         images,
+        markViewedOnScroll: markViewedOnScroll ?? $.model.markViewedOnScroll,
       }).run(...reads, highlightRead(diff))
     },
     Refused: ($, { hint }) => $.evolve({ diff: null, note: hint, error: '', busy: false }),
@@ -1840,6 +1917,14 @@ export const ReviewNoDeps = ReviewDef.make({
       return $.evolve({ diff: next, fold, error: '', ...atFile($.model, shown), editing: null, draft: '' }).run(mark)
     },
     MarkedViewed: $ => $.evolve({}),
+    // Read through, so viewed; it stays open where it is, so folding it never pulls the lines being read upward.
+    ScrolledPast: ($, { path }) => {
+      const diff = $.model.diff
+      const file = diff?.files.find(known => known.path === path)
+      if (!$.model.markViewedOnScroll || diff === null || file === undefined || file.viewed) return $.evolve({})
+      const mark = MarkViewed.make({ threadId: $.model.threadId, files: [{ path, fingerprint: file.fingerprint }], viewed: true })
+      return $.evolve({ diff: withViewed(diff, [path], true), fold: { ...$.model.fold, [path]: true } }).run(mark)
+    },
     ImageLoaded: ($, { path, src, bytes }) => $.evolve({ images: { ...$.model.images, [path]: { src, bytes, error: '' } } }),
     ImageFailed: ($, { path, message }) => $.evolve({ images: { ...$.model.images, [path]: { src: '', bytes: 0, error: message } } }),
     ViewedFailed: ($, { message, paths, viewed }) => {
@@ -1848,7 +1933,10 @@ export const ReviewNoDeps = ReviewDef.make({
       return $.evolve({ error: message, diff: withViewed(diff, paths, viewed) })
     },
   },
-  subscriptions: () => [Subscription.make('reviewUrl', reviewUrl.changes.pipe(Stream.map(values => ReviewMessage.ReadUrl(values))))],
+  subscriptions: ({ model }) => [
+    Subscription.make('reviewUrl', reviewUrl.changes.pipe(Stream.map(values => ReviewMessage.ReadUrl(values)))),
+    model.markViewedOnScroll ? Subscription.make('scrolledPast', model.threadId, () => scrolledPast) : false,
+  ],
   view: (h, model) => {
     const key = { 'data-review-panel': '' }
     const diff = model.diff

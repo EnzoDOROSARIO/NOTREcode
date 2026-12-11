@@ -23,6 +23,10 @@ export const ReviewsSettings = Schema.Struct({
   integrateOnAccept: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Accepting integrates the thread workspace (`workspaces.integrate`) unless the call says otherwise. Default false.',
   }),
+  /** The Review panel marks a file viewed once its end scrolls past the top, as reading it through. Default false. */
+  markViewedOnScroll: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'The Review panel marks a file viewed once its end scrolls past the top, as reading it through. Default false.',
+  }),
   /** Largest patch a review keeps, in bytes. Default 60000. */
   maxPatchBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 5_000_000 }))).annotate({
     description: 'Largest patch a review keeps, in bytes. Default 60000.',

@@ -299,6 +299,56 @@ describe('web: review island', () => {
             yield* pressKey(page, 'Shift+N')
             yield* seeAttached(page, `[data-review-file="${hunkFile.path}"] [data-hunk="0"][data-active="true"]`)
 
+            // Owner 2026-12-11: the summary bar scrolled away. Scrolled into a file, the bar sticks at the top of the
+            // lane and the file's head right under it (GitHub's Files changed).
+            // The tallest open file, scrolled 60 px under the bar: its head has lines below it to stick over.
+            const stuck = yield* Effect.promise(async () => {
+              const scrolled = await page.evaluate(() => {
+                const box = [...document.querySelectorAll('[data-review-file][data-open="true"]')].sort(
+                  (left, right) => right.getBoundingClientRect().height - left.getBoundingClientRect().height,
+                )[0]
+                let lane = box?.parentElement ?? null
+                while (lane !== null && !(['auto', 'scroll'].includes(getComputedStyle(lane).overflowY) && lane.scrollHeight > lane.clientHeight + 1))
+                  lane = lane.parentElement
+                if (box === undefined || lane === null) return null
+                box.setAttribute('data-sticky-probe', '')
+                // The fixture's change set is short: room below its last file, so its head can scroll under the bar.
+                const room = document.createElement('div')
+                room.setAttribute('data-sticky-room', '')
+                room.style.height = '2000px'
+                document.querySelector('[data-review-files]')?.append(room)
+                lane.scrollTo({ top: lane.scrollTop + box.getBoundingClientRect().top - lane.getBoundingClientRect().top + 60, behavior: 'instant' })
+                return box.getBoundingClientRect().height
+              })
+              if (scrolled === null) return null
+              await page.waitForTimeout(300)
+              return page.evaluate(height => {
+                const box = document.querySelector('[data-sticky-probe]')
+                const head = box?.querySelector('[data-review-file-head]') ?? null
+                const summary = document.querySelector('[data-review-stats]')
+                let lane = box?.parentElement ?? null
+                while (lane !== null && !(['auto', 'scroll'].includes(getComputedStyle(lane).overflowY) && lane.scrollHeight > lane.clientHeight + 1))
+                  lane = lane.parentElement
+                if (box === null || head === null || summary === null || lane === null) return null
+                return {
+                  height,
+                  lane: lane.getBoundingClientRect().top,
+                  box: box.getBoundingClientRect().top,
+                  summary: summary.getBoundingClientRect().top,
+                  summaryBottom: summary.getBoundingClientRect().bottom,
+                  head: head.getBoundingClientRect().top,
+                }
+              }, scrolled)
+            })
+            assert.isNotNull(stuck, 'the files scroll in a lane')
+            if (stuck !== null) {
+              assert.isBelow(stuck.box, stuck.summaryBottom, 'the file scrolled under the bar')
+              assert.approximately(stuck.summary, stuck.lane, 2, 'the summary bar sticks at the top of the lane')
+              assert.approximately(stuck.head, stuck.summaryBottom, 2, "the file's head sticks right under the summary bar")
+            }
+            yield* shoot('02-sticky')
+            yield* Effect.promise(() => page.evaluate(() => document.querySelector('[data-sticky-room]')?.remove()))
+
             // Split is the wide screen's reading: the same hunks in two columns, and no toggle on a phone.
             if (phone(viewport)) assert.isFalse(yield* visible(page, '[data-review-layout="split"]'), 'a phone draws one column')
             if (!phone(viewport)) {
