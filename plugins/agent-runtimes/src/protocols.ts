@@ -36,7 +36,18 @@ const claudeToolResultBlock = Schema.Struct({
   content: Schema.optionalKey(Schema.Union([Schema.String, Schema.Array(Schema.Json)])),
   is_error: Schema.optionalKey(Schema.Boolean),
 })
-const ClaudeBlock = Schema.Union([claudeTextBlock, claudeThinkingBlock, claudeToolUseBlock, claudeToolResultBlock])
+/** Encrypted thinking (the Messages API's `redacted_thinking`): known, with nothing to show. */
+const claudeRedactedThinkingBlock = Schema.Struct({ type: Schema.Literal('redacted_thinking') })
+const ClaudeBlock = Schema.Union([claudeTextBlock, claudeThinkingBlock, claudeRedactedThinkingBlock, claudeToolUseBlock, claudeToolResultBlock])
+const decodeClaudeBlock = Schema.decodeUnknownOption(ClaudeBlock)
+const decodeBlockType = Schema.decodeUnknownOption(Schema.Struct({ type: Schema.String }))
+/** A block this protocol cannot read, named by its type: a newer CLI's addition must not take its line's answer with it. */
+const unhandledBlock = (raw: Schema.Json): ExternalEvent => ({
+  _tag: 'Unhandled',
+  part: Option.match(decodeBlockType(raw), { onNone: () => 'a block with no type', onSome: block => block.type }),
+})
+/** The `Agent` call's own answer when its subagent runs in the background (claude 2.1.314 and 2.1.332, recorded). */
+const decodeAsyncLaunch = Schema.decodeUnknownOption(Schema.Struct({ isAsync: Schema.Literal(true) }))
 
 const ClaudeUnifiedWindow = Schema.Struct({ utilization: Schema.optionalKey(Schema.Number), resetsAt: Schema.optionalKey(Schema.Number) })
 
@@ -89,13 +100,15 @@ const ClaudeLine = Schema.Union([
     type: Schema.Literal('assistant'),
     session_id: Schema.String,
     parent_tool_use_id: parentToolUseId,
-    message: Schema.Struct({ content: Schema.Array(ClaudeBlock) }),
+    // Each block is decoded on its own (`decodeClaudeBlock`), so one the protocol does not know leaves the others.
+    message: Schema.Struct({ content: Schema.Array(Schema.Json) }),
   }),
   Schema.Struct({
     type: Schema.Literal('user'),
     session_id: Schema.String,
     parent_tool_use_id: parentToolUseId,
-    message: Schema.Struct({ content: Schema.Union([Schema.String, Schema.Array(ClaudeBlock)]) }),
+    tool_use_result: Schema.optionalKey(Schema.Json),
+    message: Schema.Struct({ content: Schema.Union([Schema.String, Schema.Array(Schema.Json)]) }),
   }),
   Schema.Struct({
     type: Schema.Literal('result'),
@@ -147,15 +160,6 @@ const claudeRateLimitWindows = (info: typeof ClaudeRateLimitInfo.Type) => {
   return windows
 }
 
-/**
- * The `Agent` call's immediate answer when its subagent runs in the background: metadata the CLI asks never to quote.
- * The call's real answer is the `task_notification` that follows.
- */
-const launchedInBackground = (content: string | ReadonlyArray<Schema.Json> | undefined) => {
-  const first = typeof content === 'string' ? content : JSON.stringify(content?.[0] ?? null)
-  return first.includes('Async agent launched successfully.')
-}
-
 const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>> => {
   const parsed = jsonOf(line)
   if (Option.isNone(parsed)) return Option.none()
@@ -187,7 +191,13 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
     // that call, as its own transcript. Its thinking is left out, as the CLI prints it redacted.
     const parent = value.parent_tool_use_id ?? null
     const events: Array<ExternalEvent> = []
-    for (const block of value.message.content) {
+    for (const raw of value.message.content) {
+      const decodedBlock = decodeClaudeBlock(raw)
+      if (Option.isNone(decodedBlock)) {
+        events.push(unhandledBlock(raw))
+        continue
+      }
+      const block = decodedBlock.value
       if (parent !== null) {
         if (block.type === 'text' && block.text.trim() !== '') events.push({ _tag: 'Subagent', parent, activity: { _tag: 'Text', text: block.text } })
         if (block.type === 'tool_use')
@@ -203,9 +213,18 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
   if (value.type === 'user') {
     if (typeof value.message.content === 'string') return Option.some([])
     const parent = value.parent_tool_use_id ?? null
+    // A background subagent's launch answers its `Agent` call with metadata the CLI asks never to quote; the call's real
+    // answer is the `task_notification` that follows.
+    const launched = value.tool_use_result !== undefined && Option.isSome(decodeAsyncLaunch(value.tool_use_result))
     const events: Array<ExternalEvent> = []
-    for (const block of value.message.content) {
-      if (block.type !== 'tool_result' || launchedInBackground(block.content)) continue
+    for (const raw of value.message.content) {
+      const decodedBlock = decodeClaudeBlock(raw)
+      if (Option.isNone(decodedBlock)) {
+        events.push(unhandledBlock(raw))
+        continue
+      }
+      const block = decodedBlock.value
+      if (block.type !== 'tool_result' || launched) continue
       const result: Extract<ExternalEvent, { readonly _tag: 'ToolResult' }> = {
         _tag: 'ToolResult',
         callId: block.tool_use_id,

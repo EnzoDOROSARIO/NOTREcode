@@ -18,6 +18,7 @@ import { ClaudeSessions } from './claude-session.ts'
 import { KeeperTurns } from './keeper/turns.ts'
 import type { KeeperRecord } from './keeper/wire.ts'
 import { terminalEvents } from './protocol-commandcode.ts'
+import { readableEvents } from './readable-events.ts'
 import { vcsStoreDirs } from './vcs-store.ts'
 
 /** stderr kept for the run's reason line: enough for the CLI's own error, never the whole transcript. */
@@ -394,10 +395,13 @@ export const runExternalProcess = <E>(
             yield* Ref.update(unhandled, count => count + 1)
             return
           }
+          const { readable, unhandled: partly } = readableEvents(parsed.value)
+          if (partly) yield* Ref.update(unhandled, count => count + 1)
+          if (partly && readable.length === 0) return
           yield* Ref.update(seen, count => count + 1)
-          if (closing !== undefined && parsed.value.some(event => event._tag === closing)) yield* Ref.set(answered, true)
-          if (!replay) return yield* request.onEvents(parsed.value, key)
-          if (request.onReplayed !== undefined) yield* request.onReplayed(parsed.value)
+          if (closing !== undefined && readable.some(event => event._tag === closing)) yield* Ref.set(answered, true)
+          if (!replay) return yield* request.onEvents(readable, key)
+          if (request.onReplayed !== undefined) yield* request.onReplayed(readable)
         })
       /** Text without notification escapes; a sequence split across chunks is held until it completes. */
       const withoutEscapes = (text: Stream.Stream<string, PlatformError.PlatformError>) => {

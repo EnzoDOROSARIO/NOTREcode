@@ -81,6 +81,8 @@ const claude = prompt => {
     session_id: session,
     message: {
       content: [
+        // A prompt asking for it carries a content block a newer CLI might add, beside the answer.
+        ...(prompt.includes('newer-block') ? [{ type: 'citations_delta_v9', id: 'x1' }] : []),
         {
           type: 'text',
           text: `prompt:${prompt} resume:${flag('--resume') ?? 'none'} cwd:${process.cwd()} pwd:${process.env.PWD ?? 'none'} profile:${profile}${echoes()}`,

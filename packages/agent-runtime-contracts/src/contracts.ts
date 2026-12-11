@@ -157,6 +157,11 @@ export const ExternalEvent = Schema.Union([
   }),
   Schema.TaggedStruct('Failure', { message: Schema.String }),
   Schema.TaggedStruct('RateLimits', { windows: Schema.Array(ExternalRateLimitWindow) }),
+  /**
+   * A part of a line this protocol cannot read (a content block a newer CLI added): the line's other parts still count,
+   * and the process reader counts this one in `unhandledLines` instead of handing it on.
+   */
+  Schema.TaggedStruct('Unhandled', { part: Schema.String }),
 ])
 export type ExternalEvent = typeof ExternalEvent.Type
 
@@ -289,6 +294,8 @@ export const ExternalTurnOutput = Schema.Struct({
   ranOn: Schema.optionalKey(Schema.String),
   /** Strict admission accepted an authenticated CLI that cannot report quota. */
   quota: Schema.optionalKey(Schema.Literal('unreported')),
+  /** Lines the CLI printed that this protocol could not read, whole or in part (a newer CLI's shape); absent when none. */
+  unhandledLines: Schema.optionalKey(Count),
 })
 export type ExternalTurnOutput = typeof ExternalTurnOutput.Type
 

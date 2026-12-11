@@ -1474,5 +1474,6 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       account: outcome.account ?? null,
       ranOn: outcome.ranOn ?? 'local',
     }
-    return pinned?.quota === undefined ? output : { ...output, quota: pinned.quota }
+    const counted = outcome.unhandledLines === 0 ? output : { ...output, unhandledLines: outcome.unhandledLines }
+    return pinned?.quota === undefined ? counted : { ...counted, quota: pinned.quota }
   })

@@ -7,7 +7,8 @@ import { usageReport, usageThread } from '@maocode/observability'
 import { JournalError, runsApprove, runsGet, runsList, runsStart, runsWatch } from '@maocode/runs'
 import { approvalsPlugin } from '@maocode/tools-core'
 import { messagesSend, messagesWatch, type Message, threadsModel } from '@maocode/threads/contracts'
-import { Deferred, Effect, Fiber, FileSystem, Schedule, Stream } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Schedule, Schema, Stream } from 'effect'
+import { ExternalTurnOutput } from '@maocode/agent-runtime-contracts'
 import { harnessProcesses } from '../src/index.ts'
 import { agentOscKind } from '../src/notification.ts'
 import { findPart, live, messagesOf, scratch, session, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
@@ -299,6 +300,23 @@ describe.concurrent('external agent runtimes', () => {
             usage.groups.find(entry => entry.key === threadId),
             { inputTokens: 220_757, cachedTokens: 142_648, outputTokens: 1_911, costMicros: 14_735 },
           )
+        }),
+      ),
+    spawns(1),
+  )
+
+  live(
+    'a content block of a newer CLI leaves its line’s answer on the thread and is counted as an unhandled line',
+    () =>
+      withSession('claude', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('newer-block')
+          const run = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+          assert.include(textOf(yield* messagesOf(threadId)), 'prompt:newer-block', 'the text beside the unknown block was posted')
+          const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
+          const output = Schema.decodeUnknownSync(ExternalTurnOutput)(detail.output)
+          assert.strictEqual(output.unhandledLines, 1, 'the line with the unknown block is counted, once, where runs.get shows it')
         }),
       ),
     spawns(1),

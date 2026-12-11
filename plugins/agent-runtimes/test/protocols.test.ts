@@ -158,6 +158,8 @@ describe('claude code stream-json', () => {
         type: 'user',
         session_id: 's',
         parent_tool_use_id: null,
+        // Recorded on 2.1.314 and 2.1.332 (claude-live `real-background-agent`, `background-agent-late`).
+        tool_use_result: { isAsync: true, status: 'async_launched', agentId: 'a1' },
         message: {
           content: [
             {
@@ -183,6 +185,66 @@ describe('claude code stream-json', () => {
       ])
       assert.deepInclude(eventsOf(claudeCodeProtocol, { ...notification, status: 'failed' })[0] ?? {}, { isError: true })
     })
+
+    it('reads the background launch from the line’s tool_use_result, not from the wording of its metadata', () => {
+      const launched = {
+        type: 'user',
+        session_id: 's',
+        parent_tool_use_id: null,
+        tool_use_result: { isAsync: true, status: 'async_launched', agentId: 'a1' },
+        message: { content: [{ tool_use_id: parent, type: 'tool_result', content: [{ type: 'text', text: 'Agent a1 is running in the background.' }] }] },
+      }
+      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, launched), [])
+      // An answer that merely quotes the old wording is still the tool's answer.
+      const quoted = {
+        type: 'user',
+        session_id: 's',
+        parent_tool_use_id: null,
+        message: { content: [{ tool_use_id: 'toolu_c', type: 'tool_result', content: 'Async agent launched successfully.' }] },
+      }
+      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, quoted), [
+        { _tag: 'ToolResult', callId: 'toolu_c', output: { text: 'Async agent launched successfully.' }, isError: false },
+      ])
+    })
+  })
+
+  // A newer CLI can add a content block this protocol does not know (CLI drift, plans/work/runtime-hardening.md R1):
+  // the line's other blocks are still the answer, and the block it could not read is named, never dropped in silence.
+  it('keeps the text of an assistant line that also carries redacted thinking and a block of a newer CLI', () => {
+    const events = eventsOf(claudeCodeProtocol, {
+      type: 'assistant',
+      session_id: 's1',
+      message: {
+        content: [
+          { type: 'redacted_thinking', data: 'EuYBCkQYAiJA' },
+          { type: 'citations_delta_v9', id: 'x1', payload: { a: 1 } },
+          { type: 'text', text: 'still the answer' },
+          { type: 'tool_use', id: 't1', name: 'Read', input: { path: 'a.ts' } },
+        ],
+      },
+    })
+    assert.deepStrictEqual(events, [
+      { _tag: 'Unhandled', part: 'citations_delta_v9' },
+      { _tag: 'Text', text: 'still the answer' },
+      { _tag: 'ToolCall', callId: 't1', tool: 'Read', input: { path: 'a.ts' } },
+    ])
+  })
+
+  it('keeps the tool results of a user line that also carries a block of a newer CLI', () => {
+    const events = eventsOf(claudeCodeProtocol, {
+      type: 'user',
+      session_id: 's1',
+      message: {
+        content: [
+          { type: 'tool_result', tool_use_id: 't1', content: 'ok' },
+          { type: 'tool_reference_v9', name: 'x' },
+        ],
+      },
+    })
+    assert.deepStrictEqual(events, [
+      { _tag: 'ToolResult', callId: 't1', output: { text: 'ok' }, isError: false },
+      { _tag: 'Unhandled', part: 'tool_reference_v9' },
+    ])
   })
 
   it('does not fail the turn on an API retry system message', () => {

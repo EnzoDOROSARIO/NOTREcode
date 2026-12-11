@@ -3,6 +3,7 @@ import { makeOscScanner } from '@maocode/inbox/osc'
 import { Cause, Clock, Duration, Effect, Exit, Fiber, Option, Ref, Schema, Stream } from 'effect'
 import { type ExternalProcessResult, ExternalAgentFailure } from '@maocode/agent-runtime-contracts'
 import type { ProcessRequest } from './process.ts'
+import { readableEvents } from './readable-events.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /** stderr kept for the run's reason line: enough for the CLI's own error, never the whole transcript. */
@@ -206,8 +207,11 @@ export const runRemoteExternalProcess = <E>(
             yield* Ref.update(unhandled, count => count + 1)
             return
           }
+          const { readable, unhandled: partly } = readableEvents(parsed.value)
+          if (partly) yield* Ref.update(unhandled, count => count + 1)
+          if (partly && readable.length === 0) return
           yield* Ref.update(seen, count => count + 1)
-          yield* request.onEvents(parsed.value)
+          yield* request.onEvents(readable)
         })
 
       /** Complete lines only, holding the cut last line for the next chunk; `end` reads it as the final line. */
