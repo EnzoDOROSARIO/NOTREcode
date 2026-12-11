@@ -252,17 +252,14 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
   }),
-  // DESIGN's card: a hairline box on the raised surface, so each card reads as one container in the column.
+  // A section of the column, not a box (DESIGN.md principle 15): a hairline between two sections, as Linear's issue
+  // sidebar and Zed's panels divide theirs, so the controls inside are the only bordered things.
   card: css.class({
     display: 'flex',
     flexDirection: 'column',
     containerType: 'inline-size',
     paddingBlock: 0.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg-raised',
+    '& + &': { paddingTop: 1.5, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
   cardHead: css.class({
     display: 'flex',
