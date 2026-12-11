@@ -30,6 +30,8 @@ type Step = {
 }
 ```
 
+Three plans to copy and adapt live in [examples/](examples/): a dependency upgrade, a fix-and-ship and a release.
+
 ## Operations
 
 | Operation             | Kind         | What                                                                                                                                                                                                |

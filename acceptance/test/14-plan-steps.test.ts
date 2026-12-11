@@ -82,7 +82,7 @@ describe('criterion 14: a plan runs as steps, each gated by its own win conditio
         const cli = yield* buildCli
         const where = yield* installation()
         const env = yield* model(path, where, [{ text: ['Bumped effect and its peers.'] }])
-        const file = path.join(root, 'examples/plans/dependency-upgrade.json')
+        const file = path.join(root, 'plugins/plans/examples/dependency-upgrade.json')
         // The example is a document a person copies: it decodes, and its first step is a check the engine must run.
         const plan = yield* json(yield* fs.readFileString(file))
         const thread = (yield* maoOk(cli, where, ['threads', 'new', 'upgrade effect'])).stdout.trim().split('\n')[0] ?? ''

@@ -51,7 +51,7 @@ Rows that stay open or candidate:
    fingerprint, the round cap with its `plan.extend` wait, `onFail` repair rounds and `step.rollback` as the round's
    saga step. `acceptance/test/14-plan-steps.test.ts` is live (five cases, scratch home, scripted model). The step
    budget is the one row left (`◐`, B8).
-2. Chunk C already landed the records around it: the three example plans under `examples/plans/`, the catalog page, the
+2. Chunk C already landed the records around it: the three example plans under `plugins/plans/examples/`, the catalog page, the
    `VISION.md` §7.12 and §8.7 lines, and one adopt row in [15-inspiration.md](15-inspiration.md).
 3. `runs.retention` can prune a settled plan run, and a plan is evidence: leave retention off for `plan.run`, or prune by
    kind.
