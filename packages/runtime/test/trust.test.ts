@@ -314,6 +314,35 @@ describe('project trust', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  // QA 2026-12-11 codex-b row F: with a scratch MAOCODE_HOME, `mao accounts quota` run from `~` fingerprinted the default
+  // installation `~/.maocode` as a project and died on the 513-file trust limit.
+  it.live('HOME is never the project, even when MAOCODE_HOME names another installation', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const dirs = yield* fixture
+      const userHome = path.join(dirs.project, 'astahmer')
+      const cache = path.join(userHome, '.maocode', 'cache')
+      yield* fs.makeDirectory(cache, { recursive: true })
+      yield* Effect.forEach(
+        Array.from({ length: 513 }, (_, index) => index),
+        index => fs.writeFileString(path.join(cache, `state-${index}.json`), '{}'),
+        { concurrency: 1 },
+      )
+      yield* session({
+        home: dirs.home,
+        profile: { project: userHome, pluginLoad: 'once' },
+        variables: { HOME: userHome },
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const info = yield* kernel.invoke(runtimeInfo, {})
+          assert.strictEqual(info.project, null, 'the default installation home is not a project')
+          assert.strictEqual(info.trust, null)
+        }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.live('a project whose .claude/ or .codex/ holds hooks needs trust; settings without hooks do not; an edited hook asks again', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

@@ -740,13 +740,17 @@ export const maoCommandFor = Effect.fn('runtime mao command')(function* (options
 /**
  * Whether the project's `.maocode/` is the installation home itself (`mao` run in `$HOME`): its config, profiles and
  * plugins already load as the installation's, and the rest is data (the database, caches, CLI profiles), so the project
- * layer adds nothing and trust reads none of it. `runtimePaths` never returns such a directory as the project.
+ * layer adds nothing and trust reads none of it. `runtimePaths` never returns such a directory as the project. `$HOME`
+ * is never a project either, even under another `MAOCODE_HOME`: its `.maocode/` is the default installation's data.
  */
 export const isInstallationHome = Effect.fn('runtime project is home')(function* (options: { readonly home: string; readonly project: string }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+  const userHome = yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
   const canonical = (directory: string) => fs.realPath(directory).pipe(Effect.catchTag('PlatformError', () => Effect.succeed(path.resolve(directory))))
-  return (yield* canonical(path.join(options.project, '.maocode'))) === (yield* canonical(options.home))
+  const own = yield* canonical(path.join(options.project, '.maocode'))
+  if (own === (yield* canonical(options.home))) return true
+  return Option.isSome(userHome) && own === (yield* canonical(path.join(userHome.value, '.maocode')))
 })
 
 /** The installation document: where it lives, what it holds (`{}` when absent) and its decoded value. */
