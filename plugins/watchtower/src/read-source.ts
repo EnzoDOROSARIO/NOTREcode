@@ -69,8 +69,8 @@ export const readSource = (context: ReaderContext, source: Source, options: { re
                 Effect.sync(() => {
                   warnings.push(
                     error.message === 'has uncommitted changes'
-                      ? `${local} has uncommitted changes, so it is read as it stands; commit or remove them, or unset sources[${source.id}].refreshLocal`
-                      : `\`${error.command}\` failed (${error.message}), so ${local} is read as it stands; check the network, or unset sources[${source.id}].refreshLocal`,
+                      ? `${source.localPath} has uncommitted changes, so it is read as it stands; commit or remove them, or unset sources[${source.id}].refreshLocal`
+                      : `\`${error.command}\` failed (${error.message}), so ${source.localPath} is read as it stands; check the network, or unset sources[${source.id}].refreshLocal`,
                   )
                 }),
               ),
@@ -78,7 +78,7 @@ export const readSource = (context: ReaderContext, source: Source, options: { re
           return local
         }
         if (source.repo === undefined) {
-          warnings.push(`${local} does not exist; set sources[${source.id}].localPath to an existing checkout, or add a \`repo\` to clone`)
+          warnings.push(`${source.localPath} does not exist; set sources[${source.id}].localPath to an existing checkout, or add a \`repo\` to clone`)
           return null
         }
       }

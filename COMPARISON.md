@@ -488,7 +488,7 @@ Changelog v2.4.1 — 2026-11-23:
 
 first scan; 0 notable.
 
-- ⚠ /home/astahmer/.local/share/pnpm/global/v11/f168-18e759269c376b78-0/node_modules/.pnpm/@deepseek-ai+dsh-harness-dev-context@0.2.2-rc.2_@deepseek-ai+cordis@4.1.0_@deepseek-ai+_b18c3472807daeb7b82fb5fb158c59fc/node_modules/@deepseek-ai does not exist; set sources[dsh].localPath to an existing checkout, or add a `repo` to clone
+- ⚠ ~/.local/share/pnpm/global/v11/f168-18e759269c376b78-0/node_modules/.pnpm/@deepseek-ai+dsh-harness-dev-context@0.2.2-rc.2_@deepseek-ai+cordis@4.1.0_@deepseek-ai+_b18c3472807daeb7b82fb5fb158c59fc/node_modules/@deepseek-ai does not exist; set sources[dsh].localPath to an existing checkout, or add a `repo` to clone
 
 ### dshfiles
 

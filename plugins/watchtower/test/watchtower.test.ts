@@ -51,6 +51,17 @@ const fixtureWorld = Effect.gen(function* () {
 })
 
 describe('watchtower', () => {
+  it.effect('names a missing local checkout as configured, never with the home it expanded to', () =>
+    Effect.gen(function* () {
+      const home = yield* temporaryDirectory
+      const kernel = yield* makeKernel([watchtowerPlugin({ home, sources: [{ id: 'gone', name: 'Gone', localPath: '~/no-such-watchtower-checkout' }] })])
+      const scan = yield* kernel.invoke(watchtowerScan, { offline: true })
+      assert.deepStrictEqual(scan.sources[0]?.warnings, [
+        '~/no-such-watchtower-checkout does not exist; set sources[gone].localPath to an existing checkout, or add a `repo` to clone',
+      ])
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('scans fixture projects and builds the feature map, with ours from the live registry', () =>
     Effect.gen(function* () {
       const world = yield* fixtureWorld
