@@ -291,7 +291,11 @@ const pureCalls = [
 // 37 320 → 37 400 for additions A1–A2: the registry's menu entry and file opener maps; 37 331 B gz measured on cachyos.
 // 37 400 → 37 500 for a phone header's pinned items past its measured room folding into its menu (`fold.pinnedShown`,
 // the hidden marker): 37 472 B gz measured on cachyos.
-export const layoutBudgets = { eagerGzipBytes: 38_700 } as const
+// 38 700 → 38 800 on 2026-12-11 for the question card's waiting tab: the registry's ApprovalView map and its sources
+// branch (~50 B) and the tab's still amber mark (36 B). `node packages/docklayout/test/print-bundle-size.ts` measures
+// 38 535 B on main@origin 52e03e3d and 38 621 B after (+86) on this Mac; folding the busy and waiting marks into one
+// branch measured worse (38 633 B). ~100 B over this Mac for the lander.
+export const layoutBudgets = { eagerGzipBytes: 38_800 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
