@@ -642,6 +642,7 @@ returns to the gate once it waits on a signal inside a budget the shared host ca
 whole file: a `name` entry keeps its siblings in the gate's run, so a file whose siblings are as load-sensitive takes the
 whole file. The setup screen was quarantined here the same day and left within the hour: its boot now waits on the app
 code's first answer (`runTui`'s `onLive`) instead of polling for a frame, which is what the row recorded.
+| Q4 | The exposed-snapshot generator never writes a table that lost an enabled built-in's operations: it fails naming the plugin | [tooling/cli-exposed-snapshot/main.ts](../tooling/cli-exposed-snapshot/main.ts), [tooling/cli-exposed-snapshot/coverage.ts](../tooling/cli-exposed-snapshot/coverage.ts) | The guard and its failing-first test exist (an enabled built-in declaring operations must appear, matched by its operation origin and, without one, by the declared prefix), but the loss was never reproduced: `web-tools` once lost every row while enabled, and the planned 20-run determinism loop produced no result (2026-12-08, `~/fleet/ci/snaptest` held only an rsync). | (c) on cachyos, in a throwaway copy: `cp apps/cli/src/exposed/builtin-operations.gen.ts .tmp/snapshot.expected; for i in $(seq 20); do node tooling/cli-exposed-snapshot/main.ts |     | break; cmp -s apps/cli/src/exposed/builtin-operations.gen.ts .tmp/snapshot.expected |     | { echo "run $i differed"; break; }; done` — a failing run names the plugin, a differing table is the bug; only 20 recorded runs close the row. |
 
 ## SR — Session record and offline replay
 
