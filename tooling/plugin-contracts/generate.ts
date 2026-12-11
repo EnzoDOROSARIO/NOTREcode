@@ -51,6 +51,8 @@ export const contractModules: ReadonlyArray<ContractModule> = [
   { package: '@maocode/models', subpath: 'contracts' },
   { package: '@maocode/tools-core', subpath: 'contracts', array: 'toolOperations' },
   { package: '@maocode/tools-core', subpath: 'contracts', array: 'approvalOperations' },
+  // Opening any file on the machine (owner round 108): `mao ops run fs.open`, reachable from the owner's page too.
+  { package: '@maocode/tools-core', subpath: 'contracts', array: 'anyPathOperations' },
   { package: '@maocode/instructions', subpath: 'contracts' },
   { package: '@maocode/memory', subpath: 'contracts' },
   { package: '@maocode/relay', subpath: 'contracts' },

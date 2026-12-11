@@ -27,6 +27,22 @@ export type Access = 'read' | 'write'
  * the root is accepted inside a read root, except under a hidden folder at its top (`~/.ssh`) or in a `.env` file; its
  * `relative` is then the absolute path, since no workspace path names it.
  */
+/**
+ * `absolute` as `/`-separated segments of `root` (`.` for the root itself), or `undefined` outside it. Lexical: the
+ * caller resolves symbolic links first when it must.
+ */
+export const insideRoot = (path: Path.Path, root: string, absolute: string): string | undefined => {
+  const relative = path.relative(root, absolute)
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative)) ? relative.split(path.sep).join('/') || '.' : undefined
+}
+
+/**
+ * A path under a read root or a volume that stays closed: a hidden folder or file at its top, or a `.env` file anywhere.
+ * The one guard `fs.read` and `fs.open` share, so opening any file cannot become a way around the file tools.
+ */
+export const isClosedRelative = (path: Path.Path, relative: string) =>
+  (relative !== '.' && relative.startsWith('.')) || /^\.env(?:\..*)?$/u.test(path.basename(relative))
+
 export const makeResolver = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -49,10 +65,7 @@ export const makeResolver = Effect.gen(function* () {
       hint: "If it is this thread's JJ workspace, `workspaces.remove` with `force: true` and `confirm: true` forgets it and `workspaces.create` makes a new one; otherwise create the directory or fix the configured project path.",
     })
 
-  const inside = (root: string, absolute: string) => {
-    const relative = path.relative(root, absolute)
-    return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative)) ? relative.split(path.sep).join('/') || '.' : undefined
-  }
+  const inside = (root: string, absolute: string) => insideRoot(path, root, absolute)
 
   /** Real path of the nearest existing ancestor, with the missing tail appended. */
   const realOfNearest = (absolute: string): Effect.Effect<string | undefined, PlatformError.PlatformError> =>
@@ -67,7 +80,7 @@ export const makeResolver = Effect.gen(function* () {
     })
 
   /** A path under a read root that stays closed: a hidden folder or file at its top, or a `.env` file anywhere. */
-  const closed = (relative: string) => (relative !== '.' && relative.startsWith('.')) || /^\.env(?:\..*)?$/u.test(path.basename(relative))
+  const closed = (relative: string) => isClosedRelative(path, relative)
 
   /**
    * The read root that holds what `absolute` really names (a link inside the workspace counts where it leads), or

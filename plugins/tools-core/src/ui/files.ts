@@ -14,8 +14,8 @@ import { iconMasks } from '@maocode/web-plugin/icons'
 import { PanelParts } from '@maocode/web-plugin/panel'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
-import { Effect, Schema, Stream } from 'effect'
-import { FsEntry, fsList, fsMentions, fsReadImage, fsReadText, FsWatchEvent, fsWatch, fsWrite } from '../contracts.ts'
+import { Effect, Option, Schema, Stream } from 'effect'
+import { AnyEntry, FsEntry, fsBrowseRoots, fsList, fsMentions, fsOpen, fsReadImage, fsReadText, FsWatchEvent, fsWatch, fsWrite } from '../contracts.ts'
 import { FileIcons } from './file-icons.ts'
 import { FilesPackage } from './files-package.ts'
 import { type ChangeBlock, type ChangedFolder, type DeletedLine, FilesText, type Match } from './files-text.ts'
@@ -138,6 +138,27 @@ const DocStatus = Schema.Literals(['none', 'loading', 'text', 'image', 'binary',
 const FileView = Schema.Literals(['preview', 'source'])
 
 const ChangesAs = Schema.Literals(['list', 'tree'])
+
+/** The folder opened outside the workspace (`browseDir`): its one level of entries, or why it could not be read. */
+const BrowseState = Schema.Struct({
+  status: Schema.Literals(['idle', 'loading', 'loaded', 'failed']),
+  entries: Schema.Array(AnyEntry),
+  truncated: Schema.Boolean,
+  error: Schema.String,
+})
+type BrowseState = typeof BrowseState.Type
+
+/** What 'Browse…' starts from: the server's home folder and its mounted volumes (`fs.browseRoots`). */
+const RootsState = Schema.Struct({
+  status: Schema.Literals(['idle', 'loading', 'loaded', 'failed']),
+  home: Schema.String,
+  volumes: Schema.Array(Schema.Struct({ name: Schema.String, path: Schema.String })),
+  error: Schema.String,
+})
+type RootsState = typeof RootsState.Type
+
+const idleRoots: RootsState = { status: 'idle', home: '', volumes: [], error: '' }
+const idleBrowse: BrowseState = { status: 'idle', entries: [], truncated: false, error: '' }
 
 /** The open file's text as the one highlighter coloured it: lines of tokens (`@maocode/web-plugin/highlight`). */
 const HighlightedLines = Schema.Array(Schema.Array(Schema.Struct({ text: Schema.String, tone: Schema.NullOr(Schema.Literals(Highlight.tones)) })))
@@ -265,6 +286,34 @@ export const FilesMessage = UiSchema.TaggedEnum({
   /** `fs.watch` on the open file or an open folder: `Changed` reloads it in place. */
   Watched: { path: Schema.String, event: FsWatchEvent },
   WatchFailed: {},
+  /** A folder outside the workspace opened (`fs.open` on a directory): the tree shows it, one level. */
+  Browsed: { path: Schema.String, parent: Schema.NullOr(Schema.String), home: Schema.String, entries: Schema.Array(AnyEntry), truncated: Schema.Boolean },
+  /** A file outside the workspace opened: read-only unless it lives inside it. */
+  OpenedAny: {
+    /** What was asked for (`~/notes/a.md`), to match the file the viewer waits on; `path` is what the server expanded. */
+    requested: Schema.String,
+    path: Schema.String,
+    home: Schema.String,
+    insideWorkspace: Schema.Boolean,
+    kind: Schema.Literals(['text', 'image', 'binary']),
+    text: Schema.NullOr(Schema.String),
+    mediaType: Schema.NullOr(Schema.String),
+    base64: Schema.NullOr(Schema.String),
+    bytes: Schema.Int,
+  },
+  AnyFailed: { path: Schema.String, message: Schema.String },
+  /** The 'Browse…' root list opened or closed. */
+  ClickedBrowse: {},
+  LoadedRoots: { home: Schema.String, volumes: Schema.Array(Schema.Struct({ name: Schema.String, path: Schema.String })) },
+  RootsFailed: { message: Schema.String },
+  /** A root, a recent folder, a browsed folder or an absolute breadcrumb pressed: that folder enters the browse tree. */
+  PickedRoot: { path: Schema.String },
+  ClickedBrowseFolder: { path: Schema.String },
+  ClickedBrowseFile: { path: Schema.String },
+  /** Back up one folder in the browsed tree. */
+  ClickedBrowseUp: {},
+  /** Back to the thread's workspace tree. */
+  ClosedBrowse: {},
 })
 type FilesMessage = typeof FilesMessage.Type
 
@@ -331,6 +380,18 @@ const FilesModel = Schema.Struct({
   commentError: Schema.String,
   /** Where the last Send went, said in the bar until the next comment; `''` before any. */
   sentTo: Schema.String,
+  /** The folder outside the workspace the tree shows (`''`: the thread's workspace). */
+  browseDir: Schema.String,
+  /** Its parent, or null at the file system root. */
+  browseParent: Schema.NullOr(Schema.String),
+  browse: BrowseState,
+  roots: RootsState,
+  /** The 'Browse…' root list is open under the tree bar. */
+  rootsOpen: Schema.Boolean,
+  /** Folders opened on this device, newest first (VS Code's Open Recent, kept in this browser). */
+  recent: Schema.Array(Schema.String),
+  /** The open file sits outside the thread's workspace: no Edit, as VS Code opens it read-only outside its folder. */
+  readOnly: Schema.Boolean,
 })
 type FilesModel = typeof FilesModel.Type
 
@@ -425,6 +486,64 @@ export class OpenFile extends Command.Service<OpenFile>()('files-island/OpenFile
 }
 
 /**
+ * Open any path on the machine (`fs.open`, owner-only): a folder answers its entries one level, a file its text or image.
+ * The same command serves a typed `/…` or `~/…` path, a picked root, a recent folder and a browsed row.
+ */
+export class OpenPath extends Command.Service<OpenPath>()('files-island/OpenPath', {
+  args: { thread: Schema.String, path: Schema.String },
+  success: FilesMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ thread, path }) =>
+        client.invoke(fsOpen, thread === '' ? { path } : { path, thread }).pipe(
+          Effect.match({
+            onSuccess: opened =>
+              opened.kind === 'directory'
+                ? FilesMessage.Browsed({
+                    path: opened.path,
+                    parent: opened.parent,
+                    home: opened.home,
+                    entries: opened.entries,
+                    truncated: opened.truncated,
+                  })
+                : FilesMessage.OpenedAny({
+                    requested: path,
+                    path: opened.path,
+                    home: opened.home,
+                    insideWorkspace: opened.insideWorkspace,
+                    kind: opened.kind,
+                    text: opened.text,
+                    mediaType: opened.mediaType,
+                    base64: opened.base64,
+                    bytes: opened.bytes,
+                  }),
+            onFailure: error => FilesMessage.AnyFailed({ path, message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** Where 'Browse…' starts (`fs.browseRoots`): the server's home folder and its mounted volumes. */
+export class LoadRoots extends Command.Service<LoadRoots>()('files-island/LoadRoots', { args: {}, success: FilesMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        client.invoke(fsBrowseRoots, {}).pipe(
+          Effect.match({
+            onSuccess: roots => FilesMessage.LoadedRoots({ home: roots.home, volumes: roots.volumes }),
+            onFailure: error => FilesMessage.RootsFailed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/**
  * Save (`fs.write`): refused when the file changed since this panel read it. `overwrite` reads it again first, so the
  * write replaces what is on disk now: the person chose to.
  */
@@ -452,7 +571,7 @@ export class SaveFile extends Command.Service<SaveFile>()('files-island/SaveFile
  * a build or another editor shows here without Refresh. A refused or failed watch leaves Refresh as the way.
  */
 const watchedPaths = (model: FilesModel): ReadonlyArray<string> =>
-  model.thread === ''
+  model.thread === '' || model.browseDir !== ''
     ? []
     : [...new Set([...model.expanded.filter(folder => model.dirs[folder]?.status === 'loaded'), ...(model.file === '' ? [] : [model.file])])]
 
@@ -718,6 +837,63 @@ const loadingDir: DirState = { status: 'loading', entries: [], truncated: false,
 
 const clearedQuery = { query: '', results: [], resultCursor: 0, resultsError: '' } as const
 
+/** Whether Go to file's text names a place on the machine rather than a workspace path (VS Code's Quick Open does both). */
+const isAnyPath = (typed: string) => typed.startsWith('/') || typed === '~' || typed.startsWith('~/')
+
+/** The folder holding an absolute path; `/` for the root itself. */
+const anyFolderOf = (path: string) => (path === '/' ? '/' : path.slice(0, Math.max(1, path.lastIndexOf('/'))))
+
+/**
+ * The folders opened on this device, newest first: VS Code's Open Recent is per profile, and nothing is written on the
+ * server, where the feature is read-only by default.
+ */
+const recentKey = 'maocode.files.recentFolders'
+const RecentFolders = Schema.fromJsonString(Schema.Array(Schema.String))
+const recentFolders = (): ReadonlyArray<string> => {
+  try {
+    const raw = globalThis.localStorage?.getItem(recentKey)
+    if (raw === null || raw === undefined) return []
+    const parsed = Schema.decodeUnknownOption(RecentFolders)(raw)
+    return Option.isSome(parsed) ? parsed.value.slice(0, 8) : []
+  } catch {
+    return []
+  }
+}
+const rememberFolder = (folder: string): ReadonlyArray<string> => {
+  const next = [folder, ...recentFolders().filter(each => each !== folder)].slice(0, 8)
+  try {
+    globalThis.localStorage?.setItem(recentKey, JSON.stringify(next))
+  } catch {
+    // A private window without storage keeps the list for this session only.
+  }
+  return next
+}
+
+/** A folder outside the workspace enters the tree (`fs.open` on a directory), and joins Recent. */
+const browseTo = ($: Step, path: string): Step =>
+  $.evolve({ pane: 'tree', showTree: true, rootsOpen: false, browse: { status: 'loading', entries: [], truncated: false, error: '' } }).run(
+    OpenPath.make({ thread: $.model.thread, path }),
+  )
+
+/** A file anywhere opens in the viewer (`fs.open`); read-only when it is outside the thread's workspace. */
+const openAnyPath = ($: Step, path: string): Step => {
+  if (dirty($.model)) return $.evolve({ notice: 'Save or cancel the edit first.' })
+  return $.evolve({
+    ...clearedQuery,
+    file: path,
+    line: 0,
+    pane: 'file',
+    doc: 'loading',
+    error: '',
+    editing: false,
+    conflict: false,
+    diff: false,
+    view: 'preview',
+    readOnly: true,
+    rootsOpen: false,
+  }).run(OpenPath.make({ thread: $.model.thread, path }))
+}
+
 /** The text the viewer draws: the draft while editing, else the file. */
 const shownText = (model: FilesModel) => (model.editing ? model.draft : model.text)
 
@@ -813,7 +989,10 @@ const statusOf = (model: FilesModel) => {
   if (model.conflict) return 'Changed on disk'
   if (dirty(model)) return 'Unsaved'
   if (model.editing) return 'Editing'
-  if (model.doc === 'text' || model.doc === 'image' || model.doc === 'binary') return model.notice === '' ? formatBytes(model.bytes) : model.notice
+  if (model.doc === 'text' || model.doc === 'image' || model.doc === 'binary') {
+    const size = formatBytes(model.bytes)
+    return model.notice !== '' ? model.notice : model.readOnly ? `${size} · read-only` : size
+  }
   return ''
 }
 
@@ -939,6 +1118,8 @@ const styles = {
     paneNarrow: { display: 'none' },
   }),
   crumbSep: css.class({ flex: 'none', color: 'fg-subtle', paddingInline: 0.25, paneNarrow: { display: 'none' } }),
+  /** The folder the browsed tree shows keeps its name while the folders above it give way (Finder's title). */
+  crumbCurrent: css.class({ flex: '0 0 auto', maxWidth: '60%', color: 'fg', fontWeight: 'medium' }),
   crumbFile: css.class({ flex: '0 1 auto', minWidth: 0, paddingInline: 0.5, color: 'fg', fontWeight: 'medium' }),
   pressed: css.class({ backgroundColor: 'bg-active', color: 'fg' }),
   treeBody: css.class({ flex: '1 1 0px', minHeight: 0, overflow: 'auto', paddingBlock: 0.5, paddingInline: 0.5 }),
@@ -956,6 +1137,35 @@ const styles = {
   chevron: css.class({ color: 'fg-subtle', width: '12px', height: '12px' }),
   spacer: css.class({ display: 'inline-flex', flex: 'none', width: '12px' }),
   note: css.class({ margin: 0, paddingInline: 1, paddingBlock: 0.5, fontSize: 'sm', color: 'fg-muted' }),
+  /** The browsed folder's absolute path, one line under the tree bar (Finder's column title, GitHub's path). */
+  browseCrumbs: css.class({
+    display: 'flex',
+    flex: 'none',
+    alignItems: 'center',
+    minWidth: 0,
+    paddingInline: 1,
+    paddingBlock: 0.5,
+    overflow: 'hidden',
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+  }),
+  /** 'Browse…' open: the roots list under the tree bar, scrolling on a long list of volumes or recent folders. */
+  roots: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    flex: 'none',
+    gap: 0.25,
+    maxHeight: '50%',
+    overflow: 'auto',
+    paddingBlock: 0.5,
+    paddingInline: 0.5,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+  }),
+  /** A group of roots (Home, Volumes, Recent), as Finder's sidebar names its sections. */
+  rootLabel: css.class({ margin: 0, paddingInline: 1, paddingBlock: 0.25, fontSize: 'xs', color: 'fg-muted' }),
   failed: css.class({ margin: 0, paddingInline: 1, paddingBlock: 0.5, fontSize: 'sm', color: 'danger-ink' }),
   banner: css.class({
     display: 'flex',
@@ -1301,6 +1511,10 @@ const styles = {
   changesBar: css.class({ display: 'flex', alignItems: 'center', flex: 'none', paddingInline: 1, paddingTop: 1 }),
   resultFolder: css.class({ flex: '1 1 0px', minWidth: 0, fontSize: 'sm', color: 'fg-subtle' }),
   meta: css.class({ flex: 'none', fontSize: 'xs', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums', paneNarrow: { display: 'none' } }),
+  /** Read-only, where the size line gives way to a narrow pane: a phone still says the file cannot be edited. */
+  narrowMeta: css.class({ display: 'none', flex: 'none', fontSize: 'xs', color: 'fg-subtle', paneNarrow: { display: 'inline' } }),
+  /** `..`'s arrow points up, in the chevron's slot, so the row lines up with the entries under it. */
+  upArrow: css.class({ flex: 'none', width: '16px', height: '16px', color: 'fg-muted', transform: 'rotate(90deg)' }),
   /**
    * GitHub's rendered README: a readable measure (880 px), 14 px prose at a relaxed leading, h1 and h2 over a hairline,
    * the shared Markdown renderer's blocks (highlighted code, tables, safe links) inside.
@@ -1923,13 +2137,16 @@ const markdownRefs = (h: H, model: FilesModel): MarkdownRefs<FilesMessage> => ({
 
 /** The open file as a document: a Markdown file rendered as GitHub renders a README, a package.json as its project page. */
 const documentView = (h: H, model: FilesModel) => {
-  if (renderedKind(model.file) === 'package')
+  if (renderedKind(model.file) === 'package') {
+    const folder = folderOf(model.file)
+    const siblings = model.dirs[folder]?.entries ?? (model.browseDir === folder ? model.browse.entries : [])
     return FilesPackage.view(h, {
       text: model.text,
-      folder: folderOf(model.file),
-      siblings: (model.dirs[folderOf(model.file)]?.entries ?? []).map(entry => entry.name),
+      folder,
+      siblings: siblings.map(entry => entry.name),
       run: command => FilesMessage.ClickedRun({ command }),
     })
+  }
   return h.article
     .attr('data-files-markdown', model.file)
     .attr('aria-label', model.file)
@@ -1940,7 +2157,7 @@ const documentView = (h: H, model: FilesModel) => {
 }
 
 const actions = (h: H, model: FilesModel) => {
-  if (model.doc !== 'text') return []
+  if (model.doc !== 'text' || model.readOnly) return []
   if (!model.editing)
     return [
       h.button
@@ -1975,43 +2192,270 @@ const treeClass = (model: FilesModel) => {
   return model.pane === 'tree' ? styles.tree.narrowOnly : styles.tree.none
 }
 
+/**
+ * An absolute path as its root (`~` under the server's home, as a shell prompt shows it, else `/`) and the folders below
+ * it, each with the absolute path it opens. The last two folders stay when a narrow column cannot hold them all.
+ */
+const machineCrumbs = (absolute: string, home: string) => {
+  const underHome = home !== '' && home !== '/' && (absolute === home || absolute.startsWith(`${home}/`))
+  const base = underHome ? home : ''
+  const rest = absolute
+    .slice(base.length)
+    .split('/')
+    .filter(segment => segment !== '')
+  const folders = rest.map((segment, index) => ({ segment, path: `${base}/${rest.slice(0, index + 1).join('/')}` }))
+  return { root: underHome ? { label: '~', path: home } : { label: '/', path: '/' }, folders }
+}
+
+/** The browsed folder as one button per folder of its absolute path (Finder's column title, GitHub's breadcrumbs). */
+const browseCrumbs = (h: H, model: FilesModel) => {
+  const { root, folders } = machineCrumbs(model.browseDir, model.roots.home)
+  // A 260 px tree column keeps the last two folders: the first ones give way, as VS Code's breadcrumbs do.
+  const kept = folders.length > 2 ? folders.slice(-2) : folders
+  return h.nav
+    .attr('data-files-browse-crumbs', '')
+    .attr('aria-label', model.browseDir)
+    .attr('data-tip', model.browseDir)
+    .class(styles.crumbs)
+    .children(
+      h.button
+        .key(root.path)
+        .attr('type', 'button')
+        .attr('data-files-browse-crumb', root.path)
+        .attr('data-tip', `Browse ${root.path}`)
+        .class(classes(styles.crumb, root.path === model.browseDir && styles.crumbCurrent, truncate))
+        .on('click', FilesMessage.PickedRoot({ path: root.path }))
+        .children(root.label),
+      root.label === '~' && kept.length > 0 ? h.span.key('~/').attr('aria-hidden', 'true').class(styles.crumbSep).children('/') : null,
+      folders.length > kept.length ? h.span.key('…').attr('aria-hidden', 'true').class(styles.crumbSep).children('…/') : null,
+      ...kept.flatMap(({ segment, path }, index) => {
+        return [
+          h.button
+            .key(path)
+            .attr('type', 'button')
+            .attr('data-files-browse-crumb', path)
+            .attr('data-tip', `Open ${path}`)
+            .class(classes(styles.crumb, index === kept.length - 1 && styles.crumbCurrent, truncate))
+            .on('click', FilesMessage.PickedRoot({ path }))
+            .children(segment),
+          index === kept.length - 1 ? null : h.span.key(`${path}/`).attr('aria-hidden', 'true').class(styles.crumbSep).children('/'),
+        ]
+      }),
+    )
+}
+
+/** One entry of the browsed folder: a folder drills down, a file opens; a closed one says the file tools keep it shut. */
+const browseRow = (h: H, model: FilesModel, entry: AnyEntry) => {
+  const open = entry.path === model.file
+  return h.li
+    .key(entry.path)
+    .attr('role', 'treeitem')
+    .attr('aria-expanded', entry.kind === 'directory' ? 'false' : undefined)
+    .children(
+      h.button
+        .attr('type', 'button')
+        .attr('data-files-browse-entry', entry.path)
+        .attr('data-tip', entry.closed ? 'Kept closed: may hold secrets' : entry.path)
+        .attr('tabindex', entry.path === model.cursor || (open && model.cursor === '') ? '0' : '-1')
+        .attr('aria-current', String(open))
+        .disabled(entry.closed)
+        .class(classes(open ? styles.rowActive : styles.row, entry.closed && styles.rowIgnored))
+        .on('click', entry.kind === 'directory' ? FilesMessage.ClickedBrowseFolder({ path: entry.path }) : FilesMessage.ClickedBrowseFile({ path: entry.path }))
+        .children(
+          h.span.attr('aria-hidden', 'true').class(classes(entry.kind === 'directory' ? iconMasks.chevron : iconMasks.file, styles.chevron)),
+          entry.closed
+            ? h.span.attr('aria-hidden', 'true').attr('data-files-closed', '').class(classes(iconMasks.key, styles.icon))
+            : typedIcon(
+                h,
+                entry.kind === 'directory'
+                  ? { className: FileIcons.folder({ path: entry.path, open: false, ignored: false }), kind: 'folder' }
+                  : FileIcons.file({ path: entry.path, ignored: false }),
+              ),
+          h.span.class(truncate).children(entry.name),
+        ),
+    )
+}
+
+/** The browsed folder's one level of rows, with `..` for the folder above it (Finder's column view, File Browser). */
+const browseRows = (h: H, model: FilesModel) => {
+  if (model.browse.status === 'loading') return [h.li.key('loading').attr('role', 'none').class(styles.note).children('Reading…')]
+  if (model.browse.status === 'failed') return [h.li.key('failed').attr('role', 'none').class(styles.failed).children(model.browse.error)]
+  return [
+    ...(model.browseParent === null
+      ? []
+      : [
+          h.li
+            .key('..')
+            .attr('role', 'treeitem')
+            .children(
+              h.button
+                .attr('type', 'button')
+                .attr('data-files-browse-up', model.browseParent)
+                .attr('data-tip', `Up to ${model.browseParent}`)
+                .attr('tabindex', '-1')
+                .class(styles.row)
+                .on('click', FilesMessage.ClickedBrowseUp())
+                .children(h.span.attr('aria-hidden', 'true').class(classes(iconMasks.arrowLeft, styles.upArrow)), h.span.class(truncate).children('..')),
+            ),
+        ]),
+    ...model.browse.entries.map(entry => browseRow(h, model, entry)),
+    ...(model.browse.status === 'loaded' && model.browse.entries.length === 0
+      ? [h.li.key('empty').attr('role', 'none').class(styles.note).children('Empty folder')]
+      : []),
+    ...(model.browse.truncated ? [h.li.key('more').attr('role', 'none').class(styles.note).children('More entries than drawn.')] : []),
+  ]
+}
+
+/** 'Browse…' open: the home folder, every mounted volume and the folders opened recently on this device. */
+const rootsPicker = (h: H, model: FilesModel) => {
+  if (!model.rootsOpen) return null
+  const rootRow = (input: { readonly path: string; readonly label: string; readonly icon: string; readonly shown?: string }) =>
+    h.li
+      .key(`${input.icon}:${input.path}`)
+      .attr('role', 'none')
+      .children(
+        h.button
+          .attr('type', 'button')
+          .attr('data-files-root', input.path)
+          .attr('data-tip', input.path)
+          .class(classes(styles.row, phoneTargets))
+          .on('click', FilesMessage.PickedRoot({ path: input.path }))
+          .children(
+            h.span.attr('aria-hidden', 'true').class(classes(input.icon, styles.icon)),
+            h.span.class(truncate).children(input.label),
+            h.span.class(classes(styles.resultFolder, truncate)).children(input.shown ?? input.path),
+          ),
+      )
+  return h.div
+    .attr('data-files-roots', '')
+    .attr('role', 'group')
+    .attr('aria-label', 'Browse folders on this machine')
+    .class(styles.roots)
+    .children(
+      model.roots.status === 'failed' ? h.p.class(styles.failed).children(model.roots.error) : null,
+      model.roots.status === 'loading' ? h.p.class(styles.note).children('Looking for folders…') : null,
+      ...(model.roots.status !== 'loaded'
+        ? []
+        : [
+            // One group needs no heading: Home names itself on its row (Finder's sidebar heads only its sections).
+            model.roots.volumes.length === 0 && model.recent.length === 0 ? null : h.p.key('home').class(styles.rootLabel).children('Home'),
+            h.ul
+              .key('home-list')
+              .attr('role', 'list')
+              .class(styles.group)
+              .children(rootRow({ path: model.roots.home, label: 'Home', icon: iconMasks.home, shown: '~' })),
+            ...(model.roots.volumes.length === 0
+              ? []
+              : [
+                  h.p.key('volumes').class(styles.rootLabel).children('Volumes'),
+                  h.ul
+                    .key('volume-list')
+                    .attr('role', 'list')
+                    .class(styles.group)
+                    .children(...model.roots.volumes.map(volume => rootRow({ path: volume.path, label: volume.name, icon: iconMasks.folder }))),
+                ]),
+            ...(model.recent.length === 0
+              ? []
+              : [
+                  h.p.key('recent').class(styles.rootLabel).children('Recent'),
+                  h.ul
+                    .key('recent-list')
+                    .attr('role', 'list')
+                    .class(styles.group)
+                    .children(
+                      ...model.recent.map(folder =>
+                        rootRow({ path: folder, label: folder.slice(folder.lastIndexOf('/') + 1) || folder, icon: iconMasks.clock }),
+                      ),
+                    ),
+                ]),
+          ]),
+    )
+}
+
 const treeColumn = (h: H, model: FilesModel) =>
   h.div
     .attr('data-files-tree-column', '')
     .class(treeClass(model))
     .children(
-      h.div
-        .class(classes(styles.treeBar, phoneTargets))
-        .children(
-          queryField(h, model),
-          changedToggle(h, model),
-          h.button
-            .attr('type', 'button')
-            .attr('data-files-action', 'refresh')
-            .attr('aria-label', 'Refresh files')
-            .attr('data-tip', 'Refresh files')
-            .class(buttonClasses.iconSm)
-            .on('click', FilesMessage.ClickedRefresh())
-            .children(h.span.attr('aria-hidden', 'true').class(iconMasks.refresh)),
-        ),
-      listsChanges(model)
-        ? changedList(h, model)
-        : model.query === ''
-          ? h.nav
-              .attr('data-files-tree', '')
-              .attr('aria-label', 'Workspace files')
-              .on('keydown', payload => panelKey(payload) ?? (isTreeKey(payload.key) ? FilesMessage.PressedTreeKey({ key: payload.key }) : undefined), {
-                preventDefault: true,
-              })
-              .class(classes(styles.treeBody, phoneTargets))
-              .children(
-                h.ul
-                  .attr('role', 'tree')
-                  .class(styles.group)
-                  .children(...folderRows(h, model, '', 0, cursorOf(model))),
-              )
-          : results(h, model),
+      h.div.class(classes(styles.treeBar, phoneTargets)).children(
+        queryField(h, model),
+        ...(model.browseDir === ''
+          ? [
+              changedToggle(h, model),
+              h.button
+                .attr('type', 'button')
+                .attr('data-files-action', 'browse')
+                .attr('aria-haspopup', 'true')
+                .attr('aria-expanded', String(model.rootsOpen))
+                .attr('aria-label', 'Browse folders on this machine')
+                .attr('data-tip', 'Browse… home, volumes and recent folders')
+                .class(classes(buttonClasses.iconSm, model.rootsOpen && styles.pressed))
+                .on('click', FilesMessage.ClickedBrowse())
+                .children(h.span.attr('aria-hidden', 'true').class(iconMasks.folder)),
+              h.button
+                .attr('type', 'button')
+                .attr('data-files-action', 'refresh')
+                .attr('aria-label', 'Refresh files')
+                .attr('data-tip', 'Refresh files')
+                .class(buttonClasses.iconSm)
+                .on('click', FilesMessage.ClickedRefresh())
+                .children(h.span.attr('aria-hidden', 'true').class(iconMasks.refresh)),
+            ]
+          : [
+              h.button
+                .attr('type', 'button')
+                .attr('data-files-action', 'browse-up')
+                .attr('aria-label', model.browseParent === null ? 'No folder above' : `Up to ${model.browseParent}`)
+                .attr('data-tip', model.browseParent === null ? 'No folder above' : `Up to ${model.browseParent}`)
+                .class(buttonClasses.iconSm)
+                .disabled(model.browseParent === null)
+                .on('click', FilesMessage.ClickedBrowseUp())
+                .children(h.span.attr('aria-hidden', 'true').class(classes(iconMasks.chevronDown, styles.flip))),
+              h.button
+                .attr('type', 'button')
+                .attr('data-files-action', 'browse-close')
+                .attr('aria-label', 'Back to the project tree')
+                .attr('data-tip', 'Back to the project tree')
+                .class(buttonClasses.iconSm)
+                .on('click', FilesMessage.ClosedBrowse())
+                .children(h.span.attr('aria-hidden', 'true').class(iconMasks.close)),
+            ]),
+      ),
+      model.rootsOpen && model.query === '' ? rootsPicker(h, model) : null,
+      model.browseDir === '' || (model.rootsOpen && model.query === '') ? null : h.div.class(styles.browseCrumbs).children(browseCrumbs(h, model)),
+      treeBody(h, model),
     )
+
+/** Under the tree bar: nothing while the root list is open, else Go to file's results, the browsed folder or the project. */
+const treeBody = (h: H, model: FilesModel) => {
+  if (model.query !== '') return results(h, model)
+  if (model.rootsOpen) return null
+  if (model.browseDir !== '')
+    return h.nav
+      .attr('data-files-tree-browse', model.browseDir)
+      .attr('aria-label', model.browseDir)
+      .class(classes(styles.treeBody, phoneTargets))
+      .children(
+        h.ul
+          .attr('role', 'tree')
+          .class(styles.group)
+          .children(...browseRows(h, model)),
+      )
+  if (listsChanges(model)) return changedList(h, model)
+  return h.nav
+    .attr('data-files-tree', '')
+    .attr('aria-label', 'Workspace files')
+    .on('keydown', payload => panelKey(payload) ?? (isTreeKey(payload.key) ? FilesMessage.PressedTreeKey({ key: payload.key }) : undefined), {
+      preventDefault: true,
+    })
+    .class(classes(styles.treeBody, phoneTargets))
+    .children(
+      h.ul
+        .attr('role', 'tree')
+        .class(styles.group)
+        .children(...folderRows(h, model, '', 0, cursorOf(model))),
+    )
+}
 
 /** GitHub's pull request file tree: only the files the thread changed, with their count; pressed again, every file. */
 const changedToggle = (h: H, model: FilesModel) => {
@@ -2162,7 +2606,7 @@ const queryField = (h: H, model: FilesModel) =>
       .attr('aria-controls', 'files-results')
       .attr('aria-activedescendant', model.results[model.resultCursor] === undefined ? '' : `files-result-${model.resultCursor}`)
       .attr('aria-keyshortcuts', 'Meta+P Control+P')
-      .attr('placeholder', 'Go to file')
+      .attr('placeholder', 'Go to file or path')
       .attr('autocomplete', 'off')
       .attr('spellcheck', 'false')
       .class(styles.query)
@@ -2178,12 +2622,41 @@ const queryField = (h: H, model: FilesModel) =>
     model.query === '' ? h.kbd.attr('aria-hidden', 'true').class(styles.kbd).children('⌘P') : null,
   )
 
-const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')))
+const folderOf = (path: string) => (path.startsWith('/') ? anyFolderOf(path) : path.slice(0, Math.max(0, path.lastIndexOf('/'))))
 const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 
 /** The ranked paths, name first and its folder dimmed after it (VS Code's Quick Open rows); `:42` offers its line. */
 const results = (h: H, model: FilesModel) => {
   const { path, line } = parseQuery(model.query)
+  // A typed absolute or ~/ path names a place on the machine, not a workspace file: one row opens it, name first and
+  // its folder dimmed after it as every Quick Open row reads (a folder typed with a trailing `/` loses it from the name).
+  // Enter in the box opens it too.
+  if (isAnyPath(path)) {
+    const trimmed = path !== '~' && path.endsWith('/') ? path.slice(0, -1) : path
+    return h.ul
+      .attr('id', 'files-results')
+      .attr('role', 'listbox')
+      .attr('aria-label', 'Open this path')
+      .attr('data-files-results', '')
+      .attr('data-files-any-path', '')
+      .class(classes(styles.treeBody, phoneTargets))
+      .children(
+        h.li
+          .attr('id', 'files-result-0')
+          .attr('role', 'option')
+          .attr('aria-selected', 'true')
+          .attr('data-files-any-open', path)
+          .attr('data-tip', path)
+          .class(styles.rowActive)
+          .style({ paddingInlineStart: '8px' })
+          .on('click', FilesMessage.PickedRoot({ path }))
+          .children(
+            typedIcon(h, FileIcons.file({ path: trimmed, ignored: false })),
+            h.span.class(styles.resultName).children(path === '~' ? 'Home' : nameOf(trimmed)),
+            h.span.class(classes(styles.resultFolder, truncate)).children(path === '~' ? '~' : folderOf(trimmed)),
+          ),
+      )
+  }
   if (path === '')
     return h.div
       .attr('data-files-results', '')
@@ -2227,23 +2700,45 @@ const results = (h: H, model: FilesModel) => {
 
 /** The open file's path as one button per folder (each reveals it in the tree), then the file's own name. */
 const crumbs = (h: H, model: FilesModel) => {
-  const segments = model.file.split('/')
-  const name = segments.pop() ?? ''
+  // An absolute path (opened anywhere on the machine) starts at `~` or `/`, and its folders browse there, not in the
+  // workspace; only its last two folders stay, so the file's own name keeps its room.
+  const absolute = model.file.startsWith('/')
+  const machine = absolute ? machineCrumbs(model.file, model.roots.home) : undefined
+  const workspaceSegments = model.file.split('/')
+  const name = (absolute ? machine?.folders.at(-1)?.segment : workspaceSegments.at(-1)) ?? ''
+  const allFolders =
+    machine === undefined
+      ? workspaceSegments.slice(0, -1).map((segment, index) => ({ segment, path: workspaceSegments.slice(0, index + 1).join('/') }))
+      : machine.folders.slice(0, -1)
+  const folders = machine !== undefined && allFolders.length > 2 ? allFolders.slice(-2) : allFolders
   return h.nav
     .attr('data-files-crumbs', '')
     .attr('aria-label', model.file === '' ? 'No file open' : model.file)
     .class(styles.crumbs)
     .children(
-      ...segments.flatMap((segment, index) => {
-        const path = segments.slice(0, index + 1).join('/')
+      ...(machine === undefined
+        ? []
+        : [
+            h.button
+              .key(machine.root.path)
+              .attr('type', 'button')
+              .attr('data-files-crumb', machine.root.path)
+              .attr('data-tip', `Browse ${machine.root.path}`)
+              .class(classes(styles.crumb, truncate))
+              .on('click', FilesMessage.PickedRoot({ path: machine.root.path }))
+              .children(machine.root.label),
+            machine.root.label === '~' ? h.span.key('~/').attr('aria-hidden', 'true').class(styles.crumbSep).children('/') : null,
+            allFolders.length > folders.length ? h.span.key('…').attr('aria-hidden', 'true').class(styles.crumbSep).children('…/') : null,
+          ]),
+      ...folders.flatMap(({ segment, path }) => {
         return [
           h.button
             .key(path)
             .attr('type', 'button')
             .attr('data-files-crumb', path)
-            .attr('data-tip', `Show ${path} in the tree`)
+            .attr('data-tip', absolute ? `Browse ${path}` : `Show ${path} in the tree`)
             .class(classes(styles.crumb, truncate))
-            .on('click', FilesMessage.ClickedCrumb({ path }))
+            .on('click', absolute ? FilesMessage.PickedRoot({ path }) : FilesMessage.ClickedCrumb({ path }))
             .children(segment),
           h.span.key(`${path}/`).attr('aria-hidden', 'true').class(styles.crumbSep).children('/'),
         ]
@@ -2278,6 +2773,9 @@ const fileBar = (h: H, model: FilesModel) =>
     ),
     crumbs(h, model),
     h.span.attr('role', 'status').attr('data-files-state', '').class(styles.meta).children(statusOf(model)),
+    model.readOnly && (model.doc === 'text' || model.doc === 'image' || model.doc === 'binary')
+      ? h.span.attr('data-files-readonly', '').attr('aria-hidden', 'true').class(styles.narrowMeta).children('Read-only')
+      : null,
     viewToggle(h, model),
     diffButton(h, model),
     ...actions(h, model),
@@ -2453,22 +2951,38 @@ export const FilesNoDeps = FilesDef.make({
       sendingComments: false,
       commentError: '',
       sentTo: '',
+      browseDir: '',
+      browseParent: null,
+      browse: idleBrowse,
+      roots: idleRoots,
+      rootsOpen: false,
+      recent: [],
+      readOnly: false,
     }).run(StartFiles.make()),
   update: {
     Started: ($, { thread, file, line, diff, view, changesAs, goto }) => {
-      const started = $.evolve({ thread, diff, view, changesAs, dirs: { '': loadingDir }, changes: { status: 'loading', files: [], note: '' } }).run(
-        ListFolder.make({ thread, path: '' }),
-        LoadChanges.make({ thread }),
-        LoadDrafts.make({ thread }),
-      )
+      const started = $.evolve({
+        thread,
+        diff,
+        view,
+        changesAs,
+        dirs: { '': loadingDir },
+        changes: { status: 'loading', files: [], note: '' },
+        recent: [...recentFolders()],
+      }).run(ListFolder.make({ thread, path: '' }), LoadChanges.make({ thread }), LoadDrafts.make({ thread }))
       // Go to file (⌘P from anywhere): a reused panel keeps the file it shows, and the caret goes to the box, as the panel's
       // own ⌘P does.
-      const shown = file === '' ? started : openFile(started.evolve({ pane: 'file' }), file, line)
+      const shown =
+        file === ''
+          ? started
+          : file.startsWith('/')
+            ? openAnyPath(started.evolve({ pane: 'file' }), file)
+            : openFile(started.evolve({ pane: 'file' }), file, line)
       return goto === true ? goToFile(shown) : shown
     },
     Refused: ($, { hint }) => $.evolve({ refusal: hint }),
     ReadUrl: ($, { file, line, diff, view, changesAs }) => {
-      if ($.model.thread === '' || dirty($.model)) return $
+      if ($.model.thread === '' || dirty($.model) || $.model.browseDir !== '') return $
       const read = $.evolve({ diff: diff === '1', view: viewOf({ view, line: lineOf(line) }), changesAs: changesAs === 'tree' ? 'tree' : 'list' })
       if (file === $.model.file) return read.evolve({ line: lineOf(line) })
       return openFile(read, file, lineOf(line))
@@ -2478,7 +2992,7 @@ export const FilesNoDeps = FilesDef.make({
       view === 'source'
         ? $.evolve({ view }).run(filesUrl.save({ view: 'source' }))
         : $.evolve({ view, line: 0, findOpen: false, diff: false }).run(filesUrl.save({ view: '', line: '', diff: '' })),
-    ClickedLink: ($, { path, line }) => pickPath($, { path, line, diff: false }),
+    ClickedLink: ($, { path, line }) => (path.startsWith('/') ? openAnyPath($, path) : pickPath($, { path, line, diff: false })),
     ClickedChangesAs: ($, { as }) => $.evolve({ changesAs: as }).run(filesUrl.save({ changesAs: as === 'tree' ? 'tree' : '' })),
     ClickedChangeFolder: ($, { path }) => toggleFolder($.evolve({ cursor: path }), path),
     ClickedChangeMarker: ($, { index }) =>
@@ -2562,6 +3076,8 @@ export const FilesNoDeps = FilesDef.make({
     TypedQuery: ($, { value }) => {
       const typed = $.evolve({ query: value, resultCursor: 0, resultsError: '' })
       const { path } = parseQuery(value)
+      // A typed path on the machine needs no ranking: Enter opens it (the one row above shows what it names).
+      if (isAnyPath(path)) return typed.evolve({ results: [] })
       return path === '' ? typed.evolve({ results: [] }) : typed.run(SearchFiles.make({ thread: $.model.thread, query: path }))
     },
     FoundFiles: ($, { query, paths }) => (query === parseQuery($.model.query).path ? $.evolve({ results: [...paths], resultsError: '' }) : $),
@@ -2580,6 +3096,7 @@ export const FilesNoDeps = FilesDef.make({
         case 'Enter': {
           const { path, line } = parseQuery($.model.query)
           if (path === '') return line > 0 && $.model.file !== '' ? goToLine($, line) : $
+          if (isAnyPath(path)) return openAnyPath($, path)
           const picked = $.model.results[$.model.resultCursor]
           return picked === undefined ? $ : pickPath($, { path: picked, line, diff: false })
         }
@@ -2597,6 +3114,7 @@ export const FilesNoDeps = FilesDef.make({
       )
     },
     ClickedCrumb: ($, { path }) => {
+      if (path.startsWith('/')) return browseTo($, path)
       const folders = path === '' ? [''] : [...ancestorsOf(`${path}/`)]
       const unlisted = folders.filter(folder => $.model.dirs[folder] === undefined)
       return $.evolve({
@@ -2648,6 +3166,7 @@ export const FilesNoDeps = FilesDef.make({
     LoadedThreads: ($, { threads }) => $.evolve({ threads: threads.filter(choice => choice.id !== $.model.thread) }),
     ClickedTree: $ => $.evolve({ showTree: !$.model.showTree }),
     ClickedRefresh: $ => {
+      if ($.model.browseDir !== '') return browseTo($, $.model.browseDir)
       const folders = $.model.expanded.filter(folder => $.model.dirs[folder] !== undefined)
       const relisted = $.run(...folders.map(folder => listFolder($.model, folder)), LoadChanges.make({ thread: $.model.thread }))
       return $.model.file === '' || $.model.editing ? relisted : relisted.run(OpenFile.make({ thread: $.model.thread, path: $.model.file }))
@@ -2667,7 +3186,7 @@ export const FilesNoDeps = FilesDef.make({
     OpenedBinary: ($, { path }) => (path === $.model.file ? $.evolve({ doc: 'binary', text: '', bytes: 0, error: '' }) : $),
     OpenFailed: ($, { path, message }) => (path === $.model.file ? $.evolve({ doc: 'failed', error: message }) : $),
     ClickedEdit: $ =>
-      $.model.doc === 'text'
+      $.model.doc === 'text' && !$.model.readOnly
         ? $.evolve({ editing: true, draft: $.model.text, notice: '' }).run(
             HtmlCommand.focus(editorRef, () => FilesMessage.FocusedQuery(), { preventScroll: true }),
           )
@@ -2715,6 +3234,62 @@ export const FilesNoDeps = FilesDef.make({
       return relisted.evolve({ reloading: true }).run(OpenFile.make({ thread: $.model.thread, path }), LoadChanges.make({ thread: $.model.thread }))
     },
     WatchFailed: $ => $,
+    // A folder on the machine (`fs.open` on a directory): the tree shows it, one level, and it joins Recent.
+    Browsed: ($, { path, parent, home, entries, truncated }) =>
+      $.evolve({
+        pane: 'tree',
+        showTree: true,
+        rootsOpen: false,
+        browseDir: path,
+        browseParent: parent,
+        browse: { status: 'loaded', entries: [...entries], truncated, error: '' },
+        roots: $.model.roots.status === 'loaded' ? $.model.roots : { ...$.model.roots, home },
+        recent: [...rememberFolder(path)],
+        cursor: entries[0]?.path ?? '',
+        file: $.model.file === path ? '' : $.model.file,
+        doc: $.model.file === path ? 'none' : $.model.doc,
+        query: '',
+        results: [],
+        resultCursor: 0,
+        resultsError: '',
+      }),
+    // A file on the machine: read-only unless it happens to live inside the thread's workspace.
+    OpenedAny: ($, { requested, path, home, insideWorkspace, kind, text, mediaType, base64, bytes }) => {
+      if (requested !== $.model.file) return $
+      const opened = $.evolve({
+        file: path,
+        roots: $.model.roots.status === 'loaded' ? $.model.roots : { ...$.model.roots, home },
+        doc: kind === 'text' ? 'text' : kind === 'image' ? 'image' : 'binary',
+        text: text ?? '',
+        image: base64 === null ? '' : `data:${mediaType ?? 'image/png'};base64,${base64}`,
+        bytes,
+        error: '',
+        reloading: false,
+        editing: false,
+        conflict: false,
+        readOnly: !insideWorkspace,
+        view: 'preview',
+        highlighted: null,
+        line: 0,
+        notice: '',
+      })
+      return kind === 'text' ? highlight(opened, path, text ?? '') : opened
+    },
+    AnyFailed: ($, { path, message }) =>
+      $.model.browse.status === 'loading'
+        ? $.evolve({ browse: { ...$.model.browse, status: 'failed', error: message } })
+        : $.evolve({ doc: 'failed', error: message, file: path, readOnly: true }),
+    ClickedBrowse: $ =>
+      $.model.rootsOpen
+        ? $.evolve({ rootsOpen: false })
+        : $.evolve({ rootsOpen: true }).run(...($.model.roots.status === 'idle' || $.model.roots.status === 'failed' ? [LoadRoots.make()] : [])),
+    LoadedRoots: ($, { home, volumes }) => $.evolve({ roots: { status: 'loaded', home, volumes: [...volumes], error: '' } }),
+    RootsFailed: ($, { message }) => $.evolve({ roots: { ...$.model.roots, status: 'failed', error: message } }),
+    PickedRoot: ($, { path }) => openAnyPath($, path),
+    ClickedBrowseFolder: ($, { path }) => browseTo($, path),
+    ClickedBrowseFile: ($, { path }) => openAnyPath($, path),
+    ClickedBrowseUp: $ => ($.model.browseParent === null ? $ : browseTo($, $.model.browseParent)),
+    ClosedBrowse: $ => $.evolve({ browseDir: '', browseParent: null, browse: idleBrowse, rootsOpen: false, pane: 'tree' }),
   },
   subscriptions: ({ model }) => [
     Subscription.make('filesUrl', filesUrl.changes.pipe(Stream.map(values => FilesMessage.ReadUrl(values)))),
@@ -2742,6 +3317,8 @@ export const Files = FilesNoDeps.pipe(
       StartFiles.layer,
       ListFolder.layer,
       OpenFile.layer,
+      OpenPath.layer,
+      LoadRoots.layer,
       SaveFile.layer,
       HighlightFile.layer,
       SearchFiles.layer,

@@ -163,11 +163,13 @@ fleet.enroll
 fleet.run
 fleet.workers
 fs.applyPatch
+fs.browseRoots
 fs.edit
 fs.glob
 fs.grep
 fs.list
 fs.mentions
+fs.open
 fs.read
 fs.readImage
 fs.readText

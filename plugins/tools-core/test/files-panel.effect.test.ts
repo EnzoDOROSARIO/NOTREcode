@@ -16,6 +16,8 @@ import FilesIsland, {
   parseQuery,
   LoadChanges,
   LoadDrafts,
+  LoadRoots,
+  OpenPath,
   LoadThreads,
   SaveFile,
   SearchFiles,
@@ -1106,6 +1108,180 @@ describe('the Files panel', () => {
         .expect(Locator.text('Open Files from a thread: it shows that thread’s workspace.'))
         .toExist()
         .expectNone()
+    }),
+  )
+})
+
+/**
+ * Open any file on the machine (owner, 2026-12-11): the same Go to file box takes an absolute or `~` path, and Browse…
+ * lists the server's home folder, its volumes and this device's recent folders; what is outside the thread's workspace
+ * opens read-only, and Markdown previews through the renderer the panel already had.
+ */
+describe('the Files panel anywhere on the machine', () => {
+  it.effect('opens a typed absolute path from its box: one row, Enter reads it, Markdown previews, no Edit', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const query = Locator.attr('data-files-query')
+      const note = '/Users/me/notes/checklist.md'
+      s.type(query, note)
+        .expect(Locator.attr('data-files-any-open', note))
+        .toExist()
+        .keydown(query, 'Enter')
+        .expectExact(OpenPath.make({ thread: 't1', path: note }))
+        .resolve(
+          OpenPath,
+          FilesMessage.OpenedAny({
+            requested: note,
+            path: note,
+            home: '/Users/me',
+            insideWorkspace: false,
+            kind: 'text',
+            text: '# Today\n',
+            mediaType: null,
+            base64: null,
+            bytes: 9,
+          }),
+        )
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: note, text: '# Today\n', lines: null }))
+        .expect(Locator.attr('data-files-markdown', note))
+        .toExist()
+        .expect(Locator.attr('data-files-action', 'edit'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-files-state'))
+        .toHaveText(/read-only/u)
+    }),
+  )
+
+  it.effect('opens a typed ~ path: the server answers the expanded path and the viewer draws it, never stuck loading', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const query = Locator.attr('data-files-query')
+      const typed = '~/notes/checklist.md'
+      const note = '/home/me/notes/checklist.md'
+      s.type(query, typed)
+        .keydown(query, 'Enter')
+        .expectExact(OpenPath.make({ thread: 't1', path: typed }))
+        .resolve(
+          OpenPath,
+          FilesMessage.OpenedAny({
+            requested: typed,
+            path: note,
+            home: '/home/me',
+            insideWorkspace: false,
+            kind: 'text',
+            text: '# Today\n',
+            mediaType: null,
+            base64: null,
+            bytes: 9,
+          }),
+        )
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: note, text: '# Today\n', lines: null }))
+        .expect(Locator.attr('data-files-markdown', note))
+        .toExist()
+        // Under the server's home the path reads from `~`, as a shell prompt and Finder's Go to Folder show it.
+        .expect(Locator.attr('data-files-crumb', '/home/me'))
+        .toHaveText('~')
+        .expect(Locator.attr('data-files-crumb', '/'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-files-crumb', '/home/me/notes'))
+        .toHaveText('notes')
+    }),
+  )
+
+  it.effect('browses from a volume: Browse… lists home and the volumes, a folder opens in the tree, a file opens read-only', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(Locator.attr('data-files-action', 'browse'))
+        .expectExact(LoadRoots.make())
+        .resolve(LoadRoots, FilesMessage.LoadedRoots({ home: '/Users/me', volumes: [{ name: 'Work', path: '/Volumes/Work' }] }))
+        .expect(Locator.attr('data-files-root', '/Users/me'))
+        .toExist()
+        .expect(Locator.attr('data-files-root', '/Volumes/Work'))
+        .toExist()
+        // The root list replaces the project tree while it is open, as a chooser, never mixed with the project's rows.
+        .expect(Locator.attr('data-files-tree'))
+        .toBeAbsent()
+        .click(Locator.attr('data-files-root', '/Volumes/Work'))
+        .expectExact(OpenPath.make({ thread: 't1', path: '/Volumes/Work' }))
+        .resolve(
+          OpenPath,
+          FilesMessage.Browsed({
+            path: '/Volumes/Work',
+            parent: '/Volumes',
+            home: '/Users/me',
+            entries: [
+              { name: 'specs', path: '/Volumes/Work/specs', kind: 'directory', closed: false },
+              { name: 'plan.md', path: '/Volumes/Work/plan.md', kind: 'file', closed: false },
+              { name: '.env', path: '/Volumes/Work/.env', kind: 'file', closed: true },
+            ],
+            truncated: false,
+          }),
+        )
+        .expect(Locator.attr('data-files-tree-browse', '/Volumes/Work'))
+        .toExist()
+        .expect(Locator.attr('data-files-browse-crumbs'))
+        .toExist()
+        .expect(Locator.attr('data-files-browse-crumb', '/Volumes/Work'))
+        .toExist()
+        .expect(Locator.attr('data-files-browse-up', '/Volumes'))
+        .toExist()
+        .expect(Locator.attr('data-files-browse-entry', '/Volumes/Work/.env'))
+        .toBeDisabled()
+        .expect(Locator.attr('data-files-browse-entry', '/Volumes/Work/.env'))
+        .toHaveAttribute('data-tip', 'Kept closed: may hold secrets')
+        .click(Locator.attr('data-files-browse-entry', '/Volumes/Work/plan.md'))
+        .expectExact(OpenPath.make({ thread: 't1', path: '/Volumes/Work/plan.md' }))
+        .resolve(
+          OpenPath,
+          FilesMessage.OpenedAny({
+            requested: '/Volumes/Work/plan.md',
+            path: '/Volumes/Work/plan.md',
+            home: '/Users/me',
+            insideWorkspace: false,
+            kind: 'text',
+            text: '# Plan\n',
+            mediaType: null,
+            base64: null,
+            bytes: 7,
+          }),
+        )
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: '/Volumes/Work/plan.md', text: '# Plan\n', lines: null }))
+        .expect(Locator.attr('data-files-markdown', '/Volumes/Work/plan.md'))
+        .toExist()
+        .expect(Locator.attr('data-files-action', 'edit'))
+        .toBeAbsent()
+        // A narrow pane hides the size line, so read-only keeps its own marker there.
+        .expect(Locator.attr('data-files-readonly'))
+        .toHaveText('Read-only')
+    }),
+  )
+
+  it.effect('keeps Edit on a file opened by path that lives inside the thread’s workspace', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const query = Locator.attr('data-files-query')
+      s.type(query, '/work/src/index.ts')
+        .keydown(query, 'Enter')
+        .expectExact(OpenPath.make({ thread: 't1', path: '/work/src/index.ts' }))
+        .resolve(
+          OpenPath,
+          FilesMessage.OpenedAny({
+            requested: '/work/src/index.ts',
+            path: '/work/src/index.ts',
+            home: '/Users/me',
+            insideWorkspace: true,
+            kind: 'text',
+            text: 'a\n',
+            mediaType: null,
+            base64: null,
+            bytes: 2,
+          }),
+        )
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: '/work/src/index.ts', text: 'a\n', lines: null }))
+        .expect(Locator.attr('data-files-action', 'edit'))
+        .toExist()
+        .expect(Locator.attr('data-files-state'))
+        .toHaveText(/^2 B$/u)
     }),
   )
 })

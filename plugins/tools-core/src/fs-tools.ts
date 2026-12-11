@@ -1,7 +1,8 @@
-import { contribute, CurrentInvocation, withInvocation } from '@maocode/kernel'
+import { callerRootedAtOwner, contribute, CurrentInvocation, invoke, withInvocation } from '@maocode/kernel'
 import { Deferred, Effect, FileSystem, Glob, Option, Path, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
 import {
+  type AnyEntry,
   BinaryFile,
   EditFailed,
   FileExists,
@@ -9,12 +10,14 @@ import {
   FileNotRead,
   FileTooLarge,
   fsApplyPatch,
+  fsBrowseRoots,
   fsEdit,
   fsGlob,
   type FsEntry,
   fsGrep,
   fsList,
   fsMentions,
+  fsOpen,
   fsRead,
   fsReadImage,
   fsReadText,
@@ -22,10 +25,12 @@ import {
   fsWrite,
   type ImageMediaType,
   InvalidPattern,
+  FsPathRefused,
   NotAFile,
   NotAnImage,
   type PatchChange,
   PatchFailed,
+  workspaceRoot,
 } from './contracts.ts'
 import { applyEdits, editHint } from './edits.ts'
 import { Fuzzy } from './fuzzy.ts'
@@ -34,7 +39,7 @@ import { applyChunks, parsePatch } from './patch.ts'
 import type { ReadLedger } from './read-ledger.ts'
 import { isNotFound, toFsFailure } from './fs-errors.ts'
 import { isDependencyDirectory, isIgnored, makeIgnoreRules, makeWalker, vcsDirectories } from './walk.ts'
-import type { Access, Resolved, Resolver } from './workspace.ts'
+import { type Access, insideRoot, isClosedRelative, type Resolved, type Resolver } from './workspace.ts'
 
 type Step = { readonly _tag: 'Write'; readonly target: Resolved; readonly content: string } | { readonly _tag: 'Remove'; readonly target: Resolved }
 
@@ -87,7 +92,16 @@ const treeOrder = (left: FsEntry, right: FsEntry) =>
   left.name.localeCompare(right.name, 'en', { numeric: true, sensitivity: 'base' }) ||
   (left.name < right.name ? -1 : left.name > right.name ? 1 : 0)
 
-export const fsContributions = (options: { readonly resolve: Resolver; readonly ledger: ReadLedger; readonly limits: ToolLimits }) =>
+export const fsContributions = (options: {
+  readonly resolve: Resolver
+  readonly ledger: ReadLedger
+  readonly limits: ToolLimits
+  /**
+   * The server's home folder, where `fs.open`'s `~` and the hidden-top rule start. Absent (a page booting the `/fs`
+   * entry, which has no machine of its own to open), `fs.open` and `fs.browseRoots` get no implementation here.
+   */
+  readonly home?: Effect.Effect<string>
+}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -150,6 +164,187 @@ export const fsContributions = (options: { readonly resolve: Resolver; readonly 
           })
         return decoder.decode(bytes)
       })
+
+    /** The server's home folder: where `~` starts, and the root whose hidden folders stay closed. */
+    const homeFolder = options.home ?? Effect.succeed('/')
+
+    interface BrowseFolderRoot {
+      readonly name: string
+      readonly path: string
+    }
+
+    /** One folder's subfolders as browse roots; a missing folder is no root, never an error. */
+    const subfolders = (folder: string): Effect.Effect<ReadonlyArray<BrowseFolderRoot>> =>
+      Effect.gen(function* () {
+        const info = yield* fs.stat(folder).pipe(Effect.option)
+        if (Option.isNone(info) || info.value.type !== 'Directory') return []
+        const entries = yield* fs.readDirectoryEntries(folder).pipe(Effect.orElseSucceed(() => []))
+        return entries
+          .filter(entry => entry.type === 'Directory' && !entry.name.startsWith('.'))
+          .slice(0, 20)
+          .map(entry => ({ name: entry.name, path: path.join(folder, entry.name) }))
+      })
+
+    /**
+     * Every mounted volume a person can browse: /Volumes on macOS, /media, /mnt and /run/media on Linux. A user folder
+     * holding no volume is itself one, as a desktop mounts it directly for a single user.
+     */
+    const volumesOf = Effect.gen(function* () {
+      const direct = yield* Effect.forEach(['/Volumes', '/mnt'], subfolders, { concurrency: 'unbounded' })
+      const users = yield* Effect.forEach(['/media', '/run/media'], subfolders, { concurrency: 'unbounded' })
+      const expanded = yield* Effect.forEach(users.flat(), user => Effect.map(subfolders(user.path), inner => (inner.length === 0 ? [user] : inner)), {
+        concurrency: 'unbounded',
+      })
+      const seen = new Set<string>()
+      return [...direct.flat(), ...expanded.flat()]
+        .filter(volume => (seen.has(volume.path) ? false : (seen.add(volume.path), true)))
+        .sort((left, right) => left.name.localeCompare(right.name))
+        .slice(0, 12)
+    })
+
+    /** The tools' guard for one absolute path: which root holds it decides where the hidden top folder sits. */
+    const closedAnywhere = (roots: ReadonlyArray<string>) => (absolute: string) => {
+      for (const root of roots) {
+        const relative = insideRoot(path, root, absolute)
+        if (relative !== undefined) return isClosedRelative(path, relative)
+      }
+      return isClosedRelative(path, path.relative('/', absolute))
+    }
+
+    /** The owner's own read: a guest, a share link or a paired device never reaches the machine's files. */
+    const requireOwner = (typed: string) =>
+      Effect.gen(function* () {
+        if (yield* callerRootedAtOwner) return
+        return yield* new FsPathRefused({
+          path: typed,
+          reason: 'not-owner',
+          hint: "Open it from the owner's own session on this server: a guest, a share link or a paired device never reaches the machine's files.",
+        })
+      })
+
+    /** The workspace root of the thread a client names, to tell a file inside it from one outside. */
+    const rootOf = (thread: string | undefined) =>
+      Effect.gen(function* () {
+        const invocation = yield* CurrentInvocation
+        if (thread === undefined || invocation.scope.thread !== undefined) return (yield* invoke(workspaceRoot, {})).root
+        return (yield* invoke(workspaceRoot, {}).pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread } }))).root
+      })
+
+    /**
+     * Open any path on the machine (owner, 2026-12-11): `~` expands against the server's home, a folder answers its
+     * entries one level deep, a file its text or image, and the tools' guard keeps .env files and the hidden folders at
+     * the top of home or a volume closed. Read-only, owner-only, one span per read.
+     */
+    const openAnywhere = contribute(fsOpen).impl({
+      name: 'open-anywhere',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          yield* requireOwner(input.path)
+          const home = yield* homeFolder
+          const volumes = yield* volumesOf
+          // A home or volume reached through a link (/home → /var/home) is judged where it really leads as well.
+          const roots = yield* Effect.forEach([home, ...volumes.map(volume => volume.path)], root =>
+            fs.realPath(root).pipe(
+              Effect.map(real => (real === root ? [root] : [root, real])),
+              Effect.orElseSucceed(() => [root]),
+            ),
+          )
+          const closed = closedAnywhere(roots.flat())
+          const trimmed = input.path.trim()
+          const named = trimmed === '~' ? home : trimmed.startsWith('~/') ? path.join(home.trim(), trimmed.slice(2)) : trimmed
+          if (!path.isAbsolute(named))
+            return yield* new FsPathRefused({
+              path: input.path,
+              reason: 'not-absolute',
+              hint: 'Type an absolute path starting with /, or a home path starting with ~/; a bare name is searched in the workspace only.',
+            })
+          const absolute = path.normalize(named.length > 1 && named.endsWith('/') ? named.slice(0, -1) : named)
+          if (closed(absolute))
+            return yield* new FsPathRefused({
+              path: absolute,
+              reason: 'secret',
+              hint: 'The file tools keep .env files and the hidden folders at the top of home or of a volume closed. Open it on the machine itself, or move it out of there.',
+            })
+          const info = yield* statOf({ root: absolute === '/' ? '/' : path.dirname(absolute), absolute, relative: absolute })
+          if (Option.isNone(info))
+            return yield* new FileNotFound({ path: absolute, hint: `Nothing exists at ${absolute}. Check the spelling, or browse its folder from ~.` })
+          // A symbolic link must not become a way around the guard: judge where it really leads, and read there. Only
+          // the reported path stays what the person typed, so the panel can show it back.
+          const real = yield* fs.realPath(absolute).pipe(
+            Effect.mapError(toFsFailure(absolute)),
+            Effect.orElseSucceed(() => absolute),
+          )
+          if (real !== absolute && closed(real))
+            return yield* new FsPathRefused({
+              path: absolute,
+              reason: 'secret',
+              hint: `${absolute} leads to ${real}, which the file tools keep closed. Open it on the machine itself, or move it out of there.`,
+            })
+          const root = yield* rootOf(input.thread)
+          const base = {
+            path: absolute,
+            insideWorkspace: insideRoot(path, root, real) !== undefined,
+            home,
+            parent: absolute === '/' ? null : path.dirname(absolute),
+            bytes: Number(info.value.size),
+            modifiedAt: Option.getOrNull(info.value.mtime)?.getTime() ?? null,
+          }
+          const target: Resolved = { root: real === '/' ? '/' : path.dirname(real), absolute: real, relative: real }
+          if (info.value.type === 'Directory') {
+            const read = yield* fs.readDirectoryEntries(real).pipe(Effect.mapError(toFsFailure(absolute)))
+            const entries: Array<AnyEntry> = read
+              .filter(entry => !(entry.type === 'Directory' && vcsDirectories.has(entry.name)))
+              .map(entry => {
+                const full = path.join(absolute, entry.name)
+                return { name: entry.name, path: full, kind: kindOf(entry.type), closed: closed(full) }
+              })
+              .toSorted(
+                (left, right) =>
+                  (left.kind === 'directory' ? 0 : 1) - (right.kind === 'directory' ? 0 : 1) ||
+                  left.name.localeCompare(right.name, 'en', { numeric: true, sensitivity: 'base' }),
+              )
+            return {
+              ...base,
+              kind: 'directory' as const,
+              entries: entries.slice(0, limits.listEntries),
+              truncated: entries.length > limits.listEntries,
+              text: null,
+              mediaType: null,
+              base64: null,
+            }
+          }
+          if (info.value.type !== 'File') return yield* new FileNotFound({ path: absolute, hint: `${absolute} is not a file the panel can open.` })
+          if (base.bytes > limits.fileBytes)
+            return yield* new FileTooLarge({
+              path: absolute,
+              bytes: base.bytes,
+              limit: limits.fileBytes,
+              hint: 'Open a smaller file, or raise tools.limits.fileBytes for this installation.',
+            })
+          const mediaType = imageTypes.get(path.extname(absolute).toLowerCase())
+          if (mediaType !== undefined) {
+            const bytes = yield* fs.readFile(real).pipe(Effect.mapError(toFsFailure(absolute)))
+            return { ...base, kind: 'image' as const, entries: [], truncated: false, text: null, mediaType, base64: Base64.encode(bytes) }
+          }
+          const read = yield* readText(target).pipe(
+            Effect.map(text => ({ kind: 'text' as const, text })),
+            Effect.catchTag('BinaryFile', () => Effect.succeed({ kind: 'binary' as const, text: null })),
+          )
+          return { ...base, kind: read.kind, entries: [], truncated: false, text: read.text, mediaType: null, base64: null }
+        }).pipe(Effect.withSpan('file open')),
+    })
+
+    /** Where 'Browse…' starts on the machine: the home folder and every mounted volume. */
+    const browseRoots = contribute(fsBrowseRoots).impl({
+      name: 'browse-roots',
+      strength: 'default',
+      run: () =>
+        Effect.gen(function* () {
+          yield* requireOwner('~')
+          return { home: yield* homeFolder, volumes: [...(yield* volumesOf)] }
+        }).pipe(Effect.withSpan('file browse roots', { attributes: { caller: 'owner' } })),
+    })
 
     /** Writes, then records the new state as read: the writer has seen what it wrote. */
     const writeAndRecord = (target: Resolved, content: string) =>
@@ -505,5 +700,18 @@ export const fsContributions = (options: { readonly resolve: Resolver; readonly 
         ),
     })
 
-    return [read, readImage, readWhole, write, edit, applyPatch, glob, mentions, grep, list, watch]
+    return [
+      read,
+      readImage,
+      readWhole,
+      write,
+      edit,
+      applyPatch,
+      glob,
+      mentions,
+      grep,
+      list,
+      watch,
+      ...(options.home === undefined ? [] : [openAnywhere, browseRoots]),
+    ]
   })

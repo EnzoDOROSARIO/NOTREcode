@@ -17,6 +17,14 @@ describe('the Files panel text', () => {
     assert.deepStrictEqual(FilesText.findMatches({ text: 'anything', query: '' }), [])
   })
 
+  // A Markdown file opened anywhere on the machine resolves its links from its own absolute folder, and keeps the root.
+  it('resolves a document’s links from an absolute file, keeping the path absolute', () => {
+    assert.strictEqual(FilesText.resolveLink({ from: '/Users/me/notes/a.md', target: 'b.md' }), '/Users/me/notes/b.md')
+    assert.strictEqual(FilesText.resolveLink({ from: '/Users/me/notes/a.md', target: '../specs/c.md' }), '/Users/me/specs/c.md')
+    assert.strictEqual(FilesText.resolveLink({ from: 'docs/a.md', target: '/root.md' }), 'root.md')
+    assert.strictEqual(FilesText.resolveLink({ from: 'docs/a.md', target: './b.md' }), 'docs/b.md')
+  })
+
   // Zed's gutter: an added line by its number now, a deleted run above the next line the hunk keeps or adds.
   it('places a change’s added lines and deleted runs on the file as it is now', () => {
     const changes = FilesText.lineChanges([

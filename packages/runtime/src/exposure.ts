@@ -953,6 +953,10 @@ export const uiOperations: ReadonlyArray<string> = [
   // The Files panel's tree and viewer: one folder of the thread's workspace, and one whole text file (or a read root's).
   'fs.list',
   'fs.readText',
+  // Open any file on the machine (owner round 108): the owner's own read by absolute or ~ path, and the roots Browse…
+  // starts from. Owner-only operations, and never in `guestOperations`, so a guest or a share link cannot reach them.
+  'fs.open',
+  'fs.browseRoots',
   // Its live refresh: one file or folder of the thread's workspace it shows, followed while it is open.
   'fs.watch',
   // WebMCP: whether this page's origin registers tools (plugins/webmcp).

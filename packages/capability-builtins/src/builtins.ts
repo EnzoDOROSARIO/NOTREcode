@@ -9,9 +9,9 @@ import type { ScriptedStep } from '@maocode/models'
 import { ModelsSettings } from '@maocode/models/settings'
 import { builtin, resolveSetting, RuntimeConfig, type BuiltinPlugin } from '@maocode/runtime'
 import { SessionsSettings } from '@maocode/sessions/contracts'
-import { ApprovalMode, approvalOperations, shellMutations, toolOperations } from '@maocode/tools-core/contracts'
+import { anyPathOperations, ApprovalMode, approvalOperations, shellMutations, toolOperations } from '@maocode/tools-core/contracts'
 import { SandboxOptions } from '@maocode/tools-core/sandbox-settings'
-import type { ShellJobs, Workspace } from '@maocode/tools-core'
+import type { ShellJobs, ToolsCoreOptions, Workspace } from '@maocode/tools-core'
 import { WatchtowerOptions, WeeklyOptions } from '@maocode/watchtower/options'
 import { watchtowerOperations } from '@maocode/watchtower/contracts'
 import { Config, Effect, type FileSystem, Layer, Option, type Path, Schema } from 'effect'
@@ -172,15 +172,15 @@ const toolsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
       const tools = definePlugin({
         id: 'tools-core',
         version: '1.0.0',
-        operations: toolOperations,
+        operations: [...toolOperations, ...anyPathOperations],
         setup: Effect.gen(function* () {
           const runtime = yield* RuntimeConfig
-          return yield* toolsCorePlugin({
-            ...(config.sandbox === undefined ? {} : { sandbox: config.sandbox }),
+          const settings: ToolsCoreOptions = {
             readRoots: config.readRoots,
-            ...(options.turnContext === true ? { turnContext: { project } } : {}),
             localParticipant: runtime.participant,
-          }).setup
+          }
+          const withSandbox = config.sandbox === undefined ? settings : { ...settings, sandbox: config.sandbox }
+          return yield* toolsCorePlugin(options.turnContext === true ? { ...withSandbox, turnContext: { project } } : withSandbox).setup
         }),
       })
       return [

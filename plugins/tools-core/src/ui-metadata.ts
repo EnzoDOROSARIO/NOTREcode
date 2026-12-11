@@ -33,9 +33,9 @@ export const filesPanel = {
   params: ['threadId', 'path', 'line', 'goto'],
   instanceKey: 'path',
   threadLauncher: true,
-  description: 'Browse, read and edit the files in the thread’s workspace.',
+  description: 'Browse, read and edit the files in the thread’s workspace, and open any file on the machine by path.',
   paletteLabel: 'Open the file tree',
-  keywords: 'file tree explorer editor workspace browse code viewer',
+  keywords: 'file tree explorer editor workspace browse code viewer open any file path home volume recent folder markdown',
   source: { _tag: 'Island', module: '@maocode/tools-core/ui/files' },
 } satisfies UiContribution
 
@@ -100,13 +100,13 @@ export const filesGoToFileCommand = {
   id: 'page.toolscore.files.goto',
   title: 'Go to file',
   description:
-    'Open the focused thread’s Files panel with the caret in its Go to file box, as ⌘P / Ctrl+P does anywhere on the page: the Files panel already open for that thread is focused, and one opens only when none is. Read-only.',
+    'Open the focused thread’s Files panel with the caret in its Go to file box, as ⌘P / Ctrl+P does anywhere on the page: type a workspace file name, or an absolute (`/…`) or home (`~/…`) path to open any file on the machine (a folder browses there). The Files panel already open for that thread is focused, and one opens only when none is. Read-only.',
   input: PageCommands.input(Schema.Struct({})),
   authority: 'any',
   readOnly: true,
   needsThread: true,
   keys: ['Mod+P'],
-  palette: [{ label: 'Go to file', keywords: 'file files path quick open jump goto find', input: {} }],
+  palette: [{ label: 'Go to file', keywords: 'file files path quick open jump goto find browse home volume drive absolute markdown', input: {} }],
   run: { _tag: 'OpenPanel', kind: 'files', params: { goto: 'file' } },
 } satisfies UiContribution
 

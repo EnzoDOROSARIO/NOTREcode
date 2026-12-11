@@ -14,7 +14,7 @@ import { contribute, CurrentInvocation, definePlugin, type Participant } from '@
 import { SharedServerEnvironment } from '@maocode/runtime-contracts/shared-server'
 import { Effect, Option } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { shellEnvironment, toolOperations, workspaceReadRoots, workspaceRoot } from './contracts.ts'
+import { anyPathOperations, shellEnvironment, toolOperations, workspaceReadRoots, workspaceRoot } from './contracts.ts'
 import { type FileChangedOptions, makeFileChanged, resolveFileChanged } from './file-changed.ts'
 import { fsContributions } from './fs-tools.ts'
 import { defaultLimits, type ToolLimits } from './limits.ts'
@@ -48,6 +48,11 @@ export interface ToolsCoreOptions {
    * Empty by default, keeping reads inside the workspace root.
    */
   readonly readRoots?: ReadonlyArray<string> | undefined
+  /**
+   * The folder `fs.open`'s `~` starts from, and the root whose hidden folders stay closed. The process's `HOME` by
+   * default (a server's own user); a test pins a scratch home so it never looks at the real one.
+   */
+  readonly home?: string | undefined
 }
 
 /** `~` and `~/…` against the user's home; anything not absolute afterwards is dropped, never resolved against a cwd. */
@@ -65,7 +70,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
   definePlugin({
     id: 'tools-core',
     version: '1.0.0',
-    operations: toolOperations,
+    operations: [...toolOperations, ...anyPathOperations],
     setup: Effect.gen(function* () {
       const workspace = yield* Workspace
       const limits = { ...defaultLimits, ...options.limits }
@@ -100,7 +105,14 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
       const receipts = Option.isSome(sql) ? yield* makeReadReceiptStore(sql.value) : undefined
       const ledger = makeReadLedger(receipts === undefined ? { readAt: fileChanged.enabled } : { readAt: fileChanged.enabled, store: receipts })
       const changed = fileChanged.enabled ? yield* makeFileChanged(fileChanged, ledger) : undefined
-      const files = yield* fsContributions({ resolve, ledger, limits })
+      const home =
+        options.home === undefined
+          ? Effect.gen(function* () {
+              const env = yield* (yield* Host).env
+              return env.HOME === undefined || env.HOME === '' ? '/' : env.HOME
+            })
+          : Effect.succeed(options.home)
+      const files = yield* fsContributions({ resolve, ledger, limits, home })
       const reveal = yield* revealFile({ resolve, localParticipant: options.localParticipant })
       const shell = yield* shellContributions({ resolve, limits, shell: options.shell })
       const sandbox: ResolvedSandbox = resolveSandbox(options.sandbox)

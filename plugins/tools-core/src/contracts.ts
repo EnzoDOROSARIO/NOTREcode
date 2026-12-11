@@ -97,6 +97,16 @@ export class RevealRefused extends Schema.TaggedError<RevealRefused>()('RevealRe
   hint: Schema.String,
 }) {}
 
+/**
+ * Opening a path on the machine was refused: the caller is not the installation's owner, the path is relative, or the
+ * tools' guard keeps it closed (a hidden folder at the top of home or of a volume, a .env file).
+ */
+export class FsPathRefused extends Schema.TaggedError<FsPathRefused>()('FsPathRefused', {
+  path: Schema.String,
+  reason: Schema.Literals(['not-owner', 'secret', 'not-absolute']),
+  hint: Schema.String,
+}) {}
+
 export class ShellFailure extends Schema.TaggedError<ShellFailure>()('ShellFailure', {
   command: Schema.String,
   message: Schema.String,
@@ -318,6 +328,72 @@ export const fsReadText = defineOperation({
   error: ReadError,
 })
 
+/** One row of a folder opened anywhere on the machine: its absolute path, so a client asks for exactly what it shows. */
+export const AnyEntry = Schema.Struct({
+  name: Schema.String,
+  path: Schema.String,
+  kind: FsEntry.fields.kind,
+  /** The tools' guard keeps it closed (a .env file, a hidden folder at the top of home or of a volume): shown, never opened. */
+  closed: Schema.Boolean,
+})
+export type AnyEntry = typeof AnyEntry.Type
+
+/** What `fs.open` found at one path: a folder's entries, a text file's text, an image to draw, or a binary it will not read. */
+const OpenedPathKind = Schema.Literals(['directory', 'text', 'image', 'binary'])
+
+export const fsOpen = defineOperation({
+  id: 'fs.open',
+  kind: 'query',
+  ownerOnly: true,
+  description:
+    "Opens any path on the machine maocode runs on, for the owner alone (VS Code's Open File…, Finder's Go to Folder): a folder as its entries one level deep with the parent and home, a text file as its text, a PNG/JPEG/WebP/GIF as base64 to draw, any other file as `binary`. `~` is expanded against the server's home, and `thread` answers whether the path sits inside that thread's workspace (outside it, the panel is read-only). The tools' guard keeps .env files and the hidden folders at the top of home or of a volume closed. Never served to a guest, a share link or another credential. Read-only.",
+  input: Schema.Struct({
+    path: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(4096)).annotate({
+      description: 'An absolute path or a `~`/`~/…` path on the server.',
+    }),
+    thread: Schema.optionalKey(ClientThread),
+  }),
+  output: Schema.Struct({
+    /** The absolute path that was opened, `~` expanded. */
+    path: Schema.String,
+    /** Whether the path sits inside the workspace of `thread` (or of the calling thread): only there may a panel edit it. */
+    insideWorkspace: Schema.Boolean,
+    kind: OpenedPathKind,
+    /** The server's home folder, so a client can show `~`. */
+    home: Schema.String,
+    /** The folder's parent, or `null` at the file system root. */
+    parent: Schema.NullOr(Schema.String),
+    /** A folder's entries; empty for a file. */
+    entries: Schema.Array(AnyEntry),
+    truncated: Schema.Boolean,
+    text: Schema.NullOr(Schema.String),
+    mediaType: Schema.NullOr(ImageMediaType),
+    base64: Schema.NullOr(Schema.String),
+    bytes: Count,
+    /** Epoch milliseconds of the last change on disk; null for a folder or when the file system keeps none. */
+    modifiedAt: Schema.NullOr(Schema.Number),
+  }),
+  error: Schema.Union([FsPathRefused, FileNotFound, FileTooLarge, FsFailure]),
+})
+
+/**
+ * Where browsing starts on the machine (`fs.open` then lists any of them): the server's home folder and every mounted
+ * volume. Recent folders are the client's own, as VS Code's Open Recent is per profile; nothing is written to answer this.
+ */
+export const fsBrowseRoots = defineOperation({
+  id: 'fs.browseRoots',
+  kind: 'query',
+  ownerOnly: true,
+  description:
+    "The places 'Browse…' starts from on the machine maocode runs on: the server's home folder and every mounted volume (macOS /Volumes, Linux /media, /mnt, /run/media). The owner's alone. Read-only.",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    home: Schema.String,
+    volumes: Schema.Array(Schema.Struct({ name: Schema.String, path: Schema.String })),
+  }),
+  error: FsPathRefused,
+})
+
 export const fsMentions = defineOperation({
   id: 'fs.mentions',
   kind: 'query',
@@ -495,3 +571,8 @@ export const toolOperations = [
   shellKill,
 ] as const
 export const approvalOperations = [approvalsGetMode, approvalsSetMode] as const
+/**
+ * Opening any path on the machine, for the owner alone: registered by the plugin and reachable from the owner's page
+ * and the CLI, but never in `toolOperations`, so no agent (a guest's included) gets them as tools.
+ */
+export const anyPathOperations = [fsOpen, fsBrowseRoots] as const

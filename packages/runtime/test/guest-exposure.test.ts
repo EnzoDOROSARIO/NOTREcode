@@ -80,6 +80,17 @@ describe('@guest exposure', () => {
     assert.includeMembers([...full], [...guest])
   })
 
+  // Opening any file on the machine is the owner's own read (owner round 108): a full client reaches it, a guest or a
+  // share link never does, and `ownerOnly` refuses it to a paired device even where a server exposes it.
+  it('never lets a guest or a share link open a file on the machine', () => {
+    const full = exposureOf(['@ui'])
+    const guests: ReadonlySet<string> = new Set(guest)
+    assert.include(full, 'fs.open')
+    assert.include(full, 'fs.browseRoots')
+    assert.isFalse(guests.has('fs.open'))
+    assert.isFalse(guests.has('fs.browseRoots'))
+  })
+
   it('shares no operation with @admin, and names no configuration, invite, credential or thread start', () => {
     const admin = new Set(exposureOf(['@admin']))
     assert.deepStrictEqual(
