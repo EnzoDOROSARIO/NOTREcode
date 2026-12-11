@@ -830,3 +830,16 @@ describe('codex app-server: a runtime that names the protocol', () => {
     ),
   )
 })
+
+describe('codex app-server lines it cannot read', () => {
+  it.live('are counted as unhandled, and the turn still answers', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const server = yield* serverOf({ mode: ['--fake-newer-lines'] })
+        const events = yield* eventsOfTurn(server, 'hello')
+        assert.isAbove(textsOf([...events]).length, 0, 'the turn answered')
+        assert.strictEqual(yield* server.unhandledLines, 2)
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+})

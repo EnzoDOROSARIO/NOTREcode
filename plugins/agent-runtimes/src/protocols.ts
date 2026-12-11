@@ -133,6 +133,14 @@ const ClaudeLine = Schema.Union([
   }),
 ])
 const decodeClaudeLine = Schema.decodeUnknownOption(ClaudeLine)
+/**
+ * The transport around a turn (claude 2.1.314 and 2.1.332, recorded): a message's queued/started/completed, a control
+ * request's answer or withdrawal. The warm session and the permission prompt read them from the raw line; as events they
+ * say nothing, and counting them as unhandled would hide a newer CLI's real drift among them.
+ */
+const decodeTransportLine = Schema.decodeUnknownOption(
+  Schema.Struct({ type: Schema.Literals(['command_lifecycle', 'control_request', 'control_response', 'control_cancel_request']) }),
+)
 
 const claudeToolOutput = (content: string | ReadonlyArray<Schema.Json> | undefined): Schema.Json => {
   if (content === undefined) return null
@@ -163,6 +171,7 @@ const claudeRateLimitWindows = (info: typeof ClaudeRateLimitInfo.Type) => {
 const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>> => {
   const parsed = jsonOf(line)
   if (Option.isNone(parsed)) return Option.none()
+  if (Option.isSome(decodeTransportLine(parsed.value))) return Option.some([])
   const decoded = decodeClaudeLine(parsed.value)
   if (Option.isNone(decoded)) return Option.none()
   const value = decoded.value

@@ -336,6 +336,8 @@ export interface CodexAppServerSession {
   readonly turn: (prompt: string, images?: ReadonlyArray<ExternalImage>) => Stream.Stream<ExternalEvent, ExternalAgentFailure>
   /** Stops the server: the process goes when the thread does. */
   readonly stop: Effect.Effect<void>
+  /** The lines the server printed so far that this protocol could not decode: a newer server's shape shows here. */
+  readonly unhandledLines: Effect.Effect<number>
 }
 
 /**
@@ -372,6 +374,7 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
       const startedItems = new Map<string, typeof CodexItem.Type>()
       const exitCode = yield* Ref.make<number | null>(null)
       const stderr = yield* Ref.make<ReadonlyArray<string>>([])
+      const unhandled = yield* Ref.make(0)
       const failure = (what: string) =>
         Effect.gen(function* () {
           const code = yield* Ref.get(exitCode)
@@ -402,9 +405,10 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
           Stream.splitLines,
           Stream.runForEach(line =>
             Effect.gen(function* () {
+              if (line.trim() === '') return
               const decoded = Option.flatMap(jsonOf(line), decodeServerMessage)
-              // A line this protocol cannot decode is a diagnostic, not a failure: a newer server may add methods.
-              if (Option.isNone(decoded)) return
+              // A line this protocol cannot decode is a diagnostic, not a failure: it is counted, as a newer server may add shapes.
+              if (Option.isNone(decoded)) return yield* Ref.update(unhandled, count => count + 1)
               const message = decoded.value
               if (message.method === 'item/started') {
                 const started = decodeItemCompleted(message.params)
@@ -586,7 +590,7 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
         kill,
       )
       options.register?.({ kill: Effect.andThen(interrupt, kill), pid: handle.pid })
-      return { threadId, turn, stop } satisfies CodexAppServerSession
+      return { threadId, turn, stop, unhandledLines: Ref.get(unhandled) } satisfies CodexAppServerSession
     }),
     session => session.stop,
   )
@@ -606,6 +610,7 @@ export const runCodexAppServerTurn = <E>(
   Effect.gen(function* () {
     const killed = yield* Ref.make(false)
     const events = yield* Ref.make(0)
+    const unhandled = yield* Ref.make(0)
     /** The calls whose row the thread has, by id: an ask about a command or a patch is posted after its row, never before. */
     const rows = new Map<string, Deferred.Deferred<void>>()
     const rowOf = (callId: string) => {
@@ -644,7 +649,7 @@ export const runCodexAppServerTurn = <E>(
             Ref.update(events, count => count + 1),
             Effect.andThen(request.onEvents([event]), event._tag === 'ToolCall' ? Deferred.succeed(rowOf(event.callId), undefined) : Effect.void),
           ),
-        )
+        ).pipe(Effect.ensuring(Effect.flatMap(server.unhandledLines, count => Ref.set(unhandled, count))))
       }),
     )
     // A turn the stop interrupted ends normally on the server's side; it is still a stopped turn, never an answered one.
@@ -652,5 +657,11 @@ export const runCodexAppServerTurn = <E>(
       Effect.andThen(Ref.get(killed)),
       Effect.catchTag('ExternalAgentFailure', error => Effect.flatMap(Ref.get(killed), wasKilled => (wasKilled ? Effect.succeed(true) : Effect.fail(error)))),
     )
-    return { exitCode: stopped ? null : 0, signal: stopped ? 'SIGTERM' : null, stderr: '', unhandledLines: 0, events: yield* Ref.get(events) }
+    return {
+      exitCode: stopped ? null : 0,
+      signal: stopped ? 'SIGTERM' : null,
+      stderr: '',
+      unhandledLines: yield* Ref.get(unhandled),
+      events: yield* Ref.get(events),
+    }
   })

@@ -4,7 +4,8 @@ import { agentRun, agentSteer } from '@maocode/agent-loop'
 import { Kernel } from '@maocode/kernel'
 import { runsGet, runsList, runsRecord, runsRecover, runsResume } from '@maocode/runs'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { Effect, Fiber, FileSystem, Option, Path, Schedule, type Scope } from 'effect'
+import { Effect, Fiber, FileSystem, Option, Path, Schedule, Schema, type Scope } from 'effect'
+import { ExternalTurnOutput } from '@maocode/agent-runtime-contracts'
 import { KeeperClient } from '../src/keeper/client.ts'
 import { KeeperTurns } from '../src/keeper/turns.ts'
 import { Host } from '@maocode/host'
@@ -553,6 +554,51 @@ describe('a warm Claude Code turn across a server crash', () => {
       )
       assert.include(posted, 'background done')
       assert.lengthOf(yield* wakesOf, 0, 'the followed wake is no longer pending')
+    }),
+  )
+})
+
+// plans/work/runtime-hardening.md R3, the turn path: a recorded session replayed through agent.run in each mode reads
+// every line it printed, so a turn's output names no unhandled line. A CLI whose lines drift shows up here first.
+describe('recorded sessions on the turn path, in each mode', () => {
+  live('a CLI per turn: the recorded background-agent turn completes and leaves no line unread', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const path = yield* Path.Path
+      const capture = yield* path.fromFileUrl(new URL('./fixtures/claude-live/background-agent-stdin-closed.ndjson', import.meta.url))
+      const claude = yield* shim(dirs, 'replay', { FAKE_CLAUDE_CAPTURE: capture })
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'per turn' })
+          const done = yield* turn(thread.id, 'BG-AGENT start the background task')
+          assert.strictEqual(done.state, 'completed', done.reason ?? '')
+          assert.notProperty(Schema.decodeUnknownSync(ExternalTurnOutput)(done.output), 'unhandledLines')
+        }),
+      )
+    }),
+  )
+
+  live('a warm session: both recorded turns complete and leave no line unread', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const path = yield* Path.Path
+      const capture = yield* path.fromFileUrl(new URL('./fixtures/claude-live/two-turns.ndjson', import.meta.url))
+      const claude = yield* shim(dirs, 'replay', { FAKE_CLAUDE_CAPTURE: capture })
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'warm' })
+          for (const text of ['first message', 'second message']) {
+            const done = yield* turn(thread.id, text)
+            assert.strictEqual(done.state, 'completed', done.reason ?? '')
+            assert.notProperty(Schema.decodeUnknownSync(ExternalTurnOutput)(done.output), 'unhandledLines', text)
+          }
+        }),
+      )
     }),
   )
 })

@@ -207,6 +207,11 @@ const handle = line => {
     return
   }
   if (message.method === 'turn/start') {
+    // `--fake-newer-lines`: a text line and a JSON line that is no JSON-RPC message, as a newer server might print.
+    if (argv.includes('--fake-newer-lines')) {
+      process.stdout.write('a line a newer server might print\n')
+      process.stdout.write(`${JSON.stringify(['not', 'a', 'message'])}\n`)
+    }
     runTurn(message.id, message.params)
     return
   }

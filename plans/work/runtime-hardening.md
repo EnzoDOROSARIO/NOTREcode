@@ -48,14 +48,20 @@ cited commit or report item). Modes A, E and F are close to closed; G is the lat
 
 ### 2.1 Conformance suite against the fake CLIs
 
-`plugins/agent-runtimes/test/conformance.system.test.ts`: one table, one row per capture
-(`test/fixtures/claude-live/<version>/*.ndjson`, `test/fixtures/codex-app-server/<version>/*`), each run through the
-real turn path on the replaying fake, per mode (per-turn, warm). Each row asserts: every stdin uuid settles once; every
-stdout line is either mapped to an event or counted in the existing `unhandledLines` (`process.ts:302,657`; rule 15, no
-second counter), and every unknown content block in `unknownBlocks` beside it (never silently dropped); the posted text
-equals the capture's assistant text; tool calls and results pair up. The Codex app-server hardcodes
-`unhandledLines: 0` (`protocol-codex-app-server.ts:548`) and counts for real before its rows join. A new capture is a
-new row, no new code.
+✓ Built (R3). Two layers, both reading every capture in `test/fixtures/claude-live/` (each names its CLI version in
+its first `note`, so a new version is one more file, no new code):
+
+1. `conformance.test.ts`, the decode layer: every stdout line is read or known (the transport lines
+   `command_lifecycle`/`control_*` decode to no event instead of counting as unhandled), the posted text equals the
+   CLI's top-level assistant text, and every tool call is answered (at most the one a stopping capture leaves open).
+2. `claude-live.system.test.ts` "recorded sessions on the turn path, in each mode": a CLI per turn replays
+   `background-agent-stdin-closed`, a warm session replays `two-turns`, both through `agent.run` on the replaying fake;
+   each turn completes and its output carries no `unhandledLines`.
+3. The Codex app-server counts the lines it cannot decode (`CodexAppServerSession.unhandledLines`, on the turn's
+   output like Claude's); `codex-app-server.test.ts` proves it with `--fake-newer-lines`.
+
+Left for a later slice: a uuid-settles-once assertion per capture (the steer/interrupt captures need their stdin
+timing replayed, which the turn path does not drive yet).
 
 ### 2.2 Chaos matrix
 
@@ -90,26 +96,24 @@ lifecycle order — against the committed fixtures of the nearest version. A dif
 
 ## 3. CLI drift defense
 
-1. **Per-version fixtures**: `claude-live/<cli-version>/` (today's files move to `2.1.332/`, the 2.1.314 ones to
-   theirs); `fake-claude.mjs` reads the version from the first `note`.
-2. **Schema decode with unknown passthrough**: `ClaudeBlock` gains a final member `{type: String}` → `Unknown` that
-   is skipped but counted (`unknownBlocks`); `ClaudeLine` gains `{type: String}` → `UnknownLine`, counted in
-   `unhandledLines` with its `type` as a span attribute. Background launch is read from the
-   `task_started.is_backgrounded` already decoded, not from the English string.
-3. **Version probe at boot**: `claude --version` / `codex --version` once per account profile, cached by (resolved
-   binary path, size, mtime), so a replaced or relinked binary is probed again.
-   Newer than the newest fixture → `mao doctor` warning and a one-line notice on the first turn: "claude 2.1.340 is
-   newer than the tested 2.1.332; run `pnpm run verify:periodic --only agent-runtimes/claude-shape`". Older than the
-   oldest → the same warning naming the update command (a warning, not a refusal: an old pinned CLI may still work).
-   Unknown lines per version are a span attribute.
+1. ✓ **Versions from the captures** (R2): no per-version folders; each capture's first `note` names its version, and
+   `claudeCodeProtocol.testedVersions` (`2.1.314`, `2.1.332`) is kept equal to them by `claude-live-captures.test.ts`.
+2. ✓ **Decode with unknown passthrough** (R1): each content block decodes on its own; `redacted_thinking` is known and
+   skipped; an unknown block becomes an `Unhandled` part the process readers count in `unhandledLines` (one per line),
+   shown on the turn's output (`runs get`). An unknown line type is counted the same way. A background launch is read
+   from the line's `tool_use_result.isAsync`, not the English text.
+3. ✓ **Version check** (R2): `harness.versions` (already cached by path, size and mtime) compares the installed CLI
+   with the protocol's `testedVersions` (`tested: within | newer | older`, `testedAgainst`), and `mao doctor` has a
+   `clis` check that warns with both versions and `mao harness plan --providers <cli> --target-version <recorded>`.
+   Not built: a notice on the first turn (a follow-up if the doctor line proves too quiet).
 
 ## 4. Slices (≤ 1 day each, failing test first, each lands alone)
 
 | # | Slice | Files | Failing-first test (red today because…) |
 | - | ----- | ----- | --------------------------------------- |
-| R1 | Tolerant Claude decode | `protocols.ts`, `process.ts` (`unknownBlocks` beside `unhandledLines`) | `protocols.test.ts` "an assistant line with an unknown block still posts its text and counts the block" (red: the line is dropped, nothing counted); "an unknown line type is counted in unhandledLines"; "a background launch is read from task_started, not its wording" (red: string match) |
-| R2 | Version probe + per-version fixture folders | new `cli-version.ts`, `plugin.ts` (doctor contribution), `fixtures/claude-live/<v>/`, `fake-claude.mjs` | `cli-version.test.ts` with a fake printing `2.9.0`: "a newer claude warns in doctor with the shape command" (red: no line); "an older one warns with the update command"; "a replaced binary is probed again" |
-| R3 | Conformance suite §2.1 | new `conformance.system.test.ts`, `protocol-codex-app-server.ts:548` (real count) | "every capture settles each uuid once and leaves unhandledLines and unknownBlocks at the capture's expected count, per-turn and warm" (red: no expected counts; Codex always 0) |
+| R1 ✓ | Tolerant Claude decode (`3f348d24`) | `protocols.ts`, `process.ts`, `remote-process.ts`, `readable-events.ts`, `turn.ts` | `protocols.test.ts` "keeps the text of an assistant line that also carries redacted thinking and a block of a newer CLI", "reads the background launch from the line's tool_use_result"; `external.system.test.ts` "a content block of a newer CLI leaves its line's answer…" (red on main: the answer was dropped) |
+| R2 ✓ | CLI version against the recorded ones (`936507b3`) | `agent-runtime-contracts` (`testedVersions`, target `tested`), `protocols.ts`, `plugin.ts`, `ai-accounts/src/version-inventory.ts`, `runtime/src/doctor-plugin.ts` | `harness-versions.system.test.ts` "a CLI outside the versions its runtime was recorded on says which way…"; `doctor.test.ts` "a CLI newer or older than the versions maocode recorded is a warning…"; `claude-live-captures.test.ts` keeps `testedVersions` equal to the captures |
+| R3 ✓ | Conformance suite §2.1 | `protocols.ts` (transport lines known), `protocol-codex-app-server.ts` (real count), new `conformance.test.ts`, `claude-live.system.test.ts`, `codex-app-server.test.ts` | "no recorded line is unhandled" (red: `command_lifecycle` counted), the per-turn and warm turn-path cases (red: `unhandledLines` on the output), Codex "lines it cannot read are counted" (red: always 0) |
 | R4 | Chaos harness + matrix §2.2 for Claude | `fake-claude.mjs` (`FAKE_CLAUDE_GATE`), new `chaos.system.test.ts` | the harness and every cell; new cells today: CLI killed mid-tool; keeper killed at wake pending; server killed after Acked before Done on a **warm** turn. A red cell lands as `it.fails` + a fix row R4.n (§2.2.6) |
 | R4b | Chaos matrix for Codex | `fake-app-server.mjs` gate, `chaos.system.test.ts` | the same cells on the app-server, after R5 |
 | R5 | Codex Stop kills the tool | `protocol-codex-app-server.ts:497,533` (kill the process group, `turn/interrupt` first), `turn.ts` cancel path | `codex-app-server.test.ts` on the fake: "Stop during a running command ends the command and the server in ≤ killGraceMs, run cancelled" (red: 86 s, QC#2) |
