@@ -659,6 +659,7 @@ const styles = {
     fontSize: 'sm',
     fontWeight: 'medium',
     color: 'fg-muted',
+    // Only a pointer that hovers hides the menu: a touch screen has no hover to reveal it, so it stays drawn there.
     hoverable: { '&:not(:hover):not(:focus-within) > [data-work-group-more]:not([aria-expanded="true"])': { opacity: 0 } },
     paneCompact: { paddingInline: 1.5 },
     phone: { paddingInline: 1.5, backgroundColor: 'bg' },

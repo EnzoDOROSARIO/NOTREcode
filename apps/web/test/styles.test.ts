@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, Path } from 'effect'
 import { createServer } from 'vite'
 import { productionBuild } from './production-build.ts'
 import { buttonClasses } from '../src/web/ui/button-classes.ts'
@@ -25,108 +25,6 @@ const outsideHoverMedia = (sheet: string): string => {
   return kept + rest
 }
 
-/**
- * The two pane rules a ported recipe keeps (the web design port, WW3). A pane is drawn inside a dock panel that can be
- * 360 px wide on a 1280 px screen, so its own layout cannot be keyed off the viewport: it sizes to its box (a container
- * query, `containerType` + `@container`) and the shell keeps the viewport. And motion spends a duration token
- * (`--mao-duration-fast`), never a number: only `transitionDuration`/`animationDuration` are token-typed, so the
- * `animation` and `transition` shorthands are the ways a literal slips in.
- */
-interface PaneStyleDebt {
-  /** A duration written as a number instead of a duration token. */
-  readonly duration: number
-  /** A viewport-driven layout inside a pane recipe: a `phone`/`wide` condition or a width `@media` rule. */
-  readonly viewport: number
-}
-
-/** A module that draws the shell itself: it owns the viewport, so it is never a pane recipe. */
-const shellModule = /^src\/web\/(?:entry|install|layout-url|theme|shell\/(?!thread\/)[^/]+)\.ts$/u
-
-const viewportConditions: ReadonlyArray<string> = ['phone', 'wide']
-
-/** What a viewport condition may still set in a pane: the 44 px touch seat, which follows the finger, not the window. */
-const touchSeats = new Set(['minBlockSize', 'minHeight', 'minInlineSize', 'minWidth'])
-
-const durationDeclarations = new Set(['animation', 'animationDelay', 'animationDuration', 'transition', 'transitionDelay', 'transitionDuration'])
-
-/** A duration written by hand: `120ms`, `.4s`, and never `fast` or `base`. */
-const literalDuration = /(?:^|[^\w-])\d+(?:\.\d+)?m?s\b/u
-
-const declaration = /(?:^|[{,\s])([A-Za-z_$][\w$]*)\s*:\s*([^,{}\n]+)/gu
-
-/** A width or height media rule in a pane's own recipe: the viewport standing in for the pane's box. */
-const viewportMedia = /@media[^'"`\n]*\((?:max|min)-(?:width|height)\s*:/gu
-
-/** The body of every `name: { … }` condition in the text, by balanced braces (a nested rule is part of it). */
-const conditionsOf = (text: string, name: string): ReadonlyArray<string> => {
-  const bodies: Array<string> = []
-  for (const match of text.matchAll(new RegExp(`\\b${name}:\\s*\\{`, 'gu'))) {
-    const start = text.indexOf('{', match.index)
-    let depth = 0
-    let index = start
-    for (; index < text.length; index += 1) {
-      if (text[index] === '{') depth += 1
-      if (text[index] === '}') depth -= 1
-      if (depth === 0) break
-    }
-    bodies.push(text.slice(start + 1, index))
-  }
-  return bodies
-}
-
-const paneStyleDebt = (text: string): PaneStyleDebt => {
-  let duration = 0
-  for (const match of text.matchAll(declaration)) {
-    if (!durationDeclarations.has(match[1] ?? '')) continue
-    if (literalDuration.test(match[2] ?? '')) duration += 1
-  }
-  let viewport = 0
-  for (const name of viewportConditions) {
-    for (const body of conditionsOf(text, name)) {
-      const keys = [...body.matchAll(declaration)].map(match => match[1] ?? '')
-      if (keys.length > 0 && keys.every(key => touchSeats.has(key))) continue
-      viewport += 1
-    }
-  }
-  return { duration, viewport: viewport + [...text.matchAll(viewportMedia)].length }
-}
-
-/**
- * The debt of the pane recipes in `files`, one row per listed recipe whether the file exists yet or not: a recipe this
- * batch creates is counted as clean from the day it lands, so its first finding fails without editing this guard.
- */
-const paneStyleDebtOf = (files: ReadonlyArray<{ readonly path: string; readonly text: string }>, recipes: ReadonlyArray<string>) =>
-  Object.fromEntries(
-    recipes.map(recipe => {
-      const file = files.find(candidate => candidate.path === recipe)
-      return [recipe, file === undefined ? { duration: 0, viewport: 0 } : paneStyleDebt(file.text)]
-    }),
-  )
-
-/** One row of the ledger: the debt measured for one recipe, as the fixture and the tree both spell it. */
-const row = (duration: number, viewport: number): PaneStyleDebt => ({ duration, viewport })
-
-/**
- * The pane recipes this batch ports: the inbox, the thread header, and the shared status grammar on the day it exists.
- * Counts only ever go down: fix the recipe and lower its row in the same change; a finding added on top fails.
- */
-const paneRecipes: ReadonlyArray<string> = [
-  '../../plugins/inbox/src/ui/notifications.ts',
-  'src/web/shell/thread/thread-panel-part.ts',
-  'src/web/views/status-marks.ts',
-]
-
-/** Measured on the tree this guard landed against, per recipe: only the ported recipes are scanned. */
-const paneStyleBaseline = {
-  // The one literal left in the batch: the header's run dot pulses on `animation: 'pulse 1.4s …'`, which is a shorthand
-  // the token types cannot catch. The nine viewport layouts are the header's phone row and its wide end alignment, its
-  // title on a wide screen and its width on a phone (the title is drawn on a phone only), the column paddings and the
-  // composer row's phone gap; a dock pane at 360 px never sees them.
-  'src/web/shell/thread/thread-panel-part.ts': row(1, 9),
-  '../../plugins/inbox/src/ui/notifications.ts': row(0, 0),
-  'src/web/views/status-marks.ts': row(0, 0),
-}
-
 describe('web styles', () => {
   it.layer(NodeServices.layer)(it => {
     it.effect(
@@ -148,7 +46,8 @@ describe('web styles', () => {
           assert.match(sheet, /:root\[data-theme="warm"\]\[data-scheme="dark"\] \{--/)
           assert.match(sheet, /@media \(max-width: 767px\)/)
           assert.notMatch(sheet, /\.(?:thread-row|tool-head|composer|sidebar)\b/, 'no hand-written component classes')
-          // Hover tints only where a pointer hovers (plans/17 WB6): a tap fires `:hover` on a phone and the tint stuck.
+          // Hover tints only where a pointer hovers (plans/17 WB6): a tap fires `:hover` on a phone and the tint stuck. The
+          // recipes are held to the same rules without a build by test/stylesheet-rules.test.ts, a tree guard that gates.
           assert.include(sheet, '@media (hover: hover)')
           assert.deepStrictEqual(outsideHoverMedia(sheet).match(/[^{}]*:hover[^{}]*\{/gu) ?? [], [], 'a :hover rule outside @media (hover: hover)')
           // A pseudo-element cannot be hovered: `_hover: { '&::after': … }` composes to `::after:is(:hover, [data-hover])`,
@@ -238,56 +137,6 @@ describe('web styles', () => {
       // two idle cores (taskset -c 6,7), 8.7 s on one, 19.6 s on one core shared with a busy loop; macOS M-series at load
       // 40: 9.3-11.6 s. CI's 2-core VM runs two workers and timed out at 10 s.
       30_000,
-    )
-
-    // The pane rules, proven on fixtures first so a rule that stopped matching cannot pass as "no debt": a good recipe
-    // (container query, duration token, 44 px touch seat) is clean, a bad one is counted, and the shell keeps the viewport.
-    it('a pane recipe sizes to its own box and spends a duration token', () => {
-      const goodPane = `const styles = {
-        card: css.class({ display: 'flex', transitionDuration: 'fast', animationDuration: 'base' }),
-        row: css.class({ display: 'grid', containerType: 'inline-size', '@container (min-width: 30rem)': { gridTemplateColumns: '1fr 1fr' } }),
-        seat: css.class({ phone: { minHeight: '44px', minWidth: '44px' } }),
-      }`
-      const badPane = `const styles = {
-        dot: css.class({ animation: 'pulse 1.4s ease-in-out infinite' }),
-        header: css.class({ display: 'flex', phone: { flexWrap: 'wrap', minHeight: '52px' } }),
-        title: css.class({ wide: { position: 'absolute' } }),
-      }`
-      assert.deepStrictEqual(paneStyleDebt(goodPane), { duration: 0, viewport: 0 }, 'a container query and a duration token are clean')
-      assert.deepStrictEqual(paneStyleDebt(badPane), { duration: 1, viewport: 2 }, 'a literal duration and two viewport layouts')
-      // The shell may key its own chrome off the window; a pane recipe never may, so no listed recipe is a shell module.
-      const shellRecipe = `const appControls = css.class({ display: 'flex', phone: { display: 'none', gridTemplateColumns: 'minmax(0, 1fr)' } })`
-      assert.deepStrictEqual(
-        paneStyleDebtOf([{ path: 'src/web/shell/chrome.ts', text: shellRecipe }], paneRecipes),
-        paneStyleDebtOf([], paneRecipes),
-        'the shell keeps the viewport',
-      )
-      assert.deepStrictEqual(
-        paneRecipes.filter(recipe => shellModule.test(recipe)),
-        [],
-        'a shell module owns the viewport: it cannot be scanned as a pane',
-      )
-    })
-
-    it.effect(
-      'the ported pane recipes hold at their measured debt',
-      () =>
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem
-          const path = yield* Path.Path
-          const root = path.resolve(import.meta.dirname, '..')
-          const files: Array<{ path: string; text: string }> = []
-          for (const recipe of paneRecipes) {
-            const full = path.join(root, recipe)
-            if (yield* fs.exists(full)) files.push({ path: recipe, text: yield* fs.readFileString(full) })
-          }
-          assert.deepStrictEqual(
-            paneStyleDebtOf(files, paneRecipes),
-            paneStyleBaseline,
-            'a pane recipe gained a literal duration or a viewport-driven layout: size it to its box with a container query and spend a duration token, or lower its row here when the debt goes away',
-          )
-        }),
-      10_000,
     )
 
     // Guards patches/yumcss@0.0.0.patch (upstream-issues rows 2 and 3), with the shell's extractor (scan rooted at the

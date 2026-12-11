@@ -33,6 +33,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'apps/web/test/raw-token-debt.test.ts',
   'apps/web/test/shell-actions.test.ts',
   'apps/web/test/slot-catalog.test.ts',
+  // The stylesheet rules on the recipes, without the quarantined build (2026-12-10: a raw :hover reached main).
+  'apps/web/test/stylesheet-rules.test.ts',
   'apps/web/test/theme-tokens.test.ts',
   'apps/web/test/vite-optimize-deps.test.ts',
   'packages/kernel/test/hash.test.ts',

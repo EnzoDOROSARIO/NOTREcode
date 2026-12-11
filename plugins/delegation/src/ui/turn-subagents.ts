@@ -396,7 +396,7 @@ const styles = {
   // The opened failed row's one primary verb (DESIGN: the inverse fill, not the accent).
   primary: css.class({
     '&:not([disabled])': { borderColor: 'fg', backgroundColor: 'fg', color: 'bg' },
-    '&:not([disabled]):hover': { backgroundColor: 'fg', opacity: 0.9 },
+    hoverable: { '&:not([disabled]):hover': { backgroundColor: 'fg', opacity: 0.9 } },
     '&[disabled]': { borderColor: 'border', backgroundColor: 'transparent', color: 'fg-subtle', cursor: 'not-allowed' },
   }),
   openIcon: css.class({ width: '12px', height: '12px', color: 'fg-subtle' }),

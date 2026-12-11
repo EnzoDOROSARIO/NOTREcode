@@ -566,7 +566,7 @@ const columnBase = {
   marginBlock: 0,
   marginInline: 'auto',
   paddingInline: 3,
-  phone: { paddingInline: 2 },
+  '@container (inline-size < 768px)': { paddingInline: 2 },
 } as const
 
 const styles = {
@@ -585,8 +585,7 @@ const styles = {
     // The turn rail's gutter: 40 px at the pane's right edge, so a mark never sits on a bubble, a meta line or the
     // composer's own controls (a narrow pane hides the rail and keeps the width).
     paddingInlineEnd: '40px',
-    paneCompact: { paddingInlineEnd: 0 },
-    phone: { paddingInlineEnd: 0 },
+    '@container (inline-size < 768px)': { paddingInlineEnd: 0 },
   }),
   /**
    * The column: 320 px (the council's width, t3code's ~300), drawn while the conversation keeps its reading measure beside
@@ -672,7 +671,7 @@ const styles = {
     bottom: '160px',
     // Above the column handle (1) and the back-to-bottom button (2): a mark's card opens over both.
     zIndex: 3,
-    paneCompact: { display: 'none' },
+    '@container (inline-size < 768px)': { display: 'none' },
   }),
   // DSH's header: no model, no context, no palette button (those live in the composer card); the title, the plugins'
   // actions and the run state. A phone keeps one line: its chips fold into the thread's ⋯ (`shell-layout.ts`).
