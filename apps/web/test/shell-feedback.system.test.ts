@@ -107,13 +107,13 @@ describe('the shell across a dropped connection and around the palette', () => {
           yield* paths.shoot(page, 'shell-feedback-01-offline.png')
           yield* paths.shoot(page, 'messages-chrome/reconnect-desktop-01-reconnecting.png')
 
-          // The network comes back; Retry now dials at once, the bar says Connected for a moment, then goes.
+          // The network comes back; Retry now dials at once, the card says Back online for a moment, then goes.
           yield* disconnect(page, false)
           yield* Effect.promise(() => page.locator('#connection-notice [data-connection-retry]').click())
           yield* seeAttached(page, '#connection[data-status="connected"]')
-          // Screenshots run finite animations to their end, so the moment the bar says Connected is read, not shot.
+          // Screenshots run finite animations to their end, so the moment the card says Back online is read, not shot.
           const back = yield* Effect.promise(() => page.locator('#connection-notice[data-status="connected"]').textContent())
-          assert.strictEqual(back, 'Connected', 'the bar says the page is back before it fades')
+          assert.strictEqual(back, 'Back online', 'the card says the page is back before it fades')
           yield* Effect.promise(() => page.locator('#connection-notice').waitFor({ state: 'detached', timeout: 20_000 }))
           assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator('#message-draft'))), draft, 'the draft survived the reconnect')
           // The composer's editor holds the draft as text too: what was sent is what the timeline shows.

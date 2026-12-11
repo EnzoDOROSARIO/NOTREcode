@@ -763,7 +763,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
             ...model,
             status: message.status,
             nextAttempt: null,
-            reconnected,
+            offlineShown: false,
+            reconnected: reconnected && model.offlineShown,
             restarted: model.restarted || reconnected,
             panels: retried.model,
           },
@@ -781,6 +782,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, nextAttempt: null }, [model.status === 'closed' ? ReloadPage.make() : RetryConnection.make()])
       case 'SettledReconnect':
         return step({ ...model, reconnected: false })
+      case 'OfflineLasted':
+        return step({ ...model, offlineShown: model.status !== 'connected' })
+      case 'DismissedUpdate':
+        return step({ ...model, updateReady: false })
       case 'ReceivedUpdate':
         return step({ ...model, updateReady: true })
       case 'UndidRailHide': {
@@ -1407,6 +1412,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       status: 'connecting',
       nextAttempt: null,
       connectionNow: 0,
+      offlineShown: false,
       reconnected: false,
       updateReady: false,
       restarted: false,

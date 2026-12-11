@@ -484,7 +484,11 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('build-updates', BuildSkew.updates.pipe(Stream.map(() => ShellMessage.ReceivedUpdate()))),
       // The reconnect countdown's clock runs only while an attempt waits; a connected page costs no timer.
       Subscription.make('connection-clock', model.nextAttempt !== null, on => (on ? connectionClock : Stream.empty)),
-      // "Connected" shows for a moment after a drop, then the bar goes.
+      // A drop says so only once it lasted two seconds (Discord, Linear): a blip never draws a card.
+      Subscription.make('offline-grace', model.status !== 'connected' && !model.offlineShown, on =>
+        on ? Stream.fromEffect(Effect.as(Effect.sleep('2 seconds'), ShellMessage.OfflineLasted())) : Stream.empty,
+      ),
+      // "Back online" shows for a moment after a drop the page showed, then the card goes.
       Subscription.make('reconnected', model.reconnected, on =>
         on ? Stream.fromEffect(Effect.as(Effect.sleep('2200 millis'), ShellMessage.SettledReconnect())) : Stream.empty,
       ),

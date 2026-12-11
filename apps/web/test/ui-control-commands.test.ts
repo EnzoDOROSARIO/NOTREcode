@@ -173,7 +173,8 @@ describe('the web command catalog', () => {
       'composer.starter',
       'composer.type',
       'composer.where',
-      // The reconnect bar's Retry now: it dials again or reloads, and sends nothing.
+      // The connection card's Later puts the reload off; Retry now dials again or reloads. Neither sends anything.
+      'connection.later',
       'connection.retry',
       // The thread's context column (owner round 39): shown or folded, and one card folded, on this device.
       'context.fold',

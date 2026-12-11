@@ -81,7 +81,9 @@ export const ShellModel = Schema.Struct({
   nextAttempt: Schema.NullOr(Schema.Struct({ attempt: Schema.Number, at: Schema.Number })),
   /** The clock the reconnect countdown reads, moved once a second while an attempt waits. */
   connectionNow: Schema.Number,
-  /** The connection came back after a drop: the bar says so for a moment, then fades. */
+  /** The drop has lasted long enough to say so: a blip under two seconds draws nothing, and its return no "Back online". */
+  offlineShown: Schema.Boolean,
+  /** The connection came back after a drop the page showed: the card says so for a moment, then fades. */
   reconnected: Schema.Boolean,
   /** A newer build is served whose shell this page cannot swap in place (`build-skew.ts`): the bar offers the reload. */
   updateReady: Schema.Boolean,
@@ -266,8 +268,12 @@ export const ShellMessage = UiSchema.TaggedEnum({
   RetriedConnection: {},
   /** A newer build needs a reload (`build-skew.ts`): the connection bar offers it, and its button reloads. */
   ReceivedUpdate: {},
-  /** The "Connected again" moment ended: the bar goes away. */
+  /** The "Back online" moment ended: the card goes away. */
   SettledReconnect: {},
+  /** The drop outlasted its grace: the card shows it. */
+  OfflineLasted: {},
+  /** The update card's Later (`page.connection.later`): the reload waits for the person. */
+  DismissedUpdate: {},
   /** The rail toast's Undo: the hidden view comes back (`page.rail.hide { hidden: false }`). */
   UndidRailHide: {},
   /** The rail toast's moment for `panel` ended. */

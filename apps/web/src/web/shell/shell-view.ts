@@ -111,7 +111,8 @@ const styles = {
   mainRegions: css.class({
     '& > [data-ui-region] > [data-ui-item] > *': { flex: 1, width: '100%', minWidth: 0, minHeight: 0 },
     '& > [data-ui-region] > [data-ui-item] > [data-webmcp-pairing]': { flex: '0 0 auto' },
-    '& > [data-ui-region] > [data-ui-item] > #connection-notice': { flex: '0 0 auto' },
+    // The connection card floats in the corner: it keeps its own width, and the work area keeps its place.
+    '& > [data-ui-region] > [data-ui-item] > #connection-notice': { flex: 'none', width: 'auto' },
   }),
 }
 
@@ -797,7 +798,7 @@ export const makeShellView = (options: ShellViewOptions) => {
             .class(classes(shellStyles.main, styles.mainRegions))
             .attr('data-empty', empty ? 'true' : 'false')
             .children(
-              // One line while the page is not connected: what the drop costs, and the way back (WW6).
+              // A floating card while the page is not connected or runs an older build: the state, and the way back (WW6).
               region(h, model, {
                 name: ShellRegions.notices,
                 input: {},
@@ -808,12 +809,13 @@ export const makeShellView = (options: ShellViewOptions) => {
                       h,
                       {
                         status: model.updateReady && model.status === 'connected' ? 'update' : model.status,
+                        offlineShown: model.offlineShown,
                         nextAttempt: model.nextAttempt,
                         now: model.connectionNow,
                         reconnected: model.reconnected,
                         restarted: model.restarted,
                       },
-                      ShellMessage.RetriedConnection(),
+                      { retry: ShellMessage.RetriedConnection(), later: ShellMessage.DismissedUpdate() },
                     ),
                   'core:webmcp': () => webmcpStrip(h, model, false),
                   // The notices region stretches its items across the page; the frame is fixed, so its seat takes no row.
