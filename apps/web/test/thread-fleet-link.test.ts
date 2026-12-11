@@ -9,7 +9,7 @@ import { ThreadViewMessage } from '../src/web/shell/thread/thread-view-part.ts'
  */
 
 const onThread = (threadId: string) => showThread(ThreadPanelPart.init().model, { threadId, title: 'Fix the precheck', choice: undefined, runId: '' })
-const keysOf = (threadId: string) => ThreadPanelPart.subscriptions(onThread(threadId), message => message, 'p1/').map(each => each.key)
+const keysOf = (threadId: string) => ThreadPanelPart.subscriptions(onThread(threadId), message => message, 'p1').map(each => each.key)
 
 describe('the machine an open fleet thread lives on', () => {
   it('is followed while a paired server’s thread is open', () => {
