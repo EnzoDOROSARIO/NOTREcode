@@ -3,6 +3,7 @@ import { Host } from '@maocode/host'
 import { runsList } from '@maocode/runs/contracts'
 import { Cause, Effect, FileSystem, Option, Path, Queue, Ref, Schedule, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { serverInfo } from '../src/shared-server/server-plugin.ts'
 import { scratch } from './harness.ts'
 import { cli, daemonKnobs, dial, eventually, killDaemons, platform, readServer, spawnDaemon, ws } from './shared-server.ts'
 
@@ -17,6 +18,11 @@ import { cli, daemonKnobs, dial, eventually, killDaemons, platform, readServer, 
  * its run id, the refusal was only a daemon warning, and the REPL waited for a run that never got a journal: `[thread …]`,
  * no run row, no error, forever (qa 2026-12-09 finding 1). `--model offline/default` looked fine only because `agent.turn`
  * is not owner-only. `mao chat` looked fine because it runs the turn in its own process, as the local owner.
+ *
+ * A second terminal, attached once the first one left, must answer too (qa 2026-12-11 finding 1): the daemon boots a
+ * project inside the first terminal's connection, and the CLI profile handed the built-ins that whole fiber context as
+ * their "platform", its `Scope` included. The external runtimes forked their `runs.start` into that scope, so once the
+ * first terminal closed every later terminal printed `[thread …]` and nothing else, with no run row and no error.
  *
  * A fake `claude` first on PATH stands in for the official CLI (`plugins/agent-runtimes/test/fixtures/fake-cli.mjs`), so
  * the test spends no subscription and needs no login.
@@ -100,55 +106,61 @@ describe('mao repl, first message, subscription CLI agent', () => {
         const slot = yield* eventually(readServer(dirs.home), 'the daemon to publish its slot', '60 seconds')
         const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
 
-        const terminal = yield* repl({ project: dirs.project, env: { ...env, MAOCODE_SHARED_SERVER: 'auto' } })
-        yield* Effect.addFinalizer(() =>
+        const listRuns = Effect.scoped(
           Effect.gen(function* () {
-            yield* Queue.end(terminal.lines).pipe(Effect.ignore)
-            yield* terminal.handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds'))
-          }).pipe(Effect.orElseSucceed(() => undefined)),
+            const client = yield* dial(ws(slot.file, dirs.project), token)
+            return yield* client.invoke(runsList, { limit: 5 })
+          }),
         )
 
-        yield* Queue.offer(terminal.lines, `${sayHi}\n`)
-        // The id-prefixed prompt is the turn's end: line mode draws it again only once `turns.run` returned, so this waits
-        // for the answer instead of for the thread the REPL prints first.
-        const answered = yield* Effect.map(terminal.text(), text => (/mao [0-9a-f]{8} › /u.test(text) ? text : undefined)).pipe(
-          Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: (text): text is string => text !== undefined }),
-          Effect.timeoutOption('120 seconds'),
-        )
-        if (Option.isNone(answered) || answered.value === undefined) {
-          const log = yield* fs.readFileString(path.join(slot.directory, 'server.log')).pipe(Effect.orElseSucceed(() => '(no server.log)'))
-          const runs = yield* Effect.scoped(
-            Effect.gen(function* () {
-              const client = yield* dial(ws(slot.file, dirs.project), token)
-              return yield* client.invoke(runsList, { limit: 5 })
-            }),
-          ).pipe(Effect.orElseSucceed(() => []))
-          return yield* Effect.die(
-            new Error(
-              [
-                'the REPL never answered its first message on the external agent',
-                `terminal:\n${yield* terminal.text()}`,
-                `daemon log:\n${log}`,
-                `daemon output:\n${yield* Ref.get(daemonLog)}`,
-                `runs: ${JSON.stringify(runs.map(run => [run.kind, run.state]))}`,
-                `keepers: ${JSON.stringify(yield* fs.readDirectory(path.join(dirs.home, 'agent-runtimes', 'keepers')).pipe(Effect.orElseSucceed(() => [])))}`,
-              ].join('\n'),
-            ),
-          )
-        }
-        const screen = answered.value
+        const stalled = (label: string, screen: string) =>
+          Effect.gen(function* () {
+            const log = yield* fs.readFileString(path.join(slot.directory, 'server.log')).pipe(Effect.orElseSucceed(() => '(no server.log)'))
+            const runs = yield* listRuns.pipe(Effect.orElseSucceed(() => []))
+            return yield* Effect.die(
+              new Error(
+                [
+                  `the ${label} REPL never answered its first message on the external agent`,
+                  `terminal:\n${screen}`,
+                  `daemon log:\n${log}`,
+                  `daemon output:\n${yield* Ref.get(daemonLog)}`,
+                  `runs: ${JSON.stringify(runs.map(run => [run.kind, run.state]))}`,
+                  `keepers: ${JSON.stringify(yield* fs.readDirectory(path.join(dirs.home, 'agent-runtimes', 'keepers')).pipe(Effect.orElseSucceed(() => [])))}`,
+                ].join('\n'),
+              ),
+            )
+          })
+
+        /** One terminal's first message, answered: the screen up to its id-prefixed prompt, or a failure with what the daemon saw. */
+        const firstMessage = (label: string) =>
+          Effect.gen(function* () {
+            const terminal = yield* repl({ project: dirs.project, env: { ...env, MAOCODE_SHARED_SERVER: 'auto' } })
+            yield* Effect.addFinalizer(() =>
+              Effect.gen(function* () {
+                yield* Queue.end(terminal.lines).pipe(Effect.ignore)
+                yield* terminal.handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds'))
+              }).pipe(Effect.orElseSucceed(() => undefined)),
+            )
+            yield* Queue.offer(terminal.lines, `${sayHi}\n`)
+            // The id-prefixed prompt is the turn's end: line mode draws it again only once `turns.run` returned, so this
+            // waits for the answer instead of for the thread the REPL prints first.
+            const answered = yield* Effect.map(terminal.text(), text => (/mao [0-9a-f]{8} › /u.test(text) ? text : undefined)).pipe(
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: (text): text is string => text !== undefined }),
+              Effect.timeoutOption('120 seconds'),
+            )
+            if (Option.isSome(answered) && answered.value !== undefined) return { terminal, screen: answered.value }
+            return yield* stalled(label, yield* terminal.text())
+          })
+
+        const first = yield* firstMessage('first')
+        const screen = first.screen
         assert.match(screen, /\[thread [0-9a-f]{8}-/u, 'the first message opens a thread')
         assert.notInclude(screen, 'shared server unavailable', 'the turn ran on the shared server, not in a fallback process')
         assert.include(screen, 'done', 'the stub CLI answered the turn')
         assert.notInclude(screen, 'the turn failed', 'the turn started and completed')
 
         // The run the turn started is the external CLI's, and it completed: what a refused `runs.start` never records.
-        const runs = yield* Effect.scoped(
-          Effect.gen(function* () {
-            const client = yield* dial(ws(slot.file, dirs.project), token)
-            return yield* client.invoke(runsList, { limit: 5 })
-          }),
-        )
+        const runs = yield* listRuns
         const run = runs.find(candidate => candidate.kind === 'agent.external.claude-code')
         assert.strictEqual(run?.kind, 'agent.external.claude-code', 'a subscription CLI turn ran')
         assert.strictEqual(run?.state, 'completed', 'the turn completed')
@@ -161,8 +173,34 @@ describe('mao repl, first message, subscription CLI agent', () => {
           '30 seconds',
         )
         assert.isEmpty(empty)
+
+        // The first terminal leaves (end of input, as Ctrl-D does), and the daemon sees its connection and session end:
+        // what used to close the scope the external runtimes start their runs in.
+        yield* Queue.end(first.terminal.lines)
+        yield* first.terminal.handle.exitCode.pipe(Effect.timeoutOption('30 seconds'))
+        yield* eventually(
+          Effect.scoped(
+            Effect.gen(function* () {
+              const client = yield* dial(ws(slot.file, dirs.project), token)
+              const info = yield* client.invoke(serverInfo, {})
+              return info.sessions === 0 ? info : undefined
+            }),
+          ).pipe(Effect.orElseSucceed(() => undefined)),
+          'the first terminal to detach',
+          '30 seconds',
+        )
+
+        const second = yield* firstMessage('second')
+        assert.include(second.screen, 'done', 'a terminal attached after another one left still runs its turn')
+        assert.notInclude(second.screen, 'never started')
+        const external = (yield* listRuns).filter(candidate => candidate.kind === 'agent.external.claude-code')
+        assert.deepStrictEqual(
+          external.map(candidate => candidate.state),
+          ['completed', 'completed'],
+          'each terminal journaled and completed its own CLI turn',
+        )
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    // Two process boots (a daemon and a terminal) plus one CLI turn, on a host a batch shares.
-    240_000,
+    // Three process boots (a daemon and two terminals) plus two CLI turns, on a host a batch shares.
+    300_000,
   )
 })

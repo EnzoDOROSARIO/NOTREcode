@@ -4,7 +4,8 @@ import { capabilities, type Capability } from './capabilities.ts'
 import { withConfigBuiltin } from '@maocode/config/builtin'
 import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
 import { builtinPlugins, local, server, type BuiltinPlugin, type RuntimeServices, type ServerHandoff } from '@maocode/runtime'
-import { Effect, Layer } from 'effect'
+import { Context, Effect, FileSystem, Layer, Path } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import type { ServeRestarted, ServeRestartFailed } from '@maocode/runtime-contracts/serve-restart'
 
 /**
@@ -100,7 +101,10 @@ export interface CliRuntimeOptions {
  */
 export const cliRuntimeLayer = (options: CliRuntimeOptions) =>
   Effect.gen(function* () {
-    const platform = yield* Effect.context<PlatformServices>()
+    // Only these three: `Effect.context` answers the caller's whole context, `Scope` included, so a built-in that provides
+    // `platform` to its setup forked into the caller's scope (the shared server's first terminal connection) instead of its
+    // generation's, and the turns of every later terminal started no run.
+    const platform = Context.pick(FileSystem.FileSystem, Path.Path, ChildProcessSpawner.ChildProcessSpawner)(yield* Effect.context<PlatformServices>())
     const enabled = new Set<Capability>(options.capabilities ?? capabilities)
     const pinned: Pick<CliBuiltinsOptions, 'builtins'> = options.builtins === undefined ? {} : { builtins: options.builtins }
     const narrowed: Pick<CliRuntimeOptions, 'onlyBuiltins'> = options.onlyBuiltins === undefined ? {} : { onlyBuiltins: options.onlyBuiltins }

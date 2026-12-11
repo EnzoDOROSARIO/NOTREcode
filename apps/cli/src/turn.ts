@@ -342,6 +342,27 @@ const followerStops = (threadId: string) =>
     }
   })
 
+/** How long the run `agent.run` named may take to reach the journal before the turn reports that it never started. */
+const runRecordedWithin = '30 seconds'
+
+/**
+ * `agent.run` can answer with a run id before the run is journaled (an external CLI turn records its row in a forked
+ * start), and `runs.watch` on an id no journal ever records waits forever: a start that died there left the terminal on
+ * `[thread …]` with no run, no error and no end (qa 2026-12-11 finding 1). Past the bound, a run `runs.get` cannot find
+ * fails the turn with the next step; one that exists but is quiet is waited for as before.
+ */
+const awaitRecorded = Effect.fn('turn run recorded wait')(function* (calls: ReplCalls, runId: string) {
+  const recorded = yield* calls
+    .stream(runsWatch, { runId })
+    .pipe(Stream.runHead, Effect.mapError(cliErrors.renderError), Effect.timeoutOption(runRecordedWithin))
+  if (Option.isSome(recorded)) return
+  if (Option.isSome(yield* calls.invoke(runsGet, { runId }).pipe(Effect.option))) return
+  return yield* cliErrors.failure(
+    `the turn never started: the server accepted the message but recorded no run ${runId.slice(0, 8)} within ${runRecordedWithin}`,
+    'Send it again with `MAOCODE_SHARED_SERVER=off mao repl` to run it in this terminal, and run `mao server restart` so the shared server starts fresh; `mao server status` names its log.',
+  )
+})
+
 /**
  * One agent turn on a thread: subscribe to its live events first (so no delta is lost), post the message, start the
  * native loop without blocking (`wait: false`, so the run id is known at once and Ctrl-C can interrupt it), follow
@@ -437,6 +458,7 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
     const driver = yield* Effect.gen(function* () {
       if (start._tag === 'answer') yield* answer(calls, { runId, answer: start.answer, reason: start.reason, shown: start.shown })
       else {
+        if (start._tag === 'message') yield* awaitRecorded(calls, runId)
         const resting = yield* RunStates.untilResting(calls.stream(runsWatch, { runId })).pipe(Effect.mapError(cliErrors.renderError))
         // A run this turn started publishes `ApprovalNeeded` before it parks, so that line and the park are already on
         // their way when the journal reports the park: wait (bounded) until the follower rendered both instead of letting

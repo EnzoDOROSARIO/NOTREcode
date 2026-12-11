@@ -540,7 +540,11 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
             Effect.gen(function* () {
               const parsed = ReplInput.steerLine(line)
               const runId = (yield* Ref.get(session)).runId
-              if (parsed === undefined || runId === null) return yield* out.status('[type a message to steer the turn, or /now <message> to interrupt it]')
+              if (parsed === undefined) return yield* out.status('[type a message to steer the turn, or /now <message> to interrupt it]')
+              // A line is steering only once the turn's run is journaled: before that there is nothing to steer, and the
+              // turn ends on its own if no run ever appears.
+              if (runId === null || Option.isNone(yield* calls.invoke(runsGet, { runId }).pipe(Effect.option)))
+                return yield* out.status('[the turn has not started a run yet, so nothing was sent; wait for it, or Ctrl-C to cancel]')
               const steered = yield* calls.invoke(agentSteer, { runId, text: parsed.text, mode: parsed.mode }).pipe(Effect.mapError(cliErrors.renderError))
               const threadId = (yield* Ref.get(session)).threadId
               if (steered.delivered === 'queued' && threadId !== null) {
