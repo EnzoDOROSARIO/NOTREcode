@@ -1,5 +1,5 @@
 import { CurrentInvocation, isStreamingOperation, type KernelShape } from '@maocode/kernel'
-import { type HttpStream, httpStreamPrefix, httpStreams } from '@maocode/runtime-contracts/http-streams'
+import { type HttpStream, httpStreamPrefix, httpStreams, passiveContentType } from '@maocode/runtime-contracts/http-streams'
 import { Effect, Option, Schema, Sink, Stream } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { MountedRoute } from './server.ts'
@@ -32,6 +32,15 @@ const refusalOf = (declared: HttpStream, error: unknown) =>
     },
   })
 
+/**
+ * A path segment as the operation reads it, or none when it is malformed (`%ZZ`) or would step out of where it is meant to
+ * point once a reader joins it (`.`, `..`, an encoded `/` or `\`, a NUL).
+ */
+const decodedSegment = (segment: string): Option.Option<string> => {
+  const decoded = Option.liftThrowable(decodeURIComponent)(segment)
+  return Option.filter(decoded, text => text !== '.' && text !== '..' && !/[/\\\0]/u.test(text))
+}
+
 /** One element of the body: bytes as they are, text as UTF-8. */
 const Chunk = Schema.Union([Schema.Uint8Array, Schema.String])
 const encoder = new TextEncoder()
@@ -57,14 +66,20 @@ export const httpStreamsRoute = (options: { readonly kernel: KernelShape }): Mou
       stream => stream.plugin === plugin && stream.path === path,
     )
     if (declared === undefined) return refuse(404, `no plugin serves ${httpStreamPrefix}${plugin}/${path}: \`mao ops run http.streams\` lists the streams`)
+    if (declared.authorization !== 'plugin-link')
+      return refuse(401, `${plugin} does not declare ${httpStreamPrefix}${plugin}/${path} as a link that carries its own credential, so it is not served`)
     const params = new URLSearchParams(query)
-    const remainder = rest.map(segment => decodeURIComponent(segment)).join('/')
+    const segments = Option.all(rest.map(decodedSegment))
+    if (Option.isNone(segments)) return refuse(400, 'a path segment of this URL is malformed or steps outside its stream')
+    const remainder = segments.value.join('/')
     const fields = Object.fromEntries(
       (declared.query ?? []).flatMap(name => Option.toArray(Option.fromNullishOr(params.get(name))).map(value => [name, value])),
     )
     const raw = declared.param === undefined ? fields : { ...fields, [declared.param]: remainder }
     const by = declared.contentType.by === undefined ? undefined : params.get(declared.contentType.by)
     const contentType = (by === null || by === undefined ? undefined : declared.contentType.values?.[by]) ?? declared.contentType.default
+    if (!passiveContentType(contentType))
+      return refuse(415, `${contentType} would run on this app's origin: a plugin stream serves audio, video, raster images, text or bytes`)
 
     const operation = yield* Effect.result(options.kernel.operation(declared.operation))
     if (operation._tag === 'Failure' || !isStreamingOperation(operation.success))

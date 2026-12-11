@@ -343,11 +343,14 @@ Try it in the dev app: `MAOCODE_WEB_PLUGINS=docs/guide/hello-panel/src/plugin.ts
 
 A view that needs a URL (a `<video src>`, an `<img src>`, a download) gets one on the web app's own origin from a
 stream operation the plugin declares as data, with `contributeHttpStream` from `@maocode/runtime-contracts/http-streams`:
-`{ plugin: 'cameras', path: 'live', operation: 'cameras.stream', param: 'cameraId', query: ['token'],
+`{ plugin: 'cameras', path: 'live', operation: 'cameras.stream', authorization: 'plugin-link', param: 'cameraId', query: ['token'],
 contentType: { default: 'video/mp4', by: 'format', values: { … } }, statuses: { 'CameraRefused.check-failed': 403 } }`
 serves `GET /plugins/cameras/live/<cameraId>?token=…`. The route carries no session and runs the operation as a
 service, so the operation is the gate: hand out a short-lived token from an authenticated operation and check it in the
-stream. `mao ops run http.streams` lists what is served.
+stream; `authorization: 'plugin-link'` says it does, and a declaration without it is refused (401) before the
+operation runs. Only passive media types are served (audio, video, raster images, text, JSON, bytes, MJPEG; never HTML,
+SVG or a script, 415), with `X-Content-Type-Options: nosniff`, and a path segment that is malformed (`%ZZ`) or decodes to
+`.`, `..`, `/` or `\` is refused (400). `mao ops run http.streams` lists what is served.
 
 ## 5. Configuration
 

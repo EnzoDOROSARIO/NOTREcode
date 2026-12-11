@@ -15,7 +15,11 @@ const Field = Schema.String.check(Schema.isPattern(/^[a-zA-Z][a-zA-Z0-9]{0,39}$/
  *
  * The request carries no session: whoever holds the URL reaches the operation, which runs as a service participant. The
  * operation is the gate, so it takes a credential in its input (a short-lived token another, authenticated operation
- * handed out, as `cameras.stream` does) and refuses without it.
+ * handed out, as `cameras.stream` does) and refuses without it. A declaration says so with `authorization: 'plugin-link'`;
+ * without it the route refuses before the operation runs.
+ *
+ * The body is served on the app's own origin, so only passive media types are answered (`passiveContentType`): a page,
+ * a script or an SVG would run with the app's session.
  */
 export const HttpStream = Schema.Struct({
   plugin: Schema.NonEmptyString,
@@ -24,6 +28,8 @@ export const HttpStream = Schema.Struct({
   /** The `stream` operation whose elements are the body (`Uint8Array` chunks or text). */
   operation: Schema.NonEmptyString,
   description: Schema.String,
+  /** The operation checks the credential the URL carries: the one way a stream is published without a session. */
+  authorization: Schema.optionalKey(Schema.Literal('plugin-link')),
   /** The input field that takes the rest of the path (`cameraId`); without one the path ends at `path`. */
   param: Schema.optionalKey(Field),
   /** The query parameters passed on as input fields of the same name (`token`); any other is ignored. */
@@ -41,6 +47,16 @@ export const HttpStream = Schema.Struct({
   statuses: Schema.optionalKey(Schema.Record(Schema.String, Schema.Int.check(Schema.isBetween({ minimum: 400, maximum: 599 })))),
 })
 export type HttpStream = typeof HttpStream.Type
+
+const passiveTypes = new Set(['application/octet-stream', 'text/plain', 'text/csv', 'application/json', 'multipart/x-mixed-replace'])
+const passiveFamilies = ['audio/', 'video/']
+const passiveImages = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/bmp'])
+
+/** A media type a browser shows or downloads without running it: audio, video, raster images, text, bytes, MJPEG. */
+export const passiveContentType = (contentType: string) => {
+  const essence = (contentType.split(';')[0] ?? '').trim().toLowerCase()
+  return passiveTypes.has(essence) || passiveImages.has(essence) || passiveFamilies.some(family => essence.startsWith(family))
+}
 
 /** The route prefix every declared stream lives under: `/plugins/<plugin>/<path>/`. */
 export const httpStreamPrefix = '/plugins/'

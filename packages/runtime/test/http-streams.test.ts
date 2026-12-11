@@ -54,10 +54,24 @@ const tape = (declared: boolean) =>
                   path: 'play',
                   operation: 'tape.play',
                   description: 'A tape, as bytes.',
+                  authorization: 'plugin-link',
                   param: 'tapeId',
                   query: ['token'],
-                  contentType: { default: 'audio/mpeg', by: 'format', values: { ogg: 'audio/ogg' } },
+                  contentType: {
+                    default: 'audio/mpeg',
+                    by: 'format',
+                    values: { ogg: 'audio/ogg', html: 'text/html; charset=utf-8', svg: 'image/svg+xml', js: 'application/javascript' },
+                  },
                   statuses: { 'TapeRefused.bad-token': 403 },
+                },
+                {
+                  plugin: 'tape',
+                  path: 'private',
+                  operation: 'tape.play',
+                  description: 'No HTTP link authorization was declared.',
+                  param: 'tapeId',
+                  query: ['token'],
+                  contentType: { default: 'audio/mpeg' },
                 },
               ],
             }),
@@ -72,10 +86,50 @@ const runtime = definePlugin({ id: 'runtime', version: '1', operations: [httpStr
 const get = (url: string) =>
   Effect.promise(async () => {
     const response = await fetch(url)
-    return { status: response.status, type: response.headers.get('content-type'), body: await response.text() }
+    return {
+      status: response.status,
+      type: response.headers.get('content-type'),
+      sniffing: response.headers.get('x-content-type-options'),
+      body: await response.text(),
+    }
   })
 
+const probe = (check: (url: string) => Effect.Effect<void>) =>
+  Effect.gen(function* () {
+    const kernel = yield* makeKernel([runtime, tape(true)])
+    const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
+    yield* server.serve(httpStreamsRoute({ kernel }).app)
+    yield* check(`${HttpServer.formatAddress(server.address)}/plugins/tape`)
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
 describe('plugin HTTP streams', () => {
+  it.live('does not publish streams without explicit link authorization', () =>
+    probe(url =>
+      Effect.gen(function* () {
+        assert.strictEqual((yield* get(`${url}/private/A?token=ok`)).status, 401)
+      }),
+    ),
+  )
+
+  it.live('refuses active content types on the application origin', () =>
+    probe(url =>
+      Effect.gen(function* () {
+        for (const format of ['html', 'svg', 'js']) {
+          assert.strictEqual((yield* get(`${url}/play/A?token=ok&format=${format}`)).status, 415, format)
+        }
+      }),
+    ),
+  )
+
+  it.live('rejects malformed or traversing path segments before running the stream', () =>
+    probe(url =>
+      Effect.gen(function* () {
+        for (const segment of ['%ZZ', '%2e%2e%2fother', 'nested%5c..%5cother']) {
+          assert.strictEqual((yield* get(`${url}/play/${segment}?token=ok`)).status, 400, segment)
+        }
+      }),
+    ),
+  )
   it.live('serve a declared stream on its path, refuse with the status the plugin declares, and follow the plugins loaded', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([runtime, tape(true)])
@@ -84,7 +138,7 @@ describe('plugin HTTP streams', () => {
       const base = `${HttpServer.formatAddress(server.address)}/plugins/tape/play`
 
       const played = yield* get(`${base}/A?token=ok`)
-      assert.deepStrictEqual(played, { status: 200, type: 'audio/mpeg', body: 'side A: hello' })
+      assert.deepStrictEqual(played, { status: 200, type: 'audio/mpeg', sniffing: 'nosniff', body: 'side A: hello' })
       assert.strictEqual((yield* get(`${base}/A?token=ok&format=ogg`)).type, 'audio/ogg', 'the content type the query names')
 
       const refused = yield* get(`${base}/A?token=nope`)
