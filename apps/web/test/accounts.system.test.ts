@@ -179,6 +179,13 @@ describe('Settings › Accounts', () => {
           const { env } = yield* scratchLogins
           // The agent runtimes are on: an imported Claude account and the Codex login are starts only once their agents load.
           const { home, paths, openAt, pageErrors } = yield* openSession('[]', { env: { ...env, MAOCODE_WEB_ENABLE: 'agent-runtimes' } })
+          // Nine accounts, as a person with several subscriptions has: enough rows that the step body has to scroll and a
+          // page-level scroll would hide the footer (owner round 84).
+          yield* Effect.forEach(
+            Array.from({ length: 9 }, (_, index) => index + 1),
+            account => maoCli(home, ['accounts', 'add', '--kind', 'claude', '--display-name', `Work account ${account}`]),
+            { concurrency: 1 },
+          )
           // One API-key account (a reference only; nothing is called through it): with a real provider beside the scripted
           // demo, the subscriptions are the person's choice again, as on the owner's install with its imported keys.
           const fs = yield* FileSystem.FileSystem
@@ -205,7 +212,38 @@ describe('Settings › Accounts', () => {
               yield* Effect.promise(() => accounts.locator('#setup-accounts-add-found').click())
             }
             yield* seeAttached(accounts, '#setup-accounts [data-provider-group="Claude"] [data-account-card][data-health="healthy"]')
+            // Nine rows are drawn before the footer is measured: the account list is what makes the body long.
+            yield* Effect.promise(() => accounts.locator('#setup-accounts [data-account-card]').nth(8).waitFor({ state: 'attached', timeout: 15_000 }))
+            // The capture reads the step from its own start, not from wherever the add press left the scroller.
+            const topAt = yield* Effect.promise(() =>
+              accounts.locator('#setup-step').evaluate(async element => {
+                element.scrollTo({ top: 0 })
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+                return element.scrollTop
+              }),
+            )
+            assert.strictEqual(topAt, 0, 'the step body starts at its first row')
             yield* paths.shoot(accounts, `setup-page/setup-${viewport.name}-03b-accounts-added.png`)
+            // The footer is in the viewport without scrolling, whatever the account list costs above it (owner round 84).
+            const footer = yield* Effect.promise(() =>
+              accounts.locator('#setup-continue').evaluate(element => {
+                const box = element.getBoundingClientRect()
+                const scroller = document.querySelector('#setup-step')
+                return {
+                  bottom: box.bottom,
+                  top: box.top,
+                  viewport: globalThis.innerHeight,
+                  scroll: globalThis.scrollY,
+                  pageScrolls: document.documentElement.scrollHeight > globalThis.innerHeight + 1,
+                  stepScrolls: scroller !== null && scroller.scrollHeight > scroller.clientHeight,
+                }
+              }),
+            )
+            assert.isAtLeast(footer.top, 0, 'the footer starts inside the viewport')
+            assert.isAtMost(footer.bottom, footer.viewport, 'the footer ends inside the viewport, with no scrolling')
+            assert.strictEqual(footer.scroll, 0, 'the page itself never scrolled')
+            assert.isFalse(footer.pageScrolls, 'the page never scrolls: the step body does')
+            assert.isTrue(footer.stepScrolls, 'the account list is taller than the step body it scrolls in')
             yield* Effect.promise(() => accounts.close())
 
             // The recommended plugins: checkboxes, and one primary button that enables the ticked ones and moves on.
@@ -220,8 +258,8 @@ describe('Settings › Accounts', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Justified: one dev process, Chromium, two viewports and three screens each.
-      120_000,
+      // Justified: one dev process, Chromium, nine CLI account writes, two viewports and three screens each.
+      240_000,
     )
   })
 })

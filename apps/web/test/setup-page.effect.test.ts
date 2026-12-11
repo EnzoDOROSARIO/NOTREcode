@@ -90,6 +90,21 @@ const page = Locator.attr('id', 'setup-page')
 const opened = (screen: string) => HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given), page: true, screen })
 
 describe('the setup page', () => {
+  it.effect('scene: the step body scrolls and the footer stays outside it, so Back and Continue are always reachable (r84)', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('accounts')
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .expect(Locator.attr('id', 'setup-step'))
+        .toExist()
+        .expect(Locator.attr('data-setup-foot'))
+        .toExist()
+        .expect(button('Continue'))
+        .toExist()
+        .expect(Locator.attr('id', 'setup-step'))
+        .toHaveText(/Connect your AI accounts/u)
+    }),
+  )
+
   it.effect('scene: welcome with one button and the progress bar, then theme; the arrow keys move both ways', () =>
     Effect.gen(function* () {
       const s = yield* opened('')

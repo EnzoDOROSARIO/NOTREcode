@@ -551,7 +551,8 @@ const page = {
   root: css.class({
     display: 'flex',
     flexDirection: 'column',
-    minHeight: '100dvh',
+    height: '100dvh',
+    overflow: 'hidden',
     boxSizing: 'border-box',
     backgroundColor: 'bg',
     color: 'fg',
@@ -587,17 +588,29 @@ const page = {
   main: css.class({
     display: 'flex',
     flexDirection: 'column',
-    gap: 2,
-    flex: '1 0 auto',
-    // Linear's column sits in the middle of the window; a phone starts it at the top, under the thumb's reach of Back.
-    justifyContent: 'center',
+    flex: '1 1 auto',
+    minHeight: 0,
     width: '100%',
     maxWidth: '560px',
     marginInline: 'auto',
-    paddingBlock: 6,
     paddingInline: 3,
     boxSizing: 'border-box',
-    phone: { justifyContent: 'flex-start', paddingBlock: 3, paddingInline: 2, gap: 1.5 },
+    phone: { paddingInline: 2 },
+  }),
+  // The step body is the scrolling area (Linear's and Vercel's onboarding): the footer never leaves the viewport. A short
+  // step sits centred; a long one starts at its top (`safe center`), because a centred flex overflow clips its first rows.
+  step: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 2,
+    flex: 1,
+    minHeight: 0,
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    justifyContent: 'safe center',
+    paddingBlock: 6,
+    boxSizing: 'border-box',
+    phone: { justifyContent: 'flex-start', paddingBlock: 3, gap: 1.5 },
   }),
   position: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   title: css.class({ margin: 0, fontSize: 'xl', fontWeight: 'semibold', color: 'fg', overflowWrap: 'anywhere' }),
@@ -607,11 +620,14 @@ const page = {
     display: 'flex',
     alignItems: 'center',
     gap: 1,
+    flex: 'none',
     marginTop: 1,
-    paddingTop: 2,
+    paddingBlock: 2,
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
     borderTopColor: 'border',
+    backgroundColor: 'bg',
+    phone: { flexWrap: 'wrap' },
   }),
   spacer: css.class({ flex: 1 }),
   // Linear's theme cards: a preview of the page in that scheme, its name under it.
@@ -1403,32 +1419,41 @@ const pageView = (h: H, model: Model) => {
         .attr('aria-labelledby', 'setup-title')
         .class(page.main)
         .children(
-          h.p
-            .attr('id', 'setup-position')
-            .class(page.position)
-            .children(`${index + 1} of ${screens.length}`),
-          h.h1.attr('id', 'setup-title').class(page.title).children(screen.title),
           h.div
-            .key(screen.id)
-            .class(page.body)
-            .children(...screenBody(h, model, screens, screen)),
-          model.error === '' ? null : h.p.attr('id', 'onboarding-error').attr('role', 'alert').class(inlineError).children(model.error),
-          h.div.class(page.foot).children(
-            previous === undefined
-              ? null
-              : Button(h, { props: { type: 'button' }, onPress: OnboardingMessage.Moved({ screen: previous.id }) })
-                  .attr('id', 'setup-back')
-                  .class(buttonClasses.ghost)
-                  .children('Back'),
-            h.span.class(page.spacer),
-            SetupScreens.status(screen) === 'todo'
-              ? Button(h, { props: { type: 'button', disabled: model.running !== '' }, onPress: OnboardingMessage.ScreenSkipped() })
-                  .attr('id', 'setup-skip')
-                  .class(buttonClasses.ghost)
-                  .children(plugins === undefined ? 'Skip' : 'Skip — keep them off')
-              : null,
-            continueButton,
-          ),
+            .attr('id', 'setup-step')
+            .attr('data-setup-step', '')
+            .class(page.step)
+            .children(
+              h.p
+                .attr('id', 'setup-position')
+                .class(page.position)
+                .children(`${index + 1} of ${screens.length}`),
+              h.h1.attr('id', 'setup-title').class(page.title).children(screen.title),
+              h.div
+                .key(screen.id)
+                .class(page.body)
+                .children(...screenBody(h, model, screens, screen)),
+              model.error === '' ? null : h.p.attr('id', 'onboarding-error').attr('role', 'alert').class(inlineError).children(model.error),
+            ),
+          h.div
+            .attr('data-setup-foot', '')
+            .class(page.foot)
+            .children(
+              previous === undefined
+                ? null
+                : Button(h, { props: { type: 'button' }, onPress: OnboardingMessage.Moved({ screen: previous.id }) })
+                    .attr('id', 'setup-back')
+                    .class(buttonClasses.ghost)
+                    .children('Back'),
+              h.span.class(page.spacer),
+              SetupScreens.status(screen) === 'todo'
+                ? Button(h, { props: { type: 'button', disabled: model.running !== '' }, onPress: OnboardingMessage.ScreenSkipped() })
+                    .attr('id', 'setup-skip')
+                    .class(buttonClasses.ghost)
+                    .children(plugins === undefined ? 'Skip' : 'Skip — keep them off')
+                : null,
+              continueButton,
+            ),
         ),
     )
 }
