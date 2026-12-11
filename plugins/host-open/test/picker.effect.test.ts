@@ -136,6 +136,22 @@ describe('the Open in editor picker', () => {
     ),
   )
 
+  // Owner 2026-12-11: the button appeared in the thread's ⋯ seconds after it opened and pushed every entry down.
+  it.effect('holds its place as a disabled button of the same shape while the editors load', () =>
+    onThisPage(
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(OpenInEditorPickerNoDeps, {})
+        const loading = Locator.attr('data-host-open', 'loading')
+        s.expect(loading).toHaveAttribute('class', hasClass(headerChip.split))
+        s.expect(loading).toHaveAttribute('aria-busy', 'true')
+        s.expect(Locator.attr('data-split-part', 'start')).toHaveAttribute('disabled', '')
+        s.resolve(Load, loaded())
+        s.expect(loading).toBeAbsent()
+        s.expect(main).toExist()
+      }),
+    ),
+  )
+
   it.effect('draws nothing when no editor was found, and nothing on a page from another machine', () =>
     onThisPage(
       Effect.gen(function* () {

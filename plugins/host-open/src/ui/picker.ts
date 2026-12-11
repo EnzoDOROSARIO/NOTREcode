@@ -121,8 +121,30 @@ export const OpenInEditorPickerNoDeps = Def.make({
   view: (h, model) => {
     // No page on a phone: a window opens on the server's screen, and a mismatch between page and screen is not an offer.
     if (!model.here) return h.span.attr('data-host-open', 'remote').attr('hidden', '')
+    // While `host.editors` answers, the button holds its place, disabled: the thread's ⋯ shows its chips only once one
+    // draws, so a button that appeared seconds later pushed every entry down (owner 2026-12-11).
+    if (!model.loaded)
+      return h.span
+        .class(headerChip.split)
+        .attr('data-host-open', 'loading')
+        .attr('aria-busy', 'true')
+        .children(
+          h.button
+            .attr('type', 'button')
+            .attr('disabled', '')
+            .attr('data-split-part', 'start')
+            .class(headerChip.splitStart)
+            .children(h.span.class(headerChip.icon, styles.openIcon).attr('aria-hidden', 'true'), 'Open'),
+          h.button
+            .attr('type', 'button')
+            .attr('disabled', '')
+            .attr('aria-label', 'Open in another editor')
+            .attr('data-split-part', 'end')
+            .class(headerChip.splitEnd)
+            .children(h.span.class(headerChip.chevron).attr('aria-hidden', 'true')),
+        )
     // An installation with no editor found (or none served to this page) draws nothing, never an empty button.
-    if (!model.loaded || model.editors.length === 0) return h.span.attr('data-host-open', model.loaded ? 'none' : 'loading').attr('hidden', '')
+    if (model.editors.length === 0) return h.span.attr('data-host-open', 'none').attr('hidden', '')
     const preferred = model.preferred ?? model.editors[0]?.id ?? null
     // An answer with no editor is the hidden case above, reached only by a malformed load.
     if (preferred === null) return h.span.attr('data-host-open', 'none').attr('hidden', '')
