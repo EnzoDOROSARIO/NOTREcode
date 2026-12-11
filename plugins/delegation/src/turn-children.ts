@@ -146,6 +146,8 @@ const stepsOf = (input: {
   readonly activity: ReadonlyArray<Activity>
   readonly results: ReadonlyMap<string, { readonly isError: boolean }>
   readonly views: ReadonlyMap<string, ToolView>
+  /** Calls whose background command still runs: their launch answered at once, their end has not come yet. */
+  readonly inBackground: ReadonlySet<string>
 }): ReadonlyArray<SubagentStep> => {
   const answered = new Map<string, boolean>()
   for (const each of input.activity) if (each._tag === 'ToolResult') answered.set(each.callId, each.isError)
@@ -154,7 +156,7 @@ const stepsOf = (input: {
       if (each._tag === 'Text')
         return each.text.trim() === '' ? [] : [{ kind: 'text', text: TextKit.clip({ text: each.text.trim(), max: 1_000 }), state: 'finished', at: each.at }]
       if (each._tag !== 'ToolCall') return []
-      const failed = answered.get(each.callId) ?? input.results.get(each.callId)?.isError
+      const failed = input.inBackground.has(each.callId) ? undefined : (input.results.get(each.callId)?.isError ?? answered.get(each.callId))
       return [
         {
           kind: 'tool',
@@ -165,6 +167,20 @@ const stepsOf = (input: {
       ]
     })
     .slice(-transcriptSteps)
+}
+
+/**
+ * A CLI subagent's state: no answer yet is running while it may still report and failed once it cannot; an answer is
+ * its end, unless the subagent is still at work behind it (it reported for now).
+ */
+const stateOf = (input: {
+  readonly answered: { readonly isError: boolean } | undefined
+  readonly running: boolean
+  readonly stillAtWork: boolean
+}): TurnChild['state'] => {
+  if (input.answered === undefined) return input.running ? 'running' : 'failed'
+  if (input.answered.isError) return 'failed'
+  return input.stillAtWork ? 'running' : 'finished'
 }
 
 /**
@@ -181,7 +197,7 @@ export const cliTurnChildren = (input: {
   readonly now?: number
 }): ReadonlyArray<TurnChild> => {
   const views = input.views ?? new Map<string, ToolView>()
-  const results = new Map<string, { readonly output: Schema.Json; readonly isError: boolean; readonly at: number }>()
+  const results = new Map<string, { readonly output: Schema.Json; readonly isError: boolean; readonly at: number; readonly seq: number }>()
   const calls: Array<{ readonly callId: string; readonly input: Schema.Json; readonly at: number }> = []
   const activity = new Map<string, Array<{ readonly part: typeof SubagentPart.Type; readonly at: number; readonly seq: number }>>()
   for (const message of input.messages) {
@@ -191,13 +207,21 @@ export const cliTurnChildren = (input: {
     for (const part of message.parts) {
       if (own && part._tag === 'ToolCall' && subagentTools.has(part.tool)) calls.push({ callId: part.callId, input: part.input, at: message.at })
       // Any run's: a warm session's background subagent reports in the wake run that its `task_notification` started.
-      if (part._tag === 'ToolResult') results.set(part.callId, { output: part.output, isError: part.isError, at: message.at })
+      // Messages come in any order: a call answered twice (a subagent that reported for now, then again) keeps its newest.
+      if (part._tag === 'ToolResult' && message.seq >= (results.get(part.callId)?.seq ?? -1))
+        results.set(part.callId, { output: part.output, isError: part.isError, at: message.at, seq: message.seq })
       if (part._tag !== 'Extension' || part.kind !== subagentPartKind) continue
       const decoded = decodeSubagentPart(part.data)
       if (Option.isNone(decoded)) continue
       activity.set(decoded.value.parent, [...(activity.get(decoded.value.parent) ?? []), { part: decoded.value, at: message.at, seq: message.seq }])
     }
   }
+  // Commands a subagent left running in the background: each answers its call only with its own `task_notification`.
+  const inBackground = new Set(
+    [...activity.entries()]
+      .filter(([callId, steps]) => !results.has(callId) && steps.some(step => step.part.activity._tag === 'Started' && step.part.activity.background))
+      .map(([callId]) => callId),
+  )
   return calls
     .toSorted((a, b) => a.at - b.at)
     .map(call => {
@@ -209,8 +233,13 @@ export const cliTurnChildren = (input: {
       const lastAt = own.at(-1)?.at ?? call.at
       // A background subagent outlives its turn: it reports later, in a wake run, unless it went silent past the ceiling.
       const outlives = background && (input.now ?? lastAt) - lastAt < backgroundCeilingMs
-      const state: TurnChild['state'] = result === undefined ? (!input.turnSettled || outlives ? 'running' : 'failed') : result.isError ? 'failed' : 'finished'
-      const written = stepsOf({ activity: own.map(each => ({ ...each.part.activity, at: each.at })), results, views })
+      // Claude Code reports a background subagent `completed` each time it stops for now: one still waiting on its own
+      // background command, or started again after it reported, is still at work (owner 2026-12-11: four live forks read
+      // "succeeded" while they waited on their checks).
+      const restarted = result !== undefined && own.some(each => each.part.activity._tag === 'Started' && each.seq > result.seq)
+      const waiting = own.some(each => each.part.activity._tag === 'ToolCall' && inBackground.has(each.part.activity.callId))
+      const state = stateOf({ answered: result, running: !input.turnSettled || outlives, stillAtWork: (restarted || waiting) && outlives })
+      const written = stepsOf({ activity: own.map(each => ({ ...each.part.activity, at: each.at })), results, views, inBackground })
       // Its closing words are its answer, which the opened row reads once, under its steps.
       const closing = written.at(-1)
       const steps = closing?.kind === 'text' && answer !== null && closing.text === answer.trim() ? written.slice(0, -1) : written
@@ -227,7 +256,13 @@ export const cliTurnChildren = (input: {
         detail: answer === null ? null : TextKit.clip({ text: answer, max: 4_000 }),
         startedAt: call.at,
         finishedAt: result?.at ?? null,
-        current: state === 'running' ? (steps.findLast(step => step.kind === 'tool')?.text ?? null) : null,
+        // What it does now: its newest call, or the words it reported with for now when those came after it.
+        current:
+          state !== 'running'
+            ? null
+            : result !== undefined && answer !== null && result.at >= (steps.findLast(step => step.kind === 'tool')?.at ?? 0)
+              ? oneLine(answer)
+              : (steps.findLast(step => step.kind === 'tool')?.text ?? null),
         steps,
         threadId: null,
         callId: call.callId,

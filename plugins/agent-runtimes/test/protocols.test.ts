@@ -144,8 +144,24 @@ describe('claude code stream-json', () => {
         session_id: 's',
       }
       assert.deepStrictEqual(eventsOf(claudeCodeProtocol, started), [{ _tag: 'Subagent', parent, activity: { _tag: 'Started', background: true } }])
-      // A shell task the subagent started is not a subagent.
+      // A shell task the main agent started is not a subagent.
       assert.deepStrictEqual(eventsOf(claudeCodeProtocol, { ...started, task_type: 'local_bash' }), [{ _tag: 'Session', sessionId: 's' }])
+      // A subagent's own background command (recorded 2026-12-11, a fork waiting on its check): the subagent waits on it.
+      const command = {
+        type: 'system',
+        subtype: 'task_started',
+        task_id: 'b7mpba04t',
+        run_id: '0mxjh6jdv-31a14823',
+        owned_by_subagent: true,
+        tool_use_id: 'toolu_01Erd3MosobubjX3W8bq59FL',
+        is_backgrounded: true,
+        parent_task_id: 'a9410c1bda6c62774',
+        task_type: 'local_bash',
+        session_id: 's',
+      }
+      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, command), [
+        { _tag: 'Subagent', parent: 'toolu_01Erd3MosobubjX3W8bq59FL', activity: { _tag: 'Started', background: true } },
+      ])
       // The main agent's own lines say `parent_tool_use_id: null` and stay its answer.
       assert.deepStrictEqual(
         eventsOf(claudeCodeProtocol, { type: 'assistant', session_id: 's', parent_tool_use_id: null, message: { content: [{ type: 'text', text: 'done' }] } }),

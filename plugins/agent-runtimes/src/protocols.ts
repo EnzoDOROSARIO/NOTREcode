@@ -90,6 +90,16 @@ const ClaudeLine = Schema.Union([
     task_type: Schema.Literal('local_agent'),
     is_backgrounded: Schema.optionalKey(Schema.Boolean),
   }),
+  // A subagent's own background command (`Bash` with `run_in_background`), started by its call `tool_use_id`: until its
+  // `task_notification` answers that call, the subagent is waiting on it, even after it reported back for now.
+  Schema.Struct({
+    type: Schema.Literal('system'),
+    subtype: Schema.Literal('task_started'),
+    tool_use_id: Schema.String,
+    task_type: Schema.Literal('local_bash'),
+    owned_by_subagent: Schema.Literal(true),
+    is_backgrounded: Schema.Literal(true),
+  }),
   Schema.Struct({
     type: Schema.Literal('system'),
     subtype: Schema.String,
@@ -180,7 +190,13 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
     return Option.some(windows.length === 0 ? [] : [{ _tag: 'RateLimits', windows }])
   }
   if (value.type === 'system' && 'task_type' in value)
-    return Option.some([{ _tag: 'Subagent', parent: value.tool_use_id, activity: { _tag: 'Started', background: value.is_backgrounded ?? false } }])
+    return Option.some([
+      {
+        _tag: 'Subagent',
+        parent: value.tool_use_id,
+        activity: { _tag: 'Started', background: 'owned_by_subagent' in value || (value.is_backgrounded ?? false) },
+      },
+    ])
   if (value.type === 'system' && 'tool_use_id' in value)
     return Option.some([
       {

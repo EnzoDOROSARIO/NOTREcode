@@ -54,6 +54,48 @@ describe('the CLI subagents of a turn', () => {
     }),
   )
 
+  // Owner 2026-12-11: four live forks read "succeeded" while each waited on its own background check. Claude Code
+  // reports a background subagent `completed` each time it stops for now, and starts it again later.
+  describe('a background subagent that reported for now', () => {
+    const sub = (stepNo: number, at: number, activity: Schema.Json) =>
+      step('run-9', stepNo, at, [{ _tag: 'Extension', kind: 'agent.subagent', data: { parent: 'fork', activity } }])
+    const launched = [
+      step('run-9', 1, 100, [{ _tag: 'ToolCall', callId: 'fork', tool: 'Agent', input: { description: 'Land web-media stack' } }]),
+      sub(2, 110, { _tag: 'Started', background: true }),
+      sub(3, 120, { _tag: 'ToolCall', callId: 'check', tool: 'Bash', input: { command: 'node --run check' } }),
+      // The command's own background task, and its launch answer: it still runs.
+      step('run-9', 4, 121, [{ _tag: 'Extension', kind: 'agent.subagent', data: { parent: 'check', activity: { _tag: 'Started', background: true } } }]),
+      sub(5, 122, { _tag: 'ToolResult', callId: 'check', output: { text: 'Command running in background with ID: b7mpba04t.' }, isError: false }),
+      step('run-9', 6, 130, [
+        { _tag: 'ToolResult', callId: 'fork', output: { status: 'completed', summary: 'Waiting on `b7mpba04t` (the stack check).' }, isError: false },
+      ]),
+    ]
+    const rowOf = (messages: ReadonlyArray<Message>) => cliTurnChildren({ messages, runId: 'run-9', turnSettled: true, now: 200 })[0]
+
+    it.effect('stays running while its own background command runs, and says what it waits on', () =>
+      Effect.sync(() => {
+        const row = rowOf(launched)
+        assert.strictEqual(row?.state, 'running')
+        assert.strictEqual(row?.current, 'Waiting on `b7mpba04t` (the stack check).')
+        assert.strictEqual(row?.steps.find(each => each.kind === 'tool')?.state, 'running', 'its background command still runs')
+      }),
+    )
+
+    it.effect('succeeds once that command ended and nothing started it again', () =>
+      Effect.sync(() => {
+        const ended = step('run-9', 7, 140, [{ _tag: 'ToolResult', callId: 'check', output: { status: 'completed', summary: 'check' }, isError: false }])
+        assert.strictEqual(rowOf([...launched, ended])?.state, 'finished')
+      }),
+    )
+
+    it.effect('is running again once Claude Code starts it again after it reported', () =>
+      Effect.sync(() => {
+        const ended = step('run-9', 7, 140, [{ _tag: 'ToolResult', callId: 'check', output: { status: 'completed', summary: 'check' }, isError: false }])
+        assert.strictEqual(rowOf([...launched, ended, sub(8, 150, { _tag: 'Started', background: true })])?.state, 'running')
+      }),
+    )
+  })
+
   it.effect('a call the CLI never answered failed once its turn settled', () =>
     Effect.sync(() => {
       const rows = cliTurnChildren({ messages, runId: 'run-1', turnSettled: true })
