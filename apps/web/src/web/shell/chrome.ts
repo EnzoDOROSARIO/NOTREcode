@@ -1,7 +1,7 @@
 import { Component, type View } from '@effect/ui'
 import { viewer } from '@maocode/web-plugin/viewer'
 import type { Html } from '@effect/ui/html'
-import type { BadgeCount } from '@maocode/docklayout/ui/view'
+import type { BadgeCount, DockHeads } from '@maocode/docklayout/ui/view'
 import { CountBadge } from '@maocode/web-plugin/count-badge'
 import { identity, type Schema } from 'effect'
 import { classes } from '../design/common.ts'
@@ -13,6 +13,7 @@ import { themeFacts } from '../views/theme-facts.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
 import { pageCommandId } from '../ui-control/palette-command.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
+import type { KernelClient } from '../kernel-client.ts'
 import type { HistoryMenuNode } from './history-menu.ts'
 import { ThemeMessage } from './theme-part.ts'
 
@@ -461,6 +462,9 @@ const drawerButton = <M>(h: Html.H<M>, model: ShellModel, options: { readonly id
 /** The shell's own controls, drawn by its view, the drawer and the Settings dialog. */
 const topStyles = {
   bar: css.class({ display: 'flex', alignItems: 'center', gap: 0.25, width: '100%' }),
+  // Folded, the head's group opens the stage's strip: a row of its own, flush with the rail's right edge, then an 8 px
+  // breath so the palette icon never reads as the first tab's icon (Opus r-y3).
+  lead: css.class({ display: 'flex', alignItems: 'center', flex: '0 0 auto', gap: 0.25, marginRight: 1 }),
   spacer: css.class({ flex: 1 }),
 }
 
@@ -485,64 +489,78 @@ const topButton = <M>(
 
 /**
  * DSH's sidebar head (owner round 4, r4-img5): Hide or Show the sidebar at the left; Back, Forward and the history list,
- * New thread and the command palette at the right. Folded, the head keeps only Show, as wide as the rail. Each button is a
- * page command (`history.back`, `history.forward`, `thread.new`, `palette.open`), as a key or the palette runs it; the
- * chevron between them opens the places the page walked (`history-menu.ts`), in the order the arrows step them.
+ * New thread and the command palette at the right, aligned with the open column's edge. Folded, the rail keeps only
+ * Show and the group opens the stage's tab strip, so the tabs start right after a compact group instead of a whole
+ * sidebar's width into the page (owner r-y3). Each button is a page command (`history.back`, `history.forward`,
+ * `thread.new`, `palette.open`), as a key or the palette runs it; the chevron between them opens the places the page
+ * walked (`history-menu.ts`), in the order the arrows step them.
  */
 const sidebarTop = (
   h: Html.H<ShellMessage>,
   options: { readonly collapsed: boolean; readonly toggle: ShellMessage; readonly historyMenu: boolean; readonly menu: HistoryMenuNode },
-) =>
-  h.div
-    .class(topStyles.bar)
-    .attr('data-sidebar-top', '')
-    .children(
-      topButton(h, { id: 'sidebar-toggle', label: options.collapsed ? 'Show the sidebar' : 'Hide the sidebar', icon: 'sidebar', onClick: options.toggle }).attr(
-        'aria-expanded',
-        String(!options.collapsed),
-      ),
-      // Folded too, the whole row stays (DSH, owner round 6): it keeps its open width over the stage's corner.
-      h.span.class(topStyles.spacer),
-      topButton(h, {
-        id: 'history-back',
-        label: 'Back',
-        icon: 'arrowLeft',
-        onClick: ShellMessage.PaletteCommandRan({ command: { id: 'page.history.back', input: {} } }),
-      }),
-      topButton(h, {
-        id: 'history-forward',
-        label: 'Forward',
-        icon: 'arrowRight',
-        onClick: ShellMessage.PaletteCommandRan({ command: { id: 'page.history.forward', input: {} } }),
-      }),
-      // DSH's history dropdown: the places this page showed, newest first, a press going back to one. The list is drawn
-      // open (or not) by the shell, beside this row.
-      topButton(h, {
-        id: 'history-menu',
-        label: 'Recent places',
-        icon: 'chevronDown',
-        onClick: ShellMessage.ToggledHistoryMenu({ open: !options.historyMenu }),
-      })
-        .attr('aria-haspopup', 'menu')
-        .attr('aria-expanded', String(options.historyMenu)),
-      !viewer.guest()
-        ? topButton(h, {
-            id: 'sidebar-new-thread',
-            label: 'New thread',
-            icon: 'compose',
-            onClick: ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } }),
-            command: pageCommandId('thread.new'),
-          })
-        : null,
-      topButton(h, {
-        id: 'sidebar-palette',
-        label: 'Command palette',
-        icon: 'command',
-        onClick: ShellMessage.OpenedPalette({ from: '' }),
-        command: pageCommandId('palette.open'),
-      }),
-      options.menu,
-    )
+): DockHeads<ShellMessage, KernelClient> => {
+  const toggle = topButton(h, {
+    id: 'sidebar-toggle',
+    label: options.collapsed ? 'Show the sidebar' : 'Hide the sidebar',
+    icon: 'sidebar',
+    onClick: options.toggle,
+  }).attr('aria-expanded', String(!options.collapsed))
+  const group = [
+    topButton(h, {
+      id: 'history-back',
+      label: 'Back',
+      icon: 'arrowLeft',
+      onClick: ShellMessage.PaletteCommandRan({ command: { id: 'page.history.back', input: {} } }),
+    }),
+    topButton(h, {
+      id: 'history-forward',
+      label: 'Forward',
+      icon: 'arrowRight',
+      onClick: ShellMessage.PaletteCommandRan({ command: { id: 'page.history.forward', input: {} } }),
+    }),
+    // DSH's history dropdown: the places this page showed, newest first, a press going back to one. The list is drawn
+    // open (or not) by the shell, beside this row.
+    topButton(h, {
+      id: 'history-menu',
+      label: 'Recent places',
+      icon: 'chevronDown',
+      onClick: ShellMessage.ToggledHistoryMenu({ open: !options.historyMenu }),
+    })
+      .attr('aria-haspopup', 'menu')
+      .attr('aria-expanded', String(options.historyMenu)),
+    !viewer.guest()
+      ? topButton(h, {
+          id: 'sidebar-new-thread',
+          label: 'New thread',
+          icon: 'compose',
+          onClick: ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } }),
+          command: pageCommandId('thread.new'),
+        })
+      : null,
+    topButton(h, {
+      id: 'sidebar-palette',
+      label: 'Command palette',
+      icon: 'command',
+      onClick: ShellMessage.OpenedPalette({ from: '' }),
+      command: pageCommandId('palette.open'),
+    }),
+    options.menu,
+  ]
+  return options.collapsed
+    ? {
+        bar: h.div.class(topStyles.bar).attr('data-sidebar-top', '').children(toggle),
+        lead: h.div
+          .class(topStyles.lead)
+          .attr('data-sidebar-lead', '')
+          .children(...group),
+      }
+    : {
+        bar: h.div
+          .class(topStyles.bar)
+          .attr('data-sidebar-top', '')
+          .children(toggle, h.span.class(topStyles.spacer), ...group),
+      }
+}
 
 const panelToggleStyles = { wide: css.class({ phone: { display: 'none' } }), mirrored: css.class({ transform: 'scaleX(-1)' }) }
 

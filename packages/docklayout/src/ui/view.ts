@@ -681,10 +681,6 @@ const styles = {
     '&[data-wb-dock-top="left"]:not([data-folded])': { borderRightWidth: 0 },
   }),
   dockRow: css.class({ display: 'flex', flex: '1 1 auto', minHeight: 0 }),
-  // Folded, the bar keeps its open width over the stage's top-left corner (DSH's sidebar head): above the groups.
-  dockColumnFolded: css.class({ position: 'relative', zIndex: 4 }),
-  // With `dockTop`'s own look: only its place and fill are its own.
-  dockTopFolded: css.class({ position: 'absolute', top: 0, left: 0, height: '100%', backgroundColor: 'bg-sidebar' }),
   dockList: css.class({
     position: 'relative',
     display: 'flex',
@@ -1018,6 +1014,14 @@ export interface BadgeCount {
 /** One node the layout draws or is given: an element, a component, text, or nothing. */
 export type LayoutChild<M, R = never> = View.Content<M, R> | string | null
 
+/** The head a host draws over a side area: its bar, and the compact group a folded area opens the stage's strip with. */
+export interface DockHeads<M, R = never> {
+  /** The bar across the rail and the list (open), or the area's show button over the rail (folded). */
+  readonly bar: LayoutChild<M, R> | null
+  /** Folded only: Back, Forward, the places walked, New thread and the palette, leading the top-left tab strip. */
+  readonly lead?: LayoutChild<M, R> | null
+}
+
 /**
  * One action a panel's view offers as a whole (VS Code's view title actions): the host reads them from the panel's kind,
  * the layout draws them in the frame round the panel. `icon` is a class the host's icon set paints; `disabled` says why
@@ -1108,10 +1112,11 @@ export interface LayoutViewInputs<M, RV = never> {
    */
   readonly railBelowAdd?: (side: 'left' | 'right') => LayoutChild<M, RV> | null
   /**
-   * A bar across the top of a side area, over its rail and its list (DSH's sidebar head: collapse, back, forward, new
-   * thread, palette). It stays while the area is collapsed, as wide as the rail; it then owns the area's show button.
+   * A side area's head (DSH's sidebar head: collapse, back, forward, new thread, palette). Open, its `bar` sits across the
+   * rail and the list. Folded, the `bar` keeps the cell over the rail and `lead` opens the stage's top-left tab strip, so
+   * the tabs start right after a compact group instead of past the open area's width (owner r-y3).
    */
-  readonly dockTop?: (side: 'left' | 'right', state: { readonly collapsed: boolean }) => LayoutChild<M, RV> | null
+  readonly dockTop?: (side: 'left' | 'right', state: { readonly collapsed: boolean }) => DockHeads<M, RV> | null
   /** Draws one slot's items instead of the layout. */
   readonly slot?: {
     readonly name: string
@@ -1844,15 +1849,14 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     /** The rail's width: the folded left area's track. */
     const railWidth = 60
     /**
-     * How far the folded left area's top bar reaches past its rail, over the stage (DSH's sidebar head keeps its open
-     * width folded): the top-left group's tab strip starts after it. `0` while the area is open or has no top bar.
+     * The left area's head, folded: the rail keeps its show button, and the compact group (Back, Forward, the places
+     * walked, New thread, the palette) leads the stage's top-left strip, so its tabs start right after it and take the
+     * width the open area used to reserve (owner r-y3).
      */
-    const leftOverhang = (() => {
-      const dock = Layouts.docksOf(model.layout).left
-      const group = dock.group === null ? undefined : model.layout.groups[dock.group]
-      const collapsed = group === undefined || model.layout.panels[group.active] === undefined || dock.collapsed
-      return collapsed && inputs.dockTop?.('left', { collapsed: true }) != null ? dock.width : 0
-    })()
+    const leftDock = Layouts.docksOf(model.layout).left
+    const leftShown = leftDock.group === null ? undefined : model.layout.groups[leftDock.group]
+    const leftFolded = leftShown === undefined || leftDock.collapsed || model.layout.panels[leftShown.active] === undefined
+    const stageLead = leftFolded ? (inputs.dockTop?.('left', { collapsed: true })?.lead ?? null) : null
     /** The group whose strip sits in the stage's top-left corner: the first leaf, or the maximized group. */
     const firstLeaf = (node: SplitNode): string => {
       if (node._tag === 'Leaf') return node.group
@@ -1875,7 +1879,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const titleRow = panel === undefined ? undefined : titleActionsOf(panel, actionBudget.title)
       const header = h.div
         .class(styles.header)
-        .style(leftOverhang > 0 && floating === undefined && group.id === topLeftGroup ? { paddingLeft: `${leftOverhang}px` } : {})
+        // VS Code's empty tab bar: a right click beside the tabs opens the group's menu, never the browser's.
+        .on('contextmenu', () => wrap(LayoutMessage.ToggledMenu({ menu: `menu:${group.id}` })), { preventDefault: true })
         // VS Code's empty tab bar: a right click beside the tabs opens the group's menu, never the browser's.
         .on('contextmenu', () => wrap(LayoutMessage.ToggledMenu({ menu: `menu:${group.id}` })), { preventDefault: true })
       return h.section
@@ -1899,6 +1904,9 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                 pointer.button === 0 ? wrap(LayoutMessage.PressedFloating({ group: group.id, x: pointer.x, y: pointer.y })) : undefined,
               )
           ).children(
+            // Folded, the compact group leads the top-left strip: what used to be a padding that pushed the tabs past the
+            // open sidebar's width.
+            ...(stageLead !== null && floating === undefined && group.id === topLeftGroup ? [stageLead] : []),
             h.div
               .class(styles.stripArea)
               .attr('data-wb-strip', group.id)
@@ -2616,27 +2624,22 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const shown = group === undefined ? undefined : model.layout.panels[group.active]
       const top = inputs.dockTop?.(side, { collapsed: group === undefined || shown === undefined || dock.collapsed }) ?? null
       /** The rail and the list under the area's top bar, when the shell gives one. */
-      const folded = side === 'left' && top !== null && (group === undefined || dock.collapsed || model.layout.panels[group.active] === undefined)
+      const folded = side === 'left' && top !== null && (group === undefined || dock.collapsed || shown === undefined)
       const topped = (row: ReadonlyArray<Out>) =>
         top === null
           ? row
           : [
               h.div
-                .class(folded ? `${styles.dockColumn} ${styles.dockColumnFolded}` : styles.dockColumn)
+                .class(styles.dockColumn)
                 .attr('data-wb-dock-column', side)
                 .children(
+                  // Folded, the bar is the rail's cell alone: the rest of the head leads the stage's strip (owner r-y3).
                   h.div
                     .class(styles.dockTop)
                     .attr('data-wb-dock-top', side)
                     .attr('data-folded', folded ? '' : undefined)
-                    .children(
-                      folded
-                        ? h.div
-                            .class(`${styles.dockTop} ${styles.dockTopFolded}`)
-                            .style({ width: `${railWidth + dock.width}px` })
-                            .children(top)
-                        : top,
-                    ),
+                    .style(folded ? { width: `${railWidth}px` } : {})
+                    .children(top.bar),
                   h.div.class(styles.dockRow).children(...row),
                 ),
             ]

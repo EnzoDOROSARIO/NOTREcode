@@ -6,7 +6,8 @@ import { fill, openSession, platform, press, seeAttached, seeText, type Viewport
 /**
  * DSH's sidebar (owner round 4, r4-img5): a 60 px labelled rail beside a 240 px thread column (owner round 12) with
  * no right edge but its own fill (owner round 11, r11-img5), under a head that hides and shows the sidebar
- * and goes Back, Forward, to a New thread and to the command palette.
+ * and goes Back, Forward, to a New thread and to the command palette. Folded, the head is the rail's Show and the
+ * group opens the stage's strip (owner r-y3).
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -59,20 +60,26 @@ describe("web: DSH's sidebar head", () => {
           yield* Effect.promise(() => page.locator('#sidebar-toggle').click())
           yield* Effect.promise(() => page.locator('[data-wb-dock="left"]').waitFor({ state: 'detached', timeout: 5_000 }))
           yield* seeAttached(page, '[data-wb-rail="left"]')
+          yield* seeAttached(page, '[data-sidebar-lead]')
           assert.strictEqual(yield* Effect.promise(() => page.locator('#sidebar-toggle').getAttribute('aria-label')), 'Show the sidebar')
-          // Folded, the head keeps its open width and every button over the stage's corner (owner round 6), and the
-          // top-left group's tabs start after it.
+          // Folded, the rail keeps its Show and the compact group opens the stage's strip: the tabs start right after
+          // it and take the width the open column used to reserve (owner r-y3).
           for (const id of ['history-back', 'history-forward', 'sidebar-new-thread', 'sidebar-palette'])
             assert.isTrue(yield* Effect.promise(() => page.locator(`#${id}`).isVisible()), `#${id} stays while folded`)
-          const head = yield* Effect.promise(() => page.locator('[data-wb-dock-top="left"] > *').first().boundingBox())
-          assert.strictEqual(Math.round(head?.width ?? 0), 300, 'the head keeps its open width (60 px rail + 240 px column)')
-          const firstTab = yield* Effect.promise(() => page.locator('[data-wb-center] [data-wb-tab]').first().boundingBox())
-          assert.isAtLeast(firstTab?.x ?? 0, (head?.x ?? 0) + (head?.width ?? 0) - 1, 'the first tab starts after the head')
+          const railCell = yield* Effect.promise(() => page.locator('[data-wb-dock-top="left"]').boundingBox())
+          assert.strictEqual(Math.round(railCell?.width ?? 0), 60, 'the folded head is the rail’s cell, not the open column')
+          const lead = yield* Effect.promise(() => page.locator('[data-sidebar-lead]').boundingBox())
           const palette = yield* Effect.promise(() => page.locator('#sidebar-palette').boundingBox())
-          assert.isAtMost((palette?.x ?? 0) + (palette?.width ?? 0), 300, 'the palette button sits inside the head')
+          const firstTab = yield* Effect.promise(() => page.locator('[data-wb-center] [data-wb-tab]').first().boundingBox())
+          assert.isAtMost(Math.abs((lead?.y ?? -1) - (firstTab?.y ?? -2)), 4, 'the compact group sits on the tab strip’s own row')
+          assert.isAtLeast(firstTab?.x ?? 0, (palette?.x ?? 0) + (palette?.width ?? 0) - 1, 'the first tab starts right after the group')
+          assert.isAtMost(firstTab?.x ?? 0, 320, 'the tabs take the width the open column used to push them past')
           yield* paths.shoot(page, 'web-thread-ux/sidebar-top-folded-desktop.png')
           yield* Effect.promise(() => page.locator('#sidebar-toggle').click())
           yield* seeAttached(page, '[data-wb-dock="left"]')
+          // Open, the group ends at the sidebar’s own edge.
+          const openPalette = yield* Effect.promise(() => page.locator('#sidebar-palette').boundingBox())
+          assert.isAtMost((openPalette?.x ?? 0) + (openPalette?.width ?? 0), 300, 'the group aligns with the sidebar’s edge')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process, Chromium and two scripted turns.
