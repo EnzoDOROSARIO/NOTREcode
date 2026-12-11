@@ -87,8 +87,19 @@ export const stackText = css.class({
   _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
 })
 
-/** The attributes that make a `stackText` element readable in full: focusable, with the whole text as its tip. */
-export const stackReadable = (text: string) => ({ tabindex: '0', 'data-tip': text, 'data-tip-when': 'cut' })
+/** How much of a cut text its tip holds: a heredoc filled the window (owner 2026-12-11); focus reads it whole. */
+const tipLimit = { lines: 3, chars: 240 }
+
+/** The first lines of `text`, cut to `tipLimit`, with `…` when anything was left out. */
+const tipOf = (text: string) => {
+  const lines = text.split('\n')
+  const head = lines.slice(0, tipLimit.lines).join('\n')
+  const cut = head.length > tipLimit.chars ? head.slice(0, tipLimit.chars).trimEnd() : head
+  return cut.length < text.length ? `${cut}…` : text
+}
+
+/** The attributes that make a `stackText` element readable in full: focusable (focus unfolds it), its first lines as its tip. */
+export const stackReadable = (text: string) => ({ tabindex: '0', 'data-tip': tipOf(text), 'data-tip-when': 'cut' })
 
 /** A quiet text control of a live row: Open in …, Stop, Open beside. */
 const quietControl = {
