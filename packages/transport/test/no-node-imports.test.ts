@@ -88,27 +88,14 @@ const adapters = [
   "poc/claude-live-capture/capture.mjs: from 'node:fs",
   "poc/claude-live-capture/capture.mjs: from 'node:path",
   "poc/claude-live-capture/capture.mjs: from 'node:crypto",
-  // The forge PoCs measure the runtime itself, in hand-run scripts with no Effect runtime in the process: GNU time and
-  // `/proc` for the paired benchmark, the V8 snapshot API for the snapshot builder, and a CJS script it emits, which
-  // reaches its built-ins through `require` (those strings are the emitted program, not this file's own imports).
+  // The forge benchmark measures the runtime itself, in a hand-run script with no Effect runtime in the process: GNU time
+  // and `/proc` for the paired benchmark.
   "poc/forge-bench/bench.mjs: from 'node:child_process",
   "poc/forge-bench/bench.mjs: from 'node:fs",
   "poc/forge-bench/bench.mjs: from 'node:os",
   "poc/forge-bench/bench.mjs: from 'node:path",
   // Reads the `.cpuprofile` a run leaves behind: this process is the subject, and the profile is the measurement.
   "poc/forge-bench/profile-summary.mjs: from 'node:fs",
-  "poc/forge-snapshot/build.ts: from 'node:child_process",
-  "poc/forge-snapshot/build.ts: from 'node:fs",
-  "poc/forge-snapshot/build.ts: from 'node:module",
-  "poc/forge-snapshot/build.ts: from 'node:path",
-  "poc/forge-snapshot/build.ts: require('node:v8",
-  "poc/forge-snapshot/build.ts: require('node:v8",
-  "poc/forge-snapshot/build.ts: require('node:url",
-  "poc/forge-snapshot/build.ts: require('node:v8",
-  "poc/forge-snapshot/build.ts: require('node:fs",
-  "poc/forge-snapshot/build.ts: require('node:v8",
-  // The snapshot's entry: `v8.startupSnapshot` is the API under test, and it exists only as a Node built-in.
-  "poc/forge-snapshot/entry.ts: from 'node:v8",
   // The read tracer of main-check's recording run wraps the Node fs module itself, which no Effect service can observe,
   // and republishes the wrapped functions to ESM importers through `syncBuiltinESMExports`.
   "tooling/vitest/trace-reads.ts: from 'node:fs",
@@ -223,18 +210,11 @@ const processReaders = [
   // The one-shot bench takes its bundle and run count from `argv` and records its own pid as the starting server's in
   // `served.json`: this process is the "server" whose write lock the commands it times must not wait on.
   'bench/one-shot-behind-writer/main.ts',
-  // The agent-browser spike's two hand-run entry scripts print a table and set the exit code for a failing run before any
-  // Effect runtime exists in the process; everything they measure runs through Effect services.
-  'poc/agent-browser/bench.ts',
-  'poc/agent-browser/tasks.ts',
   // The Claude live-capture harness reads its scenario from argv and hands its environment to the CLI it records.
   'poc/claude-live-capture/capture.mjs',
-  // The forge PoCs: a hand-run harness that reads its spec path, a snapshot runner that rewrites its own `argv` the way
-  // `main` would, and a builder that reads `FORGE_*` while it forges. The process is the thing they measure or reshape.
+  // The forge benchmark: a hand-run harness that reads its spec path. The process is the thing it measures.
   'poc/forge-bench/bench.mjs',
   'poc/forge-bench/profile-summary.mjs',
-  'poc/forge-snapshot/build.ts',
-  'poc/forge-snapshot/entry.ts',
   // The schema-compiler comparison: each worker reads its own `argv` (which variant to measure) and its own heap after a
   // forced GC. It measures this process, so the process global is its subject, not a service it forgot to use.
   'bench/schema-compilers/async-path.ts',

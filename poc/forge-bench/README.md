@@ -66,5 +66,5 @@ WebCrypto initialisation and only scratch homes pay it; `~/.maocode` returns the
 
 WSL2 on one machine; no macOS rerun. Peak RSS from GNU `time` counts shared pages; Bun's PSS ≈ RSS because its binary is
 one private mapping. `results/v2.log` holds the five-variant rows (its `serve` row aborted on a server orphaned by an
-earlier cancelled run; `results/serve.json` is the clean rerun). The Node snapshot variants are the PoC in `poc/forge-snapshot`, built for this home's
-paths.
+earlier cancelled run; `results/serve.json` is the clean rerun). The Node snapshot variants came from the `poc/forge-snapshot` PoC (removed; its builder stays in history), built for
+this home's paths.

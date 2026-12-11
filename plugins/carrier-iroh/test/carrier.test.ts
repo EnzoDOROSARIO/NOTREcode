@@ -16,7 +16,7 @@ import { carrierIrohPlugin } from '../src/plugin.ts'
  * real handshake (`acceptClient` / `openChannel`) and an encrypted record over one 2-byte-framed bi-stream. The match
  * code is derived on both sides from the carrier's records, and each side reports the path its records take.
  *
- * A platform with no prebuilt binding (Intel Macs) skips the transport tests, as `poc/iroh-carrier/test` does, and the
+ * A platform with no prebuilt binding (Intel Macs) skips the transport tests, as the iroh PoC's tests did, and the
  * unavailable test still proves the fallback: the carrier reports `IrohUnavailable` instead of crashing the process.
  */
 

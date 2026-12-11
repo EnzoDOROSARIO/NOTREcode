@@ -151,9 +151,8 @@
       "entry": ["site/astro.config.mjs", "site/src/content.config.mjs", "site/src/pages/**/*.astro", "guide/*/ui/*.js", "src/marketplace-data.ts"],
     },
     "poc/*": {
-      // `node poc/<spike>/bench.ts` measures, and a spike may hold a second script run by path: the agent-browser spike
-      // runs `node poc/agent-browser/tasks.ts`, the three-task comparison its README quotes.
-      "entry": ["bench.ts", "bench/*.ts", "tasks.ts"],
+      // `node poc/<spike>/bench.ts` measures; a spike may keep more hand-run scripts under bench/.
+      "entry": ["bench.ts", "bench/*.ts"],
     },
   },
   // Workspace-to-workspace edges belong to tooling/workspace-cycles/unused.ts (`lint:cycles`), which knows the

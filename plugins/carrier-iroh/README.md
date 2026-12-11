@@ -6,7 +6,7 @@ LAN or when a direct path is known, and hole punching is coordinated by iroh rel
 and **off by default**, like `@maocode/relay`, because iroh's relays are a third party.
 
 Plan and decisions: .tmp/plans/help-link.md §7 and "Decisions 2026-11-26" (the help-session plan). Proven on
-this machine first by [poc/iroh-carrier](../../poc/iroh-carrier/README.md): `@number0/iroh` 1.2.0 loads on Node and Bun,
+this machine first by the `poc/iroh-carrier` proof of concept (removed once this plugin landed; its README stays in history): `@number0/iroh` 1.2.0 loads on Node and Bun,
 the endpoint id **is** the key our did:key embeds, and two loopback endpoints echo with relays disabled.
 
 ## What it is
@@ -92,7 +92,7 @@ endpoint is closed once the relay won.
 2. **macOS may prompt "accept incoming connections"** for an unsigned binary binding UDP on `0.0.0.0`; the ladder must
    still succeed through the relay when the prompt is dismissed (plan §10.6).
 3. **No bundler swap is wired yet.** `src/native.ts` is still the single module a per-target build replaces with a
-   `require` of the embedded platform package (the trick `poc/iroh-carrier/bench/compile.ts` proves); no released
+   `require` of the embedded platform package (the trick the iroh PoC proved with a compiled Bun binary); no released
    `mao` bundle embeds it yet.
 4. **Resumed sessions still use the relay.** The race covers the `code` join (pairing); a device's later sessions
    (`RelaySocket`) dial the relay until its credentials carry the reach.
