@@ -1,6 +1,6 @@
 import { ExternalAgentFailure } from '@maocode/agent-runtime-contracts'
 import { Host } from '@maocode/host'
-import { Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Schedule, type Scope, Stream } from 'effect'
+import { Cause, Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Schedule, type Scope, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import {
   decodeKeeperFrame,
@@ -155,10 +155,11 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
   const { dialKeeper } = yield* Effect.promise(() => import('./node.ts'))
   const socket = yield* dialKeeper(options.record.port)
   const conn = yield* socketLines(socket)
-  const frames = yield* Queue.unbounded<string>()
+  const frames = yield* Queue.unbounded<string, Cause.Done>()
   yield* conn.lines.pipe(
     Stream.runForEach(line => Queue.offer(frames, line)),
-    Effect.ensuring(Queue.shutdown(frames)),
+    // End, not shut down: a frame that arrived just before the peer closed (a Kill) is still read.
+    Effect.ensuring(Queue.end(frames)),
     Effect.forkScoped,
   )
   const closed = keeperFailure('the keeper of this turn closed the connection before the CLI ended')

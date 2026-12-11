@@ -192,10 +192,11 @@ const program = Effect.gen(function* () {
     Effect.scoped(
       Effect.gen(function* () {
         const conn = yield* socketLines(socket)
-        const frames = yield* Queue.unbounded<string>()
+        const frames = yield* Queue.unbounded<string, Cause.Done>()
         yield* conn.lines.pipe(
           Stream.runForEach(line => Queue.offer(frames, line)),
-          Effect.ensuring(Queue.shutdown(frames)),
+          // End, not shut down: a frame that arrived just before the peer closed (a Kill) is still read.
+          Effect.ensuring(Queue.end(frames)),
           Effect.forkScoped,
         )
         const hello = decodeClientFrame(yield* Queue.take(frames).pipe(Effect.timeout('5 seconds')))
