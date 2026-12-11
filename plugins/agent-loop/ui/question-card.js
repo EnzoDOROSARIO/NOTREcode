@@ -87,49 +87,88 @@ const themeDocument = () => {
 const previewDocument = html =>
   `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:">${themeDocument()}${html}`
 
+// One surface (DESIGN.md principle 15): the card is the only box. Its options are plain rows with a radio or check mark,
+// the typed answer is one small field inside the card's padding and the actions end the card on its right, as DSH's
+// Start thread dialog draws its choices (flat-UI council, round 1). Inline styles have no media query, so a target's height reads
+// `--mao-touch-target` (44 px under a finger, base.css).
+const target = 'var(--mao-touch-target, 32px)'
+const hairline = '1px solid var(--mao-color-border)'
 const box = {
   margin: '4px 0 8px',
-  padding: '12px',
-  border: '1px solid var(--mao-color-border)',
+  border: hairline,
   borderRadius: 'var(--mao-radius-lg, 6px)',
-  background: 'var(--mao-color-bg)',
+  background: 'var(--mao-color-bg-raised)',
   color: 'var(--mao-color-fg)',
+  overflow: 'hidden',
 }
+const prompt = { margin: '0', padding: '12px 12px 6px', fontWeight: '500', whiteSpace: 'pre-wrap' }
 const choice = pressed => ({
-  display: 'block',
+  display: 'flex',
+  alignItems: 'flex-start',
+  gap: '10px',
   width: '100%',
-  minHeight: '44px',
-  margin: '4px 0',
-  padding: '8px 12px',
+  minHeight: target,
+  margin: '0',
+  padding: '6px 12px',
   textAlign: 'left',
   font: 'inherit',
   color: 'inherit',
   cursor: 'pointer',
-  borderRadius: 'var(--mao-radius-md, 4px)',
-  border: `1px solid ${pressed ? 'var(--mao-color-accent, var(--mao-color-fg))' : 'var(--mao-color-border)'}`,
-  background: pressed ? 'var(--mao-color-bg-subtle, transparent)' : 'transparent',
+  border: '0',
+  borderRadius: '0',
+  background: pressed ? 'var(--mao-color-bg-active)' : 'transparent',
 })
-const action = {
-  minHeight: '44px',
+// The mark: a ring for one choice, a square for several, filled in the accent when picked.
+const mark = (pressed, multi) => ({
+  flex: 'none',
+  boxSizing: 'border-box',
+  width: '16px',
+  height: '16px',
+  marginTop: '2px',
+  borderRadius: multi ? 'var(--mao-radius-xs, 2px)' : '50%',
+  border: pressed ? `${multi ? 8 : 5}px solid var(--mao-color-accent)` : '1.5px solid var(--mao-color-field-edge, var(--mao-color-border))',
+})
+const choiceText = { display: 'flex', flexDirection: 'column', gap: '1px', minWidth: '0' }
+const choiceNote = { color: 'var(--mao-color-fg-muted)', fontSize: '12px' }
+const footer = { display: 'flex', justifyContent: 'flex-end', gap: '8px', padding: '8px 12px 12px', flexWrap: 'wrap' }
+// Answer is the inverse primary once there is something to send, and a quiet outline until then.
+const action = ({ primary, ready }) => ({
+  minHeight: target,
   minWidth: '44px',
-  padding: '0 16px',
+  padding: '0 12px',
   font: 'inherit',
+  fontSize: '13px',
+  fontWeight: '500',
   borderRadius: 'var(--mao-radius-md, 4px)',
-  border: '1px solid var(--mao-color-border)',
-  background: 'transparent',
+  border: primary && ready ? '1px solid var(--mao-color-fg)' : hairline,
+  background: primary && ready ? 'var(--mao-color-fg)' : 'transparent',
+  color: primary && ready ? 'var(--mao-color-bg)' : primary ? 'var(--mao-color-fg-subtle, var(--mao-color-fg-muted))' : 'inherit',
+  cursor: ready ? 'pointer' : 'default',
+})
+const frame = { display: 'block', width: '100%', border: hairline, borderRadius: 'var(--mao-radius-md, 4px)', background: 'var(--mao-color-bg)' }
+const previewStyle = { ...frame, width: 'calc(100% - 24px)', height: '320px', margin: '0 12px 8px' }
+const optionPreviewStyle = { ...frame, width: 'calc(100% - 50px)', height: '200px', margin: '0 12px 8px 38px' }
+const customStyle = {
+  display: 'block',
+  boxSizing: 'border-box',
+  width: 'calc(100% - 24px)',
+  minHeight: target,
+  maxHeight: '160px',
+  margin: '6px 12px 0',
+  padding: '6px 8px',
+  font: 'inherit',
+  fontSize: '13px',
+  lineHeight: '1.4',
   color: 'inherit',
-  cursor: 'pointer',
-}
-const previewStyle = { width: '100%', height: '320px', border: '1px solid var(--mao-color-border)', borderRadius: 'var(--mao-radius-md, 4px)', background: 'var(--mao-color-bg)' }
-const optionPreviewStyle = {
-  width: '100%',
-  height: '200px',
-  marginTop: '4px',
-  border: '1px solid var(--mao-color-border)',
+  border: hairline,
   borderRadius: 'var(--mao-radius-md, 4px)',
   background: 'var(--mao-color-bg)',
+  resize: 'none',
+  fieldSizing: 'content',
+  outlineOffset: '-1px',
 }
-const customStyle = { width: '100%', minHeight: '44px', marginTop: '4px', font: 'inherit', boxSizing: 'border-box' }
+const settledLine = { margin: '0', padding: '0 12px 12px', color: 'var(--mao-color-fg-muted)' }
+const alertLine = { margin: '0', padding: '0 12px 12px', color: 'var(--mao-color-danger-ink, var(--mao-color-fg))' }
 
 const answered = question => {
   if (question.status === 'open') return null
@@ -206,92 +245,104 @@ const effectUi = api => {
         return h.section
           .attr('data-question', 'loading')
           .style(box)
-          .children(state.error === null ? 'Question…' : h.p.attr('role', 'alert').children(state.error))
+          .children(state.error === null ? h.p.style(prompt).children('Question…') : h.p.attr('role', 'alert').style(alertLine).children(state.error))
       const done = answered(question)
+      const multi = question.multiSelect
+      const unanswerable = state.busy || (state.selected.length === 0 && state.custom.trim() === '')
+      const row = ({ pressed, label, note }) => [
+        h.span.attr('aria-hidden', 'true').style(mark(pressed, multi)),
+        h.span
+          .style(choiceText)
+          .children(h.span.style({ fontWeight: '500' }).children(label), ...(note === undefined ? [] : [h.span.style(choiceNote).children(note)])),
+      ]
       return h.section
         .attr('data-question', question.status)
+        .attr('data-touch-targets', '')
         .attr('aria-label', 'Question from the agent')
         .style(box)
         .children(
-          h.p.style({ margin: '0 0 8px', fontWeight: '600', whiteSpace: 'pre-wrap' }).children(question.question),
+          h.p.style(prompt).children(question.question),
           ...(question.preview === null
             ? []
             : [h.iframe.attr('aria-label', 'Preview').attr('sandbox', 'allow-scripts').attr('srcdoc', previewDocument(question.preview)).style(previewStyle)]),
           done !== null
-            ? h.p.attr('data-answer', '').children(done)
-            : h.div
-                .attr('role', question.multiSelect ? 'group' : 'radiogroup')
-                .attr('aria-label', 'Choices')
-                .children(
-                  ...(question.proposal === undefined
-                    ? []
-                    : [
-                        h.button
-                          .attr('type', 'button')
-                          .attr('aria-label', 'Use this reply as the answer')
-                          .attr('data-question-use-reply', question.proposal.messageId)
-                          .disabled(state.busy)
-                          .on('click', () => Message.UseReply({ messageId: question.proposal.messageId }))
-                          .style(choice(true))
-                          .children(
-                            h.strong.children('Use this reply'),
-                            h.span
-                              .style({ display: 'block', color: 'var(--mao-color-fg-muted)' })
-                              .children(
-                                [...question.proposal.selected, ...(question.proposal.custom === null ? [] : [`“${question.proposal.custom}”`])].join(', '),
-                              ),
-                          ),
-                      ]),
-                  ...question.options.map(option =>
-                    h.div
-                      .key(option.label)
-                      .style({ margin: '4px 0' })
-                      .children(
+            ? h.p.attr('data-answer', '').style(settledLine).children(done)
+            : h.div.children(
+                h.div
+                  .attr('role', multi ? 'group' : 'radiogroup')
+                  .attr('aria-label', 'Choices')
+                  .style({ paddingBottom: '4px' })
+                  .children(
+                    ...(question.proposal === undefined
+                      ? []
+                      : [
+                          h.button
+                            .attr('type', 'button')
+                            .attr('aria-label', 'Use this reply as the answer')
+                            .attr('data-question-use-reply', question.proposal.messageId)
+                            .disabled(state.busy)
+                            .on('click', () => Message.UseReply({ messageId: question.proposal.messageId }))
+                            .style(choice(true))
+                            .children(
+                              ...row({
+                                pressed: true,
+                                label: 'Use this reply',
+                                note: [...question.proposal.selected, ...(question.proposal.custom === null ? [] : [`“${question.proposal.custom}”`])].join(
+                                  ', ',
+                                ),
+                              }),
+                            ),
+                        ]),
+                    ...question.options.flatMap(option => {
+                      const pressed = state.selected.includes(option.label)
+                      return [
                         h.button
                           .key(option.label)
                           .attr('type', 'button')
-                          .attr('aria-pressed', state.selected.includes(option.label) ? 'true' : undefined)
+                          .attr('aria-pressed', pressed ? 'true' : undefined)
                           .on('click', Message.Toggled({ label: option.label }))
-                          .style(choice(state.selected.includes(option.label)))
-                          .children(
-                            h.strong.children(option.label),
-                            ...(option.description === undefined
-                              ? []
-                              : [h.span.style({ display: 'block', color: 'var(--mao-color-fg-muted)' }).children(option.description)]),
-                          ),
+                          .style(choice(pressed))
+                          .children(...row({ pressed, label: option.label, note: option.description })),
                         ...(option.preview === undefined
                           ? []
                           : [
                               h.iframe
+                                .key(`preview:${option.label}`)
                                 .attr('aria-label', `Preview: ${option.label}`)
                                 .attr('sandbox', 'allow-scripts')
                                 .attr('srcdoc', previewDocument(option.preview))
                                 .style(optionPreviewStyle),
                             ]),
-                      ),
-                  ),
-                  ...(question.allowCustom
-                    ? [
-                        h.textarea
-                          .attr('aria-label', 'Your answer')
-                          .attr('placeholder', question.options.length === 0 ? 'Your answer' : 'Or type your own answer')
-                          .attr('rows', '2')
-                          .value(state.custom)
-                          .on('input', ({ value }) => Message.Typed({ text: value }))
-                          .style(customStyle),
                       ]
-                    : []),
-                  h.div.style({ display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' }).children(
-                    h.button
-                      .attr('type', 'button')
-                      .disabled(state.busy || (state.selected.length === 0 && state.custom.trim() === ''))
-                      .on('click', Message.Submitted())
-                      .style(action)
-                      .children(state.busy ? 'Sending…' : 'Answer'),
-                    h.button.attr('type', 'button').disabled(state.busy).on('click', Message.Skipped()).style(action).children('Skip'),
+                    }),
                   ),
+                ...(question.allowCustom
+                  ? [
+                      h.textarea
+                        .attr('aria-label', 'Your answer')
+                        .attr('placeholder', question.options.length === 0 ? 'Your answer' : 'Or type your own answer')
+                        .attr('rows', '1')
+                        .value(state.custom)
+                        .on('input', ({ value }) => Message.Typed({ text: value }))
+                        .style(customStyle),
+                    ]
+                  : []),
+                h.div.style(footer).children(
+                  h.button
+                    .attr('type', 'button')
+                    .disabled(state.busy)
+                    .on('click', Message.Skipped())
+                    .style(action({ primary: false, ready: !state.busy }))
+                    .children('Skip'),
+                  h.button
+                    .attr('type', 'button')
+                    .disabled(unanswerable)
+                    .on('click', Message.Submitted())
+                    .style(action({ primary: true, ready: !unanswerable }))
+                    .children(state.busy ? 'Sending…' : 'Answer'),
                 ),
-          ...(state.error === null ? [] : [h.p.attr('role', 'alert').children(state.error)]),
+              ),
+          ...(state.error === null ? [] : [h.p.attr('role', 'alert').style(alertLine).children(state.error)]),
         )
     },
   })

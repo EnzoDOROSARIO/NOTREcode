@@ -81,14 +81,14 @@ const drawn = (page: Page, label: string, pressed: boolean) =>
   )
 
 /**
- * How a choice is drawn, pressed or not: the card paints the pressed state on the button itself (`aria-pressed` and an
- * accent border over the subtle background), and draws a plain border otherwise.
+ * How a choice is drawn, pressed or not: the row carries `aria-pressed` and fills its mark (the ring or square before the
+ * label) in the accent; an unpressed row's mark is a plain ring.
  */
 const look = (page: Page, label: string) =>
   Effect.promise(() =>
     page.locator('[data-question] button', { hasText: label }).evaluate(element => ({
       pressed: element.hasAttribute('aria-pressed'),
-      accent: (element.getAttribute('style') ?? '').includes('--mao-color-accent'),
+      accent: element.outerHTML.includes('--mao-color-accent'),
     })),
   )
 
@@ -227,7 +227,9 @@ describe('web: the ask-the-user card in the timeline', () => {
             // Touch targets: every choice and both actions are at least 44 px tall.
             const boxes = yield* heights(page, '[data-question] button')
             assert.strictEqual(boxes.length, 4, 'two choices and the two actions')
-            for (const height of boxes) assert.isAtLeast(height, 43.5, `every control is 44 px tall, measured ${height}`)
+            // A finger gets the 44 px target (AGENTS.md plugin rule 5); a pointer keeps DSH's 32 px density.
+            const target = viewport.touch === true ? 44 : 32
+            for (const height of boxes) assert.isAtLeast(height, target - 0.5, `every control is ${target} px tall, measured ${height}`)
             yield* fill(page, '[data-question] textarea', typed)
             yield* shoot('01-pending')
 

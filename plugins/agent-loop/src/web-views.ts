@@ -53,15 +53,15 @@ const timelineViews = (
     contributeUi({
       plugin: 'agent-loop',
       entries: [
-        // The question's timeline row says what it asked; its card under it is the answer form. One contribution per
-        // plugin: a second `ui-agent-loop` would make every `before`/`after` that names it ambiguous.
+        // The question's timeline row is a bare "Ask": its card under it carries the question, so the row does not say
+        // it twice (flat-UI council, round 1). One contribution per plugin: a second `ui-agent-loop` would make every
+        // `before`/`after` that names it ambiguous.
         {
           _tag: 'ToolView' as const,
           plugin: 'agent-loop',
           id: 'agent-loop.view.questions.ask',
           tool: questionsAsk.id,
           label: 'Ask',
-          summary: ['{input.question}'],
         },
         // The reminder the loop posts when its runtime context changed: one quiet "Context updated" row, not its raw text.
         {
