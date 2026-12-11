@@ -188,6 +188,8 @@ const styles = {
     touch: { minHeight: '44px' },
   }),
   tabTitle: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  // A restored tab whose kind this device never saw, while the plugins' UI registers: a still bar where its name goes.
+  titlePending: css.class({ display: 'inline-block', width: '32px', maxWidth: '100%', height: '8px', borderRadius: 'xs', backgroundColor: 'bg-muted' }),
   // A phone's tab that is not shown keeps its name as its label, not on screen (Chrome on Android,
   // Arc's compact strip): the strip holds every tab whole instead of a sliver of one at its edge (dogfood 2026-12-04 #12).
   hiddenTitle: css.class({ display: 'none' }),
@@ -1076,6 +1078,11 @@ export interface LayoutViewInputs<M, RV = never> {
    */
   readonly registryReady?: boolean
   /**
+   * A kind's title and icon as this device last saw them registered: a restored tab or rail item whose kind has not
+   * registered wears them instead of its raw kind id. A kind it does not know draws a quiet bar until the registry is ready.
+   */
+  readonly knownKind?: ((kind: string) => { readonly title: string; readonly icon?: string | undefined } | undefined) | undefined
+  /**
    * The icons a rail folder may wear instead of the preview of its views (a folder keeps the name it picked): each name
    * and the icon class it draws. None declared, the open folder offers no picker.
    */
@@ -1214,7 +1221,13 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     const wrap = inputs.wrap
     type Out = LayoutChild<M, Hosted<R> | RV>
 
-    const titleOf = (panel: Panel) => inputs.panelTitle?.(panel) ?? panel.title ?? registry.kind(panel.kind)?.title ?? panel.kind
+    /** The kind as registered, else as this device last saw it. */
+    const kindLook = (id: string) => registry.kind(id) ?? inputs.knownKind?.(id)
+    /** `''` while nothing names the panel yet: the registry is loading and this device never saw its kind. */
+    const titleOf = (panel: Panel) =>
+      inputs.panelTitle?.(panel) ?? panel.title ?? kindLook(panel.kind)?.title ?? (inputs.registryReady === false ? '' : panel.kind)
+    /** A title as drawn: a pending panel's is a quiet bar, never its raw kind id. */
+    const shownTitle = (panel: Panel): Out => titleOf(panel) || h.span.class(styles.titlePending).attr('data-wb-title-pending', panel.id)
 
     const glyph = (name: keyof typeof glyphs) => h.span.class(glyphs[name]).attr('aria-hidden', 'true')
 
@@ -1240,7 +1253,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .children(h.span.class(styles.waiting))
       if (inputs.busy?.(panel) === true)
         return h.span.class(styles.icon).attr('data-wb-busy', panel.id).attr('role', 'img').attr('aria-label', 'Working').children(h.span.class(styles.busy))
-      const icon = registry.kind(panel.kind)?.icon
+      const icon = kindLook(panel.kind)?.icon
       return icon === undefined ? null : h.span.class(styles.icon).attr('aria-hidden', 'true').children(h.span.class(icon))
     }
 
@@ -1333,7 +1346,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .class(styles.placeholder)
           .attr('data-wb-panel-loading', panel.kind)
           .attr('aria-busy', 'true')
-          .children(`Loading ${titleOf(panel)}…`)
+          .children(`Loading ${titleOf(panel) || 'view'}…`)
       if (kind === undefined)
         return h.p
           .class(styles.placeholder)
@@ -1428,7 +1441,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           )
           .children(
             iconOf(panel),
-            inputs.tabLabel?.(panel) ?? h.span.class(styles.tabTitle).children(title),
+            inputs.tabLabel?.(panel) ?? h.span.class(styles.tabTitle).children(shownTitle(panel)),
             badgeOf(panel, 'tab'),
             // A pinned tab shows its pin where the close button was: Close tab in its menu still closes it.
             panel.pinned === true
@@ -1727,7 +1740,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const alerted = group.panels.filter(panel => model.alerts.includes(panel))
       const titles = group.panels.flatMap(id => {
         const panel = model.layout.panels[id]
-        return panel === undefined ? [] : [registry.kind(panel.kind)?.title ?? panel.kind]
+        return panel === undefined ? [] : [titleOf(panel)]
       })
       const label = `${bottom.collapsed ? 'Show' : 'Hide'} the bottom panel (${titles.join(', ')})${alerted.length > 0 ? ': one needs a look' : ''}`
       return h.button
@@ -2053,7 +2066,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const panel = context.panel === null ? undefined : model.layout.panels[context.panel]
       if (panel !== undefined) return titleOf(panel)
       const source = context.source
-      return source === null ? undefined : (source.title ?? registry.kind(source.kind)?.title ?? source.kind)
+      return source === null ? undefined : (source.title ?? kindLook(source.kind)?.title ?? source.kind)
     }
 
     const ghost = (): Out => {
@@ -2144,8 +2157,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           h.span
             .class(styles.railIcon)
             .attr('aria-hidden', 'true')
-            .children(h.span.class(registry.kind(panel.kind)?.icon ?? glyphs.sidebar)),
-          h.span.class(styles.railLabel).children(title),
+            .children(h.span.class(kindLook(panel.kind)?.icon ?? glyphs.sidebar)),
+          h.span.class(styles.railLabel).children(shownTitle(panel)),
           badgeOf(panel, 'rail'),
           h.button
             .attr('type', 'button')
@@ -2230,7 +2243,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       wrap,
       messages: LayoutMessage,
       kinds: registry.kinds(),
-      iconOf: kind => (kind === undefined ? undefined : registry.kind(kind)?.icon) ?? glyphs.sidebar,
+      iconOf: kind => (kind === undefined ? undefined : kindLook(kind)?.icon) ?? glyphs.sidebar,
       folderIcons: inputs.folderIcons ?? [],
       titleOf,
       badgeOf: panel => badgeOf(panel, 'rail'),
@@ -2768,7 +2781,11 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                                     },
                                     { preventDefault: true },
                                   )
-                                  .children(iconOf(panel), h.span.class(shown ? styles.tabTitle : styles.hiddenTitle).children(title), badgeOf(panel, 'tab')),
+                                  .children(
+                                    iconOf(panel),
+                                    h.span.class(shown ? styles.tabTitle : styles.hiddenTitle).children(shownTitle(panel)),
+                                    badgeOf(panel, 'tab'),
+                                  ),
                               // Only the shown tab closes from the strip; the others close from More panels or once shown.
                               shown
                                 ? h.button

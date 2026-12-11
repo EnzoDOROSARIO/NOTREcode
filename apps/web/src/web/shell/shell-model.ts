@@ -1,5 +1,6 @@
 import { UiSchema } from '@effect/ui'
 import { BadgeCounts } from './badge-cache.ts'
+import { KnownKinds } from './kind-cache.ts'
 import { PendingDialog } from '@maocode/ui-control/dialog'
 import { AgentInfo, ThreadModelRoute } from '@maocode/agent-loop/contracts'
 import { LayoutMessage, LayoutModel } from '@maocode/docklayout/ui/model'
@@ -190,6 +191,11 @@ export const ShellModel = Schema.Struct({
    * pill. Starts from the counts this device last saw (`badge-cache.ts`), so the first paint draws them in place.
    */
   badges: BadgeCounts,
+  /**
+   * The panel kinds' titles and icons as this device last saw them registered (`kind-cache.ts`): a restored tab wears
+   * them until the plugins' UI registered, never its raw kind id.
+   */
+  knownKinds: KnownKinds,
   /**
    * Whether `plugins.list` has answered: until it has, `enabledPlugins` is empty because nothing is known, not because
    * nothing is on. The launchers a menu draws from it arrive a moment after the page connects, so anything reading the

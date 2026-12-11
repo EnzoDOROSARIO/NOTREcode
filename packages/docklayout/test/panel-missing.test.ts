@@ -16,9 +16,9 @@ import { layoutHost, emptyDocument } from './ui-host.ts'
  * registry is ready, a kind nobody registered is truly gone and the message (with its recovery) is right.
  */
 
-const scene = (registryReady: boolean) => {
+const scene = (registryReady: boolean, knownKind?: (kind: string) => { readonly title: string } | undefined) => {
   const registry = createRegistry<IslandParams>()
-  const { Host } = layoutHost({ registry, defaultDocument: emptyDocument }, { registryReady })
+  const { Host } = layoutHost({ registry, defaultDocument: emptyDocument }, { registryReady, knownKind })
   return Host
 }
 
@@ -38,6 +38,23 @@ describe('a panel kind the registry does not know', () => {
       loading.expect(Locator.text('No plugin provides')).toBeAbsent()
 
       const ready = yield* missing(scene(true))
+      ready.expect(Locator.text('No plugin provides "gone" panels any more')).toExist()
+    }),
+  )
+
+  it.effect('wears the title this device last saw while loading, else a quiet bar, never its raw kind id', () =>
+    Effect.gen(function* () {
+      const known = yield* missing(scene(false, kind => (kind === 'gone' ? { title: 'Gone view' } : undefined)))
+      known.expect(Locator.text('Gone view')).toExist()
+      known.expect(Locator.attr('data-wb-title-pending')).toBeAbsent()
+
+      const unknown = yield* missing(scene(false))
+      unknown.expect(Locator.attr('data-wb-title-pending')).toExist()
+      unknown.expect(Locator.text('gone')).toBeAbsent()
+
+      // Once the registry loaded, a kind nobody registers says it is gone, still under the name the person knew.
+      const ready = yield* missing(scene(true, () => ({ title: 'Gone view' })))
+      ready.expect(Locator.text('Gone view')).toExist()
       ready.expect(Locator.text('No plugin provides "gone" panels any more')).toExist()
     }),
   )

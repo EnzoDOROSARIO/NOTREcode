@@ -837,6 +837,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                 panelFrame: (panel, kind, body) => PanelPage(h, { panel: panel.id, kindId: kind.id, kind, children: [body] }),
                 // A restored layout draws before the plugins' UI registered their kinds: until it has, a panel is loading.
                 registryReady: model.pluginsLoaded,
+                knownKind: kind => model.knownKinds[kind],
                 panelTitle: panel => ShellRead.panelTitle(model, panel),
                 badge: panel => badgeOf(model, panel.kind),
                 // A view whose plugin is gone leaves the rail; Organize rail lists it greyed with a Remove.

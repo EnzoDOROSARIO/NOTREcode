@@ -27,6 +27,7 @@ import { Layouts } from '@maocode/docklayout/tree'
 import { foldedCard, readContextColumn, RememberContextColumn } from './context-column-state.ts'
 import { HistoryMenu } from './history-menu.ts'
 import { readBadges, RememberBadges } from './badge-cache.ts'
+import { KindCache } from './kind-cache.ts'
 import { readLastThreadPanel, RememberLastThreadPanel } from './last-thread.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from './rail-offers.ts'
 import { SettingsSectionsMessage, SettingsSectionsPart } from './settings-sections-part.ts'
@@ -198,7 +199,7 @@ const isSettingsSectionsMessage: (message: unknown) => message is SettingsSectio
 const railTitle = (model: ShellModel, id: string): string => {
   const panel = model.panels.layout.panels[id]
   if (panel === undefined) return 'The view'
-  return ShellRead.panelTitle(model, panel) ?? panel.title ?? registry.kind(panel.kind)?.title ?? panel.kind
+  return ShellRead.panelTitle(model, panel) ?? panel.title ?? registry.kind(panel.kind)?.title ?? model.knownKinds[panel.kind]?.title ?? panel.kind
 }
 
 /** The side whose strip `panel` left with no view on it, or `null` while that side keeps one (or it is no rail view). */
@@ -459,7 +460,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
 
   /** A tab's title as it draws: the thread's, the panel's own, else its kind's under the person's name. */
   const shownTitle = (model: ShellModel, panel: Panel): string =>
-    ShellRead.panelTitle(model, panel) ?? panel.title ?? options.registry.kind(panel.kind)?.title ?? panel.kind
+    ShellRead.panelTitle(model, panel) ?? panel.title ?? options.registry.kind(panel.kind)?.title ?? model.knownKinds[panel.kind]?.title ?? panel.kind
 
   /**
    * Matches the live thread panels to the layout's thread tabs: a new tab gets a panel, a closed one loses it, and a
@@ -546,6 +547,31 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
   const applied = (done: ShellStep, message: ShellMessage): ShellStep => {
     const next = update(done.model, message)
     return step(next.model, [...done.commands, ...next.commands])
+  }
+
+  /** The plugins' UI loaded (`LoadedPluginUi`): `loaded` is the Model with its plugins; a tab pairing follows the generation. */
+  const pluginsLoaded = (model: ShellModel, loaded: ShellModel): ShellStep => {
+    // A pairing belongs to one kernel generation (`plugins/webmcp/src/pages.ts`), and a tab pairs only once the first
+    // generation's plugins loaded: a load while paired is a new generation, which withdrew the pairing.
+    if (model.webmcpPairing === null) return railOffers(loaded)
+    // An automatic pairing pairs again in the new generation; a clicked one waits for the next click.
+    if (model.webmcpAuto === 'pairing') return railOffers({ ...loaded, ...unpaired(model) })
+    return railOffers({
+      ...loaded,
+      webmcpRequested: false,
+      webmcpPairing: null,
+      webmcpError: 'Tab pairing ended with the plugin reload. Pair again to reconnect.',
+      webmcpHidden: false,
+      webmcpMenuOpen: false,
+    })
+  }
+
+  /** Keeps the kinds' titles and icons this device saw, for the next reload's first paint (`kind-cache.ts`). */
+  const rememberKinds = (done: ShellStep): ShellStep => {
+    if (!done.model.pluginsLoaded) return done
+    const kinds = KindCache.of(options.registry.kinds())
+    if (KindCache.same(kinds, done.model.knownKinds)) return done
+    return { model: { ...done.model, knownKinds: kinds }, commands: [...done.commands, KindCache.remember.make({ kinds })] }
   }
 
   /**
@@ -850,19 +876,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       }
       case 'LoadedPluginUi': {
         const loaded = { ...model, enabledPlugins: message.enabled, pluginsLoaded: true }
-        // A pairing belongs to one kernel generation (`plugins/webmcp/src/pages.ts`), and a tab pairs only once the first
-        // generation's plugins loaded: a load while paired is a new generation, which withdrew the pairing.
-        if (model.webmcpPairing === null) return railOffers(loaded)
-        // An automatic pairing pairs again in the new generation; a clicked one waits for the next click.
-        if (model.webmcpAuto === 'pairing') return railOffers({ ...loaded, ...unpaired(model) })
-        return railOffers({
-          ...loaded,
-          webmcpRequested: false,
-          webmcpPairing: null,
-          webmcpError: 'Tab pairing ended with the plugin reload. Pair again to reconnect.',
-          webmcpHidden: false,
-          webmcpMenuOpen: false,
-        })
+        return rememberKinds(pluginsLoaded(model, loaded))
       }
       case 'RequestedThreadPanel':
         return step({ ...model, threadPanelRequest: null }, [
@@ -926,7 +940,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'RanStatusMenu':
         return runCommand({ ...model, statusMenu: false }, message.command)
       case 'ReceivedPanelNames':
-        return step({ ...model, panelNames: message.names })
+        return rememberKinds(step({ ...model, panelNames: message.names }))
       case 'RenamedPanel': {
         const { [message.kind]: _previous, ...others } = model.panelNames
         const declared = options.registry.declaredTitle(message.kind)
@@ -1403,6 +1417,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       railOffered: readRailOffered(),
       railOfferSave: null,
       badges: readBadges(),
+      knownKinds: KindCache.read(),
       pluginsLoaded: false,
       settingsExpanded: false,
       regionLayout: {},
