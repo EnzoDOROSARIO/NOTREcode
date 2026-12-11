@@ -269,6 +269,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 14. ◐ A Workstreams panel shows every workstream, plan and ask of every project as a list grouped by stage, a board and a phone feed, with a Needs you axis, a plan's short label on its rows and keyboard moves across rows; it landed after 13 council rounds at about 7.5, below the bar of 8, with the owner's approval. missing: the board and list rail polish the council named, and per-instance ids for the panel and its error.
 
 15. ◐ The Workstreams changelog reads grouped by area with numbered items, and Copy as Markdown keeps that structure. missing: visual council and landing.
+16. ○ The Workstreams panel keeps a history of its work items: each item lists what changed (added, moved from one state to another, reworded, dropped, reopened), who changed it and when, an earlier version can be restored as a new change, the board says what changed since the person last looked, and agents read the same history. missing: everything; the plan is in the research note of 2026-12-11.
 
 ## 9. Accounts, models and budgets
 
@@ -449,7 +450,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 143. ◐ Subagents read like dshfiles' Live work: one compact row each with its model and an open-in-new-tab arrow, opening into the detail view; a finished set of subagents that all succeeded no longer stays pinned under the turn. missing: subagents a CLI agent spawns itself under their parent in the thread list and in floating cards above the composer (needs a running-subagents query), and screenshots while they run.
 144. ◐ The thread timeline is as dense as dshfiles': tool lines, agent messages and turn markers sit close together. missing: the spacing change and its screenshots.
 
-139. ◐ The thread's turn rail filters by scope (user messages only, questions, errors or file edits) and shows each turn's time. missing: visual council and landing.
+145. ◐ The thread's turn rail filters by scope (user messages only, questions, errors or file edits) and shows each turn's time. missing: visual council and landing.
 
 ## 11. Distribution: federation, fleet, relay and pools
 
