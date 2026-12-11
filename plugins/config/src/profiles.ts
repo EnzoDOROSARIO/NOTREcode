@@ -267,7 +267,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         return [
           row,
           baseDocument === undefined
-            ? { ...row, source: 'project' as const, file: store.location({ scope: 'profile', name, project }), shadowed: true }
+            ? { ...row, source: 'project' as const, file: store.location({ scope: 'profile', name, project }), active: false, shadowed: true }
             : {
                 id: name,
                 name,
@@ -278,7 +278,8 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
                 composition: UserProfiles.describeComposition(baseDocument.document),
                 ...switches(baseDocument.document.config ?? {}),
                 approvals: baseDocument.document.config?.approvals?.mode ?? null,
-                active: current.active?.name === name,
+                // The home copy is the one in effect; this is the base it layers over, not a second choice of the same name.
+                active: false,
                 shadowed: true,
               },
         ]

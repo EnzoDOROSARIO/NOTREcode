@@ -99,6 +99,34 @@ describe('Profiles on Effect UI', () => {
     }),
   )
 
+  /**
+   * Owner round 84: a project copy of a home profile is its base, not a second choice. It reads as one line under the
+   * active row, and opening the editor never draws a second form under the base.
+   */
+  it.effect('scene: a shadowed project base is one line under the active row, with no badge and no second editor (r84)', () =>
+    Effect.gen(function* () {
+      const home = row('alex', { active: true, description: 'Mine' })
+      const base = row('alex', { source: 'project', shadowed: true })
+      const stacked = listOf([home, base, minimal], { name: 'alex', selectedBy: 'installation', source: 'home' })
+      const s = yield* HtmlScene.make(ProfilesNoDeps, {})
+      s.resolve(LoadProfiles, ProfilesMessage.Loaded({ list: stacked, look: lookOf('alex') }))
+        .emitted(asked(lookOf('alex')))
+        .expect(Locator.attr('data-profile', 'alex'))
+        .toHaveCount(1)
+        .expect(Locator.attr('data-profile-base', 'alex'))
+        .toHaveText('also in this project, hidden by your home copy')
+        .expect(byId('profile-use-alex'))
+        .toBeAbsent()
+        .expect(byId('profile-edit-alex'))
+        .toExist()
+        .click(byId('profile-edit-alex'))
+        .expect(byId('profile-editor'))
+        .toHaveCount(1)
+        .expect(byId('profile-edit-name'))
+        .toHaveValue('alex')
+    }),
+  )
+
   it.effect('scene: every profile is a row, the active one is marked, and opening the panel only reads', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProfilesNoDeps, {})

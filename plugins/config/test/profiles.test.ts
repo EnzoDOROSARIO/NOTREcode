@@ -429,6 +429,25 @@ describe('user profiles: collaborators', () => {
 })
 
 describe('user profiles: operations', () => {
+  live('a home profile over a same-named project copy: one active row, the committed base listed under it (r84)', () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({
+        installation: { profile: { default: 'alex' } },
+        homeProfiles: [profile('alex', { config: { plugins: { builtin: { budgets: { enabled: true } } } } })],
+        projectProfiles: [profile('alex', { config: { plugins: { builtin: { backlog: { enabled: true } } } } })],
+      })
+      const listed = (yield* fixture.profiles.list({})).profiles.filter(row => row.name === 'alex')
+      assert.deepStrictEqual(
+        listed.map(row => [row.source, row.shadowed, row.active]),
+        [
+          ['home', false, true],
+          ['project', true, false],
+        ],
+      )
+      assert.strictEqual((yield* fixture.profiles.list({})).profiles.filter(row => row.active).length, 1)
+    }),
+  )
+
   live('create, use (installation and this project), diff against the defaults and another profile, remove clears the choice', () =>
     Effect.gen(function* () {
       const fixture = yield* setup()

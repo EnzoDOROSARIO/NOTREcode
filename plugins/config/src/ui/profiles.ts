@@ -299,6 +299,21 @@ const styles = {
     '&[data-active="true"]': { borderLeftColor: 'accent' },
     phone: { flexWrap: 'wrap' },
   }),
+  // The base line belongs to the row above it: indented past the active row's marker, quiet, no actions.
+  shadow: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    minHeight: '32px',
+    paddingBlock: 0.5,
+    paddingInline: 1.75,
+    paddingLeft: 4,
+    borderLeftWidth: '2px',
+    borderLeftStyle: 'solid',
+    borderLeftColor: 'transparent',
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    color: 'fg-muted',
+    fontSize: 'sm',
+  }),
   text: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, flex: '1 1 auto', minWidth: 0 }),
   name: css.class({ fontSize: 'md', fontWeight: 'medium', overflowWrap: 'anywhere' }),
   meta: css.class({ color: 'fg-muted', fontSize: 'sm' }),
@@ -456,6 +471,10 @@ const ProfilesDef = Html.component({
 })
 
 const rowView = (h: H, model: ProfilesModel, row: ProfileRow) => {
+  // A project copy under a same-named home profile is that profile's base, not a second choice: one quiet line under the
+  // active row, with no badge and no actions of its own (owner round 84).
+  if (row.shadowed)
+    return h.li.key(`${row.name}:base`).class(styles.shadow).attr('data-profile-base', row.name).children('also in this project, hidden by your home copy')
   // No profile applies: the defaults are `minimal`'s, so that row is the current one.
   const current = row.active || (model.list?.active === null && row.name === 'minimal')
   return h.li
@@ -824,8 +843,8 @@ export const ProfilesNoDeps = ProfilesDef.make({
               .children(
                 ...model.list.profiles.flatMap(row => [
                   rowView(h, model, row),
-                  model.editing === row.name ? editorView(h, model, row) : null,
-                  model.comparing === row.name && model.comparison !== null ? diffView(h, model, row.name, model.comparison) : null,
+                  model.editing === row.name && !row.shadowed ? editorView(h, model, row) : null,
+                  model.comparing === row.name && model.comparison !== null && !row.shadowed ? diffView(h, model, row.name, model.comparison) : null,
                 ]),
               ),
         active === null
