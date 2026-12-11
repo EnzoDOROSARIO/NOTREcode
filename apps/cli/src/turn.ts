@@ -186,6 +186,8 @@ interface TurnOptions<R> {
         readonly answer: 'approve' | 'reject'
         readonly reason: string | undefined
         readonly shown: ShownApproval | undefined
+        /** `thread`: the approve also lets that tool run unasked for the rest of the thread (the REPL's `a`). */
+        readonly remember?: 'thread' | undefined
       }
   readonly agent: string | undefined
   readonly model: string | undefined
@@ -280,18 +282,22 @@ export interface ShownApproval {
  */
 const answer = (
   calls: ReplCalls,
-  options: { readonly runId: string; readonly answer: 'approve' | 'reject'; readonly reason: string | undefined; readonly shown: ShownApproval | undefined },
+  options: {
+    readonly runId: string
+    readonly answer: 'approve' | 'reject'
+    readonly reason: string | undefined
+    readonly shown: ShownApproval | undefined
+    readonly remember?: 'thread' | undefined
+  },
 ) =>
   options.answer === 'approve'
     ? calls
-        .invoke(
-          runsApprove,
-          options.shown === undefined
-            ? { runId: options.runId }
-            : options.shown.request === undefined
-              ? { runId: options.runId, approval: options.shown.key }
-              : { runId: options.runId, approval: options.shown.key, request: options.shown.request },
-        )
+        .invoke(runsApprove, {
+          runId: options.runId,
+          ...(options.shown === undefined ? {} : { approval: options.shown.key }),
+          ...(options.shown?.request === undefined ? {} : { request: options.shown.request }),
+          ...(options.remember === undefined ? {} : { remember: options.remember }),
+        })
         .pipe(Effect.mapError(cliErrors.renderError))
     : calls
         .invoke(runsReject, { runId: options.runId, reason: options.reason ?? 'rejected by the operator from the CLI' })
@@ -470,7 +476,7 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
     const driver = yield* Effect.gen(function* () {
       if (start._tag === 'answer') {
         const waiting = start.shown?.key ?? (yield* calls.invoke(runsGet, { runId }).pipe(Effect.mapError(cliErrors.renderError))).pendingApproval?.key
-        yield* answer(calls, { runId, answer: start.answer, reason: start.reason, shown: start.shown })
+        yield* answer(calls, { runId, answer: start.answer, reason: start.reason, shown: start.shown, remember: start.remember })
         // A live wait (an agent CLI that asked mid-turn) goes on in the drive that asked, not in `runs.approve`: follow the
         // journal to the turn's next rest, so the answer it writes is printed here (the REPL's `/approve`).
         if (waiting !== undefined) yield* pastWait(calls, runId, waiting)

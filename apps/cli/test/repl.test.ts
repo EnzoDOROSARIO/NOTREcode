@@ -45,6 +45,31 @@ describe.concurrent('mao repl (line mode, scripted terminal)', () => {
     20_000,
   )
 
+  // QA 2026-12-11 codex-b row B: a `y` at the prompt became a message and spent a whole turn.
+  live(
+    'y at a printed approval prompt approves the call and is never sent as a message',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.write('notes.txt', 'hello world\n')
+        const result = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['repl'],
+          env: yield* withScript(dirs, editScript),
+          lines: ['Change hello to goodbye in notes.txt', 'y', '/exit'],
+        })
+        assert.isTrue(result.success, result.output)
+        const threadId = /\[thread (\S+)\]/u.exec(result.stderr)?.[1] ?? ''
+        const shown = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', threadId] })
+        assert.notMatch(shown.stdout, /human\S* y$/mu, shown.stdout)
+        assert.strictEqual(yield* dirs.read('notes.txt'), 'goodbye world\n')
+        assert.include(result.stdout, 'Edited.\n')
+        assert.include(result.stderr, 'or y, n, a (allow for this thread)')
+      }),
+    20_000,
+  )
+
   live(
     'leaving with a parked turn loses nothing: the run waits, and `mao runs approve` finishes it from another process',
     () =>

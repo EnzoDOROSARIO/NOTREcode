@@ -60,6 +60,15 @@ interface Session {
   readonly choices: Readonly<Record<string, { readonly agent?: string | undefined; readonly model?: string | undefined }>>
 }
 
+/** What a bare line answers at a printed approval prompt, as Claude Code's and Codex's y / n / a do. */
+const quickApprovalKeys = new Map<string, { readonly kind: 'approve' | 'reject'; readonly remember?: 'thread' }>([
+  ['y', { kind: 'approve' }],
+  ['yes', { kind: 'approve' }],
+  ['a', { kind: 'approve', remember: 'thread' }],
+  ['n', { kind: 'reject' }],
+  ['no', { kind: 'reject' }],
+])
+
 /** The choice a thread was given, or the defaults when it never had one. */
 const choiceOfThread = (state: Session, threadId: string | null) => state.choices[threadId ?? ''] ?? { agent: undefined, model: undefined }
 
@@ -650,7 +659,9 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
       const showApproval = (runId: string, pending: PendingApproval) =>
         Effect.andThen(
           Ref.update(session, current => ({ ...current, shown: { runId, key: pending.key, request: pending.request?.digest } })),
-          out.status(`⏸ approval needed: ${pending.reason}\n  /approve to run it, /reject [reason] to refuse (run ${runId})`),
+          out.status(
+            `⏸ approval needed: ${pending.reason}\n  /approve to run it, /reject [reason] to refuse (run ${runId}) · or y, n, a (allow for this thread)`,
+          ),
         )
 
       const report = (outcome: TurnOutcome, threadId: string) =>
@@ -738,7 +749,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           return yield* drive({ _tag: 'message', parts: expanded.parts, attachments: expanded.attachments }, threadId)
         })
 
-      const answer = (kind: 'approve' | 'reject', reason: string | undefined) =>
+      const answer = (kind: 'approve' | 'reject', reason: string | undefined, remember?: 'thread') =>
         Effect.gen(function* () {
           const current = yield* Ref.get(session)
           if (current.runId === null || current.threadId === null) return yield* Effect.as(out.status('no run is waiting; send a message first.'), false)
@@ -751,7 +762,21 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
             if (shown !== null) yield* out.status(`the call run ${run.runId} waits on changed since you read it, so nothing was approved.`)
             return yield* Effect.as(showApproval(run.runId, pending), false)
           }
-          return yield* drive({ _tag: 'answer', runId: run.runId, answer: kind, reason, shown: shown ?? undefined }, current.threadId)
+          return yield* drive({ _tag: 'answer', runId: run.runId, answer: kind, reason, shown: shown ?? undefined, remember }, current.threadId)
+        })
+
+      /**
+       * A bare y, n or a typed at a printed approval prompt answers it (QA 2026-12-11 codex-b B): sent as a message it
+       * spent a whole agent turn whose answer this terminal never printed. Only while the run this REPL showed still waits.
+       */
+      const quickAnswer = (trimmed: string) =>
+        Effect.gen(function* () {
+          const key = quickApprovalKeys.get(trimmed.toLowerCase())
+          const current = yield* Ref.get(session)
+          if (key === undefined || current.shown === null || current.shown.runId !== current.runId) return Option.none<boolean>()
+          const run = yield* calls.invoke(runsGet, { runId: current.shown.runId }).pipe(Effect.option)
+          if (Option.isNone(run) || run.value.state !== 'waitingApproval') return Option.none<boolean>()
+          return Option.some(yield* answer(key.kind, undefined, key.remember))
         })
 
       const help = Effect.gen(function* () {
@@ -1075,6 +1100,8 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
             yield* shell(trimmed.slice(1).trim())
             return false
           }
+          const answered = yield* quickAnswer(trimmed)
+          if (Option.isSome(answered)) return answered.value
           return yield* send(line)
         }).pipe(
           Effect.catch(error =>

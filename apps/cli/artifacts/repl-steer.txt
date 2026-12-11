@@ -6,7 +6,7 @@ Reading.
 [tool fs.edit]
 [run waitingApproval]
 ⏸ approval needed: default — fs.edit notes.txt: - hello → + goodbye (approval mode ask)
-  /approve to run it, /reject [reason] to refuse (run <id>)
+  /approve to run it, /reject [reason] to refuse (run <id>) · or y, n, a (allow for this thread)
 mao <id8> › [steer sent now]
 mao <id8> › [run waitingApproval]
 [steer delivered (now)]
