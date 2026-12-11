@@ -21,6 +21,9 @@ type JsonObject = typeof JsonObject.Type
  */
 const Templates = Schema.NonEmptyArray(Schema.NonEmptyString)
 
+/** How a card's work is done: `answered` once every question it lists is answered. */
+const SettledAs = Schema.Literals(['answered'])
+
 const PageCommandId = Schema.String.check(Schema.isPattern(/^page(\.[a-z][a-z0-9]*){2,}$/))
 
 /**
@@ -34,9 +37,8 @@ type Check = typeof Check.Type
  * A card with no code of its own: `query` is read with `{threadId}` (the thread the column shows) and `{since}` (when this
  * viewer last read it, `threads.seen`; left out for a first visit) in its `input`, re-read on every `watch` event. The card
  * shows while `has` holds (default: always, once the query answers); `needs` says it needs the person now, and `reason` the
- * words the column's attention line shows. `summary` is its one line (the folded card, the phone's strip), left out by a
- * card that is only a way somewhere else (one count shown elsewhere is not repeated); `{count}` is
- * the number of rows (of the answer's entries for a card that draws none). `delta` is what changed since the viewer last read the thread ("2 done since you looked"), drawn
+ * words the column's attention line shows. `summary` is its one line (the folded card, the phone's strip); `{count}` is
+ * the number of rows. `delta` is what changed since the viewer last read the thread ("2 done since you looked"), drawn
  * beside the title: the entries of `list` (default: the answer itself; an answer that is no list is one entry) whose `at` (epoch ms) is later than
  * `{since}`, counted into `label`'s `{count}`; nothing on a first visit or with none newer. `facts` are fixed
  * label and value lines (Machine, Branch), each drawn when its value fills, with an optional `tip` (the whole value behind a
@@ -62,7 +64,12 @@ export const ContextCard = Schema.TaggedStruct('ContextCard', {
    * the question is said once, on the run card, so this card leaves Needs you and does not repeat it ("1 waiting").
    */
   answeredInPlace: Schema.optionalKey(Templates),
-  summary: Schema.optionalKey(Templates),
+  summary: Templates,
+  /**
+   * The card's work is done while this test holds, and how (`as`): the folded card and the phone's strip wear the
+   * check instead of the pending ring, and the strip names the card before its line ("Questions · answered").
+   */
+  settled: Schema.optionalKey(Schema.Struct({ ...Check.fields, as: SettledAs })),
   delta: Schema.optionalKey(
     Schema.Struct({
       list: Schema.optionalKey(FieldPath),
@@ -153,6 +160,8 @@ export const ContextCardView = Schema.Struct({
   /** The counter it folds to while the run card answers a question in place; absent when it declares none. */
   answeredInPlace: Schema.optionalKey(Schema.String),
   summary: Schema.NullOr(Schema.String),
+  /** How its work is done, when its `settled` test holds; absent while it is not. */
+  settled: Schema.optionalKey(SettledAs),
   delta: Schema.NullOr(Schema.String),
   /** The delta's whole anchor, when the card names one: the header's tip and the quiet line under it. */
   deltaTip: Schema.NullOr(Schema.String),
@@ -290,6 +299,12 @@ const answeredInPlaceOf = (card: ContextCard, answer: Schema.Json, count: number
   return text === null ? {} : { answeredInPlace: text }
 }
 
+/** How the card's work is done, while its `settled` test holds. */
+const settledOf = (card: ContextCard, answer: Schema.Json) => {
+  if (card.settled === undefined || !passes(card.settled, answer)) return {}
+  return { settled: card.settled.as }
+}
+
 const view = (options: {
   readonly card: ContextCard
   readonly answer: Schema.Json
@@ -303,8 +318,7 @@ const view = (options: {
   const rowsAt = card.rows === undefined ? [] : card.rows.list === undefined ? answer : at(answer, card.rows.list)
   const listed = Array.isArray(rowsAt) ? rowsAt : []
   const rows = card.rows === undefined ? [] : listed.flatMap(row => rowOf(card.rows, row, options.threadId, options.since ?? null))
-  // A card that lists no rows still counts what it says ("2 running"): the answer's entries.
-  const count = card.rows === undefined ? (Array.isArray(answer) ? answer.length : 0) : rows.length
+  const count = rows.length
   // A delta label may name when this viewer last read it (`New since {sinceDay}`), the card's one day marker.
   const deltaValues =
     options.since === null || options.since === undefined
@@ -321,6 +335,7 @@ const view = (options: {
     needs: card.needs !== undefined && passes(card.needs, answer) ? (filled(card.needs.reason, answer, count) ?? card.title) : null,
     ...answeredInPlaceOf(card, answer, count),
     summary: filled(card.summary, answer, count),
+    ...settledOf(card, answer),
     delta: deltaOf({ card, values: deltaValues, changed, alsoChanged }),
     deltaTip: card.delta?.tip === undefined || changed + alsoChanged === 0 ? null : filled(card.delta.tip, deltaValues, changed),
     deltaShort: card.delta?.short === undefined || changed + alsoChanged === 0 ? null : filled(card.delta.short, deltaValues, changed),
