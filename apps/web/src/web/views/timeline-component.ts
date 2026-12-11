@@ -360,10 +360,13 @@ const guideBand = {
 const styles = {
   // `web.fontSize`, set on the thread panel: prose and code follow it, the meta lines keep their own fixed sizes. A phone
   // reads it at 15 px or more, DSH's phone prose step (dshfiles `--dshx-density-text-prose`).
+  // dshfiles' rhythm (ChatView.module.css, owner 2026-12-11: ours read too airy): 12 px around a reply inside a turn,
+  // 28 px above a person's message, so a new turn reads as one by its space alone.
   timeline: css.class({
     display: 'flex',
     flexDirection: 'column',
-    gap: 2,
+    gap: 1.5,
+    '& > [data-turn="user"]:not(:first-child)': { marginTop: 2 },
     $raw: { fontSize: 'var(--mao-conversation-text, 14px)' },
     phone: { $raw: { fontSize: 'max(var(--mao-conversation-text, 14px), 15px)' } },
   }),
@@ -464,7 +467,7 @@ const styles = {
   // DSH's process list (ReasoningRow, ToolRow; owner round 52): a turn's Thought, tool and group rows are one tight list
   // of 24 px lines 2 px apart (a 26 px pitch, DSH's "›_ Bash · Check stuck process 2s") on every width; prose keeps the
   // timeline's own gap from them.
-  process: css.class({ '& + &': { marginTop: '-1.75' } }),
+  process: css.class({ '& + &': { marginTop: '-1.25' } }),
   /** DSH's 2 × 2 dot between a row's kind and what it did. */
   processSep: css.class({ flex: 'none', width: '2px', height: '2px', marginInline: 0.25, borderRadius: 'xs', backgroundColor: 'fg-subtle' }),
   toolHeadRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
@@ -758,6 +761,21 @@ const styles = {
     // A slot item that must stay readable without hover (a count of open comments) marks itself `data-meta-pinned`.
     '&:focus-within, &[data-last="true"], &:has([aria-expanded="true"]), &:has([data-meta-pinned])': { opacity: 1 },
     '[data-turn="user"] > &': { justifyContent: 'flex-end' },
+    // Where it shows only on hover, an earlier message's row takes no height (dshfiles' hover-revealed tail): it hangs at
+    // the line's end over the gap below, so an unhovered turn keeps the 12 px rhythm instead of a blank 28 px row each.
+    hoverable: {
+      wide: {
+        '&:not([data-last="true"]):not(:has([data-meta-pinned])):not(:has([aria-expanded="true"]))': {
+          position: 'relative',
+          zIndex: 1,
+          width: 'fit-content',
+          height: 0,
+          minHeight: 0,
+          marginTop: 0,
+          marginLeft: 'auto',
+        },
+      },
+    },
     touch: { opacity: 1 },
     phone: { opacity: 1 },
   }),
@@ -848,7 +866,7 @@ const styles = {
     '&::before, &::after': { content: '""', flex: 1, height: '1px', backgroundColor: 'accent' },
   }),
   // DSH's working line: a label that pulses while the turn runs (static under reduced motion).
-  working: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0, margin: 0, color: 'fg-muted', fontSize: 'sm' }),
+  working: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0, margin: 0, color: 'fg-muted', fontSize: 'xs' }),
   // Live state pulses its opacity, the one loop DESIGN.md allows; the text keeps its contrast at every frame's peak.
   workingLabel: css.class({ flex: 'none', color: 'fg', animation: 'pulse 1.6s ease-in-out infinite' }),
   workingClock: css.class({ flex: 'none', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
