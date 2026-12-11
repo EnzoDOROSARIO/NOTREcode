@@ -177,6 +177,17 @@ describe('claude code stream-json', () => {
     assert.isTrue(Option.isNone(claudeCodeProtocol.parseLine('{"type":"stream_event","event":{}}')))
     assert.isTrue(Option.isNone(claudeCodeProtocol.parseLine('')))
   })
+
+  it('hands the added projects over only in a mode where every edit still asks or is refused', () => {
+    const base = { prompt: 'hi', sessionId: null, fullAccess: false, directories: ['/projects/sibling'] }
+    const addDir = (args: Parameters<typeof claudeCodeProtocol.args>[0]) => claudeCodeProtocol.args(args).includes('--add-dir')
+    assert.isTrue(addDir({ ...base, asks: 'all' }), 'default mode asks before an edit in an added folder')
+    assert.isTrue(addDir(base), 'dontAsk refuses an edit in an added folder')
+    // acceptEdits, bypassPermissions and an auto-edit thread write unasked: an added folder would widen what they write.
+    assert.isFalse(addDir({ ...base, asks: 'commands' }))
+    assert.isFalse(addDir({ ...base, fullAccess: true }))
+    assert.isFalse(addDir({ ...base, editsAllowed: true }))
+  })
 })
 
 describe('codex exec --json', () => {

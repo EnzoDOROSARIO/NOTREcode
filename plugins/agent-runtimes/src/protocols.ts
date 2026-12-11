@@ -391,6 +391,18 @@ const askingModes = { all: 'default', commands: 'acceptEdits' } as const
 const claudePermissionMode = (fullAccess: boolean, asks: 'all' | 'commands' | null | undefined) =>
   fullAccess ? 'bypassPermissions' : asks == null ? 'dontAsk' : askingModes[asks]
 
+/**
+ * The folders a person added to maocode, as Claude Code's own read scope: its tools start confined to the thread's working
+ * directory, so a sibling project the person added was refused even for a read (`claude --help`: "Additional directories
+ * to allow tool use"). One flag, because `--add-dir` takes the whole list after it (`<directories...>`). Only in a mode
+ * where an edit still asks (`default`) or is refused (`dontAsk`): with `acceptEdits`, `bypassPermissions` or an auto-edit
+ * thread the added folders would also be written unasked.
+ */
+const claudeDirectories = (input: ExternalProtocolArgs) =>
+  input.directories === undefined || input.directories.length === 0 || input.fullAccess || input.asks === 'commands' || input.editsAllowed === true
+    ? []
+    : ['--add-dir', ...input.directories]
+
 const claudeArgs = (input: ExternalProtocolArgs) => [
   '-p',
   '--output-format',
@@ -401,6 +413,7 @@ const claudeArgs = (input: ExternalProtocolArgs) => [
   '--permission-mode',
   claudePermissionMode(input.fullAccess, input.asks),
   ...(input.fullAccess || input.asks == null ? [] : ['--permission-prompt-tool', 'stdio']),
+  ...claudeDirectories(input),
   ...claudeGatewayArgs(input.mcpGateway),
   ...(input.effort == null ? [] : ['--effort', input.effort]),
   ...(input.model == null ? [] : ['--model', input.model]),
