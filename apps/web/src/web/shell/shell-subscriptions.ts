@@ -668,7 +668,12 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       ),
       ...options.shell.layout.layoutSubscriptions(model.panels, message => ShellMessage.GotPanelsMessage({ message })),
       ...Object.entries(model.threads).flatMap(([panel, thread]) =>
-        ThreadPanelPart.subscriptions(thread, message => ShellMessage.GotThreadsMessage({ key: panel, message }), panel),
+        ThreadPanelPart.subscriptions(
+          thread,
+          message => ShellMessage.GotThreadsMessage({ key: panel, message }),
+          panel,
+          Object.entries(model.threads).flatMap(([id, tab]) => (tab.threadView.threadId === '' ? [] : [id])),
+        ),
       ),
       ...ThemePart.subscriptions(model.theme, message => ShellMessage.GotThemeMessage({ message })),
       ...ChromeParts.shortcutsSubscriptions(model.shortcuts, message => ShellMessage.GotShortcutsMessage({ message })),

@@ -2894,12 +2894,16 @@ interface ThreadViewInputs<M> {
   readonly panel: string
   /** The shell drew no first-run card: an empty thread may offer its starter tasks (one prompt at a time). */
   readonly showStarters?: boolean
+  readonly userMessagesOnly?: boolean
   readonly wrap: (message: ThreadViewMessage) => M
 }
 
 /** The timeline: this draw's rows, windowed, published on the tab's channel the component reads. */
 const timelineView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M>) => {
-  timelineChannels.of(inputs.panel).publish(timelineFactsOf(model))
+  const facts = timelineFactsOf(model)
+  timelineChannels
+    .of(inputs.panel)
+    .publish(inputs.userMessagesOnly === true ? { ...facts, items: facts.items.filter(item => item._tag === 'User' || item._tag === 'Divider') } : facts)
   return h.div
     .key(`timeline:${inputs.panel}`)
     .attr('data-timeline-island', '')

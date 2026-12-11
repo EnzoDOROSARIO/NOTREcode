@@ -93,6 +93,26 @@ describe('the web command catalog', () => {
       assert.isTrue(byId.get(WebCommands.id(name))?.allows(gate), name)
   })
 
+  it('sets the focused panel’s turn scope through the typed page command', () => {
+    const panel = ThreadPanelPart.init().model
+    const tab = { ...panel, threadView: { ...panel.threadView, threadId: 't1' } }
+    const model = { ...bootModel(), currentPanel: 'p1', threads: { p1: tab, p2: tab } }
+    const action = commands.find(each => each.name === 'thread.turns.filter')
+    const call = { m: ShellMessage, model, correlationId: '' }
+    assert.isString(action?.run({ ...call, input: { scope: 'assistant' } }))
+    const result = action?.run({ ...call, input: { scope: 'users' } })
+    const picked = typeof result === 'string' ? undefined : result?.[0]
+    if (picked?._tag !== 'GotThreadsMessage') return assert.fail('expected a typed thread command')
+    assert.strictEqual(picked.key, 'p1')
+    const next = ThreadPanelPart.update(tab, picked.message).model
+    const state = webUiSnapshot({ ...model, threads: { ...model.threads, p1: next } }, place, 1)
+    assert.deepEqual(
+      state.items.filter(item => item.list === 'turnScope' && item.selected).map(item => item.id),
+      ['users'],
+    )
+    assert.strictEqual(model.threads.p2.turnScope, 'all')
+  })
+
   it('names the state paths a command changes', () => {
     assert.deepEqual(byId.get(WebCommands.id('composer.type'))?.affects, ['composer.length'])
     assert.deepEqual(byId.get(WebCommands.id('thread.new'))?.affects, ['place', 'items.tabs'])
@@ -241,6 +261,7 @@ describe('the web command catalog', () => {
       'thread.previous',
       'thread.rename',
       'thread.replay',
+      'thread.turns.filter',
       'thread.width',
       'threads.search.focus',
       'timeline.calls.toggle',

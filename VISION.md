@@ -440,6 +440,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 137. ◐ The message box writes Markdown lists as GitHub, Linear, Notion and Slack do: Enter inside a `-`, `*`, `+`, numbered or task item starts the next item with the same marker, a numbered one counting up and a task one unchecked, Enter on an empty item ends the list instead of sending, and Shift+Enter and Enter outside a list keep their meaning. missing: Undo does not take back a continued item (the line break is drawn by the editor, not the browser), and a phone's software keyboard is not proven.
 138. ◐ The composer's image attachments read as DSH's: one "N annotations ×" chip, then a row of 64 px square thumbnails with a quiet hairline edge, a 6 px radius and an 18 px × on hover (always on a touch screen) whose press opens the image at full size, while the draft shows an inline `@ Image N` token per image; deleting a thumbnail removes its token and deleting the token removes the thumbnail, and the sent message tells the agent which image is which. missing: the owner's ship call — the lead's Opus seat scored it 7 (desktop 8, phone 6) and asked for a compact phone chip, 44 px × hit areas and one left edge, which landed with DOM measurements (no new council round).
 
+139. ◐ The thread's turn rail filters by scope (user messages only, questions, errors or file edits) and shows each turn's time. missing: visual council and landing.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.

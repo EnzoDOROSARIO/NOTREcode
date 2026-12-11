@@ -1,7 +1,7 @@
 import type { Message as ThreadMessage } from '@maocode/threads/contracts'
-import { Command, Component, Mount, type Subscription, UiSchema, type View } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents, IslandInstance } from '@maocode/web-plugin'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { classes, phoneTargets, srOnly, truncate } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
@@ -25,6 +25,8 @@ import { RunControlMessage, RunControlModel, RunControlPart } from './run-contro
 import { ThreadRegions, type ThreadRegionName } from './thread-regions.ts'
 import { type FleetLink, FleetLinks } from './fleet-link.ts'
 import { ThreadAccess } from './thread-rights.ts'
+import { PageUrl } from '../../url-state.ts'
+import { TurnScope, turnUrl } from './turn-scope.ts'
 import { ScrubberEvents } from '../../replay/scrub.ts'
 import { ThreadReplayEvent, type ThreadReplayState } from '../../replay/thread-replay.ts'
 import { openThread, pendingCall, type ThreadViewOut, ThreadViewMessage, ThreadViewModel, ThreadViewPart, type ThreadViewStep } from './thread-view-part.ts'
@@ -112,6 +114,7 @@ export const ThreadPanelModel = Schema.Struct({
   threadView: ThreadViewModel,
   /** Where this panel's reader was in the thread; null lets a fresh thread land on its unread line. */
   reading: Schema.NullOr(ReadingPlace),
+  turnScope: TurnScope,
   /**
    * The conversation column's width in px, from its handle (DSH's width handle); `null` is the default 768 px. Each
    * panel keeps its own, and a new panel starts from the last one chosen (`localStorage`).
@@ -139,6 +142,9 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   GotThreadViewMessage: { message: ThreadViewMessage },
   /** A rail mark was pressed: scroll the timeline to that person's message. */
   PressedTurn: { elementId: Schema.String },
+  PickedTurnScope: { panel: Schema.String, scope: TurnScope },
+  ReadTurnScope: { scope: TurnScope },
+  SavedTurnScope: {},
   /** The timeline scrolled the message into view (`ScrollToTurn`). */
   ScrolledToTurn: {},
   /** A scroll in this panel's current thread (`FollowTail`). */
@@ -388,6 +394,13 @@ const headerAsked = (ask: ThreadHeaderAsk) => ThreadPanelMessage.HeaderAsked({ a
 const wrapped = <A, R, B>(commands: ReadonlyArray<Command.Command<A, R>>, wrap: (message: A) => B): ReadonlyArray<Command.Command<B, R>> =>
   commands.map(command => Command.map(command, wrap))
 
+const saveTurnScope = Command.make('SaveTurnScope', { args: { panel: Schema.String, scope: TurnScope }, mode: 'queue' }, ({ panel, scope }) =>
+  Effect.sync(() => {
+    PageUrl.write(turnUrl.patch({ instance: panel, values: { turnScope: scope } }), 'push')
+    return ThreadPanelMessage.SavedTurnScope()
+  }),
+)
+
 const init = (): ThreadPanelStep => {
   const opened = ThreadViewPart.init()
   return {
@@ -398,6 +411,7 @@ const init = (): ThreadPanelStep => {
       holds: HoldsPart.initial,
       threadView: opened.model,
       reading: null,
+      turnScope: 'all',
       reminders: 0,
       queue: 0,
       dropping: false,
@@ -470,7 +484,15 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       return { model: { ...model, holds: HoldsPart.update(message.message) }, commands: [] }
     case 'PressedTurn':
       return { model, commands: [ScrollToTurn.make({ elementId: message.elementId })] }
+    case 'PickedTurnScope':
+      return {
+        model: { ...model, turnScope: message.scope },
+        commands: [saveTurnScope.make({ panel: message.panel, scope: message.scope })],
+      }
+    case 'ReadTurnScope':
+      return { model: model.turnScope === message.scope ? model : { ...model, turnScope: message.scope }, commands: [] }
     case 'ScrolledToTurn':
+    case 'SavedTurnScope':
       return { model, commands: [] }
     case 'Scrolled':
       return {
@@ -538,10 +560,22 @@ const subscriptions = <M>(
   model: ThreadPanelModel,
   wrap: (message: ThreadPanelMessage) => M,
   panel: string,
+  livePanels: ReadonlyArray<string> = [panel],
 ): ReadonlyArray<Subscription.Subscription<M, KernelClient>> => [
   ...RunControlPart.subscriptions(model.runControl, message => wrap(fromRunControl(message)), `${panel}/`),
   ...ReviewCardPart.subscriptions(model.reviewCard, message => wrap(fromReviewCard(message)), `${panel}/`),
   ...ThreadViewPart.subscriptions(model.threadView, message => wrap(fromThreadView(message)), panel),
+  ...(model.threadView.threadId === ''
+    ? []
+    : [
+        Subscription.make(
+          `${panel}/turn-scope/${model.threadView.threadId}`,
+          Stream.concat(Stream.fromEffect(turnUrl.open), turnUrl.changes).pipe(
+            Stream.provideService(IslandInstance, { id: panel, live: other => livePanels.includes(other) }),
+            Stream.map(({ turnScope }) => wrap(ThreadPanelMessage.ReadTurnScope({ scope: turnScope }))),
+          ),
+        ),
+      ]),
 ]
 
 /**
@@ -717,11 +751,12 @@ const styles = {
     // Against the conversation, under the header (44 px), so it never runs over the context column. An open find row
     // takes its own place above it, so the rail starts below the bar instead of over it.
     top: '20px',
+    '&[data-find-open]': { top: '100px' },
     right: '6px',
     bottom: '160px',
     // Above the column handle (1) and the back-to-bottom button (2): a mark's card opens over both.
     zIndex: 3,
-    '@container (inline-size < 768px)': { display: 'none' },
+    '@container (inline-size < 768px)': { position: 'relative', inset: 'auto', flex: 'none', '&[data-find-open]': { top: 'auto' } },
   }),
   // DSH's header: no model, no context, no palette button (those live in the composer card); the title, the plugins'
   // actions and the run state. A phone keeps one line: its chips fold into the thread's ⋯ (`shell-layout.ts`).
@@ -1490,7 +1525,13 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                           inputs.region(ThreadRegions.body, {
                             'core:landing': () => inputs.landing(),
                             'core:onboarding': () => inputs.onboarding(),
-                            'core:timeline': () => ThreadViewPart.view(h, model.threadView, { part: 'timeline', panel: inputs.panel, wrap: toThreadView }),
+                            'core:timeline': () =>
+                              ThreadViewPart.view(h, model.threadView, {
+                                part: 'timeline',
+                                panel: inputs.panel,
+                                wrap: toThreadView,
+                                userMessagesOnly: model.turnScope === 'users',
+                              }),
                             'core:run-control': () =>
                               RunControlPart.view(h, model.runControl, {
                                 call: pendingCall(model.threadView),
@@ -1789,42 +1830,66 @@ const turnKind = (tools: ReadonlyArray<string>) => {
  * The thread's turns for the rail: a message a person sent opens one, and what answered it until the next one gives it
  * its kind and its preview.
  */
-const turnsOf = (messages: ReadonlyArray<ThreadMessage>) => {
-  const turns: Array<{ elementId: string; title: string; preview: string; at: number; tools: Array<string> }> = []
+const turnsOf = (messages: ReadonlyArray<ThreadMessage>, latestFailed: boolean) => {
+  const turns: Array<{ elementId: string; title: string; preview: string; at: number; tools: Array<string>; failed: boolean }> = []
   for (const message of messages) {
     const text = textOf(message)
-    if (message.author.kind === 'human' && text !== '') {
+    if (message.author.kind === 'human') {
       turns.push({
         elementId: scopedId(`msg-${message.id}`),
-        title: text.length > 120 ? `${text.slice(0, 120)}…` : text,
+        title: text === '' ? 'User message' : text.length > 120 ? `${text.slice(0, 120)}…` : text,
         preview: '',
         at: message.at,
         tools: [],
+        failed: false,
       })
       continue
     }
     const turn = turns.at(-1)
     if (turn === undefined) continue
-    for (const part of message.parts) if (part._tag === 'ToolCall') turn.tools.push(part.tool)
+    for (const part of message.parts) {
+      if (part._tag === 'ToolCall') turn.tools.push(part.tool)
+      if (part._tag === 'ToolResult' && part.isError) turn.failed = true
+    }
     if (turn.preview === '' && text !== '') turn.preview = text.length > 240 ? `${text.slice(0, 240)}…` : text
   }
-  return turns.slice(-railMarks).map(turn => ({ elementId: turn.elementId, title: turn.title, preview: turn.preview, at: turn.at, ...turnKind(turn.tools) }))
+  const latest = turns.at(-1)
+  if (latest !== undefined && latestFailed) latest.failed = true
+  return turns.slice(-railMarks).map(turn => {
+    const activity = turnKind(turn.tools)
+    const question = turn.tools.some(tool => tool === 'questions.ask' || tool === 'questions_ask' || tool === 'AskUserQuestion')
+    return {
+      elementId: turn.elementId,
+      title: turn.title,
+      preview: turn.preview,
+      at: turn.at,
+      changed: activity.changed,
+      failed: turn.failed,
+      question,
+      kind: turn.failed ? 'Error' : question ? 'Asked a question' : activity.kind,
+    }
+  })
 }
 
 const railView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) => {
-  const turns = turnsOf(model.threadView.messages)
-  if (turns.length < 2) return null
+  const turns = turnsOf(model.threadView.messages, model.runControl.state === 'failed')
+  if (turns.length === 0) return null
   return (
     h.div
       .key(`rail:${inputs.panel}`)
       .class(styles.rail)
       // An open find row takes the top of the conversation: the rail starts below it, never over the bar.
-      .style(model.threadView.find.open ? { top: '100px' } : {})
+      .attr('data-find-open', model.threadView.find.open ? '' : undefined)
       .children(
         TurnRail(h, {
           key: `rail:${inputs.panel}`,
-          props: { threadId: model.threadView.threadId, turns },
-          onEmit: event => inputs.wrap(ThreadPanelMessage.PressedTurn({ elementId: event.elementId })),
+          props: { threadId: model.threadView.threadId, panel: inputs.panel, turnScope: model.turnScope, turns },
+          onEmit: event =>
+            inputs.wrap(
+              event._tag === 'Pressed'
+                ? ThreadPanelMessage.PressedTurn({ elementId: event.elementId })
+                : ThreadPanelMessage.PickedTurnScope({ panel: inputs.panel, scope: event.scope }),
+            ),
         }),
       )
   )

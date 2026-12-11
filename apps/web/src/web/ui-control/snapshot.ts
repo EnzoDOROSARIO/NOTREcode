@@ -1,4 +1,5 @@
 import type { UiListItem, UiOverlay, UiSnapshot } from '@maocode/ui-control'
+import { TurnScope } from '../shell/thread/turn-scope.ts'
 
 /**
  * The web surface as `UiSnapshot` data (golden rule 12): what a driver may address, read from the shell's model and
@@ -41,6 +42,7 @@ export interface WebShellFace {
 interface WebThreadTab {
   /** The conversation column's width the reader chose (`page.thread.width`); `null` is the default. */
   readonly columnWidth: number | null
+  readonly turnScope: TurnScope
   readonly threadView: {
     readonly threadId: string
     readonly draft: string
@@ -110,6 +112,7 @@ export class WebItems {
   static readonly host = 'host'
   /** The conversation column's width: one selected row, its px or `default` (`page.thread.width`). */
   static readonly column = 'column'
+  static readonly turnScope = 'turnScope'
   /** The page dialog's open question: one row named by its id (what page.dialog.answer and .choose take). */
   static readonly dialog = 'dialog'
   /** The open question's answers, by choice id, then `cancel`. */
@@ -204,6 +207,7 @@ const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> =>
     marked(WebItems.agent, threadView.agent.id === '' ? 'default' : threadView.agent.id, true),
     // The column's width: one row named by its px, `default` until the handle moved.
     marked(WebItems.column, columnWidth === null ? 'default' : String(columnWidth), true),
+    ...(threadView.threadId === '' ? [] : rows(WebItems.turnScope, TurnScope.literals, tab.turnScope)),
   ]
 }
 

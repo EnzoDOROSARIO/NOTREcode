@@ -7,26 +7,62 @@ import { PlaceCard, TurnRail, WatchTurns } from '../src/web/views/turn-rail-comp
 
 /** DSH's minimap (owner round 3, r3-img14): the cards, the filter and the arrows, without a browser. */
 
-const turn = (id: string, kind: string, changed: boolean) => ({ elementId: id, title: `Ask ${id}`, preview: `Answer ${id}`, kind, changed, at: 0 })
+const turn = (id: string, kind: string, changed: boolean) => ({
+  elementId: id,
+  title: `Ask ${id}`,
+  preview: `Answer ${id}`,
+  kind,
+  changed,
+  question: id === 'c',
+  failed: id === 'a',
+  at: 1,
+})
 
 describe('the turn rail', () => {
-  it.effect('cards each turn, keeps the turns that changed files under the filter, and steps with its arrows', () =>
+  it.effect('one press reads only human messages, and the same rail can step through file edits', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TurnRail, {
         threadId: 't1',
+        panel: 'p1',
+        turnScope: 'all',
         turns: [turn('a', 'Answered', false), turn('b', 'Edited files', true), turn('c', 'Ran commands', false)],
       })
       s.expectMount(WatchTurns({}))
       s.expectMount(PlaceCard({}))
       s.expect(Locator.attr('data-turn-mark', 'b')).toHaveAttribute('aria-label', 'Edited files: Ask b')
       s.expect(Locator.inside(Locator.attr('data-turn-mark', 'b'), Locator.attr('data-part', 'turn-card'))).toHaveText('Edited filesAsk bAnswer b')
-      s.click(Locator.attr('data-part', 'turn-filter'))
-      s.expect(Locator.attr('data-turn-mark', 'a')).toBeAbsent()
-      s.expect(Locator.attr('data-turn-mark', 'b')).toExist()
-      s.click(Locator.attr('data-part', 'turn-filter'))
+      s.click(Locator.attr('data-part', 'turn-filter')).emitted({ _tag: 'ScopePicked', scope: 'users' })
+      s.expect(Locator.attr('data-part', 'turn-scopes')).toExist()
+      s.expect(Locator.attr('data-turn-mark', 'b')).toHaveAttribute('aria-description', /1970/u)
       // No turn in view yet: ↑ goes to the last, ↓ to the first.
       s.click(Locator.attr('data-part', 'turn-previous')).emitted({ _tag: 'Pressed', elementId: 'c' })
       s.click(Locator.attr('data-part', 'turn-next')).emitted({ _tag: 'Pressed', elementId: 'a' })
+    }),
+  )
+
+  it.effect('scope-specific arrows and cards use only matching turns', () =>
+    Effect.gen(function* () {
+      const turns = [turn('a', 'Error', false), turn('b', 'Edited files', true), turn('c', 'Asked a question', false)]
+      for (const [turnScope, expected] of [
+        ['errors', 'a'],
+        ['edits', 'b'],
+        ['questions', 'c'],
+      ] as const) {
+        const s = yield* HtmlScene.make(TurnRail, { threadId: 't1', panel: 'p1', turnScope, turns })
+        s.expectMount(WatchTurns({}))
+        s.expectMount(PlaceCard({}))
+        for (const item of turns) {
+          const mark = s.expect(Locator.attr('data-turn-mark', item.elementId))
+          if (item.elementId === expected) mark.toExist()
+          else mark.toBeAbsent()
+        }
+        s.click(Locator.attr('data-part', 'turn-next')).emitted({ _tag: 'Pressed', elementId: expected })
+      }
+      const users = yield* HtmlScene.make(TurnRail, { threadId: 't1', panel: 'p1', turnScope: 'users', turns })
+      users.expectMount(WatchTurns({}))
+      users.expectMount(PlaceCard({}))
+      users.expect(Locator.inside(Locator.attr('data-turn-mark', 'b'), Locator.attr('data-part', 'turn-card'))).toHaveText('User messageAsk b')
+      users.click(Locator.attr('data-part', 'turn-filter')).emitted({ _tag: 'ScopePicked', scope: 'all' })
     }),
   )
 })

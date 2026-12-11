@@ -48,7 +48,17 @@ describe('the web surface as a snapshot', () => {
     assert.equal(frame.focus, 'p1')
     assert.deepEqual(
       frame.items.map(item => `${item.list}:${item.id}:${String(item.selected)}`),
-      ['tabs:p1:true', 'effort:default:true', 'agent:default:true', 'column:default:true'],
+      [
+        'tabs:p1:true',
+        'effort:default:true',
+        'agent:default:true',
+        'column:default:true',
+        'turnScope:all:true',
+        'turnScope:users:false',
+        'turnScope:questions:false',
+        'turnScope:errors:false',
+        'turnScope:edits:false',
+      ],
     )
   })
 
@@ -68,7 +78,21 @@ describe('the web surface as a snapshot', () => {
     await Effect.runPromise(decodeUiSnapshot(frame))
     assert.deepEqual(
       frame.items.map(item => `${item.list}:${item.id}`),
-      ['tabs:p1', `attachments:0`, `attachments:1`, 'approvals:a7', 'runs:run-1', 'effort:default', 'agent:default', 'column:default'],
+      [
+        'tabs:p1',
+        `attachments:0`,
+        `attachments:1`,
+        'approvals:a7',
+        'runs:run-1',
+        'effort:default',
+        'agent:default',
+        'column:default',
+        'turnScope:all',
+        'turnScope:users',
+        'turnScope:questions',
+        'turnScope:errors',
+        'turnScope:edits',
+      ],
     )
   })
 
@@ -139,7 +163,17 @@ describe('the web surface as a snapshot', () => {
     const frame = webUiSnapshot({ ...shell, currentPanel: 'p1', threads: { p1: { ...tab, threadView: { ...tab.threadView, draft: 'go' } } } }, place, 1)
     assert.deepEqual(
       frame.items.map(item => `${item.list}:${item.id}`),
-      ['tabs:p1', 'effort:default', 'agent:default', 'column:default'],
+      [
+        'tabs:p1',
+        'effort:default',
+        'agent:default',
+        'column:default',
+        'turnScope:all',
+        'turnScope:users',
+        'turnScope:questions',
+        'turnScope:errors',
+        'turnScope:edits',
+      ],
     )
     assert.equal(frame.composerLength, 2)
   })

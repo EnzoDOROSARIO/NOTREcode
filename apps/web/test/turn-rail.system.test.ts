@@ -21,6 +21,60 @@ const current = (page: import('@playwright/test').Page) =>
 describe('web: the turn rail (minimap)', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
+      'scopes a real thread in one click and restores that view on desktop and phone',
+      () =>
+        Effect.gen(function* () {
+          const { open, openAt, pageErrors, paths } = yield* openSession(script)
+          const page = yield* open(desktop)
+          for (const [index, question] of ['Compare the release candidates', 'Check the migration notes', 'Draft the release checklist'].entries()) {
+            yield* fill(page, '#message-draft', question)
+            yield* press(page, '#message-draft', 'Enter')
+            yield* seeText(page, '#messages', `Answer ${index + 1}.`)
+          }
+          const filter = (tab: typeof page) => tab.getByRole('button', { name: 'User messages only' })
+          const menu = (tab: typeof page) => tab.getByRole('button', { name: /^Turn scopes:/u })
+          yield* Effect.promise(() => filter(page).click())
+          yield* Effect.promise(() =>
+            page
+              .locator('#messages')
+              .getByText(/Answer 3\./u)
+              .waitFor({ state: 'detached' }),
+          )
+          yield* Effect.promise(() => page.waitForURL(/turnScope=users/u))
+          const location = new URL(page.url())
+          yield* Effect.promise(() => page.reload())
+          yield* seeText(page, '#messages', 'Draft the release checklist')
+          yield* Effect.promise(() => page.locator('[data-part="turn-filter"][aria-pressed="true"]').waitFor())
+          yield* Effect.promise(() => page.locator('[data-turn-mark]').last().hover())
+          yield* Effect.promise(() => page.locator('[data-turn-mark]').last().locator('[data-part="turn-card"] time').waitFor())
+          yield* paths.shoot(page, 'turn-rail/desktop-scope-timestamp.png')
+          yield* Effect.promise(() => menu(page).press('Enter'))
+          yield* Effect.promise(() => page.keyboard.press('ArrowDown'))
+          yield* Effect.promise(() => page.getByRole('menuitemradio', { name: /^User messages/u }).waitFor())
+          yield* paths.shoot(page, 'turn-rail/desktop-scope-menu.png')
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
+          assert.isTrue(yield* Effect.promise(() => menu(page).evaluate(node => document.activeElement === node)))
+          yield* Effect.promise(() => filter(page).click())
+          yield* seeText(page, '#messages', 'Answer 3.')
+          yield* Effect.promise(() => page.goBack())
+          yield* Effect.promise(() => page.locator('[data-part="turn-filter"][aria-pressed="true"]').waitFor())
+          yield* Effect.promise(() => page.close())
+
+          const phone = yield* openAt({ name: 'phone', width: 390, height: 844, touch: true }, `${location.pathname}${location.search}`)
+          yield* seeText(phone, '#messages', 'Draft the release checklist')
+          yield* Effect.promise(() => phone.locator('[data-part="turn-filter"][aria-pressed="true"]').waitFor({ timeout: 5_000 }))
+          assert.isAtLeast(yield* Effect.promise(() => filter(phone).evaluate(node => node.getBoundingClientRect().height)), 44)
+          yield* Effect.promise(() => menu(phone).click())
+          yield* Effect.promise(() => phone.getByRole('menuitemradio', { name: /^Questions/u }).waitFor())
+          yield* paths.shoot(phone, 'turn-rail/phone-scope-menu.png')
+          yield* Effect.promise(() => phone.getByRole('menuitemradio', { name: /^All turns/u }).click())
+          yield* seeText(phone, '#messages', 'Answer 3.')
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      120_000,
+    )
+
+    it.effect(
       'marks the turn in view, cards a turn on hover, steps with its arrows, jumps to the one pressed, and shows the column grip',
       () =>
         Effect.gen(function* () {
@@ -83,8 +137,10 @@ describe('web: the turn rail (minimap)', () => {
               },
             ),
           )
-          // No turn here changed a file: the filter has nothing to keep.
-          assert.isTrue(yield* Effect.promise(() => page.locator('[data-part="turn-filter"]').isDisabled()))
+          assert.isFalse(
+            yield* Effect.promise(() => page.locator('[data-part="turn-filter"]').isDisabled()),
+            'the user-messages shortcut works even with no edits',
+          )
           yield* Effect.promise(() => page.mouse.move(10, 10))
           yield* paths.shoot(page, 'turn-rail/desktop-02-jumped.png')
 

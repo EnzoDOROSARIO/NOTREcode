@@ -22,6 +22,7 @@ import { ReviewCardMessage as ReviewMessage } from './shell/thread/review-card-p
 import { RunControlMessage } from './shell/thread/run-control-part.ts'
 import { ThreadPanelMessage, type ThreadPanelModel } from './shell/thread/thread-panel-part.ts'
 import { ThreadViewMessage } from './shell/thread/thread-view-part.ts'
+import { TurnScope, turnScopeLabels } from './shell/thread/turn-scope.ts'
 import { FindKind } from './find-in-thread.ts'
 import { ScrubberEvents } from './replay/scrub.ts'
 import { ThreadReplayEvent } from './replay/thread-replay.ts'
@@ -1678,6 +1679,30 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     input: dialogAnswer,
     webmcpLocal: true,
     run: call => answerDialog(call, 'agent'),
+  }),
+  action({
+    name: 'thread.turns.filter',
+    title: 'Filter thread turns',
+    description: 'Shows only user messages or scopes the focused thread’s turn rail to questions, errors or file edits. Choose all to reset.',
+    input: Schema.Struct({ scope: TurnScope }),
+    webmcpLocal: true,
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      const panel = call.model.currentPanel
+      return [call.m.GotThreadsMessage({ key: panel, message: ThreadPanelMessage.PickedTurnScope({ panel, scope: call.input.scope }) })]
+    },
+    palette: query =>
+      query.threadId === ''
+        ? []
+        : TurnScope.literals.map(scope => ({
+            key: scope,
+            page: 'Filter thread turns…',
+            label: turnScopeLabels[scope],
+            keywords: 'filter turn scope',
+            input: { scope },
+            onQuery: true,
+          })),
   }),
   action({
     name: 'thread.width',

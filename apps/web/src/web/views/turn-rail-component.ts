@@ -1,5 +1,8 @@
 import { Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
+import { Menu, MenuTrigger } from '@effect/ui-kit'
+import { TextKit } from '@maocode/runtime-contracts/text'
+import { TurnScope, turnScopeLabels } from '../shell/thread/turn-scope.ts'
 import { Effect, Queue, Schema, Stream } from 'effect'
 import { classes } from '../design/common.ts'
 import { css } from '../design/css.ts'
@@ -9,8 +12,8 @@ import { iconMasks } from '@maocode/web-plugin/icons'
 /**
  * DSH's minimap as an Effect UI component (owner round 3, r3-img14), loaded with the first thread that has two turns: a
  * pill of marks, one per turn (a message a person sent and what answered it), the turn in view longer and darker while
- * the transcript scrolls; a turn that changed files is darker than one that only talked. Above it the filter keeps only
- * the turns that changed files, and ↑ ↓ step to the turn before or after the one in view. A mark's card (hover or focus)
+ * the transcript scrolls; a turn that changed files is darker than one that only talked. Above it the split filter
+ * toggles User messages and opens other scopes, and ↑ ↓ step across the selected scope. A mark's card (hover or focus)
  * names what the turn did, the person's words and the start of the answer, with what plugins put beside the kind
  * (`timeline.rail.meta`, `{ threadId, at }`: the turn's time); a press reports the message's element id, and the thread
  * panel scrolls to it.
@@ -26,22 +29,40 @@ const Turn = Schema.Struct({
   kind: Schema.String,
   /** It edited files: the filter keeps it, and its mark is darker. */
   changed: Schema.Boolean,
+  question: Schema.Boolean,
+  failed: Schema.Boolean,
   /** When the person sent it (ms since the epoch). */
   at: Schema.Number,
 })
 
-const TurnRailProps = Schema.Struct({ threadId: Schema.String, turns: Schema.Array(Turn) })
+const TurnRailProps = Schema.Struct({ threadId: Schema.String, panel: Schema.String, turnScope: TurnScope, turns: Schema.Array(Turn) })
+
+const matches = (turn: typeof Turn.Type, scope: TurnScope) => {
+  switch (scope) {
+    case 'all':
+    case 'users':
+      return true
+    case 'questions':
+      return turn.question
+    case 'errors':
+      return turn.failed
+    case 'edits':
+      return turn.changed
+  }
+}
 
 const TurnRailMessage = UiSchema.TaggedEnum({
   Pressed: { elementId: Schema.String },
   Scrolled: { current: Schema.String },
-  ToggledFilter: {},
+  ScopePicked: { scope: TurnScope },
+  MenuToggled: {},
+  MenuClosed: {},
   Stepped: { delta: Schema.Number },
   /** Plugin UI arrived: the cards read their slot again. */
   RegistryChanged: { version: Schema.Number },
 })
 
-const TurnRailEvents = UiSchema.TaggedEnum({ Pressed: { elementId: Schema.String } })
+const TurnRailEvents = UiSchema.TaggedEnum({ Pressed: { elementId: Schema.String }, ScopePicked: { scope: TurnScope } })
 
 /**
  * The turn in view: the last person's message whose top has passed the upper third of the transcript. Read on scroll,
@@ -107,7 +128,51 @@ export const WatchTurns = Mount.makeStream('WatchTurns', { args: {} }, (rail: HT
 )
 
 const styles = {
-  rail: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 0.5, height: '100%' }),
+  rail: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 0.5,
+    height: '100%',
+    '@container (inline-size < 768px)': { flexDirection: 'row', justifyContent: 'end', paddingInline: 1 },
+  }),
+  filters: css.class({ display: 'flex', alignItems: 'center', gap: 0.25 }),
+  step: css.class({ '@container (inline-size < 768px)': { display: 'none' } }),
+  menuItem: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 2,
+    minHeight: '32px',
+    paddingInline: 1,
+    borderRadius: 'sm',
+    cursor: 'pointer',
+    outline: 'none',
+    '&[data-highlighted]': { backgroundColor: 'bg-hover' },
+    '&[aria-disabled="true"]': { color: 'fg-muted', cursor: 'default' },
+    phone: { minHeight: '44px' },
+  }),
+  menuPopup: css.class({
+    minWidth: '168px',
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+    fontSize: 'sm',
+    outline: 'none',
+  }),
+  menuPositioner: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible', outline: 'none' }),
+  phoneLabel: css.class({ display: 'none', phone: { display: 'inline' } }),
+  scopeControl: css.class({
+    phone: { width: 'auto', display: 'flex', justifyContent: 'center', gap: 0.5, paddingInline: 1, whiteSpace: 'nowrap', fontSize: 'sm' },
+  }),
+  count: css.class({ color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  check: css.class({ display: 'inline-block', width: '16px' }),
   // A quiet 24 px control above and below the pill: the filter, ↑ and ↓.
   control: css.class({
     display: 'grid',
@@ -122,9 +187,10 @@ const styles = {
     color: 'fg-subtle',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    '&[aria-pressed="true"]': { color: 'accent-ink', backgroundColor: 'accent-subtle' },
+    '&:is([aria-pressed="true"], [data-active])': { color: 'accent-ink', backgroundColor: 'accent-subtle' },
     '&:disabled': { opacity: 0.4, cursor: 'default' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    phone: { width: '44px', height: '44px' },
   }),
   up: css.class({ transform: 'rotate(180deg)' }),
   // DSH's pill: the marks on a rounded track, scrolling inside it when a long thread has more than fit.
@@ -225,21 +291,23 @@ export const PlaceCard = Mount.makeStream('PlaceTurnCard', { args: {} }, (rail: 
 const TurnRailDef = Html.component({
   name: 'TurnRail',
   props: TurnRailProps,
-  model: Schema.Struct({ current: Schema.String, changedOnly: Schema.Boolean, registry: Schema.Number }),
+  model: Schema.Struct({ current: Schema.String, menu: Schema.Boolean, registry: Schema.Number }),
   message: TurnRailMessage,
   events: TurnRailEvents,
 })
 
 export const TurnRail = TurnRailDef.make({
-  init: $ => $.set({ current: '', changedOnly: false, registry: 0 }),
+  init: $ => $.set({ current: '', menu: false, registry: 0 }),
   subscriptions: () => [Subscription.make('registry', registryVersions.pipe(Stream.map(version => TurnRailMessage.RegistryChanged({ version }))))],
   update: {
     RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
     Pressed: ($, { elementId }) => $.emit(TurnRailEvents.Pressed({ elementId })),
     Scrolled: ($, { current }) => $.evolve({ current }),
-    ToggledFilter: $ => $.evolve({ changedOnly: !$.model.changedOnly }),
+    ScopePicked: ($, { scope }) => $.evolve({ menu: false }).emit(TurnRailEvents.ScopePicked({ scope })),
+    MenuToggled: $ => $.evolve({ menu: !$.model.menu }),
+    MenuClosed: $ => $.evolve({ menu: false }),
     Stepped: ($, { delta }) => {
-      const shown = $.props.turns.filter(turn => !$.model.changedOnly || turn.changed)
+      const shown = $.props.turns.filter(turn => matches(turn, $.props.turnScope))
       const at = shown.findIndex(turn => turn.elementId === $.model.current)
       // From the turn in view; with none (or one the filter hides), ↑ goes to the last and ↓ to the first.
       const next = at === -1 ? (delta < 0 ? shown.at(-1) : shown[0]) : shown[at + delta]
@@ -247,34 +315,98 @@ export const TurnRail = TurnRailDef.make({
     },
   },
   view: (h, model) => {
-    const shown = h.props.turns.filter(turn => !model.changedOnly || turn.changed)
-    const anyChanged = h.props.turns.some(turn => turn.changed)
+    const scope = h.props.turnScope
+    const shown = h.props.turns.filter(turn => matches(turn, scope))
+    const menuId = `turn-scopes-${h.props.panel}`
+    const triggerId = `turn-scopes-trigger-${h.props.panel}`
+    const choices = TurnScope.literals.map(value => {
+      const count = h.props.turns.filter(turn => matches(turn, value)).length
+      return { value, label: turnScopeLabels[value], count, disabled: value !== scope && count === 0 }
+    })
     return h.nav
       .class(styles.rail)
       .attr('aria-label', 'Turns')
       .attr('data-part', 'turn-rail')
       .onMount(WatchTurns({}).pipe(Mount.map(current => TurnRailMessage.Scrolled({ current }))))
       .children(
+        h.div.class(styles.filters).children(
+          h.button
+            .attr('type', 'button')
+            .class(classes(styles.control, styles.scopeControl))
+            .attr('data-part', 'turn-filter')
+            .attr('aria-pressed', String(scope === 'users'))
+            .attr('aria-label', 'User messages only')
+            .attr('data-tip', 'User messages only')
+            .on('click', TurnRailMessage.ScopePicked({ scope: scope === 'users' ? 'all' : 'users' }))
+            .children(h.span.class(iconMasks.filter).attr('aria-hidden', 'true'), h.span.class(styles.phoneLabel).children('User messages')),
+          MenuTrigger(h, {
+            element: h.button
+              .attr('id', triggerId)
+              .attr('type', 'button')
+              .class(classes(styles.control, styles.scopeControl))
+              .attr('data-part', 'turn-scopes')
+              .attr('data-final-focus', menuId)
+              .attr('aria-label', `Turn scopes: ${turnScopeLabels[scope]}`)
+              .attr('data-tip', `Turn scopes: ${turnScopeLabels[scope]}`)
+              .attr('data-active', scope !== 'all' && scope !== 'users' ? '' : undefined),
+            props: { open: model.menu, popupId: menuId },
+            onPress: TurnRailMessage.MenuToggled(),
+          }).children(h.span.class(styles.phoneLabel).children('Scopes'), h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true')),
+        ),
+        Menu(h, {
+          key: 'turn-scopes',
+          props: { open: model.menu, id: menuId, triggerId, side: 'bottom', align: 'end', items: choices },
+          onEmit: {
+            Picked: ({ value }) => {
+              const picked = choices.find(choice => choice.value === value)
+              return picked === undefined ? undefined : TurnRailMessage.ScopePicked({ scope: picked.value })
+            },
+            RequestedClose: ({ reason }) => (reason === 'item-press' ? undefined : TurnRailMessage.MenuClosed()),
+            Highlighted: () => undefined,
+            RequestedQuery: () => undefined,
+            Settled: () => undefined,
+            RequestedOpen: () => undefined,
+          },
+          view: menu =>
+            menu.positioner(h.div.class(styles.menuPositioner)).children(
+              menu
+                .popup(h.div.class(styles.menuPopup))
+                .attr('aria-label', 'Turn filters')
+                .children(
+                  ...choices.map(choice =>
+                    menu
+                      .item({ element: h.div, value: choice.value })
+                      .class(styles.menuItem)
+                      .attr('data-turn-scope', choice.value)
+                      .attr('role', 'menuitemradio')
+                      .attr('aria-checked', String(scope === choice.value))
+                      .children(
+                        h.span.children(
+                          h.span
+                            .class(styles.check)
+                            .attr('aria-hidden', 'true')
+                            .children(scope === choice.value ? '✓' : ''),
+                          choice.label,
+                        ),
+                        h.span.class(styles.count).children(String(choice.count)),
+                      ),
+                  ),
+                ),
+            ),
+        }),
         h.button
           .attr('type', 'button')
           .class(styles.control)
-          .attr('data-part', 'turn-filter')
-          .attr('aria-pressed', model.changedOnly ? 'true' : 'false')
-          .attr('aria-label', model.changedOnly ? 'Show every turn' : 'Show only the turns that changed files')
-          .attr('data-tip', model.changedOnly ? 'Show every turn' : 'Only turns that changed files')
-          .disabled(!anyChanged && !model.changedOnly)
-          .on('click', TurnRailMessage.ToggledFilter())
-          .children(h.span.class(iconMasks.filter).attr('aria-hidden', 'true')),
-        h.button
-          .attr('type', 'button')
-          .class(styles.control)
+          .disabled(shown.length === 0)
           .attr('data-part', 'turn-previous')
           .attr('aria-label', 'Previous turn')
           .attr('data-tip', 'Previous turn')
           .on('click', TurnRailMessage.Stepped({ delta: -1 }))
           .children(h.span.class(classes(iconMasks.chevronDown, styles.up)).attr('aria-hidden', 'true')),
         h.div
-          .class(styles.track)
+          .class(classes(styles.track, styles.step))
+          .style(shown.length === 0 ? { display: 'none' } : {})
+          .attr('inert', model.menu ? '' : undefined)
           .onMount(PlaceCard({}).pipe(Mount.map(() => Component.noop)))
           .children(
             ...shown.map(turn =>
@@ -285,7 +417,8 @@ export const TurnRail = TurnRailDef.make({
                 .attr('data-turn-mark', turn.elementId)
                 .attr('data-current', turn.elementId === model.current ? '' : undefined)
                 .attr('data-changed', turn.changed ? '' : undefined)
-                .attr('aria-label', `${turn.kind}: ${turn.title}`)
+                .attr('aria-label', scope === 'users' ? turn.title : `${turn.kind}: ${turn.title}`)
+                .attr('aria-description', turn.at > 0 ? TextKit.fullDate({ at: turn.at }) : undefined)
                 .attr('aria-current', turn.elementId === model.current ? 'true' : undefined)
                 .on('click', TurnRailMessage.Pressed({ elementId: turn.elementId }))
                 .children(
@@ -295,7 +428,7 @@ export const TurnRail = TurnRailDef.make({
                     .attr('aria-hidden', 'true')
                     .children(
                       h.span.class(styles.cardHead).children(
-                        h.span.children(turn.kind),
+                        h.span.children(scope === 'users' ? 'User message' : turn.kind),
                         ...slotItems(h, {
                           slot: 'timeline.rail.meta',
                           params: { threadId: h.props.threadId, at: String(turn.at) },
@@ -304,7 +437,7 @@ export const TurnRail = TurnRailDef.make({
                         }),
                       ),
                       h.span.class(styles.cardTitle).children(turn.title),
-                      ...(turn.preview === '' ? [] : [h.span.class(styles.cardPreview).children(turn.preview)]),
+                      ...(scope === 'users' || turn.preview === '' ? [] : [h.span.class(styles.cardPreview).children(turn.preview)]),
                     ),
                 ),
             ),
@@ -312,6 +445,7 @@ export const TurnRail = TurnRailDef.make({
         h.button
           .attr('type', 'button')
           .class(styles.control)
+          .disabled(shown.length === 0)
           .attr('data-part', 'turn-next')
           .attr('aria-label', 'Next turn')
           .attr('data-tip', 'Next turn')

@@ -167,6 +167,7 @@ const specs = {
   'replay.skipidle': { affects: [`items.${WebItems.replay}`], when: listed(WebItems.replay) },
   'timeline.earlier': { affects: [`items.${WebItems.timeline}`], when: shows(WebItems.timeline, earlierRow) },
   'thread.width': { affects: [`items.${WebItems.column}`], when: focused },
+  'thread.turns.filter': { affects: [`items.${WebItems.turnScope}`, `items.${WebItems.timeline}`], when: listed(WebItems.turnScope) },
   // A queued message's row: the dock's queue part reads the queue again, and an edit fills the message box.
   'thread.queue': { affects: ['thread.queue', Composer], when: focused },
   // The page dialog's answers: only while it shows a question; settling it closes the overlay.
