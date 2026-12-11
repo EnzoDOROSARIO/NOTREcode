@@ -82,6 +82,8 @@ interface ButtonSpec {
   readonly words?: string
   /** null submits the composer's form: the composer decides whether the draft answers the waiting question. */
   readonly message: ThreadViewMessage | null
+  /** The composer is still reading the files the draft carries: the seat says so and holds the press (`held`). */
+  readonly busy?: boolean
 }
 
 /** The form's Send seat: its submit is the click. */
@@ -93,6 +95,7 @@ const iconButton = <M>(h: Html.H<M>, spec: ButtonSpec, wrap: (message: ThreadVie
     .attr('type', spec.message === null ? 'submit' : 'button')
     .attr('form', spec.message === null ? scopedId('composer') : undefined)
     .attr('aria-label', spec.label)
+    .attr('aria-busy', spec.busy === true ? 'true' : 'false')
     .attr('data-tip', spec.label)
     .class(classes(spec.tone, spec.words !== undefined && styles.sendWords, phoneTargets))
     .disabled(spec.disabled)
@@ -119,6 +122,9 @@ const queueLabel = (model: ThreadViewModel) => {
 const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadViewMessage) => M) => {
   const empty = model.draft.trim() === ''
   const noRun = model.runId === ''
+  const preparing = model.preparing > 0
+  // A press waits for the read it caught up with: the seat names what it is waiting for, and sends when it is ready.
+  const spoken = (label: string) => (preparing ? 'Preparing the image…' : label)
   const stop: ButtonSpec = { id: 'interrupt', label: 'Stop', icon: iconMasks.stop, tone: styles.ghost, disabled: noRun, message: ThreadViewMessage.Interrupt() }
   // The one right seat (W10): a real box whose right edge never moves, holding the control the draft asks for now.
   const seat = (spec: ButtonSpec) =>
@@ -130,7 +136,8 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
     return [
       seat({
         id: 'send',
-        label: 'Send',
+        label: spoken('Send'),
+        busy: preparing,
         icon: iconMasks.send,
         tone: styles.send,
         disabled: empty && model.pending.length === 0 && !ThreadViewPart.sendsAlone(model),
@@ -141,7 +148,8 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
   const queues = model.busyEnter === 'queue'
   const queue: ButtonSpec = {
     id: queues ? 'send' : 'queue',
-    label: queueLabel(model),
+    label: spoken(queueLabel(model)),
+    busy: preparing,
     icon: iconMasks.queue,
     tone: queues ? styles.send : styles.alternative,
     disabled: model.threadId === '',
@@ -166,7 +174,8 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
   if (empty) return [seat(stop)]
   const steer: ButtonSpec = {
     id: queues ? 'steer' : 'send',
-    label: `Steer at the next step (${queues ? 'Alt+Enter' : 'Enter'})`,
+    label: spoken(`Steer at the next step (${queues ? 'Alt+Enter' : 'Enter'})`),
+    busy: preparing,
     icon: iconMasks.steer,
     tone: queues ? styles.alternative : styles.send,
     disabled: noRun,
@@ -178,7 +187,8 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
       h,
       {
         id: 'steer-now',
-        label: 'Interrupt and send now (⌘/Ctrl+Enter)',
+        label: spoken('Interrupt and send now (⌘/Ctrl+Enter)'),
+        busy: preparing,
         icon: iconMasks.now,
         tone: styles.alternative,
         disabled: noRun,

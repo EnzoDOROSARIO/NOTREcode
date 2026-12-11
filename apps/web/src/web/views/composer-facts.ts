@@ -21,6 +21,8 @@ export const ComposerFacts = Schema.Struct({
   answerWait: Schema.Boolean,
   runId: Schema.String,
   pending: Schema.Array(Pending),
+  /** Files still being read into the composer: a Send or Queue pressed now waits for them (`thread-view-part.ts` `held`). */
+  preparing: Schema.Number,
   /** What Enter does while a turn runs (`web.busyEnter`): queue the draft, or steer the turn. */
   busyEnter: Schema.Literals(['queue', 'steer']),
 })
@@ -35,6 +37,7 @@ const emptyFacts: ComposerFacts = {
   answerWait: false,
   runId: '',
   pending: [],
+  preparing: 0,
   busyEnter: 'queue',
 }
 
@@ -48,6 +51,7 @@ const sameFacts = (left: ComposerFacts, right: ComposerFacts): boolean =>
   left.answerWait === right.answerWait &&
   left.runId === right.runId &&
   left.pending === right.pending &&
+  left.preparing === right.preparing &&
   left.busyEnter === right.busyEnter
 
 /** One channel per thread tab, by the layout's panel id. */

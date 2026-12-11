@@ -173,6 +173,18 @@ const styles = {
   answeringIcon: css.class({ width: '12px', height: '12px' }),
 }
 
+/**
+ * What the empty field says: that a pasted picture is still being read, then the answer the turn waits for, then what
+ * Enter does now. Early returns keep it one line per state (no cascading ternary).
+ */
+const placeholderOf = (facts: ComposerFacts, answerAs: string): string => {
+  if (facts.preparing > 0) return 'Preparing the image…'
+  if (answerAs !== '') return 'Type your own answer…'
+  if (!facts.busy) return `${facts.threadId === '' ? 'Ask anything' : 'Reply'}   @ mention · / commands`
+  if (facts.answerWait) return 'Or write a message'
+  return facts.busyEnter === 'queue' ? 'Queue a message for after this turn' : 'Steer the turn at its next step'
+}
+
 const ComposerModel = Schema.Struct({
   facts: ComposerFacts,
   /** What the field shows: the person's own typing, ahead of the thread view's draw by the echoes still in flight. */
@@ -328,19 +340,8 @@ export const Composer = ComposerDef.make({
             .attr('data-part', 'composer-editor')
             .class(classes(styles.input, PluginComposer.field))
             .attr('aria-label', 'Message')
-            // DSH's field says what it takes: the two keys that open its menus ride along after the words.
-            .attr(
-              'placeholder',
-              as !== ''
-                ? 'Type your own answer…'
-                : facts.busy
-                  ? facts.answerWait
-                    ? 'Or write a message'
-                    : facts.busyEnter === 'queue'
-                      ? 'Queue a message for after this turn'
-                      : 'Steer the turn at its next step'
-                  : `${facts.threadId === '' ? 'Ask anything' : 'Reply'}   @ mention · / commands`,
-            )
+            .attr('aria-busy', facts.preparing > 0 ? 'true' : 'false')
+            .attr('placeholder', placeholderOf(facts, as))
             .imageTokens(facts.pending.flatMap(file => (file.imageRef === undefined ? [] : [file.imageRef])))
             .value(model.draft)
             .draftCaret(facts.draftCaret ?? null)

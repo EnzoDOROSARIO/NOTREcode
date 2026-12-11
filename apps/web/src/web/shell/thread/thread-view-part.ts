@@ -272,6 +272,15 @@ export const ThreadViewModel = Schema.Struct({
   askedNames: Schema.Array(Schema.String),
   /** Files picked, dropped or pasted, sent with the next message. */
   pending: Schema.Array(Pending),
+  /**
+   * Files being read into the composer (a paste, a drop, a pick): `GotFiles` starts one, `AddedFiles` ends it. A Send or
+   * Queue pressed while one is outstanding is held (`held`) until the last read lands, so the words and the picture never
+   * travel apart (QA 2026-12-11: a Queue pressed before the thumbnail was ready sent the text and left the picture in the
+   * next draft).
+   */
+  preparing: Schema.Number,
+  /** The press a file read held back: `''` when none waits, else what the person asked for. */
+  held: Schema.Literals(['', 'send', 'queue', 'now']),
   draftCaret: Schema.optionalKey(Schema.NullOr(DraftCaret)),
   /**
    * What the attachment row's plugin items hold that a message carries without words (the annotations' drafts), by
@@ -517,6 +526,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
     unreadable: Schema.Array(Schema.String),
     selection: Schema.optionalKey(DraftSelection),
   },
+  /** The read of picked, dropped or pasted files failed outright: the composer says why and stops waiting for it. */
+  FilesFailed: { message: Schema.String },
   RemovedFile: { index: Schema.Number },
   OpenedImageRef: { imageRef: Schema.String },
   LoadedThumb: { uri: Schema.String, dataUrl: Schema.String },
@@ -711,7 +722,7 @@ const ReadFiles = Command.make('ReadFiles', { args: { files: Schema.Array(Picked
     const io = yield* attachmentIo
     const read = yield* io.readFiles(files)
     return selection === undefined ? ThreadViewMessage.AddedFiles(read) : ThreadViewMessage.AddedFiles({ ...read, selection })
-  }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.Failed({ message: `could not read the file: ${describeError(error)}` })))),
+  }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.FilesFailed({ message: `could not read the file: ${describeError(error)}` })))),
 )
 
 /**
@@ -1302,6 +1313,13 @@ const liveItemsOf = (model: ThreadViewModel) =>
     seenThrough: model.seen.thread === model.threadId ? model.seen.seq : 0,
   })
 
+/** A press that arrived while the composer read files waits for them, instead of sending the words alone. */
+const heldFrom = (model: ThreadViewModel, held: ThreadViewModel['held']): ThreadViewStep => only({ ...model, held })
+
+/** The message a held press replays once the composer's files are read (`held`). */
+const pressHeld = (held: ThreadViewModel['held']): ThreadViewMessage =>
+  held === 'queue' ? ThreadViewMessage.SubmittedQueue() : held === 'now' ? ThreadViewMessage.SubmittedNow() : ThreadViewMessage.Submitted({})
+
 const only = (model: ThreadViewModel): ThreadViewStep => ({ model, commands: [] })
 
 /** This thread's attachment row holds something a message carries without words: an empty draft sends it alone. */
@@ -1768,8 +1786,9 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return { model, commands: [LoadEarlier.make({ threadId: model.threadId, cursor: model.earlier, opened: model.opened })] }
     }
     case 'SubmittedNow':
-      return steerNow(model, '')
+      return model.preparing > 0 ? heldFrom(model, 'now') : steerNow(model, '')
     case 'Submitted': {
+      if (model.preparing > 0) return heldFrom(model, 'send')
       if (message.anyway !== true) return submitted(model, message.correlationId ?? '')
       // Steer anyway: the person answered the guard, in the way they first asked.
       const answered = { ...model, others: null, guard: null }
@@ -1798,9 +1817,12 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     case 'GotFiles':
       return message.files.length === 0 || (model.busy && model.threadId === '')
         ? only(model)
-        : { model, commands: [ReadFiles.make({ files: message.files.slice(0, maxPending - model.pending.length), threadId: model.threadId })] }
-    case 'AddedFiles':
-      return only({
+        : {
+            model: { ...model, preparing: model.preparing + 1 },
+            commands: [ReadFiles.make({ files: message.files.slice(0, maxPending - model.pending.length), threadId: model.threadId })],
+          }
+    case 'AddedFiles': {
+      const read = {
         ...model,
         ...ImageDraft.add({
           draft: model.draft,
@@ -1809,7 +1831,13 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
           ...(message.selection === undefined ? {} : { selection: message.selection }),
         }),
         error: addedFilesNotice(message) ?? model.error,
-      })
+        preparing: Math.max(0, model.preparing - 1),
+      }
+      // A press that waited for this read goes now, with everything it read (`held`).
+      return read.held === '' || read.preparing > 0 ? only(read) : update({ ...read, held: '' }, pressHeld(read.held))
+    }
+    case 'FilesFailed':
+      return only({ ...model, preparing: Math.max(0, model.preparing - 1), held: '', error: message.message, errorTag: '' })
     case 'OpenedImageRef': {
       const index = model.pending.findIndex(file => file.imageRef === message.imageRef)
       return index < 0 ? only(model) : update(model, ThreadViewMessage.OpenedImage({ uri: pendingUri(index) }))
@@ -1854,6 +1882,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     case 'SteerFailed':
       return only({ ...model, sending: null, error: message.message })
     case 'SubmittedQueue': {
+      if (model.preparing > 0) return heldFrom(model, 'queue')
       if (model.pending.length > 0) return queuedWithFiles(model, '')
       const text = model.draft.trim()
       if (model.sending !== null || text === '' || model.threadId === '') return only(model)
@@ -2408,6 +2437,8 @@ const emptyModel: ThreadViewModel = {
   names: {},
   askedNames: [],
   pending: [],
+  preparing: 0,
+  held: '',
   sendable: [],
   drafted: {},
   thumbs: {},
@@ -2899,6 +2930,7 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     answerWait: model.answerWait,
     runId: model.runId,
     pending: model.pending,
+    preparing: model.preparing,
     busyEnter: model.busyEnter,
   })
   // DSH keeps a thread's unsent draft and files across a switch and a reload: this browser holds them (`draft-store.ts`).

@@ -24,6 +24,7 @@ const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   answerWait: false,
   runId: '',
   pending: [],
+  preparing: 0,
   ...seed,
 })
 
