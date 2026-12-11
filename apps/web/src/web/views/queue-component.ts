@@ -338,7 +338,7 @@ export const Queue = QueueDef.make({
               ? iconButton(h, {
                   part: 'retry',
                   label: `Retry: ${queued.text}`,
-                  tip: queued.error === null ? 'Retry' : `Retry: ${queued.error}`,
+                  tip: 'Retry',
                   icon: iconMasks.refresh,
                   message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Retry' } }),
                 })
