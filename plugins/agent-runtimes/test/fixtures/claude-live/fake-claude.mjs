@@ -6,8 +6,13 @@
 // FAKE_CLAUDE_CAPTURE=<file.ndjson>  the capture to replay
 // FAKE_CLI_SPAWNS=<file>             one line appended per start; the line count picks the capture's spawn segment
 //                                    (a capture with `--resume` holds one segment per process)
+// FAKE_CLAUDE_HOLD_AFTER=<n>[,<m>…]  print only the first n stdout lines, then wait for FAKE_CLAUDE_GATE to hold one
+//                                    line before going on to line m, two before the next stop, and so on; the last stop
+//                                    prints nothing more, so a screen can be captured mid-turn at moments the caller
+//                                    picks; unset prints the whole capture
+// FAKE_CLAUDE_GATE=<file>            the file a caller appends a line to, to release the next stop (created empty)
 /* oxlint-disable no-restricted-imports -- a child script tests spawn, with no Effect runtime: it reads its capture file */
-import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, watch, writeFileSync } from 'node:fs'
 
 const capture = process.env.FAKE_CLAUDE_CAPTURE
 if (capture === undefined) {
@@ -81,10 +86,37 @@ const expect = async recorded => {
   }
 }
 
+const stops = (process.env.FAKE_CLAUDE_HOLD_AFTER ?? '').split(',').filter(Boolean).map(Number)
+const gate = process.env.FAKE_CLAUDE_GATE
+if (stops.length > 1 && gate === undefined) refuse('FAKE_CLAUDE_HOLD_AFTER with several stops needs FAKE_CLAUDE_GATE')
+if (gate !== undefined && !existsSync(gate)) writeFileSync(gate, '')
+const opened = () => readFileSync(gate, 'utf8').split('\n').filter(Boolean).length
+// The watch keeps this process alive after the harness closes stdin, as a background agent keeps the real CLI.
+const released = count =>
+  new Promise(resolve => {
+    const watcher = watch(gate, () => {
+      if (opened() < count) return
+      watcher.close()
+      resolve()
+    })
+    if (opened() >= count) {
+      watcher.close()
+      resolve()
+    }
+  })
+let printed = 0
+let passed = 0
 for (const record of segment) {
   if (record.dir === 'stdin') await expect(record.data)
-  else if (record.dir === 'stdout') process.stdout.write(`${live(JSON.stringify(record.data))}\n`)
-  else if (record.dir === 'exit') process.exit(record.data.code ?? 1)
+  else if (record.dir === 'stdout') {
+    if (printed === stops[passed]) {
+      passed += 1
+      if (passed === stops.length) break
+      await released(passed)
+    }
+    printed += 1
+    process.stdout.write(`${live(JSON.stringify(record.data))}\n`)
+  } else if (record.dir === 'exit') process.exit(record.data.code ?? 1)
 }
 // The capture ended with the harness stopping the CLI: wait for stdin to close, as the real one would.
 while ((await nextInput()) !== null);
