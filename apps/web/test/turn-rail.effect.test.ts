@@ -32,7 +32,7 @@ describe('the turn rail', () => {
       s.expect(Locator.attr('data-turn-mark', 'b')).toHaveAttribute('aria-label', 'Edited files: Ask b')
       s.expect(Locator.inside(Locator.attr('data-turn-mark', 'b'), Locator.attr('data-part', 'turn-card'))).toHaveText('Edited filesAsk bAnswer b')
       s.click(Locator.attr('data-part', 'turn-filter')).emitted({ _tag: 'ScopePicked', scope: 'users' })
-      s.expect(Locator.attr('data-part', 'turn-scopes')).toExist()
+      s.expect(Locator.attr('data-part', 'turn-scopes')).toHaveText('All turns')
       s.expect(Locator.attr('data-turn-mark', 'b')).toHaveAttribute('aria-description', /1970/u)
       // No turn in view yet: ↑ goes to the last, ↓ to the first.
       s.click(Locator.attr('data-part', 'turn-previous')).emitted({ _tag: 'Pressed', elementId: 'c' })
@@ -61,6 +61,7 @@ describe('the turn rail', () => {
       const users = yield* HtmlScene.make(TurnRail, { threadId: 't1', panel: 'p1', turnScope: 'users', turns })
       users.expectMount(WatchTurns({}))
       users.expectMount(PlaceCard({}))
+      users.expect(Locator.attr('data-part', 'turn-scopes')).toHaveText('User messages')
       users.expect(Locator.inside(Locator.attr('data-turn-mark', 'b'), Locator.attr('data-part', 'turn-card'))).toHaveText('User messageAsk b')
       users.click(Locator.attr('data-part', 'turn-filter')).emitted({ _tag: 'ScopePicked', scope: 'all' })
     }),

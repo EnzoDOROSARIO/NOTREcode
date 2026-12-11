@@ -137,7 +137,24 @@ const styles = {
     height: '100%',
     '@container (inline-size < 768px)': { flexDirection: 'row', justifyContent: 'end', paddingInline: 1 },
   }),
-  filters: css.class({ display: 'flex', alignItems: 'center', gap: 0.25 }),
+  filters: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.25,
+    phone: {
+      gap: 0,
+      borderRadius: 'md',
+      backgroundColor: 'bg-muted',
+      '& > [data-part="turn-filter"]': { borderStartEndRadius: 0, borderEndEndRadius: 0 },
+      '& > [data-part="turn-scopes"]': {
+        borderStartStartRadius: 0,
+        borderEndStartRadius: 0,
+        borderInlineStartWidth: '1px',
+        borderInlineStartStyle: 'solid',
+        borderInlineStartColor: 'border',
+      },
+    },
+  }),
   step: css.class({ '@container (inline-size < 768px)': { display: 'none' } }),
   menuItem: css.class({
     display: 'flex',
@@ -274,7 +291,8 @@ export const PlaceCard = Mount.makeStream('PlaceTurnCard', { args: {} }, (rail: 
           if (mark === null || mark === undefined || card === null || card === undefined) return
           const box = mark.getBoundingClientRect()
           card.style.top = `${box.top + box.height / 2}px`
-          card.style.right = `${globalThis.innerWidth - box.left}px`
+          const edge = rail.closest('[data-part="turn-rail"]')?.getBoundingClientRect().left ?? box.left
+          card.style.right = `${globalThis.innerWidth - edge}px`
         }
         rail.addEventListener('pointerover', place)
         rail.addEventListener('focusin', place)
@@ -332,13 +350,13 @@ export const TurnRail = TurnRailDef.make({
         h.div.class(styles.filters).children(
           h.button
             .attr('type', 'button')
-            .class(classes(styles.control, styles.scopeControl))
+            .class(styles.control)
             .attr('data-part', 'turn-filter')
             .attr('aria-pressed', String(scope === 'users'))
             .attr('aria-label', 'User messages only')
             .attr('data-tip', 'User messages only')
             .on('click', TurnRailMessage.ScopePicked({ scope: scope === 'users' ? 'all' : 'users' }))
-            .children(h.span.class(iconMasks.filter).attr('aria-hidden', 'true'), h.span.class(styles.phoneLabel).children('User messages')),
+            .children(h.span.class(iconMasks.filter).attr('aria-hidden', 'true')),
           MenuTrigger(h, {
             element: h.button
               .attr('id', triggerId)
@@ -351,7 +369,7 @@ export const TurnRail = TurnRailDef.make({
               .attr('data-active', scope !== 'all' && scope !== 'users' ? '' : undefined),
             props: { open: model.menu, popupId: menuId },
             onPress: TurnRailMessage.MenuToggled(),
-          }).children(h.span.class(styles.phoneLabel).children('Scopes'), h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true')),
+          }).children(h.span.class(styles.phoneLabel).children(turnScopeLabels[scope]), h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true')),
         ),
         Menu(h, {
           key: 'turn-scopes',

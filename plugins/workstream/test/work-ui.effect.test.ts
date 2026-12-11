@@ -208,7 +208,7 @@ describe('Workstreams panel', () => {
       )
       assert.strictEqual(
         WorkRows.changelogMarkdown(board.changelog, ''),
-        '## Sun, Dec 6\n\n### maocode\n\n1. **Editor:** Highlighted lines stay lit\n\n## Fri, Nov 27\n\n### maocode\n\n1. **Files**\n\n   1. Reveal a file in Finder\n   2. Copy its path',
+        '## Sun, Dec 6\n\n1. **Editor:** Highlighted lines stay lit\n\n## Fri, Nov 27\n\n1. **Files**\n\n   1. Reveal a file in Finder\n   2. Copy its path',
       )
     }),
   )
@@ -1214,6 +1214,7 @@ describe('Workstreams panel', () => {
       c.expect(Locator.attr('data-work-entry')).toBeAbsent()
       c.expect(Locator.attr('data-work-changelog')).toHaveText(/Editor: Highlighted lines stay lit/u)
       c.expect(Locator.attr('data-work-area', 'Editor')).toExist()
+      c.expect(Locator.inside(Locator.attr('data-work-changelog'), Locator.text('maocode'))).toBeAbsent()
       c.click(Locator.attr('data-work-revs'))
         .expectHas(workUrl.save({ ...workUrl.defaults, view: 'changelog', revs: 'yes' }))
         .resolve(workUrl.writing, undefined)

@@ -466,9 +466,7 @@ const changelogMarkdown = (entries: BoardView['changelog'], project: string) =>
       [
         `## ${dayTitle(week.day)}`,
         ...week.projects.flatMap(group => [
-          '',
-          `### ${nameOf(group.root)}`,
-          '',
+          ...(week.projects.length > 1 ? ['', `### ${nameOf(group.root)}`, ''] : ['']),
           ...changelogAreas(group.entries).flatMap(({ area, lines }, index) => {
             const heading = `${index + 1}. **${area.replaceAll(/[*\\]/gu, '\\$&')}`
             return lines.length === 1
@@ -1453,7 +1451,7 @@ const styles = {
     listStyleType: 'decimal',
     '& > li + li': { marginBlockStart: '6px' },
   }),
-  projectHead: css.class({ margin: 0, fontSize: 'xs', fontWeight: 'medium', color: 'fg-subtle' }),
+  projectHead: css.class({ margin: 0, marginBottom: 1, fontSize: 'md', fontWeight: 'semibold', color: 'fg' }),
   entry: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -2265,7 +2263,7 @@ const changelogView = WorkDef.fragment((h, model: WorkModel) => {
             h.h2.class(panelClasses.sectionTitle).children(dayTitle(week.day)),
             ...week.projects.map(group =>
               h.div.key(group.root).children(
-                h.h3.class(styles.projectHead).children(nameOf(group.root)),
+                !linesOnly || week.projects.length > 1 ? h.h3.class(styles.projectHead).children(nameOf(group.root)) : null,
                 linesOnly
                   ? h.ol
                       .attr('data-work-entry-lines', group.root)

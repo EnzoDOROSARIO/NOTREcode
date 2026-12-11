@@ -94,6 +94,7 @@ describe('web: the turn rail (minimap)', () => {
           yield* Effect.promise(() => page.locator('[data-turn-mark]').nth(1).hover())
           const card = page.locator('[data-turn-mark]').nth(1).locator('[data-part="turn-card"]')
           yield* Effect.promise(() => card.waitFor({ state: 'visible', timeout: 5_000 }))
+          yield* Effect.promise(() => card.locator('time').waitFor({ state: 'visible', timeout: 10_000 }))
           const shown = yield* Effect.promise(() => card.locator(':scope > span').allTextContents())
           // The head is the turn's kind, then the time the timestamps plugin puts in `timeline.rail.meta` (745f5cb1a).
           const kind = yield* Effect.promise(() => card.locator(':scope > span').first().locator(':scope > span').first().textContent())
@@ -144,6 +145,8 @@ describe('web: the turn rail (minimap)', () => {
           yield* Effect.promise(() => page.mouse.move(10, 10))
           yield* paths.shoot(page, 'turn-rail/desktop-02-jumped.png')
 
+          // Make room for a wider conversation: with Context open, the panel can already be at its available width.
+          yield* Effect.promise(() => page.getByRole('button', { name: 'Fold the context column' }).click())
           // The column edge sits left of the conversation (owner round 4) and shows only near it: not on a thread hover,
           // only with the pointer on the handle; dragging it outwards widens the column.
           const lineOf = () =>
