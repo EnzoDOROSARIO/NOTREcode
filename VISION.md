@@ -284,6 +284,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 16. ○ Quota-aware scheduling picks available model capacity and avoids exhausted accounts. missing: scheduling against current quota across accounts and machines.
 17. ✓ Model-provider failures retry and switch routes on 5xx responses.
 18. ◐ Each of an agent's routes says who pays for its model: any account, these accounts best first, these in this exact order, or one account first then any other; the routes then move on from a spent or signed-out account to the next one, and the editor names the likely next call and every account it skips. missing: the same choice for a CLI-harness agent's subscription accounts, and setting a model chain's accounts from the web picker.
+19. ◐ A thread runs exactly the model, account and reasoning effort picked for it in the composer, keeps them after a reload or a server restart, and a pick never changes the installation's default agent; the picker lists each model once under its provider with the accounts that can pay as chips showing what is left, with no agent roles and no default model rows. Use for new threads makes a route what threads with no pick start on. missing: naming a runtime from a thread's own stored CLI route when no agent is named, and the visual council's last seat.
 
 ## 10. Interfaces
 
