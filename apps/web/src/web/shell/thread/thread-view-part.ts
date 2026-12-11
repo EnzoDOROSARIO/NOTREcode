@@ -2034,7 +2034,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       if (message.action === 'reveal')
         return revealable(message.uri)
           ? { model: closed, commands: [RevealImage.make({ uri: message.uri })] }
-          : only({ ...closed, error: 'Show in Finder works for a stored image, on the machine maocode runs on: download the image instead.' })
+          : only({ ...closed, error: 'Show in Finder works for a stored image, on the machine NOTREcode runs on: download the image instead.' })
       const image = imagesOf(model).find(each => each.uri === message.uri) ?? httpOf(message.uri)
       if (image === undefined || image.src === '') return only({ ...closed, error: 'The image is still loading: try again in a moment.' })
       if (stored(image.uri) && !model.full[image.uri])

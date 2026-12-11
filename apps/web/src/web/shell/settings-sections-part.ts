@@ -16,7 +16,7 @@ import type { ShellRegistry } from './shell-layout.ts'
 
 /**
  * Settings as DSH's settings shell draws it, a part of the Effect UI shell: a left list with the search, the Modified
- * filter and the All / maocode / Plugins switch over sections grouped under headings, beside the shown section. The
+ * filter and the All / NOTREcode / Plugins switch over sections grouped under headings, beside the shown section. The
  * shell keeps the search, the filters, the focused row and the phone's push, because its commands and the address bar
  * act on them; the list itself is `settings-sections-component.ts`, a child that reads them from its facts channel.
  * While a search or Modified is on, the page shows every matching setting (VS Code's settings search); picking a
@@ -219,7 +219,7 @@ export const shellSections: ReadonlyArray<SettingsSection> = [
     plugin: 'web',
     icon: iconMasks.settings,
     keywords: 'all settings preferences options theme export import share',
-    description: 'Preferences for maocode, your models and your plugins.',
+    description: 'Preferences for NOTREcode, your models and your plugins.',
   },
   {
     value: 'plugins',
@@ -652,7 +652,7 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
             : h.span
                 .class(styles.origin)
                 .attr('data-settings-origin', origin)
-                .children(origin === 'harness' ? 'maocode' : 'Plugin'),
+                .children(origin === 'harness' ? 'NOTREcode' : 'Plugin'),
         ),
         description === '' ? null : h.p.class(styles.subtitle).attr('id', 'settings-section-description').children(description),
         tools(h, model, inputs.wrap),

@@ -416,7 +416,7 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
             h.li
               .class(styles.check)
               .attr('data-machine-reached', checked.url)
-              .children(h.span.class(classes(iconMasks.check, styles.ok)).attr('aria-hidden', 'true'), `maocode answers at ${checked.url}`),
+              .children(h.span.class(classes(iconMasks.check, styles.ok)).attr('aria-hidden', 'true'), `NOTREcode answers at ${checked.url}`),
             h.li
               .class(styles.check)
               .attr('data-machine-code-check', checked.code ? 'in-link' : 'needed')

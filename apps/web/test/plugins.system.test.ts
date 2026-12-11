@@ -92,7 +92,7 @@ describe('Settings > Plugins and the first-run screen', () => {
             const shoot = (name: string) => paths.shoot(page, `plugins-${viewport.name}-${name}.png`)
 
             // First run: the checklist on the empty page, its essentials first, one step open with its fix.
-            yield* seeText(page, '#onboarding', 'Set up maocode')
+            yield* seeText(page, '#onboarding', 'Set up NOTREcode')
             // The card asks one question at a time; All steps is the checklist with every step.
             yield* click(page, 'button', 'All steps')
             yield* seeAttached(page, '#onboarding [data-step="harness/trust"][data-status="done"]')

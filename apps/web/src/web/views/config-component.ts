@@ -1220,7 +1220,7 @@ const aboutView = ConfigDef.fragment((h, version: InstallationVersion) =>
         .attr('id', 'config-version')
         .children(
           h.dt.children('Version'),
-          h.dd.attr('data-version', version.version).children(`maocode ${version.version}`),
+          h.dd.attr('data-version', version.version).children(`NOTREcode ${version.version}`),
           h.dt.children('Commit'),
           h.dd.children(
             version.commit === null || version.commitUrl === null

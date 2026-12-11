@@ -58,7 +58,7 @@ export const sidebarView = (
     .on('keydown', ({ key }) => (key === 'Escape' && model.sidebarOpen ? ShellMessage.ClosedSidebar() : undefined), { preventDefault: true })
     .children(
       h.div.class(shellStyles.sidebarHead).children(
-        h.span.class(shellStyles.brand).children('maocode'),
+        h.span.class(shellStyles.brand).children('NOTREcode'),
         ShellChrome.button(h, {
           label: 'Close menu',
           icon: 'close',

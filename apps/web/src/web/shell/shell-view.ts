@@ -741,7 +741,7 @@ export const makeShellView = (options: ShellViewOptions) => {
   /** The page title: the thread the chrome acts on, else the app's name. */
   const title = (model: ShellModel) => {
     const item = ShellRead.currentThread(model)
-    return item === undefined || item.threadView.threadId === '' ? 'maocode' : `${item.threadView.title} · maocode`
+    return item === undefined || item.threadView.threadId === '' ? 'NOTREcode' : `${item.threadView.title} · NOTREcode`
   }
 
   /**

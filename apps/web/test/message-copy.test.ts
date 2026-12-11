@@ -54,7 +54,7 @@ describe('the copy payload of a message', () => {
 
   it('names in its tip what this page can copy: images only where the clipboard takes them, otherwise their links and the fix', () => {
     assert.strictEqual(messageCopyTip({ imagesCopy: true }), 'Copy text, annotations and images')
-    assert.strictEqual(messageCopyTip({ imagesCopy: false }), 'Copy text, annotations and image links (open maocode over https to copy images)')
+    assert.strictEqual(messageCopyTip({ imagesCopy: false }), 'Copy text, annotations and image links (open NOTREcode over https to copy images)')
   })
 
   it('names a file by its uri when it has no name, and never marks a non-image as one', () => {

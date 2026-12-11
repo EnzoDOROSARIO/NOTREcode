@@ -346,7 +346,7 @@ describe('Settings › Config on Effect UI', () => {
         ConfigMessage.Loaded({ plugins: [{ id: 'x', description: '', settings: [poll] }], settings: [pollValue], themes: [], version: stamped }),
       )
         .expect(Locator.attr('data-version', '0.0.2'))
-        .toHaveText('maocode 0.0.2')
+        .toHaveText('NOTREcode 0.0.2')
         .expect(Locator.attr('id', 'config-version-commit'))
         .toHaveAttribute('href', `https://github.com/astahmer/maocode/commit/${commit}`)
         .expect(Locator.attr('id', 'config-version-commit'))

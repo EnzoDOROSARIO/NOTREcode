@@ -27,7 +27,7 @@ const fileRef = (file: FileRef): string => `${file.mediaType.startsWith('image/'
  * copies the Markdown only, so images go as links and the tip names the way to copy pictures.
  */
 export const messageCopyTip = (input: { readonly imagesCopy: boolean }): string =>
-  input.imagesCopy ? 'Copy text, annotations and images' : 'Copy text, annotations and image links (open maocode over https to copy images)'
+  input.imagesCopy ? 'Copy text, annotations and images' : 'Copy text, annotations and image links (open NOTREcode over https to copy images)'
 
 /** The Markdown and the image a message's Copy carries; empty `text` for a message with nothing to copy. */
 export const messageCopyPayload = (input: {

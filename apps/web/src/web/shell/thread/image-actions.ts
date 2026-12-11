@@ -30,7 +30,7 @@ export class ImageActions {
     const clipboard = navigator.clipboard as Clipboard | undefined
     if (clipboard === undefined)
       return yield* new ImageActionFailed({
-        message: 'Copy image needs this page over https or on localhost: download the image instead, or open the page from the machine maocode runs on',
+        message: 'Copy image needs this page over https or on localhost: download the image instead, or open the page from the machine NOTREcode runs on',
       })
     // The item takes the pending PNG at once: Safari keeps the click's permission only for a write started inside it.
     const png = fetch(src)

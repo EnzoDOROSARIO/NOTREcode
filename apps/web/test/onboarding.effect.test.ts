@@ -125,7 +125,7 @@ describe('the first-run card', () => {
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
         // The checklist: every step at once, past the one-question screen.
         .click(button('All steps'))
-        .expect(Locator.text('Set up maocode'))
+        .expect(Locator.text('Set up NOTREcode'))
         .toExist()
         // The essentials, in the report's order; the done one is not one of them.
         .expect(Locator.attr('id', 'onboarding-essentials'))

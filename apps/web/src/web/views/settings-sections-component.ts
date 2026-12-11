@@ -444,7 +444,7 @@ export const SettingsSections = SettingsSectionsDef.make({
         .class(segmented.track)
         .children(
           originButton('all', 'All', facts.counts.all),
-          originButton('harness', 'maocode', facts.counts.harness),
+          originButton('harness', 'NOTREcode', facts.counts.harness),
           originButton('plugins', 'Plugins', facts.counts.plugins),
         ),
       // A phone has one search, above this list (VS Code's settings search): it narrows the sections by their names and

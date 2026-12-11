@@ -829,7 +829,7 @@ const canToggle = (plugin: PluginSummary) => plugin.kind !== 'hot' && !plugin.co
 
 /** Why a switch is read-only, said on hover instead of a refusal after the click (JetBrains' disabled checkbox). */
 const lockedReason = (plugin: PluginSummary) => {
-  if (plugin.core) return `${plugin.name} is part of maocode's core and stays on`
+  if (plugin.core) return `${plugin.name} is part of NOTREcode's core and stays on`
   if (hostsThisPage(plugin)) return `${plugin.name} serves this page: turn it off from a terminal with ${disableCommand(plugin.id)}`
   return plugin.kind === 'hot' ? 'A plugin file: move it out of the plugin directory to unload it' : ''
 }

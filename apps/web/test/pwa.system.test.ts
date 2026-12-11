@@ -34,7 +34,7 @@ describe('installable app (PWA)', () => {
             assert.strictEqual(manifestUrl, '/manifest.webmanifest')
             const manifest = yield* Effect.promise(() => page.evaluate(url => fetch(url).then(response => response.json()), manifestUrl ?? ''))
             const decoded = yield* Schema.decodeUnknownEffect(Manifest)(manifest)
-            assert.strictEqual(decoded.name, 'maocode')
+            assert.strictEqual(decoded.name, 'NOTREcode')
             assert.strictEqual(decoded.display, 'standalone')
             assert.deepStrictEqual(
               decoded.icons.filter(icon => icon.type === 'image/png').map(icon => `${icon.sizes} ${icon.purpose}`),

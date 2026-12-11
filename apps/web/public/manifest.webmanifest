@@ -1,6 +1,6 @@
 {
-  "name": "maocode",
-  "short_name": "maocode",
+  "name": "NOTREcode",
+  "short_name": "NOTREcode",
   "description": "Run, steer, approve and review coding agents, thread by thread.",
   "id": "/",
   "start_url": "/",

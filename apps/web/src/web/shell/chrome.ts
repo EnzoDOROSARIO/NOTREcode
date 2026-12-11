@@ -414,7 +414,7 @@ const footControls = (h: FootH, model: ShellModel, options: { readonly compact: 
       ? commandButton(
           h,
           { id: 'install-app', title: 'Install', icon: iconMasks.install, command: { command: 'page.app.install', input: noInput } },
-          { ...options, tip: 'Install maocode as an app' },
+          { ...options, tip: 'Install NOTREcode as an app' },
         )
       : null,
   'core:theme': () => themeSwitch(h, model, { compact: options.compact, wrap: identity }),

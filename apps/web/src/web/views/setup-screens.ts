@@ -45,7 +45,7 @@ const setupScreens = (report: OnboardingReport | null): ReadonlyArray<SetupScree
   const plugins = find('harness/recommended-plugins')
   const thread = find('harness/first-thread')
   return [
-    { id: 'welcome', kind: 'welcome', title: 'Welcome to maocode', steps: [] },
+    { id: 'welcome', kind: 'welcome', title: 'Welcome to NOTREcode', steps: [] },
     { id: 'theme', kind: 'theme', title: 'Choose your theme', steps: [] },
     { id: 'accounts', kind: 'accounts', title: 'Connect your AI accounts', steps: steps.filter(step => accountKeys.has(keyOf(step))) },
     ...beforeProject.map(single),

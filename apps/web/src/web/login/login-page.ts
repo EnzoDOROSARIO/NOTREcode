@@ -420,7 +420,7 @@ const Login = LoginDef.make({
       .attr('id', 'login')
       .class(`${phoneTargets} ${styles.page}`)
       .children(
-        h.h1.class(styles.title).children('Sign in to maocode'),
+        h.h1.class(styles.title).children('Sign in to NOTREcode'),
         h.p.attr('id', 'login-host').class(styles.lead).children(globalThis.location.host),
         h.props.mode === 'expired' && h.p.class(styles.lead).children('This session ended. Sign in again.'),
         h.props.mode === 'exposure' && exposureHint(h),
@@ -461,7 +461,7 @@ const Login = LoginDef.make({
                 h.p
                   .attr('id', 'login-other-home')
                   .class(styles.lead)
-                  .children('This server uses its own maocode home: run the command as the user and home that run this server.'),
+                  .children('This server uses its own NOTREcode home: run the command as the user and home that run this server.'),
               Button(h, { props: { type: 'button' }, onPress: Message.Cancelled() })
                 .attr('id', 'login-cancel')
                 .class(buttonClasses.secondarySm)

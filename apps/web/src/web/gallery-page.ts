@@ -265,7 +265,7 @@ export const Gallery = GalleryDef.make({
 
 /** Mounts the gallery in place of the app; it owns `container` for the page's lifetime. */
 export const mountGallery = (container: HTMLElement): void => {
-  document.title = 'Gallery · maocode'
+  document.title = 'Gallery · NOTREcode'
   Effect.runFork(
     Effect.scoped(
       Effect.gen(function* () {

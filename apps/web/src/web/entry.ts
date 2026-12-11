@@ -188,7 +188,7 @@ const servedConnection = async () => {
     return showLogin({
       mode: 'signin',
       error: 'this page and the server do not agree on what they can call',
-      hint: 'Reload the page; if it persists, update maocode so the served page and the server come from one build.',
+      hint: 'Reload the page; if it persists, update NOTREcode so the served page and the server come from one build.',
     })
   const credential = { current: () => token }
   mountShell(kernelClientLayer({ url: wsOrigin, token }).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor), Layer.orDie), followOnConnect(credential))

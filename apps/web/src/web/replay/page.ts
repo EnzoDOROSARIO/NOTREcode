@@ -203,7 +203,7 @@ export const mountReplayPage = (options: ReplayPageOptions) =>
     const waypoints = prepared.waypoints.map(waypoint => ({ seq: waypoint.seq, tag: waypoint.tag, facts: Recording.timeline(waypoint.model) }))
     const first = waypoints[0]
     if (first !== undefined) timelineChannels.of(replayPanel).publish(first.facts)
-    document.title = 'Replay · maocode'
+    document.title = 'Replay · NOTREcode'
     const player = Effect.scoped(
       Effect.gen(function* () {
         yield* BrowserHost.mountEffect(ReplayPage, { name: loaded.name, archive: loaded.archive, waypoints }, options.container, { head: false })

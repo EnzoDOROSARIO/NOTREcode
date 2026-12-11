@@ -148,7 +148,7 @@ describe('the first screen', () => {
 
             // One question per screen first (Linear's onboarding), then All steps: the essentials lead, the finished steps
             // fold into one line, and the optionals wait behind theirs.
-            yield* seeText(page, '#onboarding-title', 'Set up maocode')
+            yield* seeText(page, '#onboarding-title', 'Set up NOTREcode')
             yield* seeAttached(page, '#onboarding-question')
             assert.strictEqual(yield* Effect.promise(() => page.locator('#onboarding-essentials [data-step]').count()), 1, 'one question on the screen')
             yield* Effect.promise(() => page.locator('#onboarding-layout').click())

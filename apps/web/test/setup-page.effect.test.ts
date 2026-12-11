@@ -110,7 +110,7 @@ describe('the setup page', () => {
       const s = yield* opened('')
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
         .expect(title)
-        .toHaveText('Welcome to maocode')
+        .toHaveText('Welcome to NOTREcode')
         // One segment per screen: welcome, theme, accounts, project, approvals, the first task, done.
         .expect(Locator.attr('data-setup-segment'))
         .toHaveCount(7)
@@ -333,7 +333,7 @@ describe('the setup page', () => {
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
         .expect(button('Finish later'))
         .toBeAbsent()
-        .click(button('Open maocode'))
+        .click(button('Open NOTREcode'))
         .expectExact(LeaveSetup.make({ thread: '', screen: '' }))
         .resolve(LeaveSetup, OnboardingMessage.Placed())
     }),

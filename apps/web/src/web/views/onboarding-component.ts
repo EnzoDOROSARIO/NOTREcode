@@ -1191,7 +1191,9 @@ const projectScreen = (h: H, model: Model, screen: SetupScreen) => {
   const trust = screen.steps[0]
   const trusted = model.project === '' ? trust?.status === 'done' : model.trusted.includes(model.project)
   return [
-    h.p.class(page.lead).children('Pick the folder your first thread works in, or clone a repository. maocode loads its config and plugins once you trust it.'),
+    h.p
+      .class(page.lead)
+      .children('Pick the folder your first thread works in, or clone a repository. NOTREcode loads its config and plugins once you trust it.'),
     h.div.key(`setup-project:${model.project}`).children(
       ProjectPicker(h, {
         key: `setup-project:${model.project}`,
@@ -1328,7 +1330,7 @@ const pageView = (h: H, model: Model) => {
       .attr('id', 'setup-page')
       .attr('data-setup-loading', '')
       .class(page.root)
-      .children(h.header.class(page.top).children(h.span.class(page.brand).children('maocode')))
+      .children(h.header.class(page.top).children(h.span.class(page.brand).children('NOTREcode')))
   const screens = SetupScreens.of(model.report)
   const index = SetupScreens.index(screens, model.screen)
   const screen = screens[index] ?? screens[0]!
@@ -1374,7 +1376,7 @@ const pageView = (h: H, model: Model) => {
             .attr('id', 'setup-continue')
             .attr('data-setup-primary', own ? undefined : '')
             .class(own ? buttonClasses.secondary : buttonClasses.primary)
-            .children(screen.kind === 'welcome' ? 'Get started' : last ? (model.thread === '' ? 'Open maocode' : 'See the answer') : 'Continue')
+            .children(screen.kind === 'welcome' ? 'Get started' : last ? (model.thread === '' ? 'Open NOTREcode' : 'See the answer') : 'Continue')
   return h.div
     .attr('id', 'setup-page')
     .attr('data-setup-screen', screen.id)
@@ -1388,7 +1390,7 @@ const pageView = (h: H, model: Model) => {
     })
     .children(
       h.header.class(page.top).children(
-        h.span.class(page.brand).children('maocode'),
+        h.span.class(page.brand).children('NOTREcode'),
         last
           ? null
           : Button(h, { props: { type: 'button' }, onPress: OnboardingMessage.Left() })
@@ -1477,7 +1479,7 @@ const view = (h: H, model: Model) => {
       .attr('data-onboarding-collapsed', '')
       .class(classes(styles.card, styles.collapsed, phoneTargets))
       .children(
-        h.h2.attr('id', 'onboarding-title').class(styles.collapsedTitle).children('Set up maocode'),
+        h.h2.attr('id', 'onboarding-title').class(styles.collapsedTitle).children('Set up NOTREcode'),
         h.span.attr('id', 'onboarding-progress').class(classes(settingsNote, styles.collapsedProgress)).children(progress),
         Button(h, { props: { type: 'button' }, onPress: OnboardingMessage.Expanded() })
           .attr('data-onboarding-expand', '')
@@ -1492,7 +1494,7 @@ const view = (h: H, model: Model) => {
     .class(classes(styles.card, phoneTargets))
     .children(
       h.div.class(styles.head).children(
-        h.h2.attr('id', 'onboarding-title').class(styles.title).children('Set up maocode'),
+        h.h2.attr('id', 'onboarding-title').class(styles.title).children('Set up NOTREcode'),
         h.div.class(styles.headActions).children(
           // The steps the card lists: the ones left to do and the done ones behind their line, not the optional extras the
           // person never saw (dogfood 2026-12-04 #8: `7 of 15 done` over two listed steps).

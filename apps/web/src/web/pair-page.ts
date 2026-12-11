@@ -183,7 +183,7 @@ export const PairNoDeps = PairDef.make({
               Button(h, { props: { type: 'button' }, onPress: PairMessage.Opened() })
                 .attr('id', 'pair-open')
                 .class(buttonClasses.primary)
-                .children('Open maocode'),
+                .children('Open NOTREcode'),
             )
           : h.form
               .class(styles.form)
@@ -211,7 +211,7 @@ const Pair = PairNoDeps.pipe(Component.provide([PairThisDevice.layer, OpenApp.la
 
 /** Mounts the pairing page for one link in place of the app; the entry runs it when the fragment holds a link. */
 export const mountPairing = (link: PairingLink, container: HTMLElement): void => {
-  document.title = 'Pair with maocode'
+  document.title = 'Pair with NOTREcode'
   Effect.runFork(
     Effect.scoped(
       Effect.gen(function* () {

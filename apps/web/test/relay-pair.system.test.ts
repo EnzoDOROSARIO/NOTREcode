@@ -79,7 +79,7 @@ describe('pairing a phone through the relay', () => {
           )
 
           // The app itself: the same transport client, now over relays:// with the stored device credentials.
-          yield* click(page, 'button', 'Open maocode')
+          yield* click(page, 'button', 'Open NOTREcode')
           yield* seeAttached(page, '#connection[data-status="connected"]')
           yield* openThreads(page, phone)
           yield* seeText(page, '#threads', 'Reached from the phone')

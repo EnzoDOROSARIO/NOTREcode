@@ -62,7 +62,7 @@ describe('web: maocode with sign-in off', () => {
             // The bare address `mao serve` printed: no link, no code, no request to approve.
             yield* Effect.promise(() => page.goto(serve.url))
             yield* seeAttached(page, '#connection[data-status="connected"]')
-            assert.strictEqual(yield* Effect.promise(() => page.getByText('Sign in to maocode').count()), 0, 'no sign-in screen')
+            assert.strictEqual(yield* Effect.promise(() => page.getByText('Sign in to NOTREcode').count()), 0, 'no sign-in screen')
             const kept = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('maocode.session')))
             assert.isNull(kept, 'nothing is kept: a reload asks the server again')
             yield* Effect.promise(() => page.mouse.move(0, 0))
@@ -114,7 +114,7 @@ describe('web: maocode with sign-in off', () => {
             page.on('pageerror', error => pageErrors.push(error.message))
             yield* Effect.promise(() => page.goto(serve.url))
             yield* seeAttached(page, '#connection[data-status="connected"]')
-            assert.strictEqual(yield* Effect.promise(() => page.getByText('Sign in to maocode').count()), 0, 'no sign-in screen at this machine')
+            assert.strictEqual(yield* Effect.promise(() => page.getByText('Sign in to NOTREcode').count()), 0, 'no sign-in screen at this machine')
             const kept = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('maocode.session')))
             assert.isNull(kept, 'nothing is kept: a reload asks the server again')
             yield* Effect.promise(() => page.mouse.move(0, 0))

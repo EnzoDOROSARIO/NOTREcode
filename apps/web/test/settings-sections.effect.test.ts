@@ -11,7 +11,7 @@ import { type SettingsSectionsFacts, settingsSectionsFacts } from '../src/web/vi
 /**
  * Settings' section list as an Effect UI island: the shell keeps the search, the filters, the focused row and the
  * phone's push (`settings-sections-part.ts`), because its commands and the address bar act on them, and draws the
- * search and the shown section's panel itself. The island draws the All / maocode / Plugins switch, the grouped
+ * search and the shown section's panel itself. The island draws the All / NOTREcode / Plugins switch, the grouped
  * tablist with an icon per row and the phone's Back, and reports every choice up.
  */
 
@@ -100,7 +100,7 @@ describe('web: Settings sections island', () => {
         .expect(Locator.attr('id', 'settings-origin-all'))
         .toHaveAttribute('aria-pressed', 'true')
         .expect(Locator.attr('id', 'settings-origin-harness'))
-        .toHaveText('maocode2')
+        .toHaveText('NOTREcode2')
         .expect(Locator.attr('id', 'settings-section-back'))
         .toBeAbsent()
     }),
@@ -116,7 +116,7 @@ describe('web: Settings sections island', () => {
     }),
   )
 
-  it.effect('the All / maocode / Plugins switch reports the origin, and a narrowed list that matches nothing says so', () =>
+  it.effect('the All / NOTREcode / Plugins switch reports the origin, and a narrowed list that matches nothing says so', () =>
     Effect.gen(function* () {
       const s = yield* opened()
       s.click(Locator.attr('id', 'settings-origin-plugins')).emitted(SettingsSectionsEvents.ChoseOrigin({ origin: 'plugins' }))

@@ -999,7 +999,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'app.install',
-    title: 'Install maocode as an app',
+    title: 'Install NOTREcode as an app',
     description:
       "Asks the browser to install the page as an app, as the rail's Install button does; the person answers the browser's prompt. Run only when the user asked.",
     input: noInput,
