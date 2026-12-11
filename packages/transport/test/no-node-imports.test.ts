@@ -49,6 +49,10 @@ const adapters = [
   // The fake `claude` a test spawns replays a recorded capture of the real CLI: a plain child script with no Effect
   // runtime in its process, which reads its capture file and nothing else.
   "plugins/agent-runtimes/test/fixtures/claude-live/fake-claude.mjs: from 'node:fs",
+  // The fake warm `claude` (shaped after those captures) answers any number of turns: it records its starts and waits on
+  // a gate file a test writes, with no Effect runtime in its process.
+  "plugins/agent-runtimes/test/fixtures/fake-claude-warm.mjs: from 'node:fs",
+  "plugins/agent-runtimes/test/fixtures/fake-claude-warm.mjs: from 'node:path",
   // The codemode sandbox child: TypeScript stripping and V8 contexts exist only as Node built-ins.
   "plugins/codemode/src/sandbox-runner.ts: from 'node:module",
   "plugins/codemode/src/sandbox-runner.ts: from 'node:vm",
