@@ -452,6 +452,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 145. ◐ The thread's turn rail filters by scope (user messages only, questions, errors or file edits) and shows each turn's time. missing: visual council and landing.
 
+145. ✓ The version control graph reads like the JJ panel: a flat toolbar, colored lanes, inline bookmark and workspace chips, one title and age per row, and arrows plus Enter for keyboard navigation. missing: physical-phone and dark-mode captures.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.

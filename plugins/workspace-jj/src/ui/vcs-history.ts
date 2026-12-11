@@ -117,8 +117,11 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   FollowedThread: { threadId: Schema.String },
   /** The target picker: its menu opened or closed, and the landmark picked from it. */
   ToggledTarget: { open: Schema.Boolean },
+  ToggledActions: { open: Schema.Boolean },
   PickedLandmark: { id: Schema.String },
   ClickedRow: { changeId: Schema.String },
+  FocusedRow: { commitId: Schema.String },
+  MoveRowFocus: { commitId: Schema.String, direction: Schema.Literals(['up', 'down']) },
   Shown: { detail: Detail },
   ShowFailed: { changeId: Schema.String, problem: Problem },
   Scrolled: {},
@@ -128,6 +131,7 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   WriteFailed: { problem: Problem },
   ToggledSearch: {},
   TypedSearch: { query: Schema.String },
+  ClearedSearch: {},
   ToggledFilter: {},
   TypedRevset: { revset: Schema.String },
   AppliedRevset: {},
@@ -414,12 +418,26 @@ const glyphs = {
 
 const styles = {
   panel: css.class({ containerType: 'inline-size', display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%', color: 'fg' }),
-  head: css.class({ display: 'flex', flexDirection: 'column', gap: 1, paddingInline: 1.5, paddingBlock: 1 }),
-  title: css.class({ margin: 0, fontSize: 'md', fontWeight: 'medium' }),
-  toolbar: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap' }),
-  // A narrow pane keeps Refresh and Hide empty beside the picker, so Fetch, Push and Undo share one row under it.
-  icons: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, paneNarrow: { order: -1 } }),
-  /** DSH's faced 28 px icon square beside Fetch, Push and Undo (`secondarySm`'s face, the page's entry chunk left alone). */
+  head: css.class({ paddingInline: 1.5, paddingBlock: 1, phone: { paddingBlock: 0.5 } }),
+  toolbar: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.5,
+    flexWrap: 'wrap',
+    '& button[data-vcs-action], & [data-select-field]': { borderRadius: 'sm' },
+    phone: { '& button[data-vcs-action], & [data-select-field]': { minWidth: '44px', minHeight: '44px' } },
+  }),
+  scope: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, flex: '1 1 144px', minWidth: 0 }),
+  actions: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.5,
+    flexWrap: 'wrap',
+    paneTight: { '& button[data-vcs-action]': { paddingInline: 0.75 } },
+    phone: { gap: 0 },
+  }),
+  writeAction: css.class({ phone: { display: 'none' } }),
+  actionOverflow: css.class({ display: 'none', phone: { display: 'inline-flex' } }),
   square: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -427,12 +445,9 @@ const styles = {
     width: '28px',
     height: '28px',
     padding: 0,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderRadius: 'md',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'control',
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
     color: 'fg',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
@@ -460,13 +475,15 @@ const styles = {
     color: 'fg-muted',
   }),
   sentinel: css.class({ height: '1px' }),
-  picker: css.class({ flex: '1 1 160px', minWidth: 0, paneNarrow: { flexBasis: '120px', order: -2 } }),
+  picker: css.class({ flex: '1 1 auto', minWidth: 0 }),
   chips: css.class({
     display: 'flex',
     alignItems: 'center',
     gap: 0.25,
     paddingInline: 1,
-    paddingBlock: 0.5,
+    paddingBlock: 0.25,
+    '& button': { borderRadius: 'sm' },
+    phone: { '& button': { minHeight: '44px', minWidth: '44px' } },
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
     borderTopColor: 'border',
@@ -487,28 +504,22 @@ const styles = {
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
-    borderRadius: 'md',
+    borderRadius: 'sm',
     backgroundColor: 'bg',
     color: 'fg',
     fontSize: 'sm',
     phone: { height: '44px', fontSize: 'base' },
   }),
-  fieldRow: css.class({ display: 'flex', gap: 0.75, paddingInline: 1.5, paddingBlock: 0.75 }),
-  /** DSH's inline panel: a quiet bordered card in the flow of the list, never a modal. */
+  fieldRow: css.class({ display: 'flex', gap: 0.75, paddingInline: 1.5, paddingBlock: 0.75, borderBottom: '1px solid var(--mao-color-border)' }),
+  empty: css.class({ display: 'flex', alignItems: 'center', gap: 1, padding: 1.5, color: 'fg-muted', fontSize: 'sm' }),
   card: css.class({
     display: 'flex',
     flexDirection: 'column',
     gap: 1,
-    marginInline: 1.5,
-    marginBlock: 0.5,
     padding: 1.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderRadius: 'sm',
-    backgroundColor: 'bg-muted',
+    borderBlock: '1px solid var(--mao-color-border)',
     fontSize: 'xs',
-    '&[data-tone="danger"]': { borderColor: 'danger', backgroundColor: 'danger-subtle' },
+    '&[data-tone="danger"]': { borderBlockColor: 'danger' },
   }),
   cardHead: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 0.75, rowGap: 0.25, margin: 0 }),
   cardTitle: css.class({ fontWeight: 'semibold' }),
@@ -558,7 +569,7 @@ const styles = {
     width: '100%',
     minHeight: '28px',
     paddingLeft: 0,
-    paddingRight: 1,
+    paddingRight: 1.5,
     paddingBlock: 0,
     border: 0,
     backgroundColor: 'transparent',
@@ -569,7 +580,6 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
-    '&[data-empty="true"]': { backgroundColor: 'bg-sidebar' },
     '&[aria-selected="true"]': { backgroundColor: 'bg-active' },
     '[data-drop-over="true"] > &': {
       backgroundColor: 'accent-subtle',
@@ -582,7 +592,15 @@ const styles = {
     phone: { minHeight: '44px' },
     touch: { minHeight: '44px' },
   }),
-  body: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, flex: '1 1 auto', minWidth: 0, paddingBlock: 0.5 }),
+  body: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.75,
+    flex: '1 1 auto',
+    minWidth: 0,
+    paddingBlock: 0.5,
+    borderBottom: '1px solid var(--mao-color-border)',
+  }),
   age: css.class({
     flex: 'none',
     width: '32px',
@@ -591,21 +609,6 @@ const styles = {
     color: 'fg-subtle',
     fontSize: '3xs',
     fontVariantNumeric: 'tabular-nums',
-  }),
-  changeId: css.class({
-    flex: 'none',
-    width: '40px',
-    textAlign: 'right',
-    color: 'fg-subtle',
-    fontSize: '3xs',
-    // DSH round ten 10b: the change id is a reference, not content; it shows on the row a pointer or the keyboard is on.
-    opacity: 0,
-    _groupHover: { opacity: 1 },
-    _groupFocusWithin: { opacity: 1 },
-    '[aria-selected="true"] &': { opacity: 1 },
-    transitionProperty: 'opacity',
-    transitionDuration: 'fast',
-    paneNarrow: { display: 'none' },
   }),
   detail: css.class({
     display: 'flex',
@@ -725,6 +728,7 @@ const VcsHistoryModel = Schema.Struct({
   loading: Schema.Boolean,
   problem: Schema.NullOr(Problem),
   selected: Schema.NullOr(Schema.String),
+  cursor: Schema.String,
   detail: Schema.NullOr(Detail),
   detailProblem: Schema.NullOr(Problem),
   searching: Schema.Boolean,
@@ -755,6 +759,7 @@ const VcsHistoryModel = Schema.Struct({
   dropOver: Schema.NullOr(Schema.String),
   /** The landmark picker's menu is open, and the landmark last picked from it (`''` for none). */
   targetOpen: Schema.Boolean,
+  actionsOpen: Schema.Boolean,
   target: Schema.String,
 })
 type VcsHistoryModel = typeof VcsHistoryModel.Type
@@ -764,7 +769,10 @@ const reachEnd = ReachEdge({ edge: 'end' }).pipe(Mount.map(() => VcsHistoryMessa
 
 const VcsHistoryDef = Html.component({ name: 'VcsHistory', model: VcsHistoryModel, message: VcsHistoryMessage, events: IslandEvents })
 
-const rowRef = (changeId: string) => Html.ref(`VcsRow-${changeId}`, 'button')
+const rowRef = (commitId: string) => Html.ref(`VcsRow-${commitId}`, 'button')
+const searchRef = Html.ref('VcsSearch', 'input')
+const searchButtonRef = Html.ref('VcsSearchButton', 'button')
+const visibleRevisions = (model: VcsHistoryModel) => (model.log?.revisions ?? []).filter(revision => matches(revision, model.query))
 /** The confirm card's verb: focused when the card opens, so Enter confirms and Escape cancels. */
 const confirmRef = Html.ref('VcsConfirmRewrite', 'button')
 
@@ -975,7 +983,7 @@ const detailView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: 
     )
 })
 
-const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: VcsRevision) => {
+const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: VcsRevision, tabbable: boolean) => {
   const movable = model.log?.vcs === 'jj' && !revision.immutable
   const selected = model.selected === revision.changeId
   return h.li
@@ -990,16 +998,25 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
     .on('drop', ({ data }) => VcsHistoryMessage.Dropped({ changeId: revision.changeId, data }))
     .children(
       h.button
-        .ref(rowRef(revision.changeId))
+        .ref(rowRef(revision.commitId))
         .attr('type', 'button')
+        .attr('tabindex', tabbable ? '0' : '-1')
         .attr('role', 'option')
         .attr('aria-selected', String(selected))
         .attr('data-empty', String(revision.empty))
         .attr('data-working-copy', String(revision.workingCopy))
         .attr('data-tip', revision.description === '' ? revision.shortId : `${revision.shortId} ${revision.description}`)
         .attr('data-vcs-picking', model.picking === null ? undefined : String(model.picking === revision.changeId))
-        // `group`: the marker the change id's `_groupHover` looks for.
-        .class(styles.row, 'group')
+        .class(styles.row)
+        .on('focus', () => VcsHistoryMessage.FocusedRow({ commitId: revision.commitId }))
+        .on(
+          'keydown',
+          ({ key }) =>
+            key === 'ArrowUp' || key === 'ArrowDown'
+              ? VcsHistoryMessage.MoveRowFocus({ commitId: revision.commitId, direction: key === 'ArrowUp' ? 'up' : 'down' })
+              : undefined,
+          { preventDefault: true },
+        )
         .on('click', () => VcsHistoryMessage.ClickedRow({ changeId: revision.changeId }))
         // DSH's right-click menu, opened at the pointer.
         .on('contextmenu', ({ x, y }) => VcsHistoryMessage.OpenedRowMenu({ changeId: revision.changeId, x, y }), { preventDefault: true })
@@ -1017,7 +1034,6 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
               .attr('data-tip', TextKit.timestamp({ at: revision.timestamp }))
               .class(styles.age)
               .children(TextKit.age({ now: model.now, at: revision.timestamp, style: 'row' })),
-            h.span.attr('data-change-id', '').attr('aria-hidden', 'true').class(classes(styles.changeId, idText)).children(revision.shortId),
           ),
         ),
       model.draft?.changeId === revision.changeId ? draftForm(h, model, model.draft) : null,
@@ -1162,6 +1178,41 @@ const rowMenu = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
 })
 
 const writeLabel = { fetch: 'Fetch', push: 'Push', undo: 'Undo' } satisfies Record<Write, string>
+const writesFor = (vcs: VcsKind | undefined): ReadonlyArray<Write> => (vcs === 'git' ? ['fetch', 'push'] : ['fetch', 'push', 'undo'])
+const isWrite = Schema.is(Write)
+
+const actionsMenu = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
+  const writes = writesFor(model.log?.vcs)
+  const disabled = model.writing !== null || model.log === null
+  return Menu(h, {
+    key: 'vcs-actions',
+    props: { open: model.actionsOpen, items: writes.map(value => ({ value, label: writeLabel[value], disabled })), side: 'bottom', align: 'end' },
+    onEmit: {
+      Picked: ({ value }) => (isWrite(value) ? VcsHistoryMessage.ClickedWrite({ write: value }) : undefined),
+      Highlighted: () => undefined,
+      RequestedQuery: () => undefined,
+      Settled: () => undefined,
+      RequestedOpen: () => VcsHistoryMessage.ToggledActions({ open: true }),
+      RequestedClose: () => VcsHistoryMessage.ToggledActions({ open: false }),
+    },
+    view: menu =>
+      h.span.class(styles.actionOverflow).children(
+        menu
+          .trigger({ element: h.button })
+          .attr('type', 'button')
+          .attr('data-vcs-action', 'more')
+          .attr('aria-label', 'More repository actions')
+          .class(styles.square)
+          .children(h.span.attr('aria-hidden', 'true').children('⋯')),
+        menu.positioner(h.div.class(headerChip.positioner)).children(
+          menu
+            .popup(h.div.class(headerChip.popup))
+            .attr('aria-label', 'Repository actions')
+            .children(...writes.map(value => menu.item({ element: h.div, value }).class(headerChip.entry, styles.menuEntry).children(writeLabel[value]))),
+        ),
+      ),
+  })
+})
 
 /** What the tool badge says on hover: the system, and which checkout of the repository the graph reads. */
 const checkoutTip = (log: Log): string => {
@@ -1200,41 +1251,40 @@ const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
       .attr('data-tip', writeLabel[write])
       .attr('data-tip-side', 'bottom')
       .attr('aria-busy', String(model.writing === write))
-      .class(buttonClasses.secondarySm)
+      .class(buttonClasses.ghostSm, styles.writeAction)
       .children(writeLabel[write])
   return h.div.class(styles.toolbar).children(
-    h.span
-      .class(styles.picker)
-      .attr('data-vcs-source', picked !== null ? 'pick' : onServerProject(model) ? 'server-project' : 'thread')
-      .children(
-        SelectField(h, {
-          key: 'root',
-          props: {
-            id: 'vcs-history-root',
-            label: 'Repository',
-            value: picked ?? followValue,
-            wide: true,
-            disabled: options.length < 2,
-            placeholder: model.loading ? 'Reading…' : 'No repository',
-            options,
-          },
-          onEmit: ({ value }) => VcsHistoryMessage.PickedRoot({ root: value }),
-        }),
-      ),
-    log === null
-      ? null
-      : h.span
-          .attr('data-vcs-kind', log.vcs)
-          .attr('data-vcs-checkout', log.checkout.kind)
-          .attr('data-tip', checkoutTip(log))
-          .attr('data-tip-side', 'bottom')
-          .class(styles.kind)
-          .children(log.vcs),
-    writeButton('fetch'),
-    writeButton('push'),
-    // Git keeps no operation log: Undo is jj's alone, left out rather than dimmed.
-    log?.vcs === 'git' ? null : writeButton('undo'),
-    h.span.class(styles.icons).children(
+    h.div.class(styles.scope).children(
+      h.span
+        .class(styles.picker)
+        .attr('data-vcs-source', picked !== null ? 'pick' : onServerProject(model) ? 'server-project' : 'thread')
+        .children(
+          SelectField(h, {
+            key: 'root',
+            props: {
+              id: 'vcs-history-root',
+              label: 'Repository',
+              value: picked ?? followValue,
+              wide: true,
+              disabled: options.length < 2,
+              placeholder: model.loading ? 'Reading…' : 'No repository',
+              options,
+            },
+            onEmit: ({ value }) => VcsHistoryMessage.PickedRoot({ root: value }),
+          }),
+        ),
+      log === null
+        ? null
+        : h.span
+            .attr('data-vcs-kind', log.vcs)
+            .attr('data-vcs-checkout', log.checkout.kind)
+            .attr('data-tip', checkoutTip(log))
+            .attr('data-tip-side', 'bottom')
+            .class(styles.kind)
+            .children(log.vcs),
+    ),
+    h.div.class(styles.actions).children(
+      ...writesFor(log?.vcs).map(writeButton),
       Button(h, { props: { type: 'button', disabled: model.loading }, onPress: VcsHistoryMessage.ClickedRefresh() })
         .attr('data-vcs-action', 'refresh')
         .attr('aria-label', 'Refresh')
@@ -1251,6 +1301,7 @@ const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
         .attr('data-tip-side', 'bottom')
         .class(styles.square)
         .children(h.span.class(model.hideEmpty ? glyphs.eyeOff : glyphs.eye).attr('aria-hidden', 'true')),
+      actionsMenu(h, model),
     ),
   )
 })
@@ -1333,6 +1384,7 @@ const chipsRow = VcsHistoryDef.fragment((h, model: VcsHistoryModel) =>
           .class(buttonClasses.ghostSm)
           .children(h.span.class(glyphs.filter).attr('aria-hidden', 'true'), 'Filter'),
         Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ToggledSearch() })
+          .ref(searchButtonRef)
           .attr('data-vcs-action', 'search')
           .attr('aria-pressed', String(model.searching))
           .attr('aria-label', 'Search')
@@ -1366,13 +1418,15 @@ const fields = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => [
   model.searching
     ? h.div.class(styles.fieldRow).children(
         h.input
+          .ref(searchRef)
           .attr('id', 'vcs-history-search')
           .attr('type', 'search')
           .attr('aria-label', 'Search revisions')
           .attr('placeholder', 'Search descriptions, ids, bookmarks')
           .class(styles.field)
           .value(model.query)
-          .on('input', ({ value }) => VcsHistoryMessage.TypedSearch({ query: value })),
+          .on('input', ({ value }) => VcsHistoryMessage.TypedSearch({ query: value }))
+          .on('keydown', ({ key }) => (key === 'Escape' ? VcsHistoryMessage.ToggledSearch() : undefined), { preventDefault: true }),
       )
     : null,
 ])
@@ -1491,7 +1545,7 @@ const focusOn = (step: Step, focus: string): Step => {
     return step.evolve({ focus: '', selected: found.changeId, detail: null, detailProblem: null, query: '' }).run(
       ...(model.query === '' ? [] : [vcsUrl.save({ q: '' })]),
       ShowRevision.make({ root: log.root, changeId: found.changeId }),
-      HtmlCommand.scrollIntoView(rowRef(found.changeId), () => VcsHistoryMessage.Scrolled(), { block: 'center' }),
+      HtmlCommand.scrollIntoView(rowRef(found.commitId), () => VcsHistoryMessage.Scrolled(), { block: 'center' }),
     )
   const around = aroundRevset(log.vcs, focus)
   if (model.revset === around) return step.evolve({ focus: '', notice: `Revision ${focus} is not in this repository` })
@@ -1512,6 +1566,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       loading: true,
       problem: null,
       selected: null,
+      cursor: '',
       detail: null,
       detailProblem: null,
       searching: false,
@@ -1533,6 +1588,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       pending: null,
       dropOver: null,
       targetOpen: false,
+      actionsOpen: false,
       target: '',
     }).run(ReadOpening.make(), LoadRoots.make()),
   update: {
@@ -1584,15 +1640,24 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       if ($.model.selected === changeId || root === undefined) return $.evolve({ selected: null, detail: null, detailProblem: null, patches: [] })
       return $.evolve({ selected: changeId, detail: null, detailProblem: null, patches: [] }).run(ShowRevision.make({ root, changeId }))
     },
+    FocusedRow: ($, { commitId }) => $.evolve({ cursor: commitId }),
+    MoveRowFocus: ($, { commitId, direction }) => {
+      const revisions = visibleRevisions($.model)
+      const index = revisions.findIndex(revision => revision.commitId === commitId)
+      const next = index === -1 ? undefined : revisions[index + (direction === 'up' ? -1 : 1)]
+      return next === undefined ? $.evolve({}) : $.run(HtmlCommand.focus(rowRef(next.commitId), () => VcsHistoryMessage.Focused()))
+    },
     ToggledTarget: ($, { open }) => $.evolve({ targetOpen: open }),
+    ToggledActions: ($, { open }) => $.evolve({ actionsOpen: open }),
     PickedLandmark: ($, { id }) => {
       const root = $.model.log?.root
       const changeId = $.model.log?.landmarks.find(landmark => landmark.id === id)?.changeId ?? null
-      if (root === undefined || changeId === null) return $.evolve({ targetOpen: false })
-      return $.evolve({ targetOpen: false, target: id, selected: changeId, detail: null, detailProblem: null, query: '' }).run(
+      const revision = $.model.log?.revisions.find(row => row.changeId === changeId)
+      if (root === undefined || changeId === null || revision === undefined) return $.evolve({ targetOpen: false })
+      return $.evolve({ targetOpen: false, target: id, selected: changeId, cursor: revision.commitId, detail: null, detailProblem: null, query: '' }).run(
         ...($.model.query === '' ? [] : [vcsUrl.save({ q: '' })]),
         ShowRevision.make({ root, changeId }),
-        HtmlCommand.scrollIntoView(rowRef(changeId), () => VcsHistoryMessage.Scrolled(), { block: 'nearest' }),
+        HtmlCommand.scrollIntoView(rowRef(revision.commitId), () => VcsHistoryMessage.Scrolled(), { block: 'nearest' }),
       )
     },
     Shown: ($, { detail }) => ($.model.selected === detail.changeId ? $.evolve({ detail, detailProblem: null }) : $.evolve({})),
@@ -1600,16 +1665,27 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
     Scrolled: $ => $.evolve({}),
     ClickedWrite: ($, { write }) => {
       const root = $.model.log?.root
-      if (root === undefined || $.model.writing !== null) return $.evolve({})
+      if (root === undefined || $.model.writing !== null) return $.evolve({ actionsOpen: false })
       // Push reaches everyone with access to the remote: it asks once before anything leaves the machine.
-      if (write === 'push' && !$.model.confirmingPush) return $.evolve({ confirmingPush: true, notice: '' })
-      return $.evolve({ writing: write, confirmingPush: false, notice: '', problem: null }).run(RunWrite.make({ write, root }))
+      if (write === 'push' && !$.model.confirmingPush) return $.evolve({ actionsOpen: false, confirmingPush: true, notice: '' })
+      return $.evolve({ actionsOpen: false, writing: write, confirmingPush: false, notice: '', problem: null }).run(RunWrite.make({ write, root }))
     },
     CancelledPush: $ => $.evolve({ confirmingPush: false }),
     Wrote: ($, { write, output }) => reading($.evolve({ writing: null, notice: output === '' ? `${writeLabel[write]} done` : output })),
     WriteFailed: ($, { problem }) => $.evolve({ writing: null, problem }),
-    ToggledSearch: $ => $.evolve({ searching: !$.model.searching, query: '' }).run(vcsUrl.save({ q: '' })),
+    ToggledSearch: $ =>
+      $.evolve({ searching: !$.model.searching, query: '' }).run(
+        vcsUrl.save({ q: '' }),
+        $.model.searching
+          ? HtmlCommand.focus(searchButtonRef, () => VcsHistoryMessage.Focused())
+          : HtmlCommand.focus(searchRef, () => VcsHistoryMessage.Focused()),
+      ),
     TypedSearch: ($, { query }) => $.evolve({ query }).run(vcsUrl.save({ q: query })),
+    ClearedSearch: $ =>
+      $.evolve({ query: '' }).run(
+        vcsUrl.save({ q: '' }),
+        HtmlCommand.focus(searchRef, () => VcsHistoryMessage.Focused()),
+      ),
     ToggledFilter: $ => $.evolve({ filtering: !$.model.filtering }),
     TypedRevset: ($, { revset }) => $.evolve({ revset }),
     ToggledPatch: ($, { path }) => {
@@ -1690,7 +1766,8 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
   view: (h, model) => {
     const log = model.log
     const problem = model.problem
-    const revisions = (log?.revisions ?? []).filter(revision => matches(revision, model.query))
+    const revisions = visibleRevisions(model)
+    const cursor = revisions.find(revision => revision.commitId === model.cursor)?.commitId ?? revisions[0]?.commitId
     return h.section
       .attr('id', 'vcs-history-panel')
       .attr('data-vcs', log?.vcs ?? '')
@@ -1768,9 +1845,16 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
               .attr('data-vcs-rows', String(revisions.length))
               .class(styles.list)
               .children(
-                ...revisions.map(revision => rowView(h, model, revision)),
+                ...revisions.map(revision => rowView(h, model, revision, revision.commitId === cursor)),
                 revisions.length === 0
-                  ? h.li.class(styles.status).children(model.query === '' ? 'No revisions in this view' : 'No revision matches the search')
+                  ? h.li.class(styles.empty).children(
+                      model.query === '' ? 'No revisions in this view' : 'No revision matches the search',
+                      model.query === ''
+                        ? null
+                        : Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ClearedSearch() })
+                            .class(buttonClasses.ghostSm)
+                            .children('Clear search'),
+                    )
                   : [],
                 // The list's end asks for the next page two screens ahead; keyed by the rows drawn, each page observes afresh.
                 // At the cap it says how to narrow the view.

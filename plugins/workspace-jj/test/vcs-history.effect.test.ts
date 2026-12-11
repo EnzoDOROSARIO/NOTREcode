@@ -594,10 +594,12 @@ describe('VCS graph on Effect UI', () => {
       s.expectExact(LoadLog.make({ ...follows, revset: 'mine()', hideEmpty: true, limit: 200 }))
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
       s.click(Locator.attr('data-vcs-action', 'search'))
+      s.expectHas(vcsUrl.save({ q: '' }))
+      s.resolve(vcsUrl.writing, undefined).resolve(HtmlCommand.Focus, { found: true })
       s.type(Locator.attr('id', 'vcs-history-search'), 'feat-a')
       // The search is this panel's URL state: a link, a reload and Back keep it.
-      s.expectExact(vcsUrl.save({ q: '' }), vcsUrl.save({ q: 'feat-a' }))
-      s.resolve(vcsUrl.writing, undefined).resolve(vcsUrl.writing, undefined)
+      s.expectExact(vcsUrl.save({ q: 'feat-a' }))
+      s.resolve(vcsUrl.writing, undefined)
       s.expect(Locator.attr('data-vcs-revision')).toHaveCount(1)
       s.expect(row('aaaaaaaa')).toExist()
     }),
@@ -610,13 +612,28 @@ describe('VCS graph on Effect UI', () => {
       one.click(Locator.inside(row('wwwwwwww'), Locator.attr('role', 'option')))
       one.resolve(ShowRevision, VcsHistoryMessage.ShowFailed({ changeId: 'wwwwwwww', problem: { message: 'gone', hint: '' } }))
       one.click(Locator.attr('data-vcs-action', 'search'))
+      one.resolve(vcsUrl.writing, undefined).resolve(HtmlCommand.Focus, { found: true })
       one.type(Locator.attr('id', 'vcs-history-search'), 'fix')
-      one.resolve(vcsUrl.writing, undefined).resolve(vcsUrl.writing, undefined)
+      one.resolve(vcsUrl.writing, undefined)
       one.expect(Locator.attr('data-vcs-revision')).toHaveCount(1)
       two.expect(Locator.attr('data-vcs-revision')).toHaveCount(6)
       two.expect(Locator.attr('id', 'vcs-history-search')).toBeAbsent()
       two.expect(Locator.attr('aria-selected', 'true')).toHaveCount(0)
       two.expectNone()
+    }),
+  )
+
+  it.effect('scene: Down moves focus to the next revision without reading details', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const first = Locator.inside(row('wwwwwwww'), Locator.attr('role', 'option'))
+      const second = Locator.inside(row('mmmmmmmm'), Locator.attr('role', 'option'))
+      s.expect(first).toHaveAttribute('tabindex', '0')
+      s.expect(second).toHaveAttribute('tabindex', '-1')
+      s.keydown(first, 'ArrowDown').expectHas(HtmlCommand.Focus)
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.expect(second).toHaveAttribute('aria-selected', 'false')
+      s.expectNone()
     }),
   )
 

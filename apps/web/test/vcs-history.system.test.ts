@@ -1,16 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
 import { jj, runChild } from '@maocode/kernel-test/child'
 import type { Locator, Page } from '@playwright/test'
-import { Effect, FileSystem, Path } from 'effect'
-import { centerGroup, fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
+import { Clock, Effect, FileSystem, Path } from 'effect'
+import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * The VCS graph on the real dev app, at 1280 and 390 px, over a scratch jj repository shaped like a working
  * project: a trunk with a pushed `main` (so `main@origin` is a dashed remote bookmark), a merged side branch, a bookmark
  * on an open branch, two more workspaces whose working copies sit on the trunk, and this checkout's empty working copy.
  *
- * The panel kind asks for a rail tab (`rail: true`), so the left rail offers it on first load; the palette opens a
- * second one in the main area through the generic panel opener, whose island chunk the page fetches only then. Every row
+ * The panel kind asks for a rail tab (`rail: true`), so the left rail offers it on first load and the palette can
+ * reveal it without caring which dock holds it. Every row
  * comes from `vcs.log` and every detail from `vcs.show`; the test reads only the DOM.
  *
  * Screenshots under `apps/web/artifacts/vcs-history/` (desktop and phone) with `MAOCODE_SCREENSHOTS=1`.
@@ -23,38 +23,47 @@ const viewports: ReadonlyArray<Viewport> = [
 
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
-const commit = (project: string, path: Path.Path, fs: FileSystem.FileSystem, file: string, message: string) =>
-  Effect.gen(function* () {
-    yield* fs.writeFileString(path.join(project, file), `${message}\n`)
-    yield* jj({ args: ['describe', '-m', message], cwd: project })
-    yield* jj({ args: ['new'], cwd: project })
-  })
-
 /** The scratch project: its revisions are the ones the panel must draw. */
 const makeProject = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vcs-history-' })
-  const project = path.join(parent, 'app')
+  const project = path.join(parent, 'Atlas')
   const remote = path.join(parent, 'remote.git')
+  const now = yield* Clock.currentTimeMillis
+  const atAge = (minutes: number) => new Date(now - minutes * 60_000).toISOString()
+  const commit = (options: { readonly file: string; readonly message: string; readonly minutes: number }) =>
+    Effect.gen(function* () {
+      yield* fs.writeFileString(path.join(project, options.file), `${options.message}\n`)
+      yield* jj({ args: ['describe', '-m', options.message], cwd: project })
+      yield* jj({ args: ['metaedit', '--author-timestamp', atAge(options.minutes)], cwd: project })
+      yield* jj({ args: ['new'], cwd: project })
+    })
   yield* fs.makeDirectory(path.join(project, 'src'), { recursive: true })
   yield* runChild({ command: 'git', args: ['init', '--bare', '-b', 'main', remote], cwd: parent })
   yield* jj({ args: ['git', 'init'], cwd: project })
-  yield* commit(project, path, fs, 'README.md', 'docs: the project readme')
-  yield* commit(project, path, fs, 'src/app.ts', 'feat(app): the first screen')
-  yield* commit(project, path, fs, 'src/list.ts', 'feat(list): rows with lanes and badges')
+  yield* commit({ file: 'README.md', message: 'docs: the project readme', minutes: 3_720 })
+  yield* commit({ file: 'src/app.ts', message: 'feat(app): the first screen', minutes: 1_620 })
+  yield* commit({ file: 'src/list.ts', message: 'feat(list): rows with lanes and badges', minutes: 330 })
   // A side branch off `feat(app)`, merged back into the trunk.
-  yield* jj({ args: ['new', 'description(substring:"feat(app)")', '-m', 'fix(list): keep rows one line'], cwd: project })
+  yield* jj({ args: ['new', 'description(substring:"feat(app)")', '-m', 'fix(list): keep rows one line'], cwd: project, env: { JJ_TIMESTAMP: atAge(210) } })
   yield* fs.writeFileString(path.join(project, 'src/row.ts'), 'row\n')
   yield* jj({ args: ['bookmark', 'create', 'r3-c7-rail', '-r', '@'], cwd: project })
-  yield* jj({ args: ['new', 'r3-c7-rail', 'description(substring:"feat(list)")', '-m', 'merge: the rail fix'], cwd: project })
+  yield* jj({ args: ['new', 'r3-c7-rail', 'description(substring:"feat(list)")', '-m', 'merge: the rail fix'], cwd: project, env: { JJ_TIMESTAMP: atAge(90) } })
   yield* jj({ args: ['new'], cwd: project })
-  yield* commit(project, path, fs, 'src/graph.ts', 'feat(graph): lanes that turn once')
+  yield* commit({ file: 'src/graph.ts', message: 'feat(graph): lanes that turn once', minutes: 38 })
   yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@-'], cwd: project })
   yield* jj({ args: ['git', 'remote', 'add', 'origin', remote], cwd: project })
-  yield* jj({ args: ['git', 'push', '--bookmark', 'main'], cwd: project })
+  yield* jj({ args: ['git', 'export'], cwd: project })
+  const store = (yield* fs.readFileString(path.join(project, '.jj', 'repo', 'store', 'git_target'))).trim()
+  const objects = path.join(path.resolve(project, '.jj', 'repo', 'store', store), 'objects')
+  yield* fs.writeFileString(path.join(remote, 'objects', 'info', 'alternates'), `${objects}\n`)
+  const trunk = yield* jj({ args: ['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], cwd: project })
+  const remoteRef = yield* runChild({ command: 'git', args: ['--git-dir', remote, 'update-ref', 'refs/heads/main', trunk], cwd: project })
+  assert.strictEqual(remoteRef.exitCode, 0, remoteRef.stderr)
+  yield* jj({ args: ['git', 'fetch', '--remote', 'origin'], cwd: project })
   // An open branch on top of the trunk, not merged yet.
-  yield* jj({ args: ['new', 'main', '-m', 'docs(plans): the history panel'], cwd: project })
+  yield* jj({ args: ['new', 'main', '-m', 'docs(plans): the history panel'], cwd: project, env: { JJ_TIMESTAMP: atAge(12) } })
   yield* fs.writeFileString(path.join(project, 'PLAN.md'), 'plan\n')
   yield* jj({ args: ['bookmark', 'create', 'sb-5-chip-menu', '-r', '@'], cwd: project })
   yield* jj({ args: ['new', 'main'], cwd: project })
@@ -101,7 +110,7 @@ const goToTrunk = (page: Page, panel: Locator) =>
     yield* Effect.promise(() => page.locator('[data-vcs-landmark="trunk"]').click())
   })
 
-const panelIn = (scope: string) => `${scope} #vcs-history-panel[data-vcs="jj"]`
+const graphPanel = '#vcs-history-panel[data-vcs="jj"]'
 
 describe('VCS graph on jj', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -126,13 +135,15 @@ describe('VCS graph on jj', () => {
 
             const selector = yield* paletteWith(page, { query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
             yield* Effect.promise(() => page.locator(selector).first().click())
-            const scope = phone ? 'body' : centerGroup
-            // No thread is focused: the graph reads nothing until a repository is picked; the server's project is offered.
-            yield* seeVisible(page, `${scope} #vcs-history-panel [data-vcs-empty="no-thread"]`, 60_000)
-            yield* Effect.promise(() => page.locator(`${scope} #vcs-history-panel [data-select-field="vcs-history-root"]`).first().click())
-            yield* Effect.promise(() => page.locator('[data-select-option="vcs-history-root"][data-value$="/app"]').first().click())
-            yield* seeVisible(page, `${panelIn(scope)} [data-vcs-rows]`, 60_000)
-            const panel = page.locator(panelIn(scope)).first()
+            yield* seeVisible(page, `${graphPanel} [data-vcs-rows]`, 60_000)
+            yield* seeVisible(page, `${graphPanel} [data-vcs-source="server-project"]:has-text("Atlas")`)
+            const panel = page.locator(graphPanel).first()
+            if (!phone) {
+              // Match the reference graph's ~630 px dock without resizing the browser viewport.
+              const splitter = page.getByRole('separator', { name: 'Resize the left sidebar' })
+              for (let step = 0; step < 6; step += 1) yield* Effect.promise(() => splitter.press('Shift+ArrowRight'))
+              assert.isAtLeast(yield* Effect.promise(() => panel.evaluate(node => node.getBoundingClientRect().width)), 600)
+            }
 
             // Owner round 12: the tab keeps the kind's title; the header's badge says jj reads this repository.
             assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-vcs-kind]').innerText()), 'jj')
@@ -145,13 +156,33 @@ describe('VCS graph on jj', () => {
               )
             // Owner round 8: empty revisions are hidden by default, the current one kept: the other workspaces' fresh heads
             // are not rows until the toggle shows them.
-            yield* seeVisible(page, `${panelIn(scope)} [data-vcs-action="empty"][aria-pressed="true"]`)
+            yield* seeVisible(page, `${graphPanel} [data-vcs-action="empty"][aria-pressed="true"]`)
             assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-workspace="default"]').count()), 1, 'the current one stays')
             assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-workspace="web-ux"]').count()), 0, 'an empty head is hidden')
             yield* paths.shoot(page, `vcs-history/${viewport.name}-00-hidden-empty.png`)
+            if (phone) {
+              const more = panel.getByRole('button', { name: 'More repository actions' })
+              const toolbar = yield* Effect.promise(() =>
+                panel
+                  .locator('[data-vcs-action="more"], [data-select-field="vcs-history-root"]')
+                  .evaluateAll(buttons => buttons.map(button => ({ top: button.getBoundingClientRect().top, height: button.getBoundingClientRect().height }))),
+              )
+              assert.lengthOf(toolbar, 2)
+              assert.isAtMost(
+                Math.max(...toolbar.map(button => button.top)) - Math.min(...toolbar.map(button => button.top)),
+                1,
+                'repository actions fit beside the picker',
+              )
+              assert.isAtLeast(Math.min(...toolbar.map(button => button.height)), 44)
+              yield* Effect.promise(() => more.click())
+              yield* seeVisible(page, '[role="menu"][aria-label="Repository actions"]')
+              yield* Effect.promise(() => page.getByRole('menuitem', { name: 'Push' }).click())
+              yield* seeVisible(page, `${graphPanel} [data-vcs-action="cancel-push"]`)
+              yield* Effect.promise(() => panel.locator('[data-vcs-action="cancel-push"]').click())
+            }
             yield* Effect.promise(() => panel.locator('[data-vcs-action="empty"]').click())
-            yield* seeVisible(page, `${panelIn(scope)} [data-vcs-action="empty"][aria-pressed="false"]`)
-            yield* seeVisible(page, `${panelIn(scope)} [data-workspace="web-ux"]`)
+            yield* seeVisible(page, `${graphPanel} [data-vcs-action="empty"][aria-pressed="false"]`)
+            yield* seeVisible(page, `${graphPanel} [data-workspace="web-ux"]`)
             // Every revision of the view is a row: the trunk, the merge and its side, the open branch, three working copies.
             const rows = yield* Effect.promise(() => panel.locator('[data-vcs-revision]').count())
             assert.isAtLeast(rows, 9)
@@ -172,15 +203,29 @@ describe('VCS graph on jj', () => {
             assert.isAtLeast(widest, 2)
             yield* paths.shoot(page, `vcs-history/${viewport.name}-01-rows.png`)
 
+            // Arrow keys move focus within the history, then Enter opens only the focused revision.
+            const options = panel.getByRole('option')
+            yield* Effect.promise(() => options.first().focus())
+            yield* pressKey(page, 'ArrowDown')
+            yield* Effect.promise(() => options.nth(1).and(panel.locator(':focus')).waitFor({ timeout: 5_000 }))
+            assert.strictEqual(yield* Effect.promise(() => options.nth(1).getAttribute('aria-selected')), 'false', 'Down does not open a revision')
+            yield* pressKey(page, 'ArrowUp')
+            yield* Effect.promise(() => options.first().and(panel.locator(':focus')).waitFor({ timeout: 5_000 }))
+            yield* pressKey(page, 'Enter')
+            yield* Effect.promise(() => options.first().and(panel.locator('[aria-selected="true"]')).waitFor({ timeout: 5_000 }))
+
+            const ageEdges = yield* Effect.promise(() => panel.locator('[data-age]').evaluateAll(ages => ages.map(age => age.getBoundingClientRect().right)))
+            assert.isAtMost(Math.max(...ageEdges) - Math.min(...ageEdges), 1, 'ages align regardless of lane and chip widths')
+
             // The trunk landmark, picked from the target picker, selects `main` and reads its files with `vcs.show`.
             yield* goToTrunk(page, panel)
-            yield* seeVisible(page, `${panelIn(scope)} [data-vcs-file="src/graph.ts"]`, 30_000)
+            yield* seeVisible(page, `${graphPanel} [data-vcs-file="src/graph.ts"]`, 30_000)
             assert.include(yield* Effect.promise(() => panel.locator('[data-vcs-description]').innerText()), 'feat(graph): lanes that turn once')
             yield* paths.shoot(page, `vcs-history/${viewport.name}-02-details.png`)
             // Owner round 8 (item 4): a file's counts come with the details, its patch only once its row is opened.
             assert.match(yield* Effect.promise(() => panel.locator('[data-vcs-file="src/graph.ts"] [data-vcs-counts]').innerText()), /^\+\d+ -\d+$/u)
             yield* Effect.promise(() => panel.locator('[data-vcs-file="src/graph.ts"] > button').click())
-            yield* seeVisible(page, `${panelIn(scope)} [data-vcs-patch="Patch of src/graph.ts"] [data-line="add"]`, 30_000)
+            yield* seeVisible(page, `${graphPanel} [data-vcs-patch="Patch of src/graph.ts"] [data-line="add"]`, 30_000)
             yield* paths.shoot(page, `vcs-history/${viewport.name}-03-patch.png`)
             if (!phone) {
               // Owner round 8 (item 3): DSH's right-click menu. Set bookmark… names the trunk's revision, jj writes it.
@@ -213,17 +258,17 @@ describe('VCS graph on jj', () => {
               yield* Effect.promise(() => page.locator('[data-vcs-row-menu] [data-vcs-menu-item="bookmark"]').click())
               yield* Effect.promise(() => panel.locator('[data-vcs-draft="bookmark"] input').fill('picked-by-menu'))
               yield* Effect.promise(() => panel.locator('[data-vcs-action="save-draft"]').click())
-              yield* seeVisible(page, `${panelIn(scope)} [data-bookmark="picked-by-menu"]`, 30_000)
+              yield* seeVisible(page, `${graphPanel} [data-bookmark="picked-by-menu"]`, 30_000)
               // Owner round 8 (item 3) and round 11: a bookmark dragged onto another revision asks under that row, in
               // words, and moves there (`vcs.bookmark.set`) only once confirmed.
               const destination = panel.locator('[data-vcs-revision]', { hasText: 'feat(app): the first screen' }).first()
               yield* Effect.promise(() => panel.locator('[data-bookmark="picked-by-menu"]').dragTo(destination))
-              const bookmarkCard = `${panelIn(scope)} [data-vcs-revision]:has-text("feat(app): the first screen") [data-vcs-confirm-rewrite="bookmark"]`
+              const bookmarkCard = `${graphPanel} [data-vcs-revision]:has-text("feat(app): the first screen") [data-vcs-confirm-rewrite="bookmark"]`
               yield* seeVisible(page, bookmarkCard, 30_000)
               assert.match(yield* Effect.promise(() => page.locator(bookmarkCard).innerText()), /Move bookmark “picked-by-menu”/u)
               yield* paths.shoot(page, `vcs-history/${viewport.name}-05-confirm-bookmark.png`)
               yield* Effect.promise(() => page.locator(`${bookmarkCard} [data-vcs-action="confirm-rewrite"]`).click())
-              yield* seeVisible(page, `${panelIn(scope)} [data-vcs-revision]:has-text("feat(app): the first screen") [data-bookmark="picked-by-menu"]`, 30_000)
+              yield* seeVisible(page, `${graphPanel} [data-vcs-revision]:has-text("feat(app): the first screen") [data-bookmark="picked-by-menu"]`, 30_000)
               yield* paths.shoot(page, `vcs-history/${viewport.name}-06-dragged-bookmark.png`)
 
               // A revision dragged onto another: the card names the branch that moves; Cancel and Escape leave the
@@ -232,7 +277,7 @@ describe('VCS graph on jj', () => {
                 jj({ args: ['log', '--ignore-working-copy', '--no-graph', '-r', 'parents(sb-5-chip-menu) & web-ux@', '-T', 'change_id'], cwd: project })
               const branch = panel.locator('[data-vcs-revision]', { hasText: 'docs(plans): the history panel' }).first()
               const target = panel.locator('[data-vcs-revision]:has([data-workspace="web-ux"])').first()
-              const rebaseCard = `${panelIn(scope)} [data-vcs-revision]:has([data-workspace="web-ux"]) [data-vcs-confirm-rewrite="rebase"]`
+              const rebaseCard = `${graphPanel} [data-vcs-revision]:has([data-workspace="web-ux"]) [data-vcs-confirm-rewrite="rebase"]`
               yield* Effect.promise(() => branch.locator(':scope > button').dragTo(target))
               yield* seeVisible(page, rebaseCard, 30_000)
               assert.match(
@@ -249,7 +294,7 @@ describe('VCS graph on jj', () => {
               assert.strictEqual(yield* onWebUx(), '', 'nothing moved before the confirm')
               yield* Effect.promise(() => branch.locator(':scope > button').dragTo(target))
               yield* Effect.promise(() => page.locator(`${rebaseCard} [data-vcs-action="confirm-rewrite"]`).click())
-              yield* seeVisible(page, `${panelIn(scope)} [data-vcs-notice]:has-text("Rebased")`, 30_000)
+              yield* seeVisible(page, `${graphPanel} [data-vcs-notice]:has-text("Rebased")`, 30_000)
               assert.notStrictEqual(yield* onWebUx(), '', 'the branch now sits on web-ux')
             }
 

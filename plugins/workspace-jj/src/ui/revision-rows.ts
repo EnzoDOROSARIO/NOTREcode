@@ -5,7 +5,9 @@ import type { VcsGraphLink, VcsRevision } from '../vcs-contracts.ts'
 /**
  * One revision row's drawing, shared by the VCS graph panel (`vcs-history.ts`) and the revision chip's graph
  * (`revision-chip.ts`): its lane graph, its workspace and bookmark badges and its first description line. Each takes the
- * caller's `h`, so both components draw the same lanes from the same `vcs.log` answer.
+ * caller's `h`, so both components draw the same lanes from the same `vcs.log` answer. Rendering adapted from the
+ * owner's dshfiles `@dshfiles/jj-integration` 0.1.0, `revision-graph-cell.tsx` at aa84c7ed3293 (MIT provenance in
+ * `vcs-graph.ts`); the renderer uses maocode's contracts and does not carry over React or Dshx.
  */
 
 const strokes = [
@@ -31,17 +33,18 @@ const fillOf = (color: number) => fills[color % fills.length] ?? ''
 
 /**
  * The graph cell is DSH's: 16 px between lanes and 12 px either side of the outer ones (`graphWidthFor` in dshfiles'
- * revision-graph-cell.tsx), so `16 × lanes + 8` px; a narrow pane draws it at 70 %; past eight lanes they squeeze.
+ * revision-graph-cell.tsx), so `16 × lanes + 8` px. The narrow scale is exactly 75% for every row so lines meet
+ * even when a branch joins and the next row needs fewer lanes. Past eight lanes the graph is squeezed.
  */
 const laneWidths = [
-  css.class({ width: '24px', paneNarrow: { width: '17px' } }),
-  css.class({ width: '40px', paneNarrow: { width: '28px' } }),
-  css.class({ width: '56px', paneNarrow: { width: '39px' } }),
-  css.class({ width: '72px', paneNarrow: { width: '50px' } }),
-  css.class({ width: '88px', paneNarrow: { width: '62px' } }),
-  css.class({ width: '104px', paneNarrow: { width: '73px' } }),
-  css.class({ width: '120px', paneNarrow: { width: '84px' } }),
-  css.class({ width: '136px', paneNarrow: { width: '95px' } }),
+  css.class({ width: '24px', paneNarrow: { width: '18px' } }),
+  css.class({ width: '40px', paneNarrow: { width: '30px' } }),
+  css.class({ width: '56px', paneNarrow: { width: '42px' } }),
+  css.class({ width: '72px', paneNarrow: { width: '54px' } }),
+  css.class({ width: '88px', paneNarrow: { width: '66px' } }),
+  css.class({ width: '104px', paneNarrow: { width: '78px' } }),
+  css.class({ width: '120px', paneNarrow: { width: '90px' } }),
+  css.class({ width: '136px', paneNarrow: { width: '102px' } }),
 ]
 
 const mask = {
@@ -57,7 +60,7 @@ const styles = {
   graph: css.class({ position: 'relative', flex: 'none', alignSelf: 'stretch' }),
   layer: css.class({ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible' }),
   grab: css.class({ cursor: 'grab' }),
-  // The description comes first (owner round 11): the badges take their own width up to half the row, never more.
+  // Ref chips precede the title, but never take more than half of its line.
   badges: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, flex: '0 1 auto', minWidth: 0, maxWidth: '50%', overflow: 'hidden' }),
   badge: css.class({
     display: 'inline-flex',
@@ -79,7 +82,7 @@ const styles = {
     color: 'fg',
     whiteSpace: 'nowrap',
     '&[data-remote]': { borderStyle: 'dashed', borderColor: 'border-strong', color: 'fg-muted' },
-    '&[data-workspace]': { borderColor: 'border-strong', fontFamily: 'sans', color: 'fg-muted' },
+    '&[data-workspace]': { borderColor: 'border', fontFamily: 'sans', color: 'fg-muted' },
     '&[data-workspace][data-current]': { borderColor: 'fg-muted', color: 'fg' },
     paneNarrow: { maxWidth: '96px' },
   }),
@@ -158,8 +161,8 @@ const graphCell = <M>(h: Html.H<M>, revision: VcsRevision) => {
       ]
     if (revision.workingCopy)
       return [
-        circle.key('halo').attr('cx', nodeX).attr('cy', '50%').attr('r', '8.25').attr('stroke-width', '1.5').attr('fill', 'none').class(strokeOf(nodeColor)),
-        circle.key('dot').attr('cx', nodeX).attr('cy', '50%').attr('r', '5.75').class(fillOf(nodeColor)),
+        circle.key('halo').attr('cx', nodeX).attr('cy', '50%').attr('r', '6.75').attr('stroke-width', '1.5').attr('fill', 'none').class(strokeOf(nodeColor)),
+        circle.key('dot').attr('cx', nodeX).attr('cy', '50%').attr('r', '4.5').class(fillOf(nodeColor)),
       ]
     if (revision.workspaces.length > 0)
       return [
@@ -167,7 +170,7 @@ const graphCell = <M>(h: Html.H<M>, revision: VcsRevision) => {
           .key('dot')
           .attr('cx', nodeX)
           .attr('cy', '50%')
-          .attr('r', '6.25')
+          .attr('r', '5.75')
           .attr('stroke-width', '1.5')
           .class(`${fillOf(nodeColor)} ${styles.cutout}`),
       ]

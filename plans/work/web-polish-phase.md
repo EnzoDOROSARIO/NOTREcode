@@ -263,3 +263,14 @@ messages (no new storage). Mentions recalled as references. Scene test + one bro
 Owner answers 2026-12-04: DROPPED the DSH gap row "edit an earlier prompt and re-run" (rewind; not wanted). Tool search
 already exists (agent-loop `deferredTools` + `tools.search`: a small always-on set, plugins' exposed tools found on demand).
 
+### PP13 — flat VCS graph
+
+DECIDED (owner 2026-12-12, VISION 10.145): Adapt the DSH JJ panel's two bars, continuous colored lanes, compact ref
+chips and right-aligned ages to `vcs.log` and the existing VCS operations. Keep the same data and mutation safeguards;
+use 44 px controls on phones and Up/Down plus Enter on revision rows. See
+[reference study](../../docs/research/vcs-graph-2026-12-12.md).
+
+Verified on cachyos with Atlas, a scratch JJ repository: 1280 and 390 px, roving keyboard focus, Enter-to-open,
+right-aligned ages, and the phone overflow's guarded Push. Visual council: three-seat median 8.25; the equal-scale
+Flash follow-up after the Opus changes scored 8.25/8.0. Physical-device and dark-mode captures remain unverified.
+
