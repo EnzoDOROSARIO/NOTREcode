@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel } from '@maocode/kernel'
+import { contribute, definePlugin, Kernel, withInvocation } from '@maocode/kernel'
 import { runKind, runsGet, runsStart, runsWatch } from '@maocode/runs'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, Ref, Schedule, Schema, type Scope, Stream } from 'effect'
@@ -281,7 +281,11 @@ describe('the message queue', () => {
           const run = yield* kernel.invoke(agentRun, { threadId: thread.id })
           yield* Deferred.await(gates.reached)
           const picture = { _tag: 'AttachmentRef' as const, uri: 'fixture://queue-test/shot.png', mediaType: 'image/png', name: 'shot.png', size: 70 }
-          const queued = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'look at this', attachments: [picture] })
+          // Queued by someone other than the process's own caller: the message is posted as them, not as the follower that
+          // sends it (owner 2026-12-11: a queued message read "project" and left its annotations in the composer).
+          const queued = yield* kernel
+            .invoke(agentQueueAdd, { threadId: thread.id, text: 'look at this', attachments: [picture] })
+            .pipe(withInvocation({ participant: { id: 'person-a', kind: 'human' }, scope: {}, correlationId: 'queue-person-a' }))
           assert.deepStrictEqual(queued.queued?.attachments, [picture], 'the queue keeps the picture with the text')
           const next = yield* nextCompleted(run.runId)
           yield* Deferred.succeed(gates.release, undefined)
@@ -289,6 +293,7 @@ describe('the message queue', () => {
           const page = yield* kernel.invoke(messagesList, { thread: thread.id, limit: 500 })
           const sent = page.messages.find(message => message.parts.some(part => part._tag === 'Text' && part.text === 'look at this'))
           assert.deepStrictEqual(sent?.parts, [{ _tag: 'Text', text: 'look at this' }, picture], 'posted whole: the text and its picture')
+          assert.strictEqual(sent?.author.id, 'person-a', 'posted as the person who queued it')
           assert.include(yield* messagesOf(thread.id), 'agent:seen it')
           assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages, [], 'sent once, then gone')
         }),

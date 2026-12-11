@@ -1,4 +1,4 @@
-import { contribute, CurrentInvocation, Kernel, KernelHandle, withInvocation } from '@maocode/kernel'
+import { contribute, CurrentInvocation, Kernel, KernelHandle, ParticipantSchema, withInvocation } from '@maocode/kernel'
 import { runsGet, runsKinds, runsList, runsWatch } from '@maocode/runs/contracts'
 import { type Migration, migrate } from '@maocode/storage'
 import { MessagePart, messagesList, messagesSend } from '@maocode/threads/contracts'
@@ -49,6 +49,10 @@ const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '003-sender',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE message_queue ADD COLUMN sender TEXT`)),
+  },
 ]
 
 const activeStates: ReadonlyArray<string> = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
@@ -62,7 +66,13 @@ interface Row {
   readonly error: string | null
   /** The attachment parts as JSON; null for a text-only message. */
   readonly attachments: string | null
+  /** Who queued it, as JSON: the message is posted as them; null for a row queued before senders were kept. */
+  readonly sender?: string | null
 }
+
+/** The person a queued message is posted as: their own drafts (annotations) join it, and the thread names them. */
+const decodeSender = Schema.decodeUnknownOption(Schema.fromJsonString(ParticipantSchema))
+const encodeSender = Schema.encodeSync(Schema.fromJsonString(ParticipantSchema))
 
 const isQueuedState = Schema.is(QueuedState)
 const decodeAttachments = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(MessagePart)))
@@ -104,7 +114,7 @@ export const queueContributions = Effect.gen(function* () {
   yield* migrate({ plugin: 'agent-queue', migrations })
 
   const list = (threadId: string) =>
-    sql<Row>`SELECT id, thread_id, text, created_at, state, error, attachments FROM message_queue WHERE thread_id = ${threadId} ORDER BY seq`.pipe(
+    sql<Row>`SELECT id, thread_id, text, created_at, state, error, attachments, sender FROM message_queue WHERE thread_id = ${threadId} ORDER BY seq`.pipe(
       Effect.map(rows => rows.map(toMessage)),
     )
 
@@ -115,13 +125,13 @@ export const queueContributions = Effect.gen(function* () {
    */
   const claim = (threadId: string, id: string | undefined) =>
     (id === undefined
-      ? sql<Row>`UPDATE message_queue SET state = 'sending', error = NULL WHERE id = (SELECT id FROM message_queue WHERE thread_id = ${threadId} AND state = 'queued' ORDER BY seq LIMIT 1) AND state = 'queued' RETURNING id, thread_id, text, created_at, state, error, attachments`
-      : sql<Row>`UPDATE message_queue SET state = 'sending', error = NULL WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' RETURNING id, thread_id, text, created_at, state, error, attachments`
+      ? sql<Row>`UPDATE message_queue SET state = 'sending', error = NULL WHERE id = (SELECT id FROM message_queue WHERE thread_id = ${threadId} AND state = 'queued' ORDER BY seq LIMIT 1) AND state = 'queued' RETURNING id, thread_id, text, created_at, state, error, attachments, sender`
+      : sql<Row>`UPDATE message_queue SET state = 'sending', error = NULL WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' RETURNING id, thread_id, text, created_at, state, error, attachments, sender`
     ).pipe(Effect.map(rows => Option.fromUndefinedOr(rows[0])))
 
   /** Removes a row a person took out; one being sent stays, so a send in flight is never cut in half. */
   const remove = (threadId: string, id: string) =>
-    sql<Row>`DELETE FROM message_queue WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' RETURNING id, thread_id, text, created_at, state, error, attachments`.pipe(
+    sql<Row>`DELETE FROM message_queue WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' RETURNING id, thread_id, text, created_at, state, error, attachments, sender`.pipe(
       Effect.map(rows => Option.fromUndefinedOr(rows[0])),
     )
 
@@ -134,7 +144,7 @@ export const queueContributions = Effect.gen(function* () {
       Effect.gen(function* () {
         const rows = yield* sql<
           Row & { readonly seq: number }
-        >`SELECT id, thread_id, text, created_at, state, error, attachments, seq FROM message_queue WHERE thread_id = ${threadId} ORDER BY seq`
+        >`SELECT id, thread_id, text, created_at, state, error, attachments, sender, seq FROM message_queue WHERE thread_id = ${threadId} ORDER BY seq`
         const moving = rows.find(row => row.id === id)
         if (moving === undefined) return { moved: false, messages: rows.map(toMessage) }
         const order = rows.filter(row => row.id !== id)
@@ -174,7 +184,11 @@ export const queueContributions = Effect.gen(function* () {
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const invocation = yield* CurrentInvocation
-      const posted = withInvocation({ ...invocation, correlationId: row.id })
+      // Posted as the person who queued it, not the follower that sends it (owner 2026-12-11: a queued message showed as
+      // "project" and left its annotations behind in the composer).
+      const sender = row.sender === null || row.sender === undefined ? Option.none() : decodeSender(row.sender)
+      const participant = Option.match(sender, { onNone: () => invocation.participant, onSome: found => found })
+      const posted = withInvocation({ ...invocation, participant, correlationId: row.id })
       const attachments = attachmentsOf(row)
       const parts: ReadonlyArray<MessagePart> = row.text === '' ? attachments : [{ _tag: 'Text', text: row.text }, ...attachments]
       const last = yield* lastTurn(row.thread_id)
@@ -242,7 +256,7 @@ export const queueContributions = Effect.gen(function* () {
    */
   const recover = Effect.gen(function* () {
     const kernel = yield* Kernel
-    const sending = yield* sql<Row>`SELECT id, thread_id, text, created_at, state, error, attachments FROM message_queue WHERE state = 'sending'`
+    const sending = yield* sql<Row>`SELECT id, thread_id, text, created_at, state, error, attachments, sender FROM message_queue WHERE state = 'sending'`
     yield* Effect.forEach(
       sending,
       row =>
@@ -305,16 +319,18 @@ export const queueContributions = Effect.gen(function* () {
             if (input.text.trim() === '' && attachments.length === 0)
               return yield* new QueueFailure({ message: 'the message is empty', hint: 'Type a message or attach a picture or file, then queue it.' })
             const attachmentsJson = attachments.length === 0 ? null : encodeAttachments(attachments)
+            const caller = (yield* CurrentInvocation).participant
+            const senderJson = encodeSender(caller)
             // One transaction: the same sender id never stores two rows, and the answer is the row it stored first.
             const stored = yield* sql.withTransaction(
               Effect.gen(function* () {
                 const [existing] =
                   clientId === null
                     ? []
-                    : yield* sql<Row>`SELECT id, thread_id, text, created_at, state, error, attachments FROM message_queue WHERE thread_id = ${input.threadId} AND client_id = ${clientId}`
+                    : yield* sql<Row>`SELECT id, thread_id, text, created_at, state, error, attachments, sender FROM message_queue WHERE thread_id = ${input.threadId} AND client_id = ${clientId}`
                 if (existing !== undefined) return { row: existing, fresh: false }
                 const id = crypto.randomUUID()
-                yield* sql`INSERT INTO message_queue (id, thread_id, text, created_at, seq, client_id, state, attachments) VALUES (${id}, ${input.threadId}, ${input.text}, ${now}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue), ${clientId}, 'queued', ${attachmentsJson})`
+                yield* sql`INSERT INTO message_queue (id, thread_id, text, created_at, seq, client_id, state, attachments, sender) VALUES (${id}, ${input.threadId}, ${input.text}, ${now}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue), ${clientId}, 'queued', ${attachmentsJson}, ${senderJson})`
                 const row: Row = {
                   id,
                   thread_id: input.threadId,
