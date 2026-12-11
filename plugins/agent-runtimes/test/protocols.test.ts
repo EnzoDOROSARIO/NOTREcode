@@ -116,13 +116,36 @@ describe('claude code stream-json', () => {
   // `parent_tool_use_id`, the call answers at once with metadata the CLI says never to quote, and the outcome comes later.
   describe('a background subagent', () => {
     const parent = 'toolu_016MpnVwbwdC95f1fzrjTniB'
-    it('posts the subagent’s tool calls but not its narration or thinking as the agent’s answer', () => {
+    it('keeps the subagent’s narration, tool calls and their answers apart, under its Agent call, never as the agent’s answer', () => {
       const line = (content: ReadonlyArray<Schema.Json>) => ({ type: 'assistant', session_id: 's', parent_tool_use_id: parent, message: { content } })
-      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, line([{ type: 'text', text: 'I could not list the files.' }])), [])
-      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, line([{ type: 'thinking', thinking: 'hmm' }])), [])
-      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, line([{ type: 'tool_use', id: 'toolu_b', name: 'Bash', input: { command: 'find .' } }])), [
-        { _tag: 'ToolCall', callId: 'toolu_b', tool: 'Bash', input: { command: 'find .' } },
+      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, line([{ type: 'text', text: 'I could not list the files.' }])), [
+        { _tag: 'Subagent', parent, activity: { _tag: 'Text', text: 'I could not list the files.' } },
       ])
+      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, line([{ type: 'thinking', thinking: 'hmm' }])), [], 'the CLI prints its thinking redacted')
+      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, line([{ type: 'tool_use', id: 'toolu_b', name: 'Bash', input: { command: 'find .' } }])), [
+        { _tag: 'Subagent', parent, activity: { _tag: 'ToolCall', callId: 'toolu_b', tool: 'Bash', input: { command: 'find .' } } },
+      ])
+      const answered = {
+        type: 'user',
+        session_id: 's',
+        parent_tool_use_id: parent,
+        message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_b', content: 'a.ts' }] },
+      }
+      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, answered), [
+        { _tag: 'Subagent', parent, activity: { _tag: 'ToolResult', callId: 'toolu_b', output: { text: 'a.ts' }, isError: false } },
+      ])
+      const started = {
+        type: 'system',
+        subtype: 'task_started',
+        task_id: 'a1',
+        tool_use_id: parent,
+        task_type: 'local_agent',
+        is_backgrounded: true,
+        session_id: 's',
+      }
+      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, started), [{ _tag: 'Subagent', parent, activity: { _tag: 'Started', background: true } }])
+      // A shell task the subagent started is not a subagent.
+      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, { ...started, task_type: 'local_bash' }), [{ _tag: 'Session', sessionId: 's' }])
       // The main agent's own lines say `parent_tool_use_id: null` and stay its answer.
       assert.deepStrictEqual(
         eventsOf(claudeCodeProtocol, { type: 'assistant', session_id: 's', parent_tool_use_id: null, message: { content: [{ type: 'text', text: 'done' }] } }),

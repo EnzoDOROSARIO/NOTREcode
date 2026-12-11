@@ -71,6 +71,14 @@ const ClaudeLine = Schema.Union([
     status: Schema.String,
     summary: Schema.optionalKey(Schema.String),
   }),
+  // A subagent (`local_agent`) started for the `Agent` call `tool_use_id`, in the background or not.
+  Schema.Struct({
+    type: Schema.Literal('system'),
+    subtype: Schema.Literal('task_started'),
+    tool_use_id: Schema.String,
+    task_type: Schema.Literal('local_agent'),
+    is_backgrounded: Schema.optionalKey(Schema.Boolean),
+  }),
   Schema.Struct({
     type: Schema.Literal('system'),
     subtype: Schema.String,
@@ -158,6 +166,8 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
     const windows = claudeRateLimitWindows(value.rate_limit_info)
     return Option.some(windows.length === 0 ? [] : [{ _tag: 'RateLimits', windows }])
   }
+  if (value.type === 'system' && 'task_type' in value)
+    return Option.some([{ _tag: 'Subagent', parent: value.tool_use_id, activity: { _tag: 'Started', background: value.is_backgrounded ?? false } }])
   if (value.type === 'system' && 'tool_use_id' in value)
     return Option.some([
       {
@@ -173,27 +183,37 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
     return Option.some(events)
   }
   if (value.type === 'assistant') {
-    // A subagent's narration and thinking are not the agent's answer: what it found comes back on its `Agent` call.
-    const subagent = value.parent_tool_use_id != null
+    // A subagent's work is not the agent's answer (what it found comes back on its `Agent` call): it is kept apart, under
+    // that call, as its own transcript. Its thinking is left out, as the CLI prints it redacted.
+    const parent = value.parent_tool_use_id ?? null
     const events: Array<ExternalEvent> = []
     for (const block of value.message.content) {
-      if (block.type === 'text' && !subagent) events.push({ _tag: 'Text', text: block.text })
-      if (block.type === 'thinking' && !subagent) events.push({ _tag: 'Reasoning', text: block.thinking })
+      if (parent !== null) {
+        if (block.type === 'text' && block.text.trim() !== '') events.push({ _tag: 'Subagent', parent, activity: { _tag: 'Text', text: block.text } })
+        if (block.type === 'tool_use')
+          events.push({ _tag: 'Subagent', parent, activity: { _tag: 'ToolCall', callId: block.id, tool: block.name, input: block.input } })
+        continue
+      }
+      if (block.type === 'text') events.push({ _tag: 'Text', text: block.text })
+      if (block.type === 'thinking') events.push({ _tag: 'Reasoning', text: block.thinking })
       if (block.type === 'tool_use') events.push({ _tag: 'ToolCall', callId: block.id, tool: block.name, input: block.input })
     }
     return Option.some(events)
   }
   if (value.type === 'user') {
     if (typeof value.message.content === 'string') return Option.some([])
+    const parent = value.parent_tool_use_id ?? null
     const events: Array<ExternalEvent> = []
-    for (const block of value.message.content)
-      if (block.type === 'tool_result' && !launchedInBackground(block.content))
-        events.push({
-          _tag: 'ToolResult',
-          callId: block.tool_use_id,
-          output: claudeToolOutput(block.content),
-          isError: block.is_error ?? false,
-        })
+    for (const block of value.message.content) {
+      if (block.type !== 'tool_result' || launchedInBackground(block.content)) continue
+      const result: Extract<ExternalEvent, { readonly _tag: 'ToolResult' }> = {
+        _tag: 'ToolResult',
+        callId: block.tool_use_id,
+        output: claudeToolOutput(block.content),
+        isError: block.is_error ?? false,
+      }
+      events.push(parent === null ? result : { _tag: 'Subagent', parent, activity: result })
+    }
     return Option.some(events)
   }
   // `result`: `is_error` carries the CLI's own failure text. The result text itself duplicates the assistant messages,

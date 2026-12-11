@@ -28,6 +28,7 @@ import {
   type McpGatewayServer,
   sessionMarkerKind,
   sessionSpentKind,
+  subagentPartKind,
   type ExternalSpent,
   vibeProtocolId,
   codexProtocolId,
@@ -90,6 +91,9 @@ const partOf = (event: ExternalEvent): MessagePart | undefined => {
       return { _tag: 'ToolCall', callId: event.callId, tool: event.tool, input: event.input }
     case 'ToolResult':
       return { _tag: 'ToolResult', callId: event.callId, output: event.output, isError: event.isError }
+    // Apart from the agent's own rows: the turn's subagent list reads it as that subagent's transcript.
+    case 'Subagent':
+      return { _tag: 'Extension', kind: subagentPartKind, data: { parent: event.parent, activity: event.activity } }
     default:
       return undefined
   }

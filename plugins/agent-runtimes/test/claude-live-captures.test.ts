@@ -212,6 +212,31 @@ describe('recorded claude live sessions', () => {
         }),
       )
 
+    it.effect("real-background-agent: the subagent's start, steps and answer read apart from the agent's, under its Agent call", () =>
+      Effect.gen(function* () {
+        const entries = yield* read('real-background-agent')
+        const events = entries.flatMap(entry =>
+          entry.dir === 'stdout' ? Option.getOrElse(claudeCodeProtocol.parseLine(JSON.stringify(entry.data)), () => []) : [],
+        )
+        const agent = events.find(event => event._tag === 'ToolCall' && event.tool === 'Agent')
+        const callId = agent?._tag === 'ToolCall' ? agent.callId : ''
+        const own = events.flatMap(event => (event._tag === 'Subagent' && event.parent === callId ? [event.activity] : []))
+        assert.deepStrictEqual(
+          own.map(activity =>
+            activity._tag === 'ToolCall' ? `call ${activity.tool}` : activity._tag === 'ToolResult' ? `result ${String(activity.isError)}` : activity._tag,
+          ),
+          ['Started', 'call Bash', 'result false', 'Text'],
+        )
+        assert.deepInclude(own[0] ?? {}, { _tag: 'Started', background: true })
+        assert.isFalse(
+          events.some(event => event._tag === 'ToolCall' && event.tool === 'Bash'),
+          "the subagent's call is not one of the agent's rows",
+        )
+        const answer = events.find(event => event._tag === 'ToolResult' && event.callId === callId)
+        assert.deepInclude(answer ?? {}, { output: { status: 'completed', summary: 'counted' }, isError: false })
+      }),
+    )
+
     it.effect('with stdin closed, the CLI stops its background agent 10 min after the last result; claude-code turns raise that ceiling', () =>
       Effect.gen(function* () {
         const entries = yield* read('background-agent-stdin-closed-long')

@@ -119,10 +119,24 @@ const UsageFields = {
 }
 
 /**
+ * What a CLI's own subagent did (Claude Code's `Agent` call): it started (in the background or not), wrote, called a tool
+ * or got a tool's answer. Its work is not the agent's answer, so it is kept apart under the call that started it.
+ */
+const SubagentActivity = Schema.Union([
+  Schema.TaggedStruct('Started', { background: Schema.Boolean }),
+  Schema.TaggedStruct('Text', { text: Schema.String }),
+  Schema.TaggedStruct('ToolCall', { callId: Schema.String, tool: Schema.String, input: Schema.Json }),
+  Schema.TaggedStruct('ToolResult', { callId: Schema.String, output: Schema.Json, isError: Schema.Boolean }),
+])
+/** The thread message part a CLI subagent's activity is posted as: `{ parent, activity }`, `parent` the starting call's id. */
+export const subagentPartKind = 'agent.subagent'
+
+/**
  * One thing a CLI's JSON event stream said, normalized across CLIs. A line can carry several: an assistant line has
  * text and tool calls, a tool-result line has results, a result line has usage.
  */
 export const ExternalEvent = Schema.Union([
+  Schema.TaggedStruct('Subagent', { parent: Schema.String, activity: SubagentActivity }),
   Schema.TaggedStruct('Session', { sessionId: Schema.String }),
   Schema.TaggedStruct('Model', { model: Schema.String }),
   Schema.TaggedStruct('Text', { text: Schema.String }),
