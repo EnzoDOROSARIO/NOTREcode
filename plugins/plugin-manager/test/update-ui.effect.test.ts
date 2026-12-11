@@ -241,6 +241,28 @@ describe('Update maocode', () => {
     }),
   )
 
+  // Owner 2026-12-11: the rail badge said 6 while the open panel said "up to date": a fetch made elsewhere moved the
+  // badge's 30 s reads, and the panel had read once when it opened.
+  it.effect('panel: follows the answers the badge reads, and a press in flight keeps its own answer', () =>
+    Effect.gen(function* () {
+      const s = yield* panel()
+      s.resolve(LoadStatus, UpdateMessage.Loaded({ status: status(), now }))
+        .expect(Locator.attr('id', 'update-headline'))
+        .toHaveText('maocode is up to date with origin/main')
+        .subscription('status', UpdateMessage.Refreshed({ status: behind, now }))
+        .expect(Locator.attr('id', 'update-headline'))
+        .toHaveText('2 new revisions for maocode: review them, then Update')
+        .click(HtmlLocator.role('button', { name: 'Check for updates' }))
+        .expectExact(FetchUpdates.make())
+        .subscription('status', UpdateMessage.Refreshed({ status: status(), now }))
+        .expect(Locator.attr('id', 'update-headline'))
+        .toHaveText('2 new revisions for maocode: review them, then Update')
+        .resolve(FetchUpdates, UpdateMessage.Loaded({ status: status(), now }))
+        .expect(Locator.attr('id', 'update-headline'))
+        .toHaveText('maocode is up to date with origin/main')
+    }),
+  )
+
   it.effect('panel: a revision id opens its commit page, and stays text when the remote is not GitHub', () =>
     Effect.gen(function* () {
       const s = yield* panel()

@@ -1,15 +1,16 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
+import { queryAnswers } from '@maocode/web-plugin/query-answers'
 import { truncate } from '@maocode/web-plugin/design'
 import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { describeError } from '@maocode/web-plugin/errors'
-import { Clock, Effect, Layer, Schema } from 'effect'
+import { Clock, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { InstallationVersion, installationVersion, type IncomingRevision, UpdateApplied, UpdateStatus } from '../contracts.ts'
 import { UpdateCalls } from './update-calls.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
@@ -32,6 +33,8 @@ export const UpdateMessage = UiSchema.TaggedEnum({
   LoadedVersion: { version: Schema.NullOr(InstallationVersion) },
   /** `now` is the clock at the answer, so "fetched 3 h ago" reads against the same moment in every render. */
   Loaded: { status: UpdateStatus, now: Schema.Int },
+  /** The same answer the rail badge reads (`updatePanel.badge`), as it changes: the panel never shows another count. */
+  Refreshed: { status: UpdateStatus, now: Schema.Int },
   Failed: { message: Schema.String },
   ClickedCheck: {},
   /** Read the checkout again after a read that failed. */
@@ -47,6 +50,18 @@ export const UpdateMessage = UiSchema.TaggedEnum({
 type Message = typeof UpdateMessage.Type
 
 const answer = (status: UpdateStatus) => Effect.map(Clock.currentTimeMillis, now => UpdateMessage.Loaded({ status, now }))
+
+const decodeStatus = Schema.decodeUnknownOption(UpdateStatus)
+
+/**
+ * `installation.updates` as the rail badge reads it (`queryAnswers`: once connected, then every 30 s while visible). The
+ * panel read it once when it opened, so a fetch made elsewhere (another workspace of the same repository, the landing
+ * queue) moved the badge and left the panel saying "up to date" beside it (owner 2026-12-11).
+ */
+const statusAnswers = queryAnswers({ operation: 'installation.updates' }).pipe(
+  Stream.flatMap(answer => Stream.fromIterable(Option.toArray(decodeStatus(answer)))),
+  Stream.mapEffect(status => Effect.map(Clock.currentTimeMillis, now => UpdateMessage.Refreshed({ status, now }))),
+)
 
 /** `installation.updates`: what the checkout is behind, as last fetched. */
 export class LoadStatus extends Command.Service<LoadStatus>()('update-island/LoadStatus', {
@@ -454,6 +469,8 @@ export const UpdateMaocodeNoDeps = UpdateDef.make({
   update: {
     LoadedVersion: ($, { version }) => $.evolve({ version }),
     Loaded: ($, { status, now }) => $.evolve({ status, now, busy: '', error: '' }),
+    // A press in flight answers for itself; a background answer never overwrites what it is about to say.
+    Refreshed: ($, { status, now }) => ($.model.busy === '' ? $.evolve({ status, now }) : $.evolve({})),
     ClickedRetry: $ => $.evolve({ busy: 'read', error: '' }).run(LoadStatus.make()),
     Failed: ($, { message }) => $.evolve({ busy: '', error: message }),
     ClickedCheck: $ => $.evolve({ busy: 'fetch', error: '' }).run(FetchUpdates.make()),
@@ -470,6 +487,7 @@ export const UpdateMaocodeNoDeps = UpdateDef.make({
     ClickedRestart: $ => $.evolve({ busy: 'restart', error: '' }).run(RestartServer.make()),
     Restarted: ($, { restarted }) => $.evolve({ restarted, busy: '', error: '' }),
   },
+  subscriptions: () => [Subscription.make('status', statusAnswers)],
   view: (h, model) =>
     h.div.children(
       h.section
