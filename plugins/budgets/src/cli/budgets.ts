@@ -313,10 +313,8 @@ const showStatus = (options: { readonly id: string | undefined; readonly thread:
     const out = yield* Output
     const width = yield* terminalWidth
     yield* requireBudgets(caller)
-    const statuses = yield* caller.invoke(budgetsStatus, {
-      ...(options.id === undefined ? {} : { id: options.id }),
-      ...(options.thread === undefined ? {} : { thread: options.thread }),
-    })
+    // SAFETY: The literal carries exactly `budgets.status`'s two optional keys, and `exactOptionalPropertyTypes` reads a flag that names neither as "every budget and subject".
+    const statuses = yield* caller.invoke(budgetsStatus, { id: options.id, thread: options.thread } as { readonly id?: string; readonly thread?: string })
     const now = yield* Clock.currentTimeMillis
     const lines = [
       ...heldLines(statuses, width),
