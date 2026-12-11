@@ -2026,6 +2026,24 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           return refusal === undefined ? undefined : { kind, refusal }
         })
       /**
+       * The thread a `runs.list` filter names: the full id, or the unique prefix of at least 8 characters the runs table
+       * prints in its THREAD column, among the threads runs recorded. Anything else filters as typed (and lists nothing).
+       */
+      const resolveThreadId = (raw: string): Effect.Effect<string, RunStateConflict | JournalError> =>
+        Effect.gen(function* () {
+          const resolution = yield* resolveIdPrefix({ raw, candidates: prefix => journal.matchingThreadIds(prefix) })
+          if (resolution._tag === 'Found') return resolution.id
+          if (resolution._tag !== 'Ambiguous') return raw
+          return yield* Effect.fail(
+            new RunStateConflict({
+              runId: resolution.prefix,
+              state: 'waitingApproval',
+              message: `${resolution.candidates.length} threads start with ${resolution.prefix}: ${resolution.candidates.slice(0, 3).join(', ')}`,
+              hint: 'Pass more characters of the thread id you meant.',
+            }),
+          )
+        })
+      /**
        * Resolves the id a caller typed: the full id, or the unique prefix of at least 8 characters that `runs list`
        * prints. An id that matches no run keeps the RunNotFound the implementation would have failed with.
        */
@@ -2200,16 +2218,17 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsList).impl({
           name: 'journal',
           run: input =>
-            Effect.map(
-              journal.listRuns({
+            Effect.gen(function* () {
+              const threadId = input.threadId === undefined ? undefined : yield* resolveThreadId(input.threadId)
+              const rows = yield* journal.listRuns({
                 limit: input.limit ?? 100,
                 states: input.states?.flatMap(state => (state === 'parked' ? parkedStates : [state])),
                 kind: input.kind,
-                threadId: input.threadId,
+                threadId,
                 project: input.project,
-              }),
-              rows => rows.map(summary),
-            ),
+              })
+              return rows.map(summary)
+            }),
         }),
         contribute(runsWatch).impl({ name: 'journal', run: engine.watch }),
         contribute(runsRecover).impl({ name: 'journal', run: engine.recover }),

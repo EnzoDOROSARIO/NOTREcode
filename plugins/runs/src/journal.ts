@@ -321,6 +321,15 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
           ),
         ),
 
+      /** The thread ids runs recorded that start with `prefix`, for the short thread id a runs list prints. */
+      matchingThreadIds: (prefix: string) =>
+        query('matchingThreadIds')(
+          Effect.map(
+            Effect.flatMap(sql`SELECT DISTINCT thread_id AS run_id FROM runs WHERE thread_id >= ${prefix} AND thread_id < ${prefix + '\uffff'}`, decodeRunIds),
+            rows => rows.map(row => row.run_id),
+          ),
+        ),
+
       listRuns: (filter: {
         readonly states?: ReadonlyArray<string> | undefined
         readonly compensations?: ReadonlyArray<string> | undefined

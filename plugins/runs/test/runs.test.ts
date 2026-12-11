@@ -707,6 +707,38 @@ describe('a run id read accepts the prefix a list prints', () => {
   )
 })
 
+describe('runs.list takes the short thread id the runs table prints (qs-2026-12-11b G)', () => {
+  it.live('a thread prefix of 8 characters lists that thread’s runs; a prefix two threads share is refused with both', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const thread = 'feedface-1111-4000-8000-000000000001'
+      const sibling = 'feedface-2222-4000-8000-000000000002'
+      yield* restart({
+        db,
+        use: session =>
+          Effect.gen(function* () {
+            yield* session.kernel.invoke(runsStart, { ...lines(file, 'A'), runId: 'on-thread', threadId: thread })
+            yield* session.kernel.invoke(runsStart, { ...lines(file, 'B'), runId: 'elsewhere', threadId: 'cafe0000-0000-4000-8000-000000000000' })
+            const listed = yield* session.kernel.invoke(runsList, { threadId: thread.slice(0, 8) })
+            assert.deepStrictEqual(
+              listed.map(run => run.runId),
+              ['on-thread'],
+            )
+            assert.deepStrictEqual(
+              (yield* session.kernel.invoke(runsList, { threadId: thread })).map(run => run.runId),
+              ['on-thread'],
+            )
+            yield* session.kernel.invoke(runsStart, { ...lines(file, 'C'), runId: 'on-sibling', threadId: sibling })
+            const ambiguous = yield* Effect.flip(session.kernel.invoke(runsList, { threadId: 'feedface' }))
+            assert.strictEqual(ambiguous._tag, 'RunStateConflict')
+            assert.include(ambiguous.message, thread)
+            assert.include(ambiguous.message, sibling)
+          }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+})
+
 describe('runs.list filters by the word the approval prompts use', () => {
   it.live('--state parked selects the runs waiting for approval or paused, not the settled ones', () =>
     Effect.gen(function* () {
