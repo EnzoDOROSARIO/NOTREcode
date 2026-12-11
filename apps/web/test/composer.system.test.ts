@@ -22,13 +22,15 @@ const seat = '[data-part="composer-seat"]'
 const seatLabels = (page: Page) =>
   Effect.promise(() => page.locator(`${seat} button`).evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
 
-/** The right edge of the seat, in page coordinates: Send's, Stop's and Steer's seats are the same seat. */
-const seatRight = (page: Page) =>
-  Effect.promise(async () => {
-    const box = await page.locator(seat).boundingBox()
-    assert.isNotNull(box, 'the seat is drawn')
-    return box.x + box.width
-  })
+/** The context column opens on the created thread. Measure the seat against its own bar, not the viewport. */
+const seatInset = (page: Page) =>
+  Effect.promise(() =>
+    page.locator(seat).evaluate(element => {
+      const bar = element.closest('[data-part="composer-bar"]')
+      if (bar === null) throw new Error('The seat is not inside the composer bar')
+      return bar.getBoundingClientRect().right - element.getBoundingClientRect().right
+    }),
+  )
 
 /**
  * The composer bar's words a person reads: a key hint inside a screen-reader-only span is a 1 px box, so a hint that
@@ -105,7 +107,7 @@ describe('web: the composer is an Effect UI body the thread view hosts', () => {
 
           // Idle: the right edge is Send's own seat, and it is the only control there.
           assert.deepStrictEqual(yield* seatLabels(page), ['Send'], 'an idle draft has one control at the seat')
-          const idle = yield* seatRight(page)
+          const idle = yield* seatInset(page)
 
           // The run parks on the approval: the draft is empty and the run is going, so the seat itself is Stop.
           yield* fill(page, '#message-draft', 'Write a note')
@@ -114,7 +116,7 @@ describe('web: the composer is an Effect UI body the thread view hosts', () => {
           assert.deepStrictEqual(yield* seatLabels(page), ['Stop'], 'a busy empty draft leaves Stop at the seat, not a disabled Steer')
           assert.strictEqual(yield* Effect.promise(() => page.locator('#send').count()), 0, 'no Steer crowds the seat while there is nothing to steer with')
           assert.strictEqual(yield* Effect.promise(() => page.locator('#steer-now').count()), 0, 'no send-now crowds the seat either')
-          assert.closeTo(yield* seatRight(page), idle, 1, 'Stop takes the seat Send held')
+          assert.closeTo(yield* seatInset(page), idle, 1, 'Stop takes the seat Send held inside the composer')
 
           // Text arrives: the seat becomes Queue (DSH's Enter, `web.busyEnter`), alone on a desktop as DSH's is: a keyboard
           // has Alt+Enter to steer and Mod+Enter to send now, so their buttons draw only for a touch screen.

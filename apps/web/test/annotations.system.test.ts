@@ -21,6 +21,9 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
 
+/** With the thread's context column open, 1280 px no longer gives the conversation room for margin pins. */
+const pinViewport = (viewport: Viewport): Viewport => (viewport.touch === true ? viewport : { ...viewport, width: 1600 })
+
 const passage = 'runs three times before it gives up'
 
 /** Where `text` sits in the agent's answer: the first and last line boxes of its range. */
@@ -134,7 +137,7 @@ describe('web: annotations', () => {
           if (globalThis.process?.env.MAOCODE_SCREENSHOTS === '1')
             yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/annotations`, { recursive: true })
           for (const viewport of viewports) {
-            const page = yield* open(viewport)
+            const page = yield* open(pinViewport(viewport))
             const shoot = (name: string) => paths.shoot(page, `annotations/${name}-${viewport.name}.png`)
             yield* fill(page, '#message-draft', `How does the retry work (${viewport.name})?`)
             yield* press(page, '#message-draft', 'Enter')
@@ -295,7 +298,7 @@ describe('web: annotations', () => {
           if (globalThis.process?.env.MAOCODE_SCREENSHOTS === '1')
             yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/annotations`, { recursive: true })
           for (const viewport of viewports) {
-            const page = yield* open(viewport)
+            const page = yield* open(pinViewport(viewport))
             const shoot = (name: string) => paths.shoot(page, `annotations/${name}-${viewport.name}.png`)
             const answered = Effect.gen(function* () {
               yield* seeText(page, '#messages [data-turn="agent"][data-message-id]', 'then the job is marked failed')
