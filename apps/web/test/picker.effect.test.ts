@@ -69,6 +69,8 @@ describe('the picker draws the shell’s picker state', () => {
       s.expect(Locator.attr('data-value', 'model:scripted/default')).toHaveAttribute('data-selected', 'true')
       s.expect(Locator.attr('data-value', 'model:scripted/default')).toHaveAttribute('data-active', 'true')
       s.expect(Locator.attr('data-value', 'model:anthropic/claude')).toBeAbsent()
+      // Every row says how it pays: a model no account pays for is local.
+      s.expect(Locator.inside(Locator.attr('data-value', 'model:scripted/alt'), Locator.attr('data-part', 'row-left'))).toHaveText('local')
       s.expect(Locator.attr('data-value', 'agent:default')).toBeAbsent()
       s.expect(Locator.attr('data-value', 'agent:reviewer')).toBeAbsent()
       s.click(Locator.attr('data-value', 'model:scripted/alt')).emitted(PickerEvents.Ran({ key: 'model:scripted/alt', effort: null, account: null }))
@@ -156,6 +158,18 @@ describe('the picker draws the shell’s picker state', () => {
       s.expect(Locator.attr('id', 'picker-details-head')).toHaveText('claude-opus-5-5claudeIn useUse for new threads')
       s.expect(Locator.attr('data-account', 'claude-work')).toHaveAttribute('aria-checked', 'true')
       s.expect(Locator.attr('data-account', 'claude-work')).toHaveText('Claude Work73% left')
+      const keyOnly = { ...claudeWork, id: 'mistral-key', name: 'Mistral key', kind: 'api', provider: 'mistral', left: null }
+      s.subscription(
+        'facts',
+        PickerMessage.Received({
+          facts: {
+            ...facts({ agents: [agent('default'), both], accounts: [claudeWork, reserve, keyOnly], models: [model('mistral/codestral', true)] }),
+            ...picked,
+          },
+        }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-value', 'model:mistral/codestral'), Locator.attr('data-part', 'row-left'))).toHaveText('quota unknown')
+      s.subscription('facts', PickerMessage.Received({ facts: { ...facts({ agents: [agent('default'), both], accounts: [claudeWork, reserve] }), ...picked } }))
       // A spent account stays pickable, behind one more press.
       s.click(Locator.attr('data-account', 'claude-reserve'))
       s.expect(Locator.attr('data-account', 'claude-reserve')).toHaveText('Claude ReserveUse anyway? · resets Dec 12')

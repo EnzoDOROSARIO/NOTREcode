@@ -265,7 +265,8 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     phone: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center' },
   }),
-  list: css.class({ minHeight: 0, overflowY: 'auto' }),
+  // The scroll padding keeps a row the keys reach out from under the sticky provider header.
+  list: css.class({ minHeight: 0, overflowY: 'auto', scrollPaddingTop: '44px' }),
   // DSH's and Raycast's section headings: one quiet line naming the account and how it pays, kept in view while its
   // rows scroll under it.
   groupHead: css.class({
@@ -317,8 +318,10 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   name: css.class({ flex: 1, minWidth: 0, fontWeight: 'medium' }),
+  // The model's name gives way last: the account tag shrinks first.
+  rowName: css.class({ flex: '1 0 auto', minWidth: 0, maxWidth: '60%', fontWeight: 'medium' }),
   // DSH's row tag: the account it would run on, then what is left.
-  rowAccount: css.class({ flex: '0 1 auto', minWidth: 0, maxWidth: '14ch', color: 'fg-muted', fontSize: 'sm' }),
+  rowAccount: css.class({ flex: '0 1 auto', minWidth: 0, maxWidth: '14ch', marginLeft: 'auto', color: 'fg-muted', fontSize: 'sm' }),
   chips: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
   // One account per line, DSH's account buttons with maocode's radii: the picked one bordered in the accent.
   chip: css.class({
@@ -356,6 +359,8 @@ const styles = {
   title: css.class({ margin: 0, minWidth: 0, fontSize: 'lg', fontWeight: 'semibold', color: 'fg' }),
   headLine: css.class({ gridColumn: '2', margin: 0, color: 'fg-muted', fontSize: 'md' }),
   inUse: css.class({ gridColumn: '2', display: 'inline-flex', alignItems: 'center', gap: 0.5, margin: 0, color: 'fg', fontSize: 'sm' }),
+  // Use for new threads sits under the title, in the head's text column like In use.
+  start: css.class({ gridColumn: '2', justifySelf: 'start' }),
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75 }),
   sectionHead: css.class({
     display: 'flex',
@@ -386,7 +391,8 @@ const styles = {
   }),
   fix: css.class({ alignSelf: 'flex-start', marginInline: 1, marginBottom: 1.25 }),
   addFallback: css.class({
-    minHeight: '32px',
+    minHeight: '44px',
+    paddingInline: 1,
     display: 'inline-flex',
     alignItems: 'center',
     gap: 0.5,
@@ -451,12 +457,13 @@ const usedForNew = (row: PickerRow, startRoute: ThreadModelRoute | null) => star
 /** The route Use for new threads writes: the row's model, on the account and effort the details show. */
 const startRouteOf = (row: PickerRow, model: PickerModel): ThreadModelRoute | undefined => {
   const effort = selectedRow(row, model.facts) ? model.facts.selectedEffort : ''
-  const payer = payerOf(row, model.facts)
+  const payer = payerOf(row, model.facts, model.query)
   return Option.getOrUndefined(decodeRoute({ model: Picker.runnableId(row), account: payer?.id ?? null, effort: effort === '' ? null : effort }))
 }
 
 /** The account a row would run on: the thread's own on its picked model, else the best usable one. */
-const payerOf = (row: PickerRow, facts: PickerFacts) => Picker.accountFor(row, selectedRow(row, facts) ? (facts.selectedAccount ?? '') : '')
+const payerOf = (row: PickerRow, facts: PickerFacts, query: string) =>
+  Picker.accountFor(row, selectedRow(row, facts) ? (facts.selectedAccount ?? '') : '', query)
 
 /** What an account chip says about paying: percent left, "quota unknown" for a key, or why it cannot run now. */
 const chipQuota = (account: PickerAccount, confirming: boolean) => {
@@ -471,6 +478,20 @@ const chipQuota = (account: PickerAccount, confirming: boolean) => {
 // The day is enough to plan around and keeps the account's name readable beside it; the chip's tooltip has the time.
 const resetDay = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 const resetTime = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+
+/**
+ * What a row says about paying, short: percent left, "quota unknown" for a key, why its account cannot run, "local" for
+ * a model no account pays for, "account unknown" for a CLI whose accounts could not be read.
+ */
+const rowQuota = (row: PickerRow, payer: PickerAccount | undefined): string => {
+  if (payer !== undefined) {
+    if (payer.unavailable !== '') return payer.unavailable
+    return payer.left === null ? 'quota unknown' : `${Math.floor(payer.left)}%`
+  }
+  const first = row.accounts[0]
+  if (first !== undefined) return first.unavailable === '' ? 'quota unknown' : first.unavailable
+  return row.agentId === '' ? 'local' : 'account unknown'
+}
 
 /** A phone draws the details inside the list, under the picked row, so the list keeps the sheet. */
 const phoneScreen = (): boolean => globalThis.matchMedia?.('(max-width: 767px)').matches ?? false
@@ -609,7 +630,7 @@ const PickerNoDeps = PickerDef.make({
     const compact = phoneScreen()
     const rowView = (row: PickerRow) => {
       const isSelected = selectedRow(row, model.facts)
-      const payer = payerOf(row, model.facts)
+      const payer = payerOf(row, model.facts, model.query)
       return h.button
         .key(row.key)
         .attr('id', rowId(row.key))
@@ -628,16 +649,11 @@ const PickerNoDeps = PickerDef.make({
         .on('mouseenter', PickerMessage.Hovered({ key: row.key }))
         .children(
           h.span.class(styles.mark).children(providerIcon(h, { agent: row.agentId, provider: row.provider, model: row.model })),
-          h.span.class(classes(styles.name, truncate)).children(row.label),
-          ...(payer === undefined
+          h.span.class(classes(styles.rowName, truncate)).children(row.label),
+          ...(payer === undefined || row.listModels
             ? []
-            : [
-                h.span.class(classes(styles.rowAccount, truncate)).attr('data-part', 'row-account').children(payer.name),
-                h.span
-                  .class(styles.quota)
-                  .attr('data-part', 'row-left')
-                  .children(payer.left === null ? '' : `${Math.floor(payer.left)}%`),
-              ]),
+            : [h.span.class(classes(styles.rowAccount, truncate)).attr('data-part', 'row-account').children(payer.name)]),
+          ...(row.listModels ? [] : [h.span.class(styles.quota).attr('data-part', 'row-left').children(rowQuota(row, payer))]),
           h.span
             .class(classes(iconMasks.check, styles.mark))
             .style({ visibility: isSelected ? 'visible' : 'hidden' })
@@ -660,7 +676,7 @@ const PickerNoDeps = PickerDef.make({
             ),
         ]
       const chain = model.chains.find(each => each[0] === shown.model)?.slice(1) ?? []
-      const shownPayer = payerOf(shown, model.facts)
+      const shownPayer = payerOf(shown, model.facts, model.query)
       // Fallbacks are the models plugin's: a CLI agent's model never goes through `models.fallbacks`.
       const native = shown.provider !== ''
       return [
@@ -681,7 +697,7 @@ const PickerNoDeps = PickerDef.make({
               : h.button
                   .attr('type', 'button')
                   .attr('id', 'picker-start')
-                  .class(styles.addFallback)
+                  .class(classes(styles.addFallback, styles.start))
                   .attr('data-tip', 'Threads with no pick of their own start on it')
                   .disabled(model.savingStart || !shown.available)
                   .on('click', PickerMessage.PressedUseForNew())

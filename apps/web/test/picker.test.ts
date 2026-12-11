@@ -52,7 +52,7 @@ describe('model picker rows', () => {
     const cliRow = rows.find(row => row.agentId === 'codex')
     const scripted = rows.find(row => row.model === native.id)
     assert(cliRow !== undefined && scripted !== undefined)
-    const base = { currentAgent: 'reviewer', selectedAccount: '', agents: catalog.agents }
+    const base = { currentAgent: 'reviewer', selectedAccount: '', query: '', agents: catalog.agents }
     assert.deepStrictEqual(Picker.choiceOf({ ...base, row: cliRow, account: 'personal' }), {
       agentId: 'codex',
       model: 'codex/gpt-6',
@@ -60,6 +60,16 @@ describe('model picker rows', () => {
       accountName: 'Personal Codex',
     })
     assert.strictEqual(Picker.choiceOf({ ...base, row: cliRow, account: undefined }).account, 'work')
+    assert.strictEqual(
+      Picker.choiceOf({ ...base, row: cliRow, account: undefined, query: 'personal' }).account,
+      'personal',
+      'a search naming an account picks it',
+    )
+    assert.strictEqual(
+      Picker.choiceOf({ ...base, row: cliRow, account: undefined, query: 'reserve' }).account,
+      'work',
+      'a searched spent account is never picked without its confirm',
+    )
     assert.strictEqual(Picker.choiceOf({ ...base, row: scripted, account: undefined, currentAgent: 'codex' }).agentId, 'reviewer')
   })
 

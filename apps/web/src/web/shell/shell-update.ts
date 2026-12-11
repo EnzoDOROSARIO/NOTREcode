@@ -940,6 +940,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           account: message.account ?? undefined,
           currentAgent: item.threadView.agent.id,
           selectedAccount: item.threadView.route?.account ?? '',
+          query: model.picker.query,
           agents: model.picker.agents,
         })
         const effort = Option.getOrNull(pickedEffort(message.effort ?? item.threadView.effort))

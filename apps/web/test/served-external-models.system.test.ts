@@ -197,7 +197,7 @@ describe('the external model choices a served agents list carries', () => {
         const picked = choices.find(row => row.key === 'choice:codex:gpt-5-codex')
         assert(picked !== undefined)
         assert.isTrue(picked.available, 'an id an enabled account lists can be picked')
-        const choice = Picker.choiceOf({ row: picked, account: undefined, currentAgent: 'default', selectedAccount: '', agents: listed })
+        const choice = Picker.choiceOf({ row: picked, account: undefined, currentAgent: 'default', selectedAccount: '', query: '', agents: listed })
         assert.deepStrictEqual(choice, { agentId: 'codex', model: 'codex/gpt-5-codex', account: '', accountName: '' }, 'the pick names its runtime in the id')
         // A served `agent.run` decodes its input: a bare CLI id fails its model Schema there, which an in-process invoke never shows.
         assert.isTrue(Schema.is(ModelId)(choice.model), 'the pick is a model id agent.run accepts')

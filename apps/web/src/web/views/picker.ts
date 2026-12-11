@@ -200,7 +200,12 @@ export class Picker {
    * The account a pick of this row uses unless the person names one: the thread's own when this is its model, else the
    * usable one with the most left (a measured reading before an unknown one), else none.
    */
-  static accountFor(row: PickerRow, selected: string): PickerAccount | undefined {
+  static accountFor(row: PickerRow, selected: string, query = ''): PickerAccount | undefined {
+    // A search that names a usable account ("personal") means that account: the row shows it and a pick runs on it. A
+    // spent one still asks first, from its chip.
+    const terms = query.toLowerCase().split(/\s+/u).filter(Boolean)
+    const searched = row.accounts.find(account => usable(account) && terms.some(term => `${account.name} ${account.id}`.toLowerCase().includes(term)))
+    if (searched !== undefined) return searched
     const own = row.accounts.find(account => account.id === selected && pickable(account))
     if (own !== undefined) return own
     return row.accounts.filter(usable).toSorted((left, right) => (right.left ?? -1) - (left.left ?? -1))[0]
@@ -232,12 +237,13 @@ export class Picker {
     readonly account: string | undefined
     readonly currentAgent: string
     readonly selectedAccount: string
+    readonly query: string
     readonly agents: ReadonlyArray<AgentInfo>
   }) {
     const onCli = input.agents.some(agent => agent.id === input.currentAgent && (agent.external === true || agent.harness != null))
     const native = input.agents.find(agent => agent.external !== true && agent.harness == null && agent.isDefault)?.id ?? ''
     const named = input.row.accounts.find(account => account.id === input.account && pickable(account))
-    const payer = named ?? Picker.accountFor(input.row, input.selectedAccount)
+    const payer = named ?? Picker.accountFor(input.row, input.selectedAccount, input.query)
     return {
       agentId: input.row.agentId === '' ? (onCli ? native : input.currentAgent) : input.row.agentId,
       model: Picker.runnableId(input.row),
