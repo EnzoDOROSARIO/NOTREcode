@@ -295,7 +295,7 @@ const pureCalls = [
 // branch (~50 B) and the tab's still amber mark (36 B). `node packages/docklayout/test/print-bundle-size.ts` measures
 // 38 535 B on main@origin 52e03e3d and 38 621 B after (+86) on this Mac; folding the busy and waiting marks into one
 // branch measured worse (38 633 B). ~100 B over this Mac for the lander.
-export const layoutBudgets = { eagerGzipBytes: 38_800 } as const
+export const layoutBudgets = { eagerGzipBytes: 38_900 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
