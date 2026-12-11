@@ -135,6 +135,7 @@ failing-first (unit when the cause is in-process, system when it needs a real se
 | P4 | (round 1, hmr-break2) A web syntax error logged only "web build failed", nothing named the file or reached the person | `apps/web/test/served-hot-reload.system.test.ts` "a web view saved with a syntax error" | `fix(web): a --hot web build that fails names the file and line…` |
 | B5 | (round 3, hmr-break6) A built-in saved while a core edit's successor booted (after it imported that built-in, before its watchers were live) was lost: the successor replayed core saves only and served the stale code until the next save (~1 s window on the M4) | `apps/web/test/served-hot-reload.system.test.ts` "a built-in saved while the successor still boots is served by that successor" (the successor is held at the watcher module's import by a gate) | `fix(serve): a built-in saved while a --hot successor boots is served` — once its watchers are live the successor reloads every built-in whose server code was saved since `MAOCODE_HOT_SINCE` (a core save still hands over once more instead) |
 | B6 | (round 3, hmr-break6) A memory-bound handover whose successor died left the bound spent for good: `servingAgain` cleared the core mark but not the memory one, so 60 more saves (44 reloads) on the same pid never handed over again | `apps/web/test/served-hot-reload.system.test.ts` "a --hot server whose memory-bound successor died hands over again once it grows past the bound" (the successor is SIGKILLed as it boots) | `fix(runtime): a --hot server whose memory-bound successor died keeps its bound` — `servingAgain` clears both marks |
+| B7 | (round 4, z5-serve, 2026-12-11) After an editor-style atomic save (write a temp file, rename it over the source), the next saves of that file are never served: the first rename reloads, a second rename-save, a plain write and a delete-and-recreate of that path fire nothing until a takeover. Cause, reproduced without maocode on cachyos (Node 24.11.1): Linux recursive `fs.watch` keeps watching the replaced inode and never re-watches the path (`lib/internal/fs/recursive_watch.js`; the same report in [rcf-lite#336](https://github.com/Stravica/rcf-lite/issues/336), worked around in [hyperframes#4346](https://github.com/heygen-com/hyperframes/pull/4346)) | open: a failing-first test in `apps/web/test/served-hot-reload.system.test.ts` (two rename-saves of the launcher, the second served) | open (`packages/runtime/src/hot-plugins.ts`: re-arm the package watch on a rename event, or watch directories non-recursively) |
 
 ## Breaker round 2
 
@@ -152,6 +153,46 @@ lines, pid and RSS before/after, `/health`).
 | R6 | Hours-long memory: 500 plugin reloads and 100 web swaps over an hour | server RSS plateaus (state the plateau); page heap grows at most the documented ~0.3 MB per swapped chunk; preload links do not grow | `ps -o rss=`; CDP `Runtime.getHeapUsage`; `document.querySelectorAll('link[rel=modulepreload]').length` |
 | R7 | A phone (390 px, Playwright mobile emulation) on a weak network (CDP throttling: 400 kbps, 400 ms RTT) during a view swap and a takeover | no reload; the swapped view arrives; the connection bar never stays stuck | screenshots; `load` events; the bar's `data-status` |
 | R8 | An asking CLI turn during a hot takeover: a scripted external CLI turn parked on an approval, then a core edit | the turn runs once; the approval given to the successor is applied once; the CLI child survives the takeover. No keeper is involved: an asking turn never runs under one (`keeperFor` in `plugins/agent-runtimes/src/turn.ts`), so the old server drives it through its drain | `runs.get`; the CLI child's pid; `permission:allow` and the turn's answer each once in `messages.list` |
+
+## Breaker round 4 (2026-12-11, z5-serve, before S7)
+
+On the tip that carries l-z5-serve (main + one `mao serve`), from source on cachyos, scratch home, `--port 0`, the round-1
+recipe (`mao serve --port 0 --hot`, `MAOCODE_WEB_DIST`). Scripts: the helper's `.tmp/breaker*.sh` (not versioned).
+
+| # | Scenario | Result |
+| --- | --- | --- |
+| A | 10 saves of the launcher in 1 s, each a different description | pass: the last one served, 2 reloads, pid and `/health` unchanged |
+| B | a syntax error fixed 200 ms later | pass: the fix served, `health.list` empty |
+| C | an atomic rename-save, then a second one | **break B7**: the first served, the second never |
+| D | delete the launcher's file, put it back | pass (in a fresh server) |
+| E | back to the booted bytes | pass |
+| F | launcher and diagrams saved in one burst | pass: both reloaded |
+| G | a kernel save under `/health` polled every 200 ms | pass: takeover, 0 non-200 polls, the successor serves the earlier launcher edit, `hot: true` recorded, the old pid exits |
+| H | a plain `mao serve` from the same checkout while the hot server serves | pass: `already running` and a link, pid unchanged |
+| I | a built-in save 300 ms after a core save, twice | pass: each served by its successor, no server left behind |
+| J | the core file restored | pass: one takeover, then quiet; RSS 448 MB |
+| K | an open page (1280 px, Chromium) across a web view edit, a core takeover, and the view put back | pass: the view swapped, the takeover moved the pid, 0 `load` events, the window marker and the draft kept, the swapped view still shown, then served back by the successor |
+
+B7 without maocode (Linux, Node 24.11.1 and 24.21.0): the first rename-save prints three `change ui/m.ts` events, the
+second rename-save and the plain write print nothing, a new file prints `rename ui/n.ts`.
+
+```sh
+D=$(mktemp -d) && mkdir -p $D/src/ui && echo a > $D/src/ui/m.ts && cd $D && node -e '
+const fs = require("fs")
+fs.watch("src", { recursive: true }, (event, file) => console.log("event", event, file))
+const save = text => { fs.writeFileSync("src/ui/m.ts.tmp", text); fs.renameSync("src/ui/m.ts.tmp", "src/ui/m.ts") }
+setTimeout(() => { console.log("-- rename save 1"); save("b") }, 500)
+setTimeout(() => { console.log("-- rename save 2"); save("c") }, 1500)
+setTimeout(() => { console.log("-- plain write 3"); fs.writeFileSync("src/ui/m.ts", "d") }, 2500)
+setTimeout(() => { console.log("-- new file 4"); fs.writeFileSync("src/ui/n.ts", "e") }, 3500)
+setTimeout(() => process.exit(0), 4500)'
+```
+
+Next HMR slice: re-arm a package's watch when it reports a rename of a file it already knew, or watch each source
+directory non-recursively (inotify on the directory sees every rename into it); failing-first with two rename-saves of
+the launcher in `served-hot-reload.system.test.ts`, then round 5.
+
+S7 waits: B7 is new, so `--hot` stays opt-in until it is fixed and a round finds nothing new.
 
 ## S6 numbers (2026-12-08, cachyos-x8664-alex, interleaved)
 
@@ -196,7 +237,7 @@ Owner: "with --hot on, why does memory grow ~200 MB and never go back down; is t
 
 ## Resume here
 
-Resume here: round 1 — B1–B4, P4 and P1 (island model carry, option b, `l-r102-hmrp1`) fixed; P3 fixed (`fix(web): release the preload hints…`: 30 swaps, links and listeners flat, chunk heap measured 0.55 MB/swap so the test's stated bound is 0.6 MB/swap + 2 MB); P2 and R3 fixed (`fix(web): swap the new stylesheet in place…`: a token edit takes over, the open page repaints without a reload, and the bar says the server restarted); the `--hot` memory bound landed and S6 is measured (§ S6 numbers, § Memory under `--hot`); then round 2's other scenarios, then S7 (default on).
+Resume here: round 4 (2026-12-11) found B7 (a rename-save blinds the package watch, Node's recursive `fs.watch` on Linux); fix it failing-first, run round 5, then S7 (default on from a source checkout, `--no-hot` to opt out). Rounds 1–3: B1–B6, P1–P4, R3–R4c fixed and landed.
 
 | Slice | Status | Tip (ids in the lead's reports) | Queue |
 | --- | --- | --- | --- |
@@ -207,4 +248,4 @@ Resume here: round 1 — B1–B4, P4 and P1 (island model carry, option b, `l-r1
 | S4 | ready as P1: the swap reset the model; carried through each body's model Schema | — | `l-r102-hmrp1` |
 | S5 | ready: core edit takeover green, red with the core watcher reverted | — | `l-r93-hmr-5` |
 | S6 | measured on cachyos, interleaved 20 pairs per side: off-boot equal to main (Δmedian 0.27 s inside both IQRs), RSS equal 417 MB; `--hot` reload latency 1.33 s median, RSS +295 MB over 50 reloads so the bound takes over | — | with S5 |
-| S7 | after a clean breaker round | — | `l-r93-hmr-7` |
+| S7 | blocked by B7 (round 4, 2026-12-11) | — | `l-z5-hot` |
