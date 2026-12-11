@@ -70,6 +70,9 @@ describe('secret:ALIAS fields and Settings › Secrets (owner r18 #4-5)', () => 
             const box = yield* Effect.promise(() => label.boundingBox())
             assert.isTrue(box !== null && box.height < 32, `the Token label is one line (${box?.width}×${box?.height})`)
             const trigger = tokens.locator('[data-secret-control]').first()
+            // A titled row (`WEB_DEV_TOKEN web-dev · Human`) draws folded; a person opens it before its fields.
+            const row = tokens.locator('[data-setting-item="server.tokens/0"] > summary').first()
+            yield* Effect.promise(() => row.click())
             yield* Effect.promise(() => trigger.waitFor({ timeout: 30_000 }))
             yield* Effect.promise(() => trigger.scrollIntoViewIfNeeded())
             yield* Effect.promise(() => trigger.click())
