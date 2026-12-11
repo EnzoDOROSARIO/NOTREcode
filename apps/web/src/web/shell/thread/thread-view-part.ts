@@ -561,6 +561,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ReceivedEmbeds: { uris: Schema.Array(Schema.String) },
   /** An image a message names could not be read (outside the workspace, missing, too large). */
   UnreadableImage: { uri: Schema.String, reason: Schema.String },
+  /** A drawn picture did not load from `src`: past its read handle's expiry it is read again, else it is unreadable. */
+  BrokeImage: { uri: Schema.String, src: Schema.String },
   /** A plugin's item in the timeline (a revision chip) asked for a panel: the thread panel passes it to the shell. */
   OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
   /** An item of the composer's attachment row now holds `count` things a message carries without words. */
@@ -761,6 +763,31 @@ class LoadThumb extends Command.Service<LoadThumb>()('LoadThumb', { args: { uri:
           Effect.map(dataUrl => ThreadViewMessage.LoadedThumb({ uri, dataUrl })),
           Effect.catch(error => Effect.succeed(ThreadViewMessage.UnreadableImage({ uri, reason: describeError(error) }))),
         )
+    }),
+  )
+}
+
+/**
+ * A picture whose drawn address failed (owner 2026-12-11: "lost" images in the gallery strip). A sent picture's address
+ * carries a read handle that lasts `artifacts.handleTtlSeconds` (5 minutes by default), and the page kept it for as long
+ * as the thread was open: past its expiry it is read again for a fresh handle; an address still valid that fails is a
+ * picture the server cannot give, said as such, so a broken picture is never read in a loop.
+ */
+class RefreshImage extends Command.Service<RefreshImage>()('RefreshImage', {
+  args: { uri: Schema.String, src: Schema.String, threadId: Schema.String },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ uri, src, threadId }) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          const io = yield* attachmentIo
+          if (!io.ImageHandles.expired({ src, now })) return ThreadViewMessage.UnreadableImage({ uri, reason: 'the server did not send this picture' })
+          const dataUrl = yield* io.loadImage(client, { uri, threadId, size: 'thumbnail' })
+          return ThreadViewMessage.LoadedThumb({ uri, dataUrl })
+        }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.UnreadableImage({ uri, reason: describeError(error) }))))
     }),
   )
 }
@@ -1159,6 +1186,7 @@ const layer = Layer.mergeAll(
   LoadReplay.layer,
   LoadReplayPage.layer,
   LoadThumb.layer,
+  RefreshImage.layer,
   LoadFull.layer,
   CreateThread.layer,
   SetThreadFolder.layer,
@@ -1179,6 +1207,7 @@ type ThreadViewServices =
   | ResolveNames
   | LoadEarlier
   | LoadThumb
+  | RefreshImage
   | LoadFull
   | CreateThread
   | SetThreadFolder
@@ -1977,6 +2006,15 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return readNamed(model, message.uris)
     case 'UnreadableImage':
       return only({ ...model, unreadable: { ...model.unreadable, [message.uri]: message.reason } })
+    case 'BrokeImage': {
+      // Only the address a picture is drawn from now: an older one's error arrives after its refresh already landed.
+      if (model.thumbs[message.uri] !== message.src && model.full[message.uri] !== message.src) return only(model)
+      const { [message.uri]: _full, ...full } = model.full
+      return {
+        model: { ...model, full, thumbs: { ...model.thumbs, [message.uri]: '' } },
+        commands: [RefreshImage.make({ uri: message.uri, src: message.src, threadId: model.threadId })],
+      }
+    }
     case 'OpenedPanel':
       return { model, commands: [], out: { _tag: 'OpenPanel', kind: message.kind, params: message.params } }
     case 'SteppedImage': {
@@ -2721,6 +2759,8 @@ const fromTimeline = (event: typeof TimelineEvents.Type): ThreadViewMessage => {
       return ThreadViewMessage.ShowedEarlier()
     case 'OpenedImage':
       return ThreadViewMessage.OpenedImage({ uri: event.uri })
+    case 'BrokeImage':
+      return ThreadViewMessage.BrokeImage({ uri: event.uri, src: event.src })
     case 'PreviewedImage':
       return ThreadViewMessage.PreviewedImage({ uri: event.uri })
     case 'OpenedPanel':
@@ -2833,6 +2873,8 @@ const galleryView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadView
               return inputs.wrap(ThreadViewMessage.OpenedImageMenu({ uri: event.uri, x: event.x, y: event.y }))
             case 'ClosedMenu':
               return inputs.wrap(ThreadViewMessage.ClosedImageMenu())
+            case 'BrokeImage':
+              return inputs.wrap(ThreadViewMessage.BrokeImage({ uri: event.uri, src: event.src }))
             case 'PickedMenu':
               return model.imageMenu === null ? undefined : inputs.wrap(ThreadViewMessage.ActedOnImage({ uri: model.imageMenu.uri, action: event.action }))
           }

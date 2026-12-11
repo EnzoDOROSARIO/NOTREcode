@@ -55,6 +55,8 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   ToggledLines: { messageId: Schema.String },
   ShowedEarlier: {},
   OpenedImage: { uri: Schema.String },
+  /** A picture did not load from `src` (a read handle past its expiry): the thread view asks for a fresh one. */
+  BrokeImage: { uri: Schema.String, src: Schema.String },
   /** A right click on an image (a sent thumbnail, an image a message names): its menu opens at the pointer. */
   OpenedImageMenu: { uri: Schema.String, x: Schema.Number, y: Schema.Number },
   /** A second passed while the turn works: the "Working for 12s" clock reads it. */
@@ -138,6 +140,8 @@ export const TimelineEvents = UiSchema.TaggedEnum({
   ShowedEarlier: {},
   /** A sent image's thumbnail, or an image a message names, was pressed: the thread view opens it in the gallery. */
   OpenedImage: { uri: Schema.String },
+  /** A picture did not load from `src`: the thread view reads it again when its read handle expired. */
+  BrokeImage: { uri: Schema.String, src: Schema.String },
   /** An image a message names is about to be previewed: the thread view reads it if it has not yet. */
   PreviewedImage: { uri: Schema.String },
   /** A right click on an image: the thread view opens its Copy image / Download / Show in Finder menu at the pointer. */
@@ -1209,6 +1213,7 @@ export const Timeline = TimelineDef.make({
     ShowedEarlier: $ => $.emit(TimelineEvents.ShowedEarlier()),
     OpenedImage: ($, { uri }) => $.evolve({ preview: { ...$.model.preview, open: false } }).emit(TimelineEvents.OpenedImage({ uri })),
     OpenedImageMenu: ($, { uri, x, y }) => $.evolve({ preview: { ...$.model.preview, open: false } }).emit(TimelineEvents.OpenedImageMenu({ uri, x, y })),
+    BrokeImage: ($, { uri, src }) => $.emit(TimelineEvents.BrokeImage({ uri, src })),
     HoveredImage: ($, { uri }) =>
       $.model.preview.uri === uri ? $.evolve({}) : $.evolve({ preview: { ...$.model.preview, uri } }).emit(TimelineEvents.PreviewedImage({ uri })),
     RequestedPreview: ($, { trigger }) => $.evolve({ preview: { ...$.model.preview, open: $.model.preview.uri !== '', trigger } }),
@@ -1435,7 +1440,14 @@ export const Timeline = TimelineDef.make({
                     .attr('aria-label', `Open ${file.name}`)
                     .on('click', TimelineMessage.OpenedImage({ uri: file.uri }))
                     .on('contextmenu', ({ x, y }) => TimelineMessage.OpenedImageMenu({ uri: file.uri, x, y }), { preventDefault: true })
-                    .children(h.img.class(styles.image).attr('src', thumb).attr('alt', file.name).attr('data-tip', file.name))
+                    .children(
+                      h.img
+                        .class(styles.image)
+                        .attr('src', thumb)
+                        .attr('alt', file.name)
+                        .attr('data-tip', file.name)
+                        .on('error', TimelineMessage.BrokeImage({ uri: file.uri, src: thumb })),
+                    )
             return h.span
               .key(file.uri)
               .class(styles.chip)

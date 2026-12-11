@@ -43,6 +43,8 @@ const GalleryMessage = UiSchema.TaggedEnum({
   OpenedMenu: { uri: Schema.String, x: Schema.Number, y: Schema.Number },
   PickedMenu: { action: ImageAction },
   ClosedMenu: {},
+  /** A picture did not load from `src`: the thread view asks for a fresh read handle. */
+  BrokeImage: { uri: Schema.String, src: Schema.String },
   /** The picture's own gestures, from `image-zoom.ts`: the scale and the pan they ask for. */
   Zoomed: ZoomedFields,
   Panned: PannedFields,
@@ -57,6 +59,7 @@ const GalleryEvents = UiSchema.TaggedEnum({
   OpenedMenu: { uri: Schema.String, x: Schema.Number, y: Schema.Number },
   PickedMenu: { action: ImageAction },
   ClosedMenu: {},
+  BrokeImage: { uri: Schema.String, src: Schema.String },
 })
 
 const side = css.class({
@@ -225,6 +228,7 @@ export const ImageGallery = GalleryDef.make({
     OpenedMenu: ($, { uri, x, y }) => $.emit(GalleryEvents.OpenedMenu({ uri, x, y })),
     PickedMenu: ($, { action }) => $.emit(GalleryEvents.PickedMenu({ action })),
     ClosedMenu: $ => $.emit(GalleryEvents.ClosedMenu()),
+    BrokeImage: ($, { uri, src }) => $.emit(GalleryEvents.BrokeImage({ uri, src })),
     Zoomed: ($, input) => $.evolve({ zoom: ImageZoom.around(ImageZoom.of($.model.zoom, shownUri($.props)), input) }),
     Panned: ($, input) => $.evolve({ zoom: ImageZoom.panned(ImageZoom.of($.model.zoom, shownUri($.props)), input) }),
     Toggled: ($, input) => $.evolve({ zoom: ImageZoom.toggled(ImageZoom.of($.model.zoom, shownUri($.props)), input) }),
@@ -272,6 +276,7 @@ export const ImageGallery = GalleryDef.make({
                             h.img
                               .class(classes(styles.image, zoom.scale > 1 && styles.zoomed))
                               .attr('src', current.src)
+                              .on('error', GalleryMessage.BrokeImage({ uri: current.uri, src: current.src }))
                               .attr('alt', current.name)
                               .attr('data-gallery-image', current.uri)
                               .attr(
@@ -350,20 +355,23 @@ export const ImageGallery = GalleryDef.make({
                                 .on('click', GalleryMessage.Stepped({ delta: index - h.props.index }))
                                 .on('contextmenu', ({ x, y }) => GalleryMessage.OpenedMenu({ uri: image.uri, x, y }), { preventDefault: true })
                                 .children(
-                                  h.span
-                                    .class(styles.thumbFrame)
-                                    .children(
-                                      image.src === ''
-                                        ? h.span.class(styles.thumbEmpty)
-                                        : h.img.class(styles.thumbImage).attr('src', image.src).attr('alt', '').attr('aria-hidden', 'true'),
-                                      image.place === null
-                                        ? null
-                                        : h.span
-                                            .class(styles.thumbNumber)
-                                            .attr('data-part', 'thumb-number')
-                                            .attr('aria-hidden', 'true')
-                                            .children(String(image.place.number)),
-                                    ),
+                                  h.span.class(styles.thumbFrame).children(
+                                    image.src === ''
+                                      ? h.span.class(styles.thumbEmpty)
+                                      : h.img
+                                          .class(styles.thumbImage)
+                                          .attr('src', image.src)
+                                          .attr('alt', '')
+                                          .attr('aria-hidden', 'true')
+                                          .on('error', GalleryMessage.BrokeImage({ uri: image.uri, src: image.src })),
+                                    image.place === null
+                                      ? null
+                                      : h.span
+                                          .class(styles.thumbNumber)
+                                          .attr('data-part', 'thumb-number')
+                                          .attr('aria-hidden', 'true')
+                                          .children(String(image.place.number)),
+                                  ),
                                 ),
                             ),
                           ),

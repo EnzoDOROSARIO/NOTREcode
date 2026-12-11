@@ -64,6 +64,21 @@ export const pathReadFailure = <E>(error: E, path: string): E | PathImageUnread 
       })
     : error
 
+/** The expiry a read handle's address carries: `?token=<expiresAt>.<signature>` (`artifacts` handles); null for any other. */
+const handleExpiry = (src: string): number | null => {
+  const token = /[?&]token=([^&#]+)/u.exec(src)?.[1]
+  const at = token === undefined ? Number.NaN : Number(decodeURIComponent(token).split('.')[0])
+  return Number.isFinite(at) ? at : null
+}
+
+/** Whether a drawn picture's address is a read handle past its expiry, which a fresh `artifacts.get` replaces. */
+export class ImageHandles {
+  static readonly expired = (input: { readonly src: string; readonly now: number }) => {
+    const at = handleExpiry(input.src)
+    return at !== null && at <= input.now
+  }
+}
+
 export const loadImage = Effect.fn('image load')(function* (
   client: KernelClient['Service'],
   input: { readonly uri: string; readonly threadId: string; readonly size: 'thumbnail' | 'full' },

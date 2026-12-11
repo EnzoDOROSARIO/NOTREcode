@@ -960,3 +960,25 @@ describe('find in thread', () => {
     assert.strictEqual(landed.model.find.matches[landed.model.find.index]?.messageId, 'm41', 'the bar stays on its match')
   })
 })
+
+// Owner 2026-12-11: the gallery's strip showed broken pictures: a sent picture's address carries a read handle that
+// expires after five minutes, and the page kept the address for as long as the thread was open.
+describe('a picture whose address broke', () => {
+  const uri = 'artifact:sha256:ab'
+  const expired = 'http://127.0.0.1:7340/artifacts/sha256%3Aab?token=1000.sig'
+  const withPicture = { ...threadViewInitial('t1', 'Fix login'), thumbs: { [uri]: expired }, full: { [uri]: expired } }
+
+  it('forgets the address it is drawn from and asks for a fresh read, once', () => {
+    const broke = send(withPicture, ThreadViewMessage.BrokeImage({ uri, src: expired }))
+    assert.strictEqual(broke.model.thumbs[uri], '')
+    assert.isUndefined(broke.model.full[uri])
+    assert.deepStrictEqual(argsOf(broke.commands[0]), { uri, src: expired, threadId: 't1' })
+    // The same broken address reported again (the strip and the bubble both drew it) issues nothing more.
+    assert.lengthOf(send(broke.model, ThreadViewMessage.BrokeImage({ uri, src: expired })).commands, 0)
+  })
+
+  it('ignores the error of an address it no longer draws', () => {
+    const fresh = { ...withPicture, thumbs: { [uri]: 'http://127.0.0.1:7340/artifacts/sha256%3Aab?token=9999999999999.sig' } }
+    assert.lengthOf(send({ ...fresh, full: {} }, ThreadViewMessage.BrokeImage({ uri, src: expired })).commands, 0)
+  })
+})
