@@ -13,7 +13,7 @@ import {
   type ExternalReasoningEffort,
   type McpGatewayServer,
 } from '@maocode/agent-runtime-contracts'
-import { KeeperClient } from './keeper/client.ts'
+import { KeeperClient, type Spooled } from './keeper/client.ts'
 import { KeeperTurns } from './keeper/turns.ts'
 import type { KeeperRecord } from './keeper/wire.ts'
 import { terminalEvents } from './protocol-commandcode.ts'
@@ -42,6 +42,8 @@ export interface KeeperOptions {
   readonly attachTimeoutMs: number
   /** The keeper a previous server left for this run: re-attach to it instead of starting a CLI. */
   readonly existing?: KeeperRecord | undefined
+  /** The spool a keeper that is gone left for this run: settle the turn from it instead of starting a CLI. */
+  readonly spooled?: Spooled | undefined
   /**
    * Commits that this turn's CLI may start, before the keeper is told to start it: a turn whose record holds no launch
    * never ran a CLI. Absent: the CLI starts without a record.
@@ -84,7 +86,11 @@ export interface ProcessRequest<E> {
   readonly register: (started: StartedCli) => void
   /** Drops the registration when the process scope closes, however it ended. */
   readonly unregister: () => void
-  readonly onEvents: (events: ReadonlyArray<ExternalEvent>) => Effect.Effect<void, E>
+  /**
+   * The events of one CLI line. `key` names that line for good under a keeper (`<seq>.<part>`): a line applied again after
+   * a crash, before its acknowledgement reached the keeper, carries the same key, so its effects can be made once.
+   */
+  readonly onEvents: (events: ReadonlyArray<ExternalEvent>, key?: string) => Effect.Effect<void, E>
   /** Events of lines an earlier server already handled (a re-attached keeper): rebuild the turn's state, repeat no effect. */
   readonly onReplayed?: ((events: ReadonlyArray<ExternalEvent>) => Effect.Effect<void, E>) | undefined
   readonly keeper?: KeeperOptions | undefined
@@ -235,7 +241,7 @@ export const runExternalProcess = <E>(
       /** The event that closes this protocol's turn (`terminalEvents`), or undefined for one whose stream has no such line. */
       const closing = terminalEvents.get(request.protocol.id)
       const answered = yield* Ref.make(false)
-      const handleLine = (line: string, replay = false) =>
+      const handleLine = (line: string, replay = false, key?: string) =>
         Effect.gen(function* () {
           if (prompt !== undefined && ask !== undefined) {
             const asked = prompt.request(line)
@@ -254,7 +260,7 @@ export const runExternalProcess = <E>(
           }
           yield* Ref.update(seen, count => count + 1)
           if (closing !== undefined && parsed.value.some(event => event._tag === closing)) yield* Ref.set(answered, true)
-          if (!replay) return yield* request.onEvents(parsed.value)
+          if (!replay) return yield* request.onEvents(parsed.value, key)
           if (request.onReplayed !== undefined) yield* request.onReplayed(parsed.value)
         })
       /** Text without notification escapes; a sequence split across chunks is held until it completes. */
@@ -347,8 +353,32 @@ export const runExternalProcess = <E>(
        * The keeper path: start one for this turn (or re-attach to the one a previous server left), follow its lines in
        * order, and on leaving the scope stop the CLI unless this server handed the turn over.
        */
+      /** One keeper line, from a live keeper or its spool: notifications, then each of its CLI lines under its key. */
+      const scanner = makeOscScanner()
+      const keptLine = (line: { readonly seq: number; readonly text: string; readonly replay: boolean }) =>
+        Effect.gen(function* () {
+          const scanned = scanner.push(`${line.text}\n`)
+          const notify = request.onNotifications
+          if (!line.replay && scanned.notifications.length > 0 && notify !== undefined) yield* notify(scanned.notifications)
+          const parts = scanned.text.split('\n').slice(0, -1)
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
+          for (const [index, part] of parts.entries()) yield* handleLine(part, line.replay, `${String(line.seq)}.${String(index)}`)
+        })
+      /**
+       * A keeper that is gone left its spool: apply what no server acknowledged (each line once, by its key) and settle on
+       * the CLI's recorded end. Without one the CLI's outcome is unknown: the turn settles as delivery uncertain.
+       */
+      const spooled = (spool: Spooled) =>
+        Effect.gen(function* () {
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
+          for (const line of spool.lines) yield* keptLine({ ...line, replay: line.seq <= spool.acked })
+          if (spool.exit === null) return { exitCode: null, signal: 'delivery uncertain: the keeper ended before its CLI did, so the turn may be cut short' }
+          yield* Ref.update(stderr, lines => [...lines, ...(spool.exit?.stderr ?? '').split('\n').filter(each => each !== '')].slice(-stderrLines))
+          return { exitCode: spool.exit.exitCode, signal: spool.exit.signal }
+        })
       const kept = (keeper: KeeperOptions) =>
         Effect.gen(function* () {
+          if (keeper.spooled !== undefined) return yield* spooled(keeper.spooled)
           const host = yield* Host
           const record =
             keeper.existing ??
@@ -371,25 +401,21 @@ export const runExternalProcess = <E>(
           yield* Effect.addFinalizer(() => Effect.sync(() => KeeperTurns.release(keeper.runId)))
           // Leaving before the CLI ended stops it unless this server handed the turn over. It runs inside the
           // connection's own scope, before that scope closes the socket: a Kill written after it is never delivered.
-          const stopUnlessHandedOver = Effect.suspend(() => (KeeperTurns.handedOver(keeper.runId) ? Effect.void : Effect.flatten(Ref.get(kill))))
-          const scanner = makeOscScanner()
+          const stopUnlessHandedOver = Effect.suspend(() => (KeeperTurns.handedOver(keeper.runId) ? Effect.void : Effect.flatten(Ref.get(kill)))).pipe(
+            // A keeper that died with its socket never answers the write: leaving the turn must not wait on it.
+            Effect.timeout('5 seconds'),
+            Effect.ignore,
+          )
           const result = yield* KeeperClient.attach({
             record,
             authorize: keeper.authorize ?? Effect.void,
+            onConnected: stop => Ref.set(kill, stop),
             onAttached: attached =>
               Effect.andThen(
                 Ref.set(kill, attached.kill),
                 Effect.sync(() => request.register({ kill: attached.kill, pid: attached.childPid, kept: true })),
               ),
-            onLine: line =>
-              Effect.gen(function* () {
-                const scanned = scanner.push(`${line.text}\n`)
-                const notify = request.onNotifications
-                if (!line.replay && scanned.notifications.length > 0 && notify !== undefined) yield* notify(scanned.notifications)
-                const parts = scanned.text.split('\n')
-                // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
-                for (const part of parts.slice(0, -1)) yield* handleLine(part, line.replay)
-              }),
+            onLine: keptLine,
           }).pipe(
             Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : stopUnlessHandedOver)),
             Effect.scoped,

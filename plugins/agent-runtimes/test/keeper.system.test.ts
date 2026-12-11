@@ -103,7 +103,8 @@ describe('keeper', () => {
         assert.deepStrictEqual(seen, ['authorized', 'pid', 'one', 'two'])
         assert.strictEqual(result.exitCode, 0)
         assert.isTrue(yield* fs.exists(turn.marker))
-        // The keeper leaves once the server said it is done and closed its connection.
+        // The keeper leaves once the server, its receipt stored, says Done.
+        yield* KeeperClient.finish({ home: turn.home, runId: 'run-keeper-test' })
         yield* exited(turn.record.pid)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // A keeper starts as a node process from source: seconds on a loaded machine.
@@ -176,6 +177,56 @@ const stoppedTurn = (stop: (input: { readonly runId: string; readonly drive: Fib
       }).pipe(Effect.scoped),
     )
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+describe('the keeper spool', () => {
+  it.live(
+    "keeps every line and the CLI's end until the server says Done after its receipt, then removes it and exits",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const turn = yield* fakeTurn({ attachTimeoutMs: 10_000 })
+        const result = yield* KeeperClient.attach({
+          record: turn.record,
+          authorize: Effect.void,
+          onAttached: () => Effect.void,
+          onLine: () => Effect.void,
+        }).pipe(Effect.scoped)
+        assert.strictEqual(result.exitCode, 0)
+        // The CLI ended and its server left without Done: the keeper still runs, and its spool holds the whole turn.
+        const host = yield* Host
+        assert.isTrue(yield* host.isAlive(turn.record.pid), 'the keeper waits for the receipt')
+        const spooled = Option.getOrThrow(yield* KeeperClient.readSpool({ home: turn.home, runId: 'run-keeper-test' }))
+        assert.deepStrictEqual(
+          spooled.lines.map(line => line.text),
+          ['one', 'two'],
+        )
+        // The last Ack may still be on its way: an unacknowledged line is applied again by its key, never twice.
+        assert.isAtLeast(spooled.acked, 1)
+        assert.strictEqual(spooled.exit?.exitCode, 0)
+        yield* KeeperClient.finish({ home: turn.home, runId: 'run-keeper-test' })
+        yield* exited(turn.record.pid)
+        assert.isFalse(yield* fs.exists(KeeperClient.spoolOf({ path, home: turn.home, runId: 'run-keeper-test' })))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    40_000,
+  )
+
+  it.live(
+    'a keeper nobody finishes leaves its spool when it gives up',
+    () =>
+      Effect.gen(function* () {
+        const turn = yield* fakeTurn({ attachTimeoutMs: 300 })
+        yield* KeeperClient.attach({ record: turn.record, authorize: Effect.void, onAttached: () => Effect.void, onLine: () => Effect.void }).pipe(
+          Effect.scoped,
+        )
+        yield* exited(turn.record.pid)
+        const spooled = Option.getOrThrow(yield* KeeperClient.readSpool({ home: turn.home, runId: 'run-keeper-test' }))
+        assert.strictEqual(spooled.lines.length, 2)
+        assert.isNotNull(spooled.exit)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    40_000,
+  )
+})
 
 describe('a turn under a keeper', () => {
   // A kernel boot, a keeper started from source and a CLI, on a loaded machine.

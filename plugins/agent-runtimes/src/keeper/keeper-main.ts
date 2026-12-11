@@ -16,13 +16,23 @@ import {
   Ref,
   Schedule,
   Schema,
+  Semaphore,
   Stdio,
   Stream,
   SubscriptionRef,
 } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { Socket } from 'effect/socket'
-import { decodeClientFrame, encodeKeeperFrame, encodeKeeperRecord, type KeeperFrame, KeeperSpec, socketLines } from './wire.ts'
+import {
+  decodeClientFrame,
+  encodeKeeperFrame,
+  encodeKeeperRecord,
+  encodeSpoolEntry,
+  type KeeperFrame,
+  KeeperSpec,
+  type SpoolEntry,
+  socketLines,
+} from './wire.ts'
 
 /**
  * The keeper: one small process per external CLI turn (plans/03-harness.md, zero-downtime restart). It owns the CLI child
@@ -77,6 +87,18 @@ const program = Effect.gen(function* () {
   const killed = yield* Deferred.make<void>()
   /** The CLI once it started, or null when it could not (`ended` then says why). */
   const spawned = yield* Deferred.make<ChildProcessSpawner.ChildProcessHandle | null>()
+  /**
+   * The spool: every entry is appended before any server can see it, so whatever a server applied is on disk, and a turn
+   * whose server and keeper both died still finds its lines and its end. One writer at a time keeps the order.
+   */
+  const spoolLock = yield* Semaphore.make(1)
+  const appendSpool = (entry: SpoolEntry) =>
+    spoolLock
+      .withPermits(1)(fs.writeFileString(spec.spool, `${encodeSpoolEntry(entry)}\n`, { flag: 'a', mode: 0o600 }))
+      .pipe(
+        // A spool that cannot be written loses the crash recovery, not the turn: the live connection still carries every line.
+        Effect.catch(error => Effect.logWarning('the keeper could not write its spool', { error: error.message })),
+      )
 
   const spawnCli = Effect.gen(function* () {
     const child = yield* spawner.spawn(
@@ -98,7 +120,8 @@ const program = Effect.gen(function* () {
       Stream.runForEach(line =>
         Effect.suspend(() => {
           lines.push(line)
-          return SubscriptionRef.set(printed, lines.length)
+          const seq = lines.length
+          return Effect.andThen(appendSpool({ _tag: 'Line', seq, text: line }), SubscriptionRef.set(printed, seq))
         }),
       ),
       Effect.ignore,
@@ -125,6 +148,7 @@ const program = Effect.gen(function* () {
         // Every line the CLI printed is kept before its end is announced.
         yield* Fiber.join(pump)
         yield* Fiber.join(pumpErr)
+        yield* appendSpool({ _tag: 'Exit', exitCode: exit.exitCode, signal: exit.signal, stderr: [...stderr] })
         yield* Deferred.succeed(ended, exit)
       }),
     )
@@ -167,7 +191,10 @@ const program = Effect.gen(function* () {
             const decoded = decodeClientFrame(yield* Queue.take(frames))
             if (Option.isNone(decoded)) continue
             const frame = decoded.value
-            if (frame._tag === 'Ack') yield* Ref.update(acked, at => Math.max(at, frame.seq))
+            if (frame._tag === 'Ack' && frame.seq > (yield* Ref.get(acked))) {
+              yield* Ref.set(acked, frame.seq)
+              yield* appendSpool({ _tag: 'Ack', seq: frame.seq })
+            }
             if (frame._tag === 'Launch') yield* Deferred.succeed(launch, undefined)
             if (frame._tag === 'Kill') {
               yield* Deferred.succeed(killed, undefined)
@@ -180,7 +207,8 @@ const program = Effect.gen(function* () {
             }
             if (frame._tag === 'Done') yield* Deferred.succeed(finished, undefined)
           }
-        })
+          // The server closed the connection: the session ends, so the keeper counts it gone.
+        }).pipe(Effect.catchCause(() => Effect.void))
         let sent = hello.value.after
         const sendUpTo = (count: number) =>
           Effect.gen(function* () {
@@ -215,7 +243,9 @@ const program = Effect.gen(function* () {
   const address = server.address
   if (address._tag !== 'InetAddressV4' && address._tag !== 'InetAddressV6')
     return yield* new KeeperStartFailed({ message: 'the keeper bound no loopback TCP address', hint: 'Retry the turn; a keeper listens on 127.0.0.1 only.' })
-  yield* Effect.forkScoped(server.run(socket => Effect.forkDetach(session(socket))))
+  // Sessions live in the keeper's own scope: when it leaves, their connections close with it and the process exits.
+  const keeperScope = yield* Effect.scope
+  yield* Effect.forkScoped(server.run(socket => Effect.forkIn(session(socket), keeperScope)))
   yield* fs.makeDirectory(path.dirname(spec.record), { recursive: true, mode: 0o700 })
   const host = yield* Host
   const staged = `${spec.record}.${String(host.pid)}`
@@ -244,6 +274,8 @@ const program = Effect.gen(function* () {
     Effect.catch(error => Effect.as(Deferred.succeed(ended, { exitCode: null, signal: `the CLI could not start: ${error.message}` }), null)),
   )
   yield* Deferred.succeed(spawned, child)
+  // A Kill that arrived between Launch and the spawn found no CLI to stop: stop it now.
+  if (child !== null && (yield* Deferred.isDone(killed))) yield* Effect.forkScoped(stopCli(child))
   yield* Ref.set(lastSeen, yield* Clock.currentTimeMillis)
   if (child !== null) yield* writeRecord(child.pid)
 
@@ -259,6 +291,8 @@ const program = Effect.gen(function* () {
     Effect.as(Effect.andThen(Deferred.await(killed), Deferred.await(ended)), 'killed' as const),
   ])
   if (outcome === 'abandoned' && child !== null && !(yield* Deferred.isDone(ended))) yield* stopCli(child)
+  // Only a server that stored the turn's receipt says Done: until then the spool is the turn's evidence.
+  if (outcome === 'done') yield* spoolLock.withPermits(1)(fs.remove(spec.spool)).pipe(Effect.ignore)
   yield* leave
 })
 

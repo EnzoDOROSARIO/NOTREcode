@@ -155,14 +155,23 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
    launches it, and that keeper exits without running the CLI instead of answering nobody.
 2. The server attaches with the token and reads the lines in order; it acknowledges each one once it applied it (posted
    the message, recorded usage), and a line is applied uninterruptibly, so a server that leaves stops between two lines.
-3. A server that hands its port over calls `agent.external.handover`: its keeper turns detach instead of stopping their
+   Each message a keeper line posts is keyed by run, line and position (its correlation id, as the native loop's
+   `postOnce`), so a line applied again after a crash between its post and its acknowledgement posts nothing twice.
+3. Turn-end delivery: the keeper appends every line, acknowledgement and the CLI's end to
+   `<home>/agent-runtimes/keepers/<run>.spool.jsonl` before any server sees them. The CLI's end does not finish the
+   keeper: the turn stores its receipt first, then tells the keeper `Done` (`KeeperClient.finish`), which removes the
+   spool and exits. A server that dies before that leaves the keeper running, and a keeper that then gives up (or dies)
+   leaves its spool: the next drive re-attaches to the keeper or settles the turn from the spool, applying only the
+   unacknowledged lines. A spool without the CLI's end settles the turn as "delivery uncertain". After `runs.recover`,
+   a boot sweep removes the spools of runs that already settled.
+4. A server that hands its port over calls `agent.external.handover`: its keeper turns detach instead of stopping their
    CLI, and the drain stops waiting for them, so the old server exits at once. The successor's `runs.recover` drives
    the run again; the turn finds the keeper's record and re-attaches instead of starting a CLI. It replays the lines
    the old server acknowledged without posting, publishing or recording anything (that rebuilds the session, the step
    count and the model), then applies the rest live. An interrupt (`agent.interrupt`, a stop that is not a handover)
    still stops the CLI through the keeper.
-4. Golden rule 13: a keeper is titled `mao keeper <run> for <home>`, exits once its CLI ended and the attached server
-   said it is done, and stops its CLI and exits when no server attached for `keeperAttachTimeoutMs`; it removes its record and the
+5. Golden rule 13: a keeper is titled `mao keeper <run> for <home>`, exits once its CLI ended and a server said it is
+   done (after the turn's receipt), and stops its CLI and exits when no server attached for `keeperAttachTimeoutMs`; it removes its record and the
    directories the turn handed it (pictures, an instructions scope). The CLI ledger never records a keeper's CLI, so
    the next boot re-attaches to it rather than stopping it.
 

@@ -20,6 +20,12 @@ export const KeeperSpec = Schema.Struct({
   stdin: Schema.NullOr(Schema.String),
   /** Where the keeper writes its `KeeperRecord`; it removes the file when it exits. */
   record: Schema.String,
+  /**
+   * Where the keeper appends every line, acknowledgement and the CLI's end (`SpoolEntry`), before any server sees them.
+   * It is removed only on `Done`, which a server sends once the turn's receipt is stored: a keeper that leaves without
+   * one leaves its spool for the next drive (or the boot sweep) to settle the turn from.
+   */
+  spool: Schema.String,
   owner: Owner,
   /** How long the keeper waits for a server with nobody attached: then it stops the CLI and exits (golden rule 13). */
   attachTimeoutMs: Schema.Int,
@@ -89,6 +95,16 @@ export const socketLines = Effect.fn('keeper socket open')(function* (socket: So
   )
   return { lines, write: (line: string) => Effect.ignore(writer.write(encoder.encode(`${line}\n`))) }
 })
+
+/** One line of a keeper's spool: a CLI stdout line, the highest line a server acknowledged, or how the CLI ended. */
+const SpoolEntry = Schema.Union([
+  Schema.TaggedStruct('Line', { seq: Schema.Int, text: Schema.String }),
+  Schema.TaggedStruct('Ack', { seq: Schema.Int }),
+  Schema.TaggedStruct('Exit', { exitCode: Schema.NullOr(Schema.Int), signal: Schema.NullOr(Schema.String), stderr: Schema.Array(Schema.String) }),
+])
+export type SpoolEntry = typeof SpoolEntry.Type
+export const encodeSpoolEntry = Schema.encodeSync(Schema.fromJsonString(SpoolEntry))
+export const decodeSpoolEntry = Schema.decodeUnknownOption(Schema.fromJsonString(SpoolEntry))
 
 export const encodeClientFrame = Schema.encodeSync(Schema.fromJsonString(ClientFrame))
 export const decodeClientFrame = Schema.decodeUnknownOption(Schema.fromJsonString(ClientFrame))

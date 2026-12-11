@@ -13,7 +13,19 @@ import {
 } from '@maocode/agent-loop'
 import { EventBus } from '@maocode/events-bus'
 import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
-import { RunStateConflict, runKind, runsCancel, runsGet, runsList, runsRecord, runsRetry, runsStart, type RunSummary, runsWatch } from '@maocode/runs'
+import {
+  RunStateConflict,
+  runKind,
+  runsCancel,
+  runsGet,
+  runsList,
+  runsRecord,
+  runsRecover,
+  runsRetry,
+  runsStart,
+  type RunSummary,
+  runsWatch,
+} from '@maocode/runs'
 import { messagesSend, ThreadArchived, threadsGet } from '@maocode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
@@ -218,6 +230,33 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       const installed = yield* Effect.cachedWithTTL(cliInstalled({ fs: fileSystem, path })(binary), '1 minute')
       const kind = externalTurnKindOf(definition.id)
       const keeperHome = (yield* CliLedger).home
+      /**
+       * The boot sweep, once `runs.recover` re-drove the runs this home left running (each settles from its keeper or its
+       * spool): a spool whose run of this runtime has settled, or no longer exists, is the leftover of a crash between the
+       * receipt and `finish`, and is removed with its record.
+       */
+      const sweepSpools = Effect.gen(function* () {
+        if (keeperHome === null) return
+        const kernel = yield* Kernel
+        const directory = path.dirname(KeeperClient.spoolOf({ path, home: keeperHome, runId: 'any' }))
+        const names = yield* fileSystem.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+        const runIds = names.filter(name => name.endsWith('.spool.jsonl')).map(name => name.slice(0, -'.spool.jsonl'.length))
+        yield* Effect.forEach(
+          runIds,
+          runId =>
+            Effect.gen(function* () {
+              if (Option.isSome(yield* KeeperClient.find({ home: keeperHome, runId }))) return
+              const detail = yield* kernel.invoke(runsGet, { runId }).pipe(Effect.option)
+              if (Option.isSome(detail) && (detail.value.kind !== kind || !RunStates.isTerminal(detail.value.state))) return
+              yield* KeeperClient.finish({ home: keeperHome, runId })
+            }),
+          { discard: true },
+        )
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+        Effect.catchCause(cause => Effect.logWarning('the keeper spool sweep did not finish; it runs again at the next boot', { cause })),
+      )
       // Before any turn of this boot: groups a killed server left running are stopped, and every new one is written down.
       const ledger = yield* makeCliLedger({ fs: fileSystem, path, runtime: definition.id, scope: forkScope })
       const body = externalTurnBody({
@@ -550,6 +589,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               if (Option.isSome(kept)) yield* KeeperClient.stop(kept.value).pipe(Effect.timeout('15 seconds'), Effect.ignore)
               return output
             }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem), Effect.provideService(Path.Path, path)),
+        }),
+        contribute(runsRecover).observe({
+          name: `${definition.id}-keeper-spools`,
+          tap: event => (event._tag === 'Succeeded' ? sweepSpools : Effect.void),
         }),
         // The native interrupt expects an `agent.turn`; this one handles external turns without replacing it.
         contribute(agentInterrupt).around({

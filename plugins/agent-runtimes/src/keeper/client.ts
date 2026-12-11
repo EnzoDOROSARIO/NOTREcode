@@ -5,6 +5,7 @@ import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import {
   decodeKeeperFrame,
   decodeKeeperRecord,
+  decodeSpoolEntry,
   encodeClientFrame,
   encodeKeeperSpec,
   type KeeperFrame,
@@ -19,8 +20,20 @@ import {
  * installation home, readable by its owner only.
  */
 
-const recordOf = (options: { readonly path: Path.Path; readonly home: string; readonly runId: string }) =>
-  options.path.join(options.home, 'agent-runtimes', 'keepers', `${options.runId.replace(/[^\w.-]/gu, '_')}.json`)
+const keeperFile = (options: { readonly path: Path.Path; readonly home: string; readonly runId: string }, suffix: string) =>
+  options.path.join(options.home, 'agent-runtimes', 'keepers', `${options.runId.replace(/[^\w.-]/gu, '_')}${suffix}`)
+
+const recordOf = (options: { readonly path: Path.Path; readonly home: string; readonly runId: string }) => keeperFile(options, '.json')
+
+/** The keeper's spool for a run (`SpoolEntry` lines), beside its record; it outlives the keeper until the turn settles. */
+const spoolOf = (options: { readonly path: Path.Path; readonly home: string; readonly runId: string }) => keeperFile(options, '.spool.jsonl')
+
+/** What a keeper's spool holds: its CLI's lines, the highest one a server acknowledged, and how the CLI ended if it did. */
+export interface Spooled {
+  readonly lines: ReadonlyArray<{ readonly seq: number; readonly text: string }>
+  readonly acked: number
+  readonly exit: { readonly exitCode: number | null; readonly signal: string | null; readonly stderr: string } | null
+}
 
 /**
  * How this build starts a keeper: the source entry beside this module in a checkout, else the running bundle or compiled
@@ -64,7 +77,7 @@ const find = Effect.fn('keeper find')(function* (options: { readonly home: strin
  */
 const start = Effect.fn('keeper start')(function* (
   spawner: ChildProcessSpawner.ChildProcessSpawner['Service'],
-  spec: Omit<KeeperSpec, 'record'> & { readonly home: string; readonly listenTimeoutMs: number },
+  spec: Omit<KeeperSpec, 'record' | 'spool'> & { readonly home: string; readonly listenTimeoutMs: number },
 ) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -73,14 +86,16 @@ const start = Effect.fn('keeper start')(function* (
   if (command === undefined) return yield* keeperFailure('this build cannot start a keeper process')
   const [program = '', ...args] = command
   const record = recordOf({ path, home: spec.home, runId: spec.runId })
+  const spool = spoolOf({ path, home: spec.home, runId: spec.runId })
   yield* fs.remove(record).pipe(Effect.ignore)
+  yield* fs.remove(spool).pipe(Effect.ignore)
   const { home: _home, listenTimeoutMs: _listenTimeoutMs, ...rest } = spec
   const keeperPid = yield* Effect.scoped(
     Effect.gen(function* () {
       const child = yield* spawner.spawn(
         ChildProcess.make(program, args, { cwd: spec.cwd, detached: true, stdin: 'pipe', stdout: 'ignore', stderr: 'ignore', extendEnv: true }),
       )
-      yield* Stream.run(Stream.make(new TextEncoder().encode(`${encodeKeeperSpec({ ...rest, record })}\n`)), child.stdin)
+      yield* Stream.run(Stream.make(new TextEncoder().encode(`${encodeKeeperSpec({ ...rest, record, spool })}\n`)), child.stdin)
       yield* child.unref
       return child.pid
     }),
@@ -110,12 +125,15 @@ const start = Effect.fn('keeper start')(function* (
  * one); `onAttached` then gets the CLI's pid. `onLine` gets each line with `replay: true` when an earlier server already
  * acknowledged it (rebuild state, repeat nothing) and `false` when it is new; each is acknowledged once handled, and
  * handling is uninterruptible, so a server that is handing over stops between two lines. `kill` asks the keeper to stop
- * the CLI; leaving the scope without it only detaches.
+ * the CLI; leaving the scope without it only detaches. The CLI's end returns without `Done`: the keeper keeps its spool
+ * until the turn stored its receipt and calls `finish`.
  */
 const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
   readonly record: KeeperRecord
   readonly onLine: (line: { readonly seq: number; readonly text: string; readonly replay: boolean }) => Effect.Effect<void, E>
   readonly onAttached: (attached: { readonly childPid: number | null; readonly kill: Effect.Effect<void> }) => Effect.Effect<void>
+  /** How to stop the CLI, as soon as the keeper answered: a server leaving before `Launched` still stops what it launched. */
+  readonly onConnected?: ((kill: Effect.Effect<void>) => Effect.Effect<void>) | undefined
   readonly authorize: Effect.Effect<void, F>
 }) {
   const { dialKeeper } = yield* Effect.promise(() => import('./node.ts'))
@@ -138,6 +156,7 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
   const welcome = yield* next
   if (welcome._tag !== 'Welcome') return yield* keeperFailure('the keeper of this turn did not answer as a keeper')
   const kill = conn.write(encodeClientFrame({ _tag: 'Kill' }))
+  if (options.onConnected !== undefined) yield* options.onConnected(kill)
   if (welcome.childPid === null) {
     yield* options.authorize
     yield* conn.write(encodeClientFrame({ _tag: 'Launch' }))
@@ -157,10 +176,7 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
       )
       continue
     }
-    if (frame._tag === 'Exit') {
-      yield* conn.write(encodeClientFrame({ _tag: 'Done' }))
-      return { exitCode: frame.exitCode, signal: frame.signal, stderr: frame.stderr.join('\n') }
-    }
+    if (frame._tag === 'Exit') return { exitCode: frame.exitCode, signal: frame.signal, stderr: frame.stderr.join('\n') }
   }
 })
 
@@ -189,4 +205,54 @@ const stop = Effect.fn('keeper stop')(function* (record: KeeperRecord) {
   )
 })
 
-export const KeeperClient = { start, find, attach, stop, recordOf } as const
+/**
+ * The spool a keeper left for a run whose keeper is gone (its server died, then it was abandoned): the lines in order, the
+ * highest acknowledged one, and the CLI's end if it was recorded. None when there is no spool.
+ */
+const readSpool = Effect.fn('keeper spool read')(function* (options: { readonly home: string; readonly runId: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const text = yield* fs.readFileString(spoolOf({ path, home: options.home, runId: options.runId })).pipe(Effect.option)
+  if (Option.isNone(text)) return Option.none<Spooled>()
+  const lines: Array<{ readonly seq: number; readonly text: string }> = []
+  let acked = 0
+  let exit: Spooled['exit'] = null
+  for (const raw of text.value.split('\n')) {
+    // A torn last line (the keeper died mid-write) is not an entry: what precedes it still is.
+    const entry = decodeSpoolEntry(raw)
+    if (Option.isNone(entry)) continue
+    const each = entry.value
+    if (each._tag === 'Line' && each.seq === lines.length + 1) lines.push({ seq: each.seq, text: each.text })
+    if (each._tag === 'Ack') acked = Math.max(acked, each.seq)
+    if (each._tag === 'Exit') exit = { exitCode: each.exitCode, signal: each.signal, stderr: each.stderr.join('\n') }
+  }
+  return Option.some<Spooled>({ lines, acked, exit })
+})
+
+/**
+ * Settles a run's keeper once its turn stored the receipt: tells a live keeper `Done` (it removes its spool and exits) and
+ * removes the spool and record a dead one left. Idempotent: a replayed turn calls it again for nothing.
+ */
+const finish = Effect.fn('keeper finish')(function* (options: { readonly home: string; readonly runId: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const live = yield* find(options)
+  if (Option.isSome(live)) {
+    const { dialKeeper } = yield* Effect.promise(() => import('./node.ts'))
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const socket = yield* dialKeeper(live.value.port)
+        const conn = yield* socketLines(socket)
+        // Reading opens the connection; it ends when the keeper, done, closes it.
+        const closed = yield* Effect.forkScoped(Stream.runDrain(conn.lines))
+        yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: live.value.token, after: 0 }))
+        yield* conn.write(encodeClientFrame({ _tag: 'Done' }))
+        yield* Fiber.join(closed)
+      }),
+    ).pipe(Effect.timeout('10 seconds'), Effect.ignore)
+  }
+  yield* fs.remove(spoolOf({ path, home: options.home, runId: options.runId })).pipe(Effect.ignore)
+  if (Option.isNone(yield* find(options))) yield* fs.remove(recordOf({ path, home: options.home, runId: options.runId })).pipe(Effect.ignore)
+})
+
+export const KeeperClient = { start, find, attach, stop, finish, readSpool, recordOf, spoolOf } as const

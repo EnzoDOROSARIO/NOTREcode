@@ -151,7 +151,7 @@ export class ExternalReceipt {
    */
   static lostDispatch(intent: ExternalTurnIntent): ExternalAgentFailure {
     return new ExternalAgentFailure({
-      message: `this ${intent.agent} turn was dispatched (intent ${intent.nonce}) and its outcome was never journaled, so a CLI may already have run: this turn starts nothing`,
+      message: `delivery uncertain: this ${intent.agent} turn was dispatched (intent ${intent.nonce}) and its outcome was never journaled, so a CLI may already have run: this turn starts nothing`,
       hint: freshTurnHint(intent.threadId),
     })
   }

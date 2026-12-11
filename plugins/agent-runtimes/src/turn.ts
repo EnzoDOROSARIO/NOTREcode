@@ -1,5 +1,5 @@
 import { Host } from '@maocode/host'
-import type { AgentEvent } from '@maocode/agent-loop'
+import { type AgentEvent, postOnce } from '@maocode/agent-loop'
 import { questionsAsk, questionsList, questionsWithdraw } from '@maocode/agent-loop/questions'
 import { type Invocation, type InvokeError, Kernel, withInvocation } from '@maocode/kernel'
 import type { TerminalNotification } from '@maocode/inbox/osc'
@@ -35,7 +35,7 @@ import { externalStep, ExternalReceipt, ExternalTurnReceipt, type ExternalTurnIn
 import { ExternalThreadHistory } from './history.ts'
 import { McpGatewayServers } from './mcp-gateway.ts'
 import { publishAgentOsc } from './notification.ts'
-import { KeeperClient } from './keeper/client.ts'
+import { KeeperClient, type Spooled } from './keeper/client.ts'
 import { type CliAnswer, type CliQuestion, type KeeperOptions, type PermissionRequest, runExternalProcess, type StartedCli } from './process.ts'
 import { cliModel } from './protocols.ts'
 import { runCodexAppServerTurn } from './protocol-codex-app-server.ts'
@@ -434,10 +434,18 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       return { ...change, via: { machine, account: yield* Ref.get(currentAccount) } }
     })
 
-    const post = (parts: ReadonlyArray<MessagePart>) => {
+    /**
+     * Posts one message of the turn. `key` makes it once: a keeper line applied again after a crash, before the keeper
+     * received its acknowledgement, finds the message it already posted under that key instead of posting it twice.
+     */
+    const post = (parts: ReadonlyArray<MessagePart>, key?: string) => {
       const [first, ...rest] = parts
       if (first === undefined) return Effect.void
       const nonEmpty: [MessagePart, ...Array<MessagePart>] = [first, ...rest]
+      if (key !== undefined)
+        return Effect.asVoid(
+          postOnce({ threadId: input.threadId, parts: nonEmpty, key: `${runId}:${key}`, as }).pipe(withInvocation(as), Effect.provideService(Kernel, kernel)),
+        )
       return Effect.asVoid(kernel.invoke(messagesSend, { thread: input.threadId, parts: nonEmpty }).pipe(withInvocation(as)))
     }
 
@@ -449,11 +457,17 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
 
     /**
      * Applies a CLI's events in stream order. `live` false replays lines an earlier server already applied (a re-attached
-     * keeper): the turn's state is rebuilt, nothing is posted, published or recorded twice.
+     * keeper): the turn's state is rebuilt, nothing is posted, published or recorded twice. `key` names the line under a
+     * keeper, and each message it posts is keyed from it (`<line>/<n>`), so the line is applied once even across a crash.
      */
-    const applyEvents = (events: ReadonlyArray<ExternalEvent>, live: boolean) =>
+    const applyEvents = (events: ReadonlyArray<ExternalEvent>, live: boolean, key?: string) =>
       Effect.gen(function* () {
         const effect = <E, R>(each: Effect.Effect<void, E, R>) => (live ? each : Effect.void)
+        let posted = 0
+        const postKeyed = (parts: ReadonlyArray<MessagePart>) => {
+          posted += 1
+          return post(parts, key === undefined ? undefined : `${key}/${String(posted)}`)
+        }
         const parts: Array<MessagePart> = []
         // Events are applied in stream order: a session marker or usage line must land before the parts on the same line.
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
@@ -463,7 +477,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const previous = yield* Ref.get(sessionId)
             yield* Ref.set(sessionId, event.sessionId)
             if (event.sessionId !== previous)
-              yield* effect(post([{ _tag: 'Extension', kind: sessionMarkerKind, data: markerData(event.sessionId, yield* Ref.get(currentAccount)) }]))
+              yield* effect(postKeyed([{ _tag: 'Extension', kind: sessionMarkerKind, data: markerData(event.sessionId, yield* Ref.get(currentAccount)) }]))
             continue
           }
           if (event._tag === 'Model') {
@@ -502,17 +516,24 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const current = yield* Ref.get(sessionId)
             // The session's new total rides beside its marker, so the next turn resuming it records only its own spend.
             if (event.ledger === 'session' && current !== null)
-              yield* post([
-                {
-                  _tag: 'Extension',
-                  kind: sessionSpentKind,
-                  data: {
-                    agent: input.agent,
-                    sessionId: current,
-                    spent: { inputTokens: event.inputTokens, outputTokens: event.outputTokens, cachedTokens: event.cachedTokens, costMicros: event.costMicros },
+              yield* effect(
+                postKeyed([
+                  {
+                    _tag: 'Extension',
+                    kind: sessionSpentKind,
+                    data: {
+                      agent: input.agent,
+                      sessionId: current,
+                      spent: {
+                        inputTokens: event.inputTokens,
+                        outputTokens: event.outputTokens,
+                        cachedTokens: event.cachedTokens,
+                        costMicros: event.costMicros,
+                      },
+                    },
                   },
-                },
-              ])
+                ]),
+              )
             if ((spent.inputTokens === 0 && spent.outputTokens === 0 && spent.costMicros === 0) || !live) continue
             const account = yield* Ref.get(currentAccount)
             yield* kernel
@@ -574,9 +595,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           }
           parts.unshift(...(change === undefined ? [stamp] : [stamp, { _tag: 'Extension' as const, kind: modelChangePartKind, data: change }]))
         }
-        yield* effect(post(parts))
+        yield* effect(postKeyed(parts))
       })
-    const onEvents = (events: ReadonlyArray<ExternalEvent>) => applyEvents(events, true)
+    const onEvents = (events: ReadonlyArray<ExternalEvent>, key?: string) => applyEvents(events, true, key)
     const onReplayed = (events: ReadonlyArray<ExternalEvent>) => applyEvents(events, false)
 
     /**
@@ -771,8 +792,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       // A turn that asks mid-turn never starts under a keeper: attaching would take a CLI whose stdin cannot be answered.
       if (askPermission !== undefined && deps.protocol.permissionPrompt !== undefined) return Option.none<ExternalProcessResult>()
       const record = yield* KeeperClient.find({ home: deps.keeperHome, runId }).pipe(withPlatform)
-      if (Option.isNone(record)) return Option.none<ExternalProcessResult>()
-      yield* Ref.set(currentAccount, record.value.account)
+      // No keeper runs, but one left its spool (its server and then it went away): the turn settles from that.
+      const spool = Option.isSome(record) ? Option.none<Spooled>() : yield* KeeperClient.readSpool({ home: deps.keeperHome, runId }).pipe(withPlatform)
+      if (Option.isNone(record) && Option.isNone(spool)) return Option.none<ExternalProcessResult>()
+      const account = Option.isSome(record) ? record.value.account : null
+      yield* Ref.set(currentAccount, account)
       yield* Ref.set(currentHost, 'local')
       const result = yield* runExternalProcess(deps.spawner, {
         binary: deps.binary,
@@ -793,14 +817,15 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         keeper: {
           home: deps.keeperHome,
           runId,
-          account: record.value.account,
+          account,
           cleanup: [],
           attachTimeoutMs: deps.keeperAttachTimeoutMs,
-          existing: record.value,
+          existing: Option.getOrUndefined(record),
+          spooled: Option.getOrUndefined(spool),
           authorize: authorizeLaunch,
         },
       }).pipe(withPlatform)
-      return Option.some({ ...result, ranOn: 'local', account: record.value.account, failedAccounts: [] })
+      return Option.some({ ...result, ranOn: 'local', account, failedAccounts: [] })
     })
 
     /** One CLI process per account, until one is not refused or the attempts run out. */
@@ -1140,6 +1165,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         }),
       { output: ExternalTurnReceipt },
     )
+    // The receipt is stored: only now may the keeper drop its spool and exit. A crash before this line leaves the keeper
+    // (or its spool) for the next drive to settle the turn from; a replay of a settled turn finishes it again, harmlessly.
+    if (deps.keeperHome !== null && scope.mode !== 'replay')
+      yield* KeeperClient.finish({ home: deps.keeperHome, runId }).pipe(
+        withPlatform,
+        Effect.catchCause(cause => Effect.logWarning('the keeper of a settled turn was not finished; the boot sweep removes its spool', { cause })),
+      )
     const settled = ExternalReceipt.read(receipt)
     if (Option.isNone(settled)) return yield* ExternalReceipt.unreadableReceipt({ runId, threadId: input.threadId })
     // A cancel that arrived while the CLI ran applies here, before its outcome is interpreted.
