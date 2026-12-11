@@ -357,13 +357,45 @@ const incomingView = UpdateDef.fragment((h, _model: UpdateModel, status: UpdateS
   )
 })
 
+/**
+ * The checkout's head when the server runs another build: an update landed in the checkout, and the server keeps the
+ * code it started with until a restart (owner 2026-12-11: the card read the server's commit, 3 h old, as a stale answer).
+ */
+const checkoutAhead = (model: UpdateModel, version: InstallationVersion): string | null => {
+  const head = model.status?.checkout?.head ?? null
+  if (head === null || version.commit === null) return null
+  return version.commit.startsWith(head) || head.startsWith(version.commit) ? null : head
+}
+
 /** What this installation runs, VS Code's About line: the version, the commit it was built from (linked), and its age. */
-const versionView = UpdateDef.fragment((h, model: UpdateModel, version: InstallationVersion) =>
+const versionView = UpdateDef.fragment((h, model: UpdateModel, version: InstallationVersion) => {
+  const ahead = checkoutAhead(model, version)
+  return h.div.children(
+    versionLine(h, model, version),
+    ahead === null
+      ? []
+      : h.div
+          .class(styles.head)
+          .attr('id', 'update-restart-needed')
+          .children(
+            h.p.class(panelClasses.note).attr('role', 'status').children(`The checkout is at ${ahead}: restart the server to run it.`),
+            // An update applied here offers its own Restart server below.
+            model.restarted === null && model.applied === null
+              ? Button(h, { props: { type: 'button', disabled: model.busy !== '' }, onPress: UpdateMessage.ClickedRestart() })
+                  .attr('data-update-action', 'restart-running')
+                  .class(buttonClasses.secondarySm)
+                  .children(model.busy === 'restart' ? 'Restarting…' : 'Restart server')
+              : [],
+          ),
+  )
+})
+
+const versionLine = UpdateDef.fragment((h, model: UpdateModel, version: InstallationVersion) =>
   h.p
     .class(styles.version)
     .attr('id', 'update-version')
     .children(
-      h.span.class(styles.versionName).children(`maocode ${version.version}`),
+      h.span.class(styles.versionName).children(`Running maocode ${version.version}`),
       version.commit === null
         ? []
         : version.commitUrl === null

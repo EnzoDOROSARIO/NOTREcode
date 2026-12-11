@@ -370,7 +370,7 @@ describe('Update maocode', () => {
         UpdateMessage.Failed({ message: 'PluginOperationFailed: git rev-parse --short=8 HEAD exited with 128: fatal: not a git repository' }),
       )
         .expect(Locator.attr('id', 'update-version'))
-        .toHaveText(/^maocode 0\.3\.0/)
+        .toHaveText(/^Running maocode 0\.3\.0/)
         .expect(Locator.inside(Locator.attr('id', 'update-version'), HtmlLocator.role('link', { name: 'a1b2c3d4' })))
         .toHaveAttribute('href', installed.commitUrl ?? '')
         .expect(Locator.attr('id', 'update-unreadable'))
@@ -392,6 +392,24 @@ describe('Update maocode', () => {
     }),
   )
 
+  // Owner 2026-12-11: after an update the card still named the commit the server started from, 3 h old, and read as a
+  // stale answer next to newer revisions.
+  it.effect('panel: a server running an older build than the checkout says so, with Restart server', () =>
+    Effect.gen(function* () {
+      const s = yield* panel()
+      s.resolve(LoadStatus, UpdateMessage.Loaded({ status: status(), now }))
+        .expect(Locator.attr('id', 'update-restart-needed'))
+        .toBeAbsent()
+      const moved = yield* panel()
+      moved
+        .resolve(LoadStatus, UpdateMessage.Loaded({ status: status({ checkout: { ...checkout, head: 'f00dcafe' } }), now }))
+        .expect(Locator.attr('id', 'update-restart-needed'))
+        .toHaveText(/The checkout is at f00dcafe: restart the server to run it\./)
+        .expect(Locator.inside(Locator.attr('id', 'update-restart-needed'), HtmlLocator.role('button', { name: 'Restart server' })))
+        .toExist()
+    }),
+  )
+
   /** The scenes the viewer photographs decode as the operations' own outputs and draw through the panel's messages. */
   it.effect('scene fixtures: the populated scene leads with its version and lists its four revisions', () =>
     Effect.gen(function* () {
@@ -406,7 +424,7 @@ describe('Update maocode', () => {
       s.resolve(LoadVersion, UpdateMessage.LoadedVersion({ version }))
         .resolve(LoadStatus, UpdateMessage.Loaded({ status: waiting, now }))
         .expect(Locator.attr('id', 'update-version'))
-        .toHaveText(/^maocode 0\.3\.0/)
+        .toHaveText(/^Running maocode 0\.3\.0/)
         .expect(Locator.inside(Locator.attr('id', 'update-incoming'), Locator.tag('li')))
         .toHaveCount(4)
     }),
