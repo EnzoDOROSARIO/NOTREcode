@@ -872,7 +872,15 @@ const styles = {
     phone: { ...guideBand.phone, left: '-15px' },
   }),
   /** An open turn's work: the box its sticky header is held in, so the header lets go once the turn scrolls past. */
-  foldGroup: css.class({ display: 'flex', flexDirection: 'column', gap: 'inherit', minWidth: 0 }),
+  foldGroup: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'inherit',
+    minWidth: 0,
+    // The turn's line runs down the gutter its rows' glyphs sit in: the agent's words between those rows start where the
+    // rows' labels nearly do, so the line never strikes through their first letters (owner 2026-12-11).
+    '& > [data-turn="agent"]': { paddingLeft: 2.5 },
+  }),
   /**
    * An open fold's header stays at the top of the timeline while its turn's rows scroll under it: the full width and opaque,
    * so nothing shows through or beside it, and sticky on a phone too, where a closed line's hit area is `relative`. It is

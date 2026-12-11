@@ -133,6 +133,19 @@ describe('web: an expanded turn folds back in one press', () => {
             assert.strictEqual(line.hidden, 'true', 'a reader hears the header, not the line')
             assert.strictEqual(line.drawn, '1px', 'the drawn line stays 1 px wide')
             assert.isAtLeast(line.height, line.group / 2, 'the line runs most of the group it marks')
+            // Owner 2026-12-11: the line ran through the first letter of the agent's words between the calls. Those words
+            // start right of it, where the rows' labels do.
+            const clearance = yield* Effect.promise(() =>
+              page.locator('[data-part="fold-group"]').evaluate(group => {
+                const rule = group.querySelector('[data-part="fold-guide"]')?.getBoundingClientRect()
+                const words = group.querySelector('[data-turn="agent"]')
+                const range = document.createRange()
+                if (words !== null) range.selectNodeContents(words)
+                const first = range.getClientRects()[0]
+                return { rule: rule === undefined ? 0 : rule.left + rule.width / 2, words: first?.left ?? 0 }
+              }),
+            )
+            assert.isAbove(clearance.words, clearance.rule + 4, "the agent's words start clear of the line")
             if (viewport.touch === true) assert.isAtLeast(line.width, 44, 'the line keeps a 44 px hit area on a phone')
             else assert.isAtLeast(line.width, 9, 'the line has a pointer-sized band')
             yield* Effect.promise(() => guide.hover())
