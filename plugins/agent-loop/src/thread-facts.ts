@@ -86,11 +86,14 @@ const inProject = Effect.fn('threads count in project')(function* (threads: Read
   return inside.filter(Boolean).length
 })
 
-/** The thread list's Working count (`threads.counts`): threads with a turn queued, running, waiting or parked. */
+/**
+ * The thread list's Working count (`threads.counts`): threads with a turn queued, running, waiting, parked or waiting on
+ * the person; the list draws that last kind under Needs you and takes it out of Active itself.
+ */
 const workingCount = (project: string | undefined) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
-    const active = yield* kernel.invoke(runsList, { kind: turnRunKind, states: ['queued', 'running', 'waiting', 'parked'], limit: 500 })
+    const active = yield* kernel.invoke(runsList, { kind: turnRunKind, states: ['queued', 'running', 'waiting', 'waitingApproval', 'parked'], limit: 500 })
     return yield* inProject([...new Set(active.flatMap(run => (run.threadId === null ? [] : [run.threadId])))], project)
   }).pipe(Effect.orElseSucceed(() => 0))
 
