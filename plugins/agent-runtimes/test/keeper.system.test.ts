@@ -5,10 +5,11 @@ import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, Stream } f
 import { ChildProcessSpawner } from 'effect/process'
 import { agentRun } from '@maocode/agent-loop'
 import { Kernel } from '@maocode/kernel'
-import { runsApprove, runsCancel, runsGet, runsWatch } from '@maocode/runs'
+import { runsApprove, runsCancel, runsGet, runsRecover, runsWatch } from '@maocode/runs'
 import { approvalsPlugin } from '@maocode/tools-core'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { KeeperClient } from '../src/keeper/client.ts'
+import { KeeperTurns } from '../src/keeper/turns.ts'
 import { decodeKeeperRecord } from '../src/keeper/wire.ts'
 import { messagesOf, scratch, session, textOf } from './harness.ts'
 
@@ -394,4 +395,75 @@ describe('a turn that asks, under a keeper', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     40_000,
   )
+
+  /**
+   * qs-remote-2026-12-11 #1: a server restart (takeover) while the CLI waited on its approval card. The new server's
+   * drive re-attached to the keeper, but without a way to answer: Allow was journaled, nothing reached the CLI, the keeper
+   * stopped it 30 s later and the run read `running` forever.
+   */
+  it.live(
+    'a hand-over while the CLI asks: the new server answers the card through the keeper and the run completes',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const host = yield* Host
+        const plugins = [approvalsPlugin({ defaultMode: 'ask' })]
+        const asked = yield* session(
+          { ...dirs, mode: 'claude', keepers: true, plugins },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'hand-over while asking' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'write hello' }] })
+            const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code' })
+            yield* kernel.stream(runsWatch, { runId: started.runId }).pipe(
+              Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'waitingApproval'),
+              Stream.take(1),
+              Stream.runDrain,
+            )
+            // The old server hands its turns over and stops: the keeper and its waiting CLI stay.
+            KeeperTurns.handOver()
+            return { threadId: thread.id, runId: started.runId }
+          }).pipe(Effect.scoped),
+        )
+        const record = yield* keeperRecordOf(dirs.home, asked.runId)
+        yield* Effect.addFinalizer(() => host.signalGroup({ pid: record.childPid ?? 0, signal: 'SIGKILL' }).pipe(Effect.ignore))
+        const settled = yield* session(
+          { ...dirs, mode: 'claude', keepers: true, plugins },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* Effect.forkChild(kernel.invoke(runsRecover, {}))
+            yield* kernel
+              .invoke(runsGet, { runId: asked.runId })
+              .pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: run => run.pendingApproval !== null }), Effect.timeout('15 seconds'))
+            yield* kernel.invoke(runsApprove, { runId: asked.runId })
+            // A bound for a loaded shared host: the answer reaches the CLI at once, or the run settles uncertain.
+            yield* kernel.stream(runsWatch, { runId: asked.runId }).pipe(
+              Stream.filter(entry => entry.event._tag === 'Lifecycle' && (entry.event.state === 'completed' || entry.event.state === 'failed')),
+              Stream.runHead,
+              Effect.timeout('15 seconds'),
+            )
+            return { run: yield* kernel.invoke(runsGet, { runId: asked.runId }), messages: yield* messagesOf(asked.threadId) }
+          }).pipe(Effect.scoped),
+        )
+        assert.strictEqual(settled.run.state, 'completed', settled.run.reason ?? '')
+        assert.include(textOf(settled.messages), 'permission:allow mode:default')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
 })
+
+/** The keeper record a run's keeper wrote, once it names the CLI it launched. */
+const keeperRecordOf = (home: string, runId: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const read = yield* fs
+      .readFileString(KeeperClient.recordOf({ path, home, runId }))
+      .pipe(
+        Effect.option,
+        Effect.map(Option.flatMap(decodeKeeperRecord)),
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: record => Option.exists(record, each => each.childPid !== null) }),
+        Effect.timeout('15 seconds'),
+      )
+    return Option.getOrThrow(read)
+  })

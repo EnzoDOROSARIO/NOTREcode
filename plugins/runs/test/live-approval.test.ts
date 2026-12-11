@@ -158,7 +158,8 @@ describe('a live approval', () => {
     }).pipe(Effect.provide(platform)),
   )
 
-  it.effect('a wait whose process ended fails with the way to run it again, and an answer after that never hangs', () =>
+  /** A restart while a CLI asked: its keeper outlives the server, so the next server's drive must ask it again. */
+  it.effect('a wait whose process ended is asked again by the next drive, and the answer reaches that drive', () =>
     Effect.gen(function* () {
       const { db } = yield* scratch
       const entered = yield* Ref.make(0)
@@ -178,15 +179,48 @@ describe('a live approval', () => {
         plugins: [livePlugin(entered)],
         use: session =>
           Effect.gen(function* () {
-            const recovered = yield* session.kernel.invoke(runsRecover, {})
-            assert.include(
-              recovered.failed.map(failure => failure.runId),
-              'orphan',
+            const recovering = yield* Effect.forkChild(session.kernel.invoke(runsRecover, {}))
+            // The journal holds the first ask too: the second one is the new drive's.
+            yield* session.kernel.stream(runsWatch, { runId: 'orphan' }).pipe(
+              Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'waitingApproval'),
+              Stream.take(2),
+              Stream.runDrain,
             )
-            const failed = yield* session.kernel.invoke(runsGet, { runId: 'orphan' })
-            assert.strictEqual(failed.state, 'failed')
-            assert.include(failed.reason ?? '', 'mao runs retry orphan')
-            assert.strictEqual(yield* Ref.get(entered), 1, 'recovery never drove the body again')
+            assert.strictEqual(yield* Ref.get(entered), 2, 'the next drive asked again')
+            yield* session.kernel.invoke(runsApprove, { runId: 'orphan' }).pipe(withInvocation(human('bea')))
+            yield* Fiber.join(recovering)
+            const done = yield* session.kernel.invoke(runsGet, { runId: 'orphan' })
+            assert.strictEqual(done.state, 'completed')
+            assert.deepStrictEqual(done.output, { decision: 'Approved' })
+          }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('an answer given while no drive holds the wait is applied before the next drive, which reads it without asking', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const entered = yield* Ref.make(0)
+      yield* restart({
+        db,
+        plugins: [livePlugin(entered)],
+        use: session =>
+          Effect.gen(function* () {
+            const started = yield* Effect.forkChild(session.kernel.invoke(runsStart, { kind: 'fixture.live', input: {}, runId: 'answered' }))
+            yield* asked(session.kernel, 'answered')
+            yield* Fiber.interrupt(started)
+          }),
+      })
+      yield* restart({
+        db,
+        plugins: [livePlugin(entered)],
+        use: session =>
+          Effect.gen(function* () {
+            yield* session.kernel.invoke(runsApprove, { runId: 'answered' }).pipe(withInvocation(human('bea')))
+            const done = yield* session.kernel.invoke(runsGet, { runId: 'answered' })
+            assert.strictEqual(done.state, 'completed')
+            assert.deepStrictEqual(done.output, { decision: 'Approved' })
+            assert.strictEqual(yield* Ref.get(entered), 2)
           }),
       })
     }).pipe(Effect.provide(platform)),

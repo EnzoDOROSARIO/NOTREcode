@@ -937,6 +937,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         model: runModel,
         exportDir: null,
         fullAccess,
+        // An ask the previous server left unanswered is asked here again, on the same card: the answer goes through the keeper.
+        askPermission,
+        askQuestion,
+        freshTurnHint: ExternalReceipt.freshTurnHint({ threadId: input.threadId, agent: input.agent }),
         register: (started: StartedCli) => deps.register({ runId, thread: input.threadId, started }),
         unregister: () => deps.unregister(runId),
         onEvents,

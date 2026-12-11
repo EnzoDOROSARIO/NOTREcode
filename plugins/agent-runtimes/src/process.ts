@@ -369,8 +369,12 @@ export const runExternalProcess = <E>(
             if (Option.isSome(asked)) {
               // An ask an earlier server acknowledged was answered by it: the CLI does not wait on it twice.
               if (replay) return
-              // The CLI waits on this answer: the person decides on the run's approval card.
-              const allowed = yield* ask({ callId: asked.value.callId, tool: asked.value.tool, input: asked.value.input, gone: Deferred.await(cliGone) })
+              // The CLI waits on this answer: the person decides on the run's approval card. A keeper line is handled
+              // uninterruptibly, but this wait is on a person: a server handing over leaves it unacknowledged, and its
+              // successor asks on the same card.
+              const allowed = yield* Effect.interruptible(
+                ask({ callId: asked.value.callId, tool: asked.value.tool, input: asked.value.input, gone: Deferred.await(cliGone) }),
+              )
               // The CLI died while it waited (its keeper was killed): nothing reads an answer, and a write to that
               // connection never returns, so the turn ends here instead of driving a run nobody can finish.
               if (yield* Deferred.isDone(cliGone))

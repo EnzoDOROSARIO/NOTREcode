@@ -64,6 +64,8 @@ const runMachine = setup({
       reject: withReason,
       /** A rejection the body asked to handle: the run keeps running and the body reads the journaled decision. */
       rejectSoft: noPayload,
+      /** A live wait whose drive is gone: the run runs again, and its new drive asks again on the same key. */
+      reask: noPayload,
       /** A timer or event wait: the run parks in `waiting` until `wake`. */
       waitRequested,
       wake: noPayload,
@@ -120,6 +122,7 @@ const runMachine = setup({
         approve: ({ context }) => ({ target: 'running', context: { ...context, pendingApproval: null } }),
         reject: ({ context, event }) => ({ target: 'failed', context: { ...context, pendingApproval: null, reason: event.reason } }),
         rejectSoft: ({ context }) => ({ target: 'running', context: { ...context, pendingApproval: null } }),
+        reask: ({ context }) => ({ target: 'running', context: { ...context, pendingApproval: null } }),
         cancel: ({ context, event }) => ({
           target: 'cancelled',
           context: { ...context, pendingApproval: null, reason: event.reason, stoppedBy: event.stoppedBy },

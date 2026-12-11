@@ -251,10 +251,6 @@ const startRefusalText = (what: string, refusal: StartRefusal) => {
  */
 type ParkedPins = Map<string, Pin>
 
-/** Why a live approval wait failed: the process that asked is gone, so the answer has nowhere to go. */
-const liveWaitAbandoned = (runId: string) =>
-  `the process that asked for this approval ended before anyone answered (a restart?), so it cannot be handed the answer: run it again with \`mao runs retry ${runId}\``
-
 /** What driving a run can fail with: the engine's own refusals and journal, and the kernel refusing the pinned call. */
 type EngineError = RunNotFound | RunStateConflict | JournalError | StaleEpoch | InvokeError
 
@@ -889,7 +885,7 @@ const makeEngine = (options: {
   const advanceOrLeased = (
     runId: string,
     request: {
-      readonly event?: 'resume' | 'retry'
+      readonly event?: 'resume' | 'retry' | 'reask'
       readonly rePin: boolean
       readonly steal: boolean
       readonly respectLease?: boolean
@@ -936,7 +932,12 @@ const makeEngine = (options: {
           return { _tag: 'Capped', run: summary(capped) } satisfies Advanced
         }
       }
-      if (request.event !== undefined) yield* cursor.transition({ type: request.event })
+      // A live wait whose drive is gone: an answer recorded meanwhile is applied first, so the new drive reads it; an
+      // unanswered one runs again, and its body asks again (its owner re-attaches to what asked, or settles the turn).
+      if (request.event === 'reask') {
+        yield* cursor.drain
+        if (cursor.view().state === 'waitingApproval' && cursor.view().pendingApproval?.live === true) yield* cursor.transition({ type: 'reask' })
+      } else if (request.event !== undefined) yield* cursor.transition({ type: request.event })
       // A retry restarts the clock: the deadline moves to now + the stored timeout instead of being overdue at once.
       if (request.event === 'retry') {
         yield* journal.rearmDeadline({ runId, epoch })
@@ -964,7 +965,7 @@ const makeEngine = (options: {
   /** Every caller but recovery takes the run regardless of leases: an explicit resume supersedes the old driver by epoch. */
   const advance = (
     runId: string,
-    request: { readonly event?: 'resume' | 'retry'; readonly rePin: boolean; readonly steal: boolean },
+    request: { readonly event?: 'resume' | 'retry' | 'reask'; readonly rePin: boolean; readonly steal: boolean },
   ): Effect.Effect<RunSummary, EngineError, Kernel> =>
     Effect.flatMap(advanceOrLeased(runId, request), result =>
       result._tag === 'Leased' ? Effect.die(`run ${runId} was leased although the lease was not respected`) : Effect.succeed(result.run),
@@ -988,7 +989,7 @@ const makeEngine = (options: {
         )
 
   /** `advance` under the run's lock, then the parent learns about a child that settled. */
-  const exclusiveAdvance = (runId: string, request: { readonly event?: 'resume' | 'retry'; readonly rePin: boolean; readonly steal: boolean }) =>
+  const exclusiveAdvance = (runId: string, request: { readonly event?: 'resume' | 'retry' | 'reask'; readonly rePin: boolean; readonly steal: boolean }) =>
     Effect.tap(exclusive(runId, advance(runId, request)), notifyParent)
 
   /** After a signal: applies it at once to a parked run; a running run applies it at its next activity boundary. */
@@ -1010,7 +1011,7 @@ const makeEngine = (options: {
           yield* PubSub.publish(wake, undefined)
           return summary(row)
         }
-        return yield* abandonLiveWait(runId)
+        return yield* exclusiveAdvance(runId, { event: 'reask', rePin: false, steal: false })
       }
       return yield* exclusiveAdvance(runId, { rePin: false, steal: false })
     })
@@ -1041,29 +1042,6 @@ const makeEngine = (options: {
     ).pipe(
       Effect.map(Option.flatten),
       Effect.tap(run => (Option.isSome(run) ? notifyParent(run.value) : Effect.void)),
-    )
-
-  /**
-   * A live approval wait whose drive is gone (the process that asked ended, a restart): nothing can hand the answer to
-   * the process that asked, so the run fails with the way to run it again instead of waiting forever.
-   */
-  const abandonLiveWait = (runId: string): Effect.Effect<RunSummary, EngineError, Kernel> =>
-    exclusive(
-      runId,
-      Effect.gen(function* () {
-        const claimed = yield* journal.claim({ runId, owner, leaseMillis, respectLease: true })
-        const row = yield* load(runId)
-        if (Option.isNone(claimed)) return summary(row)
-        const epoch = claimed.value
-        yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
-        const cursor = makeCursor(row, epoch)
-        if (cursor.view().state !== 'waitingApproval' || cursor.view().pendingApproval?.live !== true) return summary(row)
-        yield* cursor.transition({ type: 'reject', reason: liveWaitAbandoned(runId) })
-        const settled = yield* load(runId)
-        yield* afterSettled(settled, epoch, pinOf(row))
-        yield* settlePin(settled)
-        return summary(yield* load(runId))
-      }).pipe(Effect.scoped),
     )
 
   /**
@@ -1444,21 +1422,23 @@ const makeEngine = (options: {
         row => resumeStranded(row).pipe(Effect.map(recoveredAs(row.run_id)), Effect.catch(failedAs(row.run_id))),
         { concurrency: input.concurrency ?? 4 },
       )
-      // A live approval wait whose drive died with its process (a restart): nothing will ever answer it there.
+      // A live approval wait whose drive died with its process (a restart): a new drive asks again, so what asked (a
+      // CLI under its keeper) gets the answer, or the body settles the turn when nothing that asked is left.
       const now = yield* Clock.currentTimeMillis
       const deadWaits = (yield* journal.listRuns({ states: ['waitingApproval'], scope, limit: 1000 })).filter(
         row => RunLifecycle.read(row.snapshot).pendingApproval?.live === true && (row.lease_until === null || row.lease_until <= now),
       )
-      const abandoned = yield* Effect.forEach(
+      const reasked = yield* Effect.forEach(
         deadWaits,
         row =>
-          abandonLiveWait(row.run_id).pipe(
-            Effect.map(run => ({ _tag: 'failed' as const, failure: { runId: row.run_id, error: run.reason ?? liveWaitAbandoned(row.run_id) } })),
+          exclusiveIfFree(row.run_id, advanceOrLeased(row.run_id, { event: 'reask', rePin: false, steal: false, respectLease: true, redrive: true })).pipe(
+            Effect.tap(result => (Option.isSome(result) && result.value._tag !== 'Leased' ? notifyParent(result.value.run) : Effect.void)),
+            Effect.map(recoveredAs(row.run_id)),
             Effect.catch(failedAs(row.run_id)),
           ),
         { concurrency: input.concurrency ?? 4 },
       )
-      results.push(...abandoned)
+      results.push(...reasked)
       // A parked run a crash left with an unconsumed signal: driving it drains the signal like the kick that never ran.
       // A signal for a wait that is no longer pending is consumed without effect, so a redelivery would do the same.
       const parked = yield* journal.parkedWithSignals(scope)
