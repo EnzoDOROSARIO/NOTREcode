@@ -111,7 +111,7 @@ export const MeterReadings = {
   tokens: (usage: ThreadUsage): ReadonlyArray<Segment> => [
     { text: `${compact(usage.tokens)} tok`, phone: true },
     // A zero cache hit says nothing worth a place on the line (dshfiles b:gyk7); the popover still lists it.
-    ...(usage.cacheHit === null || usage.cacheHit === 0 ? [] : [{ text: `Cache hit ${usage.cacheHit}%`, phone: false }]),
+    ...(usage.cacheHit === null || usage.cacheHit === 0 ? [] : [{ text: `Cache hit ${usage.cacheHit.toFixed(2)}%`, phone: false }]),
     ...(usage.costMicros === 0 ? [] : [{ text: dollars(usage.costMicros, false), phone: true }]),
   ],
   text: (segments: ReadonlyArray<Segment>) => segments.map(segment => segment.text).join(' · '),
@@ -124,7 +124,7 @@ export const MeterReadings = {
   ],
   /** Token usage's rows: cache hit, then the buckets; a cache that was never written drops its row. */
   usage: (usage: ThreadUsage): ReadonlyArray<readonly [string, string]> => [
-    ...(usage.cacheHit === null ? [] : [['Cache hit', `${usage.cacheHit}%`] as const]),
+    ...(usage.cacheHit === null ? [] : [['Cache hit', `${usage.cacheHit.toFixed(2)}%`] as const]),
     ['Uncached input', exact(usage.uncachedInputTokens)],
     ['Cached input', exact(usage.cachedInputTokens)],
     ...(usage.cacheWriteTokens === 0 ? [] : [['Cache write', exact(usage.cacheWriteTokens)] as const]),

@@ -130,7 +130,8 @@ const threadUsage = (options: { readonly turns: number | null; readonly usage: U
     turns: options.turns,
     steps: usage.calls,
     tokens: usage.inputTokens + usage.outputTokens,
-    cacheHit: usage.inputTokens === 0 ? null : Math.round((usage.cachedTokens / usage.inputTokens) * 100),
+    // Two decimals: at 99 % a whole percent hides the difference between a 1 % and a 0.1 % miss (owner 2026-12-11).
+    cacheHit: usage.inputTokens === 0 ? null : Math.round((usage.cachedTokens / usage.inputTokens) * 10_000) / 100,
     costMicros: usage.costMicros,
     uncachedInputTokens: Math.max(0, usage.inputTokens - usage.cachedTokens - usage.cacheWriteTokens),
     cachedInputTokens: usage.cachedTokens,

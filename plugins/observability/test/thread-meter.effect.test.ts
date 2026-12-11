@@ -15,7 +15,7 @@ const usage = {
   turns: 298,
   steps: 5327,
   tokens: 3_005_068_751,
-  cacheHit: 97,
+  cacheHit: 97.14,
   costMicros: 1_177_430_000,
   uncachedInputTokens: 10_902,
   cachedInputTokens: 2_897_202_208,
@@ -31,7 +31,7 @@ describe('the thread meter on the composer’s meter line', () => {
       const s = yield* HtmlScene.make(ThreadMeterNoDeps, {})
       s.expectHas(LoadUsage.make()).resolve(LoadUsage, loaded())
       s.expect(Locator.attr('data-meter', 'stats')).toHaveText('298 turns · 5327 steps')
-      s.expect(Locator.attr('data-meter', 'tokens')).toHaveText('3005M tok · Cache hit 97% · ≈$1,177')
+      s.expect(Locator.attr('data-meter', 'tokens')).toHaveText('3005M tok · Cache hit 97.14% · ≈$1,177')
     }),
   )
 
@@ -52,7 +52,7 @@ describe('the thread meter on the composer’s meter line', () => {
   it.effect('lists the token buckets under the exact total, and leaves out a cache that was never written', () =>
     Effect.gen(function* () {
       assert.deepStrictEqual(MeterReadings.usage(usage), [
-        ['Cache hit', '97%'],
+        ['Cache hit', '97.14%'],
         ['Uncached input', '10,902 tok'],
         ['Cached input', '2,897,202,208 tok'],
         ['Cache write', '103,976,176 tok'],
@@ -64,7 +64,7 @@ describe('the thread meter on the composer’s meter line', () => {
       // A zero cache hit and no cost leave the pill; the popover still lists the cache hit.
       s.expect(Locator.attr('data-meter', 'tokens')).toHaveText('3005M tok')
       s.childEmit(Popover, 'meter-tokens', PopoverEvents.RequestedOpen({ triggerId: 'meter-tokens-t1', reason: 'trigger-press' }))
-      s.expect(Locator.attr('data-meter-rows', 'tokens')).toHaveText('Cache hit0%Uncached input10,902 tokCached input2,897,202,208 tokOutput3,879,465 tok')
+      s.expect(Locator.attr('data-meter-rows', 'tokens')).toHaveText('Cache hit0.00%Uncached input10,902 tokCached input2,897,202,208 tokOutput3,879,465 tok')
     }),
   )
 

@@ -91,6 +91,15 @@ describe.each(stores)('usage.thread on the %s store', (_, store) => {
     }).pipe(Effect.provide(Layer.merge(store(), SqliteClient.layer({ filename: ':memory:' })))),
   )
 
+  // Owner 2026-12-11: at 99 % a whole percent hid whether a turn missed the cache by 1 % or 0.1 %.
+  it.effect('reads the cache hit to two decimals', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin])
+      yield* kernel.invoke(usageRecord, call({ thread: 'th-1', inputTokens: 3, cachedTokens: 2 }))
+      assert.strictEqual((yield* kernel.invoke(usageThread, { threadId: 'th-1' })).cacheHit, 66.67)
+    }).pipe(Effect.provide(store())),
+  )
+
   it.effect('without the runs plugin the turns are unknown, never a zero, and the usage figures still answer', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([usagePlugin])
