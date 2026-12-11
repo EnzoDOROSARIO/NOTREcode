@@ -5,6 +5,11 @@
 //
 // FAKE_CLI_SPAWNS=<file>  one line per start: the pid and the arguments (a resume shows as `--resume <id>`)
 // FAKE_WARM_GATE=<file>   when set, each result waits until this file exists (a turn held running)
+// FAKE_WARM_INPUTS=<file> one line per user message read: its uuid, so a test sees nothing was sent twice
+//
+// A line read while a turn runs waits its turn (`command_lifecycle` queued). An interrupt `control_request` answers with
+// the messages still queued (`still_queued`), ends the running turn `aborted_tools` and goes on with the queue, as
+// interrupt-with-queued-later.ndjson recorded (claude 2.1.332).
 /* oxlint-disable no-restricted-imports -- a child script tests spawn, with no Effect runtime */
 import { appendFileSync, existsSync, watch } from 'node:fs'
 import { basename, dirname } from 'node:path'
@@ -31,8 +36,64 @@ const opened = () =>
         }
       })
 
+const inputs = process.env.FAKE_WARM_INPUTS
+const queue = []
+let running = null
+let stdinEnded = false
+
+const lifecycle = (uuid, state) => write({ type: 'command_lifecycle', command_uuid: uuid, state, session_id: session })
+
+const next = async () => {
+  if (running !== null) return
+  const line = queue.shift()
+  if (line === undefined) {
+    if (stdinEnded) process.exit(0)
+    return
+  }
+  const turn = { uuid: line.uuid, aborted: false }
+  running = turn
+  lifecycle(line.uuid, 'started')
+  const text = line.message.content.find(block => block.type === 'text')?.text ?? ''
+  write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' })
+  write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: `echo: ${text}` }] } })
+  await opened()
+  if (turn.aborted) return
+  write({
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    terminal_reason: 'completed',
+    result: 'done',
+    session_id: session,
+    user_message_uuids: [line.uuid],
+    model_usage_since_last_result: { 'claude-opus-5-5': { inputTokens: 10, outputTokens: 5, costUSD: 0.0001 } },
+  })
+  lifecycle(line.uuid, 'completed')
+  running = null
+  void next()
+}
+
+const interrupt = request => {
+  write({
+    type: 'control_response',
+    response: { subtype: 'success', request_id: request.request_id, response: { still_queued: queue.map(line => line.uuid) } },
+  })
+  if (running === null) return
+  running.aborted = true
+  write({
+    type: 'result',
+    subtype: 'error_during_execution',
+    is_error: true,
+    terminal_reason: 'aborted_tools',
+    session_id: session,
+    user_message_uuids: [running.uuid],
+  })
+  lifecycle(running.uuid, 'cancelled')
+  running = null
+  void next()
+}
+
 let buffer = ''
-let chain = Promise.resolve()
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', chunk => {
   buffer += chunk
@@ -40,22 +101,18 @@ process.stdin.on('data', chunk => {
   while ((at = buffer.indexOf('\n')) >= 0) {
     const line = JSON.parse(buffer.slice(0, at))
     buffer = buffer.slice(at + 1)
+    if (line.type === 'control_request' && line.request?.subtype === 'interrupt') {
+      interrupt(line)
+      continue
+    }
     if (line.type !== 'user') continue
-    const text = line.message.content.find(block => block.type === 'text')?.text ?? ''
-    chain = chain.then(async () => {
-      write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' })
-      write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: `echo: ${text}` }] } })
-      await opened()
-      write({
-        type: 'result',
-        subtype: 'success',
-        is_error: false,
-        result: 'done',
-        session_id: session,
-        user_message_uuids: [line.uuid],
-        model_usage_since_last_result: { 'claude-opus-5-5': { inputTokens: 10, outputTokens: 5, costUSD: 0.0001 } },
-      })
-    })
+    if (inputs !== undefined) appendFileSync(inputs, `${line.uuid}\n`)
+    queue.push(line)
+    lifecycle(line.uuid, 'queued')
+    void next()
   }
 })
-process.stdin.on('end', () => chain.then(() => process.exit(0)))
+process.stdin.on('end', () => {
+  stdinEnded = true
+  if (running === null && queue.length === 0) process.exit(0)
+})

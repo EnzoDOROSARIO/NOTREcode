@@ -302,3 +302,50 @@ describe('background tasks of a warm Claude Code session', () => {
     }),
   )
 })
+
+describe('Now on a warm Claude Code turn', () => {
+  live('an interrupt keeps a steer the CLI still queued: it runs after, once, and the run waits for it and the Now message', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const spawns = path.join(path.dirname(dirs.home), 'spawns.log')
+      const gate = path.join(path.dirname(dirs.home), 'gate')
+      const inputs = path.join(path.dirname(dirs.home), 'inputs.log')
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: spawns, FAKE_WARM_GATE: gate, FAKE_WARM_INPUTS: inputs })
+      const outcome = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'drain' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'held turn' }] })
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code' })
+          yield* Effect.sync(() => ClaudeSessions.turnOf(run.runId)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn !== undefined }),
+            Effect.timeout('15 seconds'),
+          )
+          // A steer the running CLI queues, then Now: the interrupt answers it `still_queued`, so it drains after.
+          const queued = yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'queued steer', mode: 'next-step' })
+          const now = yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'now steer', mode: 'now' })
+          yield* fs.writeFileString(gate, '')
+          const settled = yield* kernel
+            .invoke(runsGet, { runId: run.runId })
+            .pipe(
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: detail => detail.state === 'completed' || detail.state === 'failed' }),
+              Effect.timeout('20 seconds'),
+            )
+          return { queued, now, settled, text: textOf(yield* messagesOf(thread.id)) }
+        }),
+      )
+      assert.strictEqual(outcome.now.delivered, 'next-step')
+      assert.strictEqual(outcome.settled.state, 'completed', outcome.settled.reason ?? '')
+      assert.include(outcome.text, 'echo: queued steer')
+      assert.include(outcome.text, 'echo: now steer')
+      const read = (yield* fs.readFileString(inputs)).split('\n').filter(Boolean)
+      assert.strictEqual(read.length, new Set(read).size, 'no message was written to the CLI twice')
+      assert.lengthOf(read, 3)
+      assert.lengthOf(yield* spawnsOf(spawns), 1)
+    }),
+  )
+})
