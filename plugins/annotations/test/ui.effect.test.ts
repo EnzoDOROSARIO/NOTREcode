@@ -160,10 +160,33 @@ describe('the timeline layer', () => {
       s.mounted(Surface, { _tag: 'Unselected' })
       s.type(Locator.attr('data-annotations', 'comment-field'), 'why three?')
       s.keydown(Locator.attr('data-annotations', 'comment-field'), 'Enter')
-      s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Add', text: 'the retry loop', comment: 'why three?', messageId: 'm1' } }))
+      s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Add', text: 'the retry loop', comment: 'why three?', messageId: 'm1', key: '' } }))
       s.resolve(WriteDraft, LayerMessage.Answered({ added: true }))
       s.expect(Locator.attr('data-annotations', 'comment')).toBeAbsent()
       s.expect(Locator.attr('data-annotations', 'annotate')).toBeAbsent()
+    }),
+  )
+
+  // Owner 2026-12-11: Annotate pressed again while its request was in flight added the annotation again.
+  it.effect('Annotate sends once while its add is in flight, and a retry after a failure reuses its key', () =>
+    Effect.gen(function* () {
+      const s = yield* layer()
+      s.mounted(Surface, { _tag: 'Selected', passage })
+      s.click(Locator.attr('data-annotations', 'annotate'))
+      s.mounted(FocusField)
+      s.type(Locator.attr('data-annotations', 'comment-field'), 'why three?')
+      const save = Locator.attr('data-annotations', 'save')
+      s.click(save)
+      s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Add', text: 'the retry loop', comment: 'why three?', messageId: 'm1', key: '' } }))
+      s.expect(save).toHaveAttribute('aria-busy', 'true')
+      s.expect(save).toHaveAttribute('disabled', '')
+      s.keepPending(WriteDraft)
+      s.keydown(Locator.attr('data-annotations', 'comment-field'), 'Enter')
+      assert.lengthOf(s.pending, 1, 'Enter while the add is in flight sends nothing more')
+      s.resolve(WriteDraft, LayerMessage.Failed({ message: 'offline. Try again.', key: 'key-0001' }))
+      s.click(save)
+      s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Add', text: 'the retry loop', comment: 'why three?', messageId: 'm1', key: 'key-0001' } }))
+      s.resolve(WriteDraft, LayerMessage.Answered({ added: true }))
     }),
   )
 

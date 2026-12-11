@@ -40,12 +40,14 @@ export const LayerMessage = UiSchema.TaggedEnum({
   EditSaved: {},
   Removed: { id: Schema.String },
   Answered: { added: Schema.Boolean },
-  Failed: { message: Schema.String },
+  /** `key`: the idempotency key an add was sent with, kept so a retry of the same annotation cannot add it twice. */
+  Failed: { message: Schema.String, key: Schema.String },
 })
 type LayerMessage = typeof LayerMessage.Type
 
 const Write = Schema.Union([
-  Schema.TaggedStruct('Add', { text: Schema.String, comment: Schema.String, messageId: Schema.String }),
+  /** `key`: the add's idempotency key, `''` to make one. */
+  Schema.TaggedStruct('Add', { text: Schema.String, comment: Schema.String, messageId: Schema.String, key: Schema.String }),
   Schema.TaggedStruct('Update', { id: Schema.String, comment: Schema.String }),
   Schema.TaggedStruct('Remove', { id: Schema.String }),
 ])
@@ -58,11 +60,11 @@ export class WriteDraft extends Command.Service<WriteDraft>()('annotations/Write
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      const call = (threadId: string, write: typeof Write.Type): Effect.Effect<void, string> => {
+      const call = (threadId: string, write: typeof Write.Type, key: string): Effect.Effect<void, string> => {
         switch (write._tag) {
           case 'Add':
             return client
-              .invoke(annotationsAdd, { threadId, text: write.text, comment: write.comment, messageId: write.messageId })
+              .invoke(annotationsAdd, { threadId, text: write.text, comment: write.comment, messageId: write.messageId, idempotencyKey: key })
               .pipe(Effect.asVoid, Effect.mapError(describeError))
           case 'Update':
             return client.invoke(annotationsUpdate, { threadId, id: write.id, comment: write.comment }).pipe(Effect.asVoid, Effect.mapError(describeError))
@@ -70,14 +72,16 @@ export class WriteDraft extends Command.Service<WriteDraft>()('annotations/Write
             return client.invoke(annotationsRemove, { threadId, id: write.id, confirm: true }).pipe(Effect.asVoid, Effect.mapError(describeError))
         }
       }
-      return ({ threadId, write }) =>
-        call(threadId, write).pipe(
+      return ({ threadId, write }) => {
+        const key = write._tag !== 'Add' ? '' : write.key === '' ? globalThis.crypto.randomUUID() : write.key
+        return call(threadId, write, key).pipe(
           Effect.tap(() => (write._tag === 'Add' ? Effect.sync(() => window.getSelection()?.removeAllRanges()) : Effect.void)),
           Effect.match({
             onSuccess: () => LayerMessage.Answered({ added: write._tag === 'Add' }),
-            onFailure: error => LayerMessage.Failed({ message: `${error}. Try again.` }),
+            onFailure: error => LayerMessage.Failed({ message: `${error}. Try again.`, key }),
           }),
         )
+      }
     }),
   )
 }
@@ -101,6 +105,10 @@ const LayerModel = Schema.Struct({
   selection: Schema.NullOr(Passage),
   composing: Schema.Boolean,
   comment: Schema.String,
+  /** An add is in flight: Annotate and Enter wait for its answer instead of sending it again. */
+  saving: Schema.Boolean,
+  /** The idempotency key of the annotation being written, kept across a retry after a failure; `''` before the first send. */
+  key: Schema.String,
   pins: Schema.Array(Pin),
   active: Schema.NullOr(Active),
   reveal: Schema.NullOr(Reveal),
@@ -267,7 +275,20 @@ const followPin = (active: typeof Active.Type | null, placed: Extract<SurfaceRep
 const LayerDef = Html.component({ name: 'AnnotationsLayer', model: LayerModel, message: LayerMessage, events: IslandEvents })
 
 export const AnnotationsLayerNoDeps = LayerDef.make({
-  init: $ => $.set({ threadId: '', annotations: [], selection: null, composing: false, comment: '', pins: [], active: null, reveal: null, error: '' }),
+  init: $ =>
+    $.set({
+      threadId: '',
+      annotations: [],
+      selection: null,
+      composing: false,
+      comment: '',
+      saving: false,
+      key: '',
+      pins: [],
+      active: null,
+      reveal: null,
+      error: '',
+    }),
   subscriptions: () => [Subscription.make('drafts', watched)],
   update: {
     Watched: ($, { threadId, event }) => {
@@ -292,19 +313,20 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
           return $.evolve({ active: null })
       }
     },
-    Annotated: $ => ($.model.selection === null ? $.evolve({}) : $.evolve({ composing: true, comment: '' })),
+    Annotated: $ => ($.model.selection === null ? $.evolve({}) : $.evolve({ composing: true, comment: '', saving: false, key: '' })),
     Typed: ($, { value }) => $.evolve({ comment: value }),
     Saved: $ => {
       const passage = $.model.selection
+      if ($.model.saving) return $.evolve({})
       if (passage === null) return $.evolve({ composing: false })
-      return $.run(
+      return $.evolve({ saving: true, error: '' }).run(
         WriteDraft.make({
           threadId: $.model.threadId,
-          write: { _tag: 'Add', text: passage.text, comment: $.model.comment.trim(), messageId: passage.messageId },
+          write: { _tag: 'Add', text: passage.text, comment: $.model.comment.trim(), messageId: passage.messageId, key: $.model.key },
         }),
       )
     },
-    Cancelled: $ => $.evolve({ composing: false, comment: '', selection: null }),
+    Cancelled: $ => $.evolve({ composing: false, comment: '', selection: null, saving: false, key: '' }),
     Hovered: ($, { id }) => {
       if ($.model.active?.pinned === true) return $.evolve({})
       const pin = $.model.pins.find(each => each.id === id)
@@ -332,8 +354,9 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
       )
     },
     Removed: ($, { id }) => $.evolve({ active: null }).run(WriteDraft.make({ threadId: $.model.threadId, write: { _tag: 'Remove', id } })),
-    Answered: ($, { added }) => (added ? $.evolve({ composing: false, comment: '', selection: null, error: '' }) : $.evolve({ error: '' })),
-    Failed: ($, { message }) => $.evolve({ error: message }),
+    Answered: ($, { added }) =>
+      added ? $.evolve({ composing: false, comment: '', selection: null, error: '', saving: false, key: '' }) : $.evolve({ error: '' }),
+    Failed: ($, { message, key }) => $.evolve({ error: message, saving: false, key: key === '' ? $.model.key : key }),
   },
   view: (h, model) => {
     const annotate = () => {
@@ -383,17 +406,17 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
               { preventDefault: true },
             ),
           model.error === '' ? null : h.p.attr('role', 'alert').class(styles.error).children(model.error),
-          h.div
-            .class(styles.actions)
-            .children(
-              h.button.attr('type', 'button').class(buttonClasses.secondarySm).on('click', LayerMessage.Cancelled()).children('Cancel'),
-              h.button
-                .attr('type', 'button')
-                .class(buttonClasses.primarySm)
-                .attr('data-annotations', 'save')
-                .on('click', LayerMessage.Saved())
-                .children('Annotate'),
-            ),
+          h.div.class(styles.actions).children(
+            h.button.attr('type', 'button').class(buttonClasses.secondarySm).on('click', LayerMessage.Cancelled()).children('Cancel'),
+            h.button
+              .attr('type', 'button')
+              .class(buttonClasses.primarySm)
+              .attr('data-annotations', 'save')
+              .attr('disabled', model.saving ? '' : undefined)
+              .attr('aria-busy', model.saving ? 'true' : undefined)
+              .on('click', LayerMessage.Saved())
+              .children('Annotate'),
+          ),
         )
     }
 
