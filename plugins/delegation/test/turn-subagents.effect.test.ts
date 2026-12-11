@@ -107,9 +107,7 @@ describe('the subagents under a turn', () => {
     Effect.gen(function* () {
       const later: TurnChild = { ...delegated, id: 'run-d', name: 'plums', task: 'Count the plums', startedAt: 2_000 }
       const s = yield* loaded([delegated, crashed, cli, later])
-      s.expect(Locator.attr('id', 'turn-subagents-run-a')).toHaveText(
-        /^Failed\s*pears.*Running\s*Map delegation.*Succeeded\s*apples.*plums/su,
-      )
+      s.expect(Locator.attr('id', 'turn-subagents-run-a')).toHaveText(/^Failed\s*pears.*Running\s*Map delegation.*Succeeded\s*apples.*plums/su)
       s.expect(Locator.attr('data-part', 'group')).toHaveCount(3)
       // One state names itself in the header's counts: no group heading repeats it.
       // Two that failed keep the list (all succeeded would fold it away): one state, no heading.
