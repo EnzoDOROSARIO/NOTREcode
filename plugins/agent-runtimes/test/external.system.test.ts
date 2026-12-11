@@ -326,6 +326,30 @@ describe.concurrent('external agent runtimes', () => {
   )
 
   live(
+    'a turn whose CLI reports no model posts no model change while the thread has one on record (qs-2026-12-11b H)',
+    () =>
+      withSession('claude', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('first')
+          yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+          yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'silent-model' }] })
+          yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+          yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'third' }] })
+          yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+          const report = yield* kernel.invoke(threadsModel, { thread: threadId })
+          assert.deepStrictEqual(report.current, { model: 'claude-sonnet-4-5', provider: 'claude-code', effort: null })
+          // Nothing said the model changed, so neither the silent turn nor the one after it records a change.
+          assert.deepStrictEqual(
+            report.changes.map(change => [change.reason, change.to.model]),
+            [['initial', 'claude-sonnet-4-5']],
+          )
+        }),
+      ),
+    spawns(3),
+  )
+
+  live(
     'resumes the CLI session on the next turn and sends only the new messages',
     () =>
       withSession('claude', () =>

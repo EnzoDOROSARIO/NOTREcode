@@ -37,7 +37,8 @@ const claude = prompt => {
     process.exitCode = 1
     return
   }
-  write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-sonnet-4-5' })
+  // A prompt asking for it reports no model, as a warm session's wake turn does: it prints no init line.
+  if (!prompt.includes('silent-model')) write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-sonnet-4-5' })
   // A prompt asking for it crashes after the init line, as a CLI that lost its session does.
   if (prompt.includes('crash-me')) {
     process.stderr.write('fake-claude: crashed\n')

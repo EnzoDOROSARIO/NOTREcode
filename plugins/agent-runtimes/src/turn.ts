@@ -511,6 +511,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               Effect.map(report => report.current),
               Effect.orElseSucceed(() => null),
             )
+      // A CLI that named no model (a warm session's wake turn) did not change it: the thread keeps the one on record.
+      if (reported === null && from !== null && from.provider === to.provider) {
+        yield* Ref.set(recorded, from)
+        return undefined
+      }
       yield* Ref.set(recorded, to)
       if (from !== null && from.model === to.model && from.provider === to.provider) return undefined
       const change: ModelChange = {
