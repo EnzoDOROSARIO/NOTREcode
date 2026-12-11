@@ -359,8 +359,56 @@ const styles = {
   title: css.class({ margin: 0, minWidth: 0, fontSize: 'lg', fontWeight: 'semibold', color: 'fg' }),
   headLine: css.class({ gridColumn: '2', margin: 0, color: 'fg-muted', fontSize: 'md' }),
   inUse: css.class({ gridColumn: '2', display: 'inline-flex', alignItems: 'center', gap: 0.5, margin: 0, color: 'fg', fontSize: 'sm' }),
-  // Use for new threads sits under the title, in the head's text column like In use.
-  start: css.class({ gridColumn: '2', justifySelf: 'start' }),
+  /** The group and In use: two lines beside the mark, one line on a phone so the account chips stay in view. */
+  headMeta: css.class({
+    gridColumn: '2',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 0.25,
+    phone: { flexDirection: 'row', alignItems: 'center', gap: 1.5 },
+  }),
+  /**
+   * Use for new threads and its done state share one box, so the press never moves Account: the button is a quiet bordered
+   * text button whose edge lines up with In use; done, the box drops its border and reads like In use, with its check.
+   */
+  start: css.class({ gridColumn: '2', justifySelf: 'start', marginTop: 0.5 }),
+  startButton: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    minHeight: '28px',
+    boxSizing: 'border-box',
+    paddingInline: 1.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    fontFamily: 'sans',
+    fontSize: 'sm',
+    fontWeight: 'medium',
+    lineHeight: 'none',
+    cursor: 'pointer',
+    transitionProperty: 'background-color, color, border-color',
+    transitionDuration: 'fast',
+    transitionTimingFunction: 'out',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _disabled: { opacity: 0.5, cursor: 'not-allowed' },
+    phone: { minHeight: '44px' },
+    touch: { minHeight: '44px' },
+  }),
+  startDone: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    minHeight: '28px',
+    margin: 0,
+    color: 'fg',
+    fontSize: 'sm',
+    phone: { minHeight: '44px' },
+    touch: { minHeight: '44px' },
+  }),
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75 }),
   sectionHead: css.class({
     display: 'flex',
@@ -686,18 +734,24 @@ const PickerNoDeps = PickerDef.make({
           .children(
             h.span.class(styles.mark).children(providerIcon(h, { agent: shown.agentId, provider: shown.provider, model: shown.model })),
             h.h2.class(classes(styles.title, truncate)).children(shown.label),
-            h.p.class(styles.headLine).children(shown.group),
-            ...(selectedRow(shown, model.facts) ? [h.p.class(styles.inUse).children(h.span.class(iconMasks.check).attr('aria-hidden', 'true'), 'In use')] : []),
+            h.div
+              .class(styles.headMeta)
+              .children(
+                h.p.class(styles.headLine).children(shown.group),
+                ...(selectedRow(shown, model.facts)
+                  ? [h.p.class(styles.inUse).children(h.span.class(iconMasks.check).attr('aria-hidden', 'true'), 'In use')]
+                  : []),
+              ),
             usedForNew(shown, model.startRoute)
               ? h.p
                   .attr('id', 'picker-start')
-                  .class(styles.inUse)
+                  .class(classes(styles.startDone, styles.start))
                   .attr('data-tip', 'Threads with no pick of their own start on it')
-                  .children('Used for new threads')
+                  .children(h.span.class(iconMasks.check).attr('aria-hidden', 'true'), 'Used for new threads')
               : h.button
                   .attr('type', 'button')
                   .attr('id', 'picker-start')
-                  .class(classes(styles.addFallback, styles.start))
+                  .class(classes(styles.startButton, styles.start))
                   .attr('data-tip', 'Threads with no pick of their own start on it')
                   .disabled(model.savingStart || !shown.available)
                   .on('click', PickerMessage.PressedUseForNew())
