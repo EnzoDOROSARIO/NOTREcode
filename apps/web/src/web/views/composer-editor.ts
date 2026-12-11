@@ -66,6 +66,29 @@ const tokenSpans = (value: string, kept: ReadonlySet<string>): ReadonlyArray<Men
 
 const nothingKept: ReadonlySet<string> = new Set()
 
+/** Whether `token` still reads as the one reference at `start` of `value`, or a word beside it made it another token. */
+const standsAt = (value: string, start: number, token: string): boolean =>
+  Mentions.spans(value).some(span => span.start === start && value.slice(span.start, span.end) === token) ||
+  [...value.matchAll(ImageDraft.pattern)].some(match => match.index === start && match[0] === token)
+
+const spacings: ReadonlyArray<readonly [left: boolean, right: boolean]> = [
+  [false, true],
+  [true, false],
+  [true, true],
+]
+
+/**
+ * The sides of a reference at `start` that need a space so a word typed against it stays a word of its own
+ * (`@Image1x` → `@Image1 x`, `x@thread:t2` → `x @thread:t2`); null when it stands as it is.
+ */
+const apart = (value: string, start: number, token: string): { readonly left: boolean; readonly right: boolean } | null => {
+  if (standsAt(value, start, token)) return null
+  const end = start + token.length
+  const spaced = (left: boolean, right: boolean) => `${value.slice(0, start)}${left ? ' ' : ''}${token}${right ? ' ' : ''}${value.slice(end)}`
+  for (const [left, right] of spacings) if (standsAt(spaced(left, right), left ? start + 1 : start, token)) return { left, right }
+  return null
+}
+
 const plainKey = (event: KeyboardEvent) => !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && !event.isComposing
 
 export class ComposerEditor extends HTMLElement {
@@ -517,9 +540,77 @@ export class ComposerEditor extends HTMLElement {
 
   /** A line break is a `\n` in the draft wherever the browser would put a `<div>` or a `<br>`. */
   readonly #onBeforeInput = (event: InputEvent) => {
+    const joined = this.#joinedBy(event.inputType)
+    if (joined !== null) {
+      event.preventDefault()
+      this.#pick(joined)
+      return
+    }
     if (event.inputType !== 'insertParagraph' && event.inputType !== 'insertLineBreak') return
     event.preventDefault()
     this.#insert('\n')
+  }
+
+  /**
+   * The reference a one-character deletion would join to the word beside it, by deleting the space between them: that
+   * key picks the reference instead, and the next one deletes it whole, as a chip goes in Slack and GitHub.
+   */
+  #joinedBy(inputType: string): HTMLElement | null {
+    const backward = inputType === 'deleteContentBackward'
+    if (!backward && inputType !== 'deleteContentForward') return null
+    const [start, end] = this.#readSelection()
+    if (start !== end) return null
+    const value = this.value
+    const gap = backward ? start - 1 : start
+    if (!/^\s$/u.test(value.charAt(gap))) return null
+    const joined = `${value.slice(0, gap)}${value.slice(gap + 1)}`
+    let at = 0
+    for (const child of this.childNodes) {
+      const token = textOf(child)
+      if (isReference(child) && (backward ? at + token.length === gap : at === gap + 1)) return standsAt(joined, backward ? at : gap, token) ? null : child
+      at += token.length
+    }
+    return null
+  }
+
+  /**
+   * Keeps each drawn reference one token after the browser's edit: text typed against it gets a space between, so the
+   * chip never turns back into the text `@Image1x`, which reads as no image at all. True when it changed the draft.
+   */
+  #keepApart(): boolean {
+    let value = this.value
+    let [start, end] = this.#readSelection()
+    const drawn = this.#drawn().map(entry => {
+      const colon = entry.indexOf(':')
+      return { at: Number(entry.slice(0, colon)), token: entry.slice(colon + 1) }
+    })
+    let changed = false
+    // Right to left, so a space added after one reference never moves the ones before it.
+    for (const [index, reference] of [...drawn.entries()].reverse()) {
+      const sides = apart(value, reference.at, reference.token)
+      if (sides === null) continue
+      changed = true
+      const shift = (at: number, gap: number) => (at > gap ? at + 1 : at)
+      if (sides.right) {
+        const gap = reference.at + reference.token.length
+        value = `${value.slice(0, gap)} ${value.slice(gap)}`
+        start = shift(start, gap)
+        end = shift(end, gap)
+        for (const later of drawn.slice(index + 1)) later.at += 1
+      }
+      if (sides.left) {
+        const gap = reference.at
+        value = `${value.slice(0, gap)} ${value.slice(gap)}`
+        // The caret stays after what was typed, so the next key goes on with that word.
+        start = shift(start, gap)
+        end = shift(end, gap)
+        for (const moved of drawn.slice(index)) moved.at += 1
+      }
+    }
+    if (!changed) return false
+    this.#render(value, new Set(drawn.map(reference => `${reference.at}:${reference.token}`)))
+    this.setSelectionRange(start, end)
+    return true
   }
 
   readonly #onPaste = (event: ClipboardEvent) => {
@@ -557,6 +648,7 @@ export class ComposerEditor extends HTMLElement {
   }
 
   #normalize() {
+    if (this.#keepApart()) return
     // The browser's edits leave stray markup in a field it treats as rich text: a draft with nothing left holds nothing.
     if (this.value === '' && this.childNodes.length > 0 && !(this.childNodes.length === 1 && isTail(this.childNodes[0] ?? this))) this.#render('')
     // A token that gained a following character, or text typed into one, changes what is drawn as a reference.

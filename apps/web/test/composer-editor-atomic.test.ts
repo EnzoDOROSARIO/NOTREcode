@@ -1,0 +1,58 @@
+// @vitest-environment happy-dom
+import { assert, describe, it } from '@effect/vitest'
+import { ComposerEditor, defineComposerEditor } from '../src/web/views/composer-editor.ts'
+
+/**
+ * Owner 2026-12-11: typing right next to an `@Image1` chip turned it back into text (`@Image1x` is no token), and the
+ * image fell out of the message. A reference is one atomic token: what is typed beside it never merges into it, and
+ * Backspace over the space that keeps them apart takes the reference, not the space.
+ */
+
+const editor = (value: string) => {
+  defineComposerEditor()
+  const field = document.createElement(ComposerEditor.tag)
+  assert.instanceOf(field, ComposerEditor)
+  document.body.replaceChildren(field)
+  field.imageTokens = ['@Image1']
+  field.value = value
+  return field
+}
+
+/** What a browser does when a key is typed with the caret beside the reference: the character lands in the text node there. */
+const typeInto = (field: ComposerEditor, node: ChildNode | null, text: string, at: 'start' | 'end') => {
+  assert.instanceOf(node, Text)
+  node.textContent = at === 'start' ? `${text}${node.textContent}` : `${node.textContent}${text}`
+  field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }))
+}
+
+const reference = (field: ComposerEditor) => field.querySelector('[data-token]')
+
+describe('a reference in the composer is one atomic token', () => {
+  it('a character typed right after the chip goes after a space; the chip stays', () => {
+    const field = editor('see @Image1 ')
+    const chip = reference(field)
+    assert.isNotNull(chip)
+    typeInto(field, chip?.nextSibling ?? null, 'x', 'start')
+    assert.strictEqual(field.value, 'see @Image1 x ')
+    assert.strictEqual(reference(field)?.getAttribute('data-token'), '@Image1')
+  })
+
+  it('a character typed right before the chip goes before a space; the chip stays', () => {
+    const field = editor('see @Image1 ')
+    const chip = reference(field)
+    typeInto(field, chip?.previousSibling ?? null, 'x', 'end')
+    assert.strictEqual(field.value, 'see x @Image1 ')
+    assert.strictEqual(reference(field)?.getAttribute('data-token'), '@Image1')
+  })
+
+  it('Backspace on the space that keeps a word off the chip picks the chip instead of joining them', () => {
+    const field = editor('see @Image1 x')
+    field.focus()
+    field.setSelectionRange(12, 12)
+    const event = new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'deleteContentBackward' })
+    field.dispatchEvent(event)
+    assert.isTrue(event.defaultPrevented)
+    assert.strictEqual(reference(field)?.getAttribute('data-picked'), '')
+    assert.strictEqual(field.value, 'see @Image1 x')
+  })
+})
