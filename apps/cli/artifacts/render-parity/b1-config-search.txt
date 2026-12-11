@@ -123,6 +123,9 @@ project-checks.afterTurn           (plugin default)       default
 server.restartReadyMs              120000                 default
   How long `mao serve restart` waits for the next server before it reports that
   the old one keeps serving, in milliseconds.
+swarm.executor                     (plugin default)       default
+  The agent every task that names none runs: the `executor` preset (files,
+  shell, report), never the whole catalog. Default `executor`.
 thread-notify.enabled              true                   default
   Load the thread-notify plugin. A thread an agent creates or asks to watch
   reports each finished turn back to the creating thread: status and a bounded
@@ -155,5 +158,5 @@ whiteboard.enabled                 false                  default
   Load the whiteboard plugin. Excalidraw whiteboards per thread and project:
   agents draw shapes, text and arrows, read boards back and export PNG/SVG
   (whiteboard.*).
-44 settings found
+45 settings found
 
