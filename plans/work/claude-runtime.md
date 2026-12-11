@@ -254,8 +254,39 @@ delta per turn: input (whole prompt) / cached / output / cost in µ$.
 2. **Tokens**: a steady warm turn sends ~37.7 k prompt tokens vs ~32.5 k per turn (+16 %), all but the new message
    cached, and costs ~7.8 k µ$ vs ~6.8 k µ$ (+15 %). Warm turn 2 wrote ~6.4 k fresh cache tokens (57.7 k µ$). The
    first turns are not comparable: the warm run started on the cache the per-turn run had just written.
-   ⚠ Why the warm prompt is larger is not traced yet (the stream-json session's own framing is the guess).
+   Why: see "Where the extra warm tokens come from" below. It is not a cache miss and not maocode's framing.
 3. **Memory**: the warm `claude` held 269 MB RSS after its first turn and 245–249 MB after each later one; one
    process for 5 turns. Per-turn mode left no process between turns.
 4. ⚠ One run, one host, one tiny prompt, a shared machine: enough to set the memory default and to show the latency
    gain, not to promise token parity. Quota drain per mode (the 5-hour window) is not measured.
+
+### Where the extra warm tokens come from (traced 2026-12-11)
+
+A second real run on cachyos with the same login (claude 2.1.332, Claude Work checked; 3 turns per mode). A `claude` shim
+logged each start's argv, stdin and stdout, and each mode's Claude session transcript was kept. Per-result `usage`:
+
+| turn | per-turn input / cache_read / cache_creation / output | warm input / cache_read / cache_creation / output |
+| ---- | ---------------------------------------------------- | ------------------------------------------------ |
+| 1 | 2 / 12 399 / 18 824 / 67 | 2 / 31 223 / 0 / 97 |
+| 2 | 4 / 31 223 / 81 / 6 | 2 / 31 223 / **6 444** / 6 |
+| 3 | 4 / 31 304 / 22 / 6 | 4 / **37 667** / 20 / 6 |
+
+1. **Not a cache miss.** Each warm turn reads the previous turn's prompt from the cache (31 223, then 37 667).
+   The only fresh write is the one-time 6 444 tokens of turn 2.
+2. **Not replayed messages.** maocode does not pass `--replay-user-messages`; no `isReplay` line was printed.
+3. **Not the system prompt or our framing.** Both modes sent the same 29 781-char system block. The `uuid`,
+   `session_id` and `parent_tool_use_id` keys on a warm stdin line are not part of the prompt; the transcripts hold
+   the same 77-char user entry in both modes.
+4. **Cause: the account's claude.ai MCP connectors.** Claude Code connects the login's claude.ai connectors (here
+   "claude.ai Claude Data", "Claude Docs" and "Github Najar Brain") in the background. A warm process has finished by
+   its second turn and announces them once. That turn's transcript gains a `deferred_tools_delta` (15.5 k chars),
+   an `mcp_instructions_delta` (5 k chars) and a "tools just became available" block (14.8 k chars). `init` goes from
+   27 to 136 tools. That is the 6 444-token write, and it stays in every later prompt (+6.4 k per turn, the +16 %).
+   A per-turn process answers its one prompt before the connectors are ready, so it never carries them: its
+   third `init` even listed 0 MCP servers. The per-turn mode is the anomaly. It silently runs without the person's
+   connectors.
+5. **Fix: not ours to make in the turn.** Leaving the connectors out of warm turns would make both modes equally
+   blind to them. If a person wants Claude Code turns without them, that is a separate, opt-in setting that turns
+   off Claude Code's claude.ai connectors for maocode turns. ⚠ The switch that does it is not verified, so nothing
+   is built. The gap is the connectors, not the warm session itself. ⚠ That both modes cost the same without connectors
+   is expected but not measured (no connector-free login was run).
