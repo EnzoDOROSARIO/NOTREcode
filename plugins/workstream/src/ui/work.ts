@@ -2231,7 +2231,9 @@ const changelogView = WorkDef.fragment((h, model: WorkModel) => {
                   ? h.ul
                       .attr('data-work-entry-lines', group.root)
                       .class(panelClasses.list)
-                      .children(...group.entries.flatMap(entry => entry.lines.map((line, index) => h.li.key(`${entry.commit}-${String(index)}`).children(line))))
+                      .children(
+                        ...group.entries.flatMap(entry => entry.lines.map((line, index) => h.li.key(`${entry.commit}-${String(index)}`).children(line))),
+                      )
                   : h.ul.class(panelClasses.list).children(
                       ...group.entries.map(entry =>
                         h.li
