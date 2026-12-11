@@ -114,7 +114,8 @@ export const makeStore = (sql: SqlClient.SqlClient) => ({
   insert: (draft: NewDraft): Effect.Effect<void, AnnotationStorageFailure> =>
     sql`INSERT INTO annotation_drafts (id, thread, participant, text, comment, message_id, path, start_line, end_line, side, created_at)
         VALUES (${draft.id}, ${draft.thread}, ${draft.participant}, ${draft.text}, ${draft.comment}, ${draft.messageId},
-                ${draft.path}, ${draft.startLine}, ${draft.endLine}, ${draft.side}, ${draft.createdAt})`.pipe(Effect.asVoid, Effect.mapError(storageFailure)),
+                ${draft.path}, ${draft.startLine}, ${draft.endLine}, ${draft.side}, ${draft.createdAt})
+        ON CONFLICT (id) DO NOTHING`.pipe(Effect.asVoid, Effect.mapError(storageFailure)),
 
   updateComment: (owner: DraftOwner, input: { readonly id: string; readonly comment: string }): Effect.Effect<void, AnnotationStorageFailure> =>
     sql`UPDATE annotation_drafts SET comment = ${input.comment}

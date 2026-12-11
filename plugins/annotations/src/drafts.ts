@@ -94,6 +94,9 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
       ),
     )
     const drafts = yield* store.list(owner)
+    // A key names the draft it made: the same key again is the same request, answered without a second draft.
+    const id = request.idempotencyKey === undefined ? crypto.randomUUID() : `${owner.participant}:${request.idempotencyKey}`
+    if (drafts.some(draft => draft.id === id)) return yield* answer(owner)
     if (drafts.length >= maxDrafts)
       return yield* new AnnotationLimit({
         message: `this thread already holds ${String(maxDrafts)} draft annotations`,
@@ -103,7 +106,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
     const createdAt = Math.max(yield* Clock.currentTimeMillis, (drafts.at(-1)?.createdAt ?? 0) + 1)
     yield* store.insert({
       ...owner,
-      id: crypto.randomUUID(),
+      id,
       text: request.text.trim(),
       comment: (request.comment ?? '').trim(),
       messageId: request.messageId ?? '',

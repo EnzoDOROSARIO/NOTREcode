@@ -66,6 +66,29 @@ describe('annotations', () => {
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   )
 
+  // Owner 2026-12-11: clicking Annotate several times added the same annotation several times.
+  it.live('the same idempotency key adds one draft, even sent twice at once; another person or key adds its own', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, turns: [] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'Twice' })
+          const once = { threadId: thread.id, text: 'the retry loop', comment: 'why?', idempotencyKey: 'click-0001' }
+          yield* Effect.all(
+            [kernel.invoke(annotationsAdd, once), kernel.invoke(annotationsAdd, once)].map(add => add.pipe(as('alice'))),
+            { concurrency: 2 },
+          )
+          const again = yield* kernel.invoke(annotationsAdd, once).pipe(as('alice'))
+          assert.lengthOf(again.annotations, 1, 'a repeated key adds nothing')
+          assert.lengthOf((yield* kernel.invoke(annotationsAdd, { ...once, idempotencyKey: 'click-0002' }).pipe(as('alice'))).annotations, 2)
+          assert.lengthOf((yield* kernel.invoke(annotationsAdd, once).pipe(as('bob'))).annotations, 1, "bob's key is his own")
+        }),
+      )
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  )
+
   it.live('the next message carries the drafts as quotes, settles them, and the model reads quote and comment', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

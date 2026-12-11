@@ -110,6 +110,12 @@ export const annotationsAdd = defineOperation({
     side: Schema.optionalKey(
       Schema.Literals(['new', 'old']).annotate({ description: '`old` for lines the thread’s change removed, numbered in the base; default `new`.' }),
     ),
+    idempotencyKey: Schema.optionalKey(
+      Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{8,64}$/u)).annotate({
+        description:
+          'A key the caller makes once per annotation (a UUID): the same key sent again adds nothing and answers the drafts, so a repeated click or a retried request never adds it twice.',
+      }),
+    ),
   }),
   output: AnnotationDrafts,
   error: Schema.Union([AnnotationLimit, AnnotationThreadUnknown, AnnotationStorageFailure]),
