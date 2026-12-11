@@ -834,15 +834,8 @@ export const QuestionsNoDeps = QuestionsDef.make({
       const tabTitle = tabTitleOf({ url: $.model.url, threads: threads ?? [] })
       // Opened on a thread without a row (a waiting run's Answer): the question that waits on the person opens expanded.
       const first = $.model.loaded || $.model.url.thread === '' || $.model.open.length > 0 ? undefined : board.rows.find(row => row.needsPerson)
-      const next = $.evolve({
-        board,
-        threads: threads ?? [],
-        now: now ?? 0,
-        loaded: true,
-        error: '',
-        tabTitle,
-        ...(first === undefined ? {} : { open: [first.id] }),
-      }).run(...seenRead($.model, board.rows))
+      const read = { board, threads: threads ?? [], now: now ?? 0, loaded: true, error: '', tabTitle }
+      const next = $.evolve(first === undefined ? read : { ...read, open: [first.id] }).run(...seenRead($.model, board.rows))
       return tabTitle === $.model.tabTitle ? next : next.emit(IslandEvents.TitleChanged({ title: tabTitle }))
     },
     Unscoped: $ => {

@@ -19,9 +19,12 @@ const OpenQuestions = Schema.Array(
   }),
 )
 
+/** What a `runs.get` answer names of the run's thread; decoded once, not built per call. */
+const RunThread = Schema.Struct({ threadId: Schema.NullOr(Schema.String) })
+
 /** The thread a `runs.get` answer names; null for a run on no thread. */
 const threadOfRun = (options: { readonly answer: unknown }): string | null =>
-  Option.match(Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.NullOr(Schema.String) }))(options.answer), {
+  Option.match(Schema.decodeUnknownOption(RunThread)(options.answer), {
     onNone: () => null,
     onSome: run => run.threadId,
   })
