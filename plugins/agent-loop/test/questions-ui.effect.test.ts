@@ -375,7 +375,7 @@ describe('Questions panel', () => {
         // An older read across threads may still answer: the pinned panel shows only its own thread's rows.
         .resolve(LoadBoard, QuestionsMessage.Loaded({ board: across, threads, now }))
         // The tab names its thread, as the header's chip does.
-        .emitted(IslandEvents.TitleChanged({ title: 'Questions check' }))
+        .emitted(IslandEvents.TitleChanged({ title: 'Questions · Questions check' }))
         .resolve(
           ReadThreadsSeen,
           QuestionsMessage.SawThreads({

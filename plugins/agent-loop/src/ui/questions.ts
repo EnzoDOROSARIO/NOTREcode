@@ -278,7 +278,7 @@ const styles = {
     backgroundColor: 'bg-muted',
     color: 'fg',
     fontSize: 'xs',
-    phone: { marginTop: 1.5, height: '44px' },
+    phone: { marginTop: 1.5 },
   }),
   scopeName: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '200px', phone: { maxWidth: 'none' } }),
   scopeClear: css.class({
@@ -296,8 +296,9 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '-2px' },
-    // A phone measures the box, not a press-area pseudo-element: the × is 44 px square there, the chip 44 tall.
-    phone: { width: '44px', height: '44px' },
+    // A 22 px glyph box whose press area reaches 44 px on every side of it: the chip keeps its 24 px token height.
+    position: 'relative',
+    phone: { '&::after': { content: '""', position: 'absolute', inset: '-11px' } },
   }),
   scopeClearIcon: css.class({ width: '12px', height: '12px' }),
   // The search sits beside the title, so the filter bar stays one row on a phone. On a phone the field is the title's
@@ -309,7 +310,7 @@ const styles = {
     width: '100%',
     minWidth: 0,
     maxWidth: '260px',
-    phone: { maxWidth: 'none' },
+    phone: { maxWidth: 'none', paddingBlock: 0.5 },
   }),
   search: css.class({
     boxSizing: 'border-box',
@@ -328,7 +329,7 @@ const styles = {
     fontSize: 'sm',
     _placeholder: { color: 'fg-subtle' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '-1px' },
-    phone: { height: '44px', fontSize: 'field' },
+    phone: { height: '36px', fontSize: 'field' },
   }),
   /** The direction select led by a people glyph: it filters by who asked, not a second set of tabs. */
   direction: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, flex: 'none', minWidth: 0 }),
@@ -639,8 +640,9 @@ const styles = {
     textUnderlineOffset: '2px',
     _hover: { color: 'fg', textDecorationLine: 'underline' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '2px' },
-    // A phone measures the box: a 44 px row holds each term, its words centred, and the line keeps no pseudo-element.
-    phone: { display: 'inline-flex', alignItems: 'center', minHeight: '44px', minWidth: '44px', paddingInline: 1 },
+    position: 'relative',
+    // The 44 px press area reaches over the line without spacing it.
+    phone: { '&::after': { content: '""', position: 'absolute', insetInline: '-4px', insetBlock: '-14px' } },
   }),
   error: css.class({ fontSize: 'xs', color: 'danger' }),
   empty: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1, padding: 2, fontSize: 'sm', color: 'fg-muted' }),
@@ -718,11 +720,14 @@ const ageOf = (row: QuestionRow, expanded: boolean): { readonly text: string; re
 const answerWordsOf = (answer: NonNullable<QuestionRow['answer']>): string =>
   [...answer.selected, ...(answer.custom === null ? [] : [`“${answer.custom}”`])].join(', ')
 
-/** The tab title a panel scoped to one thread wears: its name alone ("Release notes"), so a phone tab never cuts it; '' gives the kind's own back. */
+/**
+ * The tab title a panel scoped to one thread wears: the panel's own name, then the thread's ("Questions · Release
+ * notes"), so a scoped tab cannot read as the thread's own tab beside it; '' gives the kind's own back.
+ */
 const tabTitleOf = (model: { readonly url: { readonly thread: string }; readonly threads: ReadonlyArray<ThreadRef> }): string => {
   if (model.url.thread === '') return ''
   const title = model.threads.find(thread => thread.id === model.url.thread)?.title ?? ''
-  return title
+  return title === '' ? 'Questions' : `Questions · ${title}`
 }
 
 /** Who settled an answered row, and when: "You answered", "12m" (a date past a day), joined by the line's one separator. */
