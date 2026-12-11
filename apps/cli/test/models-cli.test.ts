@@ -151,6 +151,23 @@ describe('models from the CLI', () => {
         assert.isTrue(listed.success, listed.output)
         assert.include(listed.stdout, '\tcodex/gpt-6.1-sol\tcodex')
         assert.notInclude(listed.stdout, 'no model from provider codex')
+        // QA 2026-12-11 codex-b D: with the quota spent, the Codex ids came last, under every `no account` row and a
+        // `ready … answers via` line.
+        const spent = yield* mao([
+          'ops',
+          'run',
+          'accounts.markRefused',
+          JSON.stringify({ account: 'codex-test', refusal: 'quota', message: 'plan spent: Session' }),
+        ])
+        assert.isTrue(spent.success, spent.output)
+        const all = yield* mao(['models', 'list'])
+        assert.isTrue(all.success, all.output)
+        const lines = all.stdout.split('\n')
+        const firstCodex = lines.findIndex(line => line.includes('\tcodex\tCodex CLI'))
+        const firstUnserved = lines.findIndex(line => line.startsWith('no account\t'))
+        assert.isAtLeast(firstCodex, 0, all.stdout)
+        assert.isTrue(firstUnserved === -1 || firstCodex < firstUnserved, all.stdout)
+        assert.notInclude(all.stdout, '(codex) answers via the Codex CLI')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
   )

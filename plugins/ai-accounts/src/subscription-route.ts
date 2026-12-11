@@ -15,6 +15,9 @@ const agentNames = new Map([
   ['commandcode', 'Command Code'],
 ])
 
+/** The middle of an answering sentence (`codex-default (codex) answers via the Codex CLI`): what names its agent. */
+export const answersVia = (agent: string) => ` (${agent}) answers via the `
+
 const DefaultAgent = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
 
 /** The configured `agent-loop.defaultAgent`; `default` (the native loop) when the config plugin is not loaded. */
@@ -104,7 +107,7 @@ export const subscriptionRoute = <ListFailure extends { readonly _tag: string },
             const [account] = signedIn.filter(view => view.account.kind === candidate.kind)
             if (account === undefined) return []
             const cli = agentNames.get(candidate.agent) ?? candidate.agent
-            return [`${account.account.id} (${candidate.agent}) answers via the ${cli} CLI`]
+            return [`${account.account.id}${answersVia(candidate.agent)}${cli} CLI`]
           })
           // Every loaded subscription is a start, whichever agent is the default now: an account imported after Codex was
           // picked must still be offered (owner round 37), and the agent runs it on its CLI's own model.

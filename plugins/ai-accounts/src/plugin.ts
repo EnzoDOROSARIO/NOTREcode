@@ -99,7 +99,7 @@ import { makeProvisionStore, provisionMigrations } from './provision-store.ts'
 import { SessionCarry } from './session-carry.ts'
 import { makeStore, migrations } from './store.ts'
 import { makeUpdatePlans, updatePlanMigrations } from './update-plans.ts'
-import { healthyAlternative, subscriptionRoute } from './subscription-route.ts'
+import { answersVia, healthyAlternative, subscriptionRoute } from './subscription-route.ts'
 import { adoptRuntimes } from './adopt-runtimes.ts'
 import { closeHarnessUpdateNotices, scheduledHarnessUpdateCheck } from './update-check.ts'
 import { harnessVersions } from './version-contract.ts'
@@ -1088,12 +1088,11 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                 // These routes run a CLI, not models.invoke. Keep them out of the native provider list and recommender.
                 if (provider === 'codex' && Array.isArray(input.output) && input.output.length === 0) return { lines: rows.map(row => row.line) }
                 const rendered = yield* next(input)
+                // A signed-in subscription's models before the rows no account serves, spent ones included (QA 2026-12-11
+                // codex-b D: they sat last under 54 `no account` rows). They name the route and whether it answers now, so
+                // the `ready … (codex) answers via` line would only repeat them, or contradict them once the quota is spent.
                 return {
-                  lines: [
-                    ...rows.filter(row => row.available).map(row => row.line),
-                    ...rendered.lines,
-                    ...rows.filter(row => !row.available).map(row => row.line),
-                  ],
+                  lines: [...rows.map(row => row.line), ...rendered.lines.filter(line => !line.text.includes(answersVia('codex')))],
                 }
               }),
           }),
