@@ -202,6 +202,21 @@ const drawn = {
         if (feed) yield* pressUntilShown(box, { press: '#backlog-layout-feed', shows: '#backlog-capture' })
       }),
   },
+  workstream: {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/workstream/ui/work'))
+        yield* mountIsland({
+          component: module.Work,
+          events: module.WorkEvents,
+          props: {},
+          element,
+          // The panel reads its opening params from `IslandParams`; a scene opens it on nothing in particular.
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, {})),
+          onEvent: () => {},
+        })
+      }),
+  },
   inbox: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {

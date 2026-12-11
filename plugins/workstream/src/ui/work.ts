@@ -545,8 +545,9 @@ const styles = {
     overflow: 'hidden',
     // The board's body has no frame of its own (council round 14): its lanes sit on the page, one surface each.
     '&[data-work-body="board"]': { borderWidth: 0, borderRadius: 0, backgroundColor: 'transparent' },
-    // The list keeps the panels' 880 px lane (council round 15): a short title never sits 400 px from its meta.
-    '&[data-work-body="list"]': { boxSizing: 'border-box', width: '100%', maxWidth: '880px' },
+    // The list is the page's width: the shared width handle owns the column, so an inner lane cap would make widening
+    // the page a no-op here (the page column is the only limit).
+    '&[data-work-body="list"]': { boxSizing: 'border-box', width: '100%' },
     phone: { borderWidth: 0, borderRadius: 0, backgroundColor: 'transparent' },
   }),
   scroller: css.class({ flex: '1 1 auto', minHeight: 0, minWidth: 0, overflowY: 'auto', overscrollBehavior: 'contain' }),

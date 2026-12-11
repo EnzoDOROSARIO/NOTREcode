@@ -182,11 +182,14 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const { open, pageErrors, home } = yield* openSession('[]')
-          const project = path.join(home, '..', 'project')
-          yield* fs.makeDirectory(project, { recursive: true })
           const root = path.resolve(import.meta.dirname, '..', '..', '..')
+          // A copy made without VCS metadata (a lander's, or a system gate's) has no jj repository to read, so the page
+          // opens on a scratch project instead of on whatever repository the checkout happens to be.
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-work-panel-' })
+          const project = path.join(scratch, 'project')
+          yield* fs.makeDirectory(project, { recursive: true })
           yield* seedRepository(project, root)
+          const { open, pageErrors, home } = yield* openSession('[]', { devArgs: ['--project', project] })
           const at = { home, cwd: project }
           const workShot = shoot({ fs, path, directory: path.join(root, 'plugins', 'workstream', 'artifacts') })
 
@@ -200,6 +203,28 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
           yield* workShot(fresh, 'work-desktop-00-open-work.png')
           yield* pressKey(fresh, 'Escape')
           yield* Effect.promise(() => fresh.close())
+
+          // A page wider than the old 880 px lane: the list follows the page's column, not a cap inside it.
+          const wide = yield* open({ name: 'wide', width: 1600, height: 900 })
+          yield* openWork(wide)
+          const wideWidths = yield* Effect.promise(() =>
+            wide.evaluate(() => {
+              const list = document.querySelector('[data-work-body="list"]')
+              const pageElement = list?.closest('[data-panel-page]')
+              if (!(list instanceof HTMLElement) || !(pageElement instanceof HTMLElement)) return { list: 0, inner: 0 }
+              const style = getComputedStyle(pageElement)
+              return {
+                list: list.getBoundingClientRect().width,
+                inner: pageElement.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight),
+              }
+            }),
+          )
+          assert.ok(wideWidths.inner > 880, `the wide page's column passes the old cap (${String(wideWidths.inner)} px)`)
+          assert.ok(
+            Math.abs(wideWidths.list - wideWidths.inner) <= 1,
+            `the list follows a wide page column (${String(wideWidths.list)} of ${String(wideWidths.inner)} px)`,
+          )
+          yield* Effect.promise(() => wide.close())
 
           const sticky = (yield* decodeThread(yield* mao({ ...at, args: ['threads', 'new', 'Sticky scroll headers', '--json'] }))).id
           const highlight = (yield* decodeThread(yield* mao({ ...at, args: ['threads', 'new', 'Highlighting pass', '--json'] }))).id
@@ -298,9 +323,24 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
               assert.notStrictEqual(head.surface, 'rgba(0, 0, 0, 0)', 'the sticky group header is opaque')
               assert.ok(head.weight <= head.rowWeight, `the header is no heavier than its rows (${String(head.weight)} vs ${String(head.rowWeight)})`)
               assert.notStrictEqual(head.color, head.rowColor, 'the header text is muted against its rows')
-              // The list keeps the panels' 880 px lane: a short title never sits a wide gap from its meta.
-              const listWidth = yield* Effect.promise(() => page.locator('[data-work-body="list"]').evaluate(node => node.getBoundingClientRect().width))
-              assert.ok(listWidth <= 880, `the list is at most 880 px wide (${String(listWidth)})`)
+              // The list fills the page's column: the one width handle owns the page width, so no inner lane cap
+              // narrows the rows behind it (the page column is the only limit).
+              const listWidths = yield* Effect.promise(() =>
+                page.evaluate(() => {
+                  const list = document.querySelector('[data-work-body="list"]')
+                  const pageElement = list?.closest('[data-panel-page]')
+                  if (!(list instanceof HTMLElement) || !(pageElement instanceof HTMLElement)) return { list: 0, inner: 0 }
+                  const style = getComputedStyle(pageElement)
+                  return {
+                    list: list.getBoundingClientRect().width,
+                    inner: pageElement.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight),
+                  }
+                }),
+              )
+              assert.ok(
+                Math.abs(listWidths.list - listWidths.inner) <= 1,
+                `the list fills the page column (${String(listWidths.list)} of ${String(listWidths.inner)} px)`,
+              )
               // Every row's meta column (owner, age) ends on one right edge: one scan line down the list.
               const metaEdges = yield* Effect.promise(() =>
                 page

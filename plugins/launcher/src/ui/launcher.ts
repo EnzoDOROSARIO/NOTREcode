@@ -140,7 +140,6 @@ const styles = {
     flexDirection: 'column',
     gap: 3,
     width: '100%',
-    maxWidth: '880px',
     height: '100%',
     marginInline: 'auto',
     overflowY: 'auto',

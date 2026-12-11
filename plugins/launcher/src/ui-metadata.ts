@@ -13,5 +13,7 @@ export const launcherPanel = {
   icon: 'plus',
   multiple: true,
   newTab: true,
+  // The picker's own 880 px lane is the default, not a cap: the shared width handle can widen it like any page.
+  pageColumn: 'lane',
   source: { _tag: 'Island', module: '@maocode/launcher/ui/launcher' },
 } satisfies UiContribution
