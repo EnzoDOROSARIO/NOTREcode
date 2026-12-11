@@ -8,5 +8,14 @@ export const harnessVersionTargets = defineOperation({
   description:
     'The agent harnesses whose version a check reads: agent, protocol, binary and argv. Internal composition seam, never exposed as a tool, because argv can carry private configuration.',
   input: Schema.Struct({}),
-  output: Schema.Array(Schema.Struct({ agent: Schema.String, protocol: Schema.String, binary: Schema.String, args: Schema.Array(Schema.String) })),
+  output: Schema.Array(
+    Schema.Struct({
+      agent: Schema.String,
+      protocol: Schema.String,
+      binary: Schema.String,
+      args: Schema.Array(Schema.String),
+      /** The CLI versions the protocol's output was recorded on (`ExternalProtocol.testedVersions`), oldest to newest. */
+      tested: Schema.optionalKey(Schema.Array(Schema.String)),
+    }),
+  ),
 })

@@ -85,6 +85,17 @@ const AccountsView = Schema.Array(
   }),
 )
 
+/** `harness.versions` as far as the `clis` check needs it, decoded locally so the check needs no ai-accounts dependency. */
+const ClisView = Schema.Array(
+  Schema.Struct({
+    provider: Schema.String,
+    executable: Schema.String,
+    version: Schema.optionalKey(Schema.String),
+    tested: Schema.optionalKey(Schema.String),
+    testedAgainst: Schema.optionalKey(Schema.String),
+  }),
+)
+
 /** What `config.get` answers for a setting: the first value, by scope precedence. */
 const SelectedAgent = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Unknown })) })
 
@@ -350,6 +361,41 @@ export const doctorPlugin = definePlugin({
       return warn('accounts', parts.join('; '), hint)
     })
 
+    /**
+     * Each agent CLI against the versions maocode recorded its output on (plans/work/runtime-hardening.md R2): a newer
+     * one may print what maocode cannot read yet, an older one may lack what it relies on. Reads the cached inventory and
+     * never the registry.
+     */
+    const clisCheck = Effect.fn('doctor clis')(function* () {
+      const kernel = yield* Kernel
+      const listed = yield* kernel.invokeEncoded('harness.versions', {}).pipe(
+        Effect.flatMap(encoded => Schema.decodeUnknownEffect(ClisView)(encoded)),
+        Effect.map(rows => ({ _tag: 'listed' as const, rows })),
+        Effect.catchTag('ResolutionError', () => Effect.succeed({ _tag: 'off' as const })),
+        Effect.catchCause(cause => Effect.succeed({ _tag: 'failed' as const, detail: failureText(Cause.squash(cause)) })),
+      )
+      if (listed._tag === 'off') return skipped('clis', 'ai-accounts is off')
+      if (listed._tag === 'failed')
+        return warn(
+          'clis',
+          `the agent CLI versions could not be read: ${listed.detail}`,
+          'Run `mao harness versions` to see which CLI does not answer `--version`.',
+        )
+      const drifted = listed.rows.flatMap(row =>
+        (row.tested === 'newer' || row.tested === 'older') && row.version !== undefined && row.testedAgainst !== undefined
+          ? [{ provider: row.provider, line: `${row.executable} ${row.version} is ${row.tested} than ${row.testedAgainst}`, recorded: row.testedAgainst }]
+          : [],
+      )
+      const compared = listed.rows.filter(row => row.tested !== undefined).length
+      const [first] = drifted
+      if (first === undefined) return ok('clis', `${compared} agent CLI(s) at a version maocode recorded its output on`)
+      return warn(
+        'clis',
+        `${drifted.map(row => row.line).join('; ')}, the nearest version maocode recorded its output on`,
+        `Turns still run. If one loses its answer, \`mao harness plan --providers ${first.provider} --target-version ${first.recorded}\` previews installing the recorded version; then run \`mao doctor\` again.`,
+      )
+    })
+
     const modelCheck = Effect.fn('doctor model')(function* () {
       const kernel = yield* Kernel
       // The agent a turn runs without one: `agent-loop.defaultAgent` names it, and an agent another plugin serves (a
@@ -578,6 +624,7 @@ export const doctorPlugin = definePlugin({
               trustCheck(),
               lkgCheck(),
               accountsCheck(),
+              clisCheck(),
               modelCheck(),
               healthCheck(),
               diskCheck(limit),

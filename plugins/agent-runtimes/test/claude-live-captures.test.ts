@@ -77,6 +77,28 @@ const states = (entries: ReadonlyArray<Entry>, uuid: string) =>
 
 describe('recorded claude live sessions', () => {
   it.layer(NodeServices.layer)(it => {
+    // plans/work/runtime-hardening.md R2: `mao doctor` compares the installed claude with the versions maocode recorded,
+    // so the list the protocol declares is exactly the versions these captures name in their first record.
+    it.effect('the versions the claude-code protocol says it was recorded on are the versions of these captures', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const directory = yield* path.fromFileUrl(new URL('./fixtures/claude-live/', import.meta.url))
+        const names = (yield* fs.readDirectory(directory)).filter(name => name.endsWith('.ndjson'))
+        const versions = yield* Effect.forEach(names, name =>
+          Effect.map(
+            read(name.replace(/\.ndjson$/u, '')),
+            entries =>
+              Option.getOrThrowWith(
+                Schema.decodeUnknownOption(Schema.Struct({ claude: Schema.String }))(entries[0]?.data),
+                () => new Error(`${name} names no claude version in its first record`),
+              ).claude,
+          ),
+        )
+        assert.deepStrictEqual([...(claudeCodeProtocol.testedVersions ?? [])].sort(), [...new Set(versions)].sort())
+      }),
+    )
+
     it.effect('one process answers two messages in turn, each result naming its own uuid', () =>
       Effect.gen(function* () {
         const entries = yield* read('two-turns')

@@ -35,6 +35,12 @@ export const VersionRow = Schema.Struct({
   observedAt: Schema.Number,
   latestObservedAt: Schema.optionalKey(Schema.Number),
   latestExpiresAt: Schema.optionalKey(Schema.Number),
+  /**
+   * How the installed version stands against the versions its runtime's output was recorded on: `newer` or `older` than
+   * all of them (then `testedAgainst` is the nearest one), or `within`. Absent when the runtime recorded none.
+   */
+  tested: Schema.optionalKey(Schema.Literals(['within', 'newer', 'older'])),
+  testedAgainst: Schema.optionalKey(Schema.String),
   hint: Schema.String,
 })
 export type VersionRow = typeof VersionRow.Type

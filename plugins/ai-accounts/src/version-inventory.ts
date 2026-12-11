@@ -96,6 +96,29 @@ const parseVersion = (adapter: HarnessAdapter, text: string) => {
   }
 }
 
+/** Which of two dotted versions is newer, by number (`0.10.0` after `0.9.0`): negative, zero or positive. */
+const compareVersions = (left: string, right: string) => {
+  const [leftParts, rightParts] = [left, right].map(version => version.split(/[.-]/u).slice(0, 3).map(Number))
+  for (const index of [0, 1, 2]) {
+    const difference = (leftParts?.[index] ?? 0) - (rightParts?.[index] ?? 0)
+    if (Number.isFinite(difference) && difference !== 0) return difference
+  }
+  return 0
+}
+
+/**
+ * The installed version against the ones its runtime's output was recorded on (plans/work/runtime-hardening.md R2): past
+ * the newest or before the oldest names that one; anything between is `within`. Nothing to compare adds nothing.
+ */
+const testedOf = (version: string | undefined, tested: ReadonlyArray<string> | undefined): Pick<VersionRow, 'tested' | 'testedAgainst'> => {
+  if (version === undefined || tested === undefined || tested.length === 0) return {}
+  const ordered = [...tested].sort(compareVersions)
+  const [oldest, newest] = [ordered[0] ?? version, ordered[ordered.length - 1] ?? version]
+  if (compareVersions(version, newest) > 0) return { tested: 'newer', testedAgainst: newest }
+  if (compareVersions(version, oldest) < 0) return { tested: 'older', testedAgainst: oldest }
+  return { tested: 'within' }
+}
+
 type Location = { readonly resolvedPath: string; readonly realPath: string }
 type Owner = Pick<VersionRow, 'installOwner' | 'ownerEvidence'>
 
@@ -393,10 +416,14 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
         const clockNow = yield* Clock.currentTimeMillis
         const localKey = `${options.versionProbeTimeoutMs ?? 10_000}\u0000${probesPath}\u0000${targets.map(target => `${target.protocol}:${target.binary}:${target.args.join(' ')}`).join(',')}`
 
+        /** The configured runtime this CLI serves: the one named after its protocol, or the only one on it. */
+        const runtimeOf = (adapter: HarnessAdapter) => {
+          const matching = targets.filter(target => target.protocol === adapter.protocol)
+          return matching.find(target => target.agent === adapter.protocol) ?? (matching.length === 1 ? matching[0] : undefined)
+        }
         const read = (adapter: HarnessAdapter): Effect.Effect<ReadonlyArray<ProbedRow>, HarnessInventoryUnavailable> =>
           Effect.gen(function* () {
-            const matching = targets.filter(target => target.protocol === adapter.protocol)
-            const runtime = matching.find(target => target.agent === adapter.protocol) ?? (matching.length === 1 ? matching[0] : undefined)
+            const runtime = runtimeOf(adapter)
             const account = accountCli(options, adapter.provider)
             // The runtime the turn actually spawns wins (`binary` + leading `args`); an accounts `cli` override is next.
             const override = runtime !== undefined && (runtime.binary !== adapter.executable || runtime.args.length > 0) ? runtime : account
@@ -517,7 +544,8 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
           }
           const withPaths: VersionRow = { ...version, ...row.location }
           const withVersion: VersionRow = row.state.version === undefined ? withPaths : { ...withPaths, version: row.state.version }
-          return row.state.rawVersion === undefined ? withVersion : { ...withVersion, rawVersion: row.state.rawVersion }
+          const withTested: VersionRow = { ...withVersion, ...testedOf(row.state.version, runtimeOf(row.adapter)?.tested) }
+          return row.state.rawVersion === undefined ? withTested : { ...withTested, rawVersion: row.state.rawVersion }
         })
       }),
     )

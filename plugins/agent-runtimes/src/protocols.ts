@@ -555,6 +555,8 @@ const claudePermissionPrompt: ExternalPermissionPrompt = {
 export const claudeCodeProtocol: ExternalProtocol = {
   id: claudeCodeProtocolId,
   binary: 'claude',
+  // The versions of the recorded sessions in test/fixtures/claude-live (claude-live-captures.test.ts keeps them equal).
+  testedVersions: ['2.1.314', '2.1.332'],
   defaultModel: 'claude-code',
   args: claudeArgs,
   stdin: claudeStdin,

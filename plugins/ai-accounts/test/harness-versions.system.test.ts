@@ -248,4 +248,44 @@ describe('harness versions', () => {
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   )
+
+  it.live('a CLI outside the versions its runtime was recorded on says which way, against the nearest recorded one', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { directory, file, mkdir, path } = yield* fixtureRoot
+        const first = directory('first')
+        yield* mkdir(first)
+        yield* file(path.join(first, 'claude'), script({ body: "printf '2.9.0 (Claude Code)\\n'" }))
+        yield* file(path.join(first, 'codex'), script({ body: "printf 'codex-cli 0.100.0\\n'" }))
+        yield* file(path.join(first, 'opencode'), script({ body: "printf 'opencode v2.4.2\\n'" }))
+        const target = (protocol: string, tested: ReadonlyArray<string>) => ({ agent: protocol, protocol, binary: protocol, args: [], tested })
+        const { kernel } = yield* accountsKernel({
+          accounts: { cli: {} },
+          plugins: [
+            definePlugin({
+              id: 'fixture-runtime',
+              version: '1',
+              setup: Effect.succeed([
+                contribute(harnessVersionTargets).finalize({
+                  name: 'recorded',
+                  map: targets =>
+                    Effect.succeed([
+                      ...targets,
+                      { ...target('claude-code', ['2.1.314', '2.1.332']), binary: 'claude' },
+                      target('codex', ['0.174.0']),
+                      target('opencode', ['2.4.0', '2.5.0']),
+                    ]),
+                }),
+              ]),
+            }),
+          ],
+        })
+        const rows = yield* kernel.invoke(harnessVersions, {}).pipe(withEnv({ HOME: first, PATH: first, TMPDIR: first }))
+        assert.include(row(rows, 'claude'), { version: '2.9.0', tested: 'newer', testedAgainst: '2.1.332' })
+        assert.include(row(rows, 'codex'), { version: '0.100.0', tested: 'older', testedAgainst: '0.174.0' })
+        assert.include(row(rows, 'opencode'), { version: '2.4.2', tested: 'within' })
+        assert.notProperty(row(rows, 'copilot') ?? {}, 'tested', 'a runtime that recorded nothing compares nothing')
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
 })

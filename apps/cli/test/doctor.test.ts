@@ -150,6 +150,7 @@ describe('mao doctor', () => {
             'trust',
             'lkg',
             'accounts',
+            'clis',
             'model',
             'health',
             'disk',

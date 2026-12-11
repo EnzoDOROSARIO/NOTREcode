@@ -437,6 +437,11 @@ export interface ExternalProtocol {
   readonly id: ExternalProtocolId
   /** The CLI to run, resolved on `PATH`; a runtime setting overrides it. */
   readonly binary: string
+  /**
+   * The CLI versions whose output this protocol was recorded against (the captures its tests replay), oldest to newest:
+   * `harness.versions` and `mao doctor` say when the installed CLI is outside them. Absent: nothing was recorded.
+   */
+  readonly testedVersions?: ReadonlyArray<string>
   /** The complete argument list for one turn, including the prompt when the CLI takes it as an argument. */
   readonly args: (input: ExternalProtocolArgs) => ReadonlyArray<string>
   /** The line to write to stdin and then close, or null when the prompt goes in the arguments. */

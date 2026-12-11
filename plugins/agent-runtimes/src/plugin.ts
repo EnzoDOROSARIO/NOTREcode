@@ -703,7 +703,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         whenLoaded(
           contribute(harnessVersionTargets).finalize({
             name: definition.id,
-            map: targets => Effect.succeed([...targets, { agent: definition.id, protocol: definition.protocol, binary, args }]),
+            map: targets => {
+              const target = { agent: definition.id, protocol: definition.protocol, binary, args }
+              return Effect.succeed([...targets, protocol.testedVersions === undefined ? target : { ...target, tested: protocol.testedVersions }])
+            },
           }),
         ),
         ...runKind({

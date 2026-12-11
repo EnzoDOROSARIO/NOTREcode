@@ -79,6 +79,33 @@ const oneAccountPlugin = definePlugin({
   ]),
 })
 
+/** `harness.versions` as the ai-accounts inventory answers it: one CLI newer than its recorded versions, one older, one within. */
+const harnessVersionsFixture = defineOperation({
+  id: 'harness.versions',
+  kind: 'query',
+  description: 'A fixture CLI version inventory. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Array(Schema.Unknown),
+})
+
+const driftedClisPlugin = definePlugin({
+  id: 'fixture-drifted-clis',
+  version: '1.0.0',
+  operations: [harnessVersionsFixture],
+  setup: Effect.succeed([
+    contribute(harnessVersionsFixture).impl({
+      name: 'drifted',
+      run: () =>
+        Effect.succeed([
+          { provider: 'claude', executable: 'claude', installedState: 'installed', version: '2.9.0', tested: 'newer', testedAgainst: '2.1.332' },
+          { provider: 'codex', executable: 'codex', installedState: 'installed', version: '0.100.0', tested: 'older', testedAgainst: '0.174.0' },
+          { provider: 'opencode', executable: 'opencode', installedState: 'installed', version: '2.4.2', tested: 'within' },
+          { provider: 'vibe', executable: 'vibe', installedState: 'missing' },
+        ]),
+    }),
+  ]),
+})
+
 /** A plugin manager whose list cannot be read: it replaces the core runtime's own `plugins.list`. */
 const brokenPluginListPlugin = definePlugin({
   id: 'fixture-broken-plugin-list',
@@ -145,6 +172,7 @@ const builtinChecks = [
   'trust',
   'lkg',
   'accounts',
+  'clis',
   'model',
   'health',
   'disk',
@@ -203,7 +231,7 @@ const session = <A, E>(options: {
 
 describe('installation.doctor', () => {
   it.live(
-    'is an operation: the fourteen built-in checks, a check set a plugin only appends to, and a hint on every warn or fail',
+    'is an operation: the fifteen built-in checks, a check set a plugin only appends to, and a hint on every warn or fail',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -275,6 +303,30 @@ describe('installation.doctor', () => {
         })
       }).pipe(Effect.provide(platform)),
     // Boots the local runtime once and asks the doctor four times.
+    15_000,
+  )
+
+  it.live(
+    'a CLI newer or older than the versions maocode recorded is a warning that names both versions and the next step',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off', plugins: [driftedClisPlugin] },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
+            const clis = report.findings.find(finding => finding.check === 'clis')
+            assert.strictEqual(clis?.status, 'warn')
+            assert.include(clis?.summary ?? '', 'claude 2.9.0 is newer than 2.1.332')
+            assert.include(clis?.summary ?? '', 'codex 0.100.0 is older than 0.174.0')
+            assert.notInclude(clis?.summary ?? '', 'opencode')
+            assert.include(clis?.hint ?? '', 'mao harness plan')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime (SQLite, every built-in), like the accounts cases.
     15_000,
   )
 
