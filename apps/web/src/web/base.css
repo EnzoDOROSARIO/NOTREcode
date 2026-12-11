@@ -102,7 +102,10 @@
 :root[data-decorated] [data-wb-body]:has([data-thread-panel]) {
   background-color: transparent;
 }
+/* The sheet reaches the pane's foot on a short thread; a long one keeps its own height, since a shrinking column in the
+   `column-reverse` scroller spills its turns over the top, out of the wheel's reach. */
 :root[data-decorated] [data-thread-panel] [id^='thread-scroll'] > :first-child {
+  flex-shrink: 0;
   min-height: 100%;
 }
 :root[data-decorated] [data-thread-panel]:not([data-thread-empty='true']) [id^='thread-scroll'] > :first-child,
