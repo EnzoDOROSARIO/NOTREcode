@@ -240,7 +240,6 @@ export const makeShellView = (options: ShellViewOptions) => {
     const regionExtra = (name: ThreadRegionName) => {
       // The plan's step line gives way to the column's Plan card while it is on screen.
       if (name === ThreadRegions.composerDock) return { context }
-      if (name === ThreadRegions.composerWorking) return { runId: threadView.runId }
       return {}
     }
     // The first-run card belongs to the machine that runs the installation: its steps are that machine's own shell work.
@@ -777,6 +776,8 @@ export const makeShellView = (options: ShellViewOptions) => {
                 // Every plugin panel's page and width handle come from the shell (golden rule 16): the kind declares
                 // `pageColumn`, `PanelPage` draws the column and the one handle, and `false` leaves the pane alone.
                 panelFrame: (panel, kind, body) => PanelPage(h, { panel: panel.id, kindId: kind.id, kind, children: [body] }),
+                // A restored layout draws before the plugins' UI registered their kinds: until it has, a panel is loading.
+                registryReady: model.pluginsLoaded,
                 panelTitle: panel => ShellRead.panelTitle(model, panel),
                 badge: panel => badgeOf(model, panel.kind),
                 // A view whose plugin is gone leaves the rail; Organize rail lists it greyed with a Remove.

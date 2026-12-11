@@ -1060,6 +1060,12 @@ export interface LayoutViewInputs<M, RV = never> {
    */
   readonly unavailable?: (panel: Panel) => string | undefined
   /**
+   * Whether the page's plugin UI has registered its panel kinds yet (`ShellModel.pluginsLoaded`): before it has, a kind
+   * the registry does not know is still loading, not gone (owner round D8 item 4). Default true: a host whose registry is
+   * final draws the missing-panel message at once.
+   */
+  readonly registryReady?: boolean
+  /**
    * The icons a rail folder may wear instead of the preview of its views (a folder keeps the name it picked): each name
    * and the icon class it draws. None declared, the open folder offers no picker.
    */
@@ -1290,6 +1296,13 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
 
     const panelBody = (panel: Panel): Out => {
       const kind = registry.kind(panel.kind)
+      if (kind === undefined && inputs.registryReady === false)
+        // A restored layout draws before the plugins' UI registered their kinds: the panel is loading, not gone.
+        return h.p
+          .class(styles.placeholder)
+          .attr('data-wb-panel-loading', panel.kind)
+          .attr('aria-busy', 'true')
+          .children(`Loading ${titleOf(panel)}…`)
       if (kind === undefined)
         return h.p
           .class(styles.placeholder)
