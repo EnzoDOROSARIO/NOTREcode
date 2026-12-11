@@ -258,7 +258,13 @@ export const threadsWatch = defineOperation({
   id: 'threads.watch',
   kind: 'subscription',
   description: 'Live thread list: one snapshot (as `threads.list`), then an `Upserted` or `Removed` per change. Apply in order.',
-  input: Schema.Struct({ project: Schema.optionalKey(Schema.String), includeArchived: Schema.optionalKey(Schema.Boolean) }),
+  input: Schema.Struct({
+    project: Schema.optionalKey(Schema.String),
+    includeArchived: Schema.optionalKey(Schema.Boolean),
+    localOnly: Schema.optionalKey(Schema.Boolean).annotate({
+      description: "Only this installation's own threads, without the ones paired servers or shares add; omitted adds them.",
+    }),
+  }),
   output: ThreadsEvent,
   error: ThreadsStorageFailure,
   // A restart re-sends a full snapshot, which replaces the client's list, so picking up new contributions is safe.

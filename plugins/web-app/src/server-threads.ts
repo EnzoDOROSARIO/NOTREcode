@@ -1,9 +1,10 @@
 import { callerRootedAtOwner, contribute, type Contribution } from '@maocode/kernel'
 import type { WebServer } from '@maocode/runtime-contracts/servers'
-import { type Thread, threadsList } from '@maocode/threads/contracts'
+import { type Thread, ThreadsEvent, threadsList, threadsWatch } from '@maocode/threads/contracts'
 import { type ThreadFacts, threadsFacts } from '@maocode/threads/facts'
 import { ThreadPages } from '@maocode/threads/page-merge'
-import { Clock, Duration, Effect, Option, Schema } from 'effect'
+import { Clock, Duration, Effect, Exit, Option, Schema, Stream } from 'effect'
+import { encodedOperation } from '@maocode/transport/client'
 import type { ServerLinks } from './server-links.ts'
 import type { LastKnown, ServerRowsStore } from './server-rows-store.ts'
 
@@ -30,6 +31,7 @@ const pageKey = (rows: ReadonlyArray<Thread>) => rows.map(row => `${row.id}@${ro
 
 const decodeList = Schema.decodeUnknownEffect(Schema.toCodecJson(threadsList.output))
 const decodeFacts = Schema.decodeUnknownEffect(Schema.toCodecJson(threadsFacts.output))
+const decodeEvent = Schema.decodeUnknownOption(Schema.toCodecJson(ThreadsEvent))
 
 /** Only the server's own threads: a row it holds for yet another installation is that installation's to list. */
 const ownRow = (thread: Thread) => !thread.id.startsWith(prefix) && !thread.id.startsWith('mao://')
@@ -105,7 +107,48 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
       Effect.withSpan('server threads facts', { attributes: { server: server.name, threads: ids.length } }),
     )
 
+  /** One event a paired server's watch sent, as this server lists it; its snapshot is its own list, so it adds nothing. */
+  const changeOf = (server: WebServer, answer: Schema.Json): ReadonlyArray<ThreadsEvent> => {
+    const event = decodeEvent(answer)
+    if (Option.isNone(event) || event.value._tag === 'Snapshot') return []
+    if (event.value._tag === 'Removed') return [{ _tag: 'Removed', thread: ServerThreadIds.of(server.name, event.value.thread) }]
+    const thread = event.value.thread
+    return ownRow(thread) ? [{ _tag: 'Upserted', thread: { ...thread, id: ServerThreadIds.of(server.name, thread.id), project: null } }] : []
+  }
+
+  /** A paired server's changes in this server's terms; its snapshots are its own list and never replace this one. */
+  const changesOf = (server: WebServer, input: typeof threadsWatch.input.Type): Stream.Stream<ThreadsEvent> =>
+    Stream.unwrap(
+      Effect.map(Effect.exit(options.links.client(server)), linked => {
+        if (Exit.isFailure(linked)) return Stream.empty
+        const forwarded = input.includeArchived === undefined ? { localOnly: true } : { localOnly: true, includeArchived: input.includeArchived }
+        return linked.value.stream(encodedOperation(threadsWatch.id, 'subscription'), forwarded).pipe(
+          Stream.flatMap(answer => Stream.fromIterable(changeOf(server, answer))),
+          // A link that ends (a refused token) ends only its own changes, never this server's list.
+          Stream.catch(() => Stream.empty),
+        )
+      }),
+    )
+
   return [
+    contribute(threadsWatch).around({
+      name: 'server-threads',
+      band: 'outermost',
+      wrap: next => input =>
+        Stream.unwrap(
+          Effect.map(callerRootedAtOwner, owner =>
+            !owner || options.servers.length === 0 || input.project !== undefined || input.localOnly === true
+              ? next(input)
+              : Stream.merge(
+                  next(input),
+                  Stream.mergeAll(
+                    options.servers.map(server => changesOf(server, input)),
+                    { concurrency: 'unbounded' },
+                  ),
+                ),
+          ),
+        ),
+    }),
     contribute(threadsList).finalize({
       name: 'server-threads',
       band: 'outermost',

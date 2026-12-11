@@ -10,10 +10,20 @@ import { temporaryDatabaseFile } from '@maocode/kernel-test/database'
 import { human } from '@maocode/kernel-test/invocation'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
-import { type MessagesEvent, messagesList, messagesSend, messagesWatch, threadsCreate, threadsGet, threadsList } from '@maocode/threads/contracts'
+import {
+  type MessagesEvent,
+  messagesList,
+  messagesSend,
+  messagesWatch,
+  threadsCreate,
+  type ThreadsEvent,
+  threadsGet,
+  threadsList,
+  threadsWatch,
+} from '@maocode/threads/contracts'
 import { threadsFacts } from '@maocode/threads/facts'
 import { type Authenticated, layerStaticTokens, serve } from '@maocode/transport'
-import { Clock, Effect, Exit, FileSystem, Layer, Queue, Schedule, Scope, Stream } from 'effect'
+import { Clock, Effect, Exit, FileSystem, Layer, Option, Queue, Schedule, Scope, Stream } from 'effect'
 import { webAppPlugin, webServers } from '../src/index.ts'
 
 /**
@@ -115,6 +125,7 @@ const serveB = (kernel: KernelShape, port: number) =>
         runsList.id,
         threadsAccess.id,
         usageThreadRoutes.id,
+        threadsWatch.id,
       ],
       port,
     }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(tokens)), Scope.provide(scope))
@@ -167,6 +178,33 @@ describe("fleet threads: a paired server's threads in this server's list", () =>
       const remote = page.threads.find(thread => thread.title === 'There on B')
       assert.strictEqual(remote?.id, `server:b/${onB.id}`)
       assert.isNull(remote?.project ?? null, "B's folder means nothing here")
+    }),
+  )
+
+  scenario('a thread started on B appears in the live list here, under its routable id', ({ a, b }) =>
+    Effect.gen(function* () {
+      const events = yield* Queue.unbounded<ThreadsEvent>()
+      yield* a.stream(threadsWatch, {}).pipe(
+        Stream.provideService(CurrentInvocation, owner),
+        Stream.runForEach(event => Queue.offer(events, event)),
+        Effect.forkScoped,
+      )
+      assert.strictEqual((yield* Queue.take(events))._tag, 'Snapshot', "this server's own list opens the watch")
+      // B's own watch starts a moment after this one: a thread started before it is in B's snapshot, which never replaces
+      // this list. Start one until a change arrives (bounded), then check that change.
+      const upserted = Effect.gen(function* () {
+        const started = yield* b.invoke(threadsCreate, { title: 'Live on B' }).pipe(withInvocation(owner))
+        const seen = yield* Queue.take(events).pipe(
+          Effect.repeat({ until: each => each._tag === 'Upserted' && each.thread.id === `server:b/${started.id}` }),
+          Effect.timeoutOption('1 second'),
+        )
+        return Option.map(seen, each => ({ each, started }))
+      }).pipe(Effect.repeat({ until: Option.isSome, times: 10 }))
+      const found = yield* upserted
+      assert.isTrue(Option.isSome(found), "B's thread reached this list")
+      const { each: event, started } = Option.getOrThrow(found)
+      assert.isTrue(event._tag === 'Upserted')
+      assert.deepStrictEqual(event._tag === 'Upserted' ? [event.thread.id, event.thread.project] : [], [`server:b/${started.id}`, null])
     }),
   )
 

@@ -76,9 +76,9 @@ link in one place). Reject: a second transport, copying threads locally (federat
 | 2   | Open live: get, access, messages list/watch, runs list/get/watch, agent.events; B drop + restart → A's watch resumes, no duplicate  | `DECIDED`   |
 | 3   | Act: send, run, steer, interrupt, approve/reject on B's thread from A; refused when B's rights say so                               | `DECIDED`   |
 | 4   | Web: host chip, group by host, offline row/header and thread bar; captures 1280+390; visual council ≥ 8                            | `DECIDED`   |
-| 5   | Live list: `threads.watch` merges each link's watch (new remote thread appears without reload)                                      | `CANDIDATE` |
+| 5   | Live list: `threads.watch` merges each link's watch (new remote thread appears without reload)                                      | `DECIDED`   |
 
-Resume here: slice 5 (live list); the follow-ups (no folder picking on a fleet thread, the machine's account on its
-routes, the offline bar and last screen, last rows kept across a restart) are on `l-d10-fleet-4..7`.
+Resume here: all slices built; the follow-ups (no folder picking on a fleet thread, the machine's account on its
+routes, the offline bar and last screen, last rows kept across a restart) are on `l-d10-fleet-4..7`, the live list on `l-d10-fleet-8`. Next: `complete-plan` once they land.
 
 Default on (`web-app.serverThreads`, unset = on) once a server is paired.

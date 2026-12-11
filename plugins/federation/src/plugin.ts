@@ -1188,7 +1188,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
           wrap: next => input =>
             Stream.unwrap(
               Effect.gen(function* () {
-                if (options.remoteThreads?.enabled === false || input.project !== undefined) return next(input)
+                if (options.remoteThreads?.enabled === false || input.project !== undefined || input.localOnly === true) return next(input)
                 if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return next(input)
                 const invocation = yield* CurrentInvocation
                 return watchSharedThreads(next(input), invocation.participant, input.includeArchived === true)
