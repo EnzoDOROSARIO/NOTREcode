@@ -223,6 +223,13 @@ tailnet) were decided on 2026-11-26 13:10 and 13:50.
 | Generic `--watch` on generated query commands with a subscription | DEFERRED | separate task after this plan                                             | remote-visibility.md | 2026-11-26 |
 | Chunk D's Foldkit view as an Effect UI plugin module              | DEFERRED | ships as Foldkit v1 now; migrates with plugin modules in plans/30 phase 2 | remote-visibility.md | 2026-11-26 |
 
+## Fleet threads
+
+| Item                                                                                                            | Status   | Why                                                                                                                                                      | Source                                    | Date       |
+| --------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ---------- |
+| A visual council round (median ≥ 8) on the fixed fleet list, host groups and offline thread screens             | OPEN     | S4's fixes landed after round 3 without a rescore; tracked as FT1 in [17-verification-debt](17-verification-debt.md) and still missing on VISION line 38 | docs/research/fleet-threads-2026-12-11.md | 2026-12-11 |
+| A fleet row's long title truncates in the 300 px dock, and Linear's tinted full-width group band is not adopted | DEFERRED | The dock's own width, not the fleet list; no other maocode list header uses a tinted band                                                                | docs/research/fleet-threads-2026-12-11.md | 2026-12-11 |
+
 ## Profiles
 
 | Item                                                      | Status   | Why                                                                                | Source      | Date       |

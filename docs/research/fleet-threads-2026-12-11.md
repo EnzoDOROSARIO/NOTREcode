@@ -1,6 +1,6 @@
 # How should a thread list show threads that live on another machine of the same owner?
 
-Plan: [plans/work/fleet-threads-web.md](../../plans/work/fleet-threads-web.md). Captures: two scratch installations on
+Behavior: [plugins/web-app/README.md](../../plugins/web-app/README.md). Captures: two scratch installations on
 127.0.0.1, A (web, scripted model) paired with B (headless kernel, threads and runs), 1280×800 and 390×844.
 
 ## References

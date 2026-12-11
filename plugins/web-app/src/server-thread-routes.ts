@@ -98,7 +98,7 @@ export interface ServerThreadRouteOptions {
 const lastScreenSize = 200
 
 /**
- * Opening a paired server's thread here (plans/work/fleet-threads-web.md, slice 2): each read the thread view makes
+ * Opening a paired server's thread here (plugins/web-app/README.md): each read the thread view makes
  * names a `server:<name>/<id>` thread or run, and goes to that server over its link with the owner's token, its answer
  * read back in this server's ids. Streams ride the link's reconnects and resume from their cursor. The person must be
  * the owner: anyone else is refused before a byte leaves.

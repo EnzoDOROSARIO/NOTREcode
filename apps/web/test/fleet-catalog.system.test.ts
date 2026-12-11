@@ -11,7 +11,7 @@ import { FleetCatalog } from '../src/web/shell/thread/fleet-link.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
 
 /**
- * An open fleet thread's model picker (plans/work/fleet-threads-web.md): the models it offers are the paired machine's,
+ * An open fleet thread's model picker (plugins/web-app/README.md): the models it offers are the paired machine's,
  * read through this server's link with the token it keeps, never this machine's. A page connected to A asks A; A has no
  * model catalog of its own at all, so an answer can only have come from B.
  */

@@ -4,7 +4,7 @@ import { showThread, ThreadPanelMessage, ThreadPanelPart } from '../src/web/shel
 import { ThreadViewMessage } from '../src/web/shell/thread/thread-view-part.ts'
 
 /**
- * An open thread of a paired server whose machine stopped answering (plans/work/fleet-threads-web.md): the composer's
+ * An open thread of a paired server whose machine stopped answering (plugins/web-app/README.md): the composer's
  * place says the machine is offline and since when, instead of a send that would only fail.
  */
 

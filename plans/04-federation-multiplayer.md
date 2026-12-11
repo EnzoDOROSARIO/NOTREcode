@@ -57,7 +57,7 @@ step.** Federation stays the cross-owner path (one capability per thread); withi
 socket per paired server, so the token never reaches a browser and a phone reaches only this server. Rows are
 `server:<name>/<id>`, offered only to a caller rooted at the owner, and an offline server keeps its last-known rows.
 Acting on such a thread spends that machine's accounts: allowed for the owner, never for a guest, and the run row names
-the machine's account. Plan and slices: [fleet threads in the web UI](work/fleet-threads-web.md).
+the machine's account. How it works: [plugins/web-app/README.md](../plugins/web-app/README.md).
 
 ## Consistency per resource (`PREFERRED`)
 

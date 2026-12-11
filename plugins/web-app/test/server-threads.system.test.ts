@@ -27,7 +27,7 @@ import { Clock, Effect, Exit, FileSystem, Layer, Option, Queue, Schedule, Scope,
 import { webAppPlugin, webServers } from '../src/index.ts'
 
 /**
- * Fleet threads (plans/work/fleet-threads-web.md, slice 1): installation A pairs installation B, and A's thread list
+ * Fleet threads (plugins/web-app/README.md): installation A pairs installation B, and A's thread list
  * shows B's threads beside its own, read over B's real WebSocket transport with the token A keeps for it.
  */
 const token = 'paired-owner-token'

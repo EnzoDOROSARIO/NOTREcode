@@ -47,7 +47,7 @@ export interface ServerThreadOptions {
 }
 
 /**
- * The owner's paired servers' threads beside this server's own (plans/work/fleet-threads-web.md): `threads.list` merges
+ * The owner's paired servers' threads beside this server's own (plugins/web-app/README.md): `threads.list` merges
  * each server's first rows, `threads.facts` asks the server that holds a row. Only a caller rooted at the owner gets
  * them, because each call spends the token the owner paired with; a guest or a paired device here never does.
  */
