@@ -149,7 +149,9 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
 1. The turn starts one small detached process per run and hands it the CLI's command, directory and whole environment
    on its stdin (credentials never touch a file). The keeper listens on a loopback port and writes
    `<home>/agent-runtimes/keepers/<run>.json` (pid, port, a token, the account, then the CLI's pid), readable by its
-   owner only. It starts the CLI only when an attached server sends `Launch` (after the turn committed an
+   owner only. It starts the CLI only when an attached server sends `Launch` (which carries the CLI's first stdin, so no
+   crash can leave a launched CLI without its prompt; later lines go as `Write` frames from the newest attached server,
+   and `EndInput` closes it: a CLI that asks before a call gets each answer that way) (after the turn committed an
    `external-launch` row, so a run without one provably ran no CLI), then numbers every stdout line from 1 and keeps
    them: a server that gave up waiting for its keeper (`keeperAttachTimeoutMs`, default 2 min, for a loaded host) never
    launches it, and that keeper exits without running the CLI instead of answering nobody.

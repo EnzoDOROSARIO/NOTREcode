@@ -1,6 +1,6 @@
 import { ExternalAgentFailure } from '@maocode/agent-runtime-contracts'
 import { Host } from '@maocode/host'
-import { Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Schedule, Stream } from 'effect'
+import { Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Schedule, type Scope, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import {
   decodeKeeperFrame,
@@ -27,6 +27,13 @@ const recordOf = (options: { readonly path: Path.Path; readonly home: string; re
 
 /** The keeper's spool for a run (`SpoolEntry` lines), beside its record; it outlives the keeper until the turn settles. */
 const spoolOf = (options: { readonly path: Path.Path; readonly home: string; readonly runId: string }) => keeperFile(options, '.spool.jsonl')
+
+/** What a server may do on its keeper connection. */
+interface KeeperControls {
+  readonly kill: Effect.Effect<void>
+  readonly write: (text: string) => Effect.Effect<void>
+  readonly endInput: Effect.Effect<void>
+}
 
 /** What a keeper's spool holds: its CLI's lines, the highest one a server acknowledged, and how the CLI ended if it did. */
 export interface Spooled {
@@ -132,9 +139,14 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
   readonly record: KeeperRecord
   readonly onLine: (line: { readonly seq: number; readonly text: string; readonly replay: boolean }) => Effect.Effect<void, E>
   readonly onAttached: (attached: { readonly childPid: number | null; readonly kill: Effect.Effect<void> }) => Effect.Effect<void>
-  /** How to stop the CLI, as soon as the keeper answered: a server leaving before `Launched` still stops what it launched. */
-  readonly onConnected?: ((kill: Effect.Effect<void>) => Effect.Effect<void>) | undefined
+  /**
+   * The connection's controls, as soon as the keeper answered: stop the CLI (a server leaving before `Launched` still
+   * stops what it launched), write a line to its stdin, and close that stdin.
+   */
+  readonly onConnected?: ((controls: KeeperControls) => Effect.Effect<void, never, Scope.Scope>) | undefined
   readonly authorize: Effect.Effect<void, F>
+  /** The CLI's first stdin, sent with `Launch`, and whether it is all of it (`end`): a CLI that asks keeps it open. */
+  readonly launch: { readonly input: string | null; readonly end: boolean }
 }) {
   const { dialKeeper } = yield* Effect.promise(() => import('./node.ts'))
   const socket = yield* dialKeeper(options.record.port)
@@ -156,11 +168,19 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
   const welcome = yield* next
   if (welcome._tag !== 'Welcome') return yield* keeperFailure('the keeper of this turn did not answer as a keeper')
   const kill = conn.write(encodeClientFrame({ _tag: 'Kill' }))
-  if (options.onConnected !== undefined) yield* options.onConnected(kill)
   if (welcome.childPid === null) {
     yield* options.authorize
-    yield* conn.write(encodeClientFrame({ _tag: 'Launch' }))
-  } else yield* options.onAttached({ childPid: welcome.childPid, kill })
+    yield* conn.write(encodeClientFrame({ _tag: 'Launch', input: options.launch.input, end: options.launch.end }))
+  }
+  // After the Launch, so a line written now follows the CLI's first input; still before `Launched`, so a server that
+  // leaves from here on stops what it launched.
+  if (options.onConnected !== undefined)
+    yield* options.onConnected({
+      kill,
+      write: text => conn.write(encodeClientFrame({ _tag: 'Write', text })),
+      endInput: conn.write(encodeClientFrame({ _tag: 'EndInput' })),
+    })
+  if (welcome.childPid !== null) yield* options.onAttached({ childPid: welcome.childPid, kill })
   while (true) {
     const frame = yield* next
     if (frame._tag === 'Launched' && welcome.childPid === null) {

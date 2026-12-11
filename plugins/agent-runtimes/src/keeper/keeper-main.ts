@@ -3,6 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { claimProcessName, Host, titleProcess } from '@maocode/host'
 import {
+  Cause,
   Clock,
   Deferred,
   Duration,
@@ -83,6 +84,11 @@ const program = Effect.gen(function* () {
   const ended = yield* Deferred.make<Ended>()
   /** Fulfilled by the first `Launch` an attached server sends; the CLI starts then. */
   const launch = yield* Deferred.make<void>()
+  /**
+   * The CLI's stdin, in the order the servers wrote it: `Launch`'s first input, then each `Write`, ended by `EndInput`
+   * (or by `Launch` itself for a CLI that reads one prompt). Lines written before the CLI started wait here.
+   */
+  const input = yield* Queue.unbounded<string, Cause.Done>()
   /** A server asked to stop the CLI: once it ended, nobody wants its lines, so the keeper leaves without waiting for Done. */
   const killed = yield* Deferred.make<void>()
   /** The CLI once it started, or null when it could not (`ended` then says why). */
@@ -106,14 +112,18 @@ const program = Effect.gen(function* () {
         cwd: spec.cwd,
         env: spec.env,
         extendEnv: false,
-        stdin: spec.stdin === null ? 'ignore' : 'pipe',
+        stdin: 'pipe',
         stdout: 'pipe',
         stderr: 'pipe',
         forceKillAfter: '1 second',
       }),
     )
-    if (spec.stdin !== null)
-      yield* Stream.run(Stream.make(new TextEncoder().encode(spec.stdin)), child.stdin).pipe(Effect.catchIf(PlatformError.isPlatformError, () => Effect.void))
+    const encoder = new TextEncoder()
+    yield* Stream.run(Stream.fromQueue(input).pipe(Stream.map(text => encoder.encode(text))), child.stdin).pipe(
+      // A CLI that closed its stdin (it ended, or reads no more) takes no further line: its own end says what happened.
+      Effect.catchIf(PlatformError.isPlatformError, () => Effect.void),
+      Effect.forkScoped,
+    )
     const pump = yield* child.stdout.pipe(
       Stream.decodeText(),
       Stream.splitLines,
@@ -195,7 +205,14 @@ const program = Effect.gen(function* () {
               yield* Ref.set(acked, frame.seq)
               yield* appendSpool({ _tag: 'Ack', seq: frame.seq })
             }
-            if (frame._tag === 'Launch') yield* Deferred.succeed(launch, undefined)
+            const newest = (yield* SubscriptionRef.get(current)) === me
+            if (frame._tag === 'Launch' && newest && !(yield* Deferred.isDone(launch))) {
+              if (frame.input !== null) yield* Queue.offer(input, frame.input)
+              if (frame.end) yield* Queue.end(input)
+              yield* Deferred.succeed(launch, undefined)
+            }
+            if (frame._tag === 'Write' && newest) yield* Queue.offer(input, frame.text)
+            if (frame._tag === 'EndInput' && newest) yield* Queue.end(input)
             if (frame._tag === 'Kill') {
               yield* Deferred.succeed(killed, undefined)
               const child = yield* Deferred.poll(spawned)

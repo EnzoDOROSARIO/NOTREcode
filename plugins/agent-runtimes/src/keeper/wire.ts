@@ -17,7 +17,6 @@ export const KeeperSpec = Schema.Struct({
   cwd: Schema.String,
   /** The CLI's whole environment, credentials included: it travels on the keeper's stdin, never through a file. */
   env: Schema.Record(Schema.String, Schema.String),
-  stdin: Schema.NullOr(Schema.String),
   /** Where the keeper writes its `KeeperRecord`; it removes the file when it exits. */
   record: Schema.String,
   /**
@@ -49,11 +48,15 @@ export type KeeperRecord = typeof KeeperRecord.Type
 
 /**
  * What a server sends: who it is and the last line it already has, then `Launch` once it durably recorded that the CLI
- * may start (the keeper starts it on the first one), an ack per line handled, a kill, or done.
+ * may start (the keeper starts it on the first one, with the CLI's first input, and closes that input when `end` says
+ * so), `Write` for a later stdin line (a permission answer, a message) and `EndInput` to close it, an ack per line
+ * handled, a kill, or done. Only the newest attached server may write: an older one's frames are ignored.
  */
 const ClientFrame = Schema.Union([
   Schema.TaggedStruct('Hello', { token: Schema.String, after: Schema.Int }),
-  Schema.TaggedStruct('Launch', {}),
+  Schema.TaggedStruct('Launch', { input: Schema.NullOr(Schema.String), end: Schema.Boolean }),
+  Schema.TaggedStruct('Write', { text: Schema.String }),
+  Schema.TaggedStruct('EndInput', {}),
   Schema.TaggedStruct('Ack', { seq: Schema.Int }),
   Schema.TaggedStruct('Kill', {}),
   Schema.TaggedStruct('Done', {}),

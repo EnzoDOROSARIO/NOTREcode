@@ -764,8 +764,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     /**
      * The keeper a local CLI turn runs under (plans/03-harness.md, zero-downtime restart): its CLI then outlives this
      * server when the server hands its port over. Not for a CLI that writes a report file (the file is read from a
-     * directory this attempt owns), one that runs on an app-server (`runsOnAppServer`), or one that asks before a call:
-     * the keeper takes the CLI's whole stdin up front and has no way to carry a later answer.
+     * directory this attempt owns) or one that runs on an app-server (`runsOnAppServer`). A CLI that asks before a call
+     * runs under it too: each answer is written to its stdin through the keeper.
      */
     const keeperFor = (options: {
       readonly local: boolean
@@ -774,7 +774,6 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       readonly instructionsDirectory: string | null
     }): KeeperOptions | undefined => {
       if (deps.keeperHome === null || !options.local || report !== undefined || runsOnAppServer(options)) return undefined
-      if (askPermission !== undefined && deps.protocol.permissionPrompt !== undefined) return undefined
       const cleanup = [
         ...(options.images.length === 0 ? [] : [deps.path.join(root.root, '.tmp', 'maocode-images', runId)]),
         ...(options.instructionsDirectory === null ? [] : [options.instructionsDirectory]),
@@ -789,8 +788,6 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      */
     const reattached = Effect.gen(function* () {
       if (deps.keeperHome === null) return Option.none<ExternalProcessResult>()
-      // A turn that asks mid-turn never starts under a keeper: attaching would take a CLI whose stdin cannot be answered.
-      if (askPermission !== undefined && deps.protocol.permissionPrompt !== undefined) return Option.none<ExternalProcessResult>()
       const record = yield* KeeperClient.find({ home: deps.keeperHome, runId }).pipe(withPlatform)
       // No keeper runs, but one left its spool (its server and then it went away): the turn settles from that.
       const spool = Option.isSome(record) ? Option.none<Spooled>() : yield* KeeperClient.readSpool({ home: deps.keeperHome, runId }).pipe(withPlatform)

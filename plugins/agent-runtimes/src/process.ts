@@ -246,6 +246,8 @@ export const runExternalProcess = <E>(
           if (prompt !== undefined && ask !== undefined) {
             const asked = prompt.request(line)
             if (Option.isSome(asked)) {
+              // An ask an earlier server acknowledged was answered by it: the CLI does not wait on it twice.
+              if (replay) return
               // The CLI waits on this answer: the person decides on the run's approval card.
               const allowed = yield* ask({ callId: asked.value.callId, tool: asked.value.tool, input: asked.value.input })
               yield* Queue.offer(answers, prompt.answer(asked.value, allowed))
@@ -389,7 +391,6 @@ export const runExternalProcess = <E>(
               args: [...request.extraArgs, ...args],
               cwd: request.cwd,
               env: { ...environment, PWD: request.cwd },
-              stdin,
               owner: { home: keeper.home, pid: host.pid },
               attachTimeoutMs: keeper.attachTimeoutMs,
               listenTimeoutMs: keeper.attachTimeoutMs,
@@ -409,7 +410,15 @@ export const runExternalProcess = <E>(
           const result = yield* KeeperClient.attach({
             record,
             authorize: keeper.authorize ?? Effect.void,
-            onConnected: stop => Ref.set(kill, stop),
+            // The prompt goes with the launch, so a server that dies right after it cannot leave the CLI without one. A CLI
+            // that asks keeps its stdin open: each answer is written through the keeper, and the turn's end closes it.
+            launch: { input: stdin, end: prompt === undefined },
+            onConnected: controls =>
+              Effect.gen(function* () {
+                yield* Ref.set(kill, controls.kill)
+                if (prompt === undefined) return
+                yield* Stream.fromQueue(answers).pipe(Stream.runForEach(controls.write), Effect.andThen(controls.endInput), Effect.forkScoped)
+              }),
             onAttached: attached =>
               Effect.andThen(
                 Ref.set(kill, attached.kill),

@@ -1,15 +1,16 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@maocode/host'
-import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { agentRun } from '@maocode/agent-loop'
 import { Kernel } from '@maocode/kernel'
-import { runsCancel } from '@maocode/runs'
+import { runsApprove, runsCancel, runsGet, runsWatch } from '@maocode/runs'
+import { approvalsPlugin } from '@maocode/tools-core'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { KeeperClient } from '../src/keeper/client.ts'
 import { decodeKeeperRecord } from '../src/keeper/wire.ts'
-import { scratch, session } from './harness.ts'
+import { messagesOf, scratch, session, textOf } from './harness.ts'
 
 /**
  * The keeper across processes, with a fake CLI (`/bin/sh` writing a marker file and printing two lines). A server that
@@ -32,7 +33,6 @@ const fakeTurn = (options: { readonly attachTimeoutMs: number; readonly script?:
       args: ['-c', `echo ran > '${marker}'; ${options.script ?? 'echo one; echo two'}`],
       cwd: home,
       env: { PATH: '/usr/bin:/bin' },
-      stdin: null,
       owner: { home, pid: host.pid },
       attachTimeoutMs: options.attachTimeoutMs,
       // Starting a keeper from source takes seconds on a busy machine: only its own wait is short here.
@@ -76,6 +76,7 @@ describe('keeper', () => {
         const refused = yield* KeeperClient.attach({
           record: turn.record,
           authorize: Effect.fail('the run record is unavailable'),
+          launch: { input: null, end: true },
           onAttached: () => Effect.void,
           onLine: () => Effect.void,
         }).pipe(Effect.scoped, Effect.flip)
@@ -97,6 +98,7 @@ describe('keeper', () => {
         const result = yield* KeeperClient.attach({
           record: turn.record,
           authorize: Effect.sync(() => seen.push('authorized')),
+          launch: { input: null, end: true },
           onAttached: attached => Effect.sync(() => seen.push(attached.childPid === null ? 'no pid' : 'pid')),
           onLine: line => Effect.sync(() => seen.push(line.text)),
         }).pipe(Effect.scoped)
@@ -121,6 +123,7 @@ describe('keeper', () => {
         const drive = yield* KeeperClient.attach({
           record: turn.record,
           authorize: Effect.void,
+          launch: { input: null, end: true },
           onAttached: handle => Deferred.succeed(attached, handle).pipe(Effect.asVoid),
           onLine: line => (line.text === 'up' ? Effect.andThen(Deferred.await(attached), handle => Deferred.succeed(up, handle)) : Effect.void),
         }).pipe(Effect.scoped, Effect.ignore, Effect.forkChild)
@@ -189,6 +192,7 @@ describe('the keeper spool', () => {
         const result = yield* KeeperClient.attach({
           record: turn.record,
           authorize: Effect.void,
+          launch: { input: null, end: true },
           onAttached: () => Effect.void,
           onLine: () => Effect.void,
         }).pipe(Effect.scoped)
@@ -216,9 +220,13 @@ describe('the keeper spool', () => {
     () =>
       Effect.gen(function* () {
         const turn = yield* fakeTurn({ attachTimeoutMs: 300 })
-        yield* KeeperClient.attach({ record: turn.record, authorize: Effect.void, onAttached: () => Effect.void, onLine: () => Effect.void }).pipe(
-          Effect.scoped,
-        )
+        yield* KeeperClient.attach({
+          record: turn.record,
+          authorize: Effect.void,
+          launch: { input: null, end: true },
+          onAttached: () => Effect.void,
+          onLine: () => Effect.void,
+        }).pipe(Effect.scoped)
         yield* exited(turn.record.pid)
         const spooled = Option.getOrThrow(yield* KeeperClient.readSpool({ home: turn.home, runId: 'run-keeper-test' }))
         assert.strictEqual(spooled.lines.length, 2)
@@ -254,6 +262,7 @@ describe('a turn under a keeper', () => {
         yield* KeeperClient.attach({
           record: turn.record,
           authorize: Effect.void,
+          launch: { input: null, end: true },
           onAttached: handle => Deferred.succeed(pid, handle.childPid).pipe(Effect.asVoid),
           onLine: line => (line.text === 'up' ? Effect.andThen(Deferred.await(pid), childPid => Deferred.succeed(up, childPid)) : Effect.void),
         }).pipe(Effect.scoped, Effect.ignore, Effect.forkChild)
@@ -263,6 +272,66 @@ describe('a turn under a keeper', () => {
         yield* KeeperClient.stop(turn.record)
         yield* exited(childPid)
         yield* exited(turn.record.pid)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    40_000,
+  )
+})
+
+describe('keeper stdin', () => {
+  it.live(
+    "a line written after Welcome reaches the CLI's stdin, and EndInput closes it",
+    () =>
+      Effect.gen(function* () {
+        const turn = yield* fakeTurn({ attachTimeoutMs: 10_000, script: 'while read line; do echo "got:$line"; done; echo closed' })
+        const seen: Array<string> = []
+        yield* KeeperClient.attach({
+          record: turn.record,
+          authorize: Effect.void,
+          launch: { input: 'first\n', end: false },
+          onConnected: controls => Effect.andThen(controls.write('second\n'), controls.endInput),
+          onAttached: () => Effect.void,
+          onLine: line => Effect.sync(() => seen.push(line.text)),
+        }).pipe(Effect.scoped)
+        assert.deepStrictEqual(seen, ['got:first', 'got:second', 'closed'])
+        yield* KeeperClient.finish({ home: turn.home, runId: 'run-keeper-test' })
+        yield* exited(turn.record.pid)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    40_000,
+  )
+})
+
+describe('a turn that asks, under a keeper', () => {
+  it.live(
+    'the person answers on the approval card and the answer reaches the CLI through its keeper',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        yield* session(
+          { ...dirs, mode: 'claude', keepers: true, plugins: [approvalsPlugin({ defaultMode: 'ask' })] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'ask under a keeper' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'write hello' }] })
+            const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code' })
+            yield* kernel.stream(runsWatch, { runId: started.runId }).pipe(
+              Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'waitingApproval'),
+              Stream.take(1),
+              Stream.runDrain,
+            )
+            // The CLI that asks runs under a keeper: its record is there while the person decides.
+            assert.isTrue(yield* fs.exists(KeeperClient.recordOf({ path, home: dirs.home, runId: started.runId })), 'the asking CLI runs under a keeper')
+            assert.strictEqual((yield* kernel.invoke(runsGet, { runId: started.runId })).pendingApproval?.request?.tool, 'Write')
+            yield* kernel.invoke(runsApprove, { runId: started.runId })
+            yield* kernel.stream(runsWatch, { runId: started.runId }).pipe(
+              Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'completed'),
+              Stream.take(1),
+              Stream.runDrain,
+            )
+            assert.include(textOf(yield* messagesOf(thread.id)), 'permission:allow mode:default')
+          }),
+        )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     40_000,
   )
