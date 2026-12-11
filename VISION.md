@@ -1,6 +1,6 @@
 # Vision
 
-maocode is a coding and multi-agent harness. Every behavior in it is a typed operation that extensions can replace,
+NOTREcode is a coding and multi-agent harness. Every behavior in it is a typed operation that extensions can replace,
 guard, decorate or observe. The same product runs two ways without changing how it works: a small local command-line
 tool that starts in under 200 ms with no services, or a network of independently run installations where people and
 agents work together, automate work, and share machines and model capacity.
@@ -51,6 +51,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 35. ◐ People comment on code lines, in a diff or a plain file, and send the comments together to a thread they pick: one system (annotations) for the Files panel, the Review panel and the timeline. missing: role rules in multiplayer (viewer none, commenter to people only, members to the agent), comments on any message (a person's as well as an agent's), editing a pending comment in place.
 
 36. ◐ Plugins written for one installation live in their own repository, outside maocode, and still reload live on save, server code and web views alike: a plugin serves its own panels, live feeds and HTTP streams without a line in maocode, and installs elsewhere like any third-party plugin. missing: a public plugin repository that proves it on a second installation.
+
+37. ◐ The product is called NOTREcode ("notre", our) everywhere a person reads its name: the README, the docs, the web UI, the CLI help and its version line. missing: the command, the environment variables, the home folder, the package names, the repository and the plugin panels still say maocode until a deep rename moves them in safe steps, with the live home migrated after a backup.
 
 ## 2. Operations and configuration
 
