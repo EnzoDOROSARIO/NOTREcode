@@ -42,6 +42,22 @@ export const workOpenCommand = {
 } satisfies UiContribution
 
 /**
+ * The thread header's work chip (owner 2026-12-12, Linear's and GitHub's reference chips): the first item, plan or
+ * workstream the thread works on, by id, and `+N` for the rest. On the bar, after the breadcrumb's family; it draws
+ * nothing for a thread linked to no work.
+ */
+export const threadWorkChip = {
+  _tag: 'SlotItem',
+  plugin: 'workstream',
+  slot: 'thread.header.lead',
+  id: 'workstream.thread-work',
+  rank: 60,
+  title: 'Linked work',
+  requires: ['workstream.thread'],
+  source: { _tag: 'Island', module: '@maocode/workstream/ui/thread-work-chip' },
+} satisfies UiContribution
+
+/**
  * The context column's Workstream card (t3code's and Claude's right-side cards): the items and asks this thread works on, each
  * with its stage, from the same `workstream.board` read as the panel, limited to the thread. Pinned first while an ask
  * waits for the person's close or decision; a row opens the Workstreams panel on it, where Close and Decline are.
