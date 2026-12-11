@@ -1,6 +1,14 @@
 {
   "entries": [
     {
+      "file": "apps/web/test/composer-keyboard.system.test.ts",
+      "name": null,
+      "owner": "web-ux lead",
+      "since": "2026-12-11",
+      "reason": "the live composer keyboard proof times out at its 60 s cap on main and the web queue line when cachyos shares load, then passes in 31.8 s and 26.9 s with its file run alone; keep the independent composer seat proof in the system gate",
+      "issue": "plans/17-verification-debt.md Q17"
+    },
+    {
       "file": "apps/web/test/styles.test.ts",
       "name": null,
       "owner": "web-ux lead",
