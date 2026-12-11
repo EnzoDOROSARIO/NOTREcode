@@ -314,6 +314,31 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           return agents.some(agent => agent.id === namespace) ? namespace : undefined
         })
 
+      /**
+       * The CLI runtimes whose catalog lists a bare model id (`gpt-6.1-sol`, the label a picker shows), as the namespaced
+       * id each runs it under. The catalogs the runtimes already know first; when none lists it, each CLI is read once
+       * (no tokens), since this process may never have read one and the turn fails without it.
+       */
+      const runtimesListing = (model: string) =>
+        Effect.gen(function* () {
+          const known = yield* listingIn(model, false)
+          return known.length > 0 ? known : yield* listingIn(model, true)
+        })
+      const listingIn = (model: string, readModels: boolean) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const agents = yield* kernel.invoke(agentsList, { includeModels: true, readModels }).pipe(Effect.orElseSucceed(() => []))
+          return agents
+            .filter(
+              agent =>
+                agent.external === true &&
+                agent.enabled !== false &&
+                agent.available !== false &&
+                (agent.modelChoices ?? []).some(choice => choice.id === model || choice.id === `${agent.id}/${model}`),
+            )
+            .map(agent => ({ agent: agent.id, model: `${agent.id}/${model}` }))
+        })
+
       const startTurn = (input: typeof agentRun.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -328,6 +353,20 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           const overrides = yield* ThreadSettings.overrides(input.threadId)
           const savedRoute = Option.getOrUndefined(overrides.route)
           const named = input.agent ?? Option.getOrUndefined(overrides.agent)
+          // No native provider serves a bare id: one a single CLI lists runs there, several name the ids to pick from.
+          if (named === undefined && askedModel !== undefined && !askedModel.includes('/') && settings.servesAgent(settings.defaultAgentId)) {
+            const listing = yield* runtimesListing(askedModel)
+            const [only] = listing
+            if (listing.length === 1 && only !== undefined) {
+              const asked = input.model === undefined ? { ...input, agent: only.agent } : { ...input, agent: only.agent, model: only.model }
+              return yield* kernel.invoke(agentRun, input.route === undefined ? asked : { ...asked, route: { ...input.route, model: only.model } })
+            }
+            if (listing.length > 1)
+              return yield* new AgentLoopFailure({
+                message: `${askedModel} is a model of several CLIs (${listing.map(entry => entry.agent).join(', ')}), so no turn was started`,
+                hint: `Name the one to run: ${listing.map(entry => `--model ${entry.model}`).join(' or ')}.`,
+              })
+          }
           // A thread nobody picked anything for starts on the installation's route ("Use for new threads").
           const unchosen =
             input.route === undefined && savedRoute === undefined && input.model === undefined && named === undefined && Option.isNone(overrides.model)

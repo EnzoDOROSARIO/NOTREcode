@@ -25,14 +25,20 @@ const runtimeInfo = (id: string): AgentInfo => ({
 })
 
 /** A runtime agent as a plugin contributes it: its `agents.list` entry and its own `agent.run` impl keyed by id. */
-const runtimeAgent = (id: string, calls: Ref.Ref<ReadonlyArray<string>>) =>
+const runtimeAgent = (id: string, calls: Ref.Ref<ReadonlyArray<string>>, models: ReadonlyArray<string> = []) =>
   definePlugin({
     id: `fixture-runtime-${id}`,
     version: '1.0.0',
     setup: Effect.succeed([
       contribute(agentsList).finalize({
         name: id,
-        map: agents => Effect.succeed(agents.some(agent => agent.id === id) ? agents : [...agents, runtimeInfo(id)]),
+        map: (agents, input) => {
+          const listed = agents.some(agent => agent.id === id) ? agents : [...agents, { ...runtimeInfo(id), external: true }]
+          // Like a CLI nobody read in this process: its catalog is known only once read.
+          if (input.includeModels !== true || input.readModels !== true) return Effect.succeed(listed)
+          const modelChoices = models.map(model => ({ id: model, source: 'configured' as const, accounts: [], available: true }))
+          return Effect.succeed(listed.map(agent => (agent.id === id ? { ...agent, modelChoices } : agent)))
+        },
       }),
       contribute(agentsGet).around({
         name: id,
@@ -55,7 +61,10 @@ const runtimeAgent = (id: string, calls: Ref.Ref<ReadonlyArray<string>>) =>
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), 30_000)
 
-const withRuntimes = (use: (calls: Ref.Ref<ReadonlyArray<string>>) => Effect.Effect<void, unknown, Kernel>) =>
+const withRuntimes = (
+  use: (calls: Ref.Ref<ReadonlyArray<string>>) => Effect.Effect<void, unknown, Kernel>,
+  options: { readonly defaultAgent?: string; readonly models?: Readonly<Record<string, ReadonlyArray<string>>> } = {},
+) =>
   Effect.gen(function* () {
     const dirs = yield* scratch
     const calls = yield* Ref.make<ReadonlyArray<string>>([])
@@ -65,8 +74,8 @@ const withRuntimes = (use: (calls: Ref.Ref<ReadonlyArray<string>>) => Effect.Eff
         workspace: dirs.workspace,
         config: true,
         turns: [],
-        agentLoop: { defaultModel: 'scripted/default', defaultAgent: 'codex' },
-        plugins: [runtimeAgent('codex', calls), runtimeAgent('claude-code', calls)],
+        agentLoop: { defaultModel: 'scripted/default', defaultAgent: options.defaultAgent ?? 'codex' },
+        plugins: [runtimeAgent('codex', calls, options.models?.['codex']), runtimeAgent('claude-code', calls, options.models?.['claude-code'])],
       },
       use(calls),
     )
@@ -103,6 +112,35 @@ describe('a model id picks its runtime', () => {
         yield* kernel.invoke(agentRun, { threadId: 'thread-fixture', model: 'gpt-5.5', wait: false })
         assert.deepStrictEqual(yield* Ref.get(calls), ['codex gpt-5.5'])
       }),
+    ),
+  )
+
+  // QA 2026-12-11 row 9: `--model gpt-6.1-sol` (the web picker's label) failed on the native loop with "No configured
+  // provider can serve model gpt-6.1-sol", while `codex/gpt-6.1-sol` answered.
+  live('a bare model id one CLI lists runs on that CLI under its namespaced id', () =>
+    withRuntimes(
+      calls =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(agentRun, { threadId: 'thread-fixture', model: 'gpt-6.1-sol', wait: false })
+          assert.deepStrictEqual(yield* Ref.get(calls), ['codex codex/gpt-6.1-sol'])
+        }),
+      { defaultAgent: 'default', models: { codex: ['gpt-6.1-sol'], 'claude-code': ['sonnet'] } },
+    ),
+  )
+
+  live('a bare model id several CLIs list is refused with the namespaced ids to copy', () =>
+    withRuntimes(
+      calls =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const refused = yield* kernel.invoke(agentRun, { threadId: 'thread-fixture', model: 'shared-model', wait: false }).pipe(Effect.flip)
+          assert.strictEqual(refused._tag, 'AgentLoopFailure')
+          assert.include('hint' in refused ? refused.hint : '', 'codex/shared-model')
+          assert.include('hint' in refused ? refused.hint : '', 'claude-code/shared-model')
+          assert.deepStrictEqual(yield* Ref.get(calls), [])
+        }),
+      { defaultAgent: 'default', models: { codex: ['shared-model'], 'claude-code': ['shared-model'] } },
     ),
   )
 })
