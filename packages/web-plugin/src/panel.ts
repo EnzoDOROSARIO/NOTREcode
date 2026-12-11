@@ -295,17 +295,17 @@ export const panelClasses = {
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
   /** A status line a write leaves (`role="status"`). */
   notice: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
-  /** Rows in one bordered box, a hairline between two rows. */
+  /**
+   * Rows between hairlines, with no frame around them (DESIGN.md principle 15, one container level): a hairline above the
+   * first row, between two rows and under the last, as Linear's and DSH's lists draw them.
+   */
   list: css.class({
     margin: 0,
     padding: 0,
     listStyle: 'none',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-    backgroundColor: 'bg-raised',
-    overflow: 'hidden',
+    borderBlockWidth: '1px',
+    borderBlockStyle: 'solid',
+    borderBlockColor: 'border',
   }),
   row: css.class({
     boxSizing: 'border-box',
@@ -315,13 +315,13 @@ export const panelClasses = {
     minWidth: 0,
     minHeight: '52px',
     paddingBlock: 1.25,
-    paddingInline: 2,
+    paddingInline: 1,
     transitionProperty: 'background-color',
     transitionDuration: 'fast',
     transitionTimingFunction: 'hover',
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
     _hover: { backgroundColor: 'bg-hover' },
-    phone: { paddingInline: 1.5, flexWrap: 'wrap' },
+    phone: { paddingInline: 1, flexWrap: 'wrap' },
   }),
   /** A row whose content stacks: a head line, then what it carries. */
   rowStack: css.class({ flexDirection: 'column', alignItems: 'stretch', gap: 1 }),
@@ -342,29 +342,29 @@ export const panelClasses = {
   rowActions: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.75, flex: 'none' }),
   /** Ids, times, counts: mono, tabular. */
   mono: css.class({ fontFamily: 'mono', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', color: 'fg-subtle' }),
-  /** A grid of cards that fills the lane, one column on a phone. */
+  /** A grid of cards that fills the lane, one column on a phone: each row of cells hangs from one hairline. */
   cards: css.class({
     display: 'grid',
     gridTemplateColumns: 'repeat(auto-fill, minmax(min(280px, 100%), 1fr))',
-    gap: 1.5,
+    rowGap: 0,
+    columnGap: 3,
     margin: 0,
     padding: 0,
     listStyle: 'none',
     phone: { gridTemplateColumns: '1fr' },
   }),
+  /** A cell, not a box: a hairline above it and space around it, no frame and no fill of its own. */
   card: css.class({
     boxSizing: 'border-box',
     display: 'flex',
     flexDirection: 'column',
     gap: 1,
     minWidth: 0,
-    padding: 2,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-    backgroundColor: 'bg-raised',
-    phone: { padding: 1.5 },
+    paddingBlock: 2,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    phone: { paddingBlock: 1.5 },
   }),
   /** Chips: 20 px, `xs`, one tone each; a long id truncates inside its chip. */
   chips: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.5, minWidth: 0 }),
@@ -373,7 +373,7 @@ export const panelClasses = {
   chipSuccess: css.class(badgeBase, { backgroundColor: 'success-subtle', color: 'success-ink' }),
   chipWarning: css.class(badgeBase, { backgroundColor: 'warning-subtle', color: 'warning-ink' }),
   chipDanger: css.class(badgeBase, { backgroundColor: 'danger-subtle', color: 'danger-ink' }),
-  /** The empty state: a glyph in a soft square, one line, one action — centred in a dashed box. */
+  /** The empty state: a glyph in a soft square, one line, one action, centred in the lane with no box around it. */
   empty: css.class({
     boxSizing: 'border-box',
     display: 'flex',
@@ -382,10 +382,6 @@ export const panelClasses = {
     gap: 1,
     paddingBlock: 5,
     paddingInline: 3,
-    borderWidth: '1px',
-    borderStyle: 'dashed',
-    borderColor: 'border-strong',
-    borderRadius: 'lg',
     textAlign: 'center',
     // In a sidebar-wide pane the side gutter goes to the line, which would otherwise wrap into a 20 ch column.
     paneNarrow: { paddingBlock: 4, paddingInline: 1.5 },
@@ -402,7 +398,7 @@ export const panelClasses = {
     color: 'fg-muted',
   }),
   emptyTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'medium', color: 'fg' }),
-  // Bounded by the box too: a command to copy (`code`) then scrolls on its own line instead of leaving the dashed box.
+  // Bounded by the box too: a command to copy (`code`) then scrolls on its own line instead of leaving the lane.
   emptyText: css.class({ margin: 0, fontSize: 'sm', color: 'fg-muted', maxWidth: 'min(56ch, 100%)', overflowWrap: 'anywhere' }),
   /** A failed read: `danger-subtle`, what failed, then how to recover. */
   error: css.class({
