@@ -42,6 +42,29 @@ exec 9>&-
 
 project=$1
 shift
+# Every run starts its own fleet worker here, whichever machine sent it, so only a lock on this host counts them: hold
+# one of MAOCODE_TEST_REMOTE_SLOTS slot locks for the whole run (fd 8 survives the exec below), or wait for one.
+slots=${MAOCODE_TEST_REMOTE_SLOTS:-2}
+held=0
+for slot in $(seq 1 "$slots"); do
+  exec 8>"$cache/slot-$slot"
+  if flock -n 8; then
+    held=1
+    break
+  fi
+  exec 8>&-
+done
+if [[ $held = 0 ]]; then
+  printf '[remote] %s runs already on this host, waiting for a slot\n' "$slots" >&2
+  exec 8>"$cache/slot-$(($$ % slots + 1))"
+  flock 8
+fi
+if [[ $project = typecheck ]]; then
+  # The snapshot carries no history, so there is no change to narrow to: the whole repository, as CI runs it.
+  run=(node tooling/typecheck/main.ts --all)
+else
+  run=(node node_modules/vitest/vitest.mjs run --project "$project" --maxWorkers=2 "$@")
+fi
 # Hold this machine awake while the shard runs. The tool that does it is argv, not a shell string, so worker.ts builds the
 # prefix and this shell reads its words NUL-separated and runs them in front of vitest. Nothing watches a pid and nothing
 # sets a timer: the hold lasts exactly as long as the shard, and the cancel that kills the shard's process group takes the
@@ -49,4 +72,4 @@ shift
 keep_awake=()
 mapfile -d '' -t keep_awake < <(node tooling/test-remote/worker.ts keep-awake \
   "$(command -v systemd-inhibit || true)" "$(command -v caffeinate || true)")
-exec "${keep_awake[@]}" node node_modules/vitest/vitest.mjs run --project "$project" --maxWorkers=2 "$@"
+exec "${keep_awake[@]}" "${run[@]}"

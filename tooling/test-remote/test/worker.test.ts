@@ -13,7 +13,7 @@ describe('the workers a run enrolls', () => {
   it('keeps the one-worker pair working and refuses half of it', () => {
     assert.deepEqual(parseRemoteWorkers({ workers: '', worker: 'worker-b', ssh: 'worker-b-lan', file: undefined }), {
       _tag: 'Workers',
-      workers: [{ workerId: 'worker-b', sshTarget: 'worker-b-lan' }],
+      workers: [{ workerId: 'worker-b', sshTarget: 'worker-b-lan', slots: 2 }],
     })
     const noTarget = parseRemoteWorkers({ workers: '', worker: 'worker-b', ssh: '', file: undefined })
     assert.equal(noTarget._tag, 'Invalid')
@@ -28,8 +28,8 @@ describe('the workers a run enrolls', () => {
     assert.deepEqual(parseRemoteWorkers({ workers: ' worker-a=you@worker-a , worker-b=worker-b ', worker: 'ignored', ssh: 'ignored', file: undefined }), {
       _tag: 'Workers',
       workers: [
-        { workerId: 'worker-a', sshTarget: 'you@worker-a' },
-        { workerId: 'worker-b', sshTarget: 'worker-b' },
+        { workerId: 'worker-a', sshTarget: 'you@worker-a', slots: 2 },
+        { workerId: 'worker-b', sshTarget: 'worker-b', slots: 2 },
       ],
     })
   })
@@ -51,7 +51,7 @@ describe('the workers a run enrolls', () => {
   it('reads the untracked file, and says so when it is not that list', () => {
     assert.deepEqual(parseRemoteWorkers({ workers: '', worker: '', ssh: '', file: '{"workers":[{"name":"worker-a","ssh":"you@worker-a"}]}' }), {
       _tag: 'Workers',
-      workers: [{ workerId: 'worker-a', sshTarget: 'you@worker-a' }],
+      workers: [{ workerId: 'worker-a', sshTarget: 'you@worker-a', slots: 2 }],
     })
 
     const notJson = parseWorkersFile('worker-a=you@worker-a')
@@ -63,6 +63,16 @@ describe('the workers a run enrolls', () => {
     assert.include(empty._tag === 'Invalid' ? empty.message : '', 'names no worker')
   })
 
+  it('reads how many runs at once a worker takes from the file, and refuses a slot count that is not 1 to 16', () => {
+    assert.deepEqual(parseWorkersFile('{"workers":[{"name":"cachyos","ssh":"you@cachyos","slots":1}]}'), {
+      _tag: 'Workers',
+      workers: [{ workerId: 'cachyos', sshTarget: 'you@cachyos', slots: 1 }],
+    })
+    const zero = parseWorkersFile('{"workers":[{"name":"cachyos","ssh":"you@cachyos","slots":0}]}')
+    assert.equal(zero._tag, 'Invalid')
+    assert.include(zero._tag === 'Invalid' ? zero.message : '', 'slots')
+  })
+
   it('lets the environment win over the file', () => {
     assert.deepEqual(
       parseRemoteWorkers({
@@ -71,7 +81,7 @@ describe('the workers a run enrolls', () => {
         ssh: '',
         file: '{"workers":[{"name":"worker-a","ssh":"you@worker-a"}]}',
       }),
-      { _tag: 'Workers', workers: [{ workerId: 'worker-c', sshTarget: 'worker-c' }] },
+      { _tag: 'Workers', workers: [{ workerId: 'worker-c', sshTarget: 'worker-c', slots: 2 }] },
     )
   })
 })

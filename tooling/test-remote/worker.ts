@@ -11,7 +11,12 @@ import { Schema } from 'effect'
 export interface RemoteWorker {
   readonly workerId: string
   readonly sshTarget: string
+  /** How many test:remote runs this host takes at once, whoever sends them; the next one waits for a free slot. */
+  readonly slots: number
 }
+
+const defaultSlots = 2
+const maxSlots = 16
 
 export type RemoteWorkers =
   | { readonly _tag: 'Workers'; readonly workers: ReadonlyArray<RemoteWorker> }
@@ -28,13 +33,14 @@ const workersHint =
 /** The untracked file that carries the same list as the environment variable, so a repeated run need not retype it. */
 const workersFileSchema = Schema.fromJsonString(
   Schema.Struct({
-    workers: Schema.Array(Schema.Struct({ name: Schema.String, ssh: Schema.String })),
+    workers: Schema.Array(Schema.Struct({ name: Schema.String, ssh: Schema.String, slots: Schema.optional(Schema.Number) })),
   }),
 )
 
 interface WorkerPair {
   readonly name: string
   readonly ssh: string
+  readonly slots?: number | undefined
 }
 
 /** One validated fleet member, or the reason the pair cannot be enrolled. */
@@ -53,7 +59,14 @@ const toWorker = (pair: WorkerPair, source: string) => {
       message: `${source} gives "${workerId}" an unusable ssh target`,
       hint: 'Use an SSH alias or user@host.',
     } satisfies RemoteWorkers
-  return { _tag: 'Workers', workers: [{ workerId, sshTarget }] } satisfies RemoteWorkers
+  const slots = pair.slots ?? defaultSlots
+  if (!Number.isInteger(slots) || slots < 1 || slots > maxSlots)
+    return {
+      _tag: 'Invalid',
+      message: `${source} gives "${workerId}" ${String(slots)} slots`,
+      hint: `Give it a whole number of slots from 1 to ${String(maxSlots)} (default ${String(defaultSlots)}).`,
+    } satisfies RemoteWorkers
+  return { _tag: 'Workers', workers: [{ workerId, sshTarget, slots }] } satisfies RemoteWorkers
 }
 
 /** The list itself, read the same way whichever of the two sources carried it. */

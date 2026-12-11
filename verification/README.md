@@ -33,7 +33,25 @@ pnpm run test:remote -- acceptance 13
 
 Omit the file filters to run the whole project. The command streams both output channels prefixed with the worker that
 wrote them, ends with one merged report (a status line and the tail of each worker's transcript) and returns the first
-failing shard's exit code. It never falls back to running tests on the Mac.
+failing shard's exit code. `system` and `acceptance` never fall back to running on this machine.
+
+### Unit batches off a loaded machine
+
+```sh
+node --run test:remote -- unit --changed --typecheck   # what checks.select picks for the stack, plus the typecheck
+node --run test:remote -- unit plugins/fleet/test/coordinator.test.ts
+node --run test:remote -- typecheck
+```
+
+`--changed` asks `checks.select` (the selector the landing's affected gate uses) which unit files the stack since
+`fork_point(@ | main@origin)` must run; a full-run answer sends the whole unit project, an empty one sends only the
+typecheck. `--typecheck` runs `node tooling/typecheck/main.ts --all` on the worker with the most `slots`, beside the
+shards. Each worker host takes at most `slots` runs at once (`"slots": 2` per worker in `.maocode/test-workers.json`,
+default 2), whichever machine sent them; the next run waits for a free slot. When no worker is configured, none answers
+or none takes the job, a `unit` or `typecheck` run says why and runs here instead. The worker keeps each run under
+`${XDG_CACHE_HOME:-$HOME/.cache}/maocode/test-remote/runs`, removes it when the run ends, stops its worker when the sending machine goes away (a crash or a dropped link closes
+the SSH stdin it holds open), and the next run removes any a
+crash left behind for more than 12 hours.
 
 Several machines run the same project as shards, one per worker, in parallel:
 
@@ -49,7 +67,7 @@ run need not retype it:
 { "workers": [{ "name": "worker-a", "ssh": "you@worker-a" }] }
 ```
 
-With neither configured the command refuses and prints both forms; it never falls back to a machine of its own. Each
+With neither configured, `system` and `acceptance` refuse and print both forms. Each
 worker runs `vitest run --shard=<i>/n` (with `--passWithNoTests`, so a file filter that leaves a chunk empty is not a
 failure), and the merged report names every shard, the worker that ran it, its exit status and time. A worker that
 never joins is reported with its reason and the plan is made again over the workers that did, so no file is skipped; a
