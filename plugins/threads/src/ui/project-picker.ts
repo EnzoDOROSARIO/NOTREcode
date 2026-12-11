@@ -13,6 +13,7 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { HostCall } from '@maocode/web-plugin/host-call'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { projectName, projectNames } from './project-names.ts'
+import { ThreadRow } from './thread-list-helpers.ts'
 
 /**
  * t3code's project picker, as a combobox over the server's folders: an empty search lists the recent projects, a typed
@@ -419,6 +420,8 @@ export const ProjectPickerNoDeps = PickerDef.make({
       threadLoaded: false,
       error: '',
     })
+    // A paired server's thread draws its machine, never a folder of this one: nothing to read.
+    if (ThreadRow.hostOf($.props.threadId) !== '') return base
     if ($.props.threadId !== '') return base.run(LoadThread.make({ threadId: $.props.threadId }))
     // The chip names the server's own folder before it is ever opened.
     return $.props.mode === 'choose' ? base.run(LoadProjects.make({ host: $.props.host ?? '' })) : base
@@ -480,6 +483,18 @@ export const ProjectPickerNoDeps = PickerDef.make({
   view: (h, model) => {
     const props = h.props
     const forThread = props.threadId !== ''
+    // A paired server's thread works in that machine's folder: nothing here may pick one for it, and its folder is not
+    // this server's to name (its `project` stays null so no panel here reads a path of another disk). The chip names
+    // the machine the work happens on.
+    const machine = ThreadRow.hostOf(props.threadId)
+    if (machine !== '')
+      return h.span
+        .attr('id', props.id)
+        .attr('data-machine-chip', machine)
+        .attr('data-tip', `Runs on ${machine}`)
+        .attr('data-tip-side', 'top')
+        .class(classes(styles.chip, styles.quiet))
+        .children(h.span.class(iconMasks.monitor).attr('aria-hidden', 'true'), h.span.class(truncate).children(machine))
     if (forThread && (!model.threadLoaded || model.threadProject !== null)) {
       const project = model.threadProject
       if (project === null) return h.span
