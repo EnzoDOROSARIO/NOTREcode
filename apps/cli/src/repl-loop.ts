@@ -292,6 +292,16 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
       /** Runs this REPL answered itself: an approval from another shell is the only case the follower reports. */
       const handledLocally = yield* Ref.make<ReadonlySet<string>>(new Set())
       const followed = yield* Ref.make<ReadonlySet<string>>(new Set())
+      const loopScope = yield* Effect.scope
+      /**
+       * Steers a CLI runtime queued as next turns while this terminal drove one (`delivered: "queued"`), and the watch that
+       * finds the first of those turns: it is started at the steer, before the turn it follows can end.
+       */
+      const queuedNext = yield* Ref.make<{ readonly count: number; readonly watch: Fiber.Fiber<Option.Option<string>> | undefined }>({
+        count: 0,
+        watch: undefined,
+      })
+      const watchNextTurn = (threadId: string, after: string) => Effect.forkIn(turns.nextRun({ kernel: calls, threadId, after }), loopScope)
       const opened = (thread: { readonly id: string; readonly project: string | null }, runId: string | null = null) =>
         options.onThread?.({ threadId: thread.id, project: thread.project ?? options.project, runId }) ?? Effect.void
       /** The last messages of a thread: what a resume prints before the prompt, and `/switch` prints too. */
@@ -532,6 +542,12 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
               const runId = (yield* Ref.get(session)).runId
               if (parsed === undefined || runId === null) return yield* out.status('[type a message to steer the turn, or /now <message> to interrupt it]')
               const steered = yield* calls.invoke(agentSteer, { runId, text: parsed.text, mode: parsed.mode }).pipe(Effect.mapError(cliErrors.renderError))
+              const threadId = (yield* Ref.get(session)).threadId
+              if (steered.delivered === 'queued' && threadId !== null) {
+                const pending = yield* Ref.get(queuedNext)
+                const watch = pending.watch ?? (yield* watchNextTurn(threadId, runId))
+                yield* Ref.set(queuedNext, { count: pending.count + 1, watch })
+              }
               yield* out.status(
                 parsed.mode === 'now'
                   ? '[steer sent: interrupting the current step]'
@@ -637,7 +653,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
         })
 
       /** Follows a turn and prints it; returns true when the user asked to leave during it. */
-      const drive = (start: Parameters<typeof turns.run>[0]['start'], threadId: string) =>
+      const drive = (start: Parameters<typeof turns.run>[0]['start'], threadId: string): Effect.Effect<boolean, CliFailure, CliRequirements> =>
         Effect.gen(function* () {
           if (start._tag !== 'message') yield* Ref.update(handledLocally, current => new Set(current).add(start.runId))
           yield* Ref.set(turnActive, true)
@@ -671,7 +687,21 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
               else if (Cause.hasInterruptsOnly(result.exit.cause)) yield* out.status('■ interrupted')
             }
           }
-          return result.leave
+          const queued = yield* Ref.getAndSet(queuedNext, { count: 0, watch: undefined })
+          if (queued.watch === undefined) return result.leave
+          // The queue sends a steered message once this turn completed: any other end leaves it queued, unanswered here.
+          if (result.leave || result.exit?._tag !== 'Success' || result.exit.value.run.state !== 'completed') {
+            yield* Fiber.interrupt(queued.watch)
+            return result.leave
+          }
+          const next = yield* Fiber.join(queued.watch).pipe(Effect.timeoutOption('30 seconds'), Effect.map(Option.flatten))
+          if (Option.isNone(next)) {
+            yield* Fiber.interrupt(queued.watch)
+            yield* out.status(`[the queued message has not started its turn yet; mao threads messages ${threadId} shows its answer]`)
+            return false
+          }
+          if (queued.count > 1) yield* Ref.set(queuedNext, { count: queued.count - 1, watch: yield* watchNextTurn(threadId, next.value) })
+          return yield* drive({ _tag: 'follow', runId: next.value }, threadId)
         })
 
       const send = (text: string) =>

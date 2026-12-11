@@ -614,5 +614,27 @@ const awaitDelegated = <R>(options: {
     }
   }).pipe(Effect.scoped, Effect.withSpan('headless delegated wait', { attributes: { thread: options.threadId } }))
 
-/** One agent turn as the CLI drives it: run it, follow one it did not start, wait for the subagents it delegated to, build its stdout transcript, number its events. */
-export const turns = { run: runTurn, attach: attachTurn, awaitDelegated, transcript: makeTranscript, sequencedEmitter }
+/** The native loop's turn, or a CLI runtime's (`agent.external.claude-code`). */
+const isTurnKind = (kind: string) => kind === turnRunKind || kind.startsWith('agent.external.')
+
+/**
+ * The next turn of a thread after `after`: the run a queued steer starts once that turn completes (a CLI runtime queues
+ * a message it cannot read mid-turn and sends it as the next turn). Watches from now, so the caller starts it before
+ * `after` ends; none when the journal closes first.
+ */
+const nextRun = (options: { readonly kernel: ReplCalls; readonly threadId: string; readonly after: string }): Effect.Effect<Option.Option<string>> =>
+  options.kernel.stream(runsWatch, { fromNow: true }).pipe(
+    Stream.filter(entry => entry.runId !== options.after && entry.event._tag === 'Lifecycle'),
+    Stream.filterEffect(entry =>
+      options.kernel.invoke(runsGet, { runId: entry.runId }).pipe(
+        Effect.map(run => run.threadId === options.threadId && isTurnKind(run.kind)),
+        Effect.orElseSucceed(() => false),
+      ),
+    ),
+    Stream.map(entry => entry.runId),
+    Stream.runHead,
+    Effect.orElseSucceed(() => Option.none<string>()),
+  )
+
+/** One agent turn as the CLI drives it: run it, follow one it did not start, wait for the subagents it delegated to, find the turn a queued steer starts, build its stdout transcript, number its events. */
+export const turns = { run: runTurn, attach: attachTurn, awaitDelegated, nextRun, transcript: makeTranscript, sequencedEmitter }
