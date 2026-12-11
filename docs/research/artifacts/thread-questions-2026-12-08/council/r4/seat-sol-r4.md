@@ -49,6 +49,6 @@ OUGABOUGA Both maocode desktop surfaces score below the 8 bar. The first phone s
 | #10 · S8 First sheet stop | **8.0** | Rows are spaced about 44 px apart and the footer split control is 44 px tall. Sheet text fits. The latest bubble and timestamp stay visible, with about 160 px of empty scrim below them. |
 | #11 · Tall sheet stop | **7.4** | The footer controls are 44 px tall and sheet text fits. Work comes into view. The latest turn is fully covered. |
 
-✓ Capture #11 was reviewed from the local file after the attachment failed. [Tall sheet capture](/Users/astahmer/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4/ours-thread-sheet-tall-390.png)
+✓ Capture #11 was reviewed from the local file after the attachment failed. [Tall sheet capture](~/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4/ours-thread-sheet-tall-390.png)
 
 ⚠ Actual touch hit areas, including the sheet close control, and hover, selection, and keyboard behavior are unverified from the stills.

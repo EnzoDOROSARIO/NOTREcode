@@ -37,7 +37,7 @@ curl -sS -H "Authorization: Bearer $MISTRAL_API_KEY" https://api.mistral.ai/v1/b
 
 ## 2. The measurement
 
-Three reads around live Vibe turns on one machine: macOS 26 (`vibe 3.1.5` at `/Users/astahmer/.nix-profile/bin/vibe`),
+Three reads around live Vibe turns on one machine: macOS 26 (`vibe 3.1.5` at `~/.nix-profile/bin/vibe`),
 org `17f336bf-e1dd-45fc-b73f-2f99b0ebfd24`, 2026-11-29 late evening. Nothing was started for the measurement: the turns
 between the reads are the agent turns of the session that took the reads, so the marginal cost of measuring was zero.
 

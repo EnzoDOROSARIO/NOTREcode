@@ -21,7 +21,7 @@ Shared on purpose (`MUST`): one operation per behavior, `SqlClient` storage with
 
 ## 1. Source: the Starboard Agent API (`DECIDED`, one source)
 
-Facts below come from the design doc's reading of `/Users/astahmer/dev/starboard/apps/starboard-api` (that checkout is outside this workspace, so they are quoted, not re-verified here):
+Facts below come from the design doc's reading of `~/dev/starboard/apps/starboard-api` (that checkout is outside this workspace, so they are quoted, not re-verified here):
 
 1. Bearer-token, read-only, `GET` only; anything else is `405`. `GET /api/v1/entries` accepts exactly `q, providerId, view, language, minStars, sort, page, limit`; an unknown parameter is a `400`; `sort` includes `recently-starred`; `limit` is capped at 100.
 2. `starredAfter` (ISO-8601, normalized to UTC, applied as `starred_at >= ?`) is committed on that repo's `main` and **deployed** to `stars.astahmer.dev` on 2026-11-25, verified live (`starredAfter=2026-11-25T00:00:00Z` → 3 entries; the newest entry's own timestamp returns exactly that entry, so the bound is inclusive; malformed values are `400`). Starwatch consumes it and keeps the page-and-watermark fallback for an older deployment. Both paths stay green (`MUST`).

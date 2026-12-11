@@ -19,7 +19,7 @@ describe('web dev config', () => {
   it('keeps the settings already in the home under the dev config, which wins where both set one (--keep-config)', () => {
     const seed = {
       server: { port: 8123 },
-      plugins: { builtin: { 'chat-bridge': { config: { discordGuild: '400055537120706571' } }, 'ai-accounts': { config: { dshCredentials: true } } } },
+      plugins: { builtin: { 'chat-bridge': { config: { discordGuild: '123456789012345678' } }, 'ai-accounts': { config: { dshCredentials: true } } } },
     }
     const laid = layDevConfig({
       seed,
@@ -27,7 +27,7 @@ describe('web dev config', () => {
     })
     assert.deepStrictEqual(laid, {
       server: { port: 0, host: '127.0.0.1' },
-      plugins: { builtin: { 'chat-bridge': { config: { discordGuild: '400055537120706571' } }, 'ai-accounts': { config: { dshCredentials: false } } } },
+      plugins: { builtin: { 'chat-bridge': { config: { discordGuild: '123456789012345678' } }, 'ai-accounts': { config: { dshCredentials: false } } } },
     })
   })
 })

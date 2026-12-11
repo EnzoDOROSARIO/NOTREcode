@@ -1,7 +1,7 @@
 # Dogfood 2026-12-05 (d): phone 390 px and touch on the live install
 
 Surface: web, phone first. Host: the owner-named live install `mao-live` (`mao serve :7351` on cachyos,
-`http://100.117.188.61:7351`), driven from this Mac with Playwright (Chromium mobile emulation, 390×844, `hasTouch`,
+`http://100.64.0.21:7351`), driven from this Mac with Playwright (Chromium mobile emulation, 390×844, `hasTouch`,
 DPR 2; touch through CDP `Input.dispatchTouchEvent`), plus desktop 1280×800 for the palette. Light theme only. Signed
 in through a `mao web login` link minted on the host. No model account is connected on this install, so the one sent
 message cost no tokens.

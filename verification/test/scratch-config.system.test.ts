@@ -38,10 +38,10 @@ describe('scratch up --config', () => {
       withScratch(state =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
-          const written = yield* Scratch.seedConfig({ entries: ['chat-bridge.discordGuild=400055537120706571', 'server.port=8123'], state })
+          const written = yield* Scratch.seedConfig({ entries: ['chat-bridge.discordGuild=123456789012345678', 'server.port=8123'], state })
           assert.deepStrictEqual(written, ['chat-bridge.discordGuild', 'server.port'])
           const file = yield* Schema.decodeUnknownEffect(InstallationFile)(yield* fs.readFileString(`${state.home}/config.json`))
-          assert.strictEqual(file.plugins.builtin['chat-bridge'].config.discordGuild, '400055537120706571')
+          assert.strictEqual(file.plugins.builtin['chat-bridge'].config.discordGuild, '123456789012345678')
           assert.strictEqual(file.server.port, 8123)
         }),
       ),

@@ -56,7 +56,7 @@ $S gc --dry-run                          # lists instances whose owner died or l
    (`HOME`, `MAOCODE_HOME`, the scripted model) cannot be passed.
    `up --config key=value` (repeatable) writes a setting into the scratch home through `mao config set` before the
    server boots, so a plugin configured at boot (chat-bridge's Discord listener) starts with it, and each value is read
-   by its setting's Schema (`chat-bridge.discordGuild=400055537120706571` stays text, `server.port=8123` is a number).
+   by its setting's Schema (`chat-bridge.discordGuild=123456789012345678` stays text, `server.port=8123` is a number).
    An unknown key or an invalid value is refused by key before anything starts; no value is printed. With the bot token
    above: `$S up --pass-env secret:DISCORD_BOT_TOKEN --config chat-bridge.enabled=true --config chat-bridge.discordGuild=…`.
    Only one server listens per bot (the lock in [chat-bridge's README](../../../plugins/chat-bridge/README.md#one-server-per-bot)):

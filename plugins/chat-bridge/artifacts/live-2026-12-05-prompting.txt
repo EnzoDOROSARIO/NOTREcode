@@ -1,10 +1,10 @@
 Discord prompting live proof — 2026-12-05 UTC
-Target authorized by owner: guild 400055537120706571, #maobot 1578827168488628244.
+Target authorized by owner: guild 123456789012345678, #maobot 1578827168488628244.
 Code tested: main@origin xsvsymvpslwu (270bc4ede50d).
 
 Boot and scope
   node verification/src/scratch/main.ts up --pass-env secret:DISCORD_BOT_TOKEN \
-    --config chat-bridge.enabled=true --config chat-bridge.discordGuild=400055537120706571 \
+    --config chat-bridge.enabled=true --config chat-bridge.discordGuild=123456789012345678 \
     --config chat-bridge.discordChannel=1578827168488628244 --config chat-bridge.prompters=owner \
     --config 'chat-bridge.promptChannels=["1578827168488628244"]'
   Bot credential passed from the macOS keychain in the environment. No credential values printed or recorded.
@@ -33,7 +33,7 @@ First owner post (competing scratch listener; rest of proof retried on one liste
 Fresh owner post (single listener, group 31009)
   1. Discord GET /channels/1578827168488628244/messages/1578872248713089178: human type 0 at
      20:34:38.121Z, thread.id 1578872248713089178. GET /channels/1578872248713089178: public type 11,
-     parent #maobot, guild 400055537120706571, owner maobot. Scratch chat_bindings linked it to new maocode
+     parent #maobot, guild 123456789012345678, owner maobot. Scratch chat_bindings linked it to new maocode
      thread b42b2252-7675-4dc3-bb58-e861e53bde05; scratch message seq 1 carried that top-level Discord message id.
      Run 3970d796-25a7-4401-94cc-b7e8f76e9270 completed; input and step:1:model record: scripted/default.
      Scratch seq 2 stamped scripted/default; Discord REST thread message 1578872254928789668 at 20:34:39.603Z: Scratch reply 1.

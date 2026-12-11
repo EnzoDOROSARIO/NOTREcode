@@ -4,7 +4,7 @@ import { Scratch, ScratchFailure } from '../src/scratch/instance.ts'
 
 const caller = {
   PATH: '/usr/bin',
-  DISCORD_GUILD: '400055537120706571',
+  DISCORD_GUILD: '123456789012345678',
   MAOCODE_SECRET_DISCORD_BOT_TOKEN: 'value-that-must-never-print',
 }
 
@@ -12,14 +12,14 @@ describe('scratch up --pass-env', () => {
   it.effect('hands the server exactly the named variables, and nothing else from the caller', () =>
     Effect.gen(function* () {
       const passed = yield* Scratch.passedEnvironment({ names: 'DISCORD_GUILD', env: caller })
-      expect(passed).toEqual({ DISCORD_GUILD: '400055537120706571' })
+      expect(passed).toEqual({ DISCORD_GUILD: '123456789012345678' })
     }),
   )
 
   it.effect('reads secret:ALIAS from MAOCODE_SECRET_ALIAS, the variable the server resolves it from', () =>
     Effect.gen(function* () {
       const passed = yield* Scratch.passedEnvironment({ names: 'secret:DISCORD_BOT_TOKEN,DISCORD_GUILD', env: caller })
-      expect(passed).toEqual({ MAOCODE_SECRET_DISCORD_BOT_TOKEN: 'value-that-must-never-print', DISCORD_GUILD: '400055537120706571' })
+      expect(passed).toEqual({ MAOCODE_SECRET_DISCORD_BOT_TOKEN: 'value-that-must-never-print', DISCORD_GUILD: '123456789012345678' })
     }),
   )
 

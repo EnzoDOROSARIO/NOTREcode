@@ -114,7 +114,7 @@ The owner's live install (`mao serve :7351`, `~/fleet/mao-live`), on cachyos:
 ```sh
 mao-live secrets set DISCORD_BOT_TOKEN
 mao-live plugins enable chat-bridge
-mao-live config set chat-bridge.discordGuild 400055537120706571
+mao-live config set chat-bridge.discordGuild 123456789012345678
 mao-live config set chat-bridge.discordChannel 1578827168488628244
 # restart mao-live's `mao serve` so the listener starts, then:
 mao-live chat-bridge status --remote

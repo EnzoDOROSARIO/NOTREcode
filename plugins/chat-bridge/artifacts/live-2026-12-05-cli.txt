@@ -3,8 +3,8 @@ enabled chat-bridge
   <scratch>/home/config.json: plugins.builtin.chat-bridge.enabled = true
   generation 3: +chat-bridge
 
-$ mao config set chat-bridge.discordGuild "400055537120706571"
-chat-bridge.discordGuild = 400055537120706571  [installation: <scratch>/home/config.json]
+$ mao config set chat-bridge.discordGuild "123456789012345678"
+chat-bridge.discordGuild = 123456789012345678  [installation: <scratch>/home/config.json]
 A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 
 $ mao config set chat-bridge.discordChannel "1578827168488628244"
@@ -30,20 +30,20 @@ $ mao threads list --remote
 
 $ mao bridge bind --thread 5c295b65-3c57-4183-a4a1-5c0570326b23 --name maocode test 2026-12-05 --remote
 mirroring 5c295b65-3c57-4183-a4a1-5c0570326b23 → maocode test 2026-12-05
-https://discord.com/channels/400055537120706571/1578832264161271972
+https://discord.com/channels/123456789012345678/1578832264161271972
 
 $ mao chat 5c295b65-3c57-4183-a4a1-5c0570326b23 Hello from maocode: this line is mirrored into Discord. Owner, please reply in this Discord thread. --remote
 Scripted reply: I read the Discord thread and the mirror works both ways.
 run 2bcdd28b-6330-4bb9-b658-1225d03ac3c7: completed
 
 $ mao bridge bindings --remote
-5c295b65-3c57-4183-a4a1-5c0570326b23 → maocode test 2026-12-05 · https://discord.com/channels/400055537120706571/1578832264161271972
+5c295b65-3c57-4183-a4a1-5c0570326b23 → maocode test 2026-12-05 · https://discord.com/channels/123456789012345678/1578832264161271972
 
 $ mao bridge unbind --thread 5c295b65-3c57-4183-a4a1-5c0570326b23 --remote
-would stop mirroring (pass --confirm) 5c295b65-3c57-4183-a4a1-5c0570326b23 → https://discord.com/channels/400055537120706571/1578832264161271972
+would stop mirroring (pass --confirm) 5c295b65-3c57-4183-a4a1-5c0570326b23 → https://discord.com/channels/123456789012345678/1578832264161271972
 
 $ mao bridge unbind --thread 5c295b65-3c57-4183-a4a1-5c0570326b23 --confirm --remote
-stopped mirroring 5c295b65-3c57-4183-a4a1-5c0570326b23 → https://discord.com/channels/400055537120706571/1578832264161271972
+stopped mirroring 5c295b65-3c57-4183-a4a1-5c0570326b23 → https://discord.com/channels/123456789012345678/1578832264161271972
 
 $ mao bridge status --remote
 discord: ready as maobot

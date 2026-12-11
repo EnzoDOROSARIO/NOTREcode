@@ -32,11 +32,11 @@ phone: N
 
 The images (absolute paths):
 
-1. /Users/astahmer/dev/maocode-threads/agent-web-ux-r113-workux/docs/research/artifacts/workstream-panel-2026-12-08/council/round-3/1-a.png
-2. /Users/astahmer/dev/maocode-threads/agent-web-ux-r113-workux/docs/research/artifacts/workstream-panel-2026-12-08/council/round-3/1-b.png
-3. /Users/astahmer/dev/maocode-threads/agent-web-ux-r113-workux/docs/research/artifacts/workstream-panel-2026-12-08/council/round-3/2-a.png
-4. /Users/astahmer/dev/maocode-threads/agent-web-ux-r113-workux/docs/research/artifacts/workstream-panel-2026-12-08/council/round-3/2-b.png
-5. /Users/astahmer/dev/maocode-threads/agent-web-ux-r113-workux/docs/research/artifacts/workstream-panel-2026-12-08/council/round-3/3-a.png
-6. /Users/astahmer/dev/maocode-threads/agent-web-ux-r113-workux/docs/research/artifacts/workstream-panel-2026-12-08/council/round-3/3-b.png
-7. /Users/astahmer/dev/maocode-threads/agent-web-ux-r113-workux/docs/research/artifacts/workstream-panel-2026-12-08/council/round-3/4-phone-list.png
-8. /Users/astahmer/dev/maocode-threads/agent-web-ux-r113-workux/docs/research/artifacts/workstream-panel-2026-12-08/council/round-3/4-phone-peek.png
+1. ~/dev/maocode-threads/agent-web-ux-r113-workux/docs/research/artifacts/workstream-panel-2026-12-08/council/round-3/1-a.png
+2. ~/dev/maocode-threads/agent-web-ux-r113-workux/docs/research/artifacts/workstream-panel-2026-12-08/council/round-3/1-b.png
+3. ~/dev/maocode-threads/agent-web-ux-r113-workux/docs/research/artifacts/workstream-panel-2026-12-08/council/round-3/2-a.png
+4. ~/dev/maocode-threads/agent-web-ux-r113-workux/docs/research/artifacts/workstream-panel-2026-12-08/council/round-3/2-b.png
+5. ~/dev/maocode-threads/agent-web-ux-r113-workux/docs/research/artifacts/workstream-panel-2026-12-08/council/round-3/3-a.png
+6. ~/dev/maocode-threads/agent-web-ux-r113-workux/docs/research/artifacts/workstream-panel-2026-12-08/council/round-3/3-b.png
+7. ~/dev/maocode-threads/agent-web-ux-r113-workux/docs/research/artifacts/workstream-panel-2026-12-08/council/round-3/4-phone-list.png
+8. ~/dev/maocode-threads/agent-web-ux-r113-workux/docs/research/artifacts/workstream-panel-2026-12-08/council/round-3/4-phone-peek.png

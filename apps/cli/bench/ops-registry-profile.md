@@ -14,7 +14,7 @@ Runner: `apps/cli/bench/ops-registry-profile.ts`. Parser proof: `apps/cli/test/o
 
 ## Method
 
-- **Machine, toolchain, load.** Apple M1 Pro, macOS 26.5.1, Node **v24.21.0** (`/Users/astahmer/.nix-profile/bin/node`,
+- **Machine, toolchain, load.** Apple M1 Pro, macOS 26.5.1, Node **v24.21.0** (`~/.nix-profile/bin/node`,
   V8 13.6) — this machine resolves `node` from Nix, not from the pinned `.node-version` 24.11.1. `/usr/bin/uptime`
   one-minute load was 6.02–7.71 while measuring; the machine runs other agents, so **compare sample counts, buckets and
   ratios, never wall time**.

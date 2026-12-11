@@ -353,4 +353,4 @@ deleted with its entries, and the deletion lands as the change.
 4. Cursor rules (search snippet only — the page redirected; ⚠): <https://cursor.com/docs/context/rules>
 5. Codex `AGENTS.md` (search snippet only; ⚠): <https://developers.openai.com/codex/guides/agents-md>
 6. Windsurf Cascade memories (search snippet; its docs now redirect to `docs.devin.ai`, ⚠): <https://docs.windsurf.com/plugins/cascade/memories>
-7. Seats: `/Users/astahmer/dev/maocode-threads/lead-tools/briefs/flash-seat.sh`, outputs in `.tmp/seat-{mathias,alex}2.md` of this workspace.
+7. Seats: `~/dev/maocode-threads/lead-tools/briefs/flash-seat.sh`, outputs in `.tmp/seat-{mathias,alex}2.md` of this workspace.

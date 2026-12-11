@@ -1,28 +1,28 @@
 [0m
 > build · deepseek-v4.1-flash
 I'll open all 15 images.
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/pair1-a.png 
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-panel-1280.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/pair1-a.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-panel-1280.png 
 > build · deepseek-v4.1-flash
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/pair2-a.png 
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-thread-1280.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/pair2-a.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-thread-1280.png 
 > build · deepseek-v4.1-flash
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-panel-answer-1280.png 
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-panel-answered-1280.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-panel-answer-1280.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-panel-answered-1280.png 
 > build · deepseek-v4.1-flash
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-panel-direction-1280.png 
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-panel-390.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-panel-direction-1280.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-panel-390.png 
 > build · deepseek-v4.1-flash
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-thread-390.png 
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-thread-sheet-390.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-thread-390.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-thread-sheet-390.png 
 > build · deepseek-v4.1-flash
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-panel-answer-390.png 
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-panel-thread-1280.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-panel-answer-390.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-panel-thread-1280.png 
 > build · deepseek-v4.1-flash
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-thread-old-390.png 
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-panel-old-1280.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-thread-old-390.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-panel-old-1280.png 
 > build · deepseek-v4.1-flash
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-panel-answered-open-1280.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r13/ours-panel-answered-open-1280.png 
 > build · deepseek-v4.1-flash
 **Pair 1 — S1 vs GitHub.** GitHub wins on craft: a bounded panel, grouped headers with a glyph, per-row state badge ("Outdated"), author+time, two-line clamped body, one collapse control. Ours carries far more product (state tabs with counts, direction scope, needs-you band, session footer) but floats a four-row list in the top half of an 800px pane — ~50% dead surface, no content measure, stats stranded mid-air. Layout ours 7 / GH 8.5; density 6.5 / 9; type 8 / 8.5; states 6.5 / 8.5; polish 7.5 / 8.5. Overall ours **7**, GitHub **8.5**. I'd ship ours, because GitHub's panel answers none of the questions ours does — then take its per-row state badge and its bounded proportions.
 

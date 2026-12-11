@@ -23,7 +23,7 @@ limit.**
    its login.
 3. Existing DSH homes can be attached instead of re-signed-in: `mao accounts import-from dsh` reads only
    `<DSH_HOME>/plugins/ai-accounts/accounts.json` (bounded), and for a Codex row points the account at its effective
-   home — here the shadow home `/Users/astahmer/.codex-dshx/primary` whose `sessions` symlink is `~/.codex/sessions`.
+   home — here the shadow home `~/.codex-dshx/primary` whose `sessions` symlink is `~/.codex/sessions`.
    Rejected in code: any credential materializer, copy or read (`plugins/ai-accounts/src/import-dsh.ts`).
 4. Model and effort: a saved agent with `harness: codex` forwards the turn to the runtime
    (`plugins/agent-loop/src/plugin.ts`); the runtime passes the model as `--model` and effort as
@@ -32,7 +32,7 @@ limit.**
 Scratch instance used here: `MAOCODE_HOME=.tmp/terra-home` (plus scratch XDG dirs), no `~/.maocode`, no server.
 maocode itself writes nothing into the profile; only the Codex CLI writes its own session/state files there (the
 shadow home's `sessions` symlink lands them in `~/.codex/sessions`). Account:
-`mao accounts import-from dsh --apply --only codex-emialex` → `codex-emialex`, profile `/Users/astahmer/.codex-dshx/primary`,
+`mao accounts import-from dsh --apply --only codex-emialex` → `codex-emialex`, profile `~/.codex-dshx/primary`,
 `accounts status` = authenticated (chatgpt). No credential was copied anywhere.
 
 ## 2. What actually failed on the DSH side (today, ~12:23)

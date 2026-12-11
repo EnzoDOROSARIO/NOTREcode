@@ -45,10 +45,10 @@ One command per row. "unreachable" is a `connect` timeout on the port, not an au
 
 | target                             | address                                          | `:22`       | verdict                                                                                               |
 | ---------------------------------- | ------------------------------------------------ | ----------- | ----------------------------------------------------------------------------------------------------- |
-| `emi-fixe`                         | `100.118.78.54` (`emi@emi-fixe`)                 | unreachable | the 2026-11-29 PowerShell default-shell fix never landed: `ssh emi@emi-fixe` no longer answers at all |
-| `actual`                           | `100.84.196.80`                                  | unreachable | tailscale `ping` answers in 2 ms; `:22` over the tailnet is dropped                                   |
-| `ops-pi`, `raspberrypi`, `dokploy` | `100.74.173.9`, `100.79.137.75`, `100.90.142.88` | unreachable | same: tailscale transport up, `:22` dropped                                                           |
-| `m1-perso`                         | `100.107.228.50`                                 | unreachable | tailscale `ping` 62 ms, `:22` dropped; and it is a Mac, so it is no second Linux worker either        |
+| `emi-fixe`                         | `100.64.0.24` (`emi@emi-fixe`)                 | unreachable | the 2026-11-29 PowerShell default-shell fix never landed: `ssh emi@emi-fixe` no longer answers at all |
+| `actual`                           | `100.64.0.25`                                  | unreachable | tailscale `ping` answers in 2 ms; `:22` over the tailnet is dropped                                   |
+| `ops-pi`, `raspberrypi`, `dokploy` | `100.64.0.26`, `100.64.0.27`, `100.64.0.28` | unreachable | same: tailscale transport up, `:22` dropped                                                           |
+| `m1-perso`                         | `100.64.0.22`                                 | unreachable | tailscale `ping` 62 ms, `:22` dropped; and it is a Mac, so it is no second Linux worker either        |
 | `actual`, `m1-perso`               | `192.168.1.37`, `192.168.1.24` (LAN)             | open        | `Permission denied (publickey)`: the LAN path works, the coordinator holds no key to walk it          |
 | coordinator itself                 | `cachyos-x8664-alex`, `192.168.1.78`             | —           | load average 12.24 / 10.75 / 11.52 after 3 d 20 h up: not an idle coordinator                         |
 

@@ -272,7 +272,7 @@ describe('mao config', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const dirs = yield* scratch
-        const id = '400055537120706571'
+        const id = '123456789012345678'
         const guild = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['config', 'set', 'chat-bridge.discordGuild', id] })
         assert.isTrue(guild.success, guild.output)
         const port = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['config', 'set', 'server.port', '9090'] })

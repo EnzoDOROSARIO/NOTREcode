@@ -48,7 +48,7 @@ const show = (value: Schema.Json) => (typeof value === 'string' ? value : JSON.s
 
 /** A value on the command line: JSON when it parses (`8080`, `true`, `["a"]`, `{"id":"me"}`), the plain string otherwise. */
 /**
- * A digit-only value stays text: parsing `400055537120706571` as JSON would round a Discord id to a different number.
+ * A digit-only value stays text: parsing `123456789012345678` as JSON would round a Discord id to a different number.
  * `config.set` reads it as a number when the setting refuses a string (`server.port 8080`).
  */
 const parseValue = (text: string): Schema.Json =>

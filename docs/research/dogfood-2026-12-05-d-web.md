@@ -1,7 +1,7 @@
 # Dogfood 2026-12-05 (d-web): the live web UI at 1280, a wide sidebar dock and the keyboard
 
 Surface: web. Host: this Mac (headless Chromium from the repo's Playwright) against the owner's mao-live install
-(`http://100.117.188.61:7351`, cachyos, `~/fleet/mao-live` at `be228c22`, the same commit as `main@origin` on the day).
+(`http://100.64.0.21:7351`, cachyos, `~/fleet/mao-live` at `be228c22`, the same commit as `main@origin` on the day).
 Account state: signed in with a single-use `mao web login` link, **no model account connected** (so no turn ran and no
 tokens were spent). Viewports: desktop 1280×800 light, phone 390×844 light. Screenshots:
 `apps/web/artifacts/dogfood-2026-12-05/d-web/`.

@@ -26,7 +26,7 @@ describe('the chat bridge built-in', () => {
             // A closed local port: nothing here may reach Discord.
             'chat-bridge': {
               enabled: true,
-              config: { discordGuild: '400055537120706571', discordChannel: '1578827168488628244', discordApi: 'http://127.0.0.1:9' },
+              config: { discordGuild: '123456789012345678', discordChannel: '1578827168488628244', discordApi: 'http://127.0.0.1:9' },
             },
           },
         },

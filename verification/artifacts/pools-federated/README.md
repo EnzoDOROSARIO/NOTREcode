@@ -70,11 +70,11 @@ Both runs passed both tests and then failed at
 
 ```
 1 process(es) survived this test run, still naming a test temporary home this run deleted:
-  1737433  …/node /home/astahmer/wt/gj13-stale-reply/plugins/fleet/src/worker-main.ts --url ws://127.0.0.1:41451
+  1737433  …/node ~/wt/gj13-stale-reply/plugins/fleet/src/worker-main.ts --url ws://127.0.0.1:41451
            --id process-1 --home /tmp/maocode-fleet-workers-3CPHdk/process-1
 ```
 
-(run 18: pid 1729169, `/home/astahmer/wt/gj13-stale-reply/…`, home `/tmp/maocode-fleet-workers-cJHolJ/process-1`.)
+(run 18: pid 1729169, `~/wt/gj13-stale-reply/…`, home `/tmp/maocode-fleet-workers-cJHolJ/process-1`.)
 
 The pid is a fleet worker started from the `gj13-stale-reply` workspace — another executor's run — whose
 `maocode-fleet-workers-*` home that run had already removed. It is not a child of this test: `federated.test.ts`

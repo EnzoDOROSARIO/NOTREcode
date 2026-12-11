@@ -13,7 +13,7 @@ the run used the 12-core Linux box:
 
 |             |                                                                             |
 | ----------- | --------------------------------------------------------------------------- |
-| Host        | `cachyos-x86_64-alex`, tailscale `100.117.188.61`, 12 CPUs, 15 GiB          |
+| Host        | `cachyos-x86_64-alex`, tailscale `100.64.0.21`, 12 CPUs, 15 GiB             |
 | Kernel/node | `6.18.65-1-cachyos-lts`, Node v24.21.0 (nix), pnpm 12.23.0                  |
 | Browser     | Playwright 1.65.1, `chromium_headless_shell-1255`                           |
 | Checkout    | `~/j19/repo` (this branch, `pnpm install --offline --frozen-lockfile`)      |

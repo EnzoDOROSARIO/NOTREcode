@@ -1,5 +1,5 @@
 # Inbound live proof, 2026-12-05 ~20:13 (scratch mao serve, scripted model)
-Discord thread: https://discord.com/channels/400055537120706571/1578846720287187015 ("maocode inbound test")
+Discord thread: https://discord.com/channels/123456789012345678/1578846720287187015 ("maocode inbound test")
 Owner typed in Discord: maocode inbound test
 
 $ mao ops run messages.list '{"thread":"<thread>"}' --remote --json

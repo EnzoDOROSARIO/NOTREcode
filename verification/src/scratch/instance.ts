@@ -225,7 +225,7 @@ const seedConfig = Effect.fn('scratch seed config')(function* (options: {
     if (equals <= 0 || key === '')
       return yield* fail(
         `--config ${key === '' ? '<missing key>' : key} is not key=value`,
-        'Pass --config <key>=<value>, like --config chat-bridge.discordGuild=400055537120706571.',
+        'Pass --config <key>=<value>, like --config chat-bridge.discordGuild=123456789012345678.',
       )
     const value = entry.slice(equals + 1)
     const result = yield* Effect.scoped(

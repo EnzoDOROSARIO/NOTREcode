@@ -212,7 +212,7 @@ describe('server clients web surface on Effect UI', () => {
         openRemoteSessions(registry)
         const phone = { kind: 'web' as const, name: 'maocode web', platform: 'iPhone' }
         for (const id of ['p1', 'p2', 'p3', 'p4', 'p5'])
-          registry.open({ id, transport: 'websocket', participant: { id: 'alice', kind: 'human' }, client: phone, remoteAddress: '100.77.226.15' }).close()
+          registry.open({ id, transport: 'websocket', participant: { id: 'alice', kind: 'human' }, client: phone, remoteAddress: '100.64.0.23' }).close()
         yield* kernel
           .invokeEncoded('server.history', { limit: 50 })
           .pipe(
@@ -226,7 +226,7 @@ describe('server clients web surface on Effect UI', () => {
         yield* appeared(one, '[data-server-clients-state="count"]', '3 devices connected · 1 turn running')
         const device = yield* appeared(one, '[data-device-group="recent"] [data-server-device]', /maocode web on iPhone/u)
         assert.include(device.textContent, '5 sessions', 'five closed sockets of one phone are one row with a count')
-        assert.include(device.textContent, '100.77.226.15')
+        assert.include(device.textContent, '100.64.0.23')
         assert.lengthOf(one.querySelectorAll('[data-device-group="recent"] [data-server-device]'), 1)
         assert.isNull(one.querySelector('[data-server-session]'), 'no single session is listed until a device is expanded')
 

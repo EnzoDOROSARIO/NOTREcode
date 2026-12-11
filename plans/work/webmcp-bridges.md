@@ -109,7 +109,7 @@ id, `--remote-url` pointed at the transport, `--admin` on the credential that ca
 
 ```sh
 node verification/src/scratch/main.ts up --evidence /tmp/m20/evidence   # prints web + transport URLs
-"/Users/astahmer/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+"~/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
   --user-data-dir=/tmp/m20/chrome-profile --remote-debugging-port=59222 \
   --enable-blink-features=WebMCP about:blank                            # scratch profile only, never the real one
 ~/.npm/_npx/8125ebe10bdf1a44/node_modules/.bin/chrome-devtools-mcp \

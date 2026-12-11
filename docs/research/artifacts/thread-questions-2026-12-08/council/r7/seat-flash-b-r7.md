@@ -1,19 +1,19 @@
 [0m
 > build · deepseek-v4.1-flash
 I'll open all 11 images first, then score.
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/pair1-a.png 
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/pair2-a.png 
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/ours-panel-1280.png 
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/ours-thread-1280.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/pair1-a.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/pair2-a.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/ours-panel-1280.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/ours-thread-1280.png 
 > build · deepseek-v4.1-flash
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/ours-panel-answer-1280.png 
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/ours-panel-direction-1280.png 
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/ours-panel-answered-1280.png 
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/ours-panel-390.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/ours-panel-answer-1280.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/ours-panel-direction-1280.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/ours-panel-answered-1280.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/ours-panel-390.png 
 > build · deepseek-v4.1-flash
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/ours-thread-390.png 
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/ours-thread-sheet-390.png 
-[0m→ [0mRead /home/astahmer/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/ours-panel-answer-390.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/ours-thread-390.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/ours-thread-sheet-390.png 
+[0m→ [0mRead ~/dev/agent-lead-q5/docs/research/artifacts/thread-questions-2026-12-08/council/r7/ours-panel-answer-390.png 
 > build · deepseek-v4.1-flash
 **S1 vs REF A (GitHub)** — layout: ours 8 / GH 8. Ours wins on calmth and countable tabs, loses on grouping truth. Density: 7.5 / 8. Type: 8 / 7.5. States: 7.5 / 8 (GH's "Outdated" badge, avatar identity, resolved collapse). Polish: 8 / 7.5. Overall 7.8 / 7.8.
 

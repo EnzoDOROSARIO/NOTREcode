@@ -7,7 +7,7 @@ phase". Written so any model can pick a slice and execute it without this conver
 ## How to run a slice (every executor)
 
 1. One slice per jj workspace: `jj workspace add ../agent-web-ux-<slice> -r main@origin -m wip`, then
-   `/Users/astahmer/.dsh/plugins/memory/projects/Users-astahmer-dev-maocode/setup.sh <workspace>`.
+   `~/.dsh/plugins/memory/projects/Users-astahmer-dev-maocode/setup.sh <workspace>`.
 2. Read `AGENTS.md` (golden rules; Writing plugins 1-9), `apps/web/DESIGN.md`, and the helper rules
    `thread-410c9f/.tmp/owner-ux-2026-12-02/briefs/00-rules.md` (rule 15: broad test runs go to cachyos through
    `briefs/remote-test.sh`; only single files run on the owner's Mac).
