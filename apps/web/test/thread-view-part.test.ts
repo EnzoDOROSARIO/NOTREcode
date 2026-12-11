@@ -164,9 +164,15 @@ describe('thread view messages', () => {
       agentId: 'reviewer',
       model: 'scripted/alt',
       effort: 'high',
+      route: null,
+      keepRoute: false,
       files: [],
       correlationId: '',
     })
+    // A picked route rides with the send: the turn runs that account, model and effort.
+    const route = { model: 'scripted/alt', account: 'team-key', effort: 'high' as const }
+    const routed = send({ ...model, route }, { _tag: 'Submitted' })
+    assert.deepInclude(argsOf(routed.commands[0]), { route, keepRoute: false })
   })
 
   it('an empty draft sends what the attachment row holds alone, for its own thread only, and nothing once it is gone', () => {

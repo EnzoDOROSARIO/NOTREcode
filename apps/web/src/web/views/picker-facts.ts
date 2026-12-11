@@ -7,14 +7,21 @@ import { pickerInitial, PickerState } from './picker.ts'
  * shell keeps because the composer's chip, the page's commands and the ui-control snapshot read it, and the agent and
  * model and the effort the current thread runs with, which the panel marks.
  */
-export const PickerFacts = Schema.Struct({ picker: PickerState, selectedAgent: Schema.String, selectedModel: Schema.String, selectedEffort: Schema.String })
+export const PickerFacts = Schema.Struct({
+  picker: PickerState,
+  selectedAgent: Schema.String,
+  selectedModel: Schema.String,
+  selectedEffort: Schema.String,
+  selectedAccount: Schema.optionalKey(Schema.String),
+})
 export type PickerFacts = typeof PickerFacts.Type
 
 const sameFacts = (left: PickerFacts, right: PickerFacts): boolean =>
   left.picker === right.picker &&
   left.selectedAgent === right.selectedAgent &&
   left.selectedModel === right.selectedModel &&
-  left.selectedEffort === right.selectedEffort
+  left.selectedEffort === right.selectedEffort &&
+  left.selectedAccount === right.selectedAccount
 
 /** The page has one picker: its channel. */
 export const pickerChannel = makePanelChannels<PickerFacts>({

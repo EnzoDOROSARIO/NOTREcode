@@ -638,7 +638,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             return (
               recorded?.reading ??
               (configured.length === 0
-                ? { ids: [], state: 'unavailable', detail: `${kind} models not read yet: AI accounts reads them.` }
+                ? { ids: [], state: 'unread', detail: `${kind} models not read yet: AI accounts reads them.` }
                 : { ids: configured, state: 'configured', detail: `${kind} models: the ${configured.length} id(s) AI accounts keeps, until its CLI is read.` })
             )
           }
@@ -748,11 +748,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               })
             }
           const states = read.map(entry => entry.reading.state)
-          const state: ExternalModelCatalog['state'] = states.includes('discovered')
-            ? 'discovered'
-            : states.includes('configured')
-              ? 'configured'
-              : 'unavailable'
+          // The furthest any profile's read got: one discovered list wins over configured ids, those over an unread one.
+          const state: ExternalModelCatalog['state'] = (['discovered', 'configured', 'unread'] as const).find(each => states.includes(each)) ?? 'unavailable'
           const details = [...new Set(read.map(entry => entry.reading.detail))]
           return {
             choices: [...merged].map(([id, choice]) => ({ id, ...choice })),

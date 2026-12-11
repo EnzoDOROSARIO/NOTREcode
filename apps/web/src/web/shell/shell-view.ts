@@ -114,6 +114,17 @@ const styles = {
   }),
 }
 
+/**
+ * The model the composer chip names: a CLI's id without its runtime, and, when the chip already names the account, without
+ * the provider that account implies.
+ */
+const chipModelLabel = (input: { readonly model: string; readonly runtime: string; readonly account: string }): string => {
+  if (input.model === '') return 'Choose model'
+  if (input.model.startsWith(`${input.runtime}/`)) return input.model.slice(input.runtime.length + 1)
+  const [provider = '', ...rest] = input.model.split('/')
+  return input.account === '' || rest.length === 0 || provider === '' ? input.model : rest.join('/')
+}
+
 export interface ShellViewOptions {
   readonly registry: ShellRegistry
   readonly layoutView: ReturnType<typeof makeLayoutView<ShellBodyRequirements>>
@@ -268,7 +279,8 @@ export const makeShellView = (options: ShellViewOptions) => {
     const running = ModelChanges.currentOf(threadView.messages)
     const runningLabel = running === null ? '' : ModelChanges.label(running)
     const shownModel = threadView.agent.model !== '' ? threadView.agent.model : runningLabel
-    const chipLabel = shownModel !== '' ? shownModel : threadView.agent.id !== '' ? threadView.agent.id : 'Choose model'
+    const accountLabel = threadView.accountName
+    const chipLabel = chipModelLabel({ model: shownModel, runtime: threadView.agent.id, account: accountLabel })
     const isCurrent = model.currentPanel === '' || model.threads[model.currentPanel] === item
     // Where the context column stands (one home per fact): the header and the dock draw what it shows only where it does not.
     const context = contextPlace({ shown: item.contextShown, open: model.contextColumn.open })
@@ -329,7 +341,7 @@ export const makeShellView = (options: ShellViewOptions) => {
           h.button
             .attr('id', scopedId('model-chip'))
             .class(shellStyles.chip)
-            .attr('data-tip', `Agent ${threadView.agent.id === '' ? 'default' : threadView.agent.id}, model ${shownModel === '' ? 'default' : shownModel}`)
+            .attr('data-tip', [accountLabel, chipLabel, threadView.effort === '' ? '' : effortLabel(threadView.effort)].filter(Boolean).join(' · '))
             .attr('aria-expanded', String(model.picker.open && isCurrent))
             .attr('aria-haspopup', 'dialog')
             .attr('aria-controls', 'model-picker')
@@ -337,6 +349,7 @@ export const makeShellView = (options: ShellViewOptions) => {
             .children(
               // DSH's chip: the maker's mark before the model's name.
               providerIcon(h, { agent: threadView.agent.id, provider: '', model: shownModel }),
+              ...(accountLabel === '' ? [] : [h.span.class(shellStyles.chipAccount).children(accountLabel)]),
               h.span.class(shellStyles.chipLabel).attr('data-part', 'chip-label').children(chipLabel),
               // A tight pane swaps in the short name, whole (`paneTight`): the mark and a name, never one letter.
               h.span.class(shellStyles.chipShort).attr('data-part', 'chip-short').children(modelShortName(chipLabel)),
@@ -633,6 +646,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       selectedAgent: item?.threadView.agent.id ?? '',
       selectedModel: item?.threadView.agent.model ?? '',
       selectedEffort: item?.threadView.effort ?? '',
+      selectedAccount: item?.threadView.route?.account ?? '',
     })
     if (!model.picker.open) return h.div.key('picker:closed').attr('hidden', '')
     return h.div
@@ -650,7 +664,7 @@ export const makeShellView = (options: ShellViewOptions) => {
               case 'Moved':
                 return ShellMessage.PickerMoved({ key: event.key })
               case 'Ran':
-                return ShellMessage.PickerRan({ key: event.key })
+                return ShellMessage.PickerRan({ key: event.key, effort: event.effort, account: event.account })
               case 'Effort':
                 return ShellMessage.PickerEffort({ effort: event.effort })
               case 'Closed':

@@ -8,13 +8,21 @@ import type { AgentInfo } from '@maocode/agent-loop/contracts'
 import type { ModelInfo } from '@maocode/models/contracts'
 import { Effect } from 'effect'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
-import { LoadDetails, OpenSettingsFix, PickerEvents, PickerMessage, PickerPanel, SaveChains, SaveDefault } from '../src/web/views/picker-component.ts'
+import {
+  LoadDetails,
+  OpenSettingsFix,
+  PickerEvents,
+  PickerMessage,
+  PickerPanel,
+  RevealActive,
+  SaveChains,
+  SaveStartRoute,
+} from '../src/web/views/picker-component.ts'
 import { type PickerFacts, pickerChannel } from '../src/web/views/picker-facts.ts'
-import { pickerDefaultsInitial } from '../src/web/views/picker-default.ts'
 import { pickerInitial } from '../src/web/views/picker.ts'
 
 /**
- * The agent and model picker as an Effect UI component (`plans/30-effect-ui.md`, 3b.5): the shell's picker
+ * The model picker as an Effect UI component (`plans/30-effect-ui.md`, 3b.5): the shell's picker
  * state published on the page's channel, drawn, and the keys, the query and the pick reported back.
  */
 
@@ -37,7 +45,7 @@ const facts = (seed: Partial<PickerFacts['picker']> = {}): PickerFacts => ({
     ...pickerInitial,
     open: true,
     agents: [agent('default'), agent('reviewer', null)],
-    models: [model('scripted/alt', true), model('anthropic/claude', false)],
+    models: [model('scripted/default', true), model('scripted/alt', true), model('anthropic/claude', false)],
     ...seed,
   },
   selectedAgent: 'default',
@@ -45,19 +53,25 @@ const facts = (seed: Partial<PickerFacts['picker']> = {}): PickerFacts => ({
   selectedEffort: '',
 })
 
+const claude: AgentInfo = {
+  ...agent('claude', null, [{ id: 'claude-opus-5-5', source: 'discovered', accounts: ['claude-work'], available: true }]),
+  external: true,
+}
+const claudeWork = { id: 'claude-work', name: 'Claude Work', kind: 'claude', provider: null, left: 73, unavailable: '', reset: null }
+
 describe('the picker draws the shell’s picker state', () => {
-  it.effect('agents then models, the current agent marked, and an unavailable model unpickable', () =>
+  it.effect('models by who pays, the thread’s route marked, no agent rows, and an unserved model left out', () =>
     Effect.gen(function* () {
       pickerChannel.publish(facts())
       const s = yield* HtmlScene.make(PickerPanel, { scope: '' })
       s.resolve(HtmlCommand.Focus, { found: true })
-      s.resolve(LoadDetails, PickerMessage.LoadedDetails({ accounts: [], chains: [], defaults: pickerDefaultsInitial }))
-      s.expect(Locator.attr('data-value', 'agent:default')).toHaveAttribute('data-selected', 'true')
-      s.expect(Locator.attr('data-value', 'agent:default')).toHaveAttribute('data-active', 'true')
-      // Owner round 4: a model no account runs, and an agent with no model of its own, are not offered.
+      s.resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
+      s.expect(Locator.attr('data-value', 'model:scripted/default')).toHaveAttribute('data-selected', 'true')
+      s.expect(Locator.attr('data-value', 'model:scripted/default')).toHaveAttribute('data-active', 'true')
       s.expect(Locator.attr('data-value', 'model:anthropic/claude')).toBeAbsent()
+      s.expect(Locator.attr('data-value', 'agent:default')).toBeAbsent()
       s.expect(Locator.attr('data-value', 'agent:reviewer')).toBeAbsent()
-      s.click(Locator.attr('data-value', 'model:scripted/alt')).emitted(PickerEvents.Ran({ key: 'model:scripted/alt' }))
+      s.click(Locator.attr('data-value', 'model:scripted/alt')).emitted(PickerEvents.Ran({ key: 'model:scripted/alt', effort: null, account: null }))
     }),
   )
 
@@ -66,10 +80,11 @@ describe('the picker draws the shell’s picker state', () => {
       pickerChannel.publish(facts())
       const s = yield* HtmlScene.make(PickerPanel, { scope: '' })
       s.resolve(HtmlCommand.Focus, { found: true })
-      s.resolve(LoadDetails, PickerMessage.LoadedDetails({ accounts: [], chains: [], defaults: pickerDefaultsInitial }))
+      s.resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
       s.keydown(Locator.attr('id', 'picker-search'), 'ArrowDown').emitted(PickerEvents.Moved({ key: 'model:scripted/alt' }))
+      s.resolve(RevealActive, PickerMessage.Focused())
       s.subscription('facts', PickerMessage.Received({ facts: facts({ active: 'model:scripted/alt' }) }))
-      s.keydown(Locator.attr('id', 'picker-search'), 'Enter').emitted(PickerEvents.Ran({ key: 'model:scripted/alt' }))
+      s.keydown(Locator.attr('id', 'picker-search'), 'Enter').emitted(PickerEvents.Ran({ key: 'model:scripted/alt', effort: null, account: null }))
       // Escape is the popover's to notice: it asks to close with that reason, which closes the picker.
       s.childEmit(Popover, 'model-picker-popover', PopoverEvents.RequestedClose({ reason: 'escape-key' })).emitted(PickerEvents.Closed())
     }),
@@ -80,7 +95,7 @@ describe('the picker draws the shell’s picker state', () => {
       pickerChannel.publish(facts())
       const s = yield* HtmlScene.make(PickerPanel, { scope: '' })
       s.resolve(HtmlCommand.Focus, { found: true })
-      s.resolve(LoadDetails, PickerMessage.LoadedDetails({ accounts: [], chains: [], defaults: pickerDefaultsInitial }))
+      s.resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
       s.type(Locator.attr('id', 'picker-search'), 'zzz').emitted(PickerEvents.Typed({ value: 'zzz' }))
       s.expect(Locator.attr('id', 'picker-empty')).toHaveText('No models or accounts match.')
     }),
@@ -101,7 +116,7 @@ describe('the picker draws the shell’s picker state', () => {
       pickerChannel.publish(facts({ agents: [agent('reviewer', null)], models: [] }))
       const s = yield* HtmlScene.make(PickerPanel, { scope: '' })
       s.resolve(HtmlCommand.Focus, { found: true })
-      s.resolve(LoadDetails, PickerMessage.LoadedDetails({ accounts: [], chains: [], defaults: pickerDefaultsInitial }))
+      s.resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
       s.expect(Locator.attr('id', 'picker-empty')).toHaveText('No model can run yet.')
       s.click(Locator.attr('id', 'picker-fix'))
       s.expectExact(OpenSettingsFix.make({ section: 'plugin:ai-accounts.accounts' })).resolve(OpenSettingsFix, PickerMessage.Focused())
@@ -113,7 +128,7 @@ describe('the picker draws the shell’s picker state', () => {
       pickerChannel.publish(facts({ agents: [agent('reviewer', null)], models: [] }))
       const s = yield* HtmlScene.make(PickerPanel, { scope: '' })
       s.resolve(HtmlCommand.Focus, { found: true })
-      s.resolve(LoadDetails, PickerMessage.LoadedDetails({ accounts: [], chains: [], defaults: pickerDefaultsInitial }))
+      s.resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
       s.expect(Locator.attr('id', 'picker-empty')).toHaveText('No model can run yet: add an AI account with mao accounts add on the host.')
       s.expect(Locator.attr('id', 'picker-fix')).toBeAbsent()
       // The plugins' sections arrive after a picker opened at boot: the fix appears once one declares it.
@@ -122,74 +137,63 @@ describe('the picker draws the shell’s picker state', () => {
     }),
   )
 
-  it.effect("DSH's panes: a CLI model wears its account and what is left, the details name it, and Add fallback saves a chain", () =>
+  it.effect('a CLI model lists its accounts as chips with what is left; a spent one asks first; effort on another row picks it', () =>
     Effect.gen(function* () {
-      const claude = agent('claude', null, [{ id: 'claude-opus-5-5', source: 'discovered', accounts: ['claude-work'], available: true }])
-      pickerChannel.publish({ ...facts({ agents: [agent('default'), claude] }), selectedAgent: 'claude', selectedModel: 'claude-opus-5-5' })
+      const reserve = { ...claudeWork, id: 'claude-reserve', name: 'Claude Reserve', left: 0, unavailable: 'Spent', reset: Date.UTC(2026, 11, 12, 14) }
+      const both: AgentInfo = {
+        ...claude,
+        modelChoices: [{ id: 'claude-opus-5-5', source: 'discovered', accounts: ['claude-work', 'claude-reserve'], available: true }],
+      }
+      const picked = { selectedAgent: 'claude', selectedModel: 'claude/claude-opus-5-5', selectedAccount: 'claude-work' }
+      pickerChannel.publish({ ...facts({ agents: [agent('default'), both], accounts: [claudeWork, reserve] }), ...picked })
       const s = yield* HtmlScene.make(PickerPanel, { scope: '' })
       s.resolve(HtmlCommand.Focus, { found: true })
-      s.resolve(
-        LoadDetails,
-        PickerMessage.LoadedDetails({
-          accounts: [{ id: 'claude-work', name: 'Claude Work', kind: 'claude', provider: null, left: 73, window: 'Weekly' }],
-          chains: [],
-          defaults: pickerDefaultsInitial,
-        }),
-      )
+      s.resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
       const row = Locator.attr('data-value', 'choice:claude:claude-opus-5-5')
-      s.expect(Locator.inside(row, Locator.attr('data-part', 'row-account'))).toHaveText('CW')
-      s.expect(Locator.inside(row, Locator.attr('data-part', 'row-left'))).toHaveText('73%')
       s.expect(row).toHaveAttribute('data-selected', 'true')
-      // The details follow the row under the pointer: the account and its weekly quota, and In use for the thread's model.
-      s.fire(row, 'mouseenter', {}).emitted(PickerEvents.Moved({ key: 'choice:claude:claude-opus-5-5' }))
-      s.subscription(
-        'facts',
-        PickerMessage.Received({
-          facts: {
-            ...facts({ agents: [agent('default'), claude], active: 'choice:claude:claude-opus-5-5' }),
-            selectedAgent: 'claude',
-            selectedModel: 'claude-opus-5-5',
-          },
-        }),
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'row-account'))).toHaveText('Claude Work')
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'row-left'))).toHaveText('73%')
+      s.expect(Locator.attr('id', 'picker-details-head')).toHaveText('claude-opus-5-5claudeIn useUse for new threads')
+      s.expect(Locator.attr('data-account', 'claude-work')).toHaveAttribute('aria-checked', 'true')
+      s.expect(Locator.attr('data-account', 'claude-work')).toHaveText('Claude Work73% left')
+      // A spent account stays pickable, behind one more press.
+      s.click(Locator.attr('data-account', 'claude-reserve'))
+      s.expect(Locator.attr('data-account', 'claude-reserve')).toHaveText('Claude ReserveUse anyway? · resets Dec 12')
+      s.click(Locator.attr('data-account', 'claude-reserve')).emitted(
+        PickerEvents.Ran({ key: 'choice:claude:claude-opus-5-5', effort: null, account: 'claude-reserve' }),
       )
-      s.expect(Locator.attr('id', 'picker-details-head')).toHaveText('claude-opus-5-5Claude WorkIn useSet as default')
-      s.expect(Locator.attr('data-part', 'picker-accounts')).toHaveText('AccountWeekly quota leftClaude Work73%')
       // A CLI's model has no models.fallbacks chain to edit; a native model does.
       s.expect(Locator.attr('data-part', 'picker-fallbacks')).toBeAbsent()
       s.subscription(
         'facts',
         PickerMessage.Received({
-          facts: { ...facts({ agents: [agent('default'), claude], active: 'model:scripted/alt' }), selectedAgent: 'claude', selectedModel: 'claude-opus-5-5' },
+          facts: { ...facts({ agents: [agent('default'), both], accounts: [claudeWork, reserve], active: 'model:scripted/alt' }), ...picked },
         }),
       )
       s.click(Locator.attr('id', 'picker-add-fallback'))
       s.expect(Locator.attr('id', 'picker-fallback-banner')).toHaveText('Pick a fallback for scripted/altCancel')
-      s.click(Locator.attr('data-value', 'agent:default'))
+      s.click(Locator.attr('data-value', 'model:scripted/default'))
       s.expectExact(SaveChains.make({ chains: [['scripted/alt', 'scripted/default']] })).resolve(SaveChains, PickerMessage.SavedChains({ error: '' }))
       s.expect(Locator.attr('data-fallback', 'scripted/default')).toExist()
-      s.click(Locator.attr('data-effort', 'high')).emitted(PickerEvents.Effort({ effort: 'high' }))
+      s.click(Locator.attr('data-effort', 'high')).emitted(PickerEvents.Ran({ key: 'model:scripted/alt', effort: 'high', account: null }))
     }),
   )
 
-  it.effect('Set as default makes the row in the details what new threads start on, in one press', () =>
+  it.effect('Use for new threads makes the shown model, account and effort what threads with no pick start on, in one press', () =>
     Effect.gen(function* () {
-      const codex = agent('codex', null, [{ id: 'gpt-6-sol', source: 'configured', accounts: [], available: true }])
-      pickerChannel.publish(facts({ agents: [agent('default'), codex], active: 'choice:codex:gpt-6-sol' }))
+      const opus: AgentInfo = {
+        ...claude,
+        modelChoices: [{ id: 'claude-opus-5-5', source: 'discovered', accounts: ['claude-work'], available: true }],
+      }
+      pickerChannel.publish(facts({ agents: [agent('default'), opus], accounts: [claudeWork], active: 'choice:claude:claude-opus-5-5' }))
       const s = yield* HtmlScene.make(PickerPanel, { scope: '' })
       s.resolve(HtmlCommand.Focus, { found: true })
-      s.resolve(LoadDetails, PickerMessage.LoadedDetails({ accounts: [], chains: [], defaults: pickerDefaultsInitial }))
-      s.expect(Locator.attr('id', 'picker-default')).toHaveText('Set as default')
-      s.click(Locator.attr('id', 'picker-default'))
-      const defaults = { ...pickerDefaultsInitial, agent: 'codex', cliModels: { codex: 'gpt-6-sol' } }
-      s.expectExact(
-        SaveDefault.make({
-          writes: [
-            { _tag: 'Set', key: 'agent-runtimes.models', value: { codex: 'gpt-6-sol' } },
-            { _tag: 'Set', key: 'agent-loop.defaultAgent', value: 'codex' },
-          ],
-        }),
-      ).resolve(SaveDefault, PickerMessage.SavedDefault({ defaults, error: '' }))
-      s.expect(Locator.attr('id', 'picker-default')).toHaveText('Default for new threads')
+      s.resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
+      s.expect(Locator.attr('id', 'picker-start')).toHaveText('Use for new threads')
+      s.click(Locator.attr('id', 'picker-start'))
+      const route = { model: 'claude/claude-opus-5-5', account: 'claude-work', effort: null }
+      s.expectExact(SaveStartRoute.make({ route })).resolve(SaveStartRoute, PickerMessage.SavedStartRoute({ startRoute: route, error: '' }))
+      s.expect(Locator.attr('id', 'picker-start')).toHaveText('Used for new threads')
     }),
   )
 })

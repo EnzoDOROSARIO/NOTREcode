@@ -1,4 +1,9 @@
 import { Command, Component } from '@effect/ui'
+import { ThreadModelRoute } from '@maocode/agent-loop/contracts'
+import { configSet, configUnset } from '@maocode/config/contracts'
+import { toasts } from '@maocode/web-plugin/toast'
+import { ReasoningEffort } from '@maocode/models/contracts'
+import { describeError } from '../errors.ts'
 import type { DialogHost } from '@maocode/ui-control/dialog'
 import type { Registry } from '@maocode/docklayout/ui/body'
 import { LayoutMessage } from '@maocode/docklayout/ui/model'
@@ -59,6 +64,31 @@ class RetryConnection extends Command.Service<RetryConnection>()('RetryConnectio
 }
 
 /** What every shell Command needs, provided once by the root: the page's connection and the layout's store. */
+class KeepPickerRoute extends Command.Service<KeepPickerRoute>()('KeepPickerRoute', {
+  args: { thread: Schema.String, route: Schema.NullOr(ThreadModelRoute) },
+  success: ShellMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ thread, route }) => {
+        const target = { key: 'agent-loop.modelRoute', scope: 'thread' as const, thread }
+        return (route === null ? client.invoke(configUnset, target) : client.invoke(configSet, { ...target, value: route })).pipe(
+          Effect.as(ShellMessage.PickerSaved()),
+          Effect.catch(error =>
+            Effect.sync(() => {
+              toasts.show({ message: `Model selection could not be saved: ${describeError(error)}. Pick it again to keep it for this thread.` })
+              return ShellMessage.PickerSaved()
+            }),
+          ),
+        )
+      }
+    }),
+  )
+}
+
+const pickedEffort = Schema.decodeUnknownOption(ReasoningEffort)
+
 export const shellCommands = Layer.mergeAll(
   ThreadPanelPart.layer,
   ThemePart.layer,
@@ -67,6 +97,7 @@ export const shellCommands = Layer.mergeAll(
   StatusItems.save.layer,
   layoutCommands,
   RetryConnection.layer,
+  KeepPickerRoute.layer,
 )
 
 type ShellServices = Layer.Success<typeof shellCommands>
@@ -893,25 +924,48 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'PickerMoved':
         return step({ ...model, picker: { ...model.picker, active: message.key } })
       case 'PickerCatalog':
-        return step({ ...model, picker: { ...model.picker, agents: message.agents, models: message.models, loading: false, error: '' } })
+        return step({
+          ...model,
+          picker: { ...model.picker, agents: message.agents, models: message.models, accounts: message.accounts, loading: false, error: '' },
+        })
       case 'PickerFailed':
         return step({ ...model, picker: { ...model.picker, loading: false, error: message.message } })
       case 'PickerRan': {
-        const row = Picker.rows(model.picker).find(candidate => candidate.key === message.key)
-        if (row === undefined || !row.available) return step(model)
+        const row = Picker.rows({ ...model.picker, query: '' }).find(candidate => candidate.key === message.key)
         const item = ShellRead.currentThread(model)
-        const picked = Picker.choiceOfRow(row, item?.threadView.agent.id ?? '', model.picker.agents)
-        const choice = { id: picked.agentId, model: picked.model, effort: item?.threadView.effort ?? '' }
-        const threadId = item?.threadView.threadId ?? ''
-        const choiceKey = threadId === '' ? newThreadChoiceKey : threadId
-        const threads =
-          item === undefined
-            ? model.threads
-            : {
-                ...model.threads,
-                [model.currentPanel]: { ...item, threadView: { ...item.threadView, agent: { id: choice.id, model: choice.model }, agentPicked: true } },
-              }
-        return step({ ...model, picker: pickerClosed(model.picker), threads, agentChoices: { ...model.agentChoices, [choiceKey]: choice } }, [focusChip(model)])
+        if (row === undefined || !row.available || item === undefined) return step(model)
+        if (row.listModels) return step({ ...model, picker: { ...model.picker, readModels: true, loading: true } })
+        const picked = Picker.choiceOf({
+          row,
+          account: message.account ?? undefined,
+          currentAgent: item.threadView.agent.id,
+          selectedAccount: item.threadView.route?.account ?? '',
+          agents: model.picker.agents,
+        })
+        const effort = Option.getOrNull(pickedEffort(message.effort ?? item.threadView.effort))
+        const route = { model: picked.model, account: picked.account || null, effort }
+        const choice = { id: picked.agentId, model: picked.model, effort: effort ?? '', route, accountName: picked.accountName }
+        const thread = item.threadView.threadId
+        const choiceKey = thread || newThreadChoiceKey
+        const threads = {
+          ...model.threads,
+          [model.currentPanel]: {
+            ...item,
+            threadView: {
+              ...item.threadView,
+              agent: { id: choice.id, model: choice.model },
+              agentPicked: true,
+              route,
+              accountName: choice.accountName,
+              effort: choice.effort,
+            },
+          },
+        }
+        const keep = thread === '' ? [] : [KeepPickerRoute.make({ thread, route })]
+        return step({ ...model, picker: pickerClosed(model.picker), threads, agentChoices: { ...model.agentChoices, [choiceKey]: choice } }, [
+          ...keep,
+          focusChip(model),
+        ])
       }
       // The composer's agent menu (owner round 51): an agent profile runs on its own model, so the choice names no model.
       case 'PickerAgent': {
@@ -920,24 +974,42 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const threadId = item.threadView.threadId
         const choiceKey = threadId === '' ? newThreadChoiceKey : threadId
         const choice = { id: message.agent, model: '', effort: item.threadView.effort }
-        return step({
-          ...model,
-          threads: { ...model.threads, [model.currentPanel]: { ...item, threadView: { ...item.threadView, agent: { id: choice.id, model: choice.model } } } },
-          agentChoices: { ...model.agentChoices, [choiceKey]: choice },
-        })
+        return step(
+          {
+            ...model,
+            threads: {
+              ...model.threads,
+              [model.currentPanel]: {
+                ...item,
+                threadView: { ...item.threadView, agent: { id: choice.id, model: choice.model }, route: null, accountName: '', agentPicked: true },
+              },
+            },
+            agentChoices: { ...model.agentChoices, [choiceKey]: choice },
+          },
+          threadId === '' ? [] : [KeepPickerRoute.make({ thread: threadId, route: null })],
+        )
       }
+      case 'PickerSaved':
+        return step(model)
       // The effort row keeps the picker open: the model is the next thing a person often changes.
       case 'PickerEffort': {
         const item = ShellRead.currentThread(model)
         if (item === undefined) return step(model)
         const threadId = item.threadView.threadId
         const choiceKey = threadId === '' ? newThreadChoiceKey : threadId
-        const choice = { id: item.threadView.agent.id, model: item.threadView.agent.model, effort: message.effort }
-        return step({
-          ...model,
-          threads: { ...model.threads, [model.currentPanel]: { ...item, threadView: { ...item.threadView, effort: message.effort } } },
-          agentChoices: { ...model.agentChoices, [choiceKey]: choice },
-        })
+        const view = item.threadView
+        const effort = Option.getOrNull(pickedEffort(message.effort))
+        const decoded = Schema.decodeUnknownOption(ThreadModelRoute)({ model: view.agent.model, account: view.route?.account ?? null, effort })
+        const route = Option.getOrNull(decoded)
+        const choice = { id: view.agent.id, model: view.agent.model, effort: effort ?? '', accountName: view.accountName, route }
+        return step(
+          {
+            ...model,
+            threads: { ...model.threads, [model.currentPanel]: { ...item, threadView: { ...view, route, effort: choice.effort } } },
+            agentChoices: { ...model.agentChoices, [choiceKey]: choice },
+          },
+          threadId === '' || route === null ? [] : [KeepPickerRoute.make({ thread: threadId, route })],
+        )
       }
       case 'OpenedPalette':
         return step(model.palette.open ? model : openPalette(model, message.from))

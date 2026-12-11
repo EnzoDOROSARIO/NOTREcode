@@ -152,19 +152,19 @@ describe('the external model choices a served agents list carries', () => {
         assert.isUndefined(plainCodex.modelChoices, 'a plain list carries no catalog, because reading one starts a CLI')
         assert.deepStrictEqual(yield* starts(record), [], 'the plain list started no catalog read')
 
-        // The picker's own list starts no CLI either (owner round 37): nothing was read yet, so it offers the CLI's default
-        // and the ids AI accounts keeps for Codex, labelled configured, never as if a read had found them.
+        // The picker's own list starts no CLI either (owner round 37): nothing was read yet, so it offers the ids AI accounts
+        // keeps for Codex, labelled configured, never as if a read had found them.
         const unread = yield* kernel.invoke(agentsList, { includeModels: true })
         const kept = rowOf(unread, 'codex')?.modelChoices ?? []
         assert.isAbove(kept.length, 0, 'the kept ids answer before any read')
         assert.deepStrictEqual([...new Set(kept.map(choice => choice.source))], ['configured'], 'no kept id is called discovered')
         assert.deepStrictEqual(yield* starts(record), [], 'opening the picker started no catalog read')
         assert.deepStrictEqual(
-          Picker.rows({ agents: unread, models: [], query: '' })
+          Picker.rows({ agents: unread, models: [], accounts: [], query: '' })
             .map(row => row.key)
             .filter(key => key.includes('codex')),
-          ['agent:codex', ...kept.map(choice => `choice:codex:${choice.id}`)],
-          'the CLI starts on its own default model, or on a kept id a person picks',
+          kept.map(choice => `choice:codex:${choice.id}`),
+          'an unread CLI offers the ids AI accounts keeps, never a default-model row',
         )
 
         // An explicit read (AI accounts, `readModels`) asks the CLI once; the picker then draws what it recorded.
@@ -187,7 +187,7 @@ describe('the external model choices a served agents list carries', () => {
         assert.strictEqual(codex.modelCatalog?.state, 'discovered')
 
         // The picker draws one row per pair from that same list, and a pick keeps the runtime that listed the id.
-        const rows = Picker.rows({ agents: listed, models: [], query: '' })
+        const rows = Picker.rows({ agents: listed, models: [], accounts: [], query: '' })
         const choices = rows.filter(row => row.key.startsWith('choice:codex:'))
         assert.deepStrictEqual(
           choices.map(row => row.key),
@@ -197,8 +197,8 @@ describe('the external model choices a served agents list carries', () => {
         const picked = choices.find(row => row.key === 'choice:codex:gpt-5-codex')
         assert(picked !== undefined)
         assert.isTrue(picked.available, 'an id an enabled account lists can be picked')
-        const choice = Picker.choiceOfRow(picked, 'default')
-        assert.deepStrictEqual(choice, { agentId: 'codex', model: 'codex/gpt-5-codex' }, 'the pick travels as the pair the CLI can run')
+        const choice = Picker.choiceOf({ row: picked, account: undefined, currentAgent: 'default', selectedAccount: '', agents: listed })
+        assert.deepStrictEqual(choice, { agentId: 'codex', model: 'codex/gpt-5-codex', account: '', accountName: '' }, 'the pick names its runtime in the id')
         // A served `agent.run` decodes its input: a bare CLI id fails its model Schema there, which an in-process invoke never shows.
         assert.isTrue(Schema.is(ModelId)(choice.model), 'the pick is a model id agent.run accepts')
 
@@ -235,7 +235,7 @@ describe('the external model choices a served agents list carries', () => {
           'a missing catalog never renames or reselects the default agent',
         )
         assert.deepStrictEqual(
-          Picker.rows({ agents: listed, models: [], query: '' }).filter(row => row.key.startsWith('choice:')),
+          Picker.rows({ agents: listed, models: [], accounts: [], query: '' }).filter(row => row.key.startsWith('choice:') || row.key.startsWith('list:')),
           [],
           'the picker offers no pair it could not run',
         )

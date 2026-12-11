@@ -215,7 +215,7 @@ export const shellStyles = {
     alignItems: 'center',
     gap: 0.75,
     minWidth: 0,
-    maxWidth: '240px',
+    maxWidth: '320px',
     height: '32px',
     paddingInline: 1,
     borderWidth: 0,
@@ -227,14 +227,24 @@ export const shellStyles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg', '&[aria-expanded="true"]': { backgroundColor: 'bg-active' } },
     '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
-    phone: { height: '44px', maxWidth: '112px' },
-    paneNarrow: { maxWidth: '112px' },
+    phone: { height: '44px', maxWidth: '148px' },
+    paneNarrow: { maxWidth: '148px' },
   }),
   /** The chip's box in the composer row: the picker it opens is positioned on the card, not on this. */
   chipHost: css.class({ display: 'contents' }),
   /** The open picker's island: out of the row's flow, so opening it adds no gap and moves no chip (owner round 17). */
   pickerIsland: css.class({ position: 'absolute', width: 0, height: 0 }),
   chipLabel: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg', paneTight: { display: 'none' } }),
+  chipAccount: css.class({
+    flex: '0 1 auto',
+    minWidth: '2ch',
+    maxWidth: '16ch',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    color: 'fg-muted',
+    phone: { maxWidth: '6ch' },
+  }),
   // The short name a tight pane draws instead: whole up to about twelve letters, never cut to one.
   chipShort: css.class({
     display: 'none',

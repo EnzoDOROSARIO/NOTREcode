@@ -1,6 +1,18 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { type Html, HtmlFiles } from '@effect/ui/html'
-import { AgentEvent, agentEvents, agentInterrupt, agentRun, agentSteer, agentsList, agentsOfThread, isAgentProgress } from '@maocode/agent-loop/contracts'
+import {
+  AgentEvent,
+  agentEvents,
+  agentInterrupt,
+  agentRun,
+  agentSteer,
+  agentsList,
+  agentsOfThread,
+  isAgentProgress,
+  ThreadModelRoute,
+} from '@maocode/agent-loop/contracts'
+import { configGet, configSet } from '@maocode/config/contracts'
+import { accountsList } from '@maocode/ai-accounts/contracts'
 import { runsList, runsWatch, RunStates } from '@maocode/runs/contracts'
 import {
   Message as ThreadMessageSchema,
@@ -203,6 +215,8 @@ export const ThreadViewModel = Schema.Struct({
   agent: Schema.Struct({ id: Schema.String, model: Schema.String }),
   /** The agent was picked on this page: the last run's agent and model no longer replace it. */
   agentPicked: Schema.Boolean,
+  route: Schema.NullOr(ThreadModelRoute),
+  accountName: Schema.String,
   /** The reasoning effort picked for this thread's turns (`low`, `medium`, `high`); `''` sends none and the provider decides. */
   effort: Schema.String,
   /** The installation's default agent, which a thread with no picker choice runs with. */
@@ -446,6 +460,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
    * still queued, running or parked on a person, so the thread is working (Stop, the working line) until it settles.
    */
   ReceivedLastRun: { runId: Schema.String, active: Schema.Boolean, agent: Schema.String, model: Schema.String },
+  ReceivedModelRoute: { thread: Schema.String, route: ThreadModelRoute, accountName: Schema.String, runtime: Schema.String },
   /** `threads.access` answered for the open thread: the rights it names, null on a server without the members plugin. */
   ReceivedAccess: { thread: Schema.String, rights: ThreadRights },
   /** `web.servers` answered for the machine the open fleet thread lives on. */
@@ -950,6 +965,9 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
     agentId: Schema.String,
     model: Schema.String,
     effort: Schema.String,
+    /** The thread's picked route; `keepRoute` also stores it on the thread before the turn starts. */
+    route: Schema.NullOr(ThreadModelRoute),
+    keepRoute: Schema.Boolean,
     files: Schema.Array(Pending),
     correlationId: Schema.String,
     claim: Schema.optionalKey(DraftClaim),
@@ -959,15 +977,18 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ threadId, text, agentId, model, effort, files, correlationId, claim }) =>
+      return ({ threadId, text, agentId, model, effort, route, keepRoute, files, correlationId, claim }) =>
         Effect.gen(function* () {
           const lost = yield* claimFirst(client, claim)
           if (Option.isSome(lost)) return lost.value
           const attached =
             files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId })))
           const parts: typeof messagesSend.input.Type.parts = [...(text === '' ? [] : [{ _tag: 'Text' as const, text }]), ...attached]
+          if (route !== null && keepRoute)
+            yield* client.invoke(configSet, { key: 'agent-loop.modelRoute', scope: 'thread', thread: threadId, value: route }, correlated(correlationId))
           yield* client.invoke(messagesSend, { thread: threadId, parts }, correlated(correlationId))
           const input: Types.Mutable<typeof agentRun.input.Type> = { threadId }
+          if (route !== null) input.route = route
           if (agentId !== '') input.agent = agentId
           if (model !== '') input.model = model
           const reasoningEffort = decodeEffort(effort)
@@ -1367,6 +1388,8 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
         agentId: model.agent.id,
         model: model.agent.model,
         effort: model.effort,
+        route: model.route,
+        keepRoute: false,
         files: model.pending,
         correlationId,
         ...claimOf(model, text),
@@ -1738,6 +1761,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
             agentId: model.agent.id,
             model: model.agent.model,
             effort: model.effort,
+            route: model.route,
+            keepRoute: true,
             files: model.pending,
             correlationId: message.correlationId,
           }),
@@ -1921,6 +1946,17 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         defaultAgent: { id: message.agentId, model: message.model },
         agent: model.agent.id === '' ? { id: message.agentId, model: message.model } : model.agent,
       })
+    case 'ReceivedModelRoute':
+      return message.thread !== model.threadId || model.agentPicked
+        ? only(model)
+        : only({
+            ...model,
+            agent: { id: message.runtime || model.agent.id, model: message.route.model },
+            agentPicked: true,
+            route: message.route,
+            accountName: message.accountName,
+            effort: message.route.effort ?? '',
+          })
     case 'ReceivedLastRun': {
       // The thread keeps the agent and model its last run recorded across a restart or a reload, unless picked here.
       const resumed = message.agent === '' || model.agentPicked ? model : { ...model, agent: { id: message.agent, model: message.model } }
@@ -2083,6 +2119,35 @@ const readLastRun = (threadId: string): Stream.Stream<ThreadViewMessage, never, 
     ),
   )
 
+const readModelRoute = (thread: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
+  thread === ''
+    ? Stream.empty
+    : Stream.unwrap(
+        KernelClient.use(client =>
+          Effect.gen(function* () {
+            const found = yield* client.invoke(configGet, { thread, key: 'agent-loop.modelRoute' })
+            const decoded = Schema.decodeUnknownOption(ThreadModelRoute)(found.settings[0]?.value)
+            if (Option.isNone(decoded)) return Stream.empty
+            const route = decoded.value
+            const prefix = route.model.split('/')[0] ?? ''
+            const [agents, accounts] = yield* Effect.all(
+              [
+                client.invoke(agentsList, { includeModels: true }).pipe(Effect.orElseSucceed(() => [])),
+                route.account === null ? Effect.succeed([]) : client.invoke(accountsList, {}).pipe(Effect.orElseSucceed(() => [])),
+              ],
+              { concurrency: 'unbounded' },
+            )
+            // The CLI whose runtime prefixes the id, else the one whose recorded catalog lists it (OpenCode's `provider/model`).
+            const runtime =
+              agents.find(agent => agent.external === true && agent.id === prefix)?.id ??
+              agents.find(agent => agent.external === true && (agent.modelChoices ?? []).some(choice => choice.id === route.model))?.id ??
+              ''
+            const accountName = accounts.find(view => view.account.id === route.account)?.account.displayName ?? route.account ?? ''
+            return Stream.make(ThreadViewMessage.ReceivedModelRoute({ thread, route, accountName, runtime }))
+          }),
+        ).pipe(Effect.orElseSucceed(() => Stream.empty)),
+      )
+
 /**
  * The person's rights on the thread, read by id: the members plugin owns `threads.access`, and the shell takes no
  * contract from it. Any failure (no members plugin, a refusal) leaves them unknown, which refuses nothing on the page.
@@ -2230,6 +2295,7 @@ const subscriptions = <M>(
         ),
         Subscription.make(`${prefix}agent`, [model.threadId, model.replay], ([threadId, replay]) => watchAgent(threadId, replay).pipe(Stream.map(wrap))),
         Subscription.make(`${prefix}lastRun`, model.threadId, threadId => readLastRun(threadId).pipe(Stream.map(wrap))),
+        Subscription.make(`${prefix}modelRoute`, model.threadId, threadId => readModelRoute(threadId).pipe(Stream.map(wrap))),
         ...(model.replay
           ? []
           : [
@@ -2276,6 +2342,8 @@ const emptyModel: ThreadViewModel = {
   me: '',
   agent: { id: '', model: '' },
   agentPicked: false,
+  route: null,
+  accountName: '',
   effort: '',
   defaultAgent: { id: '', model: '' },
   steers: {},
@@ -2340,7 +2408,9 @@ export const openThread = (
   current: ThreadViewModel,
   threadId: string,
   title: string,
-  choice: { readonly id: string; readonly model: string; readonly effort?: string } | undefined,
+  choice:
+    | { readonly id: string; readonly model: string; readonly effort?: string; readonly route?: ThreadModelRoute | null; readonly accountName?: string }
+    | undefined,
   project = '',
 ): ThreadViewModel => {
   const recent = remember({ recent: current.recent, left: { threadId: current.threadId, messages: current.messages, thumbs: current.thumbs } })
@@ -2364,6 +2434,8 @@ export const openThread = (
     defaultAgent: current.defaultAgent,
     agent: choice === undefined ? current.defaultAgent : { id: choice.id, model: choice.model },
     agentPicked: choice !== undefined,
+    route: choice?.route ?? null,
+    accountName: choice?.accountName ?? '',
     effort: choice?.effort ?? '',
     threadId,
     title,
@@ -2445,7 +2517,9 @@ export const Recording = {
     current: ThreadViewModel,
     threadId: string,
     title: string,
-    choice: { readonly id: string; readonly model: string; readonly effort?: string } | undefined,
+    choice:
+      | { readonly id: string; readonly model: string; readonly effort?: string; readonly route?: ThreadModelRoute | null; readonly accountName?: string }
+      | undefined,
   ): ThreadViewModel => ({
     ...openThread(current, threadId, title, choice),
     replay: true,
@@ -2454,6 +2528,7 @@ export const Recording = {
     { operation: messagesWatch.id, stream: model.threadId === '' ? Stream.empty : watchMessages(model.threadId, model.opened, model.replay) },
     { operation: agentEvents.id, stream: model.threadId === '' ? Stream.empty : watchAgent(model.threadId, model.replay) },
     { operation: runsList.id, stream: model.threadId === '' ? Stream.empty : readLastRun(model.threadId) },
+    { operation: configGet.id, stream: readModelRoute(model.threadId) },
   ],
   /** What the timeline draws at one waypoint: the replay page shows one per recorded input. */
   timeline: (model: ThreadViewModel): TimelineFacts => timelineFactsOf(model),

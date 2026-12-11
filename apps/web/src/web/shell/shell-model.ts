@@ -1,14 +1,14 @@
 import { UiSchema } from '@effect/ui'
 import { BadgeCounts } from './badge-cache.ts'
 import { PendingDialog } from '@maocode/ui-control/dialog'
-import { AgentInfo } from '@maocode/agent-loop/contracts'
+import { AgentInfo, ThreadModelRoute } from '@maocode/agent-loop/contracts'
 import { LayoutMessage, LayoutModel } from '@maocode/docklayout/ui/model'
 import { ModelInfo } from '@maocode/models/contracts'
 import { Schema } from 'effect'
 import { ThreadPanelRequest } from '../empty-actions.ts'
 import { PaletteCommand } from '../ui-control/palette-command.ts'
 import { PaletteAction, PaletteState } from '../views/palette.ts'
-import { PickerState } from '../views/picker.ts'
+import { PickerAccount, PickerState } from '../views/picker.ts'
 import { RowObject } from '../views/row-object.ts'
 import {
   ConfigMessage,
@@ -129,7 +129,16 @@ export const ShellModel = Schema.Struct({
   /** Every plugin's settings and which differ from the defaults, read while Settings shows: what its search reads. */
   settingsIndex: SettingsIndexSchema,
   /** The agent and model each thread runs with, chosen in the picker; absent means the installation default. */
-  agentChoices: Schema.Record(Schema.String, Schema.Struct({ id: Schema.String, model: Schema.String, effort: Schema.optionalKey(Schema.String) })),
+  agentChoices: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      id: Schema.String,
+      model: Schema.String,
+      effort: Schema.optionalKey(Schema.String),
+      route: Schema.optionalKey(Schema.NullOr(ThreadModelRoute)),
+      accountName: Schema.optionalKey(Schema.String),
+    }),
+  ),
   palette: PaletteState,
   /** The id of the control the palette was opened from: Cancel and Escape give it the focus back while it is mounted. */
   paletteFocus: Schema.String,
@@ -315,12 +324,14 @@ export const ShellMessage = UiSchema.TaggedEnum({
   OpenedComposerPopover: { item: Schema.String },
   PickerTyped: { value: Schema.String },
   PickerMoved: { key: Schema.String },
-  PickerRan: { key: Schema.String },
+  /** A pick: `effort` null keeps the thread's, `account` null takes the row's best account. */
+  PickerRan: { key: Schema.String, effort: Schema.NullOr(Schema.String), account: Schema.NullOr(Schema.String) },
+  PickerSaved: {},
   /** The effort row: `''` follows the provider's default, else `low`, `medium` or `high`. */
   PickerEffort: { effort: Schema.String },
   /** `page.picker.agent`: the agent profile the focused thread runs from its next turn, on that profile's own model. */
   PickerAgent: { agent: Schema.String },
-  PickerCatalog: { agents: Schema.Array(AgentInfo), models: Schema.Array(ModelInfo) },
+  PickerCatalog: { agents: Schema.Array(AgentInfo), models: Schema.Array(ModelInfo), accounts: Schema.Array(PickerAccount) },
   PickerFailed: { message: Schema.String },
   /** `from` is the control that opened it (`''` when a command did): where Cancel puts the focus back. */
   OpenedPalette: { from: Schema.String },

@@ -463,7 +463,7 @@ const ExternalModelChoice = Schema.Struct({
 /** An external agent's catalog: its choices and how far the bounded read got. */
 export const ExternalModelCatalog = Schema.Struct({
   choices: Schema.Array(ExternalModelChoice),
-  state: Schema.Literals(['discovered', 'configured', 'unavailable']),
+  state: Schema.Literals(['discovered', 'configured', 'unread', 'unavailable']),
   detail: Schema.String,
 })
 export type ExternalModelCatalog = typeof ExternalModelCatalog.Type

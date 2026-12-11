@@ -79,7 +79,7 @@ export const AccountModelSettings = Schema.Struct({
   shown: Count,
   available: Count,
   /** How the model list was learned, in one line a panel can show. */
-  catalog: Schema.Struct({ state: Schema.Literals(['discovered', 'configured', 'unavailable']), detail: Schema.String }),
+  catalog: Schema.Struct({ state: Schema.Literals(['discovered', 'configured', 'unread', 'unavailable']), detail: Schema.String }),
 })
 export type AccountModelSettings = typeof AccountModelSettings.Type
 

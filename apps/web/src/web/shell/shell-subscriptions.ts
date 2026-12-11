@@ -2,6 +2,7 @@ import { Subscription } from '@effect/ui'
 import type { TransportClient } from '@maocode/transport/client'
 import type { DialogHost } from '@maocode/ui-control/dialog'
 import { agentsList } from '@maocode/agent-loop/contracts'
+import { accountsList } from '@maocode/ai-accounts/contracts'
 import { kernelStore } from '@maocode/docklayout'
 import { LayoutMessage } from '@maocode/docklayout/ui/model'
 import { modelsList } from '@maocode/models/contracts'
@@ -19,6 +20,7 @@ import { composerRequests } from '../views/composer-requests.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { PageUrl, type UrlStash } from '../url-state.ts'
 import { loadPaletteTools } from '../views/palette-tools.ts'
+import { Picker } from '../views/picker.ts'
 import { followWebSettings } from '../web-settings.ts'
 import { ChromeParts } from './chrome-parts.ts'
 import { LayoutDevice } from './layout-device.ts'
@@ -604,17 +606,27 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       ),
       // Every open reads the catalog again: a plugin reload can add an agent or a model without a page reload. The agents
       // come with the model ids their CLIs last reported (`includeModels`), else the ids AI accounts keeps for them;
-      // opening the picker never starts a CLI (owner round 37). The API providers' own lists come second: the picker
-      // shows what is known at once, then the lists the providers answered (`read`, one bounded request each).
-      Subscription.make('picker-catalog', model.picker.open, open => {
+      // opening the picker never starts a CLI (owner round 37): a CLI nobody read shows `List models…`, whose pick reads it
+      // (`readModels`) once. The API providers' own lists come second: the picker shows what is known at once, then the
+      // lists the providers answered (`read`, one bounded request each).
+      Subscription.make('picker-catalog', [model.picker.open, model.picker.readModels], ([open, readModels]) => {
         if (!open) return Stream.empty
         const catalog = (read: boolean) =>
           Effect.gen(function* () {
             const client = yield* KernelClient
-            const [agents, models] = yield* Effect.all([client.invoke(agentsList, { includeModels: true }), client.invoke(modelsList, read ? { read } : {})], {
-              concurrency: 'unbounded',
-            })
-            return ShellMessage.PickerCatalog({ agents, models })
+            const now = yield* Clock.currentTimeMillis
+            const [agents, models, accounts] = yield* Effect.all(
+              [
+                client.invoke(agentsList, readModels ? { includeModels: true, readModels: true } : { includeModels: true }),
+                client.invoke(modelsList, read ? { read } : {}),
+                client.invoke(accountsList, {}).pipe(
+                  Effect.map(views => views.map(view => Picker.account(view, now))),
+                  Effect.orElseSucceed(() => []),
+                ),
+              ],
+              { concurrency: 'unbounded' },
+            )
+            return ShellMessage.PickerCatalog({ agents, models, accounts })
           })
         return Stream.concat(
           Stream.fromEffect(catalog(false).pipe(Effect.catch(error => Effect.succeed(ShellMessage.PickerFailed({ message: describeError(error) }))))),

@@ -20,7 +20,8 @@ export type CliKind = Exclude<AccountKind, 'api'>
 /** What one profile's CLI offers: the exact ids, and how they were learned. */
 export interface CatalogReading {
   readonly ids: ReadonlyArray<string>
-  readonly state: 'discovered' | 'configured' | 'unavailable'
+  /** `unread`: an account can read it, nobody asked yet (listing models never starts a CLI). */
+  readonly state: 'discovered' | 'configured' | 'unread' | 'unavailable'
   /** One line a picker can show: what was read, or why nothing could be. Never a path, a token or a CLI's raw output. */
   readonly detail: string
 }
