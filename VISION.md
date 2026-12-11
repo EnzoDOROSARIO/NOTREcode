@@ -511,6 +511,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 14. ✓ Every credential has a ceiling: a call outside the grant a token or session was issued for is refused at the door, and an invited guest is handed one named group and nothing else.
 15. ◐ A headless run never loosens approvals on its own: it keeps `ask`, and a turn that needs an approval with nobody at a terminal stops at once and names the explicit opt-in for this run or this thread. missing: a persistent per-project opt-in that loosens the mode (deferred).
 16. ✓ Sign-in is off by default when the server only listens on this machine.
+17. ○ Secrets move between stores: every alias can be exported from one backend (the local file store, the macOS Keychain, Linux Secret Service, Bitwarden, 1Password, the `secret` CLI or an opt-in vault) and imported into another, behind a preview with a per-alias status, and no value is ever printed. missing: the migration operation with its preview and per-alias status, a writer for each store, and the CLI and web ways to run it.
 
 ## 14. Observability and self-improvement
 
