@@ -1,4 +1,4 @@
-import { agentRun, turnRunKind } from '@maocode/agent-loop/contracts'
+import { agentRun } from '@maocode/agent-loop/contracts'
 import { questionsAsk } from '@maocode/agent-loop/questions'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { type Goal, goalsBlock, goalsComplete, goalsContinue, goalsGet } from '@maocode/goals/contracts'
@@ -347,7 +347,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
       const noticeOf = (kernel: KernelShape, runId: string) =>
         Effect.gen(function* () {
           const run = yield* kernel.invoke(runsGet, { runId }).pipe(Effect.catchTag('RunNotFound', () => Effect.succeed(null)))
-          if (run === null || run.kind !== turnRunKind || run.threadId === null || !RunStates.isTerminal(run.state)) return null
+          if (run === null || !WatchModel.isTurn(run.kind) || run.threadId === null || !RunStates.isTerminal(run.state)) return null
           const target = run.threadId
           const wakes = yield* store.wakesOf(target)
           if (wakes.length === 0) return null

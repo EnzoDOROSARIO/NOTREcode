@@ -1,3 +1,4 @@
+import { turnRunKind } from '@maocode/agent-loop/contracts'
 import type { Message } from '@maocode/threads/contracts'
 import { Schema } from 'effect'
 
@@ -35,6 +36,9 @@ export const notifyGoalExtension = 'thread-notify.goal'
 export const defaultPreviewChars = 320
 
 export class WatchModel {
+  /** A thread's turn: the native loop's (`agent.turn`) or a CLI runtime's (`agent.external.claude-code`). */
+  static readonly isTurn = (kind: string): boolean => kind === turnRunKind || kind.startsWith('agent.external.')
+
   /**
    * Why `subscriber` may not hear `target`, or undefined when it may. A thread never watches itself, and a pair that
    * would close a cycle is refused: each turn end wakes the subscriber, so two threads waking each other never stop.
@@ -71,12 +75,12 @@ export class WatchModel {
   /**
    * The last text an agent answering `runId` posted on the thread: the model's final answer of that turn, or undefined
    * when the turn ended with tool calls only. Messages are read newest first and a run's messages carry `<runId>/…` as
-   * their correlation id (the run's activity key), so a later turn's answer never answers an earlier one.
+   * their correlation id (the run's activity key; a CLI runtime's turn posts under `<runId>:…`), so a later turn's
+   * answer never answers an earlier one.
    */
   static readonly answerOf = (messages: ReadonlyArray<Message>, runId: string): string | undefined => {
-    const prefix = `${runId}/`
     for (const message of messages) {
-      if (message.author.kind !== 'agent' || !message.correlationId.startsWith(prefix)) continue
+      if (message.author.kind !== 'agent' || !(message.correlationId.startsWith(`${runId}/`) || message.correlationId.startsWith(`${runId}:`))) continue
       const text = message.parts
         .flatMap(part => (part._tag === 'Text' ? [part.text] : []))
         .join('\n')

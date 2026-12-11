@@ -1,10 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin, agentRun } from '@maocode/agent-loop'
-import { CurrentInvocation, type Invocation, Kernel, type KernelShape, withInvocation } from '@maocode/kernel'
+import { CurrentInvocation, type Invocation, Kernel, type KernelShape, type Plugin, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
-import { builtin, builtinPlugins, local } from '@maocode/runtime'
+import { builtin, builtinPlugins, local, type RuntimeServices } from '@maocode/runtime'
 import { runsWatch, RunStates } from '@maocode/runs/contracts'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Path, Queue, Schema, type Scope, Stream } from 'effect'
@@ -28,6 +28,8 @@ export interface SessionInput {
   readonly notify?: ThreadNotifyOptions
   /** The default agent's prompt and tools; a delegation test needs `agent.delegate` in its tool list. */
   readonly agent?: { readonly systemPrompt?: string; readonly tools?: ReadonlyArray<string> }
+  /** More plugins beside the one under test (a fixture runtime). */
+  readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
 }
 
 /**
@@ -60,7 +62,7 @@ export const session = <A, E>(input: SessionInput, use: Effect.Effect<A, E, Kern
     project: null,
     pluginLoad: 'off',
     builtins: [...builtinPlugins.filter(entry => entry.id !== 'thread-notify'), ...extra],
-    plugins: [threadNotifyPlugin(input.notify)],
+    plugins: [threadNotifyPlugin(input.notify), ...(input.plugins ?? [])],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: input.home } })))
   return use.pipe(Effect.provideService(CurrentInvocation, alice), Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
