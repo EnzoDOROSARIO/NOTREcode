@@ -7,7 +7,7 @@ import { usageReport, usageThread } from '@maocode/observability'
 import { JournalError, runsApprove, runsGet, runsList, runsStart, runsWatch } from '@maocode/runs'
 import { approvalsPlugin } from '@maocode/tools-core'
 import { messagesSend, messagesWatch, type Message, threadsModel } from '@maocode/threads/contracts'
-import { Deferred, Effect, Fiber, FileSystem, Stream } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Schedule, Stream } from 'effect'
 import { harnessProcesses } from '../src/index.ts'
 import { agentOscKind } from '../src/notification.ts'
 import { findPart, live, messagesOf, scratch, session, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
@@ -372,6 +372,32 @@ describe.concurrent('external agent runtimes', () => {
             )
           }),
         ),
+      ),
+    spawns(3),
+  )
+
+  // Owner 2026-12-11: a message posted as a turn finished joined that turn after it had read its prompt, and nothing
+  // answered it until the next message came.
+  live(
+    'a message that joins a turn after it read its prompt starts the next turn once that one settles',
+    () =>
+      withSession('claude', dirs =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const fs = yield* FileSystem.FileSystem
+          const gate = `${dirs.workspace}/gate`
+          const threadId = yield* threadWith(`first wait-for:${gate}`)
+          const first = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code' })
+          yield* fs.exists(`${gate}.started`).pipe(Effect.filterOrFail(Boolean), Effect.retry(Schedule.spaced('20 millis')))
+          const joined = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', message: { parts: [{ _tag: 'Text', text: 'second' }] } })
+          assert.deepInclude(joined, { runId: first.runId, started: false })
+          yield* fs.writeFileString(gate, '')
+          yield* kernel.stream(messagesWatch, { thread: threadId }).pipe(
+            Stream.filter(event => textOf(event._tag === 'Delta' ? [event.message] : event.messages).includes('prompt:second')),
+            Stream.runHead,
+          )
+          assert.include(textOf(yield* messagesOf(threadId)), 'prompt:second')
+        }),
       ),
     spawns(3),
   )

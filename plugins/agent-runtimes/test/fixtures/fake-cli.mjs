@@ -39,6 +39,14 @@ const claude = prompt => {
   }
   // A prompt asking for it reports no model, as a warm session's wake turn does: it prints no init line.
   if (!prompt.includes('silent-model')) write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-sonnet-4-5' })
+  // A prompt naming `wait-for:<file>` has read its prompt (it writes `<file>.started`), then holds until `<file>` exists:
+  // a message posted meanwhile arrives after the turn read its input.
+  const held = /wait-for:(\S+)/u.exec(prompt)?.[1]
+  if (held !== undefined) {
+    const fs = process.getBuiltinModule('fs')
+    fs.writeFileSync(`${held}.started`, '')
+    while (!fs.existsSync(held)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+  }
   // A prompt asking for it crashes after the init line, as a CLI that lost its session does.
   if (prompt.includes('crash-me')) {
     process.stderr.write('fake-claude: crashed\n')

@@ -21,6 +21,32 @@ const decodeSession = Schema.decodeUnknownOption(SessionData)
 const SpentData = Schema.Struct({ agent: Schema.String, sessionId: Schema.String, spent: ExternalSpent })
 const decodeSpent = Schema.decodeUnknownOption(SpentData)
 
+/** The last seq a message's turn read: the agent loop's step stamp (`agent.step`). */
+const StepRead = Schema.Struct({ promptThrough: Schema.Number })
+const decodeStepRead = Schema.decodeUnknownOption(StepRead)
+
+/**
+ * The extension a steer written into a live warm session carries (`plugin.ts`): the running turn read that message on
+ * its stdin, past the prompt it started with, so it is answered input and never sent again.
+ */
+export const steeredPartKind = 'agent.steered'
+
+const isSteered = (message: Message) => message.parts.some(part => part._tag === 'Extension' && part.kind === steeredPartKind)
+
+/**
+ * How far a message of the agent answered the thread: the prompt its turn read (its step stamp), else its own seq. A
+ * person's message posted while a turn ran is past that prompt and stays pending, even under the turn's later answers
+ * (owner 2026-12-11: one joined a finishing turn, another arrived while a wake run posted, and both were skipped).
+ */
+const answeredThrough = (message: Message): number => {
+  for (const part of message.parts) {
+    if (part._tag !== 'Extension' || part.kind !== 'agent.step') continue
+    const stamp = decodeStepRead(part.data)
+    if (stamp._tag === 'Some') return Math.min(message.seq, stamp.value.promptThrough)
+  }
+  return message.seq
+}
+
 const sizeLabel = (size: number) => (size < 1024 ? `${size} B` : size < 1024 * 1024 ? `${Math.round(size / 1024)} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`)
 
 type Attachment = Extract<Message['parts'][number], { readonly _tag: 'AttachmentRef' }>
@@ -85,15 +111,15 @@ export class ExternalThreadHistory {
     })
 
   /**
-   * Highest seq of a message the agent actually wrote: everything after it is input this turn has not answered. A turn
-   * that failed on its CLI's report alone posts the session marker and no answer, so a marker-only message leaves the
-   * frontier where it was and the prompt it never answered stays pending.
+   * Highest seq the agent answered: everything after it is input this turn has not answered. A turn that failed on its
+   * CLI's report alone posts the session marker and no answer, so a marker-only message leaves the frontier where it was
+   * and the prompt it never answered stays pending; an answer counts only as far as its turn's prompt read.
    */
   static readonly lastOwnSeq = (messages: ReadonlyArray<Message>, agent: string): number =>
     messages.reduce((highest, message) => {
       if (message.author.kind !== 'agent' || message.author.id !== participantIdOf(agent)) return highest
       if (isSessionMarkerOnly(message)) return highest
-      return Math.max(highest, message.seq)
+      return Math.max(highest, answeredThrough(message))
     }, 0)
 
   /**
@@ -135,7 +161,7 @@ export class ExternalThreadHistory {
   static readonly pendingThrough = (messages: ReadonlyArray<Message>, input: { readonly after: number; readonly agent: string }): number | null => {
     let highest: number | null = null
     for (const message of messages) {
-      if (message.seq <= input.after || message.author.id === participantIdOf(input.agent) || promptLine(message).length === 0) continue
+      if (message.seq <= input.after || message.author.id === participantIdOf(input.agent) || isSteered(message) || promptLine(message).length === 0) continue
       highest = highest === null ? message.seq : Math.max(highest, message.seq)
     }
     return highest
@@ -155,7 +181,9 @@ export class ExternalThreadHistory {
 
   /** The user input this turn sends: messages after `after` and up to `through`, never the agent's own writing. */
   static readonly pending = (messages: ReadonlyArray<Message>, input: { readonly after: number; readonly through: number; readonly agent: string }) =>
-    messages.filter(message => message.seq > input.after && message.seq <= input.through && message.author.id !== participantIdOf(input.agent))
+    messages.filter(
+      message => message.seq > input.after && message.seq <= input.through && message.author.id !== participantIdOf(input.agent) && !isSteered(message),
+    )
 
   /** The prompt text; `images` is whether the CLI receives the pending pictures themselves (`imagesOf`). */
   static readonly promptOf = (

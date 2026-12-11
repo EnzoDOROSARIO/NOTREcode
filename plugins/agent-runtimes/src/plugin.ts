@@ -40,7 +40,7 @@ import {
   UnknownProtocol,
   vibeProtocolId,
 } from '@maocode/agent-runtime-contracts'
-import { ExternalThreadHistory } from './history.ts'
+import { ExternalThreadHistory, steeredPartKind } from './history.ts'
 import { cliModel, Protocols } from './protocols.ts'
 import { McpGateway, PlainChatRoot } from './mcp-gateway.ts'
 import { cliQuestionApprovalView, cliToolViews } from './tool-views.ts'
@@ -230,7 +230,13 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       const steerLive = (input: { readonly runId: string; readonly warm: WarmTurn; readonly text: string; readonly mode: 'next-step' | 'now' }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const message = yield* kernel.invoke(messagesSend, { thread: input.warm.threadId, parts: [{ _tag: 'Text', text: input.text }] })
+          const message = yield* kernel.invoke(messagesSend, {
+            thread: input.warm.threadId,
+            parts: [
+              { _tag: 'Text', text: input.text },
+              { _tag: 'Extension', kind: steeredPartKind, data: { runId: input.runId } },
+            ],
+          })
           const progress = yield* input.warm.expect(message.id)
           const requestId = `req_${globalThis.crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`
           yield* input.warm.write(ClaudeSessions.steerInput({ text: input.text, uuid: message.id, mode: input.mode, requestId }))
@@ -296,6 +302,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               input: { ...wake.turn, wake: { keeperId: wake.keeperId, after: wake.after } },
               threadId: wake.turn.threadId,
             })
+            yield* followUp({ threadId: wake.turn.threadId, through: wake.turn.through })
           }
           yield* fileSystem.remove(file).pipe(Effect.ignore)
         }).pipe(
@@ -444,6 +451,25 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         },
       })
 
+      /**
+       * Once a turn of `threadId` settled, a person's message it never read starts the next one: a message that arrived
+       * while that turn was finishing joined it after its prompt was read, and a wake run reads no new input (owner
+       * 2026-12-11: such a message waited, unanswered, until the next message). Only input past the settled turn's prompt
+       * (`through`) counts, so a turn that failed on its own prompt is not started again.
+       */
+      const followUp = (input: { readonly threadId: string; readonly through: number }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const messages = yield* ExternalThreadHistory.messages(input.threadId)
+          const frontier = ExternalThreadHistory.lastOwnSeq(messages, definition.id)
+          const pending = ExternalThreadHistory.pendingThrough(messages, { after: frontier, agent: definition.id })
+          // Only input that arrived while the turn ran, before its last answer: a message posted after it settled belongs
+          // to whoever posts it next, who runs it.
+          const lastAnswer = messages.findLast(message => message.author.id === `agent:${definition.id}`)?.seq ?? 0
+          const unread = ExternalThreadHistory.pending(messages, { after: input.through, through: lastAnswer, agent: definition.id })
+          if (pending === null || unread.length === 0) return
+          yield* kernel.invoke(agentRun, { threadId: input.threadId, agent: definition.id })
+        }).pipe(Effect.catchCause(cause => Effect.logWarning('a message posted while a turn settled did not start the next turn', { cause })))
       const start = (input: typeof agentRun.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -596,6 +622,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             // The claim lives until the journal owns the turn: recorded, this run needs no claim (activeRun finds it), and a
             // refusal or an interrupt before that clears it so the next caller claims a new turn instead of joining nothing.
             Effect.ensuring(Effect.sync(() => releaseClaim(thread.id, claimed.runId))),
+            Effect.tap(run =>
+              RunStates.isTerminal(run.state) ? Effect.forkIn(followUp({ threadId: thread.id, through: claimed.through }), forkScope) : Effect.void,
+            ),
           )
           if (input.wait !== true) {
             yield* Effect.forkIn(
