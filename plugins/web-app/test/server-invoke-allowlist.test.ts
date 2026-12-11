@@ -14,7 +14,12 @@ describe('web.serverInvoke allowlist', () => {
     assert.isTrue(allows('secrets.list'))
   })
 
+  it("lets an open fleet thread's model picker read that machine's agents, models and accounts", () => {
+    for (const operation of ['agents.list', 'models.list', 'accounts.list']) assert.isTrue(allows(operation), operation)
+  })
+
   it('never carries a value or a write to another machine', () => {
-    for (const operation of ['secrets.reveal', 'secrets.set', 'secrets.remove']) assert.isFalse(allows(operation), operation)
+    for (const operation of ['secrets.reveal', 'secrets.set', 'secrets.remove', 'accounts.add', 'accounts.remove', 'models.set'])
+      assert.isFalse(allows(operation), operation)
   })
 })

@@ -36,7 +36,8 @@ import { Format } from '../../format.ts'
 import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { HostCall } from '@maocode/web-plugin/host-call'
-import { FleetLink, FleetLinks } from './fleet-link.ts'
+import { FleetCatalog, FleetLink, FleetLinks } from './fleet-link.ts'
+import { ThreadRow } from '@maocode/threads/thread-row'
 import { ThreadAccess, ThreadRights } from './thread-rights.ts'
 import { pageRegistry } from '../page-registry.ts'
 import { ToolViews } from '@maocode/runtime-contracts/tool-view'
@@ -2130,10 +2131,16 @@ const readModelRoute = (thread: string): Stream.Stream<ThreadViewMessage, never,
             if (Option.isNone(decoded)) return Stream.empty
             const route = decoded.value
             const prefix = route.model.split('/')[0] ?? ''
+            // A paired server's thread runs there: its agents and accounts are that machine's, read through its link.
+            const host = ThreadRow.hostOf(thread)
+            const readAgents: Effect.Effect<typeof agentsList.output.Type, unknown, KernelClient> =
+              host === '' ? client.invoke(agentsList, { includeModels: true }) : FleetCatalog.agents(host, { includeModels: true })
+            const readAccounts: Effect.Effect<typeof accountsList.output.Type, unknown, KernelClient> =
+              host === '' ? client.invoke(accountsList, {}) : FleetCatalog.accounts(host)
             const [agents, accounts] = yield* Effect.all(
               [
-                client.invoke(agentsList, { includeModels: true }).pipe(Effect.orElseSucceed(() => [])),
-                route.account === null ? Effect.succeed([]) : client.invoke(accountsList, {}).pipe(Effect.orElseSucceed(() => [])),
+                readAgents.pipe(Effect.orElseSucceed(() => [])),
+                route.account === null ? Effect.succeed([]) : readAccounts.pipe(Effect.orElseSucceed(() => [])),
               ],
               { concurrency: 'unbounded' },
             )

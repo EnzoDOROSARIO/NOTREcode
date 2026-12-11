@@ -1,3 +1,6 @@
+import { agentsList } from '@maocode/agent-loop/contracts'
+import { accountsList } from '@maocode/ai-accounts/contracts'
+import { modelsList } from '@maocode/models/contracts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 import { ThreadRow } from '@maocode/threads/thread-row'
 import { KernelClient } from '@maocode/web-plugin/client'
@@ -54,4 +57,26 @@ export class FleetLinks {
   static readonly watch = watch
   static readonly down = down
   static readonly sentence = sentence
+}
+
+const decodeAgents = Schema.decodeUnknownEffect(Schema.toCodecJson(agentsList.output))
+const decodeModels = Schema.decodeUnknownEffect(Schema.toCodecJson(modelsList.output))
+const decodeAccounts = Schema.decodeUnknownEffect(Schema.toCodecJson(accountsList.output))
+
+/** One catalog read on the machine `host` names, through that server's link (`web.serverInvoke`), decoded with the local contract. */
+const there = (host: string, operation: 'agents.list' | 'models.list' | 'accounts.list', input: Schema.Json) =>
+  KernelClient.use(client => client.invokeById('web.serverInvoke', { server: host, operation, input }))
+
+/**
+ * What a paired server's thread can run on: that machine's agents, models and accounts, never this one's. An open fleet
+ * thread's model picker and its header's route label read them here.
+ */
+export class FleetCatalog {
+  static readonly agents = (host: string, input: typeof agentsList.input.Type) =>
+    Effect.flatMap(
+      Effect.flatMap(Schema.encodeUnknownEffect(Schema.toCodecJson(agentsList.input))(input), encoded => there(host, 'agents.list', encoded)),
+      decodeAgents,
+    )
+  static readonly models = (host: string) => Effect.flatMap(there(host, 'models.list', {}), decodeModels)
+  static readonly accounts = (host: string) => Effect.flatMap(there(host, 'accounts.list', {}), decodeAccounts)
 }

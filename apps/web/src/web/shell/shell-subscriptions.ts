@@ -21,6 +21,8 @@ import { KernelClient } from '../kernel-client.ts'
 import { PageUrl, type UrlStash } from '../url-state.ts'
 import { loadPaletteTools } from '../views/palette-tools.ts'
 import { Picker } from '../views/picker.ts'
+import { ThreadRow } from '@maocode/threads/thread-row'
+import { FleetCatalog } from './thread/fleet-link.ts'
 import { followWebSettings } from '../web-settings.ts'
 import { ChromeParts } from './chrome-parts.ts'
 import { LayoutDevice } from './layout-device.ts'
@@ -609,31 +611,44 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       // opening the picker never starts a CLI (owner round 37): a CLI nobody read shows `List models…`, whose pick reads it
       // (`readModels`) once. The API providers' own lists come second: the picker shows what is known at once, then the
       // lists the providers answered (`read`, one bounded request each).
-      Subscription.make('picker-catalog', [model.picker.open, model.picker.readModels], ([open, readModels]) => {
-        if (!open) return Stream.empty
-        const catalog = (read: boolean) =>
-          Effect.gen(function* () {
-            const client = yield* KernelClient
-            const now = yield* Clock.currentTimeMillis
-            const [agents, models, accounts] = yield* Effect.all(
-              [
-                client.invoke(agentsList, readModels ? { includeModels: true, readModels: true } : { includeModels: true }),
-                client.invoke(modelsList, read ? { read } : {}),
-                client.invoke(accountsList, {}).pipe(
-                  Effect.map(views => views.map(view => Picker.account(view, now))),
-                  Effect.orElseSucceed(() => []),
-                ),
-              ],
-              { concurrency: 'unbounded' },
-            )
-            return ShellMessage.PickerCatalog({ agents, models, accounts })
-          })
-        return Stream.concat(
-          Stream.fromEffect(catalog(false).pipe(Effect.catch(error => Effect.succeed(ShellMessage.PickerFailed({ message: describeError(error) }))))),
-          // A read that fails leaves the first answer on screen: the providers' kept lists are still a full catalog.
-          Stream.fromEffect(catalog(true)).pipe(Stream.catch(() => Stream.empty)),
-        )
-      }),
+      // A paired server's thread runs on that machine: its picker lists that machine's agents, models and accounts, read
+      // through the server's link (`web.serverInvoke`), and never this one's (plugins/web-app/README.md).
+      Subscription.make(
+        'picker-catalog',
+        [model.picker.open, model.picker.readModels, ThreadRow.hostOf(ShellRead.currentThreadId(model))] as const,
+        ([open, readModels, host]) => {
+          if (!open) return Stream.empty
+          const catalog = (read: boolean) =>
+            Effect.gen(function* () {
+              const client = yield* KernelClient
+              const now = yield* Clock.currentTimeMillis
+              const agentsInput = readModels ? { includeModels: true, readModels: true } : { includeModels: true }
+              const [agents, models, accounts] = yield* Effect.all(
+                host === ''
+                  ? [
+                      client.invoke(agentsList, agentsInput),
+                      client.invoke(modelsList, read ? { read } : {}),
+                      client.invoke(accountsList, {}).pipe(Effect.orElseSucceed(() => [])),
+                    ]
+                  : [
+                      FleetCatalog.agents(host, agentsInput),
+                      FleetCatalog.models(host),
+                      FleetCatalog.accounts(host).pipe(
+                        Effect.provideService(KernelClient, client),
+                        Effect.orElseSucceed(() => []),
+                      ),
+                    ],
+                { concurrency: 'unbounded' },
+              )
+              return ShellMessage.PickerCatalog({ agents, models, accounts: accounts.map(view => Picker.account(view, now)) })
+            })
+          return Stream.concat(
+            Stream.fromEffect(catalog(false).pipe(Effect.catch(error => Effect.succeed(ShellMessage.PickerFailed({ message: describeError(error) }))))),
+            // A read that fails leaves the first answer on screen: the providers' kept lists are still a full catalog.
+            Stream.fromEffect(catalog(true)).pipe(Stream.catch(() => Stream.empty)),
+          )
+        },
+      ),
       // The look an island asked for (the active profile's) repaints the theme (the person's own pick still wins); its
       // layout preset applies once per owner and preset on this browser, so a later rearrangement is not undone at reload.
       Subscription.make('page-look', [model.look.owner, model.look.theme ?? '', model.look.layout ?? ''], ([profile, theme, layout]) =>

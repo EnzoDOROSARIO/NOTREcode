@@ -47,8 +47,10 @@ export const webOpen = defineOperation({
 
 /**
  * What the page may ask a paired server through `web.serverInvoke`: its folders and what a thread there can start from
- * (the new-thread page), and its secret names (Settings › Secrets' machine picker; names only, never a value), nothing
- * else. A thread is started there with `web.serverStart`, which is one use case, not a passthrough.
+ * (the new-thread page), its secret names (Settings › Secrets' machine picker; names only, never a value), and its agents,
+ * models and accounts (an open fleet thread's model picker lists that machine's, never this one's; an account carries a
+ * `secret:` reference, never a key), nothing else. A thread is started there with `web.serverStart`, which is one use
+ * case, not a passthrough.
  */
 const serverInvokeOperations = [
   'runtime.info',
@@ -60,12 +62,15 @@ const serverInvokeOperations = [
   'workspaces.startOptions',
   'workspaces.startDefault',
   'secrets.list',
+  'agents.list',
+  'models.list',
+  'accounts.list',
 ] as const
 
 export const webServerInvoke = defineOperation({
   id: 'web.serverInvoke',
   kind: 'mutation',
-  description: `Call one operation on a paired server (\`web.servers\`) with the token this installation keeps for it, for the new-thread page's start bar and Settings › Secrets: ${serverInvokeOperations.join(', ')}. The token never leaves this server. Runs only when the user asked.`,
+  description: `Call one operation on a paired server (\`web.servers\`) with the token this installation keeps for it, for the new-thread page's start bar, Settings › Secrets and a fleet thread's model picker: ${serverInvokeOperations.join(', ')}. The token never leaves this server. Runs only when the user asked.`,
   input: Schema.Struct({
     server: Bounded(80).annotate({ description: 'A paired server’s name, as web.servers lists it.' }),
     operation: Schema.Literals(serverInvokeOperations).annotate({ description: 'The operation to call there.' }),

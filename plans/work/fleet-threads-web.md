@@ -79,6 +79,6 @@ link in one place). Reject: a second transport, copying threads locally (federat
 | 5   | Live list: `threads.watch` merges each link's watch (new remote thread appears without reload)                                      | `DECIDED`   |
 
 Resume here: all slices built; the follow-ups (no folder picking on a fleet thread, the machine's account on its
-routes, the offline bar and last screen, last rows kept across a restart) are on `l-d10-fleet-4..7`, the live list on `l-d10-fleet-8`. Next: `complete-plan` once they land.
+routes, the offline bar and last screen, last rows kept across a restart) are on `l-d10-fleet-4..7`, the live list on `l-d10-fleet-8`, the fleet thread's model picker on `l-d10-fleet-9`. Next: `complete-plan` once they land.
 
 Default on (`web-app.serverThreads`, unset = on) once a server is paired.
