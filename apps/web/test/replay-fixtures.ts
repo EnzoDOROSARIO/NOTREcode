@@ -163,7 +163,7 @@ const failure = (): ReadonlyArray<ReplayRecord> => [
     call: 'call:4',
     error: { _tag: 'AgentLoopFailure', message: 'The provider refused the request.', hint: 'Check the provider account, then retry the turn.' },
   },
-  { kind: 'witness', ...at(16), source: 'operation', message: 'Failed' },
+  { kind: 'witness', ...at(16), source: 'operation', message: 'SendFailed' },
 ]
 
 /** Writes one fixture through the real capture writer, so its footer and digest are the ones a session would produce. */

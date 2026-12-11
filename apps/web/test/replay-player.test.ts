@@ -118,7 +118,7 @@ describe('a recorded turn plays through the real thread view', () => {
       assert.strictEqual(failure.kind, 'mismatch')
       assert.strictEqual(failure.path, 'witness.message')
       assert.strictEqual(failure.expected, 'StartedRun', 'the recording says the send started a run')
-      assert.strictEqual(failure.actual, 'Failed', 'the page failed the send instead: it shows the drift, never live data')
+      assert.strictEqual(failure.actual, 'SendFailed', 'the page failed the send instead: it shows the drift, never live data')
     }),
   )
 
@@ -129,7 +129,8 @@ describe('a recorded turn plays through the real thread view', () => {
       assert.strictEqual(run.model.busy, false)
       // The recorded AgentLoopFailure's own message and hint: a value nothing decoded would draw the generic retry line.
       assert.strictEqual(run.model.error, 'The provider refused the request. — Check the provider account, then retry the turn.')
-      assert.deepStrictEqual(run.produced.at(-1), 'Failed')
+      assert.strictEqual(run.model.draft, '', 'the message was posted before the run failed, so it is no longer a draft')
+      assert.deepStrictEqual(run.produced.at(-1), 'SendFailed')
     }),
   )
 })
