@@ -222,8 +222,8 @@ has no CLI to kill); `claudeStdin` as a per-spawn prompt (`protocols.ts:411-421`
 2. **Durable-run model vs a process spanning runs.** Receipts are keyed by uuid sets, not seq ranges. A crash
    mid-turn leaves the run **uncertain** until re-attach settles it from the spool, or a reviewed fresh Retry
    replaces it. No second CLI (rule 14).
-3. **Memory and quota.** ~150 MB per live process (dshfiles `:41-42`, ⚠ not measured here). S8 measures it on the M4
-   and cachyos, and that number feeds the host-derived warm-idle default. dshfiles labels `CLAUDE_CODE_ENTRYPOINT` because the default `sdk-cli` label drains the 5-hour window faster
+3. **Memory and quota.** Measured on cachyos (2026-12-11, below): a warm `claude` 2.1.332 holds 245–270 MB RSS,
+   not dshfiles' ~150 MB. The host-derived warm-idle default divides a quarter of the memory by 250 MB (S8). dshfiles labels `CLAUDE_CODE_ENTRYPOINT` because the default `sdk-cli` label drains the 5-hour window faster
    (`claude-cli.ts:488`, ⚠ unverified claim); maocode sets none today — measure, then decide (separate slice).
 4. **Session file races.** A person running `claude --resume <id>` in a terminal while the live process holds it
    (t3code checks for missed messages, `ClaudeAdapterV2.ts:1578`): detect on the next turn and restart with resume.
@@ -232,3 +232,30 @@ has no CLI to kill); `claudeStdin` as a per-spawn prompt (`protocols.ts:411-421`
 6. **Keeper per thread outliving its owner** (rule 13): idle reap + `backgroundPinMs` cap + owner pid in the record +
    the existing `leftovers` sweep; a test asserts no keeper survives `mao serve` stop after the handover window.
 7. **F6 is unverified**: S12 must not start before a trace shows the cause.
+
+## 5. Measured: warm session vs a CLI per turn (S8, 2026-12-11)
+
+One real run, cachyos-x8664-alex (12 threads, shared with lander shards; load not sampled), `claude` 2.1.332 on its default login,
+checked before the run to be Claude Work (org Najar, team plan); Claude A was not used. Bundled CLI, scratch
+`MAOCODE_HOME`, a `mao serve` driven with `mao chat --remote`, one thread per mode, 5 turns of "Reply with exactly:
+ok N" (the default model). Script: `verification/results/d4/measure-real.sh` (gitignored; numbers copied here).
+Latency is the wall time of `mao chat` (client boot included in both modes). Tokens are the thread's `usage.report`
+delta per turn: input (whole prompt) / cached / output / cost in µ$.
+
+| turn | per-turn ms | per-turn tokens | warm ms | warm tokens |
+| ---- | ----------: | --------------- | ------: | ----------- |
+| 1 | 7 944 | 31 223 / 12 214 / 89 / 156 287 | 5 601 | 31 223 / 31 221 / 69 / 7 632 |
+| 2 | 6 132 | 32 505 / 31 221 / 6 / 16 628 | 2 963 | 37 639 / 31 221 / 6 / 57 700 |
+| 3 | 6 436 | 32 527 / 32 503 / 6 / 6 797 | 3 231 | 37 661 / 37 637 / 6 / 7 823 |
+| 4 | 6 420 | 32 549 / 32 523 / 6 / 6 817 | 3 092 | 37 683 / 37 657 / 6 / 7 843 |
+| 5 | 6 683 | 32 571 / 32 545 / 6 / 6 821 | 2 971 | 37 705 / 37 679 / 6 / 7 848 |
+
+1. **Latency**: turns 2–5 median 6.43 s per turn vs 3.03 s warm, 2.1× faster; the first warm turn (spawn) 5.6 s.
+2. **Tokens**: a steady warm turn sends ~37.7 k prompt tokens vs ~32.5 k per turn (+16 %), all but the new message
+   cached, and costs ~7.8 k µ$ vs ~6.8 k µ$ (+15 %). Warm turn 2 wrote ~6.4 k fresh cache tokens (57.7 k µ$). The
+   first turns are not comparable: the warm run started on the cache the per-turn run had just written.
+   ⚠ Why the warm prompt is larger is not traced yet (the stream-json session's own framing is the guess).
+3. **Memory**: the warm `claude` held 269 MB RSS after its first turn and 245–249 MB after each later one; one
+   process for 5 turns. Per-turn mode left no process between turns.
+4. ⚠ One run, one host, one tiny prompt, a shared machine: enough to set the memory default and to show the latency
+   gain, not to promise token parity. Quota drain per mode (the 5-hour window) is not measured.

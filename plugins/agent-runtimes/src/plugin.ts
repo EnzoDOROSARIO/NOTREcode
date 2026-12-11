@@ -77,12 +77,12 @@ const decodeLateLine = Schema.decodeUnknownOption(
 )
 
 /**
- * How many idle warm Claude Code sessions this machine keeps by default: a quarter of its memory at ~150 MB each
- * (dshfiles' figure, ⚠ not measured here yet), at least 1 and at most 16 (plans/work/claude-runtime.md D1.6).
+ * How many idle warm Claude Code sessions this machine keeps by default: a quarter of its memory at 250 MB each (a warm
+ * claude 2.1.332 held 245–270 MB RSS on cachyos, plans/work/claude-runtime.md §5), at least 1 and at most 16 (D1.6).
  */
 const warmIdleDefault = Effect.map(
   Effect.flatMap(Effect.service(Host), host => host.totalMemory),
-  total => Math.min(16, Math.max(1, Math.floor(total / 4 / 150_000_000))),
+  total => Math.min(16, Math.max(1, Math.floor(total / 4 / 250_000_000))),
 )
 
 /**
