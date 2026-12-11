@@ -110,7 +110,7 @@ const failureHint = (input: {
   readonly fullAccess: boolean
   readonly protocolHint: string | undefined
 }) =>
-  `Check that ${input.binary} is authenticated and can run in the workspace, read its stderr in the run reason, then call agent.run again. If the CLI says its session is gone, start a fresh one: \`mao ops run agent.run '{"threadId":"${input.threadId}","agent":"${input.agent}","freshSession":true}'\` sends the thread's last message again in a new CLI session.${input.protocolHint === undefined ? '' : ` ${input.protocolHint}`}${input.fullAccess ? '' : guardedActionRoute}`
+  `Check that ${input.binary} is authenticated and can run in the workspace, read its stderr in the run reason, then call agent.run again. If the CLI says its session is gone, start a fresh one: \`mao ops run agent.run '{"threadId":"${input.threadId}","agent":"${input.agent}","freshSession":true,"wait":true}'\` sends the thread's last message again in a new CLI session and waits for its answer.${input.protocolHint === undefined ? '' : ` ${input.protocolHint}`}${input.fullAccess ? '' : guardedActionRoute}`
 
 /** Quota first: a provider's rate-limit text often also says "sign in to upgrade". */
 const refusalOf = (text: string): 'quota' | 'auth' | null => {
@@ -258,7 +258,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     if (asked !== undefined && Option.isNone(cli))
       return yield* new ExternalAgentFailure({
         message: `${input.agent} cannot run ${asked}: it is another provider's model id`,
-        hint: `Run it on the runtime its id names: mao ops run agent.run '{"threadId":"${input.threadId}","agent":"${asked.split('/', 1)[0] ?? ''}","model":"${asked}"}', or pick a ${input.agent} model (mao models list shows the ones this installation can reach).`,
+        hint: `Run it on the runtime its id names: mao ops run agent.run '{"threadId":"${input.threadId}","agent":"${asked.split('/', 1)[0] ?? ''}","model":"${asked}","wait":true}', or pick a ${input.agent} model (mao models list shows the ones this installation can reach).`,
       })
     if (asked !== undefined && deps.protocol.takesModel === false)
       return yield* new ExternalAgentFailure({

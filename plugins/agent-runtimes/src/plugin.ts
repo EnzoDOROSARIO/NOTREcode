@@ -359,7 +359,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const kernel = yield* Kernel
           const agents = yield* kernel.invoke(agentsList, {}).pipe(Effect.orElseSucceed(() => []))
           const elsewhere = agents.some(agent => agent.id === namespace)
-            ? ` That id names the ${namespace} runtime: mao ops run agent.run '{"threadId":"${input.threadId}","agent":"${namespace}","model":"${input.model}"}' (or leave the agent out, and the model picks it).`
+            ? ` That id names the ${namespace} runtime: mao ops run agent.run '{"threadId":"${input.threadId}","agent":"${namespace}","model":"${input.model}","wait":true}' (or leave the agent out, and the model picks it).`
             : ` Pick a ${definition.id} model instead (mao models list shows the ones this installation can reach).`
           return Verdict.deny(`${definition.id} cannot run ${input.model}: it is another provider's model id, so no turn was started.${elsewhere}`)
         })
@@ -758,18 +758,22 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               const launch = Option.flatMap(entry(launchStep), each => ExternalReceipt.readLaunch(each.data))
               const turn = decodeTurnInput(detail.input)
               if (Option.isNone(intent) || Option.isNone(turn) || ExternalReceipt.mayHaveRun({ intent: intent.value, launch })) return yield* next(input)
-              const again: typeof agentRun.input.Type =
-                turn.value.model === undefined
-                  ? { threadId: turn.value.threadId, agent: definition.id, wait: true }
-                  : { threadId: turn.value.threadId, agent: definition.id, model: turn.value.model, wait: true }
+              // A turn that ran with no session (a fresh one, as the failure hints print) starts with none again: its message
+              // may be one an earlier turn answered, which only a fresh session sends again.
+              const resumed: typeof agentRun.input.Type = { threadId: turn.value.threadId, agent: definition.id, wait: true }
+              const plain: typeof agentRun.input.Type = turn.value.sessionId === null ? { ...resumed, freshSession: true } : resumed
+              const again: typeof agentRun.input.Type = turn.value.model === undefined ? plain : { ...plain, model: turn.value.model }
               const started = yield* start(again).pipe(
                 Effect.mapError(
                   error =>
                     new RunStateConflict({
                       runId: input.runId,
                       state: 'failed',
-                      message: `the turn's CLI never started, and starting it again as a new run failed: ${error.message}`,
-                      hint: error.hint ?? `Start it yourself: mao ops run agent.run '{"threadId":"${turn.value.threadId}","agent":"${definition.id}"}'.`,
+                      // `NothingToRun` carries no message of its own: the reason is never left empty.
+                      message: `the turn's CLI never started, and starting it again as a new run failed: ${error.message !== '' ? error.message : error._tag === 'NothingToRun' ? 'no message on the thread is waiting for an answer' : error._tag}`,
+                      hint:
+                        error.hint ??
+                        `Start it yourself: mao ops run agent.run '{"threadId":"${turn.value.threadId}","agent":"${definition.id}","wait":true}'.`,
                     }),
                 ),
               )

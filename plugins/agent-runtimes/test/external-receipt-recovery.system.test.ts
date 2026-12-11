@@ -182,6 +182,8 @@ describe.concurrent('an external turn recovers a committed receipt without rerun
       assert.include(reason, 'was dispatched')
       assert.include(reason, 'agent.run')
       assert.include(reason, 'freshSession')
+      // A `mao ops run` that does not wait ends its process, and the turn it forked, before the CLI starts (qs-2026-12-11b A).
+      assert.include(reason, '"freshSession":true,"wait":true}')
       // The failure names the dispatch the journal recorded, so a person can tie the refusal to the attempt it fences.
       const intent = Option.getOrThrowWith(
         ExternalReceipt.readIntent(crashed.record.entries.find(entry => entry.name === 'external-intent')?.data ?? null),
@@ -231,6 +233,57 @@ describe('a turn whose CLI never started', () => {
         'external-launch',
       )
       assert.strictEqual(countOf(textOf(retried.messages), 'prompt:read the readme'), 1, 'the CLI answered the pending message once')
+    }),
+  )
+
+  /**
+   * qs-2026-12-11b row A: the fresh turn a failure hint prints re-sends a message an earlier turn already answered, so a
+   * retry that dropped `freshSession` found nothing pending and printed "starting it again as a new run failed:" with an
+   * empty reason.
+   */
+  live('Retry of a fresh-session turn that never started sends the last message again in a new session', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const failed = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, runtimeOptions: { keeperAttachTimeoutMs: 1 } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'fresh never launched' })
+          yield* post(thread.id, 'read the readme')
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', freshSession: true, wait: true })
+          return { threadId: thread.id, runId: run.runId, detail: yield* detailOf(run.runId) }
+        }),
+      )
+      assert.strictEqual(failed.detail.state, 'failed')
+      const answered = yield* session(
+        { ...dirs, mode: 'claude' },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          // Another turn answers the message: nothing is pending any more, as after the keeper death the QA hit.
+          return yield* kernel.invoke(agentRun, { threadId: failed.threadId, agent: 'claude-code', wait: true })
+        }),
+      )
+      assert.strictEqual(answered.state, 'completed')
+      const failedAgain = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, runtimeOptions: { keeperAttachTimeoutMs: 1 } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const run = yield* kernel.invoke(agentRun, { threadId: failed.threadId, agent: 'claude-code', freshSession: true, wait: true })
+          return yield* detailOf(run.runId)
+        }),
+      )
+      assert.strictEqual(failedAgain.state, 'failed')
+
+      const retried = yield* session(
+        { ...dirs, mode: 'claude', keepers: true },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const summary = yield* kernel.invoke(runsRetry, { runId: failedAgain.runId })
+          return { done: yield* settled(summary.runId), messages: yield* messagesOf(failed.threadId) }
+        }),
+      )
+      assert.strictEqual(retried.done.state, 'completed', retried.done.reason ?? '')
+      assert.strictEqual(countOf(textOf(retried.messages), 'prompt:read the readme resume:none'), 2, 'the retry sent the last message again without --resume')
     }),
   )
 })
