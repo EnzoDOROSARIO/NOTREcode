@@ -544,7 +544,14 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
               { _tag: 'Tool', operation: notificationsSetQuietHours.id },
               { _tag: 'Tool', operation: notificationsMute.id },
               { _tag: 'Tool', operation: notificationsUnmute.id },
-              { _tag: 'Tool', operation: notificationsSendTest.id },
+              {
+                _tag: 'Tool',
+                operation: notificationsSendTest.id,
+                render: {
+                  _tag: 'Text',
+                  lines: ['test notice sent for {kind}', '{title}', 'channels {channels|join:,|default:in-app only: every channel is off for that row}'],
+                },
+              },
             ],
           }),
         ),
