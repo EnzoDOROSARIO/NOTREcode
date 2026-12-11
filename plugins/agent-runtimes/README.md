@@ -177,6 +177,20 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
    directories the turn handed it (pictures, an instructions scope). The CLI ledger never records a keeper's CLI, so
    the next boot re-attaches to it rather than stopping it.
 
+### Warm Claude Code sessions (`agent-runtimes.claudeSessions`, off by default)
+
+With the setting on, a thread's Claude Code turns are answered by one warm `claude -p --input-format stream-json` kept
+under its own keeper between turns (`src/claude-session.ts`, plans/work/claude-runtime.md D1), instead of one CLI per
+turn. Its keeper is named by the thread, the account and the CLI's arguments (a resumed session aside): another
+signature is another generation. A turn writes each pending message as its own stream-json line named by the message
+id, and settles at the `result` whose `user_message_uuids` lists them all. The keeper stops the session once nobody
+used it for `claudeIdleMs` (default 10 min), never while a background task runs unless that lasts past
+`claudeBackgroundPinMs` (default 4 h); the next turn then starts a claude that resumes the session.
+`maxWarmIdleSessions` bounds only idle sessions (default from the machine's memory, at most 16): over it, the least
+recently used idle one stops before a new one starts, and a running turn is never refused or delayed. Not yet: steering
+a running turn (S9), wake runs for late background output (S10) and crash recovery of a session turn (S11), which is why
+the setting stays off.
+
 Not under a keeper: a turn on a fleet worker, a CLI that writes a report file (Vibe: the file lives in a directory the
 attempt owns) and Codex's app-server mode. Why not the processes supervisor: it is one daemon per
 installation with a file control channel and a byte log, made for dev servers a person starts; a CLI turn needs a

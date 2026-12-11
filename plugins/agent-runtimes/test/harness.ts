@@ -117,8 +117,17 @@ export interface SessionOptions {
   readonly vibeAuth?: 'cli' | 'oidc'
   /** Runtime options every CLI this boot loads takes: the limits a turn runs under. */
   readonly runtimeOptions?:
-    | { readonly remoteTurnTimeoutMs?: number; readonly globalInstructions?: boolean; readonly keeperAttachTimeoutMs?: number }
+    | {
+        readonly remoteTurnTimeoutMs?: number
+        readonly globalInstructions?: boolean
+        readonly keeperAttachTimeoutMs?: number
+        readonly claudeSessions?: boolean
+        readonly claudeIdleMs?: number
+        readonly maxWarmIdleSessions?: number
+      }
     | undefined
+  /** The `claude` the Claude Code runtime runs instead of the fake CLI: a shim for a recorded session (claude-live). */
+  readonly claudeBinary?: string
   /** Runs local turns under a keeper recorded below `home`, as the built-in entry does; off leaves the CLI in this process. */
   readonly keepers?: boolean
   /**
@@ -148,7 +157,8 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   const runtimes: Array<Plugin<RuntimeServices>> = []
   const hangs = options.mode === 'hang' || options.mode === 'hang-with-codex'
   if (options.mode === 'claude' || options.mode === 'claude-fresh' || options.mode === 'both' || hangs) {
-    const base = { ...fake(hangs ? ['--fake-hang'] : []), ...options.runtimeOptions }
+    const binary = options.claudeBinary === undefined ? fake(hangs ? ['--fake-hang'] : []) : { binary: options.claudeBinary, args: [] }
+    const base = { ...binary, ...options.runtimeOptions }
     const claudeOptions = options.mode === 'claude-fresh' ? { ...base, resume: false } : base
     const services = options.keepers === true ? Layer.merge(NodeServices.layer, Layer.succeed(CliLedger, { home: options.home })) : NodeServices.layer
     runtimes.push(withSpawner(claudeCodeRuntime(claudeOptions), services))

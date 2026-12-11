@@ -600,6 +600,21 @@ const AgentRuntimesConfig = Schema.Struct({
   remoteTurnTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description: 'How long a turn on a fleet worker may run before its process group is killed. Default 4 h.',
   }),
+  claudeSessions: Schema.Boolean.annotate({
+    description:
+      'Answer each thread’s Claude Code turns on one warm CLI kept between turns instead of starting one per turn (faster follow-ups, background agents outlive the turn). Experimental: off until mid-turn steering is proven. Default false.',
+    default: false,
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  claudeIdleMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description: 'With claudeSessions: how long a warm Claude Code session waits unused before it stops. Default 10 min.',
+  }),
+  claudeBackgroundPinMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description: 'With claudeSessions: how long a running background agent keeps an idle session alive at most. Default 4 h.',
+  }),
+  maxWarmIdleSessions: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description:
+      'With claudeSessions: idle warm sessions kept at most; over it the least recently used idle one stops. A running turn is never refused or delayed by it. Default from this machine’s memory, at most 16.',
+  }),
   keeperAttachTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description:
       "How long the server waits for a local turn's keeper process to start listening, and the keeper for a server to attach before it exits without running the CLI. Raise it on a heavily loaded host. Default 2 min.",
@@ -654,6 +669,11 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
       const remoteLimit = config.remoteTurnTimeoutMs === undefined ? {} : { remoteTurnTimeoutMs: config.remoteTurnTimeoutMs }
       const keeperLimit = config.keeperAttachTimeoutMs === undefined ? {} : { keeperAttachTimeoutMs: config.keeperAttachTimeoutMs }
       const turnOptions = { globalInstructions: config.globalInstructions, ...remoteLimit, ...keeperLimit }
+      // Warm sessions are Claude Code's alone (one CLI that reads many turns on its stdin).
+      const idleLimit = config.claudeIdleMs === undefined ? {} : { claudeIdleMs: config.claudeIdleMs }
+      const pinLimit = config.claudeBackgroundPinMs === undefined ? {} : { claudeBackgroundPinMs: config.claudeBackgroundPinMs }
+      const warmCap = config.maxWarmIdleSessions === undefined ? {} : { maxWarmIdleSessions: config.maxWarmIdleSessions }
+      const claudeOptions = { ...turnOptions, claudeSessions: config.claudeSessions, ...idleLimit, ...pinLimit, ...warmCap }
       // The config Schema decodes `auth` with `oidc` as its default, so a profile that sets nothing bills the subscription.
       const auth = config.auth
       // The model a CLI runs when nothing names one (`agent-runtimes.models`); a CLI with none keeps its own default.
@@ -681,7 +701,7 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
           }),
         })
       return [
-        homed(withSetupServices<EventBus, PlatformServices>(claudeCodeRuntime({ ...modelOf('claude-code'), ...turnOptions, ...setup }), platform), true),
+        homed(withSetupServices<EventBus, PlatformServices>(claudeCodeRuntime({ ...modelOf('claude-code'), ...claudeOptions, ...setup }), platform), true),
         homed(withSetupServices<EventBus, PlatformServices>(codexRuntime({ ...modelOf('codex'), ...turnOptions, ...setup }), platform), true),
         homed(withSetupServices<EventBus, PlatformServices>(copilotRuntime({ ...modelOf('copilot'), ...turnOptions, ...setup }), platform), false),
         // Command Code is keyed: it leases an `api/commandcode` account and never runs on an ambient key or `cmd login`,

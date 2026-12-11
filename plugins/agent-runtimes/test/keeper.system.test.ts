@@ -39,6 +39,7 @@ const fakeTurn = (options: { readonly attachTimeoutMs: number; readonly script?:
       listenTimeoutMs: 30_000,
       cleanup: [],
       account: null,
+      session: null,
     })
     // A case that fails leaves no keeper behind (golden rule 13); one that passed already saw it exit.
     yield* Effect.addFinalizer(() => host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore))
@@ -48,7 +49,11 @@ const fakeTurn = (options: { readonly attachTimeoutMs: number; readonly script?:
 const exited = (pid: number) =>
   Effect.gen(function* () {
     const host = yield* Host
-    yield* host.isAlive(pid).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeout('10 seconds'))
+    yield* host.isAlive(pid).pipe(
+      Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }),
+      // A bound for a loaded shared host, not a speed claim: the kill escalation alone takes 3 s.
+      Effect.timeout('20 seconds'),
+    )
   })
 
 describe('keeper', () => {

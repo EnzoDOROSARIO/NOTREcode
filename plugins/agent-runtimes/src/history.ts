@@ -154,6 +154,16 @@ export class ExternalThreadHistory {
       .flatMap(message => promptLine(message, input.images))
       .join('\n\n')
 
+  /**
+   * The pending messages one by one, each with its id: a warm session takes each as its own stream-json line named by
+   * that id, so its result says which messages it answered and a resumed session skips one it already had.
+   */
+  static readonly linesOf = (messages: ReadonlyArray<Message>, input: { readonly after: number; readonly through: number; readonly agent: string }) =>
+    ExternalThreadHistory.pending(messages, input).flatMap(message => {
+      const text = promptLine(message, true).join('\n\n')
+      return text === '' ? [] : [{ uuid: message.id, text }]
+    })
+
   /** The pictures the pending messages carry, in order: what a CLI that takes images receives beside the prompt. */
   static readonly imagesOf = (messages: ReadonlyArray<Message>, input: { readonly after: number; readonly through: number; readonly agent: string }) =>
     ExternalThreadHistory.pending(messages, input).flatMap(message =>

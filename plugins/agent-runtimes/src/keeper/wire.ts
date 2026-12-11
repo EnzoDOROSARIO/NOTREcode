@@ -32,6 +32,12 @@ export const KeeperSpec = Schema.Struct({
   cleanup: Schema.Array(Schema.String),
   /** The account the CLI runs on, given back to the server that re-attaches. */
   account: Schema.NullOr(Schema.String),
+  /**
+   * A warm session (a Claude Code that answers many turns on one stdin) instead of one turn: the keeper then outlives
+   * each turn, and stops its CLI only once nobody attached for `idleMs` (closing its stdin), never while a background task
+   * of the CLI runs, unless that lasts past `backgroundPinMs`.
+   */
+  session: Schema.NullOr(Schema.Struct({ idleMs: Schema.Int, backgroundPinMs: Schema.Int })),
 })
 export type KeeperSpec = typeof KeeperSpec.Type
 
@@ -53,7 +59,8 @@ export type KeeperRecord = typeof KeeperRecord.Type
  * handled, a kill, or done. Only the newest attached server may write: an older one's frames are ignored.
  */
 const ClientFrame = Schema.Union([
-  Schema.TaggedStruct('Hello', { token: Schema.String, after: Schema.Int }),
+  /** `after` null reads only the lines printed from now on: a warm session's next turn, not the ones it answered before. */
+  Schema.TaggedStruct('Hello', { token: Schema.String, after: Schema.NullOr(Schema.Int) }),
   Schema.TaggedStruct('Launch', { input: Schema.NullOr(Schema.String), end: Schema.Boolean }),
   Schema.TaggedStruct('Write', { text: Schema.String }),
   Schema.TaggedStruct('EndInput', {}),
@@ -68,7 +75,7 @@ const ClientFrame = Schema.Union([
  * ended.
  */
 export const KeeperFrame = Schema.Union([
-  Schema.TaggedStruct('Welcome', { acked: Schema.Int, childPid: Schema.NullOr(Schema.Int) }),
+  Schema.TaggedStruct('Welcome', { acked: Schema.Int, childPid: Schema.NullOr(Schema.Int), printed: Schema.Int }),
   Schema.TaggedStruct('Launched', { childPid: Schema.NullOr(Schema.Int) }),
   Schema.TaggedStruct('Line', { seq: Schema.Int, text: Schema.String }),
   Schema.TaggedStruct('Exit', {

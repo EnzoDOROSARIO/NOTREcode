@@ -147,6 +147,10 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
   readonly authorize: Effect.Effect<void, F>
   /** The CLI's first stdin, sent with `Launch`, and whether it is all of it (`end`): a CLI that asks keeps it open. */
   readonly launch: { readonly input: string | null; readonly end: boolean }
+  /** The last line this server has: 0 reads every line, null only the ones printed from now on (a warm session's turn). */
+  readonly after?: number | null | undefined
+  /** A warm session's turn ends at the line that answers it, not at its CLI's end: the CLI keeps running for the next. */
+  readonly until?: ((text: string) => boolean) | undefined
 }) {
   const { dialKeeper } = yield* Effect.promise(() => import('./node.ts'))
   const socket = yield* dialKeeper(options.record.port)
@@ -164,7 +168,7 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
     if (Option.isNone(frame)) return yield* closed
     return frame.value
   })
-  yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: options.record.token, after: 0 }))
+  yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: options.record.token, after: options.after === undefined ? 0 : options.after }))
   const welcome = yield* next
   if (welcome._tag !== 'Welcome') return yield* keeperFailure('the keeper of this turn did not answer as a keeper')
   const kill = conn.write(encodeClientFrame({ _tag: 'Kill' }))
@@ -194,6 +198,7 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
           conn.write(encodeClientFrame({ _tag: 'Ack', seq: frame.seq })),
         ),
       )
+      if (options.until?.(frame.text) === true) return { exitCode: 0, signal: null, stderr: '' }
       continue
     }
     if (frame._tag === 'Exit') return { exitCode: frame.exitCode, signal: frame.signal, stderr: frame.stderr.join('\n') }
@@ -275,4 +280,27 @@ const finish = Effect.fn('keeper finish')(function* (options: { readonly home: s
   if (Option.isNone(yield* find(options))) yield* fs.remove(recordOf({ path, home: options.home, runId: options.runId })).pipe(Effect.ignore)
 })
 
-export const KeeperClient = { start, find, attach, stop, finish, readSpool, recordOf, spoolOf } as const
+/**
+ * Stops a warm session's idle CLI the way it expects: closes its stdin, then waits until the CLI ended (or the keeper
+ * went away), bounded. The keeper leaves once its CLI ended and nobody is attached.
+ */
+const reap = Effect.fn('keeper reap')(function* (record: KeeperRecord) {
+  const { dialKeeper } = yield* Effect.promise(() => import('./node.ts'))
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      const socket = yield* dialKeeper(record.port)
+      const conn = yield* socketLines(socket)
+      const ended = yield* conn.lines.pipe(
+        Stream.map(line => decodeKeeperFrame(line)),
+        Stream.takeUntil(frame => Option.exists(frame, each => each._tag === 'Exit')),
+        Stream.runDrain,
+        Effect.forkScoped,
+      )
+      yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: record.token, after: null }))
+      yield* conn.write(encodeClientFrame({ _tag: 'EndInput' }))
+      yield* Fiber.join(ended)
+    }),
+  ).pipe(Effect.timeout('15 seconds'), Effect.ignore)
+})
+
+export const KeeperClient = { start, find, attach, stop, finish, reap, readSpool, recordOf, spoolOf } as const

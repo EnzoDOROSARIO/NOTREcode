@@ -70,6 +70,17 @@ export const ExternalRuntimeOptions = Schema.Struct({
    */
   keeperAttachTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /**
+   * Claude Code only: answer a thread's turns on one warm `claude -p --input-format stream-json` under its keeper instead
+   * of a CLI per turn. Off by default until mid-turn steering and the session delivery checks pass.
+   */
+  claudeSessions: Schema.optionalKey(Schema.Boolean),
+  /** How long a warm session stays with nobody using it before it stops. Default 10 min. */
+  claudeIdleMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /** How long a background task keeps an idle warm session alive at most. Default 4 h. */
+  claudeBackgroundPinMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /** Idle warm sessions kept at most; a running turn is never refused by it. Default from this machine's memory, at most 16. */
+  maxWarmIdleSessions: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /**
    * Whether the CLI loads the person's own global instructions (`~/.claude/CLAUDE.md`, `~/.config/opencode/AGENTS.md`).
    * Defaults to true; false runs a local turn with only the thread's instructions, where the CLI has a switch for it.
    */
@@ -384,7 +395,8 @@ export interface ExternalProtocol {
   /** The complete argument list for one turn, including the prompt when the CLI takes it as an argument. */
   readonly args: (input: ExternalProtocolArgs) => ReadonlyArray<string>
   /** The line to write to stdin and then close, or null when the prompt goes in the arguments. */
-  readonly stdin: (prompt: string, images?: ReadonlyArray<ExternalImage>) => string | null
+  /** The CLI's input for one prompt; `uuid` names the message for a CLI that answers many (a warm Claude Code). */
+  readonly stdin: (prompt: string, images?: ReadonlyArray<ExternalImage>, uuid?: string) => string | null
   /**
    * The CLI receives the person's pictures (`ExternalProtocolArgs.images`, or the `images` its `stdin` gets). Absent means
    * it reads text only: the prompt names each picture and the `vision.look` tool instead.

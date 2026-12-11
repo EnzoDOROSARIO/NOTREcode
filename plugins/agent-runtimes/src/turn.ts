@@ -182,6 +182,8 @@ export interface TurnDeps {
   readonly keeperHome: string | null
   /** How long a server waits for its keeper to listen, and a keeper for a server to attach (`keeperAttachTimeoutMs`). */
   readonly keeperAttachTimeoutMs: number
+  /** Claude Code's warm sessions (`agent-runtimes.claudeSessions`): their limits, or null to run a CLI per turn. */
+  readonly warmSessions: { readonly idleMs: number; readonly backgroundPinMs: number; readonly maxWarmIdle: number } | null
 }
 
 /**
@@ -820,7 +822,18 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         ...(options.instructionsDirectory === null ? [] : [options.instructionsDirectory]),
       ]
       for (const directory of cleanup) keeperOwned.add(directory)
-      return { home: deps.keeperHome, runId, account: options.account, cleanup, attachTimeoutMs: deps.keeperAttachTimeoutMs, authorize: authorizeLaunch }
+      // A warm session answers each pending message on its own line; with none (a synthetic prompt) the turn runs alone.
+      const messages = deps.warmSessions === null ? [] : ExternalThreadHistory.linesOf(history, range)
+      const session = deps.warmSessions === null || messages.length === 0 ? undefined : { threadId: input.threadId, messages, ...deps.warmSessions }
+      return {
+        home: deps.keeperHome,
+        runId,
+        account: options.account,
+        cleanup,
+        attachTimeoutMs: deps.keeperAttachTimeoutMs,
+        authorize: authorizeLaunch,
+        session,
+      }
     }
 
     /**

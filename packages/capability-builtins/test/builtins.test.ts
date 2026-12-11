@@ -84,16 +84,24 @@ describe('the shared capability built-ins', () => {
     assert.isDefined(entry)
     if (entry?.configSchema === undefined) return
     const decode = Schema.decodeUnknownSync(entry.configSchema)
-    assert.deepStrictEqual(decode({}), { auth: 'oidc', mcpGateway: true, globalInstructions: true }, 'no auth setting bills the subscription')
-    assert.deepStrictEqual(decode({ auth: 'cli' }), { auth: 'cli', mcpGateway: true, globalInstructions: true }, 'an explicit cli stays explicit')
+    assert.deepStrictEqual(
+      decode({}),
+      { auth: 'oidc', mcpGateway: true, globalInstructions: true, claudeSessions: false },
+      'no auth setting bills the subscription',
+    )
+    assert.deepStrictEqual(
+      decode({ auth: 'cli' }),
+      { auth: 'cli', mcpGateway: true, globalInstructions: true, claudeSessions: false },
+      'an explicit cli stays explicit',
+    )
     assert.deepStrictEqual(
       decode({ auth: 'oidc', mcpGateway: false }),
-      { auth: 'oidc', mcpGateway: false, globalInstructions: true },
+      { auth: 'oidc', mcpGateway: false, globalInstructions: true, claudeSessions: false },
       'the MCP gateway turns off',
     )
     assert.deepStrictEqual(
-      decode({ globalInstructions: false }),
-      { auth: 'oidc', mcpGateway: true, globalInstructions: false },
+      decode({ globalInstructions: false, claudeSessions: false }),
+      { auth: 'oidc', mcpGateway: true, globalInstructions: false, claudeSessions: false },
       "a person's global instructions can be left out",
     )
   })

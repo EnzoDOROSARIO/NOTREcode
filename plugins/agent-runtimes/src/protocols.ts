@@ -58,6 +58,7 @@ const ClaudeModelUsage = Schema.Struct({
   outputTokens: Schema.Number,
   cacheReadInputTokens: Schema.optionalKey(Schema.Number),
   cacheCreationInputTokens: Schema.optionalKey(Schema.Number),
+  costUSD: Schema.optionalKey(Schema.Number),
 })
 
 const ClaudeLine = Schema.Union([
@@ -96,6 +97,8 @@ const ClaudeLine = Schema.Union([
     session_id: Schema.String,
     total_cost_usd: Schema.optionalKey(Schema.Number),
     modelUsage: Schema.optionalKey(Schema.Record(Schema.String, ClaudeModelUsage)),
+    /** The same ledger since the previous result of this process (claude 2.1.332): a warm CLI answers many turns. */
+    model_usage_since_last_result: Schema.optionalKey(Schema.Record(Schema.String, ClaudeModelUsage)),
     usage: Schema.optionalKey(
       Schema.Struct({
         input_tokens: Schema.Number,
@@ -196,11 +199,26 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
   const events: Array<ExternalEvent> = []
   const cost = value.total_cost_usd ?? 0
   const costMicros = Number.isFinite(cost) ? Math.max(0, Math.round(cost * 1_000_000)) : 0
+  const sinceLast = Object.values(value.model_usage_since_last_result ?? {})
   const ledger = Object.values(value.modelUsage ?? {})
   // A result's `usage` is its own segment only, and a turn with a background subagent prints two of them, while
   // `modelUsage` and `total_cost_usd` are the process's running totals, the subagent's work included (t3code reads the
   // same ledger): the turn records that total once.
-  if (ledger.length > 0) {
+  // A CLI that names what changed since its previous result is read by that: the running totals of a warm CLI span every
+  // turn it answered, and the deltas of one turn's results add up to the same total as its process ledger.
+  if (sinceLast.length > 0) {
+    const cached = sinceLast.reduce((sum, entry) => sum + Math.trunc(entry.cacheReadInputTokens ?? 0), 0)
+    const spent = sinceLast.reduce((sum, entry) => sum + (entry.costUSD ?? 0), 0)
+    events.push({
+      _tag: 'Usage',
+      provider: claudeCodeProtocolId,
+      model: null,
+      inputTokens: sinceLast.reduce((sum, entry) => sum + Math.trunc(entry.inputTokens) + Math.trunc(entry.cacheCreationInputTokens ?? 0), cached),
+      outputTokens: sinceLast.reduce((sum, entry) => sum + Math.trunc(entry.outputTokens), 0),
+      cachedTokens: cached,
+      costMicros: Number.isFinite(spent) ? Math.max(0, Math.round(spent * 1_000_000)) : 0,
+    })
+  } else if (ledger.length > 0) {
     const cached = ledger.reduce((sum, entry) => sum + Math.trunc(entry.cacheReadInputTokens ?? 0), 0)
     events.push({
       _tag: 'Usage',
@@ -420,18 +438,21 @@ const claudeArgs = (input: ExternalProtocolArgs) => [
   ...(input.sessionId === null ? [] : ['--resume', input.sessionId]),
 ]
 
-/** The stream-json user message: the prompt, then each picture as an image block (base64), as the Messages API takes it. */
-const claudeStdin = (prompt: string, images: ReadonlyArray<ExternalImage> = []) =>
-  `${JSON.stringify({
-    type: 'user',
-    message: {
-      role: 'user',
-      content: [
-        { type: 'text', text: prompt },
-        ...images.map(image => ({ type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.base64 } })),
-      ],
-    },
-  })}\n`
+/**
+ * The stream-json user message: the prompt, then each picture as an image block (base64), as the Messages API takes it.
+ * `uuid` names it, so a warm CLI's result says which message it answered (`user_message_uuids`).
+ */
+const claudeStdin = (prompt: string, images: ReadonlyArray<ExternalImage> = [], uuid?: string) => {
+  const message = {
+    role: 'user',
+    content: [
+      { type: 'text', text: prompt },
+      ...images.map(image => ({ type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.base64 } })),
+    ],
+  }
+  const line = uuid === undefined ? { type: 'user', message } : { type: 'user', message, uuid, session_id: '', parent_tool_use_id: null }
+  return `${JSON.stringify(line)}\n`
+}
 
 /** A permission ask Claude Code writes with `--permission-prompt-tool stdio` (recorded, claude 2.1.314). */
 const ClaudePermissionAsk = Schema.Struct({

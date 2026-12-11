@@ -14,6 +14,7 @@ import {
 import { agentQueueAdd } from '@maocode/agent-loop/queue'
 import { ThreadModelRoute } from '@maocode/agent-loop/contracts'
 import { EventBus } from '@maocode/events-bus'
+import { Host } from '@maocode/host'
 import { contribute, CurrentInvocation, definePlugin, Kernel, Verdict, whenLoaded } from '@maocode/kernel'
 import { RunStateConflict, runKind, runsCancel, runsGet, runsList, runsRecord, runsRecover, runsRetry, runsStart, type RunSummary } from '@maocode/runs'
 import { messagesSend, ThreadArchived, threadsGet } from '@maocode/threads/contracts'
@@ -27,6 +28,7 @@ import {
   ExternalAgentDefinition as ExternalAgentDefinitionSchema,
   type ExternalProtocol,
   agentExternalModels,
+  claudeCodeProtocolId,
   externalTurnKindOf,
   type ExternalModelCatalog,
   ExternalReasoningEffort,
@@ -56,6 +58,15 @@ const runsFailure = (error: { readonly _tag: string }) =>
   new AgentLoopFailure({ message: `runs failed: ${error._tag}`, hint: 'Inspect the run with runs.get or runs.list, then retry.' })
 
 const decodeTurnInput = Schema.decodeUnknownOption(ExternalTurnInput)
+
+/**
+ * How many idle warm Claude Code sessions this machine keeps by default: a quarter of its memory at ~150 MB each
+ * (dshfiles' figure, ⚠ not measured here yet), at least 1 and at most 16 (plans/work/claude-runtime.md D1.6).
+ */
+const warmIdleDefault = Effect.map(
+  Effect.flatMap(Effect.service(Host), host => host.totalMemory),
+  total => Math.min(16, Math.max(1, Math.floor(total / 4 / 150_000_000))),
+)
 
 /**
  * The installation's strict quota mode: a turn checks an account's own reading before it starts a CLI, waits on disk for
@@ -278,6 +289,16 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         remoteTurnTimeoutMs: definition.remoteTurnTimeoutMs ?? 14_400_000,
         /** Two minutes: a keeper on a loaded host (load 27 seen) took longer than 10 s to listen. */
         keeperAttachTimeoutMs: definition.keeperAttachTimeoutMs ?? 120_000,
+        warmSessions:
+          definition.claudeSessions === true && protocol.id === claudeCodeProtocolId
+            ? {
+                /** Ten minutes: dshfiles keeps 30, t3code 2, opencode 5 (plans/work/claude-runtime.md D1). */
+                idleMs: definition.claudeIdleMs ?? 600_000,
+                /** Four hours, as t3code pins a session that still runs background work. */
+                backgroundPinMs: definition.claudeBackgroundPinMs ?? 14_400_000,
+                maxWarmIdle: definition.maxWarmIdleSessions ?? (yield* warmIdleDefault),
+              }
+            : null,
         globalInstructions: definition.globalInstructions ?? true,
         mcpGateway: yield* McpGateway,
         plainChatRoot: yield* PlainChatRoot,

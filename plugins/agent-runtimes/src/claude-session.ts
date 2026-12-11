@@ -1,0 +1,85 @@
+import { Effect, FileSystem, Option, Path } from 'effect'
+import { KeeperClient } from './keeper/client.ts'
+
+/**
+ * The warm Claude Code sessions of this process (plans/work/claude-runtime.md D1): one `claude -p --input-format
+ * stream-json` per thread, account and launch generation, kept under its own keeper between turns. Off unless
+ * `agent-runtimes.claudeSessions` is on. The keeper reaps an idle one by itself (`idleMs`); this pool bounds how many idle
+ * ones stay warm, and never refuses or delays a turn: over the cap, the least recently used idle session is stopped first.
+ */
+
+/** FNV-1a, 64 bits, as hex: a stable, short name for a session's identity (thread, account, launch signature). */
+const fnv = (text: string) => {
+  let hash = 0xcbf29ce484222325n
+  for (const char of new TextEncoder().encode(text)) {
+    hash ^= BigInt(char)
+    hash = BigInt.asUintN(64, hash * 0x100000001b3n)
+  }
+  return hash.toString(16).padStart(16, '0')
+}
+
+/**
+ * The keeper id of a warm session: what the CLI is fixed to at spawn (its arguments, a resumed session aside, so a turn
+ * that resumes the same session reuses it), the thread and the account. Another signature is another generation.
+ */
+const keeperIdOf = (input: { readonly threadId: string; readonly account: string | null; readonly args: ReadonlyArray<string> }) => {
+  const signature: Array<string> = []
+  for (let index = 0; index < input.args.length; index += 1) {
+    if (input.args[index] === '--resume') {
+      index += 1
+      continue
+    }
+    signature.push(input.args[index] ?? '')
+  }
+  return `session-${fnv([input.threadId, input.account ?? '', ...signature].join('\u0000'))}`
+}
+
+/** When each warm session of this process last ended a turn, and the ones answering a turn now. */
+const lastUsed = new Map<string, number>()
+const inFlight = new Set<string>()
+
+const prefix = 'session-'
+
+/**
+ * Makes room for a new warm session: while `cap` or more idle ones run under this home, stop the least recently used
+ * idle one. A session answering a turn is never stopped; one this process never used (a previous server's) counts as
+ * the oldest.
+ */
+const makeRoom = Effect.fn('claude session make room')(function* (input: { readonly home: string; readonly cap: number }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directory = path.dirname(KeeperClient.recordOf({ path, home: input.home, runId: 'any' }))
+  const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+  const ids = names.filter(name => name.startsWith(prefix) && name.endsWith('.json')).map(name => name.slice(0, -'.json'.length))
+  const found = yield* Effect.forEach(
+    ids.filter(id => !inFlight.has(id)),
+    id =>
+      Effect.map(KeeperClient.find({ home: input.home, runId: id }), record => Option.map(record, live => ({ id, used: lastUsed.get(id) ?? 0, record: live }))),
+    { concurrency: 'unbounded' },
+  )
+  const idle = found.flatMap(each => (Option.isSome(each) ? [each.value] : []))
+  const oldestFirst = idle.toSorted((left, right) => left.used - right.used)
+  const over = Math.max(0, oldestFirst.length - Math.max(0, input.cap - 1))
+  yield* Effect.forEach(
+    oldestFirst.slice(0, over),
+    session =>
+      Effect.andThen(
+        KeeperClient.reap(session.record),
+        Effect.sync(() => lastUsed.delete(session.id)),
+      ),
+    {
+      discard: true,
+    },
+  )
+  return over
+})
+
+export const ClaudeSessions = {
+  keeperIdOf,
+  makeRoom,
+  begin: (id: string) => void inFlight.add(id),
+  end: (id: string, at: number) => {
+    inFlight.delete(id)
+    lastUsed.set(id, at)
+  },
+} as const

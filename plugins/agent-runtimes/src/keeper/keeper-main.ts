@@ -55,6 +55,9 @@ import {
 /** The keeper could not start serving: the turn's server reports it as a failed start and runs nothing. */
 class KeeperStartFailed extends Schema.TaggedError<KeeperStartFailed>()('KeeperStartFailed', { message: Schema.String, hint: Schema.String }) {}
 
+/** The stdout lines that move a warm session's background-task count: Claude Code's `task_started` and `task_notification`. */
+const decodeTaskLine = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ type: Schema.String, subtype: Schema.optionalKey(Schema.String) })))
+
 /** stderr kept for the run's reason line, like a CLI the server runs itself. */
 const stderrLines = 20
 
@@ -130,6 +133,7 @@ const program = Effect.gen(function* () {
       Stream.runForEach(line =>
         Effect.suspend(() => {
           lines.push(line)
+          if (spec.session !== null) countTasks(line)
           const seq = lines.length
           return Effect.andThen(appendSpool({ _tag: 'Line', seq, text: line }), SubscriptionRef.set(printed, seq))
         }),
@@ -165,6 +169,17 @@ const program = Effect.gen(function* () {
     return child
   })
 
+  /**
+   * The background tasks of a warm session's CLI still running (`task_started` minus `task_notification`): an idle reap
+   * waits for them, so a subagent outlives the turn that launched it.
+   */
+  let runningTasks = 0
+  const countTasks = (line: string) => {
+    const decoded = decodeTaskLine(line)
+    if (Option.isNone(decoded) || decoded.value.type !== 'system') return
+    if (decoded.value.subtype === 'task_started') runningTasks += 1
+    if (decoded.value.subtype === 'task_notification') runningTasks = Math.max(0, runningTasks - 1)
+  }
   const acked = yield* Ref.make(0)
   const finished = yield* Deferred.make<void>()
   /** Which connection is the attached server: each Hello takes the next number, and older sessions end on their own. */
@@ -195,7 +210,12 @@ const program = Effect.gen(function* () {
         )
         const send = (frame: KeeperFrame) => conn.write(encodeKeeperFrame(frame))
         const before = yield* Deferred.poll(spawned)
-        yield* send({ _tag: 'Welcome', acked: yield* Ref.get(acked), childPid: Option.isSome(before) ? ((yield* before.value)?.pid ?? null) : null })
+        yield* send({
+          _tag: 'Welcome',
+          acked: yield* Ref.get(acked),
+          childPid: Option.isSome(before) ? ((yield* before.value)?.pid ?? null) : null,
+          printed: lines.length,
+        })
         const listen = Effect.gen(function* () {
           while (true) {
             const decoded = decodeClientFrame(yield* Queue.take(frames))
@@ -226,7 +246,7 @@ const program = Effect.gen(function* () {
           }
           // The server closed the connection: the session ends, so the keeper counts it gone.
         }).pipe(Effect.catchCause(() => Effect.void))
-        let sent = hello.value.after
+        let sent = hello.value.after ?? lines.length
         const sendUpTo = (count: number) =>
           Effect.gen(function* () {
             while (sent < count) {
@@ -295,6 +315,31 @@ const program = Effect.gen(function* () {
   if (child !== null && (yield* Deferred.isDone(killed))) yield* Effect.forkScoped(stopCli(child))
   yield* Ref.set(lastSeen, yield* Clock.currentTimeMillis)
   if (child !== null) yield* writeRecord(child.pid)
+
+  /**
+   * A warm session outlives its turns: it stops once nobody attached for `idleMs` and no background task runs (or one ran
+   * past `backgroundPinMs`), by closing its CLI's stdin as an idle CLI expects, or when its CLI ended with nobody attached.
+   */
+  if (spec.session !== null) {
+    const session = spec.session
+    const idle = Effect.gen(function* () {
+      if ((yield* Ref.get(attached)) > 0) return false
+      if (yield* Deferred.isDone(ended)) return true
+      const quiet = (yield* Clock.currentTimeMillis) - (yield* Ref.get(lastSeen))
+      return quiet > session.idleMs && (runningTasks === 0 || quiet > session.backgroundPinMs)
+    }).pipe(Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: reap => reap }))
+    const how = yield* Effect.raceFirst(
+      Effect.as(idle, 'idle' as const),
+      Effect.as(Effect.andThen(Deferred.await(killed), Deferred.await(ended)), 'killed' as const),
+    )
+    if (how === 'idle' && child !== null && !(yield* Deferred.isDone(ended))) {
+      yield* Queue.end(input)
+      const closed = yield* Deferred.await(ended).pipe(Effect.timeoutOption('10 seconds'))
+      if (Option.isNone(closed)) yield* stopCli(child)
+    }
+    yield* spoolLock.withPermits(1)(fs.remove(spec.spool)).pipe(Effect.ignore)
+    return yield* leave
+  }
 
   // Nobody attached for too long: the server that owned this turn is gone and none took it over.
   const abandoned = Effect.gen(function* () {

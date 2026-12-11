@@ -4,7 +4,7 @@ import { makeOscScanner, type TerminalNotification } from '@maocode/inbox/osc'
 import { shellEnvironment } from '@maocode/tools-core/contracts'
 import { Secrets } from '@maocode/runtime-contracts/secrets'
 import { Host } from '@maocode/host'
-import { Cause, Effect, Exit, type FileSystem, Option, type Path, PlatformError, Queue, Redacted, Ref, type Schema, Stream } from 'effect'
+import { Cause, Clock, Effect, Exit, type FileSystem, Option, type Path, PlatformError, Queue, Redacted, Ref, Schema, Stream } from 'effect'
 import {
   ExternalAgentFailure,
   type ExternalEvent,
@@ -14,6 +14,7 @@ import {
   type McpGatewayServer,
 } from '@maocode/agent-runtime-contracts'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
+import { ClaudeSessions } from './claude-session.ts'
 import { KeeperTurns } from './keeper/turns.ts'
 import type { KeeperRecord } from './keeper/wire.ts'
 import { terminalEvents } from './protocol-commandcode.ts'
@@ -49,7 +50,31 @@ export interface KeeperOptions {
    * never ran a CLI. Absent: the CLI starts without a record.
    */
   readonly authorize?: Effect.Effect<void, ExternalAgentFailure> | undefined
+  /** Run the turn on the thread's warm session (`agent-runtimes.claudeSessions`) instead of a CLI of its own. */
+  readonly session?: WarmSession | undefined
 }
+
+/**
+ * A turn on a warm session: the thread it belongs to (with the account and the CLI's arguments, its identity), each
+ * pending message as its own line named by its id, and the session's limits.
+ */
+interface WarmSession {
+  readonly threadId: string
+  readonly messages: ReadonlyArray<{ readonly uuid: string; readonly text: string }>
+  readonly idleMs: number
+  readonly backgroundPinMs: number
+  /** Idle sessions kept warm under this home at most: over it, the least recently used idle one stops first. */
+  readonly maxWarmIdle: number
+}
+
+/** A Claude Code result names the messages it answered (`user_message_uuids`); a background task's wake names none. */
+const decodeAnswered = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ type: Schema.Literal('result'), user_message_uuids: Schema.optionalKey(Schema.Array(Schema.String)) })),
+)
+
+/** Whether a warm session's line is the result that answered every message of this turn. */
+const answeredTurn = (text: string, session: WarmSession) =>
+  Option.exists(decodeAnswered(text), result => session.messages.every(message => result.user_message_uuids?.includes(message.uuid) === true))
 
 export interface ProcessRequest<E> {
   readonly binary: string
@@ -392,11 +417,33 @@ export const runExternalProcess = <E>(
         Effect.gen(function* () {
           if (keeper.spooled !== undefined) return yield* spooled(keeper.spooled)
           const host = yield* Host
+          const session = keeper.session
+          // A warm session's keeper is the thread's, named by its identity, and outlives this turn; any other is this run's.
+          const keeperId =
+            session === undefined
+              ? keeper.runId
+              : ClaudeSessions.keeperIdOf({ threadId: session.threadId, account: keeper.account, args: [...request.extraArgs, ...args] })
+          const warm = session === undefined ? Option.none<KeeperRecord>() : yield* KeeperClient.find({ home: keeper.home, runId: keeperId })
+          // A warm CLI already running takes this turn's lines on its stdin; a new one gets them with its launch.
+          const reused = Option.exists(warm, each => each.childPid !== null)
+          const lines =
+            session === undefined
+              ? null
+              : session.messages
+                  .map((message, index) => request.protocol.stdin(message.text, index === session.messages.length - 1 ? images : [], message.uuid) ?? '')
+                  .join('')
+          if (session !== undefined && Option.isNone(warm)) yield* ClaudeSessions.makeRoom({ home: keeper.home, cap: session.maxWarmIdle })
+          if (session !== undefined) {
+            ClaudeSessions.begin(keeperId)
+            yield* Effect.addFinalizer(() => Clock.currentTimeMillis.pipe(Effect.map(at => ClaudeSessions.end(keeperId, at))))
+          }
           const record =
             keeper.existing ??
+            Option.getOrUndefined(warm) ??
             (yield* KeeperClient.start(spawner, {
               home: keeper.home,
-              runId: keeper.runId,
+              runId: keeperId,
+              session: session === undefined ? null : { idleMs: session.idleMs, backgroundPinMs: session.backgroundPinMs },
               binary: request.binary,
               args: [...request.extraArgs, ...args],
               cwd: request.cwd,
@@ -407,12 +454,12 @@ export const runExternalProcess = <E>(
               cleanup: [...keeper.cleanup],
               account: keeper.account,
             }))
-          KeeperTurns.hold(keeper.runId)
+          KeeperTurns.hold(keeperId)
           const kill = yield* Ref.make<Effect.Effect<void>>(Effect.void)
-          yield* Effect.addFinalizer(() => Effect.sync(() => KeeperTurns.release(keeper.runId)))
+          yield* Effect.addFinalizer(() => Effect.sync(() => KeeperTurns.release(keeperId)))
           // Leaving before the CLI ended stops it unless this server handed the turn over. It runs inside the
           // connection's own scope, before that scope closes the socket: a Kill written after it is never delivered.
-          const stopUnlessHandedOver = Effect.suspend(() => (KeeperTurns.handedOver(keeper.runId) ? Effect.void : Effect.flatten(Ref.get(kill)))).pipe(
+          const stopUnlessHandedOver = Effect.suspend(() => (KeeperTurns.handedOver(keeperId) ? Effect.void : Effect.flatten(Ref.get(kill)))).pipe(
             // A keeper that died with its socket never answers the write: leaving the turn must not wait on it.
             Effect.timeout('5 seconds'),
             Effect.ignore,
@@ -422,12 +469,20 @@ export const runExternalProcess = <E>(
             authorize: keeper.authorize ?? Effect.void,
             // The prompt goes with the launch, so a server that dies right after it cannot leave the CLI without one. A CLI
             // that asks keeps its stdin open: each answer is written through the keeper, and the turn's end closes it.
-            launch: { input: stdin, end: prompt === undefined },
+            // A warm session keeps its stdin open across turns: only the session's idle reap closes it.
+            launch: lines === null ? { input: stdin, end: prompt === undefined } : { input: lines, end: false },
+            after: reused ? null : 0,
+            until: session === undefined ? undefined : text => answeredTurn(text, session),
             onConnected: controls =>
               Effect.gen(function* () {
                 yield* Ref.set(kill, controls.kill)
+                if (lines !== null && reused) yield* controls.write(lines)
                 if (prompt === undefined) return
-                yield* Stream.fromQueue(answers).pipe(Stream.runForEach(controls.write), Effect.andThen(controls.endInput), Effect.forkScoped)
+                yield* Stream.fromQueue(answers).pipe(
+                  Stream.runForEach(controls.write),
+                  Effect.andThen(session === undefined ? controls.endInput : Effect.void),
+                  Effect.forkScoped,
+                )
               }),
             onAttached: attached =>
               Effect.andThen(
