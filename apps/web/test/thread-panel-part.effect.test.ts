@@ -80,7 +80,60 @@ const QuestionHost = hostWith('ThreadPanelQuestionHost', model => ({
   threadView: { ...model.threadView, runId: 'run-1', busy: true, answerWait: true },
 }))
 
+/** A run that failed: its Retry card is the thread's state now. */
+const failed = (model: ThreadPanelModel): ThreadPanelModel => ({
+  ...model,
+  runControl: { ...model.runControl, runId: 'run-1', state: 'failed', reason: 'ExternalAgentFailure: no claude account can take a strict turn' },
+  threadView: { ...model.threadView, runId: 'run-1' },
+})
+const FailedHost = hostWith('ThreadPanelFailedHost', failed)
+/** The same failed thread, replayed: the scrubber sits on an earlier point of its history. */
+const ReplayHost = hostWith('ThreadPanelReplayHost', model => {
+  const live = failed(model)
+  return {
+    ...live,
+    threadView: {
+      ...live.threadView,
+      scrub: {
+        status: 'ready',
+        reason: '',
+        markers: [],
+        through: 0,
+        at: '',
+        playing: false,
+        speed: 1,
+        skipIdle: true,
+        zoom: { from: 0, to: 1 },
+        filter: { actor: '', file: '' },
+        messages: [],
+        follow: null,
+      },
+    },
+  }
+})
+
+const mountWith = (host: typeof FailedHost, scene: string) =>
+  Effect.gen(function* () {
+    const kernel = Layer.succeed(KernelClient, KernelClient.of((yield* SceneKernel.make({ scene, fixtures: [] })).client))
+    const element = document.createElement('div')
+    document.body.append(element)
+    yield* Effect.addFinalizer(() => Effect.sync(() => element.remove()))
+    yield* BrowserHost.mountEffect(host, {}, element, { head: false }).pipe(Effect.provide(Layer.provideMerge(ThreadPanelPart.layer, kernel)))
+    return element
+  })
+
 describe('the thread panel part drawn by an Effect UI host', () => {
+  // Owner 2026-12-11: replaying a thread still showed its live failure and Retry at every point of the history.
+  it.effect("a replay draws the thread at the scrubbed point, without the run's live failure card", () =>
+    Effect.gen(function* () {
+      const live = yield* mountWith(FailedHost, 'thread-panel-failed')
+      yield* appeared(live, '[data-ui-item="core:run-control"] [data-run-control-island]')
+      const replayed = yield* mountWith(ReplayHost, 'thread-panel-replay')
+      yield* appeared(replayed, '[data-ui-item="core:timeline"]')
+      assert.isNull(replayed.querySelector('[data-ui-item="core:run-control"] [data-run-control-island]'), 'no live run card in a replay')
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('draws the header ids, mounts the timeline and the composer card, and resets the header facts for another thread', () =>
     Effect.gen(function* () {
       const scene = yield* SceneKernel.make({ scene: 'thread-panel-part', fixtures: [] })

@@ -1532,14 +1532,18 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                 wrap: toThreadView,
                                 userMessagesOnly: model.turnScope === 'users',
                               }),
+                            // The card is the run's state now (a failure and its Retry, an approval): a replay shows the thread
+                            // at the scrubbed point, which the live state is not part of (owner 2026-12-11).
                             'core:run-control': () =>
-                              RunControlPart.view(h, model.runControl, {
-                                call: pendingCall(model.threadView),
-                                panel: inputs.panel,
-                                mayDecide: ThreadAccess.may(model.threadView.rights, 'approve'),
-                                threadId: model.threadView.threadId,
-                                wrap: message => inputs.wrap(fromRunControl(message)),
-                              }),
+                              scrub !== null
+                                ? null
+                                : RunControlPart.view(h, model.runControl, {
+                                    call: pendingCall(model.threadView),
+                                    panel: inputs.panel,
+                                    mayDecide: ThreadAccess.may(model.threadView.rights, 'approve'),
+                                    threadId: model.threadView.threadId,
+                                    wrap: message => inputs.wrap(fromRunControl(message)),
+                                  }),
                             'core:review': () =>
                               ReviewCardPart.view(h, model.reviewCard, { panel: inputs.panel, wrap: message => inputs.wrap(fromReviewCard(message)) }),
                             'core:holds': () =>
