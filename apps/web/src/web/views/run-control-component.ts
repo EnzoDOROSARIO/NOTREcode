@@ -120,6 +120,18 @@ const declaredOf = (facts: RunControlFacts): ReadonlyArray<DeclaredAnswer> | nul
         }),
       ) ?? null)
 
+/**
+ * The command a CLI's ask names in the sentence it parked with (`codex wants to run shell — $ ls · in /work` → `ls`), or
+ * `null` when the sentence names none: the wait never stores the call's arguments.
+ */
+const commandOfReason = (reason: string): string | null => {
+  const marker = reason.indexOf(' — $ ')
+  if (marker === -1) return null
+  const rest = reason.slice(marker + 5)
+  const where = rest.lastIndexOf(' · in ')
+  return where === -1 ? rest : rest.slice(0, where)
+}
+
 const countingDown = (facts: typeof RunControlModel.Type): boolean =>
   facts.state === 'waiting' && facts.pendingWait?.reason !== undefined && facts.pendingWait.until !== null
 
@@ -527,7 +539,15 @@ export const RunControl = RunControlDef.make({
     // that joined after the call was asked has no call yet, yet the wait's request says arguments exist.
     const operation = facts.call?.operation ?? pending.request?.tool ?? ''
     const cwd = pending.request?.cwd ?? null
-    const reading = describeApproval({ operation, label: facts.call?.tool ?? pending.request?.tool ?? 'this tool', input: facts.call?.input ?? {}, cwd })
+    // A CLI's ask (`codex wants to run shell — $ ls · in /work`) names its command: a page that joined after the ask has
+    // no call row, so the card previews the command from that sentence.
+    const askedCommand = commandOfReason(pending.reason)
+    const reading = describeApproval({
+      operation,
+      label: facts.call?.tool ?? (askedCommand === null ? (pending.request?.tool ?? 'this tool') : 'Run'),
+      input: facts.call?.input ?? (askedCommand === null ? {} : { command: askedCommand }),
+      cwd,
+    })
     // The command or the file the call acts on leads the title, as Claude Code's prompt does; only a decider reads it (D24).
     const targetText = facts.mayDecide ? reading.target || (facts.call?.target ?? '') : ''
     // A declared wait (a question the agent asks) is not a call to read: the sentence it parked with is the title.
@@ -597,7 +617,12 @@ export const RunControl = RunControlDef.make({
           ]
     // The sentence the run parked with repeats the title ("The agent wants to run fs.write — …"): only the why after
     // the dash is news.
-    const why = declared !== null ? '' : pending.reason.includes(' — ') ? pending.reason.slice(pending.reason.indexOf(' — ') + 3) : pending.reason
+    const why =
+      declared !== null || askedCommand !== null
+        ? ''
+        : pending.reason.includes(' — ')
+          ? pending.reason.slice(pending.reason.indexOf(' — ') + 3)
+          : pending.reason
     // ⌘/Ctrl+Enter answers with the card's main button: Allow once, or the primary answer a declared wait offers.
     const primaryIndex = declared === null ? -1 : declared.findIndex(each => each.primary)
     // A question answered in place sends with Send when it has one (several choices); its own words go in the composer.

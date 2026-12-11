@@ -66,6 +66,24 @@ import { cliQuestionTool } from './tool-views.ts'
 
 const participantIdOf = (agent: string) => `agent:${agent}`
 
+const AskedCommand = Schema.Struct({
+  command: Schema.optionalKey(Schema.Union([Schema.String, Schema.Array(Schema.String)])),
+  cwd: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
+
+/**
+ * The sentence an ask parks with, which every terminal prints as the approval prompt: a command ask names the command
+ * line and where it runs (`codex wants to run shell — $ ls · in /work`), because the arguments are never stored with
+ * the wait and a terminal has no row to read them from.
+ */
+const askedReason = (input: { readonly agent: string; readonly request: PermissionRequest; readonly root: string }) => {
+  const head = `${input.agent} wants to run ${input.request.tool}`
+  const asked = Option.getOrUndefined(Schema.decodeUnknownOption(AskedCommand)(input.request.input))
+  const command = typeof asked?.command === 'string' ? asked.command : asked?.command?.join(' ')
+  if (command === undefined || command.trim() === '') return head
+  return `${head} — $ ${command.replaceAll(/\s+/gu, ' ').trim()} · in ${asked?.cwd ?? input.root}`
+}
+
 /** The words of a model id: `claude-opus-5-5` holds `opus`; a provider prefix (`claude/opus`) is not one of them. */
 const modelWords = (model: string) => (model.split('/').at(-1) ?? model).split(/[-_.\s]+/u)
 
@@ -362,7 +380,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         ? undefined
         : (request: PermissionRequest) => {
             const asked = { tool: request.tool, input: request.input, cwd: root.root, agent: input.agent }
-            const reason = `${input.agent} wants to run ${request.tool}`
+            const reason = askedReason({ agent: input.agent, request, root: root.root })
             const rememberKey = [input.threadId, input.agent, request.tool, input.user.id].join('\u0000')
             if (deps.remembered.has(rememberKey)) return Effect.succeed(true)
             // The card points at the call's row (its command or diff), as the agent loop's own approvals do.

@@ -698,6 +698,8 @@ describe('codex app-server: a runtime that names the protocol', () => {
             const parked = yield* kernel.invoke(runsGet, { runId: started.runId })
             assert.strictEqual(parked.pendingApproval?.request?.tool, 'shell')
             assert.strictEqual(parked.pendingApproval?.request?.agent, 'codex-app')
+            // Every terminal prints this sentence as its prompt: it names the command and where it runs.
+            assert.strictEqual(parked.pendingApproval?.reason, 'codex-app wants to run shell — $ ls · in /work')
             yield* kernel.invoke(runsApprove, { runId: started.runId })
             const settled = yield* kernel.stream(runsWatch, { runId: started.runId }).pipe(
               Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'completed'),

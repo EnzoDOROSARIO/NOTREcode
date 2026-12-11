@@ -135,6 +135,28 @@ describe('the run control card draws the run the thread panel publishes', () => 
     }),
   )
 
+  // QA 2026-12-11 codex-b row A: a Codex shell ask read only "codex wants to run shell" on a page that joined after it.
+  it.effect('a CLI command ask shows its command inside the card, with or without the call row', () =>
+    Effect.gen(function* () {
+      const pendingApproval = {
+        key: 'cli:item_1_2:abc',
+        reason: "codex wants to run shell — $ /bin/bash -lc 'echo HI-T' · in /work/app",
+        request: { tool: 'shell', agent: 'codex', cwd: '/work/app', digest: 'd-1' },
+      }
+      const late = yield* opened('rc-cli-late', { ...parked, pendingApproval, call: null })
+      late.expect(Locator.attr('id', 'approval-title')).toHaveText('Run')
+      late.expect(Locator.attr('id', 'approval-preview')).toHaveText("$/bin/bash -lc 'echo HI-T'")
+      late.expect(Locator.attr('id', 'approval-reason')).toBeAbsent()
+      const live = yield* opened('rc-cli-live', {
+        ...parked,
+        pendingApproval,
+        call: { tool: 'Run', summary: "command /bin/bash -lc 'echo HI-T'", operation: 'shell', input: { command: "/bin/bash -lc 'echo HI-T'" } },
+      })
+      live.expect(Locator.attr('id', 'approval-preview')).toHaveText("$/bin/bash -lc 'echo HI-T'")
+      live.expect(Locator.attr('id', 'approval-reason')).toBeAbsent()
+    }),
+  )
+
   it.effect('an answer on its way keeps both buttons waiting, and a failed run leaves its reason under another tab’s ids', () =>
     Effect.gen(function* () {
       const s = yield* opened('rc-other', { ...parked, scope: 'rc-other', answering: true })
