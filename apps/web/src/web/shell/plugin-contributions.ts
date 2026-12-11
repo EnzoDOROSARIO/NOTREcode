@@ -20,44 +20,56 @@ interface PluginVersions {
   readonly plugins: ReadonlyArray<{ readonly id: string; readonly version: string }>
 }
 
-export const makePluginContributions = (registry: ShellRegistry) => (generation: PluginVersions) =>
-  Effect.gen(function* () {
-    const client = yield* KernelClient
-    const [{ uiContributions }, { pluginsList }, { PluginUi }] = yield* Effect.promise(() =>
-      Promise.all([import('@maocode/runtime-contracts/ui'), import('@maocode/plugin-manager/contracts'), import('@maocode/docklayout/sources')]),
-    )
-    const [entries, plugins] = yield* Effect.all([client.invoke(uiContributions, {}), client.invoke(pluginsList, {}).pipe(Effect.orElseSucceed(() => []))], {
-      concurrency: 'unbounded',
+const importModules = () =>
+  Promise.all([import('@maocode/runtime-contracts/ui'), import('@maocode/plugin-manager/contracts'), import('@maocode/docklayout/sources')])
+
+export const makePluginContributions = (registry: ShellRegistry) => {
+  // Fetched while the socket connects, not once it has: the first load waited on these chunks after connecting. A
+  // failed fetch is asked again by the next load.
+  let modules = importModules()
+  modules.catch(() => undefined)
+  const loaded = () => modules.catch(() => (modules = importModules()))
+  return (generation: PluginVersions) =>
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const [{ uiContributions }, { pluginsList }, { PluginUi }] = yield* Effect.promise(loaded)
+      // The page needs each plugin's status and grants, not its setup checks: those are Settings' to run.
+      const [entries, plugins] = yield* Effect.all(
+        [client.invoke(uiContributions, {}), client.invoke(pluginsList, { onboarding: false }).pipe(Effect.orElseSucceed(() => []))],
+        {
+          concurrency: 'unbounded',
+        },
+      )
+      const enabled = plugins.flatMap(plugin => (plugin.status === 'enabled' ? [plugin.id] : []))
+      // What a slot item that reads an operation may draw on: a control whose list plugin is off leaves its field to the
+      // generic control (golden rule 1), and one whose plugin is on loads as the page's plugin UI does.
+      pageOperations.provide(new Set(plugins.filter(plugin => plugin.status === 'enabled').flatMap(plugin => plugin.exposes)))
+      PluginUi.syncContributions({
+        registry,
+        versions: generation.plugins,
+        entries,
+        builtins: {},
+        // The specifier lookup and the not-exposed wrapper load with the first island opened, not with the page.
+        // The generated specifier table (`web/plugin-islands.gen.ts`) is a chunk of its own, fetched with the first plugin
+        // island a page opens, through `ViewTables` so a newer build's table replaces it without a reload.
+        island: entry => {
+          ViewTables.drewPlugin(entry)
+          return ViewTables.plugins().then(loaders => import('./plugin-island.ts').then(module => module.pluginIsland({ entry, loaders, registry })))
+        },
+        // A prebuilt island (a plugin the page does not bundle) reads the page's own modules: the table loads with the first one.
+        lend: () => import('./lend-modules.ts').then(module => module.lendPageModules()),
+        effectUi: pluginEffectUi,
+        invoke: client.invoke,
+        invokeById: client.invokeById,
+        // `api.stream`: the page's one stream channel, by id (a module holds no contract), resumed and shared like the shell's.
+        streamById: (operation, input) => client.stream(encodedOperation(operation, 'subscription'), input),
+        icons: name => (isMask(name) ? iconMasks[name] : undefined),
+        grants: PluginUi.grantTable(plugins),
+        // `api.toast`: the thread list draws the page's one toast, from this same store.
+        toast: toasts.show,
+        // `api.dialog` and a frame's `mao.ask`: the page's one dialog, in the asking plugin's name.
+        dialogs: pageDialogs,
+      })
+      return { entries: entries.length, enabled }
     })
-    const enabled = plugins.flatMap(plugin => (plugin.status === 'enabled' ? [plugin.id] : []))
-    // What a slot item that reads an operation may draw on: a control whose list plugin is off leaves its field to the
-    // generic control (golden rule 1), and one whose plugin is on loads as the page's plugin UI does.
-    pageOperations.provide(new Set(plugins.filter(plugin => plugin.status === 'enabled').flatMap(plugin => plugin.exposes)))
-    PluginUi.syncContributions({
-      registry,
-      versions: generation.plugins,
-      entries,
-      builtins: {},
-      // The specifier lookup and the not-exposed wrapper load with the first island opened, not with the page.
-      // The generated specifier table (`web/plugin-islands.gen.ts`) is a chunk of its own, fetched with the first plugin
-      // island a page opens, through `ViewTables` so a newer build's table replaces it without a reload.
-      island: entry => {
-        ViewTables.drewPlugin(entry)
-        return ViewTables.plugins().then(loaders => import('./plugin-island.ts').then(module => module.pluginIsland({ entry, loaders, registry })))
-      },
-      // A prebuilt island (a plugin the page does not bundle) reads the page's own modules: the table loads with the first one.
-      lend: () => import('./lend-modules.ts').then(module => module.lendPageModules()),
-      effectUi: pluginEffectUi,
-      invoke: client.invoke,
-      invokeById: client.invokeById,
-      // `api.stream`: the page's one stream channel, by id (a module holds no contract), resumed and shared like the shell's.
-      streamById: (operation, input) => client.stream(encodedOperation(operation, 'subscription'), input),
-      icons: name => (isMask(name) ? iconMasks[name] : undefined),
-      grants: PluginUi.grantTable(plugins),
-      // `api.toast`: the thread list draws the page's one toast, from this same store.
-      toast: toasts.show,
-      // `api.dialog` and a frame's `mao.ask`: the page's one dialog, in the asking plugin's name.
-      dialogs: pageDialogs,
-    })
-    return { entries: entries.length, enabled }
-  })
+}

@@ -88,6 +88,11 @@ describe('plugin manager', () => {
             assert.deepInclude(greeter, { kind: 'installed', status: 'enabled', version: '1.0.0', name: 'Greeter', configurable: true, onboarding: 1 })
             assert.deepStrictEqual(greeter?.exposes, ['greet.say'])
             assert.deepInclude(
+              (yield* kernel.invoke(pluginsList, { onboarding: false })).find(plugin => plugin.id === 'greeter'),
+              { status: 'enabled', onboarding: 0 },
+              'the page boot reads status and grants without running any setup check',
+            )
+            assert.deepInclude(
               listed.find(plugin => plugin.id === 'threads'),
               { kind: 'builtin', status: 'enabled' },
             )

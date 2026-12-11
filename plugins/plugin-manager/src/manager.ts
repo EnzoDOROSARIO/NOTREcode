@@ -541,7 +541,7 @@ export const makeManager = (options: ManagerOptions) =>
         return { summary, steps }
       })
 
-    const list = (input: { readonly query?: string | undefined }) =>
+    const list = (input: { readonly query?: string | undefined; readonly onboarding?: boolean | undefined }) =>
       Effect.gen(function* () {
         const collected = yield* collectShared
         const byPlugin = yield* exposedBy(collected.kernel)
@@ -552,7 +552,10 @@ export const makeManager = (options: ManagerOptions) =>
             ? collected.known
             : collected.known.filter(each => `${each.id} ${each.manifest.name ?? ''} ${each.description}`.toLowerCase().includes(query))
         // Each plugin's onboarding checks are kernel reads: four plugins at a time, the answer in `known` order.
-        return yield* Effect.forEach(known, each => Effect.map(summarize(collected, each, byPlugin, state), result => result.summary), { concurrency: 4 })
+        // `onboarding: false` reads as a check does: the steps are left out, so no plugin's check runs.
+        return yield* Effect.forEach(known, each => Effect.map(summarize(collected, each, byPlugin, state), result => result.summary), { concurrency: 4 }).pipe(
+          Effect.provideService(CheckingOnboarding, input.onboarding === false || (yield* CheckingOnboarding)),
+        )
       })
 
     /** The UI every loaded plugin adds, as `ui.contributions` lists it; none when no plugin serves that operation. */

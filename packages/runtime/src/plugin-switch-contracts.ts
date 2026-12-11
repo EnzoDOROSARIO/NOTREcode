@@ -174,7 +174,12 @@ export const pluginsList = defineOperation({
   kind: 'query',
   description:
     'Every plugin: built-in, installed and hot, with status (enabled, settings-only, disabled, failed, pending), version, source, the operations it exposes and may call, unmet requirements and diagnostics. `query` filters by id, name or description.',
-  input: Schema.Struct({ query: Schema.optionalKey(Schema.String) }),
+  input: Schema.Struct({
+    query: Schema.optionalKey(Schema.String),
+    onboarding: Schema.optionalKey(Schema.Boolean).annotate({
+      description: "false skips each enabled plugin's setup checks (every `onboarding` count reads 0): the quicker read a page booting its views takes.",
+    }),
+  }),
   output: Schema.Array(PluginSummary),
   error: PluginManagerError,
 })
