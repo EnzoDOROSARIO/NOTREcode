@@ -88,6 +88,11 @@ export class ExternalReceipt {
   /** How much of the CLI's own text a receipt keeps: a failure is one diagnostic, not the page a gateway answered with. */
   static readonly textLimit = 2_000
 
+  /** The way out a turn whose outcome is uncertain names: read what happened, then the fresh turn on this thread and agent. */
+  static freshTurnHint(input: { readonly threadId: string; readonly agent: string }): string {
+    return freshTurnHint(input)
+  }
+
   /** The intent one drive records: a fresh nonce, so two drives of one run are two dispatches and never one. */
   static dispatch(input: { readonly agent: string; readonly threadId: string; readonly fenced: boolean }): ExternalTurnIntent {
     return { nonce: crypto.randomUUID(), agent: input.agent, threadId: input.threadId, fenced: input.fenced }

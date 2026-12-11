@@ -324,6 +324,15 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               key: `cli:${request.callId}:${approvalDigest(asked).slice(0, 12)}`,
               request: asked,
               live: true,
+              // The CLI that asked died (its keeper was killed): the card is withdrawn instead of waiting for an answer that
+              // can reach nobody, and the turn reports the cut.
+              settledElsewhere:
+                request.gone === undefined
+                  ? undefined
+                  : Effect.as(request.gone, {
+                      by: 'agent-runtimes',
+                      rejected: `the ${input.agent} CLI that asked ended before anyone answered, so no answer can reach it`,
+                    }),
             }).pipe(
               Effect.provideService(RunScope, scope),
               Effect.map(decision => decision._tag === 'Approved'),
@@ -1057,6 +1066,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               askPermission,
               askQuestion,
               editsAllowed: mode === 'auto-edit',
+              freshTurnHint: ExternalReceipt.freshTurnHint({ threadId: input.threadId, agent: input.agent }),
               exportDir,
               // A worker's snapshot has none of the projects this machine's person added.
               directories: local ? projectDirectories : [],

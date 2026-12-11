@@ -73,13 +73,14 @@ export interface RunScopeShape {
    *
    * `settledElsewhere` ends the same wait from another surface the person answered instead (a question the CLI asked):
    * once it succeeds, the wait is approved by whoever it names, exactly as a `runs.approve` would, and the run is back to
-   * `running`.
+   * `running`. With `rejected`, it ends the wait as a `runs.reject` with that reason would: what asked is gone (the CLI
+   * died with its keeper), so no answer can reach it and the card must not keep waiting.
    */
   readonly liveApproval: (
     key: string,
     reason: string,
     request: ApprovalRequestInput,
-    settledElsewhere?: Effect.Effect<{ readonly by: string }>,
+    settledElsewhere?: Effect.Effect<SettledElsewhere> | undefined,
   ) => Effect.Effect<ApprovalDecision, RunControl>
   readonly nextWaitKey: Effect.Effect<string>
   /**
@@ -252,6 +253,12 @@ export interface AwaitApprovalOptions {
   readonly request?: ApprovalRequestInput
 }
 
+/** How a live wait ended on another surface: approved by `by`, or rejected by `by` with the reason in `rejected`. */
+export interface SettledElsewhere {
+  readonly by: string
+  readonly rejected?: string
+}
+
 /** The tool call an approval is asked for, before the run digests it. */
 export interface ApprovalRequestInput {
   readonly tool: string
@@ -279,12 +286,12 @@ export function awaitApproval(
     readonly key: string
     readonly request: ApprovalRequestInput
     readonly live: true
-    readonly settledElsewhere?: Effect.Effect<{ readonly by: string }>
+    readonly settledElsewhere?: Effect.Effect<SettledElsewhere> | undefined
   },
 ): Effect.Effect<ApprovalDecision, RunControl, RunScope>
 export function awaitApproval(
   reason: string,
-  options: AwaitApprovalOptions & { readonly live?: true; readonly settledElsewhere?: Effect.Effect<{ readonly by: string }> } = {},
+  options: AwaitApprovalOptions & { readonly live?: true; readonly settledElsewhere?: Effect.Effect<SettledElsewhere> | undefined } = {},
 ): Effect.Effect<ApprovalDecision | { readonly by: string }, RunControl, RunScope> {
   return Effect.gen(function* () {
     const scope = yield* RunScope

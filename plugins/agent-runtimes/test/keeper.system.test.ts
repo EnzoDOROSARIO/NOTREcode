@@ -339,4 +339,59 @@ describe('a turn that asks, under a keeper', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     40_000,
   )
+
+  /**
+   * l-q3-stuck: the keeper of a CLI that asked was SIGKILLed while the person had not answered yet. The drive kept its
+   * lease and the approval card kept waiting for an answer nothing could read; an approve then left the run `running`
+   * forever, its drive blocked writing to the dead connection, and the `mao chat` holding it ignored SIGTERM.
+   */
+  it.live(
+    'a keeper killed while its CLI asks withdraws the card and settles the run as delivery uncertain, with the fresh-start command',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const host = yield* Host
+        const dirs = yield* scratch
+        yield* session(
+          { ...dirs, mode: 'claude', keepers: true, plugins: [approvalsPlugin({ defaultMode: 'ask' })] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'keeper killed while asking' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'write hello' }] })
+            const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code' })
+            yield* kernel.stream(runsWatch, { runId: started.runId }).pipe(
+              Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'waitingApproval'),
+              Stream.take(1),
+              Stream.runDrain,
+            )
+            const record = Option.getOrThrow(
+              Option.flatMap(
+                yield* Effect.option(fs.readFileString(KeeperClient.recordOf({ path, home: dirs.home, runId: started.runId }))),
+                decodeKeeperRecord,
+              ),
+            )
+            // Nothing this case started outlives it (golden rule 13), the orphaned CLI included.
+            yield* Effect.addFinalizer(() =>
+              record.childPid === null ? Effect.void : host.signal({ pid: record.childPid, signal: 'SIGKILL' }).pipe(Effect.ignore),
+            )
+            yield* host.signal({ pid: record.pid, signal: 'SIGKILL' })
+
+            // A bound for a loaded shared host, not a speed claim: the drive notices the closed connection at once.
+            const settled = yield* kernel.stream(runsWatch, { runId: started.runId }).pipe(
+              Stream.filter(entry => entry.event._tag === 'Lifecycle' && (entry.event.state === 'failed' || entry.event.state === 'completed')),
+              Stream.runHead,
+              Effect.timeout('20 seconds'),
+            )
+            assert.isTrue(Option.isSome(settled), 'the run settled instead of waiting on a CLI that is gone')
+            const run = yield* kernel.invoke(runsGet, { runId: started.runId })
+            assert.strictEqual(run.state, 'failed')
+            assert.include(run.reason ?? '', 'delivery uncertain')
+            assert.include(run.reason ?? '', `"threadId":"${thread.id}","agent":"claude-code","freshSession":true`)
+            assert.isNull(run.pendingApproval, 'no approval card is left waiting')
+          }).pipe(Effect.scoped),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    40_000,
+  )
 })

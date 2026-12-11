@@ -184,6 +184,8 @@ export interface ProcessRequest<E> {
   readonly askQuestion?: ((question: CliQuestion) => Effect.Effect<CliAnswer>) | undefined
   /** With `askPermission`: the thread's mode lets file edits run unasked (`auto-edit`), so only commands ask. */
   readonly editsAllowed?: boolean
+  /** The way out a turn names when its CLI died while it waited on an answer: the fresh turn on this thread and agent. */
+  readonly freshTurnHint?: string | undefined
   /** The reasoning effort the turn asks for (`ExternalProtocolArgs.effort`); the CLI's own default when null or absent. */
   readonly effort?: ExternalReasoningEffort | null
   /** Registers the way to stop the CLI and its process id (null when it runs on another machine), before it can produce output. */
@@ -283,6 +285,8 @@ export interface PermissionRequest {
   readonly callId: string
   readonly tool: string
   readonly input: Schema.Json
+  /** Completes once the CLI that asked can no longer read the answer (it or its keeper ended): the ask is withdrawn. */
+  readonly gone?: Effect.Effect<void> | undefined
 }
 
 /**
@@ -353,6 +357,8 @@ export const runExternalProcess = <E>(
       /** The event that closes this protocol's turn (`terminalEvents`), or undefined for one whose stream has no such line. */
       const closing = terminalEvents.get(request.protocol.id)
       const answered = yield* Ref.make(false)
+      /** Done once the CLI can no longer read its stdin: it exited, or its keeper's connection closed. */
+      const cliGone = yield* Deferred.make<void>()
       const handleLine = (line: string, replay = false, key?: string) =>
         Effect.gen(function* () {
           if (prompt !== undefined && ask !== undefined) {
@@ -361,7 +367,16 @@ export const runExternalProcess = <E>(
               // An ask an earlier server acknowledged was answered by it: the CLI does not wait on it twice.
               if (replay) return
               // The CLI waits on this answer: the person decides on the run's approval card.
-              const allowed = yield* ask({ callId: asked.value.callId, tool: asked.value.tool, input: asked.value.input })
+              const allowed = yield* ask({ callId: asked.value.callId, tool: asked.value.tool, input: asked.value.input, gone: Deferred.await(cliGone) })
+              // The CLI died while it waited (its keeper was killed): nothing reads an answer, and a write to that
+              // connection never returns, so the turn ends here instead of driving a run nobody can finish.
+              if (yield* Deferred.isDone(cliGone))
+                return yield* new ExternalAgentFailure({
+                  message: `delivery uncertain: the ${request.binary} that asked to run ${asked.value.tool} ended before the answer reached it, so the turn was cut short`,
+                  hint:
+                    request.freshTurnHint ??
+                    'Read what already happened (`mao runs show <runId>`), then start the turn again in a new CLI session: agent.run with `freshSession: true` sends the last message of the thread again.',
+                })
               yield* Queue.offer(answers, prompt.answer(asked.value, allowed))
               return
             }
@@ -459,6 +474,7 @@ export const runExternalProcess = <E>(
           Effect.map(exitCode => ({ exitCode: Number(exitCode), signal: null })),
           // A signal death (agent.interrupt killed the group) is an outcome, not a crash: the run decides what it means.
           Effect.catchIf(PlatformError.isPlatformError, error => Effect.succeed({ exitCode: null, signal: error.message })),
+          Effect.tap(Deferred.succeed(cliGone, undefined)),
         )
         const [exit] = yield* Effect.all([exited, drain(handle.stdout), collectStderr], { concurrency: 'unbounded' })
         return exit
@@ -587,6 +603,7 @@ export const runExternalProcess = <E>(
             onConnected: controls =>
               Effect.gen(function* () {
                 yield* Ref.set(kill, controls.kill)
+                yield* Effect.forkScoped(Effect.andThen(controls.ended, Deferred.succeed(cliGone, undefined)))
                 if (lines !== null && reused && wake === undefined && resume === undefined) {
                   // A warm CLI's turn starts after the lines it printed so far: recorded before its messages go out.
                   if (session?.onStart !== undefined) yield* session.onStart({ keeperId, after: controls.printed, uuids: turnUuids })

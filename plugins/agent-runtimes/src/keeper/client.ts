@@ -1,6 +1,6 @@
 import { ExternalAgentFailure } from '@maocode/agent-runtime-contracts'
 import { Host } from '@maocode/host'
-import { Cause, Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Schedule, type Scope, Stream } from 'effect'
+import { Cause, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Schedule, type Scope, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import {
   decodeKeeperFrame,
@@ -35,6 +35,8 @@ interface KeeperControls {
   readonly kill: Effect.Effect<void>
   readonly write: (text: string) => Effect.Effect<void>
   readonly endInput: Effect.Effect<void>
+  /** Completes once the keeper's connection closed: its CLI can no longer read anything this server writes. */
+  readonly ended: Effect.Effect<void>
 }
 
 /** What a keeper's spool holds: its CLI's lines, the highest one a server acknowledged, and how the CLI ended if it did. */
@@ -158,10 +160,11 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
   const socket = yield* dialKeeper(options.record.port)
   const conn = yield* socketLines(socket)
   const frames = yield* Queue.unbounded<string, Cause.Done>()
+  const ended = yield* Deferred.make<void>()
   yield* conn.lines.pipe(
     Stream.runForEach(line => Queue.offer(frames, line)),
     // End, not shut down: a frame that arrived just before the peer closed (a Kill) is still read.
-    Effect.ensuring(Queue.end(frames)),
+    Effect.ensuring(Effect.andThen(Queue.end(frames), Deferred.succeed(ended, undefined))),
     Effect.forkScoped,
   )
   const closed = keeperFailure('the keeper of this turn closed the connection before the CLI ended')
@@ -187,6 +190,7 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
       kill,
       write: text => conn.write(encodeClientFrame({ _tag: 'Write', text })),
       endInput: conn.write(encodeClientFrame({ _tag: 'EndInput' })),
+      ended: Deferred.await(ended),
     })
   if (welcome.childPid !== null) yield* options.onAttached({ childPid: welcome.childPid, kill })
   while (true) {

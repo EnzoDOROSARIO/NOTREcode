@@ -557,7 +557,8 @@ const makeEngine = (options: {
               live: true,
             })
             // An answer given on another surface approves this same wait, recorded as the signal `runs.approve` records,
-            // so the loop below applies it like any other answer; a card answered first makes this record nothing.
+            // so the loop below applies it like any other answer; a card answered first makes this record nothing. A
+            // rejection there (what asked is gone) is recorded as `runs.reject` records it.
             if (settledElsewhere !== undefined)
               yield* Effect.forkScoped(
                 settledElsewhere.pipe(
@@ -565,8 +566,8 @@ const makeEngine = (options: {
                     journal.recordSignal({
                       runId,
                       signalId: `answer:${key}:${view().approvalRequests}`,
-                      kind: 'approve',
-                      payload: { key, by: answered.by, reason: 'answered' },
+                      kind: answered.rejected === undefined ? 'approve' : 'reject',
+                      payload: { key, by: answered.by, reason: answered.rejected ?? 'answered' },
                     }),
                   ),
                   Effect.andThen(PubSub.publish(wake, undefined)),
