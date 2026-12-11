@@ -1320,6 +1320,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * is interpreted. A replay answers `external` from this row, so the drive that resumes a run settles exactly as the
      * drive that ran it did — one usage row, one session, one failure, no second CLI.
      */
+    // A page that did not send this turn follows it from its first step, as it follows a native turn's (web `StartedRun`).
+    if (scope.mode !== 'replay') yield* deps.publish({ _tag: 'StepStarted', runId, threadId: input.threadId, step: (yield* Ref.get(step)) + 1 })
     const receipt: ExternalTurnReceipt = yield* activity(
       externalStep,
       () =>

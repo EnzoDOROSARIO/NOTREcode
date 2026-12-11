@@ -1,5 +1,5 @@
 import { assert, describe } from '@effect/vitest'
-import { agentInterrupt, agentRun, agentsGet, agentSteer, agentsList } from '@maocode/agent-loop'
+import { agentEvents, agentInterrupt, agentRun, agentsGet, agentSteer, agentsList, isAgentProgress } from '@maocode/agent-loop'
 import { agentQueueList } from '@maocode/agent-loop/queue'
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { inboxList } from '@maocode/inbox/contracts'
@@ -128,6 +128,34 @@ describe.concurrent('external agent runtimes', () => {
             Stream.runHead,
           )
           assert.deepStrictEqual(yield* listed(), [['and a follow-up', 'queued']])
+        }),
+      ),
+    spawns(1),
+  )
+
+  live(
+    'a claude-code turn says on agent.events that it started, so a page that did not send it shows it running',
+    () =>
+      withSession('hang', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('work forever')
+          const started = yield* Effect.forkChild(
+            kernel.stream(agentEvents, { threadId }).pipe(
+              Stream.filter(isAgentProgress),
+              Stream.map(delivery => delivery.event),
+              Stream.filter(event => event._tag === 'StepStarted'),
+              Stream.runHead,
+              Effect.timeoutOption('5 seconds'),
+            ),
+            { startImmediately: true },
+          )
+          const run = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code' })
+          const step = yield* Fiber.join(started)
+          yield* kernel.invoke(agentInterrupt, { runId: run.runId })
+          assert.isTrue(step._tag === 'Some' && step.value._tag === 'Some', 'no StepStarted reached agent.events while the turn ran')
+          if (step._tag !== 'Some' || step.value._tag !== 'Some') return
+          assert.deepInclude(step.value.value, { runId: run.runId, threadId, step: 1 })
         }),
       ),
     spawns(1),
