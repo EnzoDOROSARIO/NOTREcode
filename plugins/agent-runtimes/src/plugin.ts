@@ -443,6 +443,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           if (run.started.kept !== true) ledger.record(run.started.pid, run.runId)
         },
         keeperHome,
+        remembered: new Map(),
         unregister: runId => {
           const pid = cliProcesses.get(runId)?.pid
           if (pid !== undefined) ledger.forget(pid)

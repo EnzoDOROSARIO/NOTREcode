@@ -112,6 +112,9 @@ const CodexUsage = Schema.Struct({
 })
 
 const ItemCompleted = Schema.Struct({ item: CodexItem })
+/** The ask Codex sends before a command or a patch runs: the item it is about, and the command line when it has one. */
+const CallAsked = Schema.Struct({ itemId: Schema.String, command: Schema.optionalKey(Schema.NullOr(Schema.String)) })
+const decodeCallAsked = Schema.decodeUnknownOption(CallAsked)
 const ThreadStarted = Schema.Struct({ threadId: Schema.String })
 const TurnCompleted = Schema.Struct({
   turn: Schema.Struct({ id: Schema.optionalKey(Schema.String), status: Schema.optionalKey(Schema.String) }),
@@ -128,6 +131,7 @@ const decodeTurnCompleted = Schema.decodeUnknownOption(TurnCompleted)
 const decodeTurnError = Schema.decodeUnknownOption(TurnError)
 const decodeThreadReply = Schema.decodeUnknownOption(ThreadReply)
 const decodeTurnStarted = Schema.decodeUnknownOption(Schema.Struct({ turn: Schema.Struct({ id: Schema.String }) }))
+const decodeFields = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
 
 /**
  * A normal end, which nobody needs to hear about: the owner closed the fiber (an interruption), or a producer finished
@@ -167,7 +171,7 @@ const itemEvents = (item: typeof CodexItem.Type): ReadonlyArray<ExternalEvent> =
     ]
   if (item.type === 'fileChange')
     return [
-      { _tag: 'ToolCall', callId: item.id, tool: 'file_change', input: { changes: item.changes } },
+      { _tag: 'ToolCall', callId: item.id, tool: 'file_change', input: fileChangeInput(item.changes) },
       { _tag: 'ToolResult', callId: item.id, output: { status: item.status ?? null }, isError: item.status === 'failed' },
     ]
   if (item.type === 'mcpToolCall')
@@ -183,6 +187,39 @@ const itemEvents = (item: typeof CodexItem.Type): ReadonlyArray<ExternalEvent> =
     ]
   return [{ _tag: 'ToolCall', callId: item.id, tool: 'web_search', input: { query: item.query ?? null } }]
 }
+
+const FileChanges = Schema.Array(Schema.Struct({ path: Schema.String, diff: Schema.optionalKey(Schema.String) }))
+const decodeFileChanges = Schema.decodeUnknownOption(FileChanges)
+
+/**
+ * A patch's arguments as a row and a card read them: the files it touches (`path`) and one diff of them all (`diff`,
+ * each file's own after its path), beside Codex's own `changes`.
+ */
+const fileChangeInput = (changes: Schema.Json): Record<string, Schema.Json> =>
+  Option.match(decodeFileChanges(changes), {
+    onNone: () => ({ changes }),
+    onSome: files => ({
+      path: files.map(file => file.path).join(', '),
+      diff: files.map(file => `${file.path}\n${file.diff ?? ''}`).join('\n'),
+      changes,
+    }),
+  })
+
+/**
+ * A started call as its row, before it runs: the command line or the patch (path, kind and diff per file), so the row
+ * and the approval card show what is asked, the way Claude's `tool_use` arrives before its permission prompt.
+ */
+const startedCall = (item: typeof CodexItem.Type): ExternalEvent | null => {
+  if (item.type === 'commandExecution') return { _tag: 'ToolCall', callId: item.id, tool: 'shell', input: { command: item.command } }
+  if (item.type === 'fileChange') return { _tag: 'ToolCall', callId: item.id, tool: 'file_change', input: fileChangeInput(item.changes) }
+  return null
+}
+
+/** The approval asks about a command or a patch, whose call the turn shows before it asks. */
+const callApprovals = new Set(['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'])
+
+/** How long an ask waits for its call's row; an older server that announces no row is asked about after it anyway. */
+const rowGrace = '2 seconds'
 
 /** How long a turn told to stop (`turn/interrupt`) gets to end itself before its server is killed. */
 const interruptGrace = '3 seconds'
@@ -331,6 +368,8 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
           ),
         )
       const messages = yield* Queue.unbounded<ServerMessage, ExternalAgentFailure>()
+      /** The calls each `item/started` announced, by item id: an ask about one of them reads the patch it would apply. */
+      const startedItems = new Map<string, typeof CodexItem.Type>()
       const exitCode = yield* Ref.make<number | null>(null)
       const stderr = yield* Ref.make<ReadonlyArray<string>>([])
       const failure = (what: string) =>
@@ -367,17 +406,30 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
               // A line this protocol cannot decode is a diagnostic, not a failure: a newer server may add methods.
               if (Option.isNone(decoded)) return
               const message = decoded.value
+              if (message.method === 'item/started') {
+                const started = decodeItemCompleted(message.params)
+                if (Option.isSome(started)) startedItems.set(started.value.item.id, started.value.item)
+              }
               // A request (an `id` and a `method`) is answered before it is queued: the server's turn waits on the reply.
-              if (message.id !== undefined && message.method !== undefined)
+              if (message.id !== undefined && message.method !== undefined) {
+                const asked = callApprovals.has(message.method) ? decodeCallAsked(message.params) : Option.none()
+                const item = Option.isSome(asked) ? startedItems.get(asked.value.itemId) : undefined
+                // A command is asked about before Codex starts its item: its row goes out first, so the card has a call to show.
+                if (Option.isSome(asked) && item === undefined && typeof asked.value.command === 'string') {
+                  const announced = { id: asked.value.itemId, type: 'commandExecution' as const, command: asked.value.command }
+                  startedItems.set(announced.id, announced)
+                  yield* Queue.offer(messages, { method: 'item/started', params: { item: announced } })
+                }
+                // A patch ask carries no patch: the one its `item/started` announced is what the person approves.
+                const params =
+                  item?.type === 'fileChange'
+                    ? { ...Option.getOrElse(decodeFields(message.params), () => ({})), ...fileChangeInput(item.changes) }
+                    : message.params
                 yield* write({
                   id: message.id,
-                  ...(yield* answerServerRequest(
-                    { permission: options.permissions?.ask, question: options.question },
-                    message.id,
-                    message.method,
-                    message.params,
-                  )),
+                  ...(yield* answerServerRequest({ permission: options.permissions?.ask, question: options.question }, message.id, message.method, params)),
                 })
+              }
               yield* Queue.offer(messages, message)
             }),
           ),
@@ -470,6 +522,19 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
       const nextId = yield* Ref.make(2)
       /** The turn running now and the signal of its end, so a stop interrupts that turn before it kills the server. */
       const running = yield* Ref.make<{ readonly turnId: string; readonly ended: Deferred.Deferred<void> } | null>(null)
+      /** Calls whose row went out when they started: their completion adds the result, never the call again. */
+      const announced = new Set<string>()
+      const turnEvents = (message: ServerMessage): ReadonlyArray<ExternalEvent> => {
+        if (message.method === 'item/started') {
+          const started = decodeItemCompleted(message.params)
+          const call = Option.isSome(started) ? startedCall(started.value.item) : null
+          if (call === null || call._tag !== 'ToolCall' || announced.has(call.callId)) return []
+          announced.add(call.callId)
+          return [call]
+        }
+        const events = notificationEvents(message) ?? []
+        return events.filter(event => event._tag !== 'ToolCall' || !announced.has(event.callId))
+      }
 
       const turn = (prompt: string, images: ReadonlyArray<ExternalImage> = []): Stream.Stream<ExternalEvent, ExternalAgentFailure> =>
         Stream.unwrap(
@@ -487,7 +552,7 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
                 message.method === 'turn/completed' ? Ref.set(end, 'completed') : message.method === 'error' ? Ref.set(end, 'reported') : Effect.void,
               ),
               Stream.takeUntil(endsTurn),
-              Stream.map(message => notificationEvents(message) ?? []),
+              Stream.map(turnEvents),
               Stream.flattenIterable,
               Stream.ensuring(Effect.andThen(Ref.set(running, null), Deferred.succeed(ended, undefined))),
             )
@@ -541,6 +606,23 @@ export const runCodexAppServerTurn = <E>(
   Effect.gen(function* () {
     const killed = yield* Ref.make(false)
     const events = yield* Ref.make(0)
+    /** The calls whose row the thread has, by id: an ask about a command or a patch is posted after its row, never before. */
+    const rows = new Map<string, Deferred.Deferred<void>>()
+    const rowOf = (callId: string) => {
+      const known = rows.get(callId)
+      if (known !== undefined) return known
+      const made = Deferred.makeUnsafe<void>()
+      rows.set(callId, made)
+      return made
+    }
+    const ask = request.askPermission
+    const askAfterRow =
+      ask === undefined
+        ? undefined
+        : (asked: PermissionRequest) =>
+            asked.tool === 'shell' || asked.tool === 'file_change'
+              ? Effect.andThen(Deferred.await(rowOf(asked.callId)).pipe(Effect.timeout(rowGrace), Effect.ignore), ask(asked))
+              : ask(asked)
     const turn = Effect.scoped(
       Effect.gen(function* () {
         const server = yield* codexAppServerThread({
@@ -552,7 +634,7 @@ export const runCodexAppServerTurn = <E>(
           model: request.model,
           threadId: request.sessionId,
           fullAccess: request.fullAccess,
-          permissions: request.askPermission === undefined ? undefined : { ask: request.askPermission, edits: request.editsAllowed === true },
+          permissions: askAfterRow === undefined ? undefined : { ask: askAfterRow, edits: request.editsAllowed === true },
           question: request.askQuestion,
           register: started => request.register({ kill: Effect.andThen(Ref.set(killed, true), started.kill), pid: started.pid }),
           unregister: request.unregister,
@@ -560,7 +642,7 @@ export const runCodexAppServerTurn = <E>(
         yield* Stream.runForEach(server.turn(request.prompt, request.images ?? []), event =>
           Effect.andThen(
             Ref.update(events, count => count + 1),
-            request.onEvents([event]),
+            Effect.andThen(request.onEvents([event]), event._tag === 'ToolCall' ? Deferred.succeed(rowOf(event.callId), undefined) : Effect.void),
           ),
         )
       }),

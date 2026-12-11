@@ -62,10 +62,32 @@ const destructive = /\brm\s+-[a-z]*[rf]|\bgit\s+(push\s+.*--force|reset\s+--hard
 
 const scalar = (value: typeof Schema.Json.Type): string => (typeof value === 'string' ? value : JSON.stringify(value))
 
+/** A unified diff's lines, signed as they read: `+`/`-` for a change, the headers and context unsigned. */
+const diffLines = (diff: string): ReadonlyArray<PreviewLine> =>
+  (diff.endsWith('\n') ? diff.slice(0, -1) : diff).split('\n').map((line): PreviewLine => {
+    if (line.startsWith('+') && !line.startsWith('+++')) return { sign: '+', text: line.slice(1) }
+    if (line.startsWith('-') && !line.startsWith('---')) return { sign: '-', text: line.slice(1) }
+    return { sign: ' ', text: line }
+  })
+
+/**
+ * Any other tool's arguments: a `diff` reads as the change it makes, a `command` as the line it runs, the rest as
+ * key-values. The names are the arguments' own, whatever tool or CLI sends them (Codex's `file_change` and `shell`).
+ */
 const genericLines = (input: typeof Schema.Json.Type): ReadonlyArray<PreviewLine> => {
   const fields = decodeFields(input)
   if (fields._tag === 'None') return []
-  return Object.entries(fields.value).flatMap(([key, value]) => lines(`${key}: ${scalar(value)}`, ' '))
+  const diff = fields.value['diff']
+  if (typeof diff === 'string' && diff !== '') return diffLines(diff)
+  const command = fields.value['command']
+  const [first = '', ...rest] = typeof command === 'string' ? command.split('\n') : []
+  const ran: ReadonlyArray<PreviewLine> = first === '' ? [] : [{ sign: '$', text: first }, ...rest.map(line => ({ sign: ' ' as const, text: line }))]
+  return [
+    ...ran,
+    ...Object.entries(fields.value)
+      .filter(([key]) => ran.length === 0 || key !== 'command')
+      .flatMap(([key, value]) => lines(`${key}: ${scalar(value)}`, ' ')),
+  ]
 }
 
 export const describeApproval = (options: {

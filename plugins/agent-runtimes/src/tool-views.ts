@@ -13,7 +13,7 @@ export const cliActivity = {
 /** The rows `codexEvents` and the app-server post (`shell`, `file_change`, `web_search`). */
 export const codexToolViews: ReadonlyArray<ExternalToolView> = [
   { tool: 'shell', label: 'Run', summary: ['{input.command}'], result: ['exit {output.exitCode}', '{output.status}'], activity: cliActivity.ran },
-  { tool: 'file_change', label: 'Edit', result: ['{output.status}'], activity: cliActivity.edited },
+  { tool: 'file_change', label: 'Edit', summary: ['{input.path}'], result: ['{output.status}'], activity: cliActivity.edited },
   { tool: 'web_search', label: 'Search the web', summary: ['{input.query}'], activity: cliActivity.searched },
 ]
 

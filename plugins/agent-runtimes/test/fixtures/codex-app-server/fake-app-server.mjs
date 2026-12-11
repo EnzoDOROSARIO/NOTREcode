@@ -14,6 +14,8 @@ const argv = process.argv.slice(2)
 
 const crashes = argv.includes('--fake-crash')
 const asksApproval = argv.includes('--fake-approval')
+/** `--fake-patch-approval`: announces a file change (`item/started`, with its diff) and asks before applying it. */
+const asksPatch = argv.includes('--fake-patch-approval')
 /**
  * `--fake-long-command`: the turn starts a command that never ends on its own; `turn/interrupt` ends it as interrupted,
  * unless `--fake-ignore-interrupt`. `--fake-ignore-term` survives SIGTERM, the way codex-cli drains a running command.
@@ -144,6 +146,17 @@ const runTurn = (id, params) => {
     completedItem(threadId, turnId, { id: `item_${seen.turns}_say`, type: 'agentMessage', text: 'running sleep 90' })
     notify('item/started', { threadId, turnId, item })
     running = { threadId, turnId, item }
+    return
+  }
+  if (asksPatch) {
+    const itemId = `item_${seen.turns}_patch`
+    const changes = [{ path: 'math.js', kind: { type: 'update', move_path: null }, diff: '@@ -1 +1,2 @@\n+export const sub = (a, b) => a - b;\n' }]
+    notify('item/started', { threadId, turnId, item: { id: itemId, type: 'fileChange', changes, status: 'inProgress' } })
+    pending.set(approvalRequestId, answer => {
+      completedItem(threadId, turnId, { id: itemId, type: 'fileChange', changes, status: answer === 'accept' ? 'completed' : 'declined' })
+      finishTurn(threadId, turnId, prompt, answer)
+    })
+    write({ id: approvalRequestId, method: 'item/fileChange/requestApproval', params: { threadId, turnId, itemId, startedAtMs: 0, reason: null } })
     return
   }
   if (asksApproval) {

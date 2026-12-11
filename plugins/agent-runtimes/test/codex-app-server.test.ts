@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentEvents, agentInterrupt, agentRun, isAgentProgress } from '@maocode/agent-loop'
+import { messagesSend } from '@maocode/threads/contracts'
 import { questionsAnswer, questionsList } from '@maocode/agent-loop/questions'
 import type { ExternalEvent } from '@maocode/agent-runtime-contracts'
 import { Kernel } from '@maocode/kernel'
@@ -152,8 +153,10 @@ describe('codex app-server: one process per thread', () => {
     Effect.gen(function* () {
       const session = yield* serverOf({ mode: ['--fake-approval'] })
       const events = yield* eventsOfTurn(session, 'listed')
-      // The server only finishes the turn once it has the client's decision, and the decision is a decline.
-      assert.deepStrictEqual(tagsOf(events), ['Session', 'Text', 'ToolCall', 'ToolResult', 'Usage'])
+      // The server only finishes the turn once it has the client's decision, and the decision is a decline. The asked
+      // command's row goes out before the ask, once: its completion adds only the result.
+      assert.deepStrictEqual(tagsOf(events), ['Session', 'ToolCall', 'Text', 'ToolResult', 'Usage'])
+      assert.deepStrictEqual(events[1], { _tag: 'ToolCall', callId: 'item_1_2', tool: 'shell', input: { command: 'ls' } })
       assert.match(textsOf(events).join('\n'), /decision:decline/)
     }),
   )
@@ -173,6 +176,49 @@ describe('codex app-server: one process per thread', () => {
       assert.deepStrictEqual(asked, [
         { callId: 'item_1_2', tool: 'shell', input: { command: 'ls', cwd: '/work', reason: 'fake codex app-server: run ls in the workspace' } },
       ])
+    }),
+  )
+
+  live('shows the command it asks about before the ask, so the card has a call to show', () =>
+    Effect.gen(function* () {
+      const seen: Array<ExternalEvent> = []
+      const asking = yield* Deferred.make<ReadonlyArray<ExternalEvent>>()
+      const session = yield* serverOf({
+        mode: ['--fake-approval'],
+        permissions: { edits: false, ask: () => Effect.andThen(Deferred.await(asking), Effect.succeed(true)) },
+      })
+      const turn = yield* session.turn('listed').pipe(
+        Stream.tap(event =>
+          Effect.andThen(
+            Effect.sync(() => seen.push(event)),
+            event._tag === 'ToolCall' ? Effect.suspend(() => Deferred.succeed(asking, [...seen])) : Effect.void,
+          ),
+        ),
+        Stream.runDrain,
+        Effect.forkChild,
+      )
+      // The ask answers only once the row is out: a row that came with the completion would hang this turn.
+      const before = yield* Deferred.await(asking)
+      yield* Fiber.join(turn)
+      assert.deepStrictEqual(tagsOf(before), ['Session', 'ToolCall'])
+    }),
+  )
+
+  live('asks about a patch with the diff its item/started announced, and posts its row once', () =>
+    Effect.gen(function* () {
+      const asked: Array<PermissionRequest> = []
+      const session = yield* serverOf({
+        mode: ['--fake-patch-approval'],
+        permissions: { edits: false, ask: request => Effect.sync(() => asked.push(request)).pipe(Effect.as(true)) },
+      })
+      const events = yield* eventsOfTurn(session, 'add sub')
+      const changes = [{ path: 'math.js', kind: { type: 'update', move_path: null }, diff: '@@ -1 +1,2 @@\n+export const sub = (a, b) => a - b;\n' }]
+      // The card reads the file and its diff; Codex's own `changes` ride along.
+      const input = { path: 'math.js', diff: 'math.js\n@@ -1 +1,2 @@\n+export const sub = (a, b) => a - b;\n', changes }
+      assert.deepStrictEqual(asked, [{ callId: 'item_1_patch', tool: 'file_change', input: { startedAtMs: 0, reason: null, ...input } }])
+      const calls = events.filter(event => event._tag === 'ToolCall' && event.callId === 'item_1_patch')
+      assert.deepStrictEqual(calls, [{ _tag: 'ToolCall', callId: 'item_1_patch', tool: 'file_change', input }])
+      assert.isTrue(events.some(event => event._tag === 'ToolResult' && event.callId === 'item_1_patch' && !event.isError))
     }),
   )
 
@@ -660,6 +706,62 @@ describe('codex app-server: a runtime that names the protocol', () => {
             assert.lengthOf(settled, 1)
             // The fake server finishes the turn with the decision it was handed, on the process that asked.
             assert.match(textOf(yield* messagesOf(threadId)), /approval:untrusted sandbox:read-only[^]*decision:accept/)
+          }),
+        )
+      }),
+    ),
+  )
+
+  live('the card names the asked call, and Allow for this thread lets the next ask of that tool run unasked', () =>
+    Effect.flatMap(scratch, dirs =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        const fixture = yield* fixtureOf(path)
+        return yield* session(
+          {
+            ...dirs,
+            mode: 'protocols',
+            plugins: [approvalsPlugin({ defaultMode: 'ask' })],
+            providers: [
+              {
+                definition: {
+                  id: 'codex-app',
+                  description: 'Codex through its app-server.',
+                  protocol: 'codex-app-server',
+                  binary: process.execPath,
+                  args: [fixture, '--fake-approval'],
+                },
+                protocols: [],
+              },
+            ],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('list the files')
+            // The card binds to the call's row (`ApprovalNeeded` with its id): that row carries the command.
+            const needed = yield* Effect.forkChild(
+              kernel.stream(agentEvents, { threadId }).pipe(
+                Stream.filter(isAgentProgress),
+                Stream.map(delivery => delivery.event),
+                Stream.filter(event => event._tag === 'ToolCalled' || event._tag === 'ApprovalNeeded'),
+                Stream.take(2),
+                Stream.runCollect,
+              ),
+              { startImmediately: true },
+            )
+            const first = yield* kernel.invoke(agentRun, { threadId, agent: 'codex-app' })
+            yield* statesUntil(first.runId, 'waitingApproval')
+            const [called, asked] = yield* Fiber.join(needed)
+            assert.deepInclude(called ?? {}, { _tag: 'ToolCalled', callId: 'item_1_2', operationId: 'shell', input: { command: 'ls' } })
+            assert.deepInclude(asked ?? {}, { _tag: 'ApprovalNeeded', callId: 'item_1_2' })
+            const parked = yield* kernel.invoke(runsGet, { runId: first.runId })
+            yield* kernel.invoke(runsApprove, { runId: first.runId, approval: parked.pendingApproval?.key ?? '', remember: 'thread' })
+            yield* statesUntil(first.runId, 'completed')
+            yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'list them again' }] })
+            const second = yield* kernel.invoke(agentRun, { threadId, agent: 'codex-app' })
+            // Codex asks again (its own policy did not change); the thread's allowance answers without a card.
+            assert.deepStrictEqual(yield* statesUntil(second.runId, 'completed'), ['queued', 'running', 'completed'])
+            assert.match(textOf(yield* messagesOf(threadId)), /resumes:1 turn:1 approval:untrusted[^]*decision:accept/)
           }),
         )
       }),

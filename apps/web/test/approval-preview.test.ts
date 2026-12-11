@@ -53,6 +53,22 @@ describe('the approval card’s reading of a parked call', () => {
     )
   })
 
+  it('another tool’s diff reads as its change and its command as the line it runs (Codex’s file_change and shell)', () => {
+    const diff = 'math.js\n@@ -1 +1,2 @@\n const add = (a, b) => a + b;\n+export const sub = (a, b) => a - b;\n'
+    const edit = describeApproval({ operation: 'file_change', label: 'Edit', input: { changes: [{ path: 'math.js', diff: '' }], diff }, cwd: null })
+    assert.deepStrictEqual(edit.lines, [
+      { sign: ' ', text: 'math.js' },
+      { sign: ' ', text: '@@ -1 +1,2 @@' },
+      { sign: ' ', text: ' const add = (a, b) => a + b;' },
+      { sign: '+', text: 'export const sub = (a, b) => a - b;' },
+    ])
+    const run = describeApproval({ operation: 'shell', label: 'Run', input: { command: 'sleep 90 && echo SLEPT', description: 'wait' }, cwd: null })
+    assert.deepStrictEqual(run.lines, [
+      { sign: '$', text: 'sleep 90 && echo SLEPT' },
+      { sign: ' ', text: 'description: wait' },
+    ])
+  })
+
   it('any other tool reads by its title with its arguments as lines; a redacted call previews nothing', () => {
     const other = describeApproval({ operation: 'fixture.journal', label: 'Fixture journal', input: { note: 'one' }, cwd: null })
     assert.deepInclude(other, { verb: 'Fixture journal', target: '', risk: null })
