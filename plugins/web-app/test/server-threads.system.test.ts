@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { agentRun, agentSteer } from '@maocode/agent-loop/contracts'
+import { hostWhere } from '@maocode/host-open/contracts'
 import { CallerGrant, contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape, withInvocation } from '@maocode/kernel'
 import { threadsAccess } from '@maocode/members/contracts'
 import { usageThreadRoutes } from '@maocode/observability/contracts'
@@ -40,8 +41,12 @@ const asked: Array<readonly [string, unknown]> = []
 const bWork = definePlugin({
   id: 'fixture-b-work',
   version: '1.0.0',
-  operations: [agentRun, agentSteer, runsList, threadsAccess, usageThreadRoutes],
+  operations: [agentRun, agentSteer, runsList, threadsAccess, usageThreadRoutes, hostWhere],
   setup: Effect.succeed([
+    contribute(hostWhere).impl({
+      name: 'b',
+      run: () => Effect.succeed({ machine: 'b-host', folder: '/srv/b-proj', name: 'b-proj', editor: 'Zed' }),
+    }),
     contribute(usageThreadRoutes).impl({
       name: 'b',
       run: () =>
@@ -91,8 +96,9 @@ const bWork = definePlugin({
 const aWork = definePlugin({
   id: 'fixture-a-work',
   version: '1.0.0',
-  operations: [agentRun, agentSteer, runsList, runsGet, threadsAccess, usageThreadRoutes],
+  operations: [agentRun, agentSteer, runsList, runsGet, threadsAccess, usageThreadRoutes, hostWhere],
   setup: Effect.succeed([
+    contribute(hostWhere).impl({ name: 'a', run: () => Effect.die('ran on A') }),
     contribute(usageThreadRoutes).impl({ name: 'a', run: () => Effect.die('ran on A') }),
     contribute(runsGet).impl({ name: 'a', run: () => Effect.die('ran on A') }),
     contribute(agentRun).impl({ name: 'a', run: () => Effect.die('ran on A') }),
@@ -125,6 +131,7 @@ const serveB = (kernel: KernelShape, port: number) =>
         runsList.id,
         threadsAccess.id,
         usageThreadRoutes.id,
+        hostWhere.id,
         threadsWatch.id,
       ],
       port,
@@ -404,6 +411,14 @@ describe("fleet threads: acting on a paired server's thread", () => {
         answer.routes.map(route => [route.account, route.model, route.turns]),
         [['claude-work · b', 'claude-code/opus', 1]],
       )
+    }),
+  )
+
+  scenario("the Where card names B's machine and folder, and offers no editor of this machine", ({ a, b }) =>
+    Effect.gen(function* () {
+      const onB = yield* b.invoke(threadsCreate, { title: 'There on B' }).pipe(withInvocation(owner))
+      const where = yield* a.invoke(hostWhere, { thread: `server:b/${onB.id}` }).pipe(withInvocation(owner))
+      assert.deepStrictEqual(where, { machine: 'b-host', folder: '/srv/b-proj', name: 'b-proj', editor: null })
     }),
   )
 

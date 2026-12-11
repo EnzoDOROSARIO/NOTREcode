@@ -16,7 +16,7 @@ and each plugin's `/ui/frame/*` document under its own narrow policy). How a bro
   list merges each link's `threads.watch`, so a thread started there appears without a reload; a thread on a machine
   that is off keeps its last screen and its composer says `<machine> is offline · last answered …`. Opening such a row
   routes `threads.get`, `threads.access`, `messages.list|watch|send`, `runs.list|get|watch|approve|reject` and
-  `agent.run|steer|interrupt|events` to that server over the same link, ids read back as `server:<name>/<id>`; streams
+  `agent.run|steer|interrupt|events`, `usage.threadRoutes` and `host.where` (no editor offered here) to that server over the same link, ids read back as `server:<name>/<id>`; streams
   resume from their cursor after a drop, a read gives up after 15 s, a write is never resent. Its model picker lists
   that machine's agents, models and accounts through `web.serverInvoke`, never this server's. Verify with
   `pnpm exec vitest run --project system plugins/web-app/test/server-threads.system.test.ts apps/web/test/fleet-catalog.system.test.ts`.

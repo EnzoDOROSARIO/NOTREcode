@@ -1,4 +1,5 @@
 import { AgentLoopFailure, agentEvents, agentInterrupt, agentRun, agentSteer } from '@maocode/agent-loop/contracts'
+import { hostWhere } from '@maocode/host-open/contracts'
 import {
   callerRootedAtOwner,
   contribute,
@@ -13,6 +14,7 @@ import { MembersFailure, threadsAccess } from '@maocode/members/contracts'
 import type { WebServer } from '@maocode/runtime-contracts/servers'
 import { usageThreadRoutes } from '@maocode/observability/contracts'
 import { UsageStoreError } from '@maocode/runtime-contracts/usage'
+import { FsFailure } from '@maocode/tools-core/contracts'
 import { JournalError, runsApprove, runsGet, runsList, runsReject, runsWatch } from '@maocode/runs/contracts'
 import { type Message, type MessagesEvent, messagesList, messagesSend, messagesWatch, threadsGet, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { encodedOperation } from '@maocode/transport/client'
@@ -261,6 +263,10 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
       })),
     }))
   const rejectThere = forward(runsReject, runFailure(runsReject.id), 'write')
+  const whereRead = forward(hostWhere, failure => new FsFailure({ path: '.', message: failure.message, hint: failure.hint }))
+  /** The machine and folder are that server's (QR#4); its editor opens on that machine's screen, never from here. */
+  const whereThere = (server: WebServer, input: typeof hostWhere.input.Type) =>
+    Effect.map(whereRead(server, input), where => ({ machine: where.machine ?? server.name, folder: where.folder, name: where.name, editor: null }))
 
   /** One operation routed by the field that names its thread or run: anything else goes on to this server's own. */
   const routeBy = <I, O, E>(
@@ -288,6 +294,7 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
     routeBy(runsApprove, input => input.runId, approveThere),
     routeBy(runsReject, input => input.runId, rejectThere),
     routeBy(usageThreadRoutes, input => input.threadId, routesThere),
+    routeBy(hostWhere, input => input.thread, whereThere),
     contribute(threadsGet).around({
       name: 'server-threads',
       band: 'outermost',
