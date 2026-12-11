@@ -133,8 +133,26 @@ describe('web: an image pasted from the real clipboard', () => {
             assert.strictEqual(yield* count(page, '#attachment-tray [data-part="pending-file"]', ''), 0, 'the tray empties once sent')
             yield* shoot('02-timeline')
             yield* Effect.promise(() => page.locator(sentImage).click())
-            yield* seeVisible(page, 'img[data-gallery-image]')
-            assert.isTrue((yield* srcOf(page, 'img[data-gallery-image]')) === pasted, 'the full artifact is the PNG that was pasted')
+            // A transport page gets an artifact URL; a relay page can show a data thumbnail before the full read.
+            const full = yield* Effect.promise(async () => {
+              const source = await page.waitForFunction(
+                original => {
+                  const image = document.querySelector<HTMLImageElement>('img[data-gallery-image]')
+                  if (image === null || !image.complete || image.naturalWidth === 0) return false
+                  return image.src === original || /^https?:\/\//u.test(image.src) ? image.src : false
+                },
+                pasted,
+                { timeout: 10_000 },
+              )
+              const url = await source.jsonValue()
+              if (url === false || url.startsWith('data:')) return url
+              // Do not put the artifact's signed read URL in assertion output.
+              const response = await page.request.get(url, { timeout: 10_000 }).catch(() => {
+                throw new Error('Could not read the PNG displayed in the gallery')
+              })
+              return response.ok() ? `data:image/png;base64,${(await response.body()).toString('base64')}` : false
+            })
+            assert.isTrue(full === pasted, 'the full artifact is the PNG that was pasted')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])
