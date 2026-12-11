@@ -1108,6 +1108,12 @@ export interface LayoutViewInputs<M, RV = never> {
   readonly slot?: {
     readonly name: string
     readonly input: Params
+    /**
+     * What the items' `when` reads beside `input`, never handed to their bodies: a change draws or drops the items whose
+     * `when` it decides and keeps every other one mounted (the thread header's `context`: folding the column must not
+     * mount the bar's chips again). Default none.
+     */
+    readonly when?: Params | undefined
     readonly key?: string
     /** Draw only this item (a settings section shown as its own tab); default every item in order. */
     readonly item?: string
@@ -2852,7 +2858,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       // A command item is the host's own control (`SlotItem.command`): only the host's regions draw it. An item whose
       // `when` does not hold for this input is left out before its body loads.
       const ordered = orderSlot(registry.slotItems(slot.name)).filter(
-        item => item.command === undefined && slotWhenHolds({ when: item.when, params: slot.input }),
+        item => item.command === undefined && slotWhenHolds({ when: item.when, params: { ...slot.input, ...slot.when } }),
       )
       const items = slot.item === undefined ? ordered : ordered.filter(item => item.id === slot.item)
       const body = (item: (typeof items)[number]) => {

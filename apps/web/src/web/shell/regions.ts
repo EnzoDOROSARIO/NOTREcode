@@ -158,6 +158,8 @@ export interface RegionOptions {
   readonly name: RegionName
   /** What a plugin's item receives as its `IslandParams` (the focused thread, for the threads list). */
   readonly input: Panel['params']
+  /** What the items' `when` reads beside `input`, never their `IslandParams`: a change keeps the drawn items mounted. */
+  readonly when?: Panel['params'] | undefined
   /** The instance key: two regions of one slot draw two instances. */
   readonly key: string
   /**
@@ -198,7 +200,7 @@ export const makeRegion = (options: { readonly registry: ShellRegistry }) => {
   const region = (h: H, model: ShellModel, input: RegionOptions) => {
     const core = [...coreRegionItems, ...threadCoreItems].filter(item => item.slot === input.name)
     // A plugin item whose `when` does not hold for this region's input takes no wrapper either.
-    const items = registry.slotItems(input.name).filter(item => slotWhenHolds({ when: item.when, params: input.input }))
+    const items = registry.slotItems(input.name).filter(item => slotWhenHolds({ when: item.when, params: { ...input.input, ...input.when } }))
     const settled = arranged(resolveSlot([...core, ...items]).ordered, model.regionLayout[input.name])
     const pick = input.pick
     const ordered =
@@ -219,7 +221,7 @@ export const makeRegion = (options: { readonly registry: ShellRegistry }) => {
             if (command !== undefined) return input.command?.({ id: item.id, title: item.title, icon: item.icon, command }) ?? null
             const wrap = (message: LayoutMessage) =>
               (message._tag === 'BodyEmitted' ? input.onItemEvent?.(item.id, message.event) : undefined) ?? toPanels(message)
-            return itemView(h, model.panels, { wrap, slot: { name: input.name, input: input.input, key: input.key, item: item.id } })
+            return itemView(h, model.panels, { wrap, slot: { name: input.name, input: input.input, when: input.when, key: input.key, item: item.id } })
           }
           const wrapper = h.div
             .key(item.id)

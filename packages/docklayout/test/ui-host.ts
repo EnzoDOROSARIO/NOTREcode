@@ -47,7 +47,11 @@ export const memoryStore = Layer.succeed(LayoutStore, {
 
 /** Mounts a layout host into a fresh element for the test's Scope, with the store Commands over `memoryStore`. */
 /** `heard` sees every message the layout gets, as the shell does: a body's events arrive as `BodyEmitted`. */
-export const mounted = <R>(options: LayoutPartOptions<R>, heard?: (message: LayoutMessage) => void) =>
+export const mounted = <R>(
+  options: LayoutPartOptions<R>,
+  heard?: (message: LayoutMessage) => void,
+  inputs: Omit<LayoutViewInputs<LayoutMessage>, 'wrap'> = {},
+) =>
   Effect.gen(function* () {
     const element = yield* Effect.acquireRelease(
       Effect.sync(() => {
@@ -57,7 +61,7 @@ export const mounted = <R>(options: LayoutPartOptions<R>, heard?: (message: Layo
       }),
       created => Effect.sync(() => created.remove()),
     )
-    const { Host } = layoutHost(options, {}, heard)
+    const { Host } = layoutHost(options, inputs, heard)
     yield* BrowserHost.mountEffect(Host, {}, element, { head: false }).pipe(Effect.provide(layoutCommands.pipe(Layer.provide(memoryStore))))
     return element
   })

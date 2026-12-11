@@ -141,6 +141,8 @@ export const makeShellView = (options: ShellViewOptions) => {
     input: {
       readonly name: string
       readonly input: Panel['params']
+      /** What the items' `when` reads beside `input` (`context`), never their params: a change keeps them mounted. */
+      readonly when?: Panel['params']
       readonly key?: string
       readonly item?: string
       readonly loading?: string
@@ -259,12 +261,13 @@ export const makeShellView = (options: ShellViewOptions) => {
   const headerChips = (h: H, model: ShellModel, options: { readonly panel: string; readonly threadId: string }): Content => {
     const key = `${options.panel}:${options.threadId}`
     const item = model.threads[options.panel]
-    const input = { threadId: options.threadId, context: contextPlace({ shown: item?.contextShown ?? true, open: model.contextColumn.open }) }
+    const input = { threadId: options.threadId }
+    const when = { context: contextPlace({ shown: item?.contextShown ?? true, open: model.contextColumn.open }) }
     return h.div
       .style({ display: 'contents' })
       .children(
-        slot(h, model, { name: shellSlots.threadHeaderLead, input, key, part: 'folded' }),
-        slot(h, model, { name: shellSlots.threadHeader, input, key, part: 'folded', pinnedShown: item?.headerFit ?? null }),
+        slot(h, model, { name: shellSlots.threadHeaderLead, input, when, key, part: 'folded' }),
+        slot(h, model, { name: shellSlots.threadHeader, input, when, key, part: 'folded', pinnedShown: item?.headerFit ?? null }),
       )
   }
 
@@ -284,11 +287,9 @@ export const makeShellView = (options: ShellViewOptions) => {
     const isCurrent = model.currentPanel === '' || model.threads[model.currentPanel] === item
     // Where the context column stands (one home per fact): the header and the dock draw what it shows only where it does not.
     const context = contextPlace({ shown: item.contextShown, open: model.contextColumn.open })
-    const regionExtra = (name: ThreadRegionName) => {
-      // The plan's step line gives way to the column's Plan card while it is on screen.
-      if (name === ThreadRegions.composerDock) return { context }
-      return {}
-    }
+    // The plan's step line gives way to the column's Plan card while it is on screen: its `when` reads `context`, which
+    // stays out of the items' params, so folding the column mounts none of them again.
+    const regionWhen = (name: ThreadRegionName) => (name === ThreadRegions.composerDock ? { context } : undefined)
     // The first-run card belongs to the machine that runs the installation: its steps are that machine's own shell work.
     const gate = { threadId, remote: viewer.remote }
     const setup = EmptyActions.setupPrompt(gate)
@@ -382,7 +383,8 @@ export const makeShellView = (options: ShellViewOptions) => {
           ? null
           : slot(h, model, {
               name: shellSlots.threadHeader,
-              input: { threadId, context },
+              input: { threadId },
+              when: { context },
               key: `${panel}:${threadId}`,
               part: 'shown',
               pinnedShown: item.headerFit,
@@ -390,7 +392,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       headerLead: (): Content | null =>
         threadId === ''
           ? null
-          : slot(h, model, { name: shellSlots.threadHeaderLead, input: { threadId, context }, key: `${panel}:${threadId}`, part: 'shown' }),
+          : slot(h, model, { name: shellSlots.threadHeaderLead, input: { threadId }, when: { context }, key: `${panel}:${threadId}`, part: 'shown' }),
       // The column's place, from this device's fold and before any card answers: the panel draws its box (320 px, or the
       // 40 px toggle) on the first paint, so the cards' read never moves the conversation beside it.
       contextColumn: ShellRead.contextColumnPlace(model.contextColumn),
@@ -438,7 +440,8 @@ export const makeShellView = (options: ShellViewOptions) => {
           input:
             threadId === ''
               ? { threadId, agent: threadView.agent.id }
-              : { threadId, agent: threadView.agent.id, reader: ThreadAccess.readerOf(threadView.rights), ...regionExtra(name) },
+              : { threadId, agent: threadView.agent.id, reader: ThreadAccess.readerOf(threadView.rights) },
+          when: threadId === '' ? undefined : regionWhen(name),
           key: `${panel}:${threadId}`,
           core,
           onItemEvent,

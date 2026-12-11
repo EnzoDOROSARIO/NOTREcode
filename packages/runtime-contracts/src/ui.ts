@@ -63,11 +63,15 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   { name: 'palette.actions', params: [], what: "The palette's plugin actions." },
   { name: 'settings.sections', params: [], what: 'One Settings page each (contribute a SettingsSection, not a SlotItem).' },
   { name: 'thread.header', params: ['threadId'], what: "A thread panel's top bar." },
-  { name: 'thread.header.lead', params: ['threadId', 'context'], what: "The top bar's start group (ports); `context`: where the context column stands." },
+  {
+    name: 'thread.header.lead',
+    params: ['threadId', 'context'],
+    what: "The top bar's start group (ports); `context` (for `when` only): where the context column stands.",
+  },
   {
     name: 'thread.header.actions',
     params: ['threadId', 'context'],
-    what: "The top bar's end group; menu-placed items, those past five and a phone's unpinned ones fold into the ⋯. `context`: column, folded or strip.",
+    what: "The top bar's end group; menu-placed items, those past five and a phone's unpinned ones fold into the ⋯. `context` (for `when` only, never an item's params): column, folded or strip.",
   },
   { name: 'thread.body', params: ['threadId'], what: "A thread panel's body, around the timeline." },
   {
@@ -78,7 +82,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   { name: 'thread.composer.attachments', params: ['threadId'], what: "The composer card's attachment row, above the draft." },
   { name: 'thread.composer.start', params: ['threadId'], what: "The composer card's control row, before the model chip." },
   { name: 'thread.composer.end', params: ['threadId'], what: "The composer card's control row, the model chip, the context ring and Send." },
-  { name: 'thread.composer.dock', params: ['threadId', 'context'], what: 'The stack above the composer card: live work, the goal, reminders, plan steps.' },
+  {
+    name: 'thread.composer.dock',
+    params: ['threadId', 'context'],
+    what: 'The stack above the composer card: live work, the goal, reminders, plan steps; `context` is for `when` only.',
+  },
   { name: 'thread.composer.working', params: ['threadId', 'runId'], what: "The running turn's Working line." },
   {
     name: 'thread.composer.meter',

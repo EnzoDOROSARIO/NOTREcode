@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
+import { Command, Component, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { IslandParams } from '@maocode/web-plugin'
-import { Effect } from 'effect'
-import { createRegistry, slotItemKey } from '../src/ui/body.ts'
-import { emptyDocument, labelBody, layoutHost } from './ui-host.ts'
+import { IslandEvents, IslandParams } from '@maocode/web-plugin'
+import { Effect, Schema } from 'effect'
+import { type Body, createRegistry, slotItemKey } from '../src/ui/body.ts'
+import { appeared, emptyDocument, labelBody, layoutHost, mounted } from './ui-host.ts'
 
 /** `slots.test.ts` on the Effect UI layout part: the same slot budgets, drawn by the part's view in a scene. */
 
@@ -82,7 +84,44 @@ describe('slot item when', () => {
       assert.strictEqual(hiddenLoads, 0)
     }),
   )
+
+  // The thread header's `context`: folding the context column changes it, and a param change mounts every chip again.
+  it.effect("reads `when` from the slot's when facts too, which never reach the item's params", () =>
+    Effect.gen(function* () {
+      const registry = createRegistry<IslandParams>()
+      registry.registerSlotItem({ slot: 'plugin.row', id: 'item-1', when: [{ param: 'context', equals: 'folded' }], body: () => Promise.resolve(paramsBody) })
+      const key = slotItemKey({ slot: 'plugin.row', id: 'item-1' })
+      yield* Effect.promise(() => registry.load(key))
+      const slot = { name: 'plugin.row', input: { threadId: 't1' }, when: { context: 'folded' } }
+      const element = yield* mounted({ registry, defaultDocument: emptyDocument }, undefined, { slot })
+      const drawn = yield* appeared(element, '[data-wb-slot-item="item-1"] [data-params]:not([data-params=""])')
+      assert.strictEqual(drawn.getAttribute('data-params'), JSON.stringify({ threadId: 't1' }))
+    }),
+  )
 })
+
+const ParamsMessage = UiSchema.TaggedEnum({ Read: { params: Schema.String } })
+
+class ReadParams extends Command.Service<ReadParams>()('test/ReadParams', { args: {}, success: ParamsMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const params = yield* IslandParams
+      return () => Effect.succeed(ParamsMessage.Read({ params: JSON.stringify(params) }))
+    }),
+  )
+}
+
+/** A body that draws the params the layout gave it (`IslandParams`). */
+const paramsBody: Body<IslandParams> = {
+  component: Html.component({ name: 'ParamsBody', model: Schema.String, message: ParamsMessage, events: IslandEvents })
+    .make({
+      init: $ => $.set('').run(ReadParams.make()),
+      update: { Read: ($, { params }) => $.set(params) },
+      view: (h, params) => h.p.attr('data-params', params).children(params),
+    })
+    .pipe(Component.provide([ReadParams.layer], { local: true })),
+  events: IslandEvents,
+}
 
 describe('docked slot budgets', () => {
   // The bar draws the items within the budget, by rank; the host's own menu draws the rest (the thread header's ⋯).
