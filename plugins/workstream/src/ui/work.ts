@@ -16,6 +16,7 @@ import { describeError } from '@maocode/web-plugin/errors'
 import { PanelParts, panelClasses, panelIcons } from '@maocode/web-plugin/panel'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { switchControl } from '@maocode/web-plugin/switch'
+import { toasts } from '@maocode/web-plugin/toast'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { type BoardRow, BoardStage, BoardView, workstreamAsksClose, workstreamBoard } from '../contracts.ts'
@@ -551,19 +552,6 @@ const styles = {
     phone: { borderWidth: 0, borderRadius: 0, backgroundColor: 'transparent' },
   }),
   scroller: css.class({ flex: '1 1 auto', minHeight: 0, minWidth: 0, overflowY: 'auto', overscrollBehavior: 'contain' }),
-  /** The list under an open sheet gives the sheet its width back: rows end at its left edge, so a title ellipsizes right there. */
-  underSheet: css.class({
-    $raw: { paddingInlineEnd: 'min(460px, max(360px, 40%))' },
-    // The list behind the sheet drops its id column and plan-ref chips (council round 14): the sheet names the open item,
-    // and a title keeps its words instead of a cut at 30 characters.
-    // The meta collapses before a title does (council round 18): the source, the rank and the age step aside, the owner
-    // (You) stays beside the title, and a long title ends on one line in an ellipsis (council round 19: no 2-line wrap).
-    '& [data-work-meta-source], & [data-work-meta-age], & [data-work-row-chips] [data-work-age], & [data-work-row-id]': { display: 'none' },
-    '& [data-work-row]': { gridTemplateColumns: '14px minmax(0, 1fr) auto' },
-    '& [data-work-text]': { whiteSpace: 'nowrap', display: 'block', textOverflow: 'ellipsis', overflow: 'hidden', flexBasis: 'auto' },
-    paneCompact: { $raw: { paddingInlineEnd: '0px' } },
-    phone: { $raw: { paddingInlineEnd: '0px' } },
-  }),
   /** A quiet Filter field: a search glyph inside a borderless field that shows its edge on hover and focus. */
   searchBox: css.class({
     position: 'relative',
@@ -1969,9 +1957,7 @@ const listView = WorkDef.fragment((h, model: WorkModel, rows: ReadonlyArray<Boar
   const drawnCount = drawnOrder(rows, model).length
   return h.div
     .attr('data-work-list', '')
-    .attr('data-work-under-sheet', String(model.item !== ''))
     .attr('data-work-shared-source', shared ?? undefined)
-    .class(model.item === '' ? '' : styles.underSheet)
     .children(
       ...BoardStage.literals.flatMap(stage => {
         const inStage = stageRows(rows, stage)
@@ -3163,7 +3149,15 @@ export const WorkNoDeps = WorkDef.make({
     },
     OpenedThread: ($, { threadId }) => $.evolve({ rowMenu: '' }).emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId, newTab: true } })),
     ClickedCopy: ($, { text, what }) => $.evolve({ rowMenu: '' }).run(CopyValue.make({ text, what })),
-    Copied: ($, { what, ok }) => $.evolve({ notice: ok ? `Copied the ${what}.` : `Copy the ${what} by hand: the clipboard is not available here.` }),
+    Copied: ($, { what, ok }) => {
+      // A transient receipt takes no layout space (owner round D8 item 2): the page's one toast says it, and the list
+      // never moves a row down for a line that disappears a few seconds later.
+      if (ok) {
+        toasts.show({ message: `Copied the ${what}.` })
+        return $
+      }
+      return $.evolve({ notice: `Copy the ${what} by hand: the clipboard is not available here.` })
+    },
     ClickedResolve: ($, { state }) => $.evolve({ resolving: state, words: '' }),
     TypedWords: ($, { value }) => $.evolve({ words: value }),
     CancelledResolve: $ => $.evolve({ resolving: '', words: '' }),
@@ -3172,10 +3166,10 @@ export const WorkNoDeps = WorkDef.make({
       if (row === undefined || $.model.resolving === '' || $.model.words.trim() === '') return $
       return $.evolve({ busy: true }).run(ResolveAsk.make({ root: row.project, id: row.id, state: $.model.resolving, words: $.model.words.trim() }))
     },
-    Resolved: ($, { state }) =>
-      $.evolve({ resolving: '', words: '', notice: state === 'declined' ? 'Declined the ask.' : 'Closed the ask.' }).run(
-        LoadBoard.make({ window: $.model.window }),
-      ),
+    Resolved: ($, { state }) => {
+      toasts.show({ message: state === 'declined' ? 'Declined the ask.' : 'Closed the ask.' })
+      return $.evolve({ resolving: '', words: '', notice: '' }).run(LoadBoard.make({ window: $.model.window }))
+    },
   },
   view: (h, model) => {
     const shown = model.board === null || model.view === 'changelog' ? [] : visible(model.board.rows, model)

@@ -160,6 +160,22 @@ const shoot = (options: { readonly fs: FileSystem.FileSystem; readonly path: Pat
     yield* writeScreenshotReported({ file: options.path.join(options.directory, name), bytes })
   })
 
+/** A row's own box and the list's width: the sheet must not move or narrow them when it opens. */
+const rowGeometry = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const list = document.querySelector('[data-work-list]')
+      const row = document.querySelector('[data-work-row]')
+      return list === null || row === null
+        ? null
+        : {
+            list: Math.round(list.getBoundingClientRect().width),
+            left: Math.round(row.getBoundingClientRect().left),
+            width: Math.round(row.getBoundingClientRect().width),
+          }
+    }),
+  )
+
 const click = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().click())
 
 /** A filter or view control: in the toolbar on a desktop, behind the Filters bottom sheet on a phone, which closes after. */
@@ -412,8 +428,8 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
             assert.notInclude(raw, 'Not started', 'no row repeats the author status')
             yield* workShot(page, `work-${viewport.name}-01-list.png`)
 
-            // The sheet docks at the body's right edge: the rows give it their right, so a long title stops before it.
-            const title = page.locator('[data-work-row="p5b6ng1z"] [data-work-text]')
+            // The sheet overlays the list: the rows keep their x and width, so opening an item moves nothing under it.
+            const beforeSheet = yield* rowGeometry(page)
             yield* click(page, '[data-work-row="n3khr430"]')
             yield* seeAttached(page, '[data-work-detail="n3khr430"]')
             // The sheet keeps only the properties that have a value, and its note drops the title it repeats.
@@ -497,45 +513,14 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
             // The ledger line's own words without its title: raw ledger shorthand, so a quiet Ledger property, no body section.
             yield* seeText(page, '[data-work-detail="n3khr430"] [data-work-fact="ledger"]', 'queue C; no workspace')
             if (viewport.width >= 768) {
-              // The row's own box runs to the sheet's edge: with the meta column folded there, a long title ellipsizes right
-              // at the cut instead of a column short of it.
-              const edge = yield* Effect.promise(() =>
-                title.evaluate(node => {
-                  const sheet = document.querySelector('[data-work-sheet="true"]')
-                  const row = node.closest('[data-work-row]')
-                  return sheet === null || row === null ? -1 : sheet.getBoundingClientRect().left - row.getBoundingClientRect().right
-                }),
-              )
-              assert.ok(edge >= -1, `a row under the open sheet ends at its edge (${String(edge)} px past it)`)
-              // The list behind the sheet drops its plan-ref chips, so its titles keep their words (council round 14).
-              const placesShown = yield* Effect.promise(() =>
-                page.locator('[data-work-list] [data-work-place]').evaluateAll(nodes => nodes.filter(node => node.getBoundingClientRect().width > 0).length),
-              )
-              assert.strictEqual(placesShown, 0, 'no plan-ref chip under an open sheet')
-              const titleWidth = yield* Effect.promise(() => title.evaluate(node => node.getBoundingClientRect().width))
-              assert.ok(titleWidth >= 300, `a title under the open sheet keeps its width (${String(titleWidth)} px)`)
+              // Opening the sheet never pushes or narrows the rows: the same box before and after.
+              const afterSheet = yield* rowGeometry(page)
+              assert.deepStrictEqual(afterSheet, beforeSheet, 'the rows keep their x and width under the open sheet')
               // The Stage property reads on one 32 px line of the label and value list (council round 18).
               const stageHeight = yield* Effect.promise(() =>
                 page.locator('[data-work-detail="n3khr430"] [data-work-prop="stage"]').evaluate(node => Math.round(node.getBoundingClientRect().height)),
               )
               assert.ok(stageHeight <= 34, `Stage reads on one line (${String(stageHeight)} px)`)
-              assert.ok(edge <= 24, `a row runs to the sheet edge, not a meta column short of it (${String(edge)} px)`)
-              // The sheet never covers the meta: the rows keep a narrow one (owner's mark, age) left of its edge (council round 11).
-              const metaPast = yield* Effect.promise(() =>
-                page.locator('[data-work-row="n3khr430"] [data-work-row-meta]').evaluate(meta => {
-                  const sheet = document.querySelector('[data-work-sheet="true"]')?.getBoundingClientRect().left ?? 0
-                  return meta.getBoundingClientRect().right - sheet
-                }),
-              )
-              assert.ok(metaPast <= 1, `the chips end before the sheet (${String(metaPast)} px past it)`)
-              // No row's chips run under the sheet: the list reflows and the titles give way (council round 12).
-              const clipped = yield* Effect.promise(() =>
-                page.locator('[data-work-row-meta]').evaluateAll(nodes => {
-                  const sheet = document.querySelector('[data-work-sheet="true"]')?.getBoundingClientRect().left ?? 0
-                  return nodes.filter(node => node.getBoundingClientRect().width > 0 && node.getBoundingClientRect().right > sheet + 1).length
-                }),
-              )
-              assert.strictEqual(clipped, 0, 'no chip sits under the open sheet')
             }
             // The capture shows the sheet as a person first sees it: Details folded at its end.
             yield* click(page, '[data-work-detail="n3khr430"] [data-work-section-toggle="details"]')

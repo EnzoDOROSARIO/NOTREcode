@@ -3,6 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@maocode/web-plugin'
+import { toasts } from '@maocode/web-plugin/toast'
 import { panelClasses } from '@maocode/web-plugin/panel'
 import { Effect, Option, Schema } from 'effect'
 import type { BoardRow, BoardView } from '../src/contracts.ts'
@@ -517,8 +518,8 @@ describe('Workstreams panel', () => {
       s.expect(Locator.attr('data-work-fact', 'age')).toBeAbsent()
       // A note that only repeats the title is not drawn either: the description says it has none.
       s.expect(Locator.attr('data-work-detail-body', 'none')).toHaveText('No description')
-      // An open sheet takes its width from the rows: their titles ellipsize before its edge instead of running under it.
-      s.expect(Locator.attr('data-work-under-sheet', 'true')).toExist()
+      // An open sheet overlays the list: the rows keep their x and width, so nothing reflows under the sheet.
+      s.expect(Locator.attr('data-work-under-sheet')).toBeAbsent()
       // The rows keep their chips under an open sheet: the title gives way, never a chip (council round 12).
       s.expect(Locator.inside(Locator.attr('data-work-row', 'tm000002'), Locator.attr('data-work-owner'))).toExist()
       // Every value is whole, after its icon: the source is its full title, never a clipped one (council round 12).
@@ -968,6 +969,8 @@ describe('Workstreams panel', () => {
 
   it.effect('scene: the sheet’s header copies a link to the item; a filter keeps the subtitle and drops a count the rows show', () =>
     Effect.gen(function* () {
+      const heard: Array<string> = []
+      const stop = toasts.subscribe(input => heard.push(input.message))
       const s = yield* opened()
       s.expect(Locator.attr('data-work-results'))
         .toBeAbsent()
@@ -976,8 +979,11 @@ describe('Workstreams panel', () => {
         .click(Locator.attr('data-work-action', 'copy-link'))
         .expectHas(CopyLink.make({}))
         .resolve(CopyLink, WorkMessage.Copied({ what: 'link', ok: true }))
+        // A copy receipt rides the page's toast: it takes no layout space, so the rows never move down for it.
         .expect(Locator.attr('data-work-notice'))
-        .toHaveText('Copied the link.')
+        .toBeAbsent()
+      assert.deepStrictEqual(heard, ['Copied the link.'])
+      stop()
       const f = yield* opened({ kind: 'ask' })
       // Most of the panel's rows share Highlighting; the asks alone do not, and the subtitle stays.
       // Every match is drawn, so no `3 items` foot repeats what the rows and the header already say (council round 16).
@@ -1177,6 +1183,8 @@ describe('Workstreams panel', () => {
       b.expect(Locator.attr('data-work-column', 'closed')).toHaveAttribute('aria-label', 'Closed, 0 cards')
       b.expect(Locator.inside(Locator.attr('data-work-column', 'closed'), Locator.attr('data-work-cards'))).toBeAbsent()
       b.expect(Locator.attr('data-work-board-fade')).toExist()
+      const heard: Array<string> = []
+      const stop = toasts.subscribe(input => heard.push(input.message))
       const c = yield* opened({ view: 'changelog' })
       c.expect(Locator.attr('data-work-entry', 'aaaaaaaa1111'))
         .toHaveText(/Highlighted lines stay lit/u)
@@ -1188,12 +1196,16 @@ describe('Workstreams panel', () => {
         .expectHas(CopyValue.make({ text: WorkRows.changelogMarkdown(board.changelog, ''), what: 'changelog' }))
         .resolve(CopyValue, WorkMessage.Copied({ what: 'changelog', ok: true }))
         .expect(Locator.attr('data-work-notice'))
-        .toHaveText('Copied the changelog.')
+        .toBeAbsent()
+      assert.deepStrictEqual(heard, ['Copied the changelog.'])
+      stop()
     }),
   )
 
   it.effect('scene: a row opens its detail; the person closes a landed ask in their own words, then the board reads again', () =>
     Effect.gen(function* () {
+      const heard: Array<string> = []
+      const stop = toasts.subscribe(input => heard.push(input.message))
       const s = yield* opened()
       s.click(Locator.attr('data-work-row', 'ak000001'))
         .resolve(workUrl.writing, undefined)
@@ -1214,7 +1226,9 @@ describe('Workstreams panel', () => {
         .expectHas(LoadBoard.make({ window: '7d' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board, now }))
         .expect(Locator.attr('data-work-notice'))
-        .toHaveText('Closed the ask.')
+        .toBeAbsent()
+      assert.deepStrictEqual(heard, ['Closed the ask.'])
+      stop()
     }),
   )
 
