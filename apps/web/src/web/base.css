@@ -144,11 +144,11 @@
   z-index: -1;
   pointer-events: none;
   border: 1px solid color-mix(in srgb, var(--mao-color-border) 70%, transparent);
-  border-radius: 8px;
+  border-radius: var(--mao-radius-lg);
   background-color: color-mix(in srgb, var(--mao-color-bg) 92%, transparent);
 }
 :root[data-decorated] [data-thread-panel][data-thread-empty='true'] [data-part='start-bar-row'] {
   align-self: flex-start;
-  border-radius: 6px;
+  border-radius: var(--mao-radius-md);
   background-color: color-mix(in srgb, var(--mao-color-bg) 88%, transparent);
 }

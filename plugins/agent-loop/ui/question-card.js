@@ -91,7 +91,7 @@ const box = {
   margin: '4px 0 8px',
   padding: '12px',
   border: '1px solid var(--mao-color-border)',
-  borderRadius: '8px',
+  borderRadius: 'var(--mao-radius-lg, 6px)',
   background: 'var(--mao-color-bg)',
   color: 'var(--mao-color-fg)',
 }
@@ -105,7 +105,7 @@ const choice = pressed => ({
   font: 'inherit',
   color: 'inherit',
   cursor: 'pointer',
-  borderRadius: '6px',
+  borderRadius: 'var(--mao-radius-md, 4px)',
   border: `1px solid ${pressed ? 'var(--mao-color-accent, var(--mao-color-fg))' : 'var(--mao-color-border)'}`,
   background: pressed ? 'var(--mao-color-bg-subtle, transparent)' : 'transparent',
 })
@@ -114,19 +114,19 @@ const action = {
   minWidth: '44px',
   padding: '0 16px',
   font: 'inherit',
-  borderRadius: '6px',
+  borderRadius: 'var(--mao-radius-md, 4px)',
   border: '1px solid var(--mao-color-border)',
   background: 'transparent',
   color: 'inherit',
   cursor: 'pointer',
 }
-const previewStyle = { width: '100%', height: '320px', border: '1px solid var(--mao-color-border)', borderRadius: '6px', background: 'var(--mao-color-bg)' }
+const previewStyle = { width: '100%', height: '320px', border: '1px solid var(--mao-color-border)', borderRadius: 'var(--mao-radius-md, 4px)', background: 'var(--mao-color-bg)' }
 const optionPreviewStyle = {
   width: '100%',
   height: '200px',
   marginTop: '4px',
   border: '1px solid var(--mao-color-border)',
-  borderRadius: '6px',
+  borderRadius: 'var(--mao-radius-md, 4px)',
   background: 'var(--mao-color-bg)',
 }
 const customStyle = { width: '100%', minHeight: '44px', marginTop: '4px', font: 'inherit', boxSizing: 'border-box' }

@@ -4,8 +4,9 @@ import { Effect } from 'effect'
 import { fill, openSession, openSettings, openThreads, platform, press, pressKey, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
- * Owner round 11: "border radius too big in many places vs dshfiles: looks AI-generated". The radius scale is DSH's
- * smaller one (4 rows and small controls, 6 controls, 8 cards, popovers and dialogs at most), so the six shared
+ * Owner round 11: "border radius too big in many places vs dshfiles: looks AI-generated", then 2026-12-11: "that border
+ * radius really looks cheap". The scale is flat (3 rows and chips, 4 controls, 6 popovers, menus and dialogs at most,
+ * sections and lists square), so the six shared
  * surfaces below follow from the tokens. The test reads the radii the page computed and, with `MAOCODE_SCREENSHOTS=1`,
  * keeps each surface under `artifacts/chrome/` (the `radii-before-*` files are the same surfaces before the change).
  */
@@ -37,8 +38,8 @@ const paletteRow = (page: Page, query: string, value: string) =>
 
 const noneRounderThanACard = (page: Page, surface: string) =>
   Effect.gen(function* () {
-    const tooRound = (yield* squareishRadii(page)).filter(entry => entry.radius > 8)
-    assert.deepStrictEqual(tooRound, [], `${surface}: nothing is drawn rounder than a card`)
+    const tooRound = (yield* squareishRadii(page)).filter(entry => entry.radius > 6)
+    assert.deepStrictEqual(tooRound, [], `${surface}: nothing is drawn rounder than a popover`)
   })
 
 describe('chrome: the radius scale', () => {

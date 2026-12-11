@@ -180,12 +180,12 @@ describe('@maocode/design preset', () => {
     expect(wrong).toEqual([])
   })
 
-  // Owner round 40 ("this border radius on buttons / select etc looks horribly cheap", "maybe a better font?"): DSH's
-  // scale and its self-hosted Geist pair, read back from the stylesheet a page loads.
-  it('keeps the controls on DSH’s scale: 4–6 px controls, 8 px at most, Geist first, one checkbox for every view', () => {
+  // Owner round 40 ("maybe a better font?") and 2026-12-11 ("that border radius really looks cheap"): the flat
+  // scale and DSH’s self-hosted Geist pair, read back from the stylesheet a page loads.
+  it('keeps the controls on the flat scale: 4 px controls, 6 px at most, Geist first, one checkbox for every view', () => {
     const sheet = createStylesheet(maocodePreset, { tokenVariableNames: 'authored' }).generate([css.raw({ borderRadius: 'md' })])
     const variable = (name: string) => new RegExp(`--${name}:\\s*([^;}]+)`, 'u').exec(sheet)?.[1]?.trim()
-    expect(['xs', 'sm', 'md', 'lg', 'xl'].map(step => variable(`mao-radius-${step}`))).toEqual(['3px', '4px', '6px', '8px', '8px'])
+    expect(['xs', 'sm', 'md', 'lg', 'xl'].map(step => variable(`mao-radius-${step}`))).toEqual(['2px', '3px', '4px', '6px', '6px'])
     expect(variable('mao-font-sans')).toMatch(/^Geist, /u)
     expect(variable('mao-font-sans')).not.toContain('Inter')
     expect(variable('mao-font-mono')).toMatch(/^'Geist Mono', /u)

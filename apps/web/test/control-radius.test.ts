@@ -4,9 +4,10 @@ import { Effect, FileSystem, Path } from 'effect'
 
 /**
  * No pill-everything look (owner round 40: "this border radius on buttons / select etc looks horribly cheap"; AGENTS.md
- * Writing plugins 9; DESIGN.md "Radius and elevation"): a corner is a radius token, a raw radius is 8 px at most, and a
- * full round is for a circle (a square box), a dot, a track or a badge no taller than 24 px, never a chip or a button
- * that holds words. This reads every view the web app draws, its plugins' islands and modules and the shared kit.
+ * Writing plugins 9; DESIGN.md "Radius and elevation"): a corner is a radius token, a raw radius is 6 px at most (owner,
+ * 2026-12-11: "that border radius really looks cheap"), and a full round is for a circle (a square box), a dot, a track
+ * or a badge no taller than 24 px, never a chip or a button that holds words. This reads every view the web app draws,
+ * its plugins' islands and modules and the shared kit.
  */
 
 /** Where views live, from the repository root: the web app, plugin islands and modules, the kit and the dock. */
@@ -71,19 +72,19 @@ const offendersIn = (file: string, text: string): Array<string> => {
     const offset = match.index ?? 0
     if (tokenRadii.has(value)) continue
     const raw = /^(?:var\(--mao-radius-[a-z]+,\s*)?(\d+(?:\.\d+)?)px\)?$/u.exec(value)
-    if (raw !== null && !roundValues.test(value) && Number(raw[1]) <= 8) continue
+    if (raw !== null && !roundValues.test(value) && Number(raw[1]) <= 6) continue
     if (roundValues.test(value) && roundIsFine(ownProperties(text, offset))) continue
     found.push(`${file}:${line(offset)}: borderRadius '${value}'`)
   }
   for (const match of text.matchAll(/border-radius:\s*(\d+(?:\.\d+)?)px/gu)) {
-    if (Number(match[1]) > 8) found.push(`${file}:${line(match.index ?? 0)}: border-radius ${match[1]}px`)
+    if (Number(match[1]) > 6) found.push(`${file}:${line(match.index ?? 0)}: border-radius ${match[1]}px`)
   }
   return found
 }
 
 describe('control radius', () => {
   it.layer(NodeServices.layer)(it =>
-    it.effect('a view rounds a control 8 px at most, and a full round only for circles, dots, tracks and small badges', () =>
+    it.effect('a view rounds a control 6 px at most, and a full round only for circles, dots, tracks and small badges', () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path

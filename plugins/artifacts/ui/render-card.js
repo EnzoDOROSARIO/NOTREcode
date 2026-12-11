@@ -61,7 +61,7 @@ const mermaidDocument = source =>
   `<pre class="mermaid">${escape(source)}</pre>` +
   `<script type="module">import m from '${mermaidModule}';m.initialize({startOnLoad:false,securityLevel:'strict'});await m.run({querySelector:'.mermaid'})</script>`
 
-const figureStyle = { margin: '4px 0 8px', border: '1px solid var(--mao-color-border)', borderRadius: '8px', overflow: 'hidden' }
+const figureStyle = { margin: '4px 0 8px', border: '1px solid var(--mao-color-border)', borderRadius: 'var(--mao-radius-lg, 6px)', overflow: 'hidden' }
 const headerStyle = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '4px 8px' }
 const frameStyle = kind => ({ display: 'block', width: '100%', height: kind === 'html' ? '360px' : '320px', border: 'none', background: 'var(--mao-color-bg)' })
 const captionStyle = { padding: '0', fontSize: '12px', color: 'var(--mao-color-fg-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
@@ -74,7 +74,7 @@ const controlStyle = {
   fontSize: '12px',
   color: 'inherit',
   cursor: 'pointer',
-  borderRadius: '6px',
+  borderRadius: 'var(--mao-radius-md, 4px)',
   border: '1px solid var(--mao-color-border)',
   background: 'transparent',
 }
@@ -96,7 +96,7 @@ const fullFrameStyle = kind => ({
   height: 'auto',
   minHeight: '0',
   border: '1px solid var(--mao-color-border)',
-  borderRadius: '6px',
+  borderRadius: 'var(--mao-radius-md, 4px)',
 })
 const caption = card => `${card.title}${card.truncated ? ' (shortened to 200 000 characters)' : ''}`
 

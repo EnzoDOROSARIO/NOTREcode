@@ -351,7 +351,7 @@ const titleRowStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'center',
 const titleStyle = { margin: '0', fontSize: '20px', fontWeight: '600', lineHeight: '1.3' }
 const countStyle = {
   padding: '2px 6px',
-  borderRadius: '4px',
+  borderRadius: 'var(--mao-radius-sm, 3px)',
   border: '1px solid var(--mao-color-border)',
   color: 'var(--mao-color-fg-muted)',
   fontSize: '12px',
@@ -366,7 +366,7 @@ const buttonStyle = primary => ({
   minHeight: touchHeight(32),
   padding: '0 12px',
   border: primary ? '1px solid transparent' : '1px solid var(--mao-color-border-strong)',
-  borderRadius: '6px',
+  borderRadius: 'var(--mao-radius-md, 4px)',
   background: primary ? 'var(--mao-color-fg)' : 'var(--mao-color-bg-raised)',
   color: primary ? 'var(--mao-color-bg)' : 'var(--mao-color-fg)',
   font: 'inherit',
@@ -387,7 +387,7 @@ const forgetStyle = {
   gap: '8px',
   padding: '8px 10px',
   border: '1px solid var(--mao-color-border)',
-  borderRadius: '6px',
+  borderRadius: 'var(--mao-radius-md, 4px)',
   background: 'var(--mao-color-bg)',
   minWidth: '0',
 }
@@ -400,7 +400,7 @@ const listStyle = {
   listStyle: 'none',
   minWidth: '0',
   border: '1px solid var(--mao-color-border)',
-  borderRadius: '8px',
+  borderRadius: 'var(--mao-radius-lg, 6px)',
   background: 'var(--mao-color-bg-raised)',
   overflow: 'hidden',
 }
@@ -428,7 +428,7 @@ const nameRowStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', 
 const nameStyle = { fontWeight: '600', overflowWrap: 'anywhere' }
 const badgeStyle = tone => ({
   padding: '0 6px',
-  borderRadius: '4px',
+  borderRadius: 'var(--mao-radius-sm, 3px)',
   border: '1px solid var(--mao-color-border)',
   color: tone === 'warning' ? toneColor.warning : 'var(--mao-color-fg-muted)',
   fontSize: '12px',
@@ -441,13 +441,19 @@ const seenStyle = { color: 'var(--mao-color-fg-subtle)', fontSize: '12px', white
 const controlsStyle = { display: 'flex', flexDirection: 'column', gap: '12px', padding: '4px 16px 16px 36px', minWidth: '0' }
 const fieldStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', minWidth: '0' }
 const labelStyle = { minWidth: '72px', color: 'var(--mao-color-fg-muted)', fontSize: '12px', fontWeight: '500' }
-const segmentedStyle = { display: 'inline-flex', gap: '2px', padding: '2px', borderRadius: '6px', background: 'var(--mao-color-bg-muted)' }
+const segmentedStyle = {
+  display: 'inline-flex',
+  gap: '2px',
+  padding: '2px',
+  borderRadius: 'var(--mao-radius-md, 4px)',
+  background: 'var(--mao-color-bg-muted)',
+}
 const segmentStyle = selected => ({
   minHeight: touchHeight(28),
   minWidth: '44px',
   padding: '0 10px',
   border: '0',
-  borderRadius: '4px',
+  borderRadius: 'var(--mao-radius-sm, 3px)',
   background: selected ? 'var(--mao-color-bg-raised)' : 'transparent',
   boxShadow: selected ? '0 0 0 1px var(--mao-color-border)' : 'none',
   color: selected ? 'var(--mao-color-fg)' : 'var(--mao-color-fg-muted)',
@@ -463,7 +469,7 @@ const noteInputStyle = {
   height: touchHeight(32),
   padding: '6px 8px',
   border: '1px solid var(--mao-color-border-strong)',
-  borderRadius: '6px',
+  borderRadius: 'var(--mao-radius-md, 4px)',
   background: 'var(--mao-color-bg)',
   color: 'var(--mao-color-fg)',
   font: 'inherit',
@@ -475,14 +481,14 @@ const joinStyle = {
   gap: '8px',
   padding: '12px 16px',
   border: '1px solid var(--mao-color-border)',
-  borderRadius: '8px',
+  borderRadius: 'var(--mao-radius-lg, 6px)',
   background: 'var(--mao-color-bg-raised)',
 }
 const codeBoxStyle = { position: 'relative', minWidth: '0' }
 const codeStyle = {
   margin: '0',
   padding: '8px 40px 8px 10px',
-  borderRadius: '6px',
+  borderRadius: 'var(--mao-radius-md, 4px)',
   background: 'var(--mao-color-bg-muted)',
   fontFamily: 'var(--mao-font-mono, ui-monospace, monospace)',
   fontSize: '12px',
@@ -506,7 +512,7 @@ const copyButtonStyle = {
   height: touchHeight(28),
   padding: '0',
   border: '0',
-  borderRadius: '4px',
+  borderRadius: 'var(--mao-radius-sm, 3px)',
   background: 'transparent',
   color: 'var(--mao-color-fg-muted)',
   cursor: 'pointer',
@@ -534,14 +540,14 @@ const noticeStyle = {
   margin: '0',
   padding: '32px 24px',
   border: '1px dashed var(--mao-color-border-strong)',
-  borderRadius: '8px',
+  borderRadius: 'var(--mao-radius-lg, 6px)',
   color: 'var(--mao-color-fg-muted)',
   textAlign: 'center',
 }
 const errorStyle = {
   margin: '0',
   padding: '10px 12px',
-  borderRadius: '6px',
+  borderRadius: 'var(--mao-radius-md, 4px)',
   background: 'var(--mao-color-danger-subtle)',
   color: 'var(--mao-color-danger-ink)',
   overflowWrap: 'anywhere',

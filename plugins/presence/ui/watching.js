@@ -146,7 +146,7 @@ const listStyle = {
   padding: '8px 12px',
   listStyle: 'none',
   border: '1px solid var(--mao-color-border)',
-  borderRadius: '8px',
+  borderRadius: 'var(--mao-radius-lg, 6px)',
   background: 'var(--mao-color-bg-raised)',
   color: 'var(--mao-color-fg)',
 }

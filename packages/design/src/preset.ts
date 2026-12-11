@@ -15,10 +15,12 @@ const tokens = define.tokens({
   /** An 8 px scale with quarter steps (a 4 px grid); `px` is the hairline, negative steps pull a row into its gutter. */
   spacing: spacingTokens,
   /**
-   * DSH's visual scale, one step tighter than its `--dsw-radius-*` (owner round 11: 12 px read as AI-generated):
-   * 3 kbd and badges · 4 rows and chips · 6 buttons and inputs · 8 cards, popovers, the composer and dialogs, never more.
+   * A flat scale (owner, 2026-12-11: "that border radius really looks cheap; get rid of it everywhere"), Linear's and
+   * Zed's corners rather than a card kit's: 2 kbd and badges · 3 rows and chips · 4 buttons, inputs and every other
+   * control · 6 popovers, menus, dialogs and the composer, never more. Sections and lists have no corner at all: they
+   * are separated by space and hairlines, not boxed.
    */
-  radii: { px: '1px', xs: '3px', sm: '4px', md: '6px', lg: '8px', xl: '8px', full: '999px', round: '50%' },
+  radii: { px: '1px', xs: '2px', sm: '3px', md: '4px', lg: '6px', xl: '6px', full: '999px', round: '50%' },
   fonts: {
     /** DSH's pair, self-hosted by the web app (`apps/web/src/web/fonts`); the system faces cover other scripts. */
     sans: "Geist, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif",

@@ -199,7 +199,7 @@ const listStyle = {
   flexDirection: 'column',
   gap: '0',
   border: '1px solid var(--mao-color-border)',
-  borderRadius: 'var(--mao-radius-lg, 8px)',
+  borderRadius: 'var(--mao-radius-lg, 6px)',
   background: 'var(--mao-color-bg-raised)',
   color: 'var(--mao-color-fg)',
   boxShadow: 'var(--mao-elevation-popover)',

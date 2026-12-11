@@ -109,7 +109,7 @@ describe('UI kit panel', () => {
         .click(Locator.attr('data-kit-item', 't:radii'))
         .resolve(kitUrl.writing, undefined)
         .expect(Locator.attr('data-kit-token', 'radii.md'))
-        .toHaveText(/md--mao-radius-md6px/u)
+        .toHaveText(/md--mao-radius-md4px/u)
         .click(Locator.attr('data-kit-copy', '--mao-radius-md'))
         .expectExact(CopySnippet.make({ key: '--mao-radius-md', text: 'var(--mao-radius-md)' }))
         .resolve(CopySnippet, KitMessage.Copied({ key: '--mao-radius-md' }))

@@ -62,6 +62,11 @@ keeps its geometry (see "Panels").
     empty frame (mixed card shapes scored lowest however they were drawn).
 14. **The action names its result.** "Send 2", "to" before a destination picker, "Reverted <key> to <value>", Restore
     rather than a bare Revert or Undo.
+15. **One container level** (owner, 2026-12-11: "so many cards in cards"). A view draws at most one bordered or
+    filled surface around a piece of content; what sits inside it is grouped by space and hairlines, never by another
+    box. Options are rows, not tiles; a field inside a surface is a borderless line under a hairline; a list is rows
+    between hairlines with no frame around them; sections are a heading and space. Linear's issue view, Zed's panels
+    and DSH's jj panel are the reference: count the boxes around any word, and the answer is one or zero.
 
 ## Type
 
@@ -171,10 +176,11 @@ color literals out of the web app.
 
 ## Radius and elevation
 
-Radii, DSH's visual scale one step tighter (owner round 11: 12 px corners read as AI-generated): `xs 3` (kbd, badges),
-`sm 4` (rows, small buttons, chips), `md 6` (buttons, inputs), `lg 8` (cards, popovers, menus), `xl 8` (dialog, sheet,
-composer): nothing is rounder than 8. `full` is for dots, count badges and toggles only, never a chip or a button.
-Nested radius = outer − padding, never below 3.
+Radii, a flat scale (owner, 2026-12-11: "that border radius really looks cheap; get rid of it everywhere"; round 11
+had already cut DSH's 12 px): `xs 2` (kbd, badges), `sm 3` (rows, chips), `md 4` (buttons, inputs, every control),
+`lg 6` (popovers, menus), `xl 6` (dialog, sheet, composer): nothing is rounder than 6, and a section, a list or a
+settings group has no corner because it has no frame (principle 15). `full` is for dots, count badges and toggles only,
+never a chip or a button. Nested radius = outer − padding, never below 2.
 
 Elevation, DSH's steps: `raised` (s1: composer, raised cards), `popover` (s2: menus, picker), `palette` (s3: palette,
 dialog), `control` (none: a bordered control at rest has no shadow). On dark each step adds DSH's 1 px top highlight.
@@ -225,7 +231,7 @@ states; a view that needs another variant adds it there, not inline.
 | Tabs                    | `role=tablist` buttons; underline indicator in `fg`, labels `fg-muted` → `fg`                                                                                                                                                                                                                                     | hover, selected, focus                                                                                                                                  |
 | Toast                   | bottom-right (bottom-center on a phone), `bg-inverse`                                                                                                                                                                                                                                                             | enter/exit 200 ms, pause on hover                                                                                                                       |
 | Badge / chip            | neutral, accent, success, warning, danger; 20 tall, `xs` text                                                                                                                                                                                                                                                     | —                                                                                                                                                       |
-| Kbd                     | mono `xs`, `bg-muted`, hairline, 3 radius                                                                                                                                                                                                                                                                         | —                                                                                                                                                       |
+| Kbd                     | mono `xs`, `bg-muted`, hairline, 2 radius                                                                                                                                                                                                                                                                          | —                                                                                                                                                       |
 | Card                    | `bg-raised`, hairline, `lg` radius, 16 padding (12 phone)                                                                                                                                                                                                                                                         | tone stripe for approval/review (left border in status)                                                                                                 |
 | List row                | 32 / 36 / 44 rows; icon box, label, meta right                                                                                                                                                                                                                                                                    | hover, selected (`bg-active` + `fg` + one non-colour cue: a 2 px `accent` edge or a leading mark, never the tint alone), focus ring inset, unread badge |
 | Code block              | `bg-code`, hairline, `md` radius, mono 13, horizontal scroll, copy button                                                                                                                                                                                                                                         | —                                                                                                                                                       |

@@ -46,7 +46,7 @@ const listStyle = {
   padding: '8px 12px',
   listStyle: 'none',
   border: '1px solid var(--mao-color-border)',
-  borderRadius: '8px',
+  borderRadius: 'var(--mao-radius-lg, 6px)',
   background: 'var(--mao-color-bg-raised)',
   color: 'var(--mao-color-fg)',
 }
@@ -60,7 +60,7 @@ const actionStyle = {
   minWidth: '44px',
   padding: '0 10px',
   border: '1px solid var(--mao-color-border)',
-  borderRadius: '6px',
+  borderRadius: 'var(--mao-radius-md, 4px)',
   background: 'var(--mao-color-bg)',
   color: 'var(--mao-color-fg)',
   font: 'inherit',
