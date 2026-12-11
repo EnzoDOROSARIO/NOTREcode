@@ -96,8 +96,9 @@ const partOf = (event: ExternalEvent): MessagePart | undefined => {
 }
 
 /**
- * The way out of a refused guarded action on a subscription runtime: this lane cannot park a call for a person, so the CLI
- * runs without a way to ask and the write is denied, not queued. The hint names the native agent, never a wider mode:
+ * The way out of a refused guarded action on a CLI that cannot park a call for a person (no permission prompt, no
+ * app-server): it runs without a way to ask and the write is denied, not queued. A CLI that asks (Claude Code's piped
+ * prompt, Codex's app-server) waits on the approval card instead, so this is never said of it. The hint names the native agent, never a wider mode:
  * widening permissions is the person's own decision, made on the approval-mode panel, not a fix a failure suggests.
  */
 const guardedActionRoute =
@@ -108,9 +109,11 @@ const failureHint = (input: {
   readonly threadId: string
   readonly agent: string
   readonly fullAccess: boolean
+  /** The turn asked a person before a guarded call, on the run's approval card. */
+  readonly asks: boolean
   readonly protocolHint: string | undefined
 }) =>
-  `Check that ${input.binary} is authenticated and can run in the workspace, read its stderr in the run reason, then call agent.run again. If the CLI says its session is gone, start a fresh one: \`mao ops run agent.run '{"threadId":"${input.threadId}","agent":"${input.agent}","freshSession":true,"wait":true}'\` sends the thread's last message again in a new CLI session and waits for its answer.${input.protocolHint === undefined ? '' : ` ${input.protocolHint}`}${input.fullAccess ? '' : guardedActionRoute}`
+  `Check that ${input.binary} is authenticated and can run in the workspace, read its stderr in the run reason, then call agent.run again. If the CLI says its session is gone, start a fresh one: \`mao ops run agent.run '{"threadId":"${input.threadId}","agent":"${input.agent}","freshSession":true,"wait":true}'\` sends the thread's last message again in a new CLI session and waits for its answer.${input.protocolHint === undefined ? '' : ` ${input.protocolHint}`}${input.fullAccess || input.asks ? '' : guardedActionRoute}`
 
 /** Quota first: a provider's rate-limit text often also says "sign in to upgrade". */
 const refusalOf = (text: string): 'quota' | 'auth' | null => {
@@ -339,6 +342,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               Effect.catch(() => Effect.succeed(false)),
             )
           }
+    /** Whether this CLI can ask that person mid-turn: a permission prompt, an app-server, or Codex's app-server under a mode that asks. */
+    const asks =
+      askPermission !== undefined &&
+      (deps.protocol.permissionPrompt !== undefined || deps.protocol.promptOnSession === true || deps.protocol.id === codexProtocolId)
     /**
      * A question the CLI asks mid-turn (Codex's `request_user_input`, an MCP server's one-field form) is a maocode question
      * on this thread, and while it is open the run waits on its own approval card, live, like a call the CLI asks
@@ -1363,7 +1370,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         })
       return yield* new ExternalAgentFailure({
         message: `the external agent reported a failure: ${reportedFailure}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
-        hint: failureHint({ binary: deps.binary, threadId: input.threadId, agent: input.agent, fullAccess, protocolHint: deps.protocol.failureHint }),
+        hint: failureHint({ binary: deps.binary, threadId: input.threadId, agent: input.agent, fullAccess, asks, protocolHint: deps.protocol.failureHint }),
       })
     }
     // The worker killed the turn at its limit: that is a timeout, not a crash, and the recovery path raises the limit.
@@ -1382,7 +1389,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     if (outcome.exitCode !== 0)
       return yield* new ExternalAgentFailure({
         message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
-        hint: failureHint({ binary: deps.binary, threadId: input.threadId, agent: input.agent, fullAccess, protocolHint: deps.protocol.failureHint }),
+        hint: failureHint({ binary: deps.binary, threadId: input.threadId, agent: input.agent, fullAccess, asks, protocolHint: deps.protocol.failureHint }),
       })
     // A live reader waits for this before it closes the answer it streamed (`mao chat`, `-p`), as for a native turn.
     yield* deps.publish({ _tag: 'TurnFinished', runId, threadId: input.threadId, step: yield* Ref.get(step), stopReason: 'stop' })

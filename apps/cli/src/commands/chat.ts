@@ -166,7 +166,7 @@ const chatTurn = (options: ChatOptions, calls: ReplCalls, project: string, threa
     if (run.state === 'failed')
       return yield* cliErrors.failure(
         `the turn failed: ${run.reason ?? 'no reason recorded'}`,
-        `Inspect it with \`mao runs show ${run.runId}\`. A retry asks for approval again; a new message starts a new turn.`,
+        `Inspect it with \`mao runs show ${run.runId}\`: the reason above names the way out. A new message starts a new turn.`,
       )
     yield* render(run, Effect.void)
   })

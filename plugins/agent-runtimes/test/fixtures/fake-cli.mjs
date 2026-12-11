@@ -38,6 +38,11 @@ const claude = prompt => {
     return
   }
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-sonnet-4-5' })
+  // A prompt asking for it crashes after the init line, as a CLI that lost its session does.
+  if (prompt.includes('crash-me')) {
+    process.stderr.write('fake-claude: crashed\n')
+    process.exit(3)
+  }
   // A prompt asking for it edits the workspace it runs in, as a coding CLI does: one new file and one append.
   if (prompt.includes('edit-me')) {
     const fs = process.getBuiltinModule('fs')

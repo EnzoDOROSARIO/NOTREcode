@@ -263,6 +263,28 @@ describe.concurrent('external agent runtimes', () => {
   )
 
   live(
+    'a Claude turn that fails under a mode that asks never says a CLI turn cannot ask a person (qs-2026-12-11b C)',
+    () =>
+      withSession(
+        'claude',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('crash-me')
+            const failed = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+            assert.strictEqual(failed.state, 'failed')
+            const reason = (yield* kernel.invoke(runsGet, { runId: failed.runId })).reason ?? ''
+            assert.include(reason, 'fake-claude: crashed')
+            assert.include(reason, '"freshSession":true,"wait":true}')
+            // Claude asks before a guarded call (its piped permission prompt): its hint never routes the write elsewhere.
+            assert.notInclude(reason, 'cannot ask a person')
+          }),
+        { plugins: [approvalsPlugin({ defaultMode: 'ask' })] },
+      ),
+    spawns(1),
+  )
+
+  live(
     'records a turn whose stream ends with two result lines once: the process ledger, subagent work included',
     () =>
       withSession('claude', () =>
