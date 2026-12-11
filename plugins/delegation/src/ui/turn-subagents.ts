@@ -28,7 +28,8 @@ import { delegationTurnChildren, TurnChild } from '../contracts.ts'
  * A Claude Code subagent has no thread: its opened row lists its own steps (what it wrote, each tool it called), as
  * Claude Code folds a subagent's transcript under its `Agent` call, followed live with the rest of the list.
  *
- * Also under a running turn's Working line (`timeline.turn.live`), where a Claude Code turn waits on its `Agent` calls.
+ * Also under a running turn's Working line (`timeline.turn.live`), where a Claude Code turn waits on its `Agent` calls,
+ * while one still runs or failed; once all succeeded the line drops it, and the footer starts folded to its summary.
  * Every value is `delegation.turnChildren` for the slot's thread and run, read at mount, on each new message of the
  * thread, and every 3 s while one runs.
  */
@@ -480,8 +481,11 @@ const Model = Schema.Struct({
   runId: Schema.String,
   /** The turn that started them is over. */
   ended: Schema.Boolean,
-  /** The list folded to its header: this instance's own, so two turns fold apart. */
-  folded: Schema.Boolean,
+  /**
+   * The list folded to its header: this instance's own, so two turns fold apart. `null` until the person presses the
+   * header: then a list whose subagents all succeeded starts folded to its one line, any other open.
+   */
+  folded: Schema.NullOr(Schema.Boolean),
   /** The rows opened in place, by id. */
   open: Schema.Array(Schema.String),
   /** The rows whose Stop was asked or pressed and has not answered. */
@@ -492,6 +496,18 @@ const Model = Schema.Struct({
 type Model = typeof Model.Type
 
 const Def = Html.component({ name: 'TurnSubagents', model: Model, message: TurnSubagentsMessage, events: IslandEvents })
+
+/** Every subagent of the turn succeeded: nothing left to watch or decide. */
+const allSucceeded = (rows: ReadonlyArray<TurnChild>) => rows.length > 0 && rows.every(row => row.state === 'finished')
+
+/** Whether the list shows only its header: the person's press, else folded once every subagent succeeded. */
+const foldedOf = (model: Model) => model.folded ?? allSucceeded(model.rows)
+
+/**
+ * Under a running turn's Working line the list is for what still runs or failed (owner 2026-12-11: a "2 subagents · 2
+ * succeeded" card stayed there for the rest of a long turn); the turn's footer keeps the record once it ends.
+ */
+const settledWhileLive = (model: Model) => !model.ended && allSucceeded(model.rows)
 
 const glyphOf = Def.fragment((h, row: TurnChild) => {
   if (row.state === 'running') return h.span.class(classes(stackRow.spinner, styles.running)).attr('data-part', 'glyph').attr('aria-hidden', 'true')
@@ -669,7 +685,7 @@ const listView = Def.fragment((h, model: Model, listId: string) => {
 
 export const TurnSubagentsNoDeps = Def.make({
   init: $ =>
-    $.set({ rows: [], now: 0, ended: false, error: '', threadId: '', runId: '', folded: false, open: [], stopping: [], retrying: [] }).run(
+    $.set({ rows: [], now: 0, ended: false, error: '', threadId: '', runId: '', folded: null, open: [], stopping: [], retrying: [] }).run(
       LoadTurnSubagents.make(),
     ),
   update: {
@@ -677,8 +693,13 @@ export const TurnSubagentsNoDeps = Def.make({
     Failed: ($, { message }) => $.evolve({ error: message }),
     Refresh: $ => $.run(LoadTurnSubagents.make()),
     Ticked: ($, { now }) => $.evolve({ now }),
-    Toggled: $ => $.evolve({ folded: !$.model.folded }),
-    RowToggled: ($, { id }) => $.evolve({ open: $.model.open.includes(id) ? $.model.open.filter(each => each !== id) : [...$.model.open, id] }),
+    Toggled: $ => $.evolve({ folded: !foldedOf($.model) }),
+    // A row the person opened keeps its list open: the list never folds away under a row being read.
+    RowToggled: ($, { id }) =>
+      $.evolve({
+        open: $.model.open.includes(id) ? $.model.open.filter(each => each !== id) : [...$.model.open, id],
+        folded: $.model.folded ?? false,
+      }),
     PressedStop: ($, { id }) => {
       const row = $.model.rows.find(each => each.id === id)
       if (row === undefined || $.model.stopping.includes(id)) return $
@@ -713,7 +734,9 @@ export const TurnSubagentsNoDeps = Def.make({
     ]
   },
   view: (h, model) => {
-    if (model.rows.length === 0 && model.error === '') return h.div.attr('data-turn-subagents', '0').attr('hidden', '')
+    if ((model.rows.length === 0 || settledWhileLive(model)) && model.error === '')
+      return h.div.attr('data-turn-subagents', String(model.rows.length)).attr('hidden', '')
+    const folded = foldedOf(model)
     const listId = `turn-subagents-${model.rows[0]?.id ?? 'none'}`
     return h.div
       .class(styles.card)
@@ -726,7 +749,7 @@ export const TurnSubagentsNoDeps = Def.make({
               .attr('type', 'button')
               .class(styles.head)
               .attr('data-part', 'summary')
-              .attr('aria-expanded', model.folded ? 'false' : 'true')
+              .attr('aria-expanded', folded ? 'false' : 'true')
               .attr('aria-controls', listId)
               .attr('aria-label', TurnSubagentRows.summary(model.rows))
               .on('click', TurnSubagentsMessage.Toggled())
@@ -744,7 +767,7 @@ export const TurnSubagentsNoDeps = Def.make({
                   ? null
                   : h.span.class(styles.elapsed).attr('data-part', 'elapsed').children(TurnSubagentRows.total(model.rows, model.now)),
               ),
-        model.folded ? h.ul.attr('id', listId).attr('hidden', '') : listView(h, model, listId),
+        folded ? h.ul.attr('id', listId).attr('hidden', '') : listView(h, model, listId),
         model.error === '' ? null : h.p.class(inlineError).attr('role', 'alert').children(model.error),
       )
   },

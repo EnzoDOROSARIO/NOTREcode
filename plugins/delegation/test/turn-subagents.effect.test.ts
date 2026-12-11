@@ -112,9 +112,10 @@ describe('the subagents under a turn', () => {
       )
       s.expect(Locator.attr('data-part', 'group')).toHaveCount(3)
       // One state names itself in the header's counts: no group heading repeats it.
-      const settled = yield* loaded([delegated, later])
+      // Two that failed keep the list (all succeeded would fold it away): one state, no heading.
+      const settled = yield* loaded([crashed, { ...crashed, id: 'run-f', name: 'figs', task: 'Count the figs', startedAt: 3_000 }])
       settled.expect(Locator.attr('data-part', 'group')).toBeAbsent()
-      settled.expect(Locator.attr('id', 'turn-subagents-run-a')).toHaveText(/^Count the apples.*Count the plums/su)
+      settled.expect(Locator.attr('id', 'turn-subagents-run-b')).toHaveText(/^Count the pears.*Count the figs/su)
     }),
   )
 
@@ -322,7 +323,7 @@ describe('the subagents under a turn', () => {
 
   it.effect('the whole row is the target: a press on its chevron opens it like a press anywhere on it', () =>
     Effect.gen(function* () {
-      const s = yield* loaded([delegated])
+      const s = yield* loaded([delegated, cli])
       s.expect(Locator.inside(row('run-a'), Locator.attr('data-part', 'chevron'))).toHaveAttribute('aria-hidden', 'true')
       s.click(part('run-a', 'chevron'))
       s.expect(row('run-a')).toHaveAttribute('aria-expanded', 'true')
@@ -374,6 +375,32 @@ describe('the subagents under a turn', () => {
       s.resolve(RetryTurnSubagent, TurnSubagentsMessage.RetryFailed({ id: 'run-b', message: 'The subagent could not be retried: it is running' }))
       s.expect(Locator.attr('role', 'alert')).toHaveText('The subagent could not be retried: it is running')
       s.expect(Locator.inside(Locator.attr('id', 'turn-subagent-body-run-b'), Locator.attr('data-part', 'retry'))).toHaveText('Retry')
+    }),
+  )
+
+  // Owner 2026-12-11: "2 subagents · 2 succeeded" stayed under the Working line for the rest of a long turn.
+  it.effect('under a running turn, subagents that all succeeded leave its line; a failed or running one keeps it', () =>
+    Effect.gen(function* () {
+      const settled = yield* loaded([delegated, { ...delegated, id: 'run-c', name: 'plums' }])
+      settled.expect(Locator.attr('data-turn-subagents', '2')).toHaveAttribute('hidden', '')
+      settled.expect(Locator.attr('data-part', 'summary')).toBeAbsent()
+      const failing = yield* loaded([delegated, crashed])
+      failing.expect(Locator.attr('data-part', 'summary')).toExist()
+      const working = yield* loaded([delegated, cli])
+      working.expect(Locator.attr('data-part', 'summary')).toExist()
+    }),
+  )
+
+  it.effect("under a finished turn, a list whose subagents all succeeded starts folded to its line, and opens on a press", () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([delegated], true)
+      const head = Locator.attr('data-part', 'summary')
+      s.expect(head).toHaveAttribute('aria-expanded', 'false')
+      s.expect(row('run-a')).toBeAbsent()
+      s.click(head)
+      s.expect(row('run-a')).toHaveAttribute('data-state', 'finished')
+      const failed = yield* loaded([delegated, crashed], true)
+      failed.expect(head).toHaveAttribute('aria-expanded', 'true')
     }),
   )
 
