@@ -38,6 +38,8 @@ export const ServedAddress = Schema.Struct({
   hot: Schema.optionalKey(Schema.Boolean),
   /** The version observed at boot, not the current HEAD of a checkout that may have moved. */
   version: Schema.optionalKey(Schema.String),
+  /** The service unit that runs this server (`mao serve install`), which a takeover keeps it under (`./serve-unit.ts`). */
+  unit: Schema.optionalKey(Schema.String),
 })
 export type ServedAddress = typeof ServedAddress.Type
 
@@ -100,6 +102,7 @@ const record = (options: { readonly home: string; readonly url: string; readonly
       build,
       hot: options.hot === true,
       version: options.version ?? versionLabel,
+      ...Option.match(yield* configOption('MAOCODE_SERVE_UNIT'), { onNone: () => ({}), onSome: unit => ({ unit }) }),
     }
     yield* fs.writeFileString(`${file}.${String(host.pid)}.tmp`, JSON.stringify(address), { mode: 0o600 })
     yield* fs.rename(`${file}.${String(host.pid)}.tmp`, file)
@@ -177,6 +180,8 @@ export interface LiveServer {
   readonly build: string | undefined
   readonly hot: boolean
   readonly version: string | undefined
+  /** The service unit that runs it, `undefined` when none does. */
+  readonly unit: string | undefined
 }
 
 /** The live `mao serve` of this home, `None` when none recorded one or it no longer answers. */
@@ -193,7 +198,14 @@ const liveAddress = (home: string): Effect.Effect<Option.Option<LiveServer>, nev
     if (!(yield* host.isAlive(address.value.pid))) return Option.none<LiveServer>()
     const url = address.value.url.replace(/\/$/u, '')
     if (!(yield* answers(url))) return Option.none<LiveServer>()
-    return Option.some({ pid: address.value.pid, url, build: address.value.build, hot: address.value.hot === true, version: address.value.version })
+    return Option.some({
+      pid: address.value.pid,
+      url,
+      build: address.value.build,
+      hot: address.value.hot === true,
+      version: address.value.version,
+      unit: address.value.unit,
+    })
   }).pipe(Effect.catchCause(() => Effect.succeed(Option.none<LiveServer>())))
 
 /** The live `mao serve` origin of this home, `None` when none recorded one or it no longer answers. */

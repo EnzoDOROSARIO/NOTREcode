@@ -876,13 +876,22 @@ successor resumes them from the journal. The web Update panel and a `--hot` core
 server through the `serve.restart` operation, with the server's own entry. A build swapped in place by `mao-update`
 (`dist-swap.ts`) keeps the old server's lazy chunks until it exits.
 
+A server `mao serve install` runs stays under its service across a takeover (`src/serve-unit.ts`): the unit names
+itself in `MAOCODE_SERVE_UNIT`, which the server records. Under systemd, `mao serve` asks the running server to start
+its successor inside the unit, and once the successor passed its probation the old server hands it the unit's main pid
+(`systemd-notify MAINPID=`, allowed by the unit's `NotifyAccess=all`). A launchd agent cannot hand its process over, so
+`mao serve` restarts the agent (`launchctl kickstart -k`) instead. A unit runs the build it was installed with; `mao
+serve install --now` from another CLI moves it to that one. Reinstall a unit written before this (`mao serve install
+--now`) so it carries both settings.
+
 The old server watches its successor for `server.probationMs` (default 30 s; `MAOCODE_SERVE_PROBATION_MS` overrides it)
 and starts no new run meanwhile. A successor that dies before it binds, or within that window, gives the port back: the
 old server binds the same address again, names itself in the lock and in `servers/served.json`, starts work again and
 takes back the runs the successor leased once their leases lapse; `mao serve` says the new server stopped and names its
 log. `mao serve` waits `server.restartReadyMs` (2 min by default) for the successor.
 
-Proof: `test/serve-once.system.test.ts` (sources), `test/serve-running.system.test.ts` (the bundle: same build,
+Proof: [two bundles and a systemd unit on cachyos](artifacts/serve-takeover.txt), `test/serve-once.system.test.ts`
+(sources), `test/serve-running.system.test.ts` (the bundle: same build,
 `--restart`, an older and a newer build) and [`serve-takeover.system.test.ts`](test/serve-takeover.system.test.ts) (a
 checkout at another commit, a turn in flight, rollback after a successor is killed at boot or just after it binds).
 Design: plans/03-harness.md "Zero-downtime `mao serve` restart".

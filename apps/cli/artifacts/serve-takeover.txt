@@ -1,0 +1,98 @@
+2026-12-11 · cachyos (systemd 262) · scratch home, --port 0 · .tmp proof script of l-z5-serve
+Two Node bundles (node apps/cli/build.ts --no-binaries --out-dir old|new), one commit apart; the unit is the
+text `mao serve install --dir` writes, run as a transient user unit (its MAOCODE_SERVE_UNIT renamed to that unit).
+built old: mao 0.0.3 (source d1d968c8abb9)
+built new: mao 0.0.3 (source 5e1e0a478331)
+
+### 1. nothing serves: node old/mao.mjs serve --port 0 starts in the foreground
+http://127.0.0.1:36983
+record: 1899950 mxj5wasf-6a4dadda - 0.0.3 (source d1d968c8abb9)
+
+### 2. same build: node old/mao.mjs serve
+already running at http://127.0.0.1:36983
+web UI: http://127.0.0.1:36983/#login=<code>  (one use, expires <time>)
+[exit 0]
+
+### 3. another (newer) build: node new/mao.mjs serve
+took http://127.0.0.1:36983 over: pid 1900353 serves it now
+version: 0.0.3 (source d1d968c8abb9) → 0.0.3 (source 5e1e0a478331)
+pid 1899950 finishes the turns it drives, then exits; its log is <scratch>/home/logs/serve.log
+web UI: http://127.0.0.1:36983/#login=<code>  (one use, expires <time>)
+[exit 0]
+record: 1900353 mxj5x974-990362f2 - 0.0.3 (source 5e1e0a478331)
+old pid 1899950 exited
+
+### 4. same build again: node new/mao.mjs serve --json
+{"url":"http://127.0.0.1:36983","alreadyRunning":true,"link":"http://127.0.0.1:36983/#login=<code>"}
+[exit 0]
+
+### 5. the running build is newer than this CLI: node old/mao.mjs serve
+took http://127.0.0.1:36983 over: pid 1900892 serves it now
+version: 0.0.3 (source 5e1e0a478331) → 0.0.3 (source d1d968c8abb9)
+pid 1900353 finishes the turns it drives, then exits; its log is <scratch>/home/logs/serve.log
+web UI: http://127.0.0.1:36983/#login=<code>  (one use, expires <time>)
+[exit 0]
+record: 1900892 mxj5wasf-6a4dadda - 0.0.3 (source d1d968c8abb9)
+
+### 6. a wedged server on the same build: node old/mao.mjs serve --restart
+took http://127.0.0.1:36983 over: pid 1901160 serves it now
+version: 0.0.3 (source d1d968c8abb9) → 0.0.3 (source d1d968c8abb9)
+pid 1900892 finishes the turns it drives, then exits; its log is <scratch>/home/logs/serve.log
+web UI: http://127.0.0.1:36983/#login=<code>  (one use, expires <time>)
+[exit 0]
+record: 1901160 mxj5wasf-6a4dadda - 0.0.3 (source d1d968c8abb9)
+
+### 7. removed spellings
+$ mao serve restart -> [exit 2] error: Unknown subcommand "restart" for "mao serve"
+$ mao serve --takeover -> [exit 2] error: Unrecognized flag: --takeover in command mao serve
+$ mao serve --no-takeover -> [exit 2] error: Unrecognized flag: --no-takeover in command mao serve
+$ mao serve --same-binary -> [exit 2] error: Unrecognized flag: --same-binary in command mao serve
+servers left: none
+
+### 8. systemd: the unit mao serve install --dir writes, run as a transient user unit (z5-serve-proof)
+linger: on — this service starts at boot and keeps running after logout
+Type=simple
+Environment=NO_COLOR=1
+Environment=MAOCODE_HOME=<scratch>/home
+Environment=MAOCODE_PROJECT=<scratch>/home
+Environment=MAOCODE_SERVE_UNIT=maocode-serve.service
+ExecStart=node <scratch>/old/mao.mjs serve --host 127.0.0.1 --port 0
+Restart=on-failure
+NotifyAccess=all
+KillMode=process
+Running as unit: z5-serve-proof.service; invocation ID: bf19c4e5940140cfa7b4fa9944635dc9
+record: 1902282 mxj5wasf-6a4dadda z5-serve-proof.service 0.0.3 (source d1d968c8abb9)
+ActiveState=active
+SubState=running
+MainPID=1902282
+
+### 9. a takeover from a terminal: node new/mao.mjs serve
+took http://127.0.0.1:41031 over: pid 1902651 serves it now, under z5-serve-proof.service
+version: 0.0.3 (source d1d968c8abb9) → 0.0.3 (source d1d968c8abb9)
+pid 1902282 finishes the turns it drives, then exits; its log is <scratch>/home/logs/serve.log
+web UI: http://127.0.0.1:41031/#login=<code>  (one use, expires <time>)
+z5-serve-proof.service runs the build it was installed with, not this CLI's: run `mao serve install --now` from this CLI to serve this build under it
+[exit 0]
+record: 1902651 mxj5wasf-6a4dadda z5-serve-proof.service 0.0.3 (source d1d968c8abb9)
+ActiveState=active
+SubState=running
+MainPID=1902651
+unit cgroup: /user.slice/user-1000.slice/user@1000.service/app.slice/z5-serve-proof.service
+served pid 1902651 in the unit cgroup: 1
+
+### 10. --restart under the unit, then the unit restarts a server that crashes
+took http://127.0.0.1:41031 over: pid 1903429 serves it now, under z5-serve-proof.service
+version: 0.0.3 (source d1d968c8abb9) → 0.0.3 (source d1d968c8abb9)
+pid 1902651 finishes the turns it drives, then exits; its log is <scratch>/home/logs/serve.log
+web UI: http://127.0.0.1:41031/#login=<code>  (one use, expires <time>)
+z5-serve-proof.service runs the build it was installed with, not this CLI's: run `mao serve install --now` from this CLI to serve this build under it
+[exit 0]
+ActiveState=active
+SubState=running
+MainPID=1903429
+SIGKILL 1903429
+ActiveState=active
+SubState=running
+MainPID=1904270
+NRestarts=1
+record: 1904270 mxj5wasf-6a4dadda z5-serve-proof.service 0.0.3 (source d1d968c8abb9)

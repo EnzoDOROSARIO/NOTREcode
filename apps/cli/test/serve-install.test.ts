@@ -40,6 +40,14 @@ describe('mao serve install', () => {
     assert.notInclude(text, 'User=')
   })
 
+  it('systemd: a takeover keeps the server under the unit', () => {
+    const text = unit()
+    // The server records the unit it runs under, so `mao serve` asks it to start the next server inside the unit.
+    assert.include(text, 'Environment=MAOCODE_SERVE_UNIT=maocode-serve.service')
+    // The old server, the main process until then, hands the main pid to the next one through systemd-notify.
+    assert.include(text, 'NotifyAccess=all')
+  })
+
   it('launchd: runs the same command, restarts on failure and starts at login', () => {
     const text = serveUnit.launchdAgent({
       command,
@@ -58,6 +66,8 @@ describe('mao serve install', () => {
     assert.include(text, '<key>RunAtLoad</key>')
     assert.include(text, '<key>SuccessfulExit</key>')
     assert.notInclude(text, 'KillMode', 'that is a systemd-only setting')
+    // The server records the agent it runs under, so `mao serve` restarts the agent instead of leaving it.
+    assert.include(text, '<key>MAOCODE_SERVE_UNIT</key>\n    <string>com.maocode.serve</string>')
   })
 
   it('quotes an argument that systemd would otherwise split', () => {

@@ -59,9 +59,13 @@ WorkingDirectory=${options.workingDirectory}
 Environment=NO_COLOR=1
 Environment=MAOCODE_HOME=${options.home}
 Environment=MAOCODE_PROJECT=${options.workingDirectory}
+Environment=MAOCODE_SERVE_UNIT=${labelOf('systemd')}
 ExecStart=${execStart}
 Restart=on-failure
 RestartSec=5
+# A takeover (\`mao serve\` meeting another build) starts the next server inside this unit; the old one hands it the main
+# pid with systemd-notify once it passed its probation, so the unit keeps supervising the server that serves.
+NotifyAccess=all
 # F2: a restart must not kill the detached process supervisor (or the dev servers it runs). They live in this unit's
 # cgroup, and systemd's default KillMode=control-group sends SIGTERM to every one of them.
 KillMode=process
@@ -98,6 +102,8 @@ ${argumentsXml}
     <string>${xmlEscape(options.home)}</string>
     <key>MAOCODE_PROJECT</key>
     <string>${xmlEscape(options.workingDirectory)}</string>
+    <key>MAOCODE_SERVE_UNIT</key>
+    <string>${labelOf('launchd')}</string>
   </dict>
   <key>WorkingDirectory</key>
   <string>${xmlEscape(options.workingDirectory)}</string>

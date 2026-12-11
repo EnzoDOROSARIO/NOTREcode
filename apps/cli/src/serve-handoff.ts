@@ -2,11 +2,13 @@ import { Host, titleProcess } from '@maocode/host'
 import { contribute, CurrentInvocation, definePlugin, type KernelShape, Verdict, whenLoaded, withInvocation } from '@maocode/kernel'
 import { bootRecovery, type MaocodeConfig, recoveryConcurrency, type RuntimeShape } from '@maocode/runtime'
 import { RecoveryReport, runsStart } from '@maocode/runs/contracts'
+import { ServeRestartFailed } from '@maocode/runtime-contracts/serve-restart'
 import { Config, Deferred, Duration, Effect, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import type { OutputShape } from './output.ts'
 import { served } from './served.ts'
 import { startSuccessor } from './serve-successor.ts'
+import { serviceUnit } from './serve-unit.ts'
 
 /**
  * A `mao serve` restart that interrupts nothing (plans/03-harness.md "Zero-downtime `mao serve` restart", VISION 7.20).
@@ -216,6 +218,8 @@ const whenHandedOff = (options: {
         continue
       }
       const cap = yield* drainCap
+      // A unit's main process until now: the unit keeps supervising the server that serves (`./serve-unit.ts`).
+      if (Option.isSome(successor)) yield* serviceUnit.handMainPid(successor.value)
       // The successor proved itself: it starts the trigger supervisor, the chat listener and the relay connection now, so
       // this server stops its own. CLI turns move to it through their keepers, and every other run finishes the step it is
       // in and stops at the next one, its lease released for the successor (`runs.handover`); the drain then waits for
@@ -298,7 +302,14 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
     yield* Ref.get(options.draining).pipe(Effect.repeat({ schedule: drainPoll, until: handedOff => !handedOff }))
     yield* PubSub.publish(options.servingAgain, undefined)
   })
+  const unit = yield* serviceUnit.current
   return Effect.gen(function* () {
+    // launchd cannot hand an agent's process over: a successor started here would leave the agent unsupervised.
+    if (unit !== undefined && host.platform === 'darwin')
+      return yield* new ServeRestartFailed({
+        message: `this server runs under the launchd agent ${unit}, which a successor started from inside it would leave`,
+        hint: 'Run `mao serve --restart` in a terminal: it restarts the agent, which drains this server and starts the next one.',
+      })
     const url = yield* Deferred.await(options.address)
     const started = yield* startSuccessor({ home: options.home, url, previousPid: host.pid, ownerPipe: options.ownerPipe, hot: options.hot })
     yield* Effect.forkIn(watchSuccessor(started.nextPid), scope)
