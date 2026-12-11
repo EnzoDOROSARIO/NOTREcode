@@ -15,6 +15,13 @@ const argv = process.argv.slice(2)
 const crashes = argv.includes('--fake-crash')
 const asksApproval = argv.includes('--fake-approval')
 /**
+ * `--fake-long-command`: the turn starts a command that never ends on its own; `turn/interrupt` ends it as interrupted,
+ * unless `--fake-ignore-interrupt`. `--fake-ignore-term` survives SIGTERM, the way codex-cli drains a running command.
+ */
+const longCommand = argv.includes('--fake-long-command')
+const ignoresInterrupt = argv.includes('--fake-ignore-interrupt')
+if (argv.includes('--fake-ignore-term')) process.on('SIGTERM', () => {})
+/**
  * The other requests the real server sends mid-turn, one per flag, each with the reply the turn's report prints:
  * `--fake-permissions` a sandbox escalation (`item/permissions/requestApproval`), `--fake-user-input` a
  * `request_user_input` question, `--fake-elicitation` an MCP server's one-field form, `--fake-unknown-request` a
@@ -66,6 +73,9 @@ const overrides = argv.flatMap((arg, index) => (argv[index - 1] === '-c' ? [arg]
 
 /** The log of what this process was asked, as the answers below report it. */
 const seen = { threads: 0, resumes: 0, turns: 0, approval: 'unset', sandbox: 'unset' }
+
+/** The long command's turn while it runs, which `turn/interrupt` ends. */
+let running = null
 
 /** Requests this process sent and has no answer to yet, by id. */
 const pending = new Map()
@@ -129,6 +139,13 @@ const runTurn = (id, params) => {
     write({ id: approvalRequestId, method: otherRequest.method, params: { threadId, turnId, itemId: `item_${seen.turns}_2`, ...otherRequest.params } })
     return
   }
+  if (longCommand) {
+    const item = { id: `item_${seen.turns}_long`, type: 'commandExecution', command: 'sleep 90', status: 'inProgress' }
+    completedItem(threadId, turnId, { id: `item_${seen.turns}_say`, type: 'agentMessage', text: 'running sleep 90' })
+    notify('item/started', { threadId, turnId, item })
+    running = { threadId, turnId, item }
+    return
+  }
   if (asksApproval) {
     // The turn stops here until the client decides: a server that waits for an approval nobody answers hangs the turn.
     pending.set(approvalRequestId, answer => finishTurn(threadId, turnId, prompt, answer))
@@ -178,6 +195,15 @@ const handle = line => {
   }
   if (message.method === 'turn/start') {
     runTurn(message.id, message.params)
+    return
+  }
+  if (message.method === 'turn/interrupt') {
+    write({ id: message.id, result: {} })
+    if (ignoresInterrupt || running === null) return
+    const { threadId, turnId, item } = running
+    running = null
+    completedItem(threadId, turnId, { ...item, aggregatedOutput: '', exitCode: null, status: 'interrupted' })
+    notify('turn/completed', { threadId, turn: { id: turnId, status: 'interrupted' } })
     return
   }
   // A request this fake does not know: the client sent something the recorded protocol does not have.

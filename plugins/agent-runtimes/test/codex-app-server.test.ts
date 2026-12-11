@@ -1,12 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentRun } from '@maocode/agent-loop'
+import { agentEvents, agentInterrupt, agentRun, isAgentProgress } from '@maocode/agent-loop'
 import { questionsAnswer, questionsList } from '@maocode/agent-loop/questions'
 import type { ExternalEvent } from '@maocode/agent-runtime-contracts'
 import { Kernel } from '@maocode/kernel'
 import { runsApprove, runsGet, runsWatch } from '@maocode/runs'
 import { approvalsPlugin } from '@maocode/tools-core'
-import { Effect, FileSystem, Option, Path, Schema, type Scope, Stream } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schema, type Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import {
   builtinProtocols,
@@ -16,7 +16,7 @@ import {
   type CodexAppServerSession,
   type PermissionRequest,
 } from '../src/protocols.ts'
-import type { CliQuestion } from '../src/process.ts'
+import type { CliQuestion, StartedCli } from '../src/process.ts'
 import { messagesOf, scratch, session, sessionMarkers, textOf, threadWith, threadWithScreenshot } from './harness.ts'
 
 /**
@@ -37,6 +37,7 @@ const serverOf = (
     readonly fullAccess?: boolean
     readonly permissions?: CodexAppServerOptions['permissions']
     readonly question?: CodexAppServerOptions['question']
+    readonly register?: CodexAppServerOptions['register']
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -53,6 +54,7 @@ const serverOf = (
       fullAccess: options.fullAccess ?? false,
       permissions: options.permissions,
       question: options.question,
+      register: options.register,
     })
   })
 
@@ -171,6 +173,48 @@ describe('codex app-server: one process per thread', () => {
       assert.deepStrictEqual(asked, [
         { callId: 'item_1_2', tool: 'shell', input: { command: 'ls', cwd: '/work', reason: 'fake codex app-server: run ls in the workspace' } },
       ])
+    }),
+  )
+
+  /** Starts the long command's turn and waits until its row is out, then hands back the stop the runtime registered. */
+  const longTurn = (mode: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const registered = yield* Deferred.make<StartedCli>()
+      const session = yield* serverOf({ mode: ['--fake-long-command', ...mode], register: started => Deferred.doneUnsafe(registered, Effect.succeed(started)) })
+      const ran = yield* Deferred.make<void>()
+      const turn = yield* session.turn('sleep').pipe(
+        // The fake says so right before it starts the command, which then runs until it is stopped.
+        Stream.tap(event => (event._tag === 'Text' ? Deferred.succeed(ran, undefined) : Effect.void)),
+        Stream.runCollect,
+        Effect.exit,
+        Effect.forkChild,
+      )
+      yield* Deferred.await(ran)
+      return { stop: (yield* Deferred.await(registered)).kill, turn }
+    })
+
+  live('a stop interrupts the turn on the server, which ends the running command, though the server ignores SIGTERM', () =>
+    Effect.gen(function* () {
+      const { stop, turn } = yield* longTurn(['--fake-ignore-term'])
+      // codex-cli drains a running command on SIGTERM: a stop that only signals waits for the command (86 s in QA).
+      yield* stop.pipe(Effect.timeoutOrElse({ duration: '8 seconds', orElse: () => Effect.die('the stop waited on a server that ignores SIGTERM') }))
+      const exit = yield* Fiber.join(turn)
+      assert.isTrue(exit._tag === 'Success', 'the interrupted turn ends as the server reported it')
+      const events = exit._tag === 'Success' ? exit.value : []
+      assert.isTrue(
+        events.some(event => event._tag === 'ToolResult' && JSON.stringify(event.output).includes('"status":"interrupted"')),
+        'the server got turn/interrupt and ended the command',
+      )
+    }),
+  )
+
+  live('a stop kills a server that ignores both turn/interrupt and SIGTERM', () =>
+    Effect.gen(function* () {
+      const { stop, turn } = yield* longTurn(['--fake-ignore-term', '--fake-ignore-interrupt'])
+      yield* stop.pipe(Effect.timeoutOrElse({ duration: '8 seconds', orElse: () => Effect.die('the stop never forced the server down') }))
+      // The server died under the turn: it fails as stopped before it completed, which the runtime reads as the stop.
+      const exit = yield* Fiber.join(turn)
+      assert.strictEqual(exit._tag, 'Failure', 'the turn ends with the server it ran on')
     }),
   )
 
@@ -616,6 +660,56 @@ describe('codex app-server: a runtime that names the protocol', () => {
             assert.lengthOf(settled, 1)
             // The fake server finishes the turn with the decision it was handed, on the process that asked.
             assert.match(textOf(yield* messagesOf(threadId)), /approval:untrusted sandbox:read-only[^]*decision:accept/)
+          }),
+        )
+      }),
+    ),
+  )
+
+  live('Stop during a running command ends the run cancelled at once, though Codex drains on SIGTERM', () =>
+    Effect.flatMap(scratch, dirs =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        const fixture = yield* fixtureOf(path)
+        return yield* session(
+          {
+            ...dirs,
+            mode: 'protocols',
+            providers: [
+              {
+                definition: {
+                  id: 'codex-app',
+                  description: 'Codex through its app-server.',
+                  protocol: 'codex-app-server',
+                  binary: process.execPath,
+                  args: [fixture, '--fake-long-command', '--fake-ignore-term'],
+                },
+                protocols: [],
+              },
+            ],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('sleep 90')
+            // The fake says so right before it starts the command, which then runs until it is stopped.
+            const running = yield* Effect.forkChild(
+              kernel.stream(agentEvents, { threadId }).pipe(
+                Stream.filter(isAgentProgress),
+                Stream.filter(delivery => delivery.event._tag === 'TextDelta'),
+                Stream.runHead,
+              ),
+              { startImmediately: true },
+            )
+            const started = yield* kernel.invoke(agentRun, { threadId, agent: 'codex-app' })
+            yield* Fiber.join(running)
+            yield* kernel.invoke(agentInterrupt, { runId: started.runId })
+            const settled = yield* kernel.stream(runsWatch, { runId: started.runId }).pipe(
+              Stream.map(entry => (entry.event._tag === 'Lifecycle' ? entry.event.state : null)),
+              Stream.filter(state => state === 'completed' || state === 'failed' || state === 'cancelled'),
+              Stream.take(1),
+              Stream.runCollect,
+            )
+            assert.deepStrictEqual(settled, ['cancelled'])
           }),
         )
       }),

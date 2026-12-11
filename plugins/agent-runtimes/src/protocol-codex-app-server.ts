@@ -1,6 +1,6 @@
 import { codexProtocolId, ExternalAgentFailure, type ExternalEvent, type ExternalImage, type ExternalProtocol } from '@maocode/agent-runtime-contracts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Cause, Effect, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
+import { Cause, Deferred, Effect, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
 import type { CliAnswer, CliQuestion, PermissionRequest, ProcessRequest, StartedCli } from './process.ts'
 import { answerServerRequest } from './codex-server-requests.ts'
 import { codexConfigArgs } from './codex-config.ts'
@@ -127,6 +127,7 @@ const decodeThreadStarted = Schema.decodeUnknownOption(ThreadStarted)
 const decodeTurnCompleted = Schema.decodeUnknownOption(TurnCompleted)
 const decodeTurnError = Schema.decodeUnknownOption(TurnError)
 const decodeThreadReply = Schema.decodeUnknownOption(ThreadReply)
+const decodeTurnStarted = Schema.decodeUnknownOption(Schema.Struct({ turn: Schema.Struct({ id: Schema.String }) }))
 
 /**
  * A normal end, which nobody needs to hear about: the owner closed the fiber (an interruption), or a producer finished
@@ -182,6 +183,9 @@ const itemEvents = (item: typeof CodexItem.Type): ReadonlyArray<ExternalEvent> =
     ]
   return [{ _tag: 'ToolCall', callId: item.id, tool: 'web_search', input: { query: item.query ?? null } }]
 }
+
+/** How long a turn told to stop (`turn/interrupt`) gets to end itself before its server is killed. */
+const interruptGrace = '3 seconds'
 
 /** stderr as a failure message carries it: the server's last lines, bounded. */
 const tail = (lines: ReadonlyArray<string>) => short(lines.slice(-stderrLines).join('\n'), 2_000)
@@ -284,7 +288,7 @@ export interface CodexAppServerOptions {
    */
   readonly question?: ((question: CliQuestion) => Effect.Effect<CliAnswer>) | undefined
   /** Registers the way to stop the server (an interrupt); the release below drops it. */
-  readonly register?: (started: StartedCli) => void
+  readonly register?: ((started: StartedCli) => void) | undefined
   readonly unregister?: () => void
 }
 
@@ -464,6 +468,8 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
         })
 
       const nextId = yield* Ref.make(2)
+      /** The turn running now and the signal of its end, so a stop interrupts that turn before it kills the server. */
+      const running = yield* Ref.make<{ readonly turnId: string; readonly ended: Deferred.Deferred<void> } | null>(null)
 
       const turn = (prompt: string, images: ReadonlyArray<ExternalImage> = []): Stream.Stream<ExternalEvent, ExternalAgentFailure> =>
         Stream.unwrap(
@@ -471,7 +477,10 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
             const id = yield* Ref.updateAndGet(nextId, current => current + 1)
             // Each picture as the file the turn wrote into the workspace, the way `codex exec --image` takes it.
             const pictures = images.map(image => ({ type: 'localImage', path: image.path }))
-            yield* ask(id, 'turn/start', { threadId, input: [{ type: 'text', text: prompt }, ...pictures] })
+            const reply = yield* ask(id, 'turn/start', { threadId, input: [{ type: 'text', text: prompt }, ...pictures] })
+            const ended = yield* Deferred.make<void>()
+            const turnId = Option.match(decodeTurnStarted(reply), { onNone: () => null, onSome: started => started.turn.id })
+            if (turnId !== null) yield* Ref.set(running, { turnId, ended })
             const end = yield* Ref.make<'completed' | 'reported' | null>(null)
             const answered = Stream.fromQueue(messages).pipe(
               Stream.tap(message =>
@@ -480,6 +489,7 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
               Stream.takeUntil(endsTurn),
               Stream.map(message => notificationEvents(message) ?? []),
               Stream.flattenIterable,
+              Stream.ensuring(Effect.andThen(Ref.set(running, null), Deferred.succeed(ended, undefined))),
             )
             const stopped = Stream.fromIterableEffect(
               Effect.flatMap(Ref.get(end), (reason): Effect.Effect<ReadonlyArray<ExternalEvent>, ExternalAgentFailure> =>
@@ -492,11 +502,25 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
           }),
         )
 
+      // Codex drains a running command on SIGTERM (a `sleep 90` kept its server alive 86 s): the kill is forced after a second.
+      const kill = Effect.ignore(handle.kill({ forceKillAfter: '1 second' }))
+      /**
+       * Stops the turn the way Codex's own Esc does: `turn/interrupt` makes the server kill the command it runs (its sandbox
+       * included, which a signal to this process group does not reach) and end the turn; the server goes after that, or
+       * after a short grace when it does not answer.
+       */
+      const interrupt = Effect.gen(function* () {
+        const current = yield* Ref.get(running)
+        if (current === null) return
+        const id = yield* Ref.updateAndGet(nextId, value => value + 1)
+        yield* write({ id, method: 'turn/interrupt', params: { threadId, turnId: current.turnId } })
+        yield* Deferred.await(current.ended).pipe(Effect.timeout(interruptGrace), Effect.ignore)
+      })
       const stop = Effect.andThen(
         Effect.sync(() => options.unregister?.()),
-        Effect.ignore(handle.kill()),
+        kill,
       )
-      options.register?.({ kill: Effect.ignore(handle.kill()), pid: handle.pid })
+      options.register?.({ kill: Effect.andThen(interrupt, kill), pid: handle.pid })
       return { threadId, turn, stop } satisfies CodexAppServerSession
     }),
     session => session.stop,
@@ -541,8 +565,9 @@ export const runCodexAppServerTurn = <E>(
         )
       }),
     )
+    // A turn the stop interrupted ends normally on the server's side; it is still a stopped turn, never an answered one.
     const stopped = yield* turn.pipe(
-      Effect.as(false),
+      Effect.andThen(Ref.get(killed)),
       Effect.catchTag('ExternalAgentFailure', error => Effect.flatMap(Ref.get(killed), wasKilled => (wasKilled ? Effect.succeed(true) : Effect.fail(error)))),
     )
     return { exitCode: stopped ? null : 0, signal: stopped ? 'SIGTERM' : null, stderr: '', unhandledLines: 0, events: yield* Ref.get(events) }
