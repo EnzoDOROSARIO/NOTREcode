@@ -1402,14 +1402,15 @@ const rowKey = (thread: Thread, facts: Facts | undefined, key: string): ThreadLi
   return value === undefined ? undefined : rowAction(thread, value)
 }
 
-/** DSH's sections, in the order the list draws them; Done and Archived start folded. */
-type Section = 'needs-you' | 'pinned' | 'active' | 'idle' | 'done' | 'archived'
-const sectionOrder: ReadonlyArray<Section> = ['needs-you', 'pinned', 'active', 'idle', 'done', 'archived']
+/** DSH's sections, plus Failed, in the order the list draws them; Done and Archived start folded. */
+type Section = 'needs-you' | 'pinned' | 'active' | 'failed' | 'idle' | 'done' | 'archived'
+const sectionOrder: ReadonlyArray<Section> = ['needs-you', 'pinned', 'active', 'failed', 'idle', 'done', 'archived']
 const foldedSections: ReadonlyArray<Section> = ['done', 'archived']
 const sectionTitles = {
   'needs-you': 'Needs you',
   pinned: 'Pinned',
   active: 'Active',
+  failed: 'Failed',
   idle: 'Idle',
   done: 'Done',
   archived: 'Archived',
@@ -2678,7 +2679,8 @@ const makeThreadList = (compact: boolean) =>
 
       /**
        * The section a row sits in (DSH's): archived, a run waiting on the person (a question it asked, an approval), pinned,
-       * a turn working or waiting, done (marked, or settled after the settle delay) or snoozed, else idle.
+       * a turn working or waiting, a last turn that failed until it is marked done, done (marked, or settled after the
+       * settle delay) or snoozed, else idle.
        */
       const sectionOf = (thread: Thread): Section => {
         const facts = model.facts[thread.id]
@@ -2687,6 +2689,7 @@ const makeThreadList = (compact: boolean) =>
         if (state === 'waiting' && (facts?.waitingOn ?? '') !== '') return 'needs-you'
         if (facts?.pinned === true) return 'pinned'
         if (state === 'working' || state === 'waiting') return 'active'
+        if (state === 'failed' && facts?.done !== true) return 'failed'
         if (facts?.done === true || facts?.settled === true || (facts?.snoozedUntil ?? null) !== null) return 'done'
         return 'idle'
       }
@@ -2945,6 +2948,8 @@ const makeThreadList = (compact: boolean) =>
         const pinnedWorking = ordered.filter(
           thread => sectionOf(thread) === 'pinned' && (stateOf(thread.id) === 'working' || stateOf(thread.id) === 'waiting'),
         ).length
+        // The server does not count failures: only the rows drawn are known to have failed.
+        const failed = ordered.filter(thread => sectionOf(thread) === 'failed').length
         const countOf = (section: Section, inside: number) => {
           if (counted === null) return inside
           // The server counts a turn waiting on the person as working: here it sits in Needs you instead, pinned or not.
@@ -2953,10 +2958,11 @@ const makeThreadList = (compact: boolean) =>
             'needs-you': needsYou,
             pinned: Math.max(0, counted.pinned - pinnedNeedsYou),
             active,
+            failed,
             done: counted.done,
             archived: 0,
             // Subagents under their parent, orphans and drafts are drawn in their own places, not in Idle.
-            idle: counted.all - Math.max(0, counted.pinned - pinnedNeedsYou) - needsYou - active - counted.done - elsewhere,
+            idle: counted.all - Math.max(0, counted.pinned - pinnedNeedsYou) - needsYou - active - failed - counted.done - elsewhere,
           }[section]
           return Math.max(inside, server)
         }

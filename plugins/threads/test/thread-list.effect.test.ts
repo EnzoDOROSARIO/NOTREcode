@@ -384,6 +384,24 @@ describe('the thread list empty drafts', () => {
     }),
   )
 
+  // QA 2026-12-11 codex-b row I: the header said Failed while the sidebar drew the thread under Idle.
+  it.effect('scene: a thread whose last turn failed sits under Failed until it is marked done', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('broke', 2), thread('quiet', 1), thread('handled', 3)])
+      s.subscription(
+        Subscription.keyOf('facts', ['broke,quiet,handled', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [{ ...fact('broke', false), state: 'failed' }, fact('quiet', false), { ...fact('handled', false), state: 'failed', done: true }],
+        }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-section', 'failed'), Locator.attr('data-thread', 'broke'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'broke'))).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'quiet'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-section', 'failed'), Locator.attr('data-thread', 'handled'))).toBeAbsent()
+      s.expect(Locator.attr('data-section', 'done')).toExist()
+    }),
+  )
+
   // Council round 5 (codex-ask13): the first paint said "Loading…" beside a live ask.
   it.effect('scene: before the facts are read the list holds a quiet skeleton, never Loading…, and no next-page sentinel', () =>
     Effect.gen(function* () {
