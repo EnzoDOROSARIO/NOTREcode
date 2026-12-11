@@ -2,7 +2,7 @@
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@maocode/web-plugin'
 import { Effect } from 'effect'
 import { Load, LoadRoutes, Message, RouteChipNoDeps } from '../src/ui/route-chip.ts'
@@ -162,6 +162,29 @@ describe('the route chip', () => {
       )
       s.childEmit(Menu, 'route-menu', opened).resolve(LoadRoutes, routes)
       s.childEmit(Menu, 'route-menu', MenuEvents.Picked({ value: 'pick' })).emitted(IslandEvents.RunCommand({ command: 'page.picker.open', input: {} }))
+    }),
+  )
+
+  // qs-2026-12-11b E: during a thread's first turn nothing is on record yet, but the route it was started on is known.
+  it.effect('names the route a thread runs on before its first answer is on record', () =>
+    Effect.gen(function* () {
+      const accounts = [{ account: { id: 'claude-default', displayName: 'Claude (existing login)' } }]
+      const routed = Load.routedOf({
+        answer: { settings: [{ key: 'agent-loop.modelRoute', value: { model: 'claude-code/sonnet', account: 'claude-default', effort: null } }] },
+        accounts,
+      })
+      assert.deepStrictEqual(routed, {
+        model: 'claude-code/sonnet',
+        provider: 'claude-code',
+        effort: null,
+        account: 'Claude (existing login)',
+        accountId: 'claude-default',
+        others: 0,
+      })
+      assert.isNull(Load.routedOf({ answer: { settings: [{ key: 'agent-loop.modelRoute', value: null }] }, accounts }), 'no route set: still unknown')
+      const s = yield* HtmlScene.make(RouteChipNoDeps, {})
+      s.resolve(Load, Message.Loaded({ thread: 't1', route: routed }))
+      s.expect(Locator.attr('data-route-chip', 'claude-code/sonnet')).toHaveText('Claude (existing login) · sonnet')
     }),
   )
 

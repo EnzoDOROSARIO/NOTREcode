@@ -10,7 +10,7 @@ import { headerChip } from '@maocode/web-plugin/header-chip'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { providerIcon } from '@maocode/web-plugin/provider-icon'
 import { css } from '@maocode/design/css'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Option, Schema, Stream } from 'effect'
 import { accountsList, accountsThread } from '../contracts.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
@@ -70,7 +70,37 @@ const accountNames = (client: KernelClient['Service']) =>
     Effect.orElseSucceed(() => new Map<string, string>()),
   )
 
+/** What `config.get` answers for `agent-loop.modelRoute`, read by id: the setting is the agent loop's, not this plugin's. */
+const decodeRouteSetting = Schema.decodeUnknownOption(
+  Schema.Struct({
+    settings: Schema.Array(
+      Schema.Struct({ value: Schema.Struct({ model: Schema.String, account: Schema.NullOr(Schema.String), effort: Schema.NullOr(Schema.String) }) }),
+    ),
+  }),
+)
+
 export class Load extends Command.Service<Load>()('ai-accounts-route/Load', { args: {}, success: Message, mode: 'switch' }) {
+  /**
+   * The route a thread with no answer on record runs on (its first turn, qs-2026-12-11b E): its effective
+   * `agent-loop.modelRoute`, the thread's pick or the installation's default, with its account named. `null` when none.
+   */
+  static readonly routedOf = (input: {
+    readonly answer: typeof Schema.Json.Type
+    readonly accounts: ReadonlyArray<{ readonly account: { readonly id: string; readonly displayName: string } }>
+  }): typeof Route.Type | null => {
+    const route = Option.getOrUndefined(decodeRouteSetting(input.answer))?.settings[0]?.value
+    if (route === undefined) return null
+    const account = input.accounts.find(view => view.account.id === route.account)?.account
+    return {
+      model: route.model,
+      provider: route.model.split('/')[0] ?? '',
+      effort: route.effort,
+      account: account?.displayName ?? route.account,
+      accountId: route.account,
+      others: 0,
+    }
+  }
+
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
@@ -84,25 +114,31 @@ export class Load extends Command.Service<Load>()('ai-accounts-route/Load', { ar
               client.invoke(accountsThread, { thread }).pipe(Effect.orElseSucceed(() => ({ accounts: [] }))),
               client.invoke(accountsList, {}).pipe(Effect.orElseSucceed(() => [])),
             ]).pipe(
-              Effect.map(([model, routed, accounts]) => {
+              Effect.flatMap(([model, routed, accounts]) => {
                 const current = model.current
-                if (current === null) return Message.Loaded({ thread, route: null })
+                if (current === null)
+                  return client.invokeById('config.get', { thread, key: 'agent-loop.modelRoute' }).pipe(
+                    Effect.map(answer => Message.Loaded({ thread, route: Load.routedOf({ answer, accounts }) })),
+                    Effect.orElseSucceed(() => Message.Loaded({ thread, route: null })),
+                  )
                 // The routed account that serves this model's provider; else the one the thread was last routed to.
                 const views = routed.accounts.flatMap(entry => accounts.filter(view => view.account.id === entry.account))
                 const chosen = (views.find(view => view.account.provider === current.provider) ?? views[0])?.account ?? null
                 const models = new Set(model.changes.map(change => change.to.model))
                 models.delete(current.model)
-                return Message.Loaded({
-                  thread,
-                  route: {
-                    model: current.model,
-                    provider: current.provider,
-                    effort: current.effort,
-                    account: chosen?.displayName ?? null,
-                    accountId: chosen?.id ?? null,
-                    others: models.size,
-                  },
-                })
+                return Effect.succeed(
+                  Message.Loaded({
+                    thread,
+                    route: {
+                      model: current.model,
+                      provider: current.provider,
+                      effort: current.effort,
+                      account: chosen?.displayName ?? null,
+                      accountId: chosen?.id ?? null,
+                      others: models.size,
+                    },
+                  }),
+                )
               }),
               Effect.orElseSucceed(() => Message.Loaded({ thread, route: null })),
             )
