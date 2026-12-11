@@ -222,9 +222,13 @@ export const AgentLoopSettings = Schema.Struct({
     description:
       'The model a turn runs on when neither the thread nor the run picked one; an agent profile can name its own (`mao agents save --agent.model`).',
   }),
-  /** A thread's picked route: its turns run this model on this account with this effort until another pick. */
+  /**
+   * A thread's picked route: its turns run this model on this account with this effort until another pick. Set above the
+   * thread (the picker's "Use for new threads"), it is what a thread with no pick of its own starts on.
+   */
   modelRoute: Schema.optionalKey(ThreadModelRoute).annotate({
-    description: 'The model, account and reasoning effort a thread runs with, as picked in the model picker. Set per thread.',
+    description:
+      'The model, account and reasoning effort a thread runs with, as picked in the model picker. Set per thread; set for the installation, it is what threads with no pick of their own start on.',
   }),
   /**
    * How much the model may think before it answers. `low` is the cheapest and fastest, `medium` balances, `high` spends

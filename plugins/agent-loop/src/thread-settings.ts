@@ -50,6 +50,12 @@ const compactionFor = (settings: Settings, overrides: ThreadOverrides): Resolved
 const reasoningEffortFor = (threadId: string) =>
   Effect.map(resolveSetting({ key: 'agent-loop.reasoningEffort', threadId, schema: ReasoningEffort }), Option.getOrUndefined)
 
+/**
+ * The route a thread with no choice of its own starts on: `agent-loop.modelRoute` set above the thread (the picker's "Use
+ * for new threads" writes the installation's). Read apart from `overrides`, which keeps only the thread's own value.
+ */
+const startRoute = Effect.map(resolveSetting({ key: 'agent-loop.modelRoute', schema: ThreadModelRoute }), Option.getOrUndefined)
+
 /** The thread's mode: its own `agent-loop.mode`, else the plugin's. */
 const modeFor = (settings: Settings, overrides: ThreadOverrides): AgentMode => Option.getOrElse(overrides.mode, () => settings.mode)
 
@@ -59,6 +65,7 @@ export class ThreadSettings {
   /** Top-level agent-loop fields a thread may set: the built-in entry's `threadSettings`. */
   static readonly fields = fields
   static readonly overrides = overridesOf
+  static readonly startRoute = startRoute
   static readonly agentFor = agentFor
   static readonly compactionFor = compactionFor
 }

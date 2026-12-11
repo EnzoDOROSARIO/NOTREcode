@@ -69,4 +69,51 @@ describe('a thread’s model route', () => {
     // Boots the local runtime profile twice and runs three model calls: about 3 s on an M-series laptop.
     20_000,
   )
+
+  it.live(
+    'a thread with no route of its own starts on the installation’s route; a thread’s own route still wins',
+    () => {
+      const requests: Array<ModelRequest> = []
+      const answer = (request: ModelRequest) => {
+        requests.push(request)
+        return { text: ['ok'] }
+      }
+      return Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, workspace: dirs.workspace, config: true, agentLoop: { defaultModel: model }, turns: [answer, answer] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(configSet, { key: 'agent-loop.modelRoute', value: { model, account: null, effort: 'low' }, scope: 'installation' })
+            const fresh = yield* kernel.invoke(threadsCreate, { title: 'new thread' })
+            const picked = yield* kernel.invoke(threadsCreate, { title: 'picked thread' })
+            yield* kernel.invoke(configSet, {
+              key: 'agent-loop.modelRoute',
+              value: { model, account: null, effort: 'high' },
+              scope: 'thread',
+              thread: picked.id,
+            })
+            for (const thread of [fresh.id, picked.id]) {
+              yield* kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: 'say one word' }] })
+              assert.deepInclude(yield* kernel.invoke(agentRun, { threadId: thread, wait: true }), { started: true, state: 'completed' })
+            }
+          }),
+        )
+      }).pipe(
+        Effect.tap(() =>
+          Effect.sync(() =>
+            assert.deepStrictEqual(
+              requests.map(request => request.reasoningEffort),
+              ['low', 'high'],
+              'the new thread runs the installation’s route; the picked thread runs its own',
+            ),
+          ),
+        ),
+        Effect.scoped,
+        Effect.provide(NodeServices.layer),
+      )
+    },
+    // Boots the local runtime profile once and runs two model calls: about 2 s on an M-series laptop.
+    20_000,
+  )
 })

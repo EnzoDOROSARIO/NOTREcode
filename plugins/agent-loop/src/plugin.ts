@@ -309,9 +309,18 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           // comes after both, before the agent's own.
           const overrides = yield* ThreadSettings.overrides(input.threadId)
           const savedRoute = Option.getOrUndefined(overrides.route)
-          const route = input.route ?? (input.model === undefined || input.model === savedRoute?.model ? savedRoute : undefined)
-          const request = route === undefined ? input : { ...input, route }
           const named = input.agent ?? Option.getOrUndefined(overrides.agent)
+          // A thread nobody picked anything for starts on the installation's route ("Use for new threads").
+          const unchosen =
+            input.route === undefined && savedRoute === undefined && input.model === undefined && named === undefined && Option.isNone(overrides.model)
+          const startRoute = unchosen ? yield* ThreadSettings.startRoute : undefined
+          if (startRoute !== undefined) {
+            // A CLI's model (`codex/gpt-6-sol`) runs on that CLI: its runtime serves the turn on that route.
+            const runtime = (yield* kernel.invoke(agentsList, {})).find(agent => agent.external === true && startRoute.model.startsWith(`${agent.id}/`))
+            if (runtime !== undefined) return yield* kernel.invoke(agentRun, { ...input, agent: runtime.id, route: startRoute })
+          }
+          const route = input.route ?? (input.model === undefined || input.model === savedRoute?.model ? savedRoute : undefined) ?? startRoute
+          const request = route === undefined ? input : { ...input, route }
           // `agent-loop.defaultAgent` selects an agent by id: a runtime agent (codex, claude-code) is served by its own
           // plugin, so hand the turn to it instead of failing not-found or answering as the native loop in its name.
           if (named === undefined && route === undefined && !settings.servesAgent(settings.defaultAgentId))
