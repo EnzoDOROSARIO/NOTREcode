@@ -147,7 +147,7 @@ const pickerRows = (model: Model, query: string): ReadonlyArray<Row<PickerAction
   const agents: ReadonlyArray<Row<PickerAction>> = model.agents.map(agent => ({
     key: `agent:${agent.id}`,
     label: `agent ${agent.id}`,
-    detail: `${agent.isDefault ? 'default · ' : ''}${agent.model ?? 'default model'}`,
+    detail: `${agent.isDefault ? 'default · ' : ''}${agent.model ?? 'model unset'}`,
     action: { _tag: 'Agent', id: agent.id },
   }))
   // Only the ids an enabled account can serve: a row nobody can run is not a choice, and picking it would leave the

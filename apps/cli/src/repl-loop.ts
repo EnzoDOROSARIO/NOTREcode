@@ -909,7 +909,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
                 'agents',
                 yield* calls.invoke(agentsList, {}).pipe(Effect.mapError(cliErrors.renderError)),
                 agent =>
-                  `${agent.id === (current.agent ?? '') || (current.agent === undefined && agent.isDefault) ? '*' : ' '} ${agent.id}\t${agent.model ?? '(default model)'}\t${agent.description}`,
+                  `${agent.id === (current.agent ?? '') || (current.agent === undefined && agent.isDefault) ? '*' : ' '} ${agent.id}\t${agent.model ?? '(no model set)'}\t${agent.description}`,
               )
               return false
             case 'approve':

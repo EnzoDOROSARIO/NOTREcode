@@ -350,7 +350,7 @@ const candidateView = BestOfDef.fragment((h, evidence: BestOfEvidence) =>
         h.span
           .attr('data-candidate-model', '')
           .class(styles.facts)
-          .children(evidence.model ?? 'default model'),
+          .children(evidence.model ?? 'model not recorded'),
       ),
       h.p.attr('data-candidate-state', evidence.state).class(styles.line).children(stateLine(evidence)),
       h.p.attr('data-candidate-diffstat', '').class(styles.line).children(diffstatLine(evidence)),

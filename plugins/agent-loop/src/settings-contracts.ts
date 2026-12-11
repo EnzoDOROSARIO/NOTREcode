@@ -219,7 +219,8 @@ export const AgentLoopSettings = Schema.Struct({
   }),
   /** The default agent's own model: the installation's first usable one, picked at setup. */
   defaultModel: Schema.optionalKey(PickedModel).annotate({
-    description: 'The model the default agent (@default) runs on; every other agent names its own (`mao agents save --agent.model`).',
+    description:
+      'The model a turn runs on when neither the thread nor the run picked one; an agent profile can name its own (`mao agents save --agent.model`).',
   }),
   /** A thread's picked route: its turns run this model on this account with this effort until another pick. */
   modelRoute: Schema.optionalKey(ThreadModelRoute).annotate({
