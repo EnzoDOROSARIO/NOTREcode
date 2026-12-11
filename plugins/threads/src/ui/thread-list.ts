@@ -180,7 +180,16 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** A project's Remove from the list: its threads stay (`projects.remove`). */
   RemovedProject: { project: Schema.String },
   ProjectRemoved: { project: Schema.String, error: Schema.String },
-  ReceivedPage: { threads: Schema.Array(Thread), next: Schema.NullOr(Schema.String), append: Schema.Boolean, empty: Schema.Array(Schema.String) },
+  ReceivedPage: {
+    threads: Schema.Array(Thread),
+    next: Schema.NullOr(Schema.String),
+    append: Schema.Boolean,
+    empty: Schema.Array(Schema.String),
+    /** Answers a background re-read of the first page (`refreshRequest`). */
+    refresh: Schema.optionalKey(Schema.Boolean),
+  },
+  /** A next page still loading after `slowLoadMillis`: only then does the list say so. */
+  SlowMore: { cursor: Schema.String },
   TypedQuery: { value: Schema.String },
   ClearedQuery: {},
   UrlState: { q: Schema.String, sort: ThreadSort, filter: ThreadFilter, group: ThreadGroup, project: Schema.String },
@@ -330,6 +339,8 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
     includeArchived: Schema.optionalKey(Schema.Boolean),
     /** The project picker's choice: `threads.list` reads that project's threads only. */
     project: Schema.optionalKey(Schema.String),
+    /** A background re-read of the first page: the rows and pages already shown stay where they are. */
+    refresh: Schema.optionalKey(Schema.Boolean),
   },
   success: ThreadListMessage,
   // The latest read answers: a page asked for before an archive must not land after it and draw the archived row again.
@@ -343,14 +354,16 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
         append,
         includeArchived,
         project,
+        refresh,
       }: {
         readonly cursor?: string
         readonly append: boolean
         readonly includeArchived?: boolean
         readonly project?: string
+        readonly refresh?: boolean
       }) =>
         client.invoke(threadsList, listInput({ cursor, includeArchived, project })).pipe(
-          Effect.map(page => ThreadListMessage.ReceivedPage({ threads: page.threads, next: page.next, append, empty: page.empty })),
+          Effect.map(page => ThreadListMessage.ReceivedPage({ threads: page.threads, next: page.next, append, empty: page.empty, refresh: refresh === true })),
           Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
         )
     }),
@@ -388,6 +401,22 @@ const moreRequest = (filter: ThreadFilter, cursor: string, project = '') => {
   if (filter === 'archived') request.includeArchived = true
   if (project !== '') request.project = serverProject(project)
   return request
+}
+
+/** A background re-read of the first page (a turn ended, the list's own refresh): it keeps what is drawn. */
+const refreshRequest = (filter: ThreadFilter, project = '') => ({ ...pageRequest(filter, project), refresh: true })
+
+/** How long a next page may load before the list says "Loading…": a fast page shows nothing at all. */
+const slowLoadMillis = 400
+
+/**
+ * The rows a background re-read of the first page leaves: the page's own rows, then the rows of the pages loaded after
+ * it, which the re-read did not cover. Replacing them all dropped those pages, so the end marker came back into view and
+ * loaded them again, flashing "Loading…" at every refresh (owner 2026-12-12).
+ */
+const refreshedRows = (current: ReadonlyArray<Thread>, page: ReadonlyArray<Thread>): ReadonlyArray<Thread> => {
+  const fresh = new Set(page.map(thread => thread.id))
+  return [...page, ...current.slice(page.length).filter(thread => !fresh.has(thread.id))]
 }
 
 /** Whether two filters draw from different pages: only the Archived view asks `threads.list` for archived threads. */
@@ -670,6 +699,18 @@ class ForkThread extends Command.Service<ForkThread>()('thread-list-island/ForkT
 export class ExpireToast extends Command.Service<ExpireToast>()('thread-list-island/ExpireToast', { args: { id: Schema.Int }, success: ThreadListMessage }) {
   static readonly layer = this.toLayer(
     Effect.succeed(({ id }: { readonly id: number }) => Effect.sleep(Duration.millis(5000)).pipe(Effect.as(ThreadListMessage.ToastExpired({ id })))),
+  )
+}
+
+/** Reports a next page still loading after `slowLoadMillis`, named by its cursor so a page that answered is never marked slow. */
+export class WaitSlowMore extends Command.Service<WaitSlowMore>()('thread-list-island/WaitSlowMore', {
+  args: { cursor: Schema.String },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ cursor }: { readonly cursor: string }) =>
+      Effect.sleep(Duration.millis(slowLoadMillis)).pipe(Effect.as(ThreadListMessage.SlowMore({ cursor }))),
+    ),
   )
 }
 
@@ -1432,6 +1473,8 @@ const ThreadListDef = Html.component({
     hits: Schema.Array(ThreadSearchHit),
     searching: Schema.Boolean,
     loadingMore: Schema.Boolean,
+    /** The next page has loaded for longer than `slowLoadMillis`: the end marker says "Loading…". */
+    slowMore: Schema.Boolean,
     now: Schema.Number,
     error: Schema.String,
     /** The page registry's version: a plugin's row badge registers after the first frame, and the rows redraw with it. */
@@ -1510,6 +1553,7 @@ const makeThreadList = (compact: boolean) =>
         hits: [],
         searching: ListUrl.read().q !== '',
         loadingMore: false,
+        slowMore: false,
         now: 0,
         error: '',
         registry: pageSlots.version(),
@@ -1733,17 +1777,22 @@ const makeThreadList = (compact: boolean) =>
         )
       },
       DismissedBatch: $ => $.evolve({ batch: null }),
-      Refresh: $ => $.evolve({}).run(LoadThreadsPage.make(pageRequest($.model.filter, $.model.project))),
-      ReceivedPage: ($, { threads, next, append, empty }) =>
-        $.evolve({
-          threads: append ? mergePage($.model.threads, threads) : threads,
+      Refresh: $ => $.evolve({}).run(LoadThreadsPage.make(refreshRequest($.model.filter, $.model.project))),
+      ReceivedPage: ($, { threads, next, append, empty, refresh }) => {
+        // A re-read of the first page under pages already loaded keeps them and their cursor.
+        const keeps = refresh === true && !append && $.model.threads.length > threads.length
+        return $.evolve({
+          threads: append ? mergePage($.model.threads, threads) : keeps ? refreshedRows($.model.threads, threads) : threads,
           // The page's own empties, kept with the rows it answers: a fresh page replaces the set, an appended one adds to it.
-          empty: append ? [...new Set([...$.model.empty, ...empty])] : empty,
-          next,
-          loadingMore: false,
+          empty: append || keeps ? [...new Set([...$.model.empty, ...empty])] : empty,
+          next: keeps ? $.model.next : next,
+          loadingMore: append ? false : $.model.loadingMore,
+          slowMore: append ? false : $.model.slowMore,
           error: '',
           projects: [...new Set([...$.model.projects, ...threads.flatMap(thread => (thread.project === null ? [] : [thread.project]))])].sort(),
-        }).run(ReadClock.make()),
+        }).run(ReadClock.make())
+      },
+      SlowMore: ($, { cursor }) => ($.model.loadingMore && $.model.next === cursor ? $.evolve({ slowMore: true }) : $.evolve({})),
       ToggledProjectMenu: ($, { open }) => $.evolve({ projectMenu: open, projectQuery: '' }),
       TypedProjectQuery: ($, { value }) => $.evolve({ projectQuery: value }),
       ChoseProject: ($, { project }) => {
@@ -1827,7 +1876,10 @@ const makeThreadList = (compact: boolean) =>
       ReachedEnd: $ =>
         $.model.next === null || $.model.loadingMore || $.model.query.trim() !== ''
           ? $.evolve({})
-          : $.evolve({ loadingMore: true }).run(LoadThreadsPage.make(moreRequest($.model.filter, $.model.next, $.model.project))),
+          : $.evolve({ loadingMore: true, slowMore: false }).run(
+              LoadThreadsPage.make(moreRequest($.model.filter, $.model.next, $.model.project)),
+              WaitSlowMore.make({ cursor: $.model.next }),
+            ),
       Ticked: ($, { now }) => $.evolve({ now }),
       TurnProgress: ($, { step }) => {
         const changed = (step.state ?? '') !== ($.model.activity.find(each => each.threadId === step.threadId)?.state ?? '')
@@ -1835,9 +1887,9 @@ const makeThreadList = (compact: boolean) =>
           activity: withRunState($.model.activity, step.threadId, step.state),
           factsVersion: changed ? $.model.factsVersion + 1 : $.model.factsVersion,
         })
-        return step.refresh ? next.run(LoadThreadsPage.make(pageRequest($.model.filter, $.model.project))) : next
+        return step.refresh ? next.run(LoadThreadsPage.make(refreshRequest($.model.filter, $.model.project))) : next
       },
-      Failed: ($, { message }) => $.evolve({ searching: false, loadingMore: false, menu: '', renaming: null, error: message }),
+      Failed: ($, { message }) => $.evolve({ searching: false, loadingMore: false, slowMore: false, menu: '', renaming: null, error: message }),
       ToggledRowMenu: ($, { threadId }) => $.evolve({ menu: $.model.menu === threadId ? '' : threadId, submenu: '', renaming: null }),
       // The kit gives the focus back to an active trigger as it closes, but the row's ⋯ stops being one in the render that
       // closes the menu: Escape puts the caret back on that ⋯ here. A press elsewhere leaves the focus where it went.
@@ -3008,7 +3060,7 @@ const makeThreadList = (compact: boolean) =>
                     .class(styles.sentinel)
                     .attr('aria-hidden', 'true')
                     .onMount(reachEnd)
-                    .children(h.span.children(model.loadingMore ? 'Loading…' : ''), h.span.class(srOnly).children('Load more threads')),
+                    .children(h.span.children(model.slowMore ? 'Loading…' : ''), h.span.class(srOnly).children('Load more threads')),
                 ]),
           )
       }
@@ -3202,6 +3254,7 @@ const commandLayers = [
   ForkThread.layer,
   ExpireToast.layer,
   ReadClock.layer,
+  WaitSlowMore.layer,
 ] as const
 
 export const ThreadList = ThreadListNoDeps.pipe(Component.provide(commandLayers))

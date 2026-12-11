@@ -25,6 +25,7 @@ import {
   ThreadListNoDeps,
   UnarchiveThread,
   UndoSelected,
+  WaitSlowMore,
 } from '../src/ui/thread-list.ts'
 
 /**
@@ -121,6 +122,44 @@ describe('a guest’s thread list', () => {
 })
 
 describe('the thread list pages and searches', () => {
+  // Owner 2026-12-12: "Loading…" flashed under the list every few seconds. A background refresh re-read the first page and
+  // replaced every row, so the next page fell out, the end marker came back into view and loaded it again.
+  it.effect('a background refresh keeps the pages already loaded, and says Loading only for a slow next page', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([thread('a', 3), thread('b', 2)], 'cursor-1')
+      s.send(ThreadListMessage.ReachedEnd())
+        .expectExact(LoadThreadsPage.make({ cursor: 'cursor-1', append: true }), WaitSlowMore.make({ cursor: 'cursor-1' }))
+        .resolve(WaitSlowMore, ThreadListMessage.SlowMore({ cursor: 'cursor-1' }))
+        .check(current => assert.isTrue(current.model.slowMore, 'still loading after the wait: now it says so'))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('c', 1)], next: 'cursor-2', append: true, empty: [] }))
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 11_000 }))
+        .check(current => assert.isFalse(current.model.slowMore))
+        .send(ThreadListMessage.Refresh())
+        .expectExact(LoadThreadsPage.make({ append: false, refresh: true }))
+        .resolve(
+          LoadThreadsPage,
+          ThreadListMessage.ReceivedPage({ threads: [thread('a', 4), thread('b', 2)], next: 'cursor-1', append: false, empty: [], refresh: true }),
+        )
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 12_000 }))
+        .check(current => {
+          assert.deepStrictEqual(
+            current.model.threads.map(entry => entry.id),
+            ['a', 'b', 'c'],
+            'the second page stays',
+          )
+          assert.strictEqual(current.model.next, 'cursor-2', 'and so does its cursor: the end marker loads nothing again')
+          assert.isFalse(current.model.loadingMore)
+        })
+      // A page that answers before the wait is never marked slow.
+      s.send(ThreadListMessage.ReachedEnd())
+        .expectExact(LoadThreadsPage.make({ cursor: 'cursor-2', append: true }), WaitSlowMore.make({ cursor: 'cursor-2' }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('d', 0)], next: null, append: true, empty: [] }))
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 13_000 }))
+        .resolve(WaitSlowMore, ThreadListMessage.SlowMore({ cursor: 'cursor-2' }))
+        .check(current => assert.isFalse(current.model.slowMore))
+    }),
+  )
+
   it.effect('replaces the first page, appends the next one without duplicates, and reads the clock after each', () =>
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2), thread('b', 1)], 'cursor-1')
@@ -130,8 +169,9 @@ describe('the thread list pages and searches', () => {
       )
       assert.strictEqual(s.model.next, 'cursor-1')
       s.send(ThreadListMessage.ReachedEnd())
-        .expectExact(LoadThreadsPage.make({ cursor: 'cursor-1', append: true }))
+        .expectExact(LoadThreadsPage.make({ cursor: 'cursor-1', append: true }), WaitSlowMore.make({ cursor: 'cursor-1' }))
         .check(current => assert.strictEqual(current.model.loadingMore, true))
+        .resolve(WaitSlowMore, ThreadListMessage.SlowMore({ cursor: 'cursor-1' }))
         .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 1), thread('c', 0)], next: null, append: true, empty: [] }))
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 11_000 }))
@@ -659,8 +699,11 @@ describe('the thread list puts the rows a run is working on first', () => {
       assert.deepStrictEqual(drawn(s), ['busy', 'idle'])
       // The turn ended: the row goes back where its age puts it, the chip goes with it, and the page is read again.
       s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'busy', state: null, refresh: true } }))
-        .expectExact(LoadThreadsPage.make({ append: false }))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('busy', 1), thread('idle', 2)], next: null, append: false, empty: [] }))
+        .expectExact(LoadThreadsPage.make({ append: false, refresh: true }))
+        .resolve(
+          LoadThreadsPage,
+          ThreadListMessage.ReceivedPage({ threads: [thread('busy', 1), thread('idle', 2)], next: null, append: false, empty: [], refresh: true }),
+        )
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       assert.deepStrictEqual(drawn(s), ['idle', 'busy'])
