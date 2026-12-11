@@ -114,7 +114,9 @@ lifecycle order — against the committed fixtures of the nearest version. A dif
 | R1 ✓ | Tolerant Claude decode (`3f348d24`) | `protocols.ts`, `process.ts`, `remote-process.ts`, `readable-events.ts`, `turn.ts` | `protocols.test.ts` "keeps the text of an assistant line that also carries redacted thinking and a block of a newer CLI", "reads the background launch from the line's tool_use_result"; `external.system.test.ts` "a content block of a newer CLI leaves its line's answer…" (red on main: the answer was dropped) |
 | R2 ✓ | CLI version against the recorded ones (`936507b3`) | `agent-runtime-contracts` (`testedVersions`, target `tested`), `protocols.ts`, `plugin.ts`, `ai-accounts/src/version-inventory.ts`, `runtime/src/doctor-plugin.ts` | `harness-versions.system.test.ts` "a CLI outside the versions its runtime was recorded on says which way…"; `doctor.test.ts` "a CLI newer or older than the versions maocode recorded is a warning…"; `claude-live-captures.test.ts` keeps `testedVersions` equal to the captures |
 | R3 ✓ | Conformance suite §2.1 | `protocols.ts` (transport lines known), `protocol-codex-app-server.ts` (real count), new `conformance.test.ts`, `claude-live.system.test.ts`, `codex-app-server.test.ts` | "no recorded line is unhandled" (red: `command_lifecycle` counted), the per-turn and warm turn-path cases (red: `unhandledLines` on the output), Codex "lines it cannot read are counted" (red: always 0) |
-| R4 | Chaos harness + matrix §2.2 for Claude | `fake-claude.mjs` (`FAKE_CLAUDE_GATE`), new `chaos.system.test.ts` | the harness and every cell; new cells today: CLI killed mid-tool; keeper killed at wake pending; server killed after Acked before Done on a **warm** turn. A red cell lands as `it.fails` + a fix row R4.n (§2.2.6) |
+| R4 ✓ | Chaos harness + matrix §2.2 for Claude | new `chaos.system.test.ts` (the matrix as data, each cell naming its owner test or a row below), `harness.ts` (`keeperOf`, `gone` shared) | "every cell names the test that proves it, or the plan row that will"; new cells "a CLI killed mid-turn…" and "a keeper killed mid-turn while its server lives…" (both green: the run fails with its recovery hint and no process stays) |
+| R4.1 | Chaos cell: keeper killed while a warm session's wake is pending | `chaos.system.test.ts`, `fake-claude-warm.mjs` (hold before the task notification) | the wake run settles (uncertain or answered once) and no claude of the session stays |
+| R4.2 | Chaos cell: CLI killed mid-turn on a warm session | `chaos.system.test.ts`, `fake-claude-warm.mjs` | the turn fails once, the session is dropped, and the next turn starts a claude that resumes it |
 | R4b | Chaos matrix for Codex | `fake-app-server.mjs` gate, `chaos.system.test.ts` | the same cells on the app-server, after R5 |
 | R5 | Codex Stop kills the tool | `protocol-codex-app-server.ts:497,533` (kill the process group, `turn/interrupt` first), `turn.ts` cancel path | `codex-app-server.test.ts` on the fake: "Stop during a running command ends the command and the server in ≤ killGraceMs, run cancelled" (red: 86 s, QC#2) |
 | R6 | Codex approval card shows the call | `codex-server-requests.ts`, approval payload | "a shell ask carries its command line, a file_change its patch" (red: tool+digest only, QC#1); "Allow for this thread answers the next same-kind ask" |
@@ -132,6 +134,11 @@ lifecycle order — against the committed fixtures of the nearest version. A dif
 Open rows not sliced here: Fix-B and the post-update contract mismatch (B, DD#27/#30) stay with their own items in
 the open-work ledger; F6 waits for a capture (D); cachyos sleep is a nixfiles change (D). Every other open row of §1
 has a slice.
+
+R5 check (2026-12-11, cachyos, codex-cli 0.174.0): `codex sandbox -- sh -c 'sleep …'` killed with SIGKILL, by pid and
+by process group, left no process: codex starts commands under `bwrap --die-with-parent --as-pid-1 --unshare-pid`, so
+the sandbox's pid namespace dies with codex. The app-server path uses the same sandbox (⚠ not re-driven through
+`app-server` itself). No group-kill or cgroup fix is needed; Stop's turn/interrupt + SIGKILL (`21b620471ac2`) stands.
 
 Order (council r1: Codex Stop is a side-effect risk, so it does not wait): R1 ∥ R5 → R2 → R3 → R4, then R6–R8,
 R13–R15 in parallel (disjoint files), R4b after R5, R10, R11, R12, R16, and R9 last. Chunks: {R1,R2,R3} one

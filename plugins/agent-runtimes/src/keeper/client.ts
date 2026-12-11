@@ -193,9 +193,24 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
       ended: Deferred.await(ended),
     })
   if (welcome.childPid !== null) yield* options.onAttached({ childPid: welcome.childPid, kill })
+  // A connection that closes before the CLI's `Exit` is either this server leaving (a hand-over: the keeper lives on) or a
+  // keeper that died. A dead keeper's CLI has no owner left: it is stopped here by its process group, or it would run on
+  // unseen (golden rule 13; runtime-hardening R4). A keeper still alive after a moment keeps its CLI.
+  const host = yield* Host
+  let child = welcome.childPid
+  const keeperDead = host.isAlive(options.record.pid).pipe(
+    Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive, times: 20 }),
+    Effect.map(alive => !alive),
+  )
+  const orphaned = Effect.suspend(() =>
+    child === null
+      ? Effect.void
+      : Effect.flatMap(keeperDead, dead => (dead && child !== null ? Effect.ignore(host.signalGroup({ pid: child, signal: 'SIGKILL' })) : Effect.void)),
+  )
   while (true) {
-    const frame = yield* next
+    const frame = yield* next.pipe(Effect.onError(() => orphaned))
     if (frame._tag === 'Launched' && welcome.childPid === null) {
+      child = frame.childPid
       yield* options.onAttached({ childPid: frame.childPid, kill })
       continue
     }

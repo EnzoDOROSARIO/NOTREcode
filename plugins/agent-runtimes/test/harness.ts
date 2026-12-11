@@ -6,7 +6,10 @@ import { runsGet } from '@maocode/runs'
 import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@maocode/runtime'
 import { messagesList, messagesSend, threadsCreate, type Message, type MessagePart } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, type Scope } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schedule, Schema, type Scope } from 'effect'
+import { Host } from '@maocode/host'
+import { KeeperClient } from '../src/keeper/client.ts'
+import { decodeKeeperRecord } from '../src/keeper/wire.ts'
 import { fakeProtocolCli } from '@maocode/agent-runtime-contracts/testing'
 import {
   agentExternalAccount,
@@ -326,3 +329,25 @@ export const threadWithScreenshot = Effect.gen(function* () {
   })
   return thread.id
 })
+
+/** The keeper record a run's keeper wrote, once it names the CLI it launched. */
+export const keeperOf = (home: string, runId: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const read = yield* fs
+      .readFileString(KeeperClient.recordOf({ path, home, runId }))
+      .pipe(
+        Effect.option,
+        Effect.map(Option.flatMap(decodeKeeperRecord)),
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: record => Option.exists(record, each => each.childPid !== null) }),
+        Effect.timeout('15 seconds'),
+      )
+    return Option.getOrThrow(read)
+  })
+
+export const gone = (pid: number) =>
+  Effect.gen(function* () {
+    const host = yield* Host
+    yield* host.isAlive(pid).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeout('10 seconds'))
+  })

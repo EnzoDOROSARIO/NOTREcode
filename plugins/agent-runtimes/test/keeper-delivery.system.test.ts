@@ -5,11 +5,10 @@ import { Host } from '@maocode/host'
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { runsGet, runsRecover, runsResume, runsRetry } from '@maocode/runs'
 import { messagesSend, threadsCreate, ThreadsStorageFailure } from '@maocode/threads/contracts'
-import { Effect, Fiber, FileSystem, Option, Path, Ref, Schedule, type Scope } from 'effect'
+import { Effect, Fiber, FileSystem, Path, Ref, Schedule, type Scope } from 'effect'
 import { KeeperClient } from '../src/keeper/client.ts'
 import { KeeperTurns } from '../src/keeper/turns.ts'
-import { decodeKeeperRecord } from '../src/keeper/wire.ts'
-import { messagesOf, scratch, session, textOf, type Scratch } from './harness.ts'
+import { gone, keeperOf, messagesOf, scratch, session, textOf, type Scratch } from './harness.ts'
 
 /**
  * Turn-end delivery across a server that dies mid-turn, with the real keeper and the fake Claude CLI. A server applies a
@@ -62,28 +61,6 @@ const startFailedTurn = (threadTitle: string) =>
   })
 
 const countOf = (text: string, needle: string) => text.split(needle).length - 1
-
-/** The keeper record a run's keeper wrote, once it names the CLI it launched. */
-const keeperOf = (home: string, runId: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const read = yield* fs
-      .readFileString(KeeperClient.recordOf({ path, home, runId }))
-      .pipe(
-        Effect.option,
-        Effect.map(Option.flatMap(decodeKeeperRecord)),
-        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: record => Option.exists(record, each => each.childPid !== null) }),
-        Effect.timeout('15 seconds'),
-      )
-    return Option.getOrThrow(read)
-  })
-
-const gone = (pid: number) =>
-  Effect.gen(function* () {
-    const host = yield* Host
-    yield* host.isAlive(pid).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeout('10 seconds'))
-  })
 
 describe('turn-end delivery under a keeper', () => {
   live('a server that dies after posting a line, before acknowledging it, does not post it twice when the turn is retried', () =>
