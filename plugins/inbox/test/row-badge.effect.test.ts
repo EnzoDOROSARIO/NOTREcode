@@ -124,6 +124,21 @@ describe('the inbox row badge', () => {
     }),
   )
 
+  // Council round 12 (codex-ask22): the selected row lost its count on the phone while its question still waited.
+  it.effect('an ask that waits keeps its count on the picked, open row and is not read by picking it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(RowBadgeNoDeps, {})
+      s.resolve(Configure, configured({ inPanel: true, selected: true }))
+      const ask = { ...item('a1'), kind: 'needsApproval' as const, needsYou: true }
+      s.subscription(inbox, RowBadgeMessage.Received({ event: { _tag: 'Snapshot', items: [ask, item('i1')], cursor: 1 } }))
+        .expectExact(MarkRead.make({ ids: ['i1'] }))
+        .resolve(MarkRead, RowBadgeMessage.MarkedRead())
+      s.expect(pill).toHaveText('1')
+      s.subscription(inbox, RowBadgeMessage.Received({ event: { _tag: 'Upserted', item: { ...ask, resolvedAt: 5 }, cursor: 2 } })).expectNone()
+      s.expect(pill).toBeAbsent()
+    }),
+  )
+
   it.effect('the picked thread reads the rows it holds, then each one that arrives', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(RowBadgeNoDeps, {})

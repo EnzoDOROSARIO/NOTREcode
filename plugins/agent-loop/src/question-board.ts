@@ -188,9 +188,24 @@ const ordered = (rows: ReadonlyArray<QuestionRow>): ReadonlyArray<QuestionRow> =
       rankOf(left) - rankOf(right) || (right.updatedAt ?? 0) - (left.updatedAt ?? 0) || (left.text < right.text ? -1 : left.text > right.text ? 1 : 0),
   )
 
+/**
+ * What waits on the person, a question asked again in one thread once (its newest copy, as the rows come newest first):
+ * the inbox folds the same asks into one row, so the card counts and lists them as the inbox does.
+ */
+const waitingOf = (rows: ReadonlyArray<QuestionRow>): ReadonlyArray<QuestionRow> => {
+  const seen = new Set<string>()
+  return rows.filter(row => {
+    if (!row.needsPerson) return false
+    const key = row.threadId === null ? row.id : `${row.threadId}\u0000${row.text}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
 /** The thread card's short list: what the person must answer, the newest own ask in flight, then the newest answer. */
 const cardOf = (rows: ReadonlyArray<QuestionRow>): ReadonlyArray<QuestionRow> => {
-  const waiting = rows.filter(row => row.needsPerson).slice(0, 3)
+  const waiting = waitingOf(rows).slice(0, 3)
   // The person's own ask, while it is in flight: the card's one "You asked" row, never a label on every row.
   const asked = rows.find(row => row.direction === 'me-asked' && !historyOf.has(row.status))
   const newest = rows.find(row => !row.needsPerson && row.status !== 'open' && !historyOf.has(row.status) && row.id !== asked?.id)
@@ -199,7 +214,7 @@ const cardOf = (rows: ReadonlyArray<QuestionRow>): ReadonlyArray<QuestionRow> =>
 
 const countsOf = (rows: ReadonlyArray<QuestionRow>): QuestionBoardCounts => ({
   total: rows.length,
-  needsYou: rows.filter(row => row.needsPerson).length,
+  needsYou: waitingOf(rows).length,
   open: rows.filter(row => row.status === 'open').length,
   answered: rows.filter(row => row.status === 'answered').length,
   history: rows.filter(row => historyOf.has(row.status)).length,

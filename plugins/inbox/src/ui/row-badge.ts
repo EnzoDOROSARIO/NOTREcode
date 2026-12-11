@@ -12,9 +12,10 @@ import { threadInbox } from './inbox-feed.ts'
  * DSH's "2 notified" on a thread row: the reader's unread inbox rows about that thread, live (`inbox.watch`). A slot item
  * of `thread.row.badges`, which the thread list draws on each row with `{ threadId, inPanel, selected }`.
  *
- * A thread open in a panel is being read, so it wears no badge (`inPanel`). The thread the person picked in the list
- * (`selected`) reads its rows: the ones it holds when picked and every one that arrives while it stays picked, through
- * `inbox.markRead`, so every other client's badge clears too.
+ * A thread open in a panel is being read, so its notices wear no badge (`inPanel`). The thread the person picked in the
+ * list (`selected`) reads its rows: the ones it holds when picked and every one that arrives while it stays picked,
+ * through `inbox.markRead`, so every other client's badge clears too. An ask that still waits is the exception on both
+ * counts: it keeps its count on the picked and the open row, like every other row, and stays unread until it is answered.
  */
 
 /** What the host handed this row (text, `'true'` or `'false'`): its thread, and whether it is open or picked. */
@@ -70,10 +71,15 @@ const counts = (item: { readonly status: string; readonly resolvedAt?: number | 
   item.status === 'unread' && (item.resolvedAt === undefined || item.resolvedAt === null)
 
 /** One unread row and what it folds on: a question asked again in this thread shares its first ask's key. */
-const Unread = Schema.Struct({ id: Schema.String, fold: Schema.String })
+const Unread = Schema.Struct({ id: Schema.String, fold: Schema.String, waits: Schema.Boolean })
 type Unread = typeof Unread.Type
 
-const unreadOf = (item: Parameters<typeof RepeatedAsks.key>[0] & { readonly id: string }): Unread => ({ id: item.id, fold: RepeatedAsks.key(item) ?? item.id })
+const unreadOf = (item: Parameters<typeof RepeatedAsks.key>[0] & { readonly id: string; readonly kind: string }): Unread => ({
+  id: item.id,
+  fold: RepeatedAsks.key(item) ?? item.id,
+  // `counts` already left out a settled one: what is left of a needs-you row waits on the person.
+  waits: item.kind === 'needsApproval',
+})
 
 /** Applies one `inbox.watch` element to the row's unread rows: a snapshot replaces them, deltas add or drop one. */
 const applied = (rows: ReadonlyArray<Unread>, event: InboxEvent): ReadonlyArray<Unread> => {
@@ -123,7 +129,7 @@ export const RowBadgeNoDeps = Def.make({
       const unread = [...applied($.model.unread, event)]
       const before = new Set($.model.unread.map(row => row.id))
       // Only rows new to this badge: one already asked for is read once its removal arrives.
-      const [first, ...rest] = $.model.params?.selected === true ? unread.map(row => row.id).filter(id => !before.has(id)) : []
+      const [first, ...rest] = $.model.params?.selected === true ? unread.filter(row => !row.waits && !before.has(row.id)).map(row => row.id) : []
       return first === undefined ? $.evolve({ unread }) : $.evolve({ unread }).run(MarkRead.make({ ids: [first, ...rest] }))
     },
     MarkedRead: $ => $.evolve({ error: '' }),
@@ -131,8 +137,10 @@ export const RowBadgeNoDeps = Def.make({
   },
   view: (h, model) => {
     // A question asked again in this thread counts once, as the Notifications page draws it.
-    const count = new Set(model.unread.map(row => row.fold)).size
-    if (count === 0 || model.params === null || model.params.inPanel) return h.span.attr('hidden', '')
+    // A thread being read counts only what still waits on the person.
+    const counted = model.params?.inPanel === true ? model.unread.filter(row => row.waits) : model.unread
+    const count = new Set(counted.map(row => row.fold)).size
+    if (count === 0 || model.params === null) return h.span.attr('hidden', '')
     return h.span
       .attr('data-part', 'unread')
       .attr('aria-label', `${count} unread`)

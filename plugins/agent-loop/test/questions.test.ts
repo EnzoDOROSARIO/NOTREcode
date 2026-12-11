@@ -333,6 +333,49 @@ describe('questions (ask the user)', () => {
     ),
   )
 
+  // Council round 12 (codex-ask22, lead decision): Skip on a repeated ask settles every copy, as an answer does; a plain
+  // withdrawal (a cancelled turn) leaves the older ask waiting.
+  it.live('skipping the newest of two identical asks withdraws the older one as asked again; a plain withdrawal does not', () =>
+    withQuestions({}, kernel =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel)
+        const ask = (runId: string) =>
+          kernel
+            .invoke(questionsAsk, { question: 'Which style?', options: [{ label: 'Concise' }, { label: 'Detailed' }] })
+            .pipe(withInvocation(agentIn(thread.id, runId)), Effect.forkScoped)
+        // Each round asks from runs of its own: a call key seen before resumes its settled question instead.
+        const askTwice = (round: string) =>
+          Effect.gen(function* () {
+            const before = (yield* kernel.invoke(questionsList, {}).pipe(withInvocation(alice))).length
+            const first = yield* ask(`${round}-1`)
+            // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- waits for the first fiber's insert
+            while ((yield* kernel.invoke(questionsList, {}).pipe(withInvocation(alice))).length < before + 1) yield* Effect.yieldNow
+            const second = yield* ask(`${round}-2`)
+            // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- waits for the second fiber's insert
+            while ((yield* kernel.invoke(questionsList, {}).pipe(withInvocation(alice))).length < before + 2) yield* Effect.yieldNow
+            const [newest, older] = yield* kernel.invoke(questionsList, {}).pipe(withInvocation(alice))
+            assert.isDefined(newest)
+            assert.isDefined(older)
+            return { first, second, newest: newest?.id ?? '', older: older?.id ?? '' }
+          })
+        const plain = yield* askTwice('plain')
+        yield* kernel.invoke(questionsWithdraw, { id: plain.newest }).pipe(withInvocation(alice))
+        assert.strictEqual((yield* kernel.invoke(questionsGet, { id: plain.older }).pipe(withInvocation(alice))).status, 'open')
+        yield* kernel.invoke(questionsWithdraw, { id: plain.older }).pipe(withInvocation(alice))
+        yield* Fiber.join(plain.first)
+        yield* Fiber.join(plain.second)
+
+        const skipped = yield* askTwice('skip')
+        yield* kernel.invoke(questionsWithdraw, { id: skipped.newest, skipped: true }).pipe(withInvocation(alice))
+        const older = yield* kernel.invoke(questionsGet, { id: skipped.older }).pipe(withInvocation(alice))
+        assert.strictEqual(older.status, 'withdrawn')
+        assert.strictEqual(older.withdrawnReason, 'asked again')
+        assert.strictEqual((yield* Fiber.join(skipped.first)).status, 'withdrawn')
+        assert.deepStrictEqual(yield* kernel.invoke(questionsList, {}).pipe(withInvocation(alice)), [])
+      }),
+    ),
+  )
+
   it.live('relayToParent off keeps a subagent question in its own thread', () =>
     withQuestions({ pollMillis: 10, relayToParent: false }, kernel =>
       Effect.gen(function* () {

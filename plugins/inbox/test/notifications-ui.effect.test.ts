@@ -98,9 +98,35 @@ describe('the Notifications panel', () => {
       // Codex-ask15: the page is titled once, with no helper line under it (the inbox's own term, the bell's word).
       s.expect(Locator.text('Notices and questions that wait for you.')).toBeAbsent()
       s.click(Locator.attr('data-choice', 'Concise'))
-      s.expectHas(RunAnswer.make({ operation: 'questions.answer', input: { id: 'q-1', selected: ['Concise'] }, notice: 'Answered · Concise' }))
-      s.resolve(RunAnswer, InboxMessage.Decided({ notice: 'Answered · Concise' }))
+      s.expectHas(RunAnswer.make({ operation: 'questions.answer', input: { id: 'q-1', selected: ['Concise'] }, notice: '' }))
+      s.resolve(RunAnswer, InboxMessage.Decided({ notice: '' }))
       s.resolve(Load, InboxMessage.Loaded({ items: [] }))
+    }),
+  )
+
+  // Council round 12 (codex-ask22): an answered ask keeps its row and says what was decided there, not in a loose line
+  // above the list; it no longer counts, and a refused answer gives the row its chips back.
+  it.effect('an ask answered here keeps its row with its status in place of its chips, uncounted', () =>
+    Effect.gen(function* () {
+      const other: InboxItem = { ...ask, id: 'row-9', thread: 'thread-9', title: 'Group the changelog by?' }
+      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
+      s.resolve(Load, InboxMessage.Loaded({ items: [ask, other] }))
+      const row = Locator.attr('data-inbox-item', 'row-1')
+      s.click(Locator.inside(row, Locator.attr('data-choice', 'Concise')))
+      s.resolve(RunAnswer, InboxMessage.Decided({ notice: '' }))
+      s.resolve(Load, InboxMessage.Loaded({ items: [other] }))
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'settled'))).toHaveText('✓ Answered · Concise')
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'choices'))).toBeAbsent()
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'unread'))).toHaveAttribute('data-dot', 'read')
+      s.expect(Locator.attr('role', 'status')).toHaveText('✓ Answered · Concise')
+      s.expect(Locator.attr('data-panel-count')).toHaveAttribute('data-panel-count', '1')
+      // The kept row stays where it was: first, above the one still waiting.
+      s.expect(Locator.tag('ul')).toHaveText(/^Which style should the docs use\?.*Group the changelog by\?/u)
+      s.click(Locator.inside(Locator.attr('data-inbox-item', 'row-9'), Locator.attr('data-answer', 'Skip')))
+      s.resolve(RunAnswer, InboxMessage.Refused({ message: 'run-1 is not waiting' }))
+      s.resolve(Load, InboxMessage.Loaded({ items: [other] }))
+      s.expect(Locator.inside(Locator.attr('data-inbox-item', 'row-9'), Locator.attr('data-part', 'settled'))).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-inbox-item', 'row-9'), Locator.attr('data-choice', 'Concise'))).toExist()
     }),
   )
 
@@ -149,36 +175,43 @@ describe('the Notifications panel', () => {
       s.expect(skip).toHaveAttribute('class', holding(buttonClasses.ghost))
       s.expect(Locator.attr('data-answer', 'Skip')).toHaveAttribute('data-tip', 'The agent continues without an answer')
       s.click(Locator.attr('data-answer', 'Skip'))
-      s.expectHas(RunAnswer.make({ operation: 'runs.approve', input: { runId: 'run-1' }, notice: 'Skip: done.' }))
-      s.resolve(RunAnswer, InboxMessage.Decided({ notice: 'Skip: done.' }))
+      s.expectHas(RunAnswer.make({ operation: 'runs.approve', input: { runId: 'run-1' }, notice: '' }))
+      s.resolve(RunAnswer, InboxMessage.Decided({ notice: '' }))
       s.resolve(Load, InboxMessage.Loaded({ items: [] }))
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'settled'))).toHaveText('✓ Skipped')
     }),
   )
 
-  // Council round 11 (codex-ask20): Skip's consequence is said under the chips, and the asker's avatar shows it waits.
-  it.effect("an ask says Skip's consequence on a muted line under its chips and badges its asker as waiting", () =>
+  // Council round 12 (codex-ask22): Skip's consequence is its tooltip only, Skip is the card's outlined button, and one dot
+  // leads the row: the waiting colour while the ask waits, read or not.
+  it.effect("an ask leads with one dot in the waiting colour, and Skip's consequence is its tooltip, not a line", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      s.resolve(Load, InboxMessage.Loaded({ items: [ask] }))
+      s.resolve(Load, InboxMessage.Loaded({ items: [{ ...ask, status: 'read' }] }))
       const row = Locator.attr('data-inbox-item', 'row-1')
-      s.expect(Locator.inside(row, Locator.attr('data-part', 'skip-hint'))).toHaveText('The agent continues without an answer')
-      s.expect(Locator.inside(Locator.attr('data-part', 'choices'), Locator.attr('data-part', 'skip-hint'))).toBeAbsent()
-      s.expect(Locator.inside(Locator.inside(row, Locator.attr('data-part', 'lead')), Locator.attr('data-part', 'waiting-badge'))).toExist()
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'skip-hint'))).toBeAbsent()
+      s.expect(Locator.inside(row, Locator.text('The agent continues without an answer'))).toBeAbsent()
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'waiting-badge'))).toBeAbsent()
+      const dot = Locator.inside(Locator.inside(row, Locator.attr('data-part', 'lead')), Locator.attr('data-part', 'unread'))
+      s.expect(dot).toHaveAttribute('data-dot', 'waiting')
       const settled = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      settled.resolve(Load, InboxMessage.Loaded({ items: [{ ...ask, resolvedAt: 5 }] }))
-      settled.expect(Locator.attr('data-part', 'waiting-badge')).toBeAbsent()
+      settled.resolve(Load, InboxMessage.Loaded({ items: [{ ...ask, status: 'read', resolvedAt: 5 }] }))
+      settled.expect(Locator.attr('data-part', 'unread')).toHaveAttribute('data-dot', 'read')
     }),
   )
 
   // Council round 11 (codex-ask20): an agent that asked the same question again in one thread is one row, counted.
-  it.effect('two open asks of one question in one thread are one row, the newest, with ×2', () =>
+  it.effect('two open asks of one question in one thread are one row, the newest, with a "2 asks" count beside its question', () =>
     Effect.gen(function* () {
       const again: InboxItem = { ...ask, id: 'row-2', createdAt: 660_000 }
       const elsewhere: InboxItem = { ...ask, id: 'row-3', thread: 'thread-2' }
       const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
       s.resolve(Load, InboxMessage.Loaded({ items: [ask, again, elsewhere] }))
       s.expect(Locator.attr('data-inbox-item', 'row-1')).toBeAbsent()
-      s.expect(Locator.inside(Locator.attr('data-inbox-item', 'row-2'), Locator.attr('data-part', 'repeats'))).toHaveText('×2')
+      const repeats = Locator.inside(Locator.attr('data-inbox-item', 'row-2'), Locator.attr('data-part', 'repeats'))
+      s.expect(repeats).toHaveText('2 asks')
+      s.expect(repeats).toHaveAttribute('data-tip', /^Asked 2 times, first .+ ago$/u)
+      s.expect(Locator.inside(Locator.attr('data-inbox-item', 'row-2'), Locator.attr('data-part', 'meta'))).toHaveText(/^Docs style·codex asked you·[^·]+$/u)
       s.expect(Locator.inside(Locator.attr('data-inbox-item', 'row-2'), Locator.attr('data-part', 'repeats'))).toHaveAttribute('aria-label', 'Asked 2 times')
       s.expect(Locator.inside(Locator.attr('data-inbox-item', 'row-3'), Locator.attr('data-part', 'repeats'))).toBeAbsent()
     }),

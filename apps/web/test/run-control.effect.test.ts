@@ -493,17 +493,21 @@ describe('a wait whose tool declares its answers draws them instead of the appro
     }),
   )
 
-  // Council round 11 (codex-ask20): one text input decides; while the composer's field holds words the choices step back.
-  it.effect("the choices step back and say so while the composer's field holds an answer", () =>
+  // Council rounds 11 and 12 (codex-ask20/22): one text input decides; while the composer's field holds words only the
+  // one-press choices step back (the composer says why), Skip and See all questions keep their full weight.
+  it.effect("only the choices step back while the composer's field holds an answer", () =>
     Effect.gen(function* () {
       const s = yield* opened('rc-question-typing', { ...asked, asksQuestion: true, question: { ...question, allowCustom: true } }, [askedView])
-      s.expect(Locator.attr('id', 'approval-typed-note')).toBeAbsent()
       s.expect(Locator.attr('data-behind', 'true')).toBeAbsent()
       s.subscription('answer', RunControlMessage.ComposerAnswered({ custom: '', sent: 0, typing: true }))
-      s.expect(Locator.attr('id', 'approval-typed-note')).toHaveText('Sending your text answers instead')
-      s.expect(Locator.attr('id', 'approval-choices')).toHaveAttribute('data-behind', 'true')
-      s.subscription('answer', RunControlMessage.ComposerAnswered({ custom: '', sent: 0, typing: false }))
+      s.expect(Locator.attr('id', 'approval-choice-0')).toHaveAttribute('data-behind', 'true')
+      s.expect(Locator.attr('id', 'approval-choice-1')).toHaveAttribute('data-behind', 'true')
+      s.expect(Locator.attr('id', 'approval-choices')).toHaveAttribute('data-behind', false)
+      s.expect(Locator.attr('id', 'approval-declared-0')).toHaveAttribute('data-behind', false)
+      s.expect(Locator.attr('id', 'approval-declared-1')).toHaveAttribute('data-behind', false)
       s.expect(Locator.attr('id', 'approval-typed-note')).toBeAbsent()
+      s.subscription('answer', RunControlMessage.ComposerAnswered({ custom: '', sent: 0, typing: false }))
+      s.expect(Locator.attr('data-behind', 'true')).toBeAbsent()
     }),
   )
 

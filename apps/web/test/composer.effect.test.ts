@@ -125,6 +125,41 @@ describe('the composer reports what the person does', () => {
     }),
   )
 
+  // Council round 12 (codex-ask22): the card's choices step back while the field holds words; the field says why.
+  it.effect('typed words under the Answering chip say they are sent instead of the choices', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('p-typed-note', { busy: true, answerWait: true, runId: 'r1', draft: '' })
+      const question = {
+        id: 'q-1',
+        text: 'Which style?',
+        asker: 'codex',
+        options: [{ label: 'Concise', description: '' }],
+        multiSelect: false,
+        allowCustom: true,
+      }
+      const pendingApproval = {
+        key: 'approval:q-1',
+        reason: 'codex asks: Which style?',
+        request: { tool: 'question', agent: 'codex', cwd: null, digest: 'd-1' },
+      }
+      const run = {
+        ...runControlChannels.of('p-typed-note').current(),
+        state: 'waitingApproval',
+        asksQuestion: true,
+        mayDecide: true,
+        pendingApproval,
+        question,
+      }
+      s.subscription('run', ComposerMessage.ReceivedRun({ run }))
+      s.expect(Locator.attr('data-part', 'composer-typed-note')).toBeAbsent()
+      s.fireElement(Editor, field, 'draft-input', { value: 'Shorter, with a table' }).emitted(ComposerEvents.Typed({ value: 'Shorter, with a table' }))
+      s.expect(Locator.attr('data-part', 'composer-typed-note')).toHaveText('Your typed reply will be sent instead')
+      assert.isTrue(composerAnswers.of('p-typed-note').current().typing)
+      s.fireElement(Editor, field, 'draft-input', { value: '  ' }).emitted(ComposerEvents.Typed({ value: '  ' }))
+      s.expect(Locator.attr('data-part', 'composer-typed-note')).toBeAbsent()
+    }),
+  )
+
   it.effect("a pending file shows in the tray, the attachment row's core item, and can be removed", () =>
     Effect.gen(function* () {
       composerChannels.of('p-files').publish(facts())

@@ -263,9 +263,8 @@ const styles = {
   skipSeat: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, alignSelf: 'center', phone: { alignSelf: 'stretch' } }),
   skip: css.class(quietSeat),
   skipHint: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
-  // While the composer's field holds an answer, the choices step back (a send answers with those words) and say so.
+  // While the composer's field holds an answer, the choices step back (a send answers with those words); the composer says so.
   choicesBehind: css.class({ opacity: 0.5, transitionProperty: 'opacity', transitionDuration: 'fast' }),
-  typedNote: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
   // The answer a lost race leaves where the buttons were (Slack replaces approval buttons with "Approved by @x"): the
   // action row's height and alignment, the muted tone, no new colour.
   // A question's record reads as a line of the transcript, left-aligned like the messages around it.
@@ -710,15 +709,11 @@ export const RunControl = RunControlDef.make({
         ? []
         : [
             ...questionLine(question),
-            ...(typedAnswers
-              ? [h.p.key('typed-note').attr('id', id('approval-typed-note')).class(styles.typedNote).children('Sending your text answers instead')]
-              : []),
             h.div
               .attr('id', id('approval-choices'))
               .attr('role', 'group')
               .attr('aria-label', 'Choices')
-              .attr('data-behind', typedAnswers ? 'true' : undefined)
-              .class(classes(styles.choices, typedAnswers && styles.choicesBehind))
+              .class(styles.choices)
               .children(
                 ...question.options.map((option, index) =>
                   h.button
@@ -730,7 +725,9 @@ export const RunControl = RunControlDef.make({
                     .disabled(facts.answering || facts.sent !== '')
                     // One look for every choice, the inbox's too: a strong secondary, the label over its hint.
                     .attr('data-answers', question.multiSelect ? undefined : 'true')
-                    .class(buttonClasses.choice)
+                    // Only the one-press choices step back: Skip and See all questions still do what they say.
+                    .attr('data-behind', typedAnswers ? 'true' : undefined)
+                    .class(classes(buttonClasses.choice, typedAnswers && styles.choicesBehind))
                     .on('click', RunControlMessage.ClickedChoice({ label: option.label }))
                     .children(
                       h.span.children(option.label),

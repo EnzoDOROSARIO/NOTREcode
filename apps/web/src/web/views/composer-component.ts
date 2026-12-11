@@ -145,7 +145,10 @@ const styles = {
     phone: { marginInline: 1.5 },
   }),
   answeringName: css.class({ color: 'fg', fontWeight: 'medium' }),
-  // A small × that keeps the chip one quiet line; a finger gets 44 px from an invisible box around it (the visual stays 20).
+  typedNote: css.class({ marginTop: 0.5, marginBottom: 0, marginInline: 2, color: 'fg-muted', fontSize: 'xs', phone: { marginInline: 1.5 } }),
+  // A small × that keeps the chip one quiet line with a mouse. A phone draws the finger's 44 px square with a quiet border
+  // (Linear's and GitHub's mobile dismiss buttons): a target nobody can see is a target nobody aims for. A touch screen
+  // wider than a phone keeps the 20 px look and reaches 44 px through an invisible box.
   answeringClose: css.class({
     position: 'relative',
     // Over the field below it, so the hit box's lower half reaches the finger too.
@@ -163,8 +166,9 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
-    phone: { '&::after': { content: '""', position: 'absolute', inset: '-12px' } },
-    touch: { '&::after': { content: '""', position: 'absolute', inset: '-12px' } },
+    phone: { width: '44px', height: '44px', borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', backgroundColor: 'bg' },
+    // Grows the hit box to 44 px from whatever the drawn box is (none once it is drawn at 44).
+    touch: { '&::after': { content: '""', position: 'absolute', inset: 'min(0px, calc((100% - 44px) / 2))' } },
   }),
   answeringIcon: css.class({ width: '12px', height: '12px' }),
 }
@@ -270,7 +274,10 @@ export const Composer = ComposerDef.make({
     const as = answerAs(model)
     // The page's commands (`page.composer.send`, `page.composer.answering.close`) read who the field answers here.
     const channel = composerAnswers.of(model.panel)
-    channel.publish({ ...channel.current(), as, typing: as !== '' && model.draft.trim() !== '' })
+    const typing = as !== '' && model.draft.trim() !== ''
+    channel.publish({ ...channel.current(), as, typing })
+    // The card's choices step back while the field holds words; the field, where the eyes are, says why.
+    const typedNote = typing && (model.run.question?.options.length ?? 0) > 0
     const id = (base: string) => (facts.scope === '' ? base : `${base}--${facts.scope}`)
     return h.div.children(
       ...(as === ''
@@ -293,6 +300,16 @@ export const Composer = ComposerDef.make({
                   .children(h.span.attr('aria-hidden', 'true').class(`${iconMasks.close} ${styles.answeringIcon}`)),
               ),
           ]),
+      ...(typedNote
+        ? [
+            h.p
+              .key('typed-note')
+              .attr('id', id('composer-typed-note'))
+              .attr('data-part', 'composer-typed-note')
+              .class(styles.typedNote)
+              .children('Your typed reply will be sent instead'),
+          ]
+        : []),
       h.div
         .key('mentions')
         .attr('data-part', 'mentions')

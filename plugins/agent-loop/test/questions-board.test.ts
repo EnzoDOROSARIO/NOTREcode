@@ -119,6 +119,25 @@ describe('questions.board: the questions list without the workstream', () => {
     ),
   )
 
+  // Council round 12 (codex-ask22): the folded Questions card said "2 waiting" for a question the inbox shows as one row.
+  it.live('counts and lists a question asked twice in one thread once, as the inbox folds it', () =>
+    withQuestions({}, kernel =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel)
+        yield* asked(kernel, thread.id, 'codex asks: Which style?', 'run-1')
+        yield* asked(kernel, thread.id, 'codex asks: Which style?', 'run-2')
+        yield* asked(kernel, thread.id, 'codex asks: Tag the release?', 'run-3')
+        const board = yield* kernel.invoke(questionsBoard, { threadId: thread.id }).pipe(withInvocation(alice))
+        assert.strictEqual(board.counts.needsYou, 2)
+        assert.strictEqual(board.counts.open, 3, 'every copy is still its own open question')
+        assert.deepStrictEqual(
+          board.card.filter(row => row.needsPerson).map(row => row.text),
+          ['codex asks: Tag the release?', 'codex asks: Which style?'],
+        )
+      }),
+    ),
+  )
+
   it.live('reads the direction, the answer, the anchor and the counts, open first', () =>
     withQuestions({}, kernel =>
       Effect.gen(function* () {

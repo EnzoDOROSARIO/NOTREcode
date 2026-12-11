@@ -821,6 +821,8 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         const withdrawn = yield* withdrawOpen(question)
         if (withdrawn === null)
           return yield* new QuestionRefused({ message: `question ${question.id} changed meanwhile`, hint: 'Read it with `mao questions get`.' })
+        // A Skip settles the repeated ask the way an answer does: the person decided it once, for every copy.
+        if (input.skipped === true) yield* Effect.forEach(yield* askedBefore(withdrawn), older => withdrawOpen(older, 'asked again'), { discard: true })
         return withdrawn
       })
 

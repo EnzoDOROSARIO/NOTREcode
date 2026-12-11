@@ -116,26 +116,25 @@ const styles = {
   lead: css.class({ display: 'inline-flex', alignItems: 'center', gap: 1 }),
   /** Who asks, at the identity tiles' 20 px. */
   avatar: css.class({ flex: 'none', width: '20px', height: '20px' }),
-  /** The avatar's seat, which holds the waiting badge on its corner (Slack's and Linear's status dot on an avatar). */
-  avatarSeat: css.class({ position: 'relative', display: 'inline-flex', flex: 'none' }),
-  /** The asker waits on the person: the amber dot of every waiting mark, ringed in the page colour so it reads on any mark. */
-  waiting: css.class({
-    position: 'absolute',
-    right: '-2px',
-    bottom: '-2px',
-    boxSizing: 'border-box',
-    width: '10px',
-    height: '10px',
-    borderWidth: '2px',
-    borderStyle: 'solid',
-    borderColor: 'bg',
-    borderRadius: 'round',
-    backgroundColor: 'warning',
+  /** One dot leads an ask: unread, or still waiting on the person, in the waiting colour (Linear's inbox status dot). */
+  waiting: css.class({ backgroundColor: 'warning' }),
+  /** The title and its count of asks, on one line that wraps under a long title. */
+  titleLine: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1, rowGap: 0.25, minWidth: 0 }),
+  /** A question asked again in the same thread: one row, a small count beside the question (GitHub's and Linear's counters). */
+  repeats: css.class({
+    flex: 'none',
+    paddingInline: 0.75,
+    borderRadius: 'sm',
+    backgroundColor: 'bg-muted',
+    color: 'fg-muted',
+    fontSize: '2xs',
+    fontWeight: 'medium',
+    lineHeight: 'normal',
+    fontVariantNumeric: 'tabular-nums',
   }),
-  /** A question asked again in the same thread: one row, the count in the meta line. */
-  repeats: css.class({ color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
-  /** Skip's consequence, a muted line of its own under the chips. */
-  skipHint: css.class({ margin: 0, color: 'fg-muted', fontSize: '2xs' }),
+  /** The row's own record once answered here: where its chips were, muted, as the transcript records it. */
+  settled: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
+  settledCheck: css.class({ color: 'success-ink' }),
   /** The read row keeps the dot's place, so the avatar never moves when a row is read. */
   read: css.class({ visibility: 'hidden' }),
   meta: css.class({ gridColumn: '2', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, color: 'fg-muted', fontSize: '2xs' }),
@@ -143,8 +142,12 @@ const styles = {
   separator: css.class({ color: 'fg-subtle' }),
   // A question's choices, answered in place: small labelled buttons under the title, where the body would be.
   choices: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 1 }),
-  /** Skip follows the last chip (Slack's actions block): a quiet ghost button beside the choices, not at the row's far edge. */
-  skip: css.class({ alignSelf: 'center', flexShrink: 0, color: 'fg-muted' }),
+  /**
+   * Skip follows the last chip (Slack's actions block): the run card's quiet outlined button beside the choices, not at the
+   * row's far edge. Over the ghost recipe's transparent border, whichever atom the stylesheet writes last: `:is()` adds the
+   * weight.
+   */
+  skip: css.class({ alignSelf: 'center', flexShrink: 0, color: 'fg-muted', '&:is(:enabled, :disabled)': { borderColor: 'border' } }),
   age: css.class({ color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
   /** Who asks ("codex asked you"): a fact in the meta line, muted like the rest of it, never a link's colour. */
   reason: css.class({ color: 'fg-muted' }),
@@ -244,6 +247,27 @@ const bodyFor = (item: InboxItem, actions: ReadonlyArray<unknown>): string =>
         .filter(line => line !== '')
         .join('\n')
 
+/** An ask's row: a question, answered with its chips (`choices`) in place of a body. */
+const isAsk = (item: InboxItem | undefined) => item !== undefined && item.reason !== undefined && (item.choices ?? []).length > 0
+
+/**
+ * The next read, with each row answered here that it no longer carries put back where it was: the row says what was
+ * decided in place, rather than leaving the list (an answer cannot be undone, so Linear's leave-with-undo does not fit).
+ */
+const keepSettled = (options: {
+  readonly previous: ReadonlyArray<InboxItem>
+  readonly next: ReadonlyArray<InboxItem>
+  readonly settled: ReadonlyArray<{ readonly item: string }>
+}): ReadonlyArray<InboxItem> => {
+  const items = [...options.next]
+  for (const { item } of options.settled) {
+    const at = options.previous.findIndex(candidate => candidate.id === item)
+    const kept = options.previous[at]
+    if (kept !== undefined && !items.some(candidate => candidate.id === item)) items.splice(Math.min(at, items.length), 0, kept)
+  }
+  return items
+}
+
 const separator = <M>(h: Html.H<M>) => h.span.attr('aria-hidden', 'true').class(styles.separator).children('·')
 
 const Definition = Html.component({
@@ -259,16 +283,18 @@ const Definition = Html.component({
     notice: Schema.String,
     refusal: Schema.String,
     error: Schema.String,
+    /** The asks answered or skipped here: each keeps its row, its status in place of its chips, until the page closes. */
+    settled: Schema.Array(Schema.Struct({ item: Schema.String, status: Schema.String })),
   }),
   message: InboxMessage,
   events: IslandEvents,
 })
 
 export const NotificationInboxNoDeps = Definition.make({
-  init: $ => $.set({ items: [], busy: false, loaded: false, notice: '', refusal: '', error: '' }).run(Load.make()),
+  init: $ => $.set({ items: [], busy: false, loaded: false, notice: '', refusal: '', error: '', settled: [] }).run(Load.make()),
   update: {
     Changed: $ => $.run(Load.make()),
-    Loaded: ($, { items }) => $.evolve({ items, loaded: true, error: '' }),
+    Loaded: ($, { items }) => $.evolve({ items: keepSettled({ previous: $.model.items, next: items, settled: $.model.settled }), loaded: true, error: '' }),
     LoadFailed: ($, { message }) => $.evolve({ loaded: true, error: message }),
     Chose: ($, { item, action }) => {
       if ($.model.busy) return $.evolve({})
@@ -283,6 +309,11 @@ export const NotificationInboxNoDeps = Definition.make({
       const answer = $.model.items.find(candidate => candidate.id === item)?.answers?.[index]
       if (answer === undefined) return $.run(Load.make())
       if (answer.command.startsWith('page.')) return $.emit(IslandEvents.RunCommand({ command: answer.command.slice('page.'.length), input: answer.input }))
+      // An ask's Skip settles its row in place, as a chip does.
+      if (answer.quiet && isAsk($.model.items.find(candidate => candidate.id === item)))
+        return $.evolve({ busy: true, notice: '', refusal: '', settled: [...$.model.settled, { item, status: 'Skipped' }] }).run(
+          RunAnswer.make({ operation: answer.command, input: answer.input, notice: '' }),
+        )
       return $.evolve({ busy: true, notice: '', refusal: '' }).run(
         RunAnswer.make({ operation: answer.command, input: answer.input, notice: `${answer.label}: done.` }),
       )
@@ -295,12 +326,13 @@ export const NotificationInboxNoDeps = Definition.make({
       if ($.model.busy) return $.evolve({})
       const choice = $.model.items.find(candidate => candidate.id === item)?.choices?.[index]
       if (choice === undefined) return $.run(Load.make())
-      return $.evolve({ busy: true, notice: '', refusal: '' }).run(
-        RunAnswer.make({ operation: choice.command, input: choice.input, notice: `Answered · ${choice.label}` }),
+      return $.evolve({ busy: true, notice: '', refusal: '', settled: [...$.model.settled, { item, status: `Answered · ${choice.label}` }] }).run(
+        RunAnswer.make({ operation: choice.command, input: choice.input, notice: '' }),
       )
     },
     Decided: ($, { notice }) => $.evolve({ notice, busy: false }).run(Load.make()),
-    Refused: ($, { message }) => $.evolve({ refusal: message, busy: false }).run(Load.make()),
+    // The answer in flight did not land: its row asks again (one decision runs at a time, so it is the last settled).
+    Refused: ($, { message }) => $.evolve({ refusal: message, busy: false, settled: $.model.settled.slice(0, -1) }).run(Load.make()),
   },
   subscriptions: () => [
     Subscription.make('notification-inbox', 'unread', () =>
@@ -313,6 +345,7 @@ export const NotificationInboxNoDeps = Definition.make({
   view: (h, model) => {
     const now = Date.now()
     const drawn = RepeatedAsks.fold(model.items)
+    const statusOf = (item: InboxItem) => model.settled.find(each => each.item === item.id)?.status
     /** The read that broke and the one way back: the inbox is unread, never empty. */
     const failedRead = () =>
       model.error === ''
@@ -365,8 +398,10 @@ export const NotificationInboxNoDeps = Definition.make({
     const rows = () =>
       h.ul.class(panelClasses.list).children(
         drawn.map(({ item, repeats, firstAt }) => {
-          const actions = InboxActions.oneClick(item, now)
-          const answers = item.answers ?? []
+          const status = statusOf(item)
+          const actions = status === undefined ? InboxActions.oneClick(item, now) : []
+          const answers = status === undefined ? (item.answers ?? []) : []
+          const waits = status === undefined && item.kind === 'needsApproval' && item.resolvedAt === null
           return h.li
             .key(item.id)
             .attr('data-inbox-item', item.id)
@@ -386,25 +421,33 @@ export const NotificationInboxNoDeps = Definition.make({
                         .children(
                           h.span
                             .attr('data-part', 'unread')
+                            .attr('data-dot', waits ? 'waiting' : item.status === 'unread' && status === undefined ? 'unread' : 'read')
                             .attr('aria-hidden', 'true')
-                            .class(styles.mark, marks[item.kind], item.status === 'unread' ? false : styles.read),
-                          h.span
-                            .class(styles.avatarSeat)
-                            .children(
-                              askerMark(h, item.actor).attr('data-part', 'avatar').attr('data-actor', item.actor),
-                              item.kind === 'needsApproval' && item.resolvedAt === null
-                                ? h.span.attr('data-part', 'waiting-badge').attr('aria-hidden', 'true').class(styles.waiting)
-                                : [],
+                            .class(
+                              styles.mark,
+                              waits ? styles.waiting : marks[item.kind],
+                              (item.status === 'unread' && status === undefined) || waits ? false : styles.read,
                             ),
+                          askerMark(h, item.actor).attr('data-part', 'avatar').attr('data-actor', item.actor),
                         ),
-                  item.thread === null
-                    ? h.span.attr('id', partId(item, 'title')).attr('data-part', 'title').class(styles.title).children(item.title)
-                    : Button(h, { props: { type: 'button' }, onPress: InboxMessage.OpenedThread({ item: item.id }) })
-                        .attr('id', partId(item, 'title'))
-                        .attr('data-part', 'title')
-                        .attr('data-tip', item.threadTitle === undefined ? 'Open the thread' : `Open ${item.threadTitle}`)
-                        .class(styles.title, styles.titleLink)
-                        .children(item.title),
+                  h.span.class(styles.titleLine).children(
+                    item.thread === null
+                      ? h.span.attr('id', partId(item, 'title')).attr('data-part', 'title').class(styles.title).children(item.title)
+                      : Button(h, { props: { type: 'button' }, onPress: InboxMessage.OpenedThread({ item: item.id }) })
+                          .attr('id', partId(item, 'title'))
+                          .attr('data-part', 'title')
+                          .attr('data-tip', item.threadTitle === undefined ? 'Open the thread' : `Open ${item.threadTitle}`)
+                          .class(styles.title, styles.titleLink)
+                          .children(item.title),
+                    repeats === 1
+                      ? []
+                      : h.span
+                          .attr('data-part', 'repeats')
+                          .attr('data-tip', `Asked ${repeats} times, first ${TextKit.age({ now, at: firstAt, style: 'row' })} ago`)
+                          .attr('aria-label', `Asked ${repeats} times`)
+                          .class(styles.repeats)
+                          .children(`${repeats} asks`),
+                  ),
                   h.div
                     .attr('data-part', 'meta')
                     .class(styles.meta)
@@ -420,50 +463,45 @@ export const NotificationInboxNoDeps = Definition.make({
                         .class(styles.age)
                         .attr('data-tip', TextKit.timestamp({ at: item.createdAt }))
                         .children(TextKit.age({ now, at: item.createdAt, style: 'row' })),
-                      repeats === 1
-                        ? []
-                        : [
-                            separator(h),
-                            h.span
-                              .attr('data-part', 'repeats')
-                              .attr('data-tip', `Asked ${repeats} times, first ${TextKit.age({ now, at: firstAt, style: 'row' })} ago`)
-                              .attr('aria-label', `Asked ${repeats} times`)
-                              .class(styles.repeats)
-                              .children(`×${repeats}`),
-                          ],
                     ),
                 ),
               // An ask's row is its question: the body under it would say the question again and list its choices as text,
               // so the row draws the choices one press answers, or nothing.
               item.reason !== undefined
-                ? (item.choices ?? []).length === 0
-                  ? []
-                  : h.div
-                      .attr('data-part', 'choices')
-                      .attr('role', 'group')
-                      .attr('aria-label', 'Answer')
-                      .class(styles.choices)
-                      .children(
-                        (item.choices ?? []).map((choice, index) =>
-                          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: InboxMessage.ChoseAnswer({ item: item.id, index }) })
-                            .key(`choice-${index}`)
-                            .attr('data-choice', choice.label)
-                            // The chip names its answer: no tooltip to repeat it (it hid the next row); a reader hears the verb.
-                            .attr(
-                              'aria-label',
-                              choice.hint === undefined || choice.hint === '' ? `Answer: ${choice.label}` : `Answer: ${choice.label}, ${choice.hint}`,
-                            )
-                            .class(buttonClasses.choice)
-                            .children(
-                              h.span.attr('data-part', 'choice-label').children(choice.label),
-                              choice.hint === undefined || choice.hint === ''
-                                ? []
-                                : h.span.attr('data-part', 'choice-hint').class(buttonClasses.choiceHint).children(choice.hint),
-                            ),
-                        ),
-                        // The quiet answers (Skip) end the chip row, never on a line of their own.
-                        answers.map((answer, index) => answerButton(item, answer, index)),
-                      )
+                ? status !== undefined
+                  ? h.p
+                      .attr('data-part', 'settled')
+                      .attr('role', 'status')
+                      .class(styles.settled)
+                      .children(h.span.attr('aria-hidden', 'true').class(styles.settledCheck).children('✓ '), status)
+                  : (item.choices ?? []).length === 0
+                    ? []
+                    : h.div
+                        .attr('data-part', 'choices')
+                        .attr('role', 'group')
+                        .attr('aria-label', 'Answer')
+                        .class(styles.choices)
+                        .children(
+                          (item.choices ?? []).map((choice, index) =>
+                            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: InboxMessage.ChoseAnswer({ item: item.id, index }) })
+                              .key(`choice-${index}`)
+                              .attr('data-choice', choice.label)
+                              // The chip names its answer: no tooltip to repeat it (it hid the next row); a reader hears the verb.
+                              .attr(
+                                'aria-label',
+                                choice.hint === undefined || choice.hint === '' ? `Answer: ${choice.label}` : `Answer: ${choice.label}, ${choice.hint}`,
+                              )
+                              .class(buttonClasses.choice)
+                              .children(
+                                h.span.attr('data-part', 'choice-label').children(choice.label),
+                                choice.hint === undefined || choice.hint === ''
+                                  ? []
+                                  : h.span.attr('data-part', 'choice-hint').class(buttonClasses.choiceHint).children(choice.hint),
+                              ),
+                          ),
+                          // The quiet answers (Skip) end the chip row, never on a line of their own.
+                          answers.map((answer, index) => answerButton(item, answer, index)),
+                        )
                 : // The evidence is a scroll well of its own, named by the row it belongs to: a reader tabbing through a
                   // phone's inbox hears which notification they are reading before they scroll it.
                   h.p
@@ -472,18 +510,6 @@ export const NotificationInboxNoDeps = Definition.make({
                     .attr('aria-labelledby', partId(item, 'title'))
                     .class(styles.evidence)
                     .children(bodyFor(item, [...actions, ...answers])),
-              // Skip's consequence under the chips, said once, as the run card says it.
-              item.reason === undefined || (item.choices ?? []).length === 0
-                ? []
-                : answers
-                    .filter(answer => answer.quiet && answer.hint !== undefined && answer.hint !== '')
-                    .map((answer, index) =>
-                      h.p
-                        .key(`skip-hint-${index}`)
-                        .attr('data-part', 'skip-hint')
-                        .class(styles.skipHint)
-                        .children(answer.hint ?? ''),
-                    ),
               // Only the decisions the row carries as data: a surface never invents an answer for it.
               actions.length === 0
                 ? []
@@ -521,7 +547,7 @@ export const NotificationInboxNoDeps = Definition.make({
       .children(
         PanelParts.header(h, {
           title: 'Notifications',
-          count: model.loaded && model.error === '' ? drawn.length : undefined,
+          count: model.loaded && model.error === '' ? drawn.filter(row => statusOf(row.item) === undefined).length : undefined,
         }),
         model.notice === '' ? [] : h.p.attr('role', 'status').class(panelClasses.notice).children(model.notice),
         // A decision the kernel refused leaves the rows in place: it is not a read that failed.

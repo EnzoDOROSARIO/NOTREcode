@@ -365,12 +365,17 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               agent: input.agent,
             }
             const wait = yield* Ref.updateAndGet(questionWaits, count => count + 1)
-            yield* awaitApproval(asked, {
+            // Skip approves the wait: the person decided the question, so its older identical asks go with it.
+            const skipped = yield* awaitApproval(asked, {
               key: `cli-question:${wait}:${approvalDigest(request).slice(0, 12)}`,
               request,
               live: true,
               settledElsewhere: Effect.as(Deferred.await(answer), { by: 'question' }),
-            }).pipe(Effect.provideService(RunScope, scope), Effect.ignore)
+            }).pipe(
+              Effect.provideService(RunScope, scope),
+              Effect.map(decision => decision._tag === 'Approved'),
+              Effect.orElseSucceed(() => false),
+            )
             const answered = yield* Deferred.poll(answer)
             if (Option.isSome(answered)) return yield* answered.value
             yield* Fiber.interrupt(asking)
@@ -379,7 +384,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               Effect.orElseSucceed(() => []),
             )
             for (const left of open.filter(row => row.question === asked))
-              yield* kernel.invoke(questionsWithdraw, { id: left.id }).pipe(withInvocation(as), Effect.ignore)
+              yield* kernel.invoke(questionsWithdraw, { id: left.id, skipped }).pipe(withInvocation(as), Effect.ignore)
             return unanswered
           })
       : undefined

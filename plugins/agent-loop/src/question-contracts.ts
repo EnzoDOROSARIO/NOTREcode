@@ -238,6 +238,12 @@ export const questionsWithdraw = defineOperation({
     id: Schema.NonEmptyString.annotate({
       description: 'The full question id, or any unique prefix of at least 8 characters that `mao questions list` prints.',
     }),
+    skipped: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          'The person skipped it (Skip on the run card or in the inbox): the older identical asks in its thread are withdrawn too, as an answer withdraws them.',
+      }),
+    ),
   }),
   output: Question,
   error: QuestionError,
