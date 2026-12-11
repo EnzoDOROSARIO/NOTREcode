@@ -84,6 +84,30 @@ const Counts = Schema.Struct({
 })
 type Counts = typeof Counts.Type
 
+/** How this server's link to a paired server stands (`web.servers`), for the rows that live there. */
+const HostLink = Schema.Struct({ status: Schema.String, lastSeenAt: Schema.NullOr(Schema.Number) })
+const ServersAnswer = Schema.Struct({
+  servers: Schema.Array(
+    Schema.Struct({ name: Schema.String, status: Schema.optionalKey(Schema.String), lastSeenAt: Schema.optionalKey(Schema.NullOr(Schema.Number)) }),
+  ),
+})
+
+/**
+ * The paired servers' links, read again with the facts while a row of one is on the page (`[hosts, version]`):
+ * `web.servers` is web-app's, so a server without it draws its rows without a status, never with a guessed one.
+ */
+const readHosts = (input: readonly [string, number]) =>
+  Stream.fromEffect(
+    Effect.gen(function* () {
+      if (input[0] === '') return ThreadListMessage.LoadedHosts({ hosts: {} })
+      const answer = yield* KernelClient.use(client => client.invokeById('web.servers', {}, { readOnly: true }))
+      const decoded = yield* Schema.decodeUnknownEffect(ServersAnswer)(answer)
+      return ThreadListMessage.LoadedHosts({
+        hosts: Object.fromEntries(decoded.servers.map(server => [server.name, { status: server.status ?? 'unknown', lastSeenAt: server.lastSeenAt ?? null }])),
+      })
+    }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedHosts({ hosts: {} })))),
+  )
+
 /** Every thread's counts, read again when the project, the page or a turn changes (`[project, version]`). */
 const readCounts = (input: readonly [string, string]) =>
   Stream.fromEffect(
@@ -165,6 +189,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ResetList: {},
   /** `threads.counts` answered: every thread's count per preset and section, not only the loaded page's. */
   LoadedCounts: { counts: Schema.NullOr(Counts) },
+  /** `web.servers` answered: each paired server's link, by name. */
+  LoadedHosts: { hosts: Schema.Record(Schema.String, HostLink) },
   /** DSH's project picker: open or close it, type in its search, pick a project (`''` for every project). */
   ToggledProjectMenu: { open: Schema.Boolean },
   TypedProjectQuery: { value: Schema.String },
@@ -896,6 +922,7 @@ const styles = {
   line: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
   meta: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, color: 'fg-subtle', fontSize: 'xs' }),
   metaText: css.class({ flex: 1, minWidth: 0 }),
+  metaIndent: css.class({ flex: 'none', width: '14px' }),
   metaCount: css.class({ flex: 'none', fontVariantNumeric: 'tabular-nums' }),
   avatar: css.class({
     flex: 'none',
@@ -912,9 +939,28 @@ const styles = {
   avatarWarning: css.class({ backgroundColor: 'warning-subtle', color: 'warning-ink' }),
   /** A thread whose last turn failed: tinted, with Review where its project was. */
   rowFailed: css.class({ backgroundColor: 'danger-subtle' }),
+  // A row whose machine did not answer: its last-known state, quieter, and the chip says offline in words.
+  rowOffline: css.class({ color: 'fg-muted', '& [data-part="row-title"]': { color: 'fg-muted' } }),
+  hostOffline: css.class({ flex: 'none', color: 'fg-muted' }),
+  // The machine header's count: DSH's 4 px badge, not the sections' full pill (owner: 4–6 px radii).
+  hostCount: css.class({
+    flex: 'none',
+    minWidth: '18px',
+    paddingInline: 0.75,
+    borderRadius: 'sm',
+    backgroundColor: 'bg-hover',
+    color: 'fg-muted',
+    textAlign: 'center',
+    fontVariantNumeric: 'tabular-nums',
+  }),
+  hostDot: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'full' }),
+  hostDotUp: css.class({ backgroundColor: 'success' }),
+  hostDotDown: css.class({ backgroundColor: 'fg-subtle' }),
   // A subagent's row under its parent: one step in, with a rule the eye follows back up.
   nested: css.class({ marginLeft: 2.5, borderLeftWidth: '1px', borderLeftStyle: 'solid', borderLeftColor: 'border', borderRadius: 0 }),
   metaHost: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0, maxWidth: '45%' }),
+  // The word must survive a narrow dock: the machine's name gives way first.
+  metaHostOffline: css.class({ maxWidth: '80%' }),
   chevronUp: css.class({ transform: 'rotate(180deg)' }),
   // A group the sections do not hold (orphaned subagents, empty drafts): its title, its count and Archive all.
   extraGroup: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingInline: 1.25, marginTop: 1, color: 'fg-subtle', fontSize: 'xs' }),
@@ -1346,6 +1392,8 @@ const ThreadListDef = Html.component({
     knownVersion: Schema.Number,
     /** Every thread's counts per preset and section; `null` until `threads.counts` answered. */
     counts: Schema.NullOr(Counts),
+    /** Each paired server's link by name, while a row of one is on the page; `{}` otherwise. */
+    hosts: Schema.Record(Schema.String, HostLink),
     filtersOpen: Schema.Boolean,
     /** The rows whose subagents are drawn under them. */
     expandedParents: Schema.Array(Schema.String),
@@ -1425,6 +1473,7 @@ const makeThreadList = (compact: boolean) =>
         known: [],
         knownVersion: 0,
         counts: null,
+        hosts: {},
         filtersOpen: false,
         expandedParents: [],
         facts: {},
@@ -1472,6 +1521,11 @@ const makeThreadList = (compact: boolean) =>
           $.model.factsVersion,
         ] as const,
         readFacts,
+      ),
+      Subscription.make(
+        'hosts',
+        [[...new Set($.model.threads.map(thread => ThreadRow.hostOf(thread.id)).filter(host => host !== ''))].join(','), $.model.factsVersion] as const,
+        readHosts,
       ),
       // The server's own feed: a thread created anywhere (another client, a phone) is `Upserted` as it is made. The first
       // snapshot is the list this page already read; a later one is the feed restarting after a reconnect (a takeover's
@@ -1709,6 +1763,7 @@ const makeThreadList = (compact: boolean) =>
         return picked.length === 0 ? $.evolve({}) : $.evolve({ selected: picked }).run(ArchiveSelected.make({ threadIds: picked }))
       },
       LoadedCounts: ($, { counts }) => $.evolve({ counts }),
+      LoadedHosts: ($, { hosts }) => $.evolve({ hosts }),
       ResetList: $ => {
         ListUrl.write({ filter: 'all', sort: 'recent', group: 'state' }, 'push')
         const next = $.evolve({ filter: 'all', sort: 'recent', group: 'state', filtersOpen: false, selected: [] })
@@ -1801,6 +1856,13 @@ const makeThreadList = (compact: boolean) =>
       },
     },
     view: (h, model) => {
+      /**
+       * Whether the paired server a row lives on is unreachable now: its last dial failed, or its link dropped and is
+       * redialing. A row of this server, or of a server nothing has asked yet, is never offline.
+       */
+      const hostDown = (host: string) => host !== '' && (model.hosts[host]?.status === 'offline' || model.hosts[host]?.status === 'connecting')
+      const offline = (threadId: string) => hostDown(ThreadRow.hostOf(threadId))
+
       /** What the run on `threadId` is doing right now, if one is: the chip beside the title and the row's place. */
       const runState = (threadId: string): ThreadRunState | undefined => model.activity.find(entry => entry.threadId === threadId)?.state
 
@@ -1843,10 +1905,15 @@ const makeThreadList = (compact: boolean) =>
         const state = stateOf(thread.id)
         const project = thread.project === null ? '' : ThreadRow.projectLabel(thread.project)
         const what = state === 'failed' ? project : (facts?.activity ?? '') !== '' ? (facts?.activity ?? '') : project
+        const lives = ThreadRow.hostOf(thread.id)
+        // Grouped by machine, the group's header already names where a paired server's row lives and whether it answers.
+        const machine = lives === '' ? (facts?.host ?? '') : model.group === 'host' ? '' : lives
         return h.span
           .class(styles.meta)
           .attr('data-part', 'row-meta')
           .children(
+            // The glyph's width: the second line starts where the title does, whatever it carries.
+            h.span.class(styles.metaIndent).attr('aria-hidden', 'true'),
             ...(project === '' || !spansProjects
               ? []
               : [
@@ -1856,16 +1923,21 @@ const makeThreadList = (compact: boolean) =>
                     .attr('aria-hidden', 'true')
                     .children(project.slice(0, 2).toUpperCase()),
                 ]),
-            h.span.class(classes(styles.metaText, truncate)).attr('data-part', 'row-activity').children(what),
+            ...(what === '' ? [] : [h.span.class(classes(styles.metaText, truncate)).attr('data-part', 'row-activity').children(what)]),
             ...(state === 'failed' ? [h.span.class(styles.review).attr('data-part', 'row-review').children('Review')] : []),
-            // The fleet worker its last turn ran on (DSH's machine on the row); nothing when it ran here.
-            ...((facts?.host ?? '') === ''
+            // The machine it lives on (a paired server's row, known from its id before any fact) or the fleet worker its last
+            // turn ran on (DSH's machine on the row); nothing when it ran here.
+            ...(machine === ''
               ? []
               : [
                   h.span
-                    .class(classes(styles.metaCount, styles.metaHost))
+                    .class(classes(styles.metaCount, styles.metaHost, offline(thread.id) ? styles.metaHostOffline : false))
                     .attr('data-part', 'row-host')
-                    .children(h.span.class(iconMasks.monitor).attr('aria-hidden', 'true'), h.span.class(truncate).children(facts?.host ?? '')),
+                    .children(
+                      h.span.class(iconMasks.monitor).attr('aria-hidden', 'true'),
+                      h.span.class(truncate).children(machine),
+                      ...(offline(thread.id) ? [h.span.class(styles.hostOffline).attr('data-part', 'row-offline').children('offline')] : []),
+                    ),
                 ]),
             ...((facts?.jobs ?? 0) === 0 ? [] : [h.span.class(styles.metaCount).children(TextKit.plural({ count: facts?.jobs ?? 0, one: 'job' }))]),
             ...((facts?.subagents ?? 0) === 0
@@ -1935,6 +2007,7 @@ const makeThreadList = (compact: boolean) =>
         const groups = [
           { value: 'state', label: 'Group by state' },
           { value: 'project', label: 'Group by project' },
+          { value: 'host', label: 'Group by machine' },
         ] as const
         const selectable = model.filter !== 'archived' && model.threads.length > 0
         const items = [
@@ -2301,7 +2374,9 @@ const makeThreadList = (compact: boolean) =>
               ? [h.span.attr('id', `rename-empty-${thread.id}`).class(inlineError).attr('role', 'alert').children('A thread needs a title.')]
               : []),
           ]
-        const creator = ThreadRow.creator(thread, viewer.participant)
+        // A paired server's thread was started by the owner there, under that machine's own participant id: naming it
+        // would only crowd the title, and the machine chip already says where it lives.
+        const creator = ThreadRow.hostOf(thread.id) === '' ? ThreadRow.creator(thread, viewer.participant) : Option.none()
         return [
           h.button
             .attr('id', `select-${thread.id}`)
@@ -2373,7 +2448,15 @@ const makeThreadList = (compact: boolean) =>
       const row = (thread: Thread, nested = false) =>
         h.li
           .key(thread.id)
-          .class(classes(rowClass, styles.row, stateOf(thread.id) === 'failed' ? styles.rowFailed : false, nested ? styles.nested : false))
+          .class(
+            classes(
+              rowClass,
+              styles.row,
+              stateOf(thread.id) === 'failed' ? styles.rowFailed : false,
+              nested ? styles.nested : false,
+              offline(thread.id) ? styles.rowOffline : false,
+            ),
+          )
           .attr('data-child-of', nested ? (model.facts[thread.id]?.parent ?? undefined) : undefined)
           .attr('data-active', thread.id === model.activeThreadId ? 'true' : 'false')
           .attr('data-open', model.menu === thread.id ? 'true' : 'false')
@@ -2676,6 +2759,59 @@ const makeThreadList = (compact: boolean) =>
           )
       }
 
+      /** When an offline machine last answered (Tailscale's "Last seen"): never "just now", which an offline one is not. */
+      const lastAnswered = (at: number) => {
+        const age = TextKit.age({ now: model.now, at, style: 'row' })
+        return age === 'now' ? '<1m ago' : `${age} ago`
+      }
+
+      /** One machine's group (Tailscale's Machines): its name, `offline` in words when its link is down, its rows. */
+      const hostSection = (group: ThreadProjectGroup) => {
+        const host = group.key.slice('host:'.length)
+        const down = hostDown(host)
+        const seen = model.hosts[host]?.lastSeenAt ?? null
+        return h.li
+          .key(group.key)
+          .class(styles.group)
+          .attr('data-host', host === '' ? 'here' : host)
+          .children(
+            h.div.class(classes(rowClass, styles.projectHead)).children(
+              h.button
+                .attr('type', 'button')
+                .attr('id', `host-${host === '' ? 'here' : host}`)
+                .class(styles.groupHeader)
+                .attr('aria-expanded', group.collapsed ? 'false' : 'true')
+                .attr('aria-controls', `host-rows-${host === '' ? 'here' : host}`)
+                .on('click', ThreadListMessage.ToggledProject({ project: group.key }))
+                .children(
+                  h.span.class(classes(iconMasks.chevron, group.collapsed ? false : styles.groupChevronOpen)).attr('aria-hidden', 'true'),
+                  h.span.class(iconMasks.monitor).attr('aria-hidden', 'true'),
+                  h.span.class(classes(styles.groupLabel, truncate)).children(group.label),
+                  // Tailscale's Machines dot: green while its link answers, grey once it stopped; the word says it too.
+                  ...(host === '' ? [] : [h.span.class(classes(styles.hostDot, down ? styles.hostDotDown : styles.hostDotUp)).attr('aria-hidden', 'true')]),
+                  ...(down
+                    ? [
+                        h.span
+                          .class(styles.hostOffline)
+                          .attr('data-part', 'host-offline')
+                          .attr('data-tip', seen === null ? undefined : `Last answered ${TextKit.timestamp({ at: seen })}`)
+                          .children(seen === null ? 'offline' : `offline · last answered ${lastAnswered(seen)}`),
+                      ]
+                    : []),
+                  h.span.class(styles.hostCount).children(String(group.threads.length)),
+                ),
+            ),
+            ...(group.collapsed
+              ? []
+              : [
+                  h.ul
+                    .attr('id', `host-rows-${host === '' ? 'here' : host}`)
+                    .class(styles.threads)
+                    .children(...activeFirst(group.threads, model.activity).flatMap(withChildren)),
+                ]),
+          )
+      }
+
       /** What the plain list draws: its sections or project groups, and the groups below them. */
       const listing = () => {
         const drawn = ThreadRow.drawnThreads(model.threads, model.filter, unreadOf(model.facts))
@@ -2713,13 +2849,19 @@ const makeThreadList = (compact: boolean) =>
           groups:
             model.group === 'state'
               ? []
-              : ThreadRow.projectGroups(
-                  threads.filter(thread => placeOf(thread) === 'row'),
-                  model.collapsed,
-                  model.sort,
-                  // Known folders without a thread yet keep their header (and its +) on the plain list only.
-                  model.filter === 'all' && model.project === '' ? model.known : [],
-                ),
+              : model.group === 'host'
+                ? ThreadRow.hostGroups(
+                    threads.filter(thread => placeOf(thread) === 'row'),
+                    model.collapsed,
+                    model.sort,
+                  )
+                : ThreadRow.projectGroups(
+                    threads.filter(thread => placeOf(thread) === 'row'),
+                    model.collapsed,
+                    model.sort,
+                    // Known folders without a thread yet keep their header (and its +) on the plain list only.
+                    model.filter === 'all' && model.project === '' ? model.known : [],
+                  ),
           extras: extraLists(threads),
         }
       }
@@ -2775,7 +2917,7 @@ const makeThreadList = (compact: boolean) =>
           .children(
             ...(model.group === 'state'
               ? listed.sections.map(entry => stateSection(entry.section, entry.inside, entry.count))
-              : listed.groups.map(projectSection)),
+              : listed.groups.map(group => (model.group === 'host' ? hostSection(group) : projectSection(group)))),
             ...listed.extras.map(extra => extraGroup(extra.key, extra.title, extra.threads)),
             ...(model.next === null
               ? []

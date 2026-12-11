@@ -94,6 +94,35 @@ const projectGroups = (
     .sort((left, right) => (left.key === '' ? 1 : right.key === '' ? -1 : left.key.localeCompare(right.key)))
 }
 
+/** The paired server a `server:<name>/<id>` row lives on (web-app's fleet threads); `''` for a thread of this server. */
+const hostOf = (threadId: string): string => {
+  if (!threadId.startsWith('server:')) return ''
+  const slash = threadId.indexOf('/')
+  return slash === -1 ? '' : threadId.slice('server:'.length, slash)
+}
+
+/**
+ * Threads by the machine they live on (Tailscale's Machines, Linear's group by): this machine first, then each paired
+ * server by name. Keys carry a `host:` prefix so a folded machine never folds a project of the same name.
+ */
+const hostGroups = (threads: ReadonlyArray<Thread>, collapsed: ReadonlyArray<string>, sort: ThreadSort = 'recent'): ReadonlyArray<ThreadProjectGroup> => {
+  const byHost = new Map<string, Array<Thread>>()
+  for (const thread of threads) {
+    const host = hostOf(thread.id)
+    const group = byHost.get(host)
+    if (group === undefined) byHost.set(host, [thread])
+    else group.push(thread)
+  }
+  return [...byHost.entries()]
+    .sort(([left], [right]) => (left === '' ? -1 : right === '' ? 1 : left.localeCompare(right)))
+    .map(([host, items]) => ({
+      key: `host:${host}`,
+      label: host === '' ? 'This machine' : host,
+      threads: orderThreads(items, sort),
+      collapsed: collapsed.includes(`host:${host}`),
+    }))
+}
+
 /** The toast an archive shows: one line, the thread's own title, and Undo is the toast's action. */
 const archiveToast = (title: string): string => `Archived “${title}”`
 
@@ -109,6 +138,8 @@ export class ThreadRow {
   static readonly orderThreads = orderThreads
   static readonly drawnThreads = drawnThreads
   static readonly projectGroups = projectGroups
+  static readonly hostGroups = hostGroups
+  static readonly hostOf = hostOf
   static readonly projectLabel = projectLabel
   static readonly archiveToast = archiveToast
   static readonly renameTitle = renameTitle

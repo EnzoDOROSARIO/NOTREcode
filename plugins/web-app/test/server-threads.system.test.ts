@@ -12,7 +12,7 @@ import { threadsPlugin } from '@maocode/threads'
 import { type MessagesEvent, messagesList, messagesSend, messagesWatch, threadsCreate, threadsGet, threadsList } from '@maocode/threads/contracts'
 import { threadsFacts } from '@maocode/threads/facts'
 import { type Authenticated, layerStaticTokens, serve } from '@maocode/transport'
-import { Effect, Exit, FileSystem, Layer, Queue, Schedule, Scope, Stream } from 'effect'
+import { Clock, Effect, Exit, FileSystem, Layer, Queue, Schedule, Scope, Stream } from 'effect'
 import { webAppPlugin, webServers } from '../src/index.ts'
 
 /**
@@ -177,11 +177,13 @@ describe("fleet threads: a paired server's threads in this server's list", () =>
       const before = yield* a.invoke(webServers, {})
       assert.strictEqual(before.servers[0]?.status, 'online')
 
+      const stoppedAt = yield* Clock.currentTimeMillis
       yield* bServer.stop
       const offline = yield* a.invoke(threadsList, {}).pipe(withInvocation(owner))
       assert.deepStrictEqual(titles(offline), ['There on B'], 'the last-known row stays')
       const during = yield* a.invoke(webServers, {})
       assert.notStrictEqual(during.servers[0]?.status, 'online')
+      assert.isAtLeast(during.servers[0]?.lastSeenAt ?? 0, stoppedAt, 'last answered is when the link dropped, not when it was dialed')
 
       yield* serveB(b, bServer.port)
       yield* b.invoke(threadsCreate, { title: 'Later on B' }).pipe(withInvocation(owner))

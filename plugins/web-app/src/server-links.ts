@@ -69,10 +69,11 @@ export const makeServerLinks = Effect.fn('server links make')(function* (options
     client.status.pipe(
       Stream.runForEach(status =>
         Effect.flatMap(Clock.currentTimeMillis, now =>
+          // The last moment it answered: now while connected, and the moment the link dropped, not when it was dialed.
           SynchronizedRef.update(state, current => ({
             ...current,
             status: linkStatusOf(status),
-            lastSeenAt: status === 'connected' ? now : current.lastSeenAt,
+            lastSeenAt: status === 'connected' || current.status === 'online' ? now : current.lastSeenAt,
           })),
         ),
       ),
