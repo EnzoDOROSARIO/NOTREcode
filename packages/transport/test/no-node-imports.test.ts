@@ -35,6 +35,9 @@ const adapters = [
   "packages/conformance/test/plugin-checks.test.ts: import('child_process",
   // `enableCompileCache`: the runtime's own V8 compile cache is a Node built-in, and no Effect service compiles a module.
   "packages/host/src/compile-cache.ts: from 'node:module",
+  // The same adapter lists and prunes the cache directories of earlier builds, before the first chunk loads: no Effect
+  // service runs that early in a CLI start.
+  "packages/host/src/compile-cache.ts: from 'node:fs",
   // `FileStamp`: Effect's `FileSystem.Info` has no ctime and keeps mtime in milliseconds; a content memo needs both in nanoseconds.
   "packages/host/src/file-stamp.ts: from 'node:fs/promises",
   // `Host.networkAddresses` and `Host.totalMemory`: no Effect service lists the machine's interfaces or its physical memory; a wildcard bind is reachable at each of them.
@@ -237,7 +240,7 @@ const processReaders = [
  * each one so the allowlist above cannot grow undocumented.
  */
 const hostAdapters = [
-  // `enableCompileCache`: the runtime's own V8 compile cache.
+  // `enableCompileCache`: the runtime's own V8 compile cache, and the build directories it prunes.
   'packages/host/src/compile-cache.ts',
   // `FileStamp`: a file's change stamp (ctime and mtime in nanoseconds), which Effect's file info lacks.
   'packages/host/src/file-stamp.ts',

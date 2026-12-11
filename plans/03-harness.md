@@ -107,9 +107,9 @@ Two things follow. First, **no regression**: every row is at or below the number
 not ours to narrow**: a `--cpu-prof` of `--help` spends 78 ms in `compileSourceTextModule` and 43 ms in GC before the
 command reads anything, and the chunk-evaluation tail is `chunks/start-*.mjs` plus the Effect platform chunk; plugin
 resolution, plugin setup and registry build together are 25 ms of `threads list` and 46 ms of `config get`. The levers
-that could move a 1 MiB chunk graph — a V8 compile cache, per-package chunks — are measured and rejected in
-[plans/20-build.md](20-build.md) (no instruction win) and the retired cli-fast.v2026-11-27 plan
-(T2, no CPU win), so this session changed no boot code.
+that could move a 1 MiB chunk graph — per-package chunks — are measured and rejected in [plans/20-build.md](20-build.md)
+and the retired cli-fast.v2026-11-27 plan (T2, no CPU win); the V8 compile cache this section once rejected shipped on
+2026-12-08 ([plans/09](09-decisions.md)) for 7.1–18.3 % of a command's CPU time, so this session changed no boot code.
 
 Also measured in the same pass, and left alone:
 

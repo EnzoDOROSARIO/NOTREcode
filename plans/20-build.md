@@ -82,7 +82,10 @@ Sizes: CLI bundle 4.2 MB on disk (a 1 KB entry plus 186 chunks); Bun binary 82 M
    which is development, where they cost a build or watcher before every run.
 3. **Compile cache: no gain.** The V8 cache is accepted (`NODE_DEBUG_NATIVE=COMPILE_CACHE` logs every chunk as accepted),
    but instructions do not move (687 → 691 M, 2 391 → 2 387 M): minified chunks are lazily compiled, so the cache only
-   covers top-level code. Not worth a `node:module` exception at the entry.
+   covers top-level code. Not worth a `node:module` exception at the entry. Reversed on 2026-12-08 ([plans/09](09-decisions.md),
+   owner): on that day's bundle the cache drops a command's CPU time by 7.1–18.3 % (`mao --help` 412 → 337 ms, `status`
+   2 629 → 2 410 ms, 10 interleaved runs, load 29–31), and the exception already existed for a source run. The 11-25 numbers
+   above stand as measured on that tree; instructions retired were not the metric that decided it.
 4. **The Bun binary was broken for `mao serve`.** `bun build` drops the namespace binding of `export * from "ws"` (in
    `@effect/platform-node-shared/NodeWS`, which only the server path loads; two-file repro in
    [upstream-issues.md](upstream-issues.md) row 4): `mao serve` died with `ReferenceError: nEt is not defined` (minified;

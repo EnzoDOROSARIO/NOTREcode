@@ -11,13 +11,13 @@ const root = new URL('../../../', import.meta.url)
  * cache keeps the compiled bytes on disk keyed by each file's content hash, so it drops the strip and most of the compile
  * and an edited file recompiles.
  *
- * A source run enables it (`main.ts`, before it loads any chunk). The shipped bundle keeps its opt-in decision
- * (`bench/perf-2026-11-27.md` "What did not ship" §1), so no shipped behavior changes, which the third case proves. A
- * first-ever run is unchanged: it writes the cache it will read.
+ * A source run enables it (`main.ts`, before it loads any chunk) under its own `source` key, and a shipped bundle enables
+ * it under the build id `apps/cli/build.ts` stamps into it, so an update starts from an empty directory and the previous
+ * build's entries are the ones a run deletes. A first-ever run is unchanged: it writes the cache it will read.
  */
-describe('a source checkout’s compile cache', () => {
+describe('a run’s compile cache', () => {
   it.live(
-    'a source run fills <home>/cache/node-compile and names it in the boot trace, and a stamped build fills nothing',
+    'a source run fills <home>/cache/node-compile/source and names it in the boot trace, and a stamped build fills its own build',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -61,10 +61,10 @@ describe('a source checkout’s compile cache', () => {
               env: { MAOCODE_HOME: home, MAOCODE_SHARED_SERVER: 'off', ...env },
             })
 
-          // 1. A source run fills the cache under the installation it ran on.
+          // 1. A source run fills `<home>/cache/node-compile/source`, under the installation it ran on.
           const home = path.join(scratch, 'home')
           yield* fs.makeDirectory(home)
-          const cache = path.join(home, 'cache', 'node-compile')
+          const cache = path.join(home, 'cache', 'node-compile', 'source')
           const help = yield* run(source, ['--help'], home)
           assert.strictEqual(help.exitCode, 0, help.stderr)
           assert.include(help.stdout, 'mao help <group>', 'the run answered its help, so it loaded the CLI’s modules')
@@ -85,21 +85,35 @@ describe('a source checkout’s compile cache', () => {
           assert.include(rows[0] ?? '', cache, `the compile cache row does not name ${cache}: ${rows[0]}`)
           assert.notInclude(traced.stdout, 'compile cache', 'the trace never reaches stdout')
 
-          // 3. A stamped build enables nothing: the bundle's decision is unchanged.
+          // 3. A stamped build fills `<home>/cache/node-compile/<build>`: an update starts from an empty directory, and
+          //    the trace names the one this run read.
           const stampedHome = path.join(scratch, 'stamped-home')
           yield* fs.makeDirectory(stampedHome)
+          const builtCache = path.join(stampedHome, 'cache', 'node-compile', 'compile-cache-test')
           const built = yield* run(stamped, ['--help'], stampedHome, { MAOCODE_BOOT_TRACE: '1' })
           assert.strictEqual(built.exitCode, 0, built.stderr)
           assert.include(built.stdout, 'mao help <group>', 'the stamped entry ran the entry')
           assert.include(built.stderr, 'mao boot phases', 'the stamped run still traces its boot')
-          assert.isFalse(
-            yield* fs.exists(path.join(stampedHome, 'cache', 'node-compile')),
-            'a stamped build wrote a compile cache: the bundle’s opt-in decision changed',
-          )
-          assert.notInclude(built.stderr, 'compile cache', 'a stamped build traced a compile cache row')
+          assert.isTrue(yield* fs.exists(builtCache), `a stamped build wrote no compile cache at ${builtCache}`)
+          const builtRows = built.stderr.split('\n').filter(line => line.includes('compile cache'))
+          assert.lengthOf(builtRows, 1, `the boot trace has no single compile cache row: ${JSON.stringify(builtRows)}`)
+          assert.include(builtRows[0] ?? '', builtCache, `the compile cache row does not name ${builtCache}: ${builtRows[0]}`)
+
+          // 4. The next build's run deletes the previous build's directory and keeps the source run's, so one home holds
+          //    one build's entries and a checkout that alternates source and bundle runs keeps both.
+          const previous = path.join(stampedHome, 'cache', 'node-compile', '2v3w4x5y-0011aabb')
+          yield* fs.makeDirectory(previous, { recursive: true })
+          yield* fs.writeFileString(path.join(previous, 'stale.cache'), 'the previous build wrote this entry\n')
+          const sourceCache = path.join(stampedHome, 'cache', 'node-compile', 'source')
+          yield* fs.makeDirectory(sourceCache, { recursive: true })
+          const after = yield* run(stamped, ['--help'], stampedHome, { MAOCODE_BOOT_TRACE: '1' })
+          assert.strictEqual(after.exitCode, 0, after.stderr)
+          assert.isFalse(yield* fs.exists(previous), 'a run kept the previous build’s compile cache')
+          assert.isTrue(yield* fs.exists(builtCache), 'a run deleted the compile cache it had just enabled')
+          assert.isTrue(yield* fs.exists(sourceCache), 'a run deleted the source run’s compile cache')
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
-    // Three source runs of the whole CLI.
-    120_000,
+    // Five runs of the whole CLI, one of them a source run.
+    180_000,
   )
 })

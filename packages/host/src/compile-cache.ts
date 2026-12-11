@@ -1,8 +1,35 @@
 // oxlint-disable-next-line no-restricted-imports -- `module.enableCompileCache` has no Effect equivalent: it is the runtime's own V8 compile cache, and no Effect service compiles a module.
 import { enableCompileCache as enableNodeCompileCache } from 'node:module'
+// oxlint-disable-next-line no-restricted-imports -- the cache's own directory, listed and pruned at boot: no Effect service runs before the first chunk of a CLI start.
+import { readdirSync, rmSync } from 'node:fs'
+
+/** A source checkout's key: no build id, and a bundle's run must never delete it. */
+const sourceKey = 'source'
 
 /**
- * Turns Node's module compile cache on for this process, storing it under `options.directory`.
+ * A build id from `apps/cli/build.ts` (`<build time, base 36>-<8 hex digits of randomness>`). Only a directory named like
+ * one is a compile cache this module wrote, and only those are pruned: a name it did not write is left alone.
+ */
+const buildKey = /^[a-z0-9]{1,13}-[0-9a-f]{8}$/u
+
+/**
+ * Deletes every build's compile cache but this run's, so one home holds one build's entries (measured: 5.2 MB on disk,
+ * 322 files) instead of one per update. Called before the cache is enabled, so a failed delete costs one run of reading
+ * entries the current build never asks for, never a wrong answer.
+ */
+const pruneOtherBuilds = (options: { readonly root: string; readonly keep: string }): void => {
+  try {
+    for (const name of readdirSync(options.root)) {
+      if (name === options.keep || name === sourceKey || !buildKey.test(name)) continue
+      rmSync(`${options.root}/${name}`, { recursive: true, force: true })
+    }
+  } catch {
+    return
+  }
+}
+
+/**
+ * Turns Node's module compile cache on for this process, storing it under `<root>/<build>`, and answers that directory.
  *
  * From a source checkout Node strips TypeScript (amaro, compiled to wasm) and compiles every module on every run: 678 ms
  * of strip in a `threads list`, 1 180 ms in a `mao tui`. The cache keeps the compiled bytes on disk, keyed by each file's
@@ -15,17 +42,28 @@ import { enableCompileCache as enableNodeCompileCache } from 'node:module'
  * strip-and-compile frame `compileSourceTextModule` 141 samples of self time to 38; the 4 `stripTypeScriptModuleTypes`
  * samples left are the entry's own modules, compiled before the cache is on.
  *
+ * A shipped bundle changes less and still pays: the same matrix on the bundle (Linux x86-64, 12 cores, Node 24.21.0, load
+ * 29–31, A/B interleaved, 10 runs each, CPU time of the child) reads `mao --help` 412 → 337 ms, `mao config get` 1 421 →
+ * 1 320 ms and `mao status` 2 629 → 2 410 ms; the first run into an empty cache costs 7–15 % more than no cache at all,
+ * once per build. So a bundle's cache lives under its own build id (`apps/cli/build.ts` stamps one into every chunk that
+ * names it): an update reads an empty directory instead of a previous build's entries, and the run deletes the previous
+ * build's, which is what keeps the size bounded. `source` is a key of its own so a checkout that alternates a source run
+ * and a bundle run keeps both.
+ *
  * It only covers modules compiled after the call, so an entry point calls it before it loads its first chunk
  * (`apps/cli/src/main.ts`). Everything about it is best effort, which is why a failure is swallowed: a read-only home, a
  * full disk or a runtime without the API leaves the process exactly as slow as it was, never broken.
  *
  * Bun compiles its own way and has no such cache; a caller skips this there.
  */
-export const enableCompileCache = (options: { readonly directory: string }): void => {
+export const enableCompileCache = (options: { readonly root: string; readonly build?: string | undefined }): string => {
+  const directory = `${options.root}/${options.build ?? sourceKey}`
+  if (options.build !== undefined) pruneOtherBuilds({ root: options.root, keep: options.build })
   try {
     // Node reports a directory it refused to use in `status`, and throws only for an argument it cannot read.
-    enableNodeCompileCache({ directory: options.directory })
+    enableNodeCompileCache({ directory })
   } catch {
-    return
+    return directory
   }
+  return directory
 }
