@@ -3,7 +3,7 @@ import { contribute, CurrentInvocation, definePlugin, type KernelShape, Verdict,
 import { bootRecovery, type MaocodeConfig, recoveryConcurrency, type RuntimeShape } from '@maocode/runtime'
 import { RecoveryReport, runsStart } from '@maocode/runs/contracts'
 import { ServeRestartFailed } from '@maocode/runtime-contracts/serve-restart'
-import { Config, Deferred, Duration, Effect, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Stream } from 'effect'
+import { Clock, Config, Deferred, Duration, Effect, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import type { OutputShape } from './output.ts'
 import { served } from './served.ts'
@@ -178,6 +178,21 @@ const rollBack = (options: {
     })
   }).pipe(Effect.withSpan('serve handoff rollback'))
 
+/** `a4f1b8f1` from a checkout's `0.0.3 (source a4f1b8f1fbec)`, else the version as recorded. */
+const shortVersion = (version: string | undefined) => (version === undefined ? 'unknown' : (/\(source ([\da-f]{8})/u.exec(version)?.[1] ?? version))
+
+const clockOf = (at: number) => {
+  const date = new Date(at)
+  return [date.getHours(), date.getMinutes(), date.getSeconds()].map(part => String(part).padStart(2, '0')).join(':')
+}
+
+/**
+ * The line the terminal that ran the old server keeps once its successor proved itself (owner 2026-12-11: a restart left
+ * only "handed … to pid …" and "stopped …", so nothing said when the server came back nor on which build).
+ */
+const restartedLine = (input: { readonly at: number; readonly from: string | undefined; readonly to: string | undefined; readonly pid: string }) =>
+  `restarted ${clockOf(input.at)} · ${shortVersion(input.from)} → ${shortVersion(input.to)} · ${input.pid}`
+
 /**
  * The old server's side, raced against its stop signals: on SIGUSR2 it stops starting work, lets the port go, retitles
  * itself for whoever reads a process list (golden rule 13: it names the server it handed over to), and watches its
@@ -229,6 +244,12 @@ const whenHandedOff = (options: {
       yield* options.kernel.invokeEncoded('runs.handover', {}).pipe(Effect.ignore)
       const own = driving(options.kernel).pipe(Effect.map(ids => ids.filter(id => !handed.has(id))))
       const runs = yield* own
+      const successorVersion = Option.flatMap(yield* served.recorded(home).pipe(Effect.orElseSucceed(() => Option.none())), record =>
+        Option.fromNullishOr(record.version),
+      )
+      yield* options.out.status(
+        restartedLine({ at: yield* Clock.currentTimeMillis, from: options.version, to: Option.getOrUndefined(successorVersion), pid: next }),
+      )
       yield* options.out.status(
         `${next} passed its probation${handed.size === 0 ? '' : ` and re-attaches to ${String(handed.size)} CLI turn(s)`}; finishing the current step of ${String(runs.length)} run(s) before exiting (at most ${Duration.format(cap)})`,
       )
@@ -317,4 +338,4 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
   }).pipe(Effect.provideContext(services), Effect.provideService(Host, host))
 })
 
-export const serveHandoff = { handoffTo, whenHandedOff, recoverWhenGone, startBackgroundWhenTrusted, restartWith, drainGate } as const
+export const serveHandoff = { handoffTo, whenHandedOff, recoverWhenGone, startBackgroundWhenTrusted, restartWith, drainGate, restartedLine } as const
