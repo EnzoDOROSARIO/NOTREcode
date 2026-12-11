@@ -212,6 +212,12 @@ export const ExternalTurnInput = Schema.Struct({
   through: Count,
   /** The CLI session to resume, or null for a fresh one. */
   sessionId: Schema.NullOr(Schema.String),
+  /**
+   * A wake turn (plans/work/claude-runtime.md S10): no message of its own, it reads what a warm Claude Code session printed
+   * after its keeper's line `after` (a background task finished after the turn that started it) up to the session's next
+   * result, and posts it on the thread.
+   */
+  wake: Schema.optionalKey(Schema.Struct({ keeperId: Schema.String, after: Count })),
   /** The account that session was created under; a different account starts a fresh session (its profile lacks it). */
   sessionAccount: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /**

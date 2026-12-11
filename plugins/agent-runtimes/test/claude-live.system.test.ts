@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun, agentSteer } from '@maocode/agent-loop'
 import { Kernel } from '@maocode/kernel'
-import { runsGet } from '@maocode/runs'
+import { runsGet, runsList, runsRecord } from '@maocode/runs'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Fiber, FileSystem, Option, Path, Schedule, type Scope } from 'effect'
 import { KeeperClient } from '../src/keeper/client.ts'
@@ -265,6 +265,40 @@ describe('steering a warm Claude Code turn', () => {
       assert.strictEqual(outcome.settled.state, 'completed', outcome.settled.reason ?? '')
       assert.include(outcome.text, 'after the interrupt')
       assert.lengthOf(outcome.spawns, 1)
+    }),
+  )
+})
+
+describe('background tasks of a warm Claude Code session', () => {
+  live('a task that ends after the turn settled reaches the thread in a wake run, tied to its task id', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const path = yield* Path.Path
+      const spawns = path.join(path.dirname(dirs.home), 'spawns.log')
+      const capture = yield* path.fromFileUrl(new URL('./fixtures/claude-live/background-agent-late.ndjson', import.meta.url))
+      const claude = yield* shim(dirs, 'replay', { FAKE_CLAUDE_CAPTURE: capture, FAKE_CLI_SPAWNS: spawns })
+      const outcome = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'background' })
+          const first = yield* turn(thread.id, 'BG-AGENT start the background task')
+          assert.strictEqual(first.state, 'completed', first.reason ?? '')
+          // The subagent ends after the turn's result: a second run of the thread picks up what it reported.
+          const wake = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code' }).pipe(
+            Effect.map(runs => runs.find(run => run.runId !== first.runId && run.threadId === thread.id && run.state === 'completed')),
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: run => run !== undefined }),
+            Effect.timeout('20 seconds'),
+          )
+          const record = yield* kernel.invoke(runsRecord, { runId: wake?.runId ?? '' })
+          // The subagent's answer is the `Agent` call's tool result, posted by the wake run.
+          return { posted: JSON.stringify(yield* messagesOf(thread.id)), wakeEntry: record.entries.find(entry => entry.name === 'external-wake') }
+        }),
+      )
+      assert.include(outcome.posted, 'subagent finished its task', "the subagent's late result is on the thread")
+      assert.deepInclude(outcome.wakeEntry?.data, { taskIds: ['a882e6aa1e60086d9'] })
+      assert.lengthOf(yield* spawnsOf(spawns), 1, 'the same claude answered both')
     }),
   )
 })

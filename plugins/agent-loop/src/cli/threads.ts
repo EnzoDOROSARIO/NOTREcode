@@ -6,13 +6,19 @@ import { agentInterrupt, agentSteer, turnRunKind } from '../contracts.ts'
 
 const activeStates = ['queued', 'running', 'waitingApproval', 'paused'] as const
 
-/** The thread's turn that is still going (running, parked or paused), newest first. */
+/**
+ * The thread's turn that is still going (running, parked or paused), newest first: the native loop's (`agent.turn`) or a
+ * runtime's (`agent.external.<id>`, a CLI's turn), as the queue reads them.
+ */
 const activeTurn = (caller: CallerShape, thread: string) =>
   Effect.gen(function* () {
     yield* caller.invoke(threadsGet, { thread })
-    const [run] = yield* caller.invoke(runsList, { threadId: thread, kind: turnRunKind, states: [...activeStates], limit: 1 })
-    return run
+    const runs = yield* caller.invoke(runsList, { threadId: thread, states: [...activeStates] })
+    return runs.find(run => run.kind === turnRunKind || run.kind.startsWith(externalTurnPrefix))
   })
+
+/** Every external runtime's turn kind starts so (`agent.external.claude-code`, `agent.external.codex`). */
+const externalTurnPrefix = 'agent.external.'
 
 const noActiveTurn = (thread: string, verb: string) =>
   failure(

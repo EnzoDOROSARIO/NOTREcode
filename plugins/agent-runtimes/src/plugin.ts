@@ -22,7 +22,7 @@ import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { Config, Deferred, Effect, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
+import { Config, Deferred, Duration, Effect, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
 import {
   type ExternalAgentDefinition,
   ExternalAgentDefinition as ExternalAgentDefinitionSchema,
@@ -59,6 +59,16 @@ const runsFailure = (error: { readonly _tag: string }) =>
   new AgentLoopFailure({ message: `runs failed: ${error._tag}`, hint: 'Inspect the run with runs.get or runs.list, then retry.' })
 
 const decodeTurnInput = Schema.decodeUnknownOption(ExternalTurnInput)
+
+/** A warm session's line after its turn that means background work reported: a task's end or the CLI's own next result. */
+const decodeLateLine = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Union([
+      Schema.Struct({ type: Schema.Literal('system'), subtype: Schema.Literal('task_notification') }),
+      Schema.Struct({ type: Schema.Literal('result') }),
+    ]),
+  ),
+)
 
 /**
  * How many idle warm Claude Code sessions this machine keeps by default: a quarter of its memory at ~150 MB each
@@ -241,6 +251,39 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           )
           return { runId: input.runId, messageSeq: message.seq, messageId: message.id, mode: input.mode, delivered: 'next-step' as const }
         })
+      /**
+       * A warm turn settled while its CLI's background tasks run (S10): wait, attached to the session, for the first sign
+       * of their end (a `task_notification`, or the CLI's own next result), then start a wake turn that reads the session
+       * from that turn's last line and posts the late output on the thread. Gives up after `backgroundPinMs`.
+       */
+      const watchBackground = (wake: { readonly turn: typeof ExternalTurnInput.Type; readonly keeperId: string; readonly after: number }) =>
+        Effect.gen(function* () {
+          if (keeperHome === null) return
+          const record = yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId })
+          if (Option.isNone(record)) return
+          const reported = yield* KeeperClient.attach({
+            record: record.value,
+            authorize: Effect.void,
+            launch: { input: null, end: false },
+            after: wake.after,
+            onAttached: () => Effect.void,
+            onLine: () => Effect.void,
+            until: text => Effect.succeed(Option.isSome(decodeLateLine(text))),
+          }).pipe(Effect.scoped, Effect.timeoutOption(Duration.millis(definition.claudeBackgroundPinMs ?? 14_400_000)), Effect.option)
+          if (Option.isNone(Option.flatten(reported))) return
+          const kernel = yield* Kernel
+          yield* kernel.invoke(runsStart, {
+            kind,
+            input: { ...wake.turn, wake: { keeperId: wake.keeperId, after: wake.after } },
+            threadId: wake.turn.threadId,
+          })
+        }).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.catchCause(cause => Effect.logWarning('a background task of a warm Claude Code session was not followed to its end', { cause })),
+          Effect.forkIn(forkScope),
+          Effect.asVoid,
+        )
       /** How to stop each CLI this process started, by run. */
       const kills = new Map<string, Effect.Effect<void>>()
       /** Each CLI this process runs on this machine, by run: `harness.processes` names its thread to the host dashboard. */
@@ -323,6 +366,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         remoteTurnTimeoutMs: definition.remoteTurnTimeoutMs ?? 14_400_000,
         /** Two minutes: a keeper on a loaded host (load 27 seen) took longer than 10 s to listen. */
         keeperAttachTimeoutMs: definition.keeperAttachTimeoutMs ?? 120_000,
+        onBackground: wake => watchBackground(wake),
         warmSessions:
           definition.claudeSessions === true && protocol.id === claudeCodeProtocolId
             ? {

@@ -192,7 +192,11 @@ warm turn (`agent.steer`) is posted and written to the CLI's live stdin named by
 `priority: "next"`, which joins the turn at its next tool boundary or becomes the CLI's next turn, and `now` as an
 interrupt `control_request` followed by the message. The run waits for that message's answer too, an interrupted result
 is not a failure, and `SteerDelivery` events on agent.events say `queued`, `delivered` (the CLI started it) and
-`applied` (a result answered it). Not yet: crash recovery of a session turn (S11), which is why the setting stays off.
+`applied` (a result answered it). A turn that settles while its CLI's background tasks still run is followed: at the
+first sign of their end (a `task_notification`, or the CLI's own next result) a wake run (`ExternalTurnInput.wake`)
+reads the session from that turn's last line up to the CLI's next result, posts the late output on the thread and
+records the ended task ids (`external-wake` in its run record). Not yet: crash recovery of a session turn (S11), and a
+wake when the server restarted while a task ran, which is why the setting stays off.
 
 Not under a keeper: a turn on a fleet worker, a CLI that writes a report file (Vibe: the file lives in a directory the
 attempt owns) and Codex's app-server mode. Why not the processes supervisor: it is one daemon per

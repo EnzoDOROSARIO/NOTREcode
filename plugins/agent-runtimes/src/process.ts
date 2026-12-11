@@ -65,6 +65,12 @@ interface WarmSession {
   readonly backgroundPinMs: number
   /** Idle sessions kept warm under this home at most: over it, the least recently used idle one stops first. */
   readonly maxWarmIdle: number
+  /** A wake turn: no message, it reads the session `keeperId` printed after line `after`, up to its next result. */
+  readonly wake?: { readonly keeperId: string; readonly after: number } | undefined
+  /** The turn settled with background tasks of its CLI still running: their late output is read from line `after`. */
+  readonly onBackground?: ((at: { readonly keeperId: string; readonly after: number }) => Effect.Effect<void>) | undefined
+  /** The background tasks a wake turn saw end (`task_notification`), by task id. */
+  readonly onTasks?: ((taskIds: ReadonlyArray<string>) => Effect.Effect<void>) | undefined
 }
 
 /**
@@ -76,6 +82,7 @@ const decodeSessionLine = Schema.decodeUnknownOption(
     Schema.Union([
       Schema.Struct({ type: Schema.Literal('result'), user_message_uuids: Schema.optionalKey(Schema.Array(Schema.String)) }),
       Schema.Struct({ type: Schema.Literal('command_lifecycle'), command_uuid: Schema.String, state: Schema.String }),
+      Schema.Struct({ type: Schema.Literal('system'), subtype: Schema.String, task_id: Schema.optionalKey(Schema.String) }),
     ]),
   ),
 )
@@ -84,8 +91,11 @@ const decodeSessionLine = Schema.decodeUnknownOption(
  * Where each message a warm turn wrote is: started by the CLI (`delivered`) and answered by a result (`applied`). The
  * turn settles once every message it wrote, its own and the steers that joined it, is answered.
  */
-const makeTracker = Effect.fn('claude session tracker')(function* (uuids: ReadonlyArray<string>) {
+const makeTracker = Effect.fn('claude session tracker')(function* (uuids: ReadonlyArray<string>, wake: boolean) {
   const tracked = new Map<string, { readonly delivered: Deferred.Deferred<void>; readonly applied: Deferred.Deferred<void> }>()
+  /** Background tasks this turn saw start and not yet end, and the ones it saw end. */
+  const running = new Set<string>()
+  const ended: Array<string> = []
   const expect = (uuid: string) =>
     Effect.gen(function* () {
       const known = tracked.get(uuid)
@@ -100,11 +110,22 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
     Effect.gen(function* () {
       const line = decodeSessionLine(text)
       if (Option.isNone(line)) return false
+      if (line.value.type === 'system') {
+        const task = line.value.task_id
+        if (task !== undefined && line.value.subtype === 'task_started') running.add(task)
+        if (task !== undefined && line.value.subtype === 'task_notification') {
+          running.delete(task)
+          ended.push(task)
+        }
+        return false
+      }
       if (line.value.type === 'command_lifecycle') {
         const entry = tracked.get(line.value.command_uuid)
         if (entry !== undefined && line.value.state === 'started') yield* Deferred.succeed(entry.delivered, undefined)
         return false
       }
+      // A wake turn ends at the result of the CLI's own next turn, which answers no message (claude 2.1.332, recorded).
+      if (wake) return line.value.user_message_uuids === undefined
       for (const uuid of line.value.user_message_uuids ?? []) {
         const entry = tracked.get(uuid)
         if (entry === undefined) continue
@@ -114,7 +135,7 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
       const pending = yield* Effect.forEach([...tracked.values()], entry => Deferred.isDone(entry.applied))
       return pending.every(Boolean)
     })
-  return { expect, observe }
+  return { expect, observe, running: () => running.size, ended: () => [...ended] }
 })
 
 export interface ProcessRequest<E> {
@@ -459,13 +480,25 @@ export const runExternalProcess = <E>(
           if (keeper.spooled !== undefined) return yield* spooled(keeper.spooled)
           const host = yield* Host
           const session = keeper.session
-          const tracker = session === undefined ? undefined : yield* makeTracker(session.messages.map(message => message.uuid))
+          const wake = session?.wake
+          const tracker =
+            session === undefined
+              ? undefined
+              : yield* makeTracker(
+                  session.messages.map(message => message.uuid),
+                  wake !== undefined,
+                )
           // A warm session's keeper is the thread's, named by its identity, and outlives this turn; any other is this run's.
           const keeperId =
             session === undefined
               ? keeper.runId
-              : ClaudeSessions.keeperIdOf({ threadId: session.threadId, account: keeper.account, args: [...request.extraArgs, ...args] })
+              : (wake?.keeperId ?? ClaudeSessions.keeperIdOf({ threadId: session.threadId, account: keeper.account, args: [...request.extraArgs, ...args] }))
           const warm = session === undefined ? Option.none<KeeperRecord>() : yield* KeeperClient.find({ home: keeper.home, runId: keeperId })
+          // A wake turn reads a session that still runs: one that ended took its late output with it (S11 keeps it).
+          if (wake !== undefined && Option.isNone(warm))
+            return { exitCode: null, signal: 'delivery uncertain: the warm session ended before its background work reported' }
+          /** The keeper line this turn read last: where a background task's late output starts. */
+          let lastSeq = wake?.after ?? 0
           // A warm CLI already running takes this turn's lines on its stdin; a new one gets them with its launch.
           const reused = Option.exists(warm, each => each.childPid !== null)
           const lines =
@@ -513,12 +546,12 @@ export const runExternalProcess = <E>(
             // that asks keeps its stdin open: each answer is written through the keeper, and the turn's end closes it.
             // A warm session keeps its stdin open across turns: only the session's idle reap closes it.
             launch: lines === null ? { input: stdin, end: prompt === undefined } : { input: lines, end: false },
-            after: reused ? null : 0,
+            after: wake !== undefined ? wake.after : reused ? null : 0,
             until: tracker?.observe,
             onConnected: controls =>
               Effect.gen(function* () {
                 yield* Ref.set(kill, controls.kill)
-                if (lines !== null && reused) yield* controls.write(lines)
+                if (lines !== null && reused && wake === undefined) yield* controls.write(lines)
                 // While this turn runs, a steer may write to its CLI and join it (plans/work/claude-runtime.md S9).
                 if (session !== undefined && tracker !== undefined) {
                   ClaudeSessions.follow(keeper.runId, { threadId: session.threadId, write: controls.write, expect: tracker.expect })
@@ -537,12 +570,23 @@ export const runExternalProcess = <E>(
                 Effect.sync(() => request.register({ kill: attached.kill, pid: attached.childPid, kept: true })),
               ),
             // A warm session's lines are this turn's from `after` on: none of them was applied by another server (S11 adds that).
-            onLine: session === undefined ? keptLine : line => keptLine({ ...line, replay: false }),
+            onLine:
+              session === undefined
+                ? keptLine
+                : line =>
+                    Effect.suspend(() => {
+                      lastSeq = line.seq
+                      return keptLine({ ...line, replay: false })
+                    }),
           }).pipe(
             Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : stopUnlessHandedOver)),
             Effect.scoped,
           )
           yield* Ref.update(stderr, lines => [...lines, ...result.stderr.split('\n').filter(each => each !== '')].slice(-stderrLines))
+          if (session !== undefined && tracker !== undefined && wake !== undefined && session.onTasks !== undefined) yield* session.onTasks(tracker.ended())
+          // Background tasks outlive the turn on a warm CLI: their late output is read by a wake turn (S10).
+          if (session !== undefined && tracker !== undefined && tracker.running() > 0 && session.onBackground !== undefined && result.exitCode === 0)
+            yield* session.onBackground({ keeperId, after: lastSeq })
           return { exitCode: result.exitCode, signal: result.signal }
         })
       const exit = request.keeper === undefined ? yield* direct : yield* kept(request.keeper)

@@ -184,6 +184,11 @@ export interface TurnDeps {
   readonly keeperAttachTimeoutMs: number
   /** Claude Code's warm sessions (`agent-runtimes.claudeSessions`): their limits, or null to run a CLI per turn. */
   readonly warmSessions: { readonly idleMs: number; readonly backgroundPinMs: number; readonly maxWarmIdle: number } | null
+  /**
+   * A warm turn settled while its CLI's background tasks still run: start watching that session from keeper line `after`,
+   * so their late output reaches the thread in a wake turn (plans/work/claude-runtime.md S10).
+   */
+  readonly onBackground: (wake: { readonly turn: ExternalTurnInput; readonly keeperId: string; readonly after: number }) => Effect.Effect<void, never, Kernel>
 }
 
 /**
@@ -823,8 +828,21 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       ]
       for (const directory of cleanup) keeperOwned.add(directory)
       // A warm session answers each pending message on its own line; with none (a synthetic prompt) the turn runs alone.
-      const messages = deps.warmSessions === null ? [] : ExternalThreadHistory.linesOf(history, range)
-      const session = deps.warmSessions === null || messages.length === 0 ? undefined : { threadId: input.threadId, messages, ...deps.warmSessions }
+      const messages = deps.warmSessions === null || input.wake !== undefined ? [] : ExternalThreadHistory.linesOf(history, range)
+      const warm = deps.warmSessions
+      const session =
+        warm === null || (messages.length === 0 && input.wake === undefined)
+          ? undefined
+          : {
+              threadId: input.threadId,
+              messages,
+              ...warm,
+              wake: input.wake,
+              onBackground: (at: { readonly keeperId: string; readonly after: number }) =>
+                deps.onBackground({ turn: input, ...at }).pipe(Effect.provideService(Kernel, kernel)),
+              // The late output a wake turn posts is tied to the tasks whose end it reported.
+              onTasks: (taskIds: ReadonlyArray<string>) => scope.record('external-wake', { keeperId: input.wake?.keeperId ?? '', taskIds: [...taskIds] }),
+            }
       return {
         home: deps.keeperHome,
         runId,
