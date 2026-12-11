@@ -26,7 +26,7 @@ From a checkout, build the served page first: node apps/web/src/build.ts (a rele
 Full pages: docs/start/quick-start.md and docs/start/concepts.md in the checkout.`,
   overview: `First run? \`mao guide start\` walks install → setup → first turn → web UI → invite someone.
 
-maocode is a plugin-first harness. Every behavior is an operation in a registry; the CLI, the web UI, agents
+NOTREcode is a plugin-first harness. Every behavior is an operation in a registry; the CLI, the web UI, agents
 and peers all call the same operations. \`mao\` is a thin boundary: it parses argv, boots a runtime profile, calls
 operations and renders what comes back.
 
@@ -106,7 +106,7 @@ mode 0600, never printed); a public bind refuses and names the fix. Plugin files
 Fleet and federation commands talk to it.`,
   page: `Driving an open web UI tab (WebMCP) starts with a person: pairing is human-confirmed, on purpose.
 
-  1. In the maocode tab you mean, click Pair WebMCP: the strip shows a pairing id (five minutes, dies with the tab).
+  1. In the NOTREcode tab you mean, click Pair WebMCP: the strip shows a pairing id (five minutes, dies with the tab).
   2. mao page tools --remote --pairing <id>                 what that tab registered
   3. mao page call page.state --remote --pairing <id>       read it; any listed tool takes --input '<json>'
   4. Revoke WebMCP in the strip, or close the tab, to end it.

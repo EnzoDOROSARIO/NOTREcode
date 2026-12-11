@@ -98,7 +98,7 @@ const unreadableHint = (operationId: string | undefined): string => {
       : `Run \`mao doctor\` to see which plugin serves ${operationId} and which versions this installation reads, then retry the command.`
   }
   return owner.kind === 'builtin'
-    ? `Update maocode (\`mao upgrade\`): ${operationId} comes from its built-in ${owner.plugin} plugin. If that does not change it, \`mao doctor\` says which versions answered.`
+    ? `Update NOTREcode (\`mao upgrade\`): ${operationId} comes from its built-in ${owner.plugin} plugin. If that does not change it, \`mao doctor\` says which versions answered.`
     : `Update the plugin that serves ${operationId} (\`mao plugins update ${owner.plugin}\`); if that does not change it, \`mao doctor\` says which versions answered.`
 }
 

@@ -327,7 +327,7 @@ const upgrade = (options: {
               },
               {
                 key: 'verified',
-                value: `SHA256SUMS · ${checked === 'verified' ? 'signed by the maocode release key' : checked === 'unsigned' ? 'unsigned, installed because --allow-unsigned' : 'signature unchecked'} · ${provenance}`,
+                value: `SHA256SUMS · ${checked === 'verified' ? 'signed by the NOTREcode release key' : checked === 'unsigned' ? 'unsigned, installed because --allow-unsigned' : 'signature unchecked'} · ${provenance}`,
               },
               ...(report.applied && report.previous !== null
                 ? [{ key: 'swapped', value: `${report.target} · mao ${report.previous.version} kept as ${report.target}.previous` }]

@@ -1,14 +1,16 @@
 $ mao --help
-mao: one harness for people and agents
+mao: NOTREcode, one harness for people and agents
 
 USAGE
-  mao <command> [flags] [<prompt>]
+  mao <command> [flags]
+  mao                  the REPL (or the TUI) on a terminal
+  mao repl             the REPL; -c and --resume continue a thread
+  mao chat "<prompt>"  one turn on a new thread, streamed here
   mao -p "<prompt>"    one headless turn: prints the answer and exits
-  mao "<prompt>"       the REPL, on a terminal
   mao t l              shorthand: (parentheses) mark a one-letter alias
 
 EVERYDAY
-  accounts     AI accounts (subscription CLIs and API keys), with their last…
+  accounts     Provider accounts used through their official CLIs: list, add,…
   approve      Approve one pending sign-in request: the browser’s next status…
   chat         Send a message and run one agent turn, streaming its text; asks…
   config (c)   Settings: what differs from the defaults and where each value…
@@ -23,22 +25,25 @@ EVERYDAY
 
 TRY
   mao setup                      trust, a model, a first thread
-  mao "what is this repo?"       the REPL, on a terminal
+  mao repl                       the REPL, on a terminal: a session you keep
+  mao chat "what is this repo?"  one turn on a new thread, streamed here
   mao -p "summarise the diff"    one headless turn: the answer, then exit
   mao serve                      the web UI at its address, with a login link
   mao ops describe threads.list  one operation, input to output
 
 GROUPS  (mao help <group> explains one)
-  accept acp activity agent agents (a) approvals artifacts assist backup budgets
-  checkpoints code completions compositions compute context decisions deny
-  devices docklayout drafts drop (d) envelopes events federation fleet get-help
-  goals guide (g) handoff harness health identity improve inbox (i) instructions
-  invites join keep-awake leftovers lkg logs mcp members memory mode models (m)
-  notifications onboarding operations ops orgs packs page pair participants plan
-  plans portals presence presets processes profiles questions relay releases
-  replay review reviews runs (r) secrets server servers sessions share skills
-  starters tests todos tool tools triggers trust turns ui upgrade usage wake
-  watchtower web webmcp worker workspaces (w)
+  accept acp activity agent agents (a) annotations approvals artifacts assist
+  backup budgets catch-up checkpoints clients code comments completions
+  compositions compute context decide decisions delegation deny devices disk
+  docklayout drafts drop (d) envelopes events federation fleet fork fs get-help
+  goals guide (g) handoff harness health host identity improve inbox (i)
+  installation instructions invites join keep-awake leftovers lkg logs mcp
+  members memory mode models (m) notifications onboarding operations ops orgs
+  packs page pair participants plan plans portals presence presets processes
+  profiles projects questions relay releases replay review reviews runs (r)
+  scripts secrets server servers sessions share skills terminal tests todos tool
+  toolchain toolkit tools triggers trust tunnel turns ui upgrade usage vcs
+  vision wake watchtower web webmcp worker workflows workspaces (w) workstream
 
   mao <path> --help has its flags, an example and its --json shape.
   mao help <group> lists one group; mao --help --all lists every path.

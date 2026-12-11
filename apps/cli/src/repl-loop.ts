@@ -1087,7 +1087,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
 
       const initial = yield* Ref.get(session)
       yield* out.status(
-        `maocode REPL · ${initial.threadId === null ? 'new thread with your first message' : `thread ${initial.threadId}`} · /help for commands · Ctrl-D to leave`,
+        `NOTREcode REPL · ${initial.threadId === null ? 'new thread with your first message' : `thread ${initial.threadId}`} · /help for commands · Ctrl-D to leave`,
       )
       let leave = options.options.initialPrompt === undefined ? false : yield* handle(options.options.initialPrompt)
       while (!leave) {

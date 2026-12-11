@@ -1,21 +1,22 @@
 $ mao repl  # then: '/plan', 'Plan how to change…', '/context', '/plan approve', '/approve', '/exit'
-maocode REPL · new thread with your first message · /help for commands · Ctrl-D to leave
+NOTREcode REPL · new thread with your first message · /help for commands · Ctrl-D to leave
 mao › [plan mode: the agent only reads and answers with a plan · /plan approve builds it · /plan off]
 mao <id8> › [tool fs.read]
+[done]
 ## Plan
 1. Change hello to goodbye in notes.txt.
 2. Read it back.
-[run completed]
 mao <id8> › default · scripted/default · plan mode
-window  2585/200000 tokens (1.3%) · compacts at 160000
-prefix  2444 tokens frozen · hash 7a001358
+window  3148/200000 tokens (1.6%) · compacts at 160000
+prefix  3006 tokens frozen · hash 1bce8d22
 cache   42.3% of 2600 prompt tokens served from the provider cache over 2 calls
 
-system             61 tokens      0%  frozen
+system            142 tokens    0.1%  frozen
 instructions        0 tokens      0%  frozen
 memory              0 tokens      0%  frozen
 mode              102 tokens    0.1%  frozen
-tools            2279 tokens    1.1%  frozen
+threads             0 tokens      0%  grows
+tools            2761 tokens    1.4%  frozen
 history           133 tokens    0.1%  grows
 attachments         0 tokens      0%  grows
 
@@ -24,8 +25,9 @@ mao <id8> › [plan approved: build mode, the plan is your instruction (seq 5)]
 [tool fs.edit]
 [approval needed: fs.edit notes.txt: - hello → + goodbye (approval mode ask)]
 [run waitingApproval]
-⏸ approval needed: default — fs.edit notes.txt: - hello → + goodbye (approval mode ask)
+⏸ approval needed: The agent wants to run fs.edit — fs.edit notes.txt: - hello → + goodbye (approval mode ask)
   /approve to run it, /reject [reason] to refuse (run <id>)
 mao <id8> › [run waitingApproval]
+[done]
 Edited.
 mao <id8> › bye — continue with `mao repl --resume <id>` or `mao -c -p "<prompt>"`.

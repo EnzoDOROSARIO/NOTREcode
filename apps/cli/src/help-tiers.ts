@@ -173,7 +173,7 @@ export const renderEveryday = (tiers: HelpTiers): string => {
     return alias === undefined ? name : `${name} (${alias})`
   }
   const lines: Array<string> = [
-    'mao: one harness for people and agents',
+    'mao: NOTREcode, one harness for people and agents',
     '',
     'USAGE',
     '  mao <command> [flags]',

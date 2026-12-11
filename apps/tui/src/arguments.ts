@@ -38,7 +38,7 @@ export type Parsed =
   | { readonly _tag: 'Help' }
   | { readonly _tag: 'Invalid'; readonly message: string }
 
-export const usage = `maocode TUI
+export const usage = `NOTREcode TUI
 
   mao tui [--url <server>] [--token-env NAME] [--home DIR] [--project DIR]
           [--color auto|truecolor|256|16|none] [--[no-]mouse] [--hot] [--measure]

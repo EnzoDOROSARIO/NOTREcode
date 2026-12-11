@@ -94,7 +94,7 @@ export const verifyReleaseSums = (input: {
     if (!(yield* signedBy({ sums: input.sums, signature: signature.value, publicKey }))) {
       if (input.allowUnsigned) return 'unsigned' as const
       return yield* cliErrors.failure(
-        `SHA256SUMS.sig does not sign this SHA256SUMS: ${input.sumsUrl} is not the checksum file maocode signed`,
+        `SHA256SUMS.sig does not sign this SHA256SUMS: ${input.sumsUrl} is not the checksum file NOTREcode signed`,
         'Nothing was installed: the checksum and its signature disagree, so the download may have been altered. Run `mao upgrade` again; if it keeps failing, report it — or pass `--allow-unsigned` to install it anyway.',
         'not_applied',
       )

@@ -188,7 +188,7 @@ const verifyProvenance = (options: { readonly file: string; readonly repository:
     if (verified.exitCode !== 0)
       return yield* cliErrors.failure(
         `${options.repository} did not attest these bytes: ${`${verified.stdout}${verified.stderr}`.trim().split('\n').slice(-2).join(' · ')}`,
-        'The download is not proven to be a maocode build. Nothing changed: run `gh auth login`, then `mao upgrade` again, or install it by hand from the release page.',
+        'The download is not proven to be a NOTREcode build. Nothing changed: run `gh auth login`, then `mao upgrade` again, or install it by hand from the release page.',
         'not_applied',
       )
     return 'verified' as const
@@ -242,7 +242,7 @@ const swapBinary = (options: {
     const asset = targetOf({ platform: options.platform, arch: options.arch })
     if (Option.isNone(asset))
       return yield* cliErrors.failure(
-        `maocode publishes no release binary for ${options.platform}/${options.arch}`,
+        `NOTREcode publishes no release binary for ${options.platform}/${options.arch}`,
         `Covered: ${releases.join(', ')}. Run from a checkout instead (\`pnpm install && node apps/cli/src/main.ts setup --web\`), or \`mao upgrade --run\` for this install's own update command.`,
       )
     const apiUrl = options.apiUrl ?? defaultReleaseApi

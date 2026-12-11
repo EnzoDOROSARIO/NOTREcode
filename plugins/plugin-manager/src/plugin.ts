@@ -347,7 +347,7 @@ const exposures = exposeTools({
       operation: installationVersion.id,
       render: {
         _tag: 'Text' as const,
-        lines: ['maocode {version}[[ · {commit|head:12}]][[ · released {releasedAt}]]', { when: '{commitUrl|present:x}', lines: ['{commitUrl}'] }],
+        lines: ['NOTREcode {version}[[ · {commit|head:12}]][[ · released {releasedAt}]]', { when: '{commitUrl|present:x}', lines: ['{commitUrl}'] }],
       },
     },
     ...[installationUpdates, installationFetchUpdates].map(operation => ({

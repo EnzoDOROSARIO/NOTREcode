@@ -193,7 +193,7 @@ const promote = (options: {
     } else {
       if (Option.isNone(checkout))
         return yield* cliErrors.failure(
-          'no maocode checkout to build from',
+          'no NOTREcode checkout to build from',
           'Run `mao lkg promote` inside a checkout, pass --source <checkout>, or --from <dist directory>.',
           'missing_required',
         )

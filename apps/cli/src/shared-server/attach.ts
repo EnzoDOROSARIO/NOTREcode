@@ -375,7 +375,7 @@ export const sharedServer = (options: SharedServerOptions): Effect.Effect<Option
         if (newer.length > 0)
           return yield* Effect.andThen(
             warn(
-              `a newer maocode (${newer[0]?.server.build}) owns this home's shared server`,
+              `a newer NOTREcode (${newer[0]?.server.build}) owns this home's shared server`,
               'Run that version, or `mao server stop` from it; this one runs in-process.',
             ),
             Effect.succeed(Option.none<SharedServerAttached>()),

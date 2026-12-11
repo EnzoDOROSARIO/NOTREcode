@@ -20,7 +20,7 @@ const alternateScreenOff = '\u001b[?1049l'
 const replBanner = 'Ctrl-D to leave'
 
 /** The first line of the everyday help screen: what a bare `mao` in a pipe prints (golden rule 11). */
-const helpHeading = 'mao: one harness for people and agents'
+const helpHeading = 'mao: NOTREcode, one harness for people and agents'
 
 /** Ctrl+Q leaves the TUI; Ctrl+D leaves the REPL. */
 const ctrlQ = '\u0011'

@@ -55,7 +55,7 @@ describe('mao help', () => {
           session => session.handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds')),
         )
         const help = yield* terminal.waitFor('USAGE', 'mao help printed the help')
-        assert.notInclude(help, 'maocode REPL', 'mao help did not open the REPL')
+        assert.notInclude(help, 'NOTREcode REPL', 'mao help did not open the REPL')
         assert.notInclude(help, 'new thread with your first message', 'mao help did not offer to start a thread')
         // The help itself is the command that exits; a cold source checkout boots the runtime for its generated groups once.
         const exit = yield* terminal.exitWithin('90 seconds')

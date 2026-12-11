@@ -155,8 +155,8 @@ const settings = Effect.gen(function* () {
   const asset = releaseAsset(host.platform, host.arch)
   if (Option.isNone(asset))
     return yield* new SetupBootstrapFailure({
-      message: `maocode has no release build for ${host.platform}-${host.arch}`,
-      hint: 'Run maocode from sources instead: clone the repository, then `node apps/cli/src/main.ts setup --web` (Node 24 or newer).',
+      message: `NOTREcode has no release build for ${host.platform}-${host.arch}`,
+      hint: 'Run NOTREcode from sources instead: clone the repository, then `node apps/cli/src/main.ts setup --web` (Node 24 or newer).',
     })
   const base = Option.getOrElse(
     yield* Config.option(Config.String('MAOCODE_SETUP_RELEASE_BASE')),
