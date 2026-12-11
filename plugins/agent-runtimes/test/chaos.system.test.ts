@@ -37,6 +37,19 @@ const cells: ReadonlyArray<Cell> = [
   { victim: 'cli', step: 'mid-turn', mode: 'warm', owner: 'claude-live.system: a warm CLI killed mid-turn' },
 ]
 
+/**
+ * Slow, not dead: a provider read that does not answer in time at a step of the turn. A turn never waits on one
+ * (runtime-hardening §1 I: a busy machine's 5 s quota probe refused every strict turn until l-hot1-quota-probe).
+ */
+const slowCells: ReadonlyArray<{ readonly read: string; readonly step: string; readonly owner: string }> = [
+  {
+    read: 'quota',
+    step: 'admission',
+    owner:
+      'plugins/ai-accounts/test/accounts.test.ts: a strict turn on a picked, never-read account whose CLI answers only after 6 s runs as unknown and spawns no CLI',
+  },
+]
+
 const timeout = 40_000
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), timeout)
@@ -80,14 +93,23 @@ describe('the chaos matrix: one process killed at one step of a turn', () => {
         const path = yield* Path.Path
         const here = yield* path.fromFileUrl(new URL('.', import.meta.url))
         const plan = yield* fs.readFileString(path.join(here, '..', '..', '..', 'plans', 'work', 'runtime-hardening.md'))
-        for (const cell of cells) {
+        const owned = [
+          ...cells.map(cell => ({ label: `${cell.victim} killed at ${cell.step} (${cell.mode})`, owner: cell.owner })),
+          ...slowCells.map(cell => ({ label: `a slow ${cell.read} read at ${cell.step}`, owner: cell.owner })),
+        ]
+        for (const cell of owned) {
           const [file, name] = cell.owner.split(': ')
+          if (file?.includes('/') === true) {
+            const source = yield* fs.readFileString(path.join(here, '..', '..', '..', file))
+            assert.include(source, name ?? '', `${cell.label} names a test in ${file}`)
+            continue
+          }
           if (file === 'runtime-hardening.md') {
-            assert.include(plan, `| ${name} `, `${cell.victim} at ${cell.step} (${cell.mode}) names a plan row that exists`)
+            assert.include(plan, `| ${name} `, `${cell.label} names a plan row that exists`)
             continue
           }
           const source = yield* fs.readFileString(path.join(here, `${file}.test.ts`))
-          assert.include(source, name ?? '', `${cell.victim} at ${cell.step} (${cell.mode}) names a test in ${file}`)
+          assert.include(source, name ?? '', `${cell.label} names a test in ${file}`)
         }
         const keys = cells.map(cell => `${cell.victim}/${cell.step}/${cell.mode}`)
         assert.strictEqual(new Set(keys).size, keys.length, 'one owner per cell')
