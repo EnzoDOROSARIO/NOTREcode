@@ -367,7 +367,11 @@ const styles = {
   }),
   // "Earlier" inside "Needs you": a quiet divider label on the questions' text edge, no glyph of its own, so it reads as a
   // part of the group above and the group's count holds every row under it.
+  // The rule is clipped to this box, so it can never paint past the row dividers it sits between.
   subgroup: css.class({
+    overflow: 'hidden',
+    width: '100%',
+    boxSizing: 'border-box',
     display: 'flex',
     alignItems: 'center',
     gap: 1,
@@ -379,7 +383,7 @@ const styles = {
     fontWeight: 'normal',
     color: 'fg-subtle',
   }),
-  subgroupRule: css.class({ flex: '1 1 auto', height: '1px', backgroundColor: 'border' }),
+  subgroupRule: css.class({ flex: '1 1 0', minWidth: 0, height: '1px', backgroundColor: 'border' }),
   subgroupList: css.class({ listStyle: 'none', margin: 0, padding: 0 }),
   groupCount: css.class({ marginInlineStart: '4px', color: 'fg-muted', fontWeight: 'medium', fontVariantNumeric: 'tabular-nums' }),
   groupNew: css.class({ display: 'inline-flex', alignItems: 'baseline', color: 'fg-subtle', fontWeight: 'normal' }),
@@ -720,14 +724,11 @@ const ageOf = (row: QuestionRow, expanded: boolean): { readonly text: string; re
 const answerWordsOf = (answer: NonNullable<QuestionRow['answer']>): string =>
   [...answer.selected, ...(answer.custom === null ? [] : [`“${answer.custom}”`])].join(', ')
 
-/**
- * The tab title a panel scoped to one thread wears: the panel's own name, then the thread's ("Questions · Release
- * notes"), so a scoped tab cannot read as the thread's own tab beside it; '' gives the kind's own back.
- */
+/** The tab title a panel scoped to one thread wears: its name alone ("Release notes"), so a phone tab never cuts it; '' gives the kind's own back. */
 const tabTitleOf = (model: { readonly url: { readonly thread: string }; readonly threads: ReadonlyArray<ThreadRef> }): string => {
   if (model.url.thread === '') return ''
   const title = model.threads.find(thread => thread.id === model.url.thread)?.title ?? ''
-  return title === '' ? 'Questions' : `Questions · ${title}`
+  return title
 }
 
 /** Who settled an answered row, and when: "You answered", "12m" (a date past a day), joined by the line's one separator. */
