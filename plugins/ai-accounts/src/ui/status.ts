@@ -492,7 +492,8 @@ const workingWords = (count: number) => `Working for ${TextKit.plural({ count: c
 
 /** Why an account shows no numbers: signed out, or the reason its quota read left. */
 const unreadWords = (chip: Chip) => {
-  if (chip.signedOut) return 'Sign in again: run `mao accounts login` for this account.'
+  // The card's title already says "Sign in again": the line under it is only the next step.
+  if (chip.signedOut) return 'Run `mao accounts login` for this account.'
   return chip.reason ?? 'No quota reading yet: it appears once the account reports its usage.'
 }
 

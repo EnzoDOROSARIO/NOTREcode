@@ -205,6 +205,23 @@ describe('the status bar account chips', () => {
     }),
   )
 
+  // Council round 2: the card said "Sign in again" in its title and again in the line under it.
+  it.effect('scene: a card with nothing to read says "Sign in again" once and keeps the line to the command', () =>
+    Effect.gen(function* () {
+      const out = chip({ id: 'codex-out', name: 'Codex signed out', windows: [], signedOut: true })
+      const s = yield* mounted()
+      s.resolve(RefreshAccounts, loaded([out]))
+        .click(Locator.attr('data-account-chip', 'codex-out'))
+        .resolve(RefreshAccounts, loaded([out]))
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+        .expectMount(ResizeCards({}))
+        .expect(Locator.text('Sign in again'))
+        .toHaveCount(1)
+        .expect(Locator.attr('data-part', 'account-unread'))
+        .toHaveText(/^Sign in againRun `mao accounts login` for this account\.$/u)
+    }),
+  )
+
   it.effect('scene: a chip names the account by its initials, punctuation left out', () =>
     Effect.gen(function* () {
       const s = yield* mounted()

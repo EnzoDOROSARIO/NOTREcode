@@ -141,6 +141,24 @@ describe('AI accounts panel', () => {
     }),
   )
 
+  // Council round 2: a signed-out row repeated the sign-in reason in the cell beside the word that already says it.
+  it.effect('scene: a signed-out row keeps its reason out of the quota cells, at the row’s end and its tip only', () =>
+    Effect.gen(function* () {
+      const out: AccountView = {
+        ...view('out', { displayName: 'Codex out' }, false),
+        auth: { account: 'out', state: 'unauthenticated', method: null, detail: 'Not logged in', checkedAt: readAt },
+      }
+      const s = yield* fresh()
+      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [out], recovery: [], now: readAt, focus: '' }))
+        .expect(Locator.inside(Locator.attr('data-account-row', 'out'), Locator.attr('data-part', 'account-state')))
+        .toHaveText('Sign-in expired')
+        .expect(Locator.inside(Locator.attr('data-account-row', 'out'), Locator.attr('data-part', 'account-state')))
+        .toHaveAttribute('data-tip', 'Not logged in')
+        .expect(Locator.inside(Locator.attr('data-account-row', 'out'), Locator.text('Not logged in')))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('scene: a row turns its account off in place, through the same account write', () =>
     Effect.gen(function* () {
       const s = yield* fresh()

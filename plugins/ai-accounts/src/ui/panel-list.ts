@@ -125,7 +125,7 @@ const styles = {
     whiteSpace: 'nowrap',
     color: 'fg-muted',
     '&[data-health="limited"]': { color: 'danger-ink' },
-    '&[data-health="down"]': { color: 'warning-ink' },
+    '&[data-health="down"]': { color: 'danger-ink' },
     phone: { fontSize: '2xs' },
   }),
   tools: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 0.5, gridColumn: '-2' }),
@@ -205,6 +205,7 @@ const row = <M>(h: Html.Tags<M>, view: AccountView, columns: ReadonlyArray<Quota
       AccountParts.providerMark(h, { kind: account.kind, provider: account.provider, size: 'glyph', label: AccountNames.product(account) }),
       h.span.class(styles.nameLine).children(h.span.class(styles.name).children(account.displayName), h.span.class(styles.meta).children(meta)),
     )
+  // A signed-out account says so once, at the row's end; an account that read nothing else says why across its columns.
   const cells =
     windows.length === 0
       ? [
@@ -212,7 +213,7 @@ const row = <M>(h: Html.Tags<M>, view: AccountView, columns: ReadonlyArray<Quota
             .key('none')
             .class(styles.empty)
             .attr('data-dim', '')
-            .children(status.detail ?? 'No quota reading yet'),
+            .children(status.health === 'down' ? '' : (status.detail ?? 'No quota reading yet')),
         ]
       : columns.map(column => {
           const window = windows.find(each => each.id === column.id)
@@ -227,6 +228,7 @@ const row = <M>(h: Html.Tags<M>, view: AccountView, columns: ReadonlyArray<Quota
     .class(styles.state)
     .attr('data-health', account.enabled ? status.health : 'off')
     .attr('data-part', 'account-state')
+    .attr('data-tip', status.health === 'down' ? (status.detail ?? undefined) : undefined)
     .children(stateWords)
   const tools = h.div.class(styles.tools).children(
     switchControl(h, {

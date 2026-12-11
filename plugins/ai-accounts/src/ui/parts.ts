@@ -117,7 +117,8 @@ const dotStyles = {
     borderRadius: 'full',
     backgroundColor: 'fg-subtle',
     '&[data-health="healthy"]': { backgroundColor: 'success' },
-    '&[data-health="limited"]': { backgroundColor: 'warning' },
+    // Limit reached reads the same red on every surface (the status bar's badge, the list, this dot).
+    '&[data-health="limited"]': { backgroundColor: 'danger' },
     '&[data-health="down"]': { backgroundColor: 'danger' },
     '&[data-health="checking"]': { backgroundColor: 'accent' },
   }),
@@ -128,7 +129,7 @@ const dotStyles = {
     gap: 0.75,
     fontSize: '2xs',
     color: 'fg-muted',
-    '&[data-health="limited"]': { color: 'warning-ink' },
+    '&[data-health="limited"]': { color: 'danger-ink' },
     '&[data-health="down"]': { color: 'danger-ink' },
   }),
 }
