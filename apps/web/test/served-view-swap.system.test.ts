@@ -8,7 +8,7 @@ import { buildWeb, runMao, setupLeft, startOwnedServe } from './served-app.ts'
 /**
  * A page open on `mao serve` when a new web build is served (`mao-update` then `mao serve restart`): a build whose shell
  * is the page's own swaps the views that changed in place — no reload, the address, the window's state and the draft
- * kept — and a build whose shell changed, or whose changed view cannot load, swaps nothing and offers "Reload to update".
+ * kept — and a build whose shell changed, or whose changed view cannot load, swaps nothing and offers the reload ("Reload to continue": the build came from a restarted server).
  *
  * The page's build is a real `vite build` of this tree (`src/build.ts --out-dir`), served from source with
  * `MAOCODE_WEB_DIST`. The next build is that one with only the thread list's chunk changed — new content under a new
@@ -175,12 +175,8 @@ const servedThenRestarted = (options: { readonly root: string; readonly own: str
     for (const directory of [home, project]) yield* fs.makeDirectory(directory, { recursive: true })
     yield* fs.copy(options.own, served)
     yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify(setupLeft({}), null, 2)}\n`)
-    const serve = yield* startOwnedServe({
-      bundle: cliEntry,
-      home,
-      cwd: project,
-      env: { MAOCODE_SHARED_SERVER: 'off', MAOCODE_SERVE_PROBATION_MS: '2000', MAOCODE_WEB_DIST: served },
-    })
+    const env = { MAOCODE_SHARED_SERVER: 'off', MAOCODE_SERVE_PROBATION_MS: '2000', MAOCODE_WEB_DIST: served }
+    const serve = yield* startOwnedServe({ bundle: cliEntry, home, cwd: project, env })
     yield* Effect.addFinalizer(() => serve.closeOwnerPipe)
     const browser = yield* Effect.acquireRelease(
       Effect.promise(() => chromium.launch()),
@@ -198,7 +194,8 @@ const servedThenRestarted = (options: { readonly root: string; readonly own: str
     // The old server read its build into memory at boot; the new one reads what the directory holds now.
     yield* fs.remove(served, { recursive: true })
     yield* fs.copy(options.next, served)
-    const restarted = yield* runMao({ bundle: cliEntry, home, cwd: project, args: ['serve', 'restart', '--json'] })
+    // The successor runs with this command's environment: the same web directory, which now holds the next build.
+    const restarted = yield* runMao({ bundle: cliEntry, home, cwd: project, args: ['serve', 'restart', '--json'], env })
     assert.strictEqual(restarted.code, 0, `mao serve restart: ${restarted.stderr}${restarted.stdout}`)
     return { page, loads: () => loads, url } satisfies Opened
   })
@@ -246,20 +243,20 @@ describe('web: a new build swaps the views it can, in place', () => {
 
           // The shell changed: nothing is swapped, the bar offers the reload, and the page stays as it was.
           const shell = yield* servedThenRestarted({ root: path.join(scratch, 'shell'), own, next: path.join(scratch, 'build-shell') })
-          yield* seen(shell.page.locator('#connection-notice[data-status="update"]', { hasText: 'Reload to update' }), 'the Reload to update bar')
+          yield* seen(shell.page.locator('#connection-notice[data-status="update"]', { hasText: 'Reload to continue' }), 'the Reload to update bar')
           yield* keptThePage(shell)
           assert.isAbove(yield* Effect.promise(() => shell.page.getByText('All threads').count()), 0, 'the views keep the page’s own build')
 
           // The changed view cannot load from the new build: the drawn one stays, and the bar offers the reload.
           const broken = yield* servedThenRestarted({ root: path.join(scratch, 'broken'), own, next: path.join(scratch, 'build-broken') })
-          yield* seen(broken.page.locator('#connection-notice[data-status="update"]', { hasText: 'Reload to update' }), 'the Reload to update bar')
+          yield* seen(broken.page.locator('#connection-notice[data-status="update"]', { hasText: 'Reload to continue' }), 'the Reload to update bar')
           yield* keptThePage(broken)
           assert.isAbove(yield* Effect.promise(() => broken.page.getByText('All threads').count()), 0, 'the old thread list stays, never a blank panel')
 
           // A chunk the drawn thread list and another, undrawn view share changed: no swap, so no view ever holds a second
           // copy of it; the bar offers the reload, the drawn view stays old, and no table of the new build was even read.
           const shared = yield* servedThenRestarted({ root: path.join(scratch, 'shared'), own, next: path.join(scratch, 'build-shared') })
-          yield* seen(shared.page.locator('#connection-notice[data-status="update"]', { hasText: 'Reload to update' }), 'the Reload to update bar')
+          yield* seen(shared.page.locator('#connection-notice[data-status="update"]', { hasText: 'Reload to continue' }), 'the Reload to update bar')
           yield* keptThePage(shared)
           assert.isAbove(yield* Effect.promise(() => shared.page.getByText('All threads').count()), 0, 'the drawn view keeps the page’s own build')
           const adopted = yield* Effect.promise(() =>
