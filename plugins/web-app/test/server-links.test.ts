@@ -1,0 +1,67 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, Layer, Schedule } from 'effect'
+import { Socket } from 'effect/socket'
+import { makeServerLinks } from '../src/server-links.ts'
+
+/**
+ * A paired machine that goes silent without closing its socket (a suspended laptop, a Tailscale path that drops packets,
+ * a frozen `mao serve`): QA 2026-12-11 blackholed cachyos for 31 s and this server's link kept reading `online`, so an
+ * open fleet thread kept "Working" with no offline line. The link must notice the silence on its own.
+ */
+
+type Listener = (event: Socket.WebSocketEvent) => void
+
+const welcome = JSON.stringify({
+  _tag: 'Welcome',
+  participant: { id: 'owner', kind: 'human' },
+  generation: { id: 1, identity: 'g1', plugins: [], changes: { added: [], removed: [], changed: [] }, diagnostics: [] },
+  protocol: 2,
+})
+
+/** An in-memory paired server: welcomes each dial and answers pings until it goes silent. */
+const silentAfterWelcome = (silent: () => boolean) =>
+  Layer.succeed(Socket.WebSocketConstructor)(() => {
+    const listeners = new Map<string, Set<Listener>>()
+    const emit = (type: string, event: Socket.WebSocketEvent) => queueMicrotask(() => listeners.get(type)?.forEach(listener => listener(event)))
+    const socket: Socket.WebSocketLike & { readyState: number } = {
+      readyState: 1,
+      addEventListener: (type, listener) => void listeners.set(type, new Set([...(listeners.get(type) ?? []), listener])),
+      removeEventListener: (type, listener) => void listeners.get(type)?.delete(listener),
+      close: () => {
+        socket.readyState = 3
+        emit('close', { code: 1000 })
+      },
+      send: data => {
+        if (typeof data !== 'string' || silent()) return
+        if (data.includes('"Hello"')) emit('message', { data: welcome })
+        const ping = /"_tag":"Ping","id":"([^"]+)"/u.exec(data)
+        if (ping !== null) emit('message', { data: JSON.stringify({ _tag: 'Pong', id: ping[1] }) })
+      },
+    }
+    return socket
+  })
+
+const cachyos = { name: 'cachyos', url: 'http://cachyos.test:7340', token: 'secret:SERVER_CACHYOS' }
+
+describe('server links', () => {
+  it.live('a paired server that goes silent without closing its socket stops reading online', () =>
+    Effect.gen(function* () {
+      let silent = false
+      const links = yield* makeServerLinks({
+        servers: [cachyos],
+        tokenOf: () => Effect.succeed('t'),
+        webSocket: silentAfterWelcome(() => silent),
+        heartbeat: { interval: '30 millis', timeout: '30 millis' },
+      })
+      yield* links.client(cachyos)
+      assert.strictEqual((yield* links.status(cachyos)).status, 'online')
+      silent = true
+      const status = yield* links.status(cachyos).pipe(
+        Effect.map(link => link.status),
+        Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: status => status !== 'online' }),
+        Effect.timeoutOption('2 seconds'),
+      )
+      assert.deepStrictEqual(status._tag === 'Some' ? status.value : 'still online after 2 s', 'connecting')
+    }).pipe(Effect.scoped),
+  )
+})

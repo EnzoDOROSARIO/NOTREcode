@@ -22,6 +22,11 @@ export interface ServerLinkOptions {
   readonly openTimeout?: Duration.Input | undefined
   /** How long an offline server is left alone before a call dials it again. Default 10 s. */
   readonly retryAfter?: Duration.Input | undefined
+  /**
+   * Pings a quiet link and drops it once nothing answers (`ConnectOptions.heartbeat`): a machine that went silent without
+   * closing its socket (asleep, a dropped Tailscale path) reads `connecting`, not `online`. Default 10 s + 10 s, as the page.
+   */
+  readonly heartbeat?: { readonly interval: Duration.Input; readonly timeout: Duration.Input } | undefined
   /** When each server last answered before this generation started (kept across restarts). */
   readonly lastAnswered?: ReadonlyMap<string, number> | undefined
 }
@@ -99,11 +104,11 @@ export const makeServerLinks = Effect.fn('server links make')(function* (options
         // A client the server ended (a refused token) is replaced: its socket and status follower go with its scope.
         if (current.scope !== undefined) yield* Scope.close(current.scope, Exit.void)
         const child = yield* Scope.fork(scope)
-        const dialed = yield* connect(webSocketUrl(server.url), { token: token.value, openTimeout: options.openTimeout ?? '1500 millis' }).pipe(
-          Scope.provide(child),
-          Effect.provide(options.webSocket ?? Socket.layerWebSocketConstructorGlobal),
-          Effect.exit,
-        )
+        const dialed = yield* connect(webSocketUrl(server.url), {
+          token: token.value,
+          openTimeout: options.openTimeout ?? '1500 millis',
+          heartbeat: options.heartbeat ?? { interval: '10 seconds', timeout: '10 seconds' },
+        }).pipe(Scope.provide(child), Effect.provide(options.webSocket ?? Socket.layerWebSocketConstructorGlobal), Effect.exit)
         if (Exit.isFailure(dialed)) {
           yield* Scope.close(child, Exit.void)
           return [
