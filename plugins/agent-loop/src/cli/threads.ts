@@ -38,11 +38,13 @@ const steer = (options: { readonly thread: string; readonly text: string; readon
     yield* render(
       steered,
       out.line(
-        steered.delivered === 'next-step'
-          ? mode === 'now'
-            ? `steered run ${steered.runId} (${run.state}) now: the step in flight stops and the next one starts with message seq ${steered.messageSeq}`
-            : `steered run ${steered.runId} (${run.state}): message seq ${steered.messageSeq} is read at its next model call`
-          : `the turn had ended; message seq ${steered.messageSeq} started run ${steered.runId}`,
+        steered.delivered === 'queued'
+          ? `queued for the next turn of this thread: run ${steered.runId} (${run.state}) cannot read it mid-turn; \`mao ops run agent.queue.list '{"threadId":"${options.thread}"}'\` shows it`
+          : steered.delivered === 'next-step'
+            ? mode === 'now'
+              ? `steered run ${steered.runId} (${run.state}) now: the step in flight stops and the next one starts with message seq ${steered.messageSeq ?? '?'}`
+              : `steered run ${steered.runId} (${run.state}): message seq ${steered.messageSeq ?? '?'} is read at its next model call`
+            : `the turn had ended; message seq ${steered.messageSeq ?? '?'} started run ${steered.runId}`,
       ),
     )
     if (steered.delivered === 'new-run')

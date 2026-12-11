@@ -222,15 +222,18 @@ export const agentSteer = defineOperation({
   id: 'agent.steer',
   kind: 'mutation',
   description:
-    'Posts a user message to the thread of a turn. `mode: "next-step"` (default) lets a running turn read it at its next model call; `mode: "now"` interrupts the model call (and an interruptible tool) in flight and starts the next step with it. If the turn already ended, a new turn starts with the same agent and model (`delivered: "new-run"`). Its delivery (queued, delivered, applied) is reported on agent.events. Runs only when the user asked.',
+    'Posts a user message to the thread of a turn. `mode: "next-step"` (default) lets a running turn read it at its next model call; `mode: "now"` interrupts the model call (and an interruptible tool) in flight and starts the next step with it. If the turn already ended, a new turn starts with the same agent and model (`delivered: "new-run"`). A runtime that cannot read a message mid-turn stores it in the thread\'s queue instead (`delivered: "queued"`, `queuedId`; agent.queue.list shows it) and sends it as the next turn. Its delivery (queued, delivered, applied) is reported on agent.events. Runs only when the user asked.',
   input: Schema.Struct({ runId: Schema.String, text: Schema.NonEmptyString, mode: Schema.optionalKey(SteerMode) }),
   output: Schema.Struct({
     runId: Schema.String,
-    messageSeq: Count,
+    /** The posted message's seq; absent when the message was queued, not posted. */
+    messageSeq: Schema.optionalKey(Count),
     /** The posted message; `SteerDelivery` events on agent.events name it. */
     messageId: Schema.optionalKey(Schema.String),
+    /** The queue row (`agent.queue.list`) of a message stored for the next turn. */
+    queuedId: Schema.optionalKey(Schema.String),
     mode: Schema.optionalKey(SteerMode),
-    delivered: Schema.Literals(['next-step', 'new-run']),
+    delivered: Schema.Literals(['next-step', 'new-run', 'queued']),
   }),
   error: Schema.Union([AgentRunNotFound, AgentNotFound, AgentModelMissing, NothingToRun, AgentLoopFailure, SteerUnsupported, ...ThreadErrors]),
 })

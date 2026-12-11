@@ -1,4 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
+import { MessagePart } from '@maocode/threads/contracts'
 import { Schema } from 'effect'
 
 /**
@@ -6,13 +7,25 @@ import { Schema } from 'effect'
  * read by the running turn the way a steer is. Each message waits unposted; when the thread's turn completes, the first
  * one is sent as the next turn, the rest wait for theirs. A failed or stopped turn sends nothing: the person decides,
  * with Send now or Remove.
+ *
+ * A row stays stored until its turn has started (plans/work/claude-runtime.md S6): `sending` while it is posted, `failed`
+ * when the post or the start refused it (with the reason), and `uncertain` when the server stopped after it was posted
+ * but before its turn was known to start. Nothing is re-sent on its own from `failed` or `uncertain`: Send now or Remove.
  */
+
+export const QueuedState = Schema.Literals(['queued', 'sending', 'failed', 'uncertain'])
+export type QueuedState = typeof QueuedState.Type
 
 export const QueuedMessage = Schema.Struct({
   id: Schema.String,
   threadId: Schema.String,
   text: Schema.String,
   createdAt: Schema.Number,
+  /** What the message carries besides its text (pictures, files, their `@ImageN` names): posted with it. */
+  attachments: Schema.Array(MessagePart),
+  state: QueuedState,
+  /** Why a `failed` or `uncertain` row did not go out; null otherwise. */
+  error: Schema.NullOr(Schema.String),
 })
 export type QueuedMessage = typeof QueuedMessage.Type
 
@@ -35,8 +48,19 @@ export const agentQueueAdd = defineOperation({
   id: 'agent.queue.add',
   kind: 'mutation',
   description:
-    'Queues a message on a thread, to be sent as its next turn once the turn that runs now completes. A thread with no turn running sends it at once (`sent` names the turn). Runs only when the user asked.',
-  input: Schema.Struct({ threadId: Schema.String, text: Schema.NonEmptyString }),
+    'Queues a message on a thread, with its pictures and files (`attachments`), to be sent as its next turn once the turn that runs now completes. A thread with no turn running sends it at once (`sent` names the turn). Runs only when the user asked.',
+  input: Schema.Struct({
+    threadId: Schema.String,
+    text: Schema.String,
+    /** Pictures and files sent with the text, as the composer attaches them (`AttachmentRef` parts). */
+    attachments: Schema.optionalKey(Schema.Array(MessagePart)),
+    clientId: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({
+        description:
+          "The sender's id for this message (the composer's message uuid): a second add with the same id on the thread queues nothing and answers the first.",
+      }),
+    ),
+  }),
   output: Schema.Struct({ queued: Schema.NullOr(QueuedMessage), sent: Schema.NullOr(Schema.Struct({ runId: Schema.String })) }),
   error: QueueFailure,
 })

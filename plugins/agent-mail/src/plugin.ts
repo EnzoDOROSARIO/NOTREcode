@@ -373,7 +373,8 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               const messageId = steered.messageId ?? ''
               return {
                 messageId,
-                messageSeq: steered.messageSeq,
+                // A runtime that cannot read mid-turn queues the mail for the next turn: nothing is posted yet.
+                messageSeq: steered.messageSeq ?? null,
                 runId: steered.runId,
                 wake: { _tag: 'Steered', messageId, runId: steered.runId } satisfies Wake,
               }

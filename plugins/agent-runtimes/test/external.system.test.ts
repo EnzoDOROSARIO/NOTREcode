@@ -1,5 +1,6 @@
 import { assert, describe } from '@effect/vitest'
 import { agentInterrupt, agentRun, agentsGet, agentSteer, agentsList } from '@maocode/agent-loop'
+import { agentQueueList } from '@maocode/agent-loop/queue'
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { inboxList } from '@maocode/inbox/contracts'
 import { usageReport } from '@maocode/observability'
@@ -92,6 +93,44 @@ describe.concurrent('external agent runtimes', () => {
         }),
       ),
     spawns(2),
+  )
+
+  live(
+    'a message sent while a claude-code turn runs is stored in the queue, not posted into the turn, and stays listed after the turn is stopped',
+    () =>
+      withSession('hang', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('work forever')
+          const started = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code' })
+          const working = yield* Deferred.make<void>()
+          const watch = yield* Effect.forkChild(
+            kernel
+              .stream(messagesWatch, { thread: threadId })
+              .pipe(
+                Stream.runForEach(event =>
+                  saysWorking(event._tag === 'Delta' ? [event.message] : event.messages) ? Deferred.succeed(working, undefined) : Effect.void,
+                ),
+              ),
+            { startImmediately: true },
+          )
+          yield* Deferred.await(working)
+          yield* Fiber.interrupt(watch)
+          const steer = yield* kernel.invoke(agentSteer, { runId: started.runId, text: 'and a follow-up' })
+          assert.deepInclude(steer, { runId: started.runId, delivered: 'queued' })
+          const listed = () => Effect.map(kernel.invoke(agentQueueList, { threadId }), found => found.messages.map(message => [message.text, message.state]))
+          assert.deepStrictEqual(yield* listed(), [['and a follow-up', 'queued']])
+          assert.notInclude(textOf(yield* messagesOf(threadId)), 'and a follow-up', 'stored for the next turn, not posted into the running one')
+          // A stopped turn sends nothing on its own: the message waits for the person's Send now or Remove.
+          yield* kernel.invoke(agentInterrupt, { runId: started.runId })
+          yield* kernel.stream(runsWatch, { runId: started.runId }).pipe(
+            Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'cancelled'),
+            Stream.runHead,
+          )
+          assert.deepStrictEqual(yield* listed(), [['and a follow-up', 'queued']])
+        }),
+      ),
+    spawns(1),
   )
 
   live(

@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { runKind, runsGet, runsStart, runsWatch } from '@maocode/runs'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { Deferred, Effect, Fiber, Ref, Schema, type Scope, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Ref, Schedule, Schema, type Scope, Stream } from 'effect'
 import { agentRun, agentSteer } from '../src/index.ts'
 import { agentQueueAdd, agentQueueList, agentQueueMove, agentQueueRemove, agentQueueSend } from '../src/queue-contracts.ts'
 import { fixtureTools, scratch, session } from './harness.ts'
@@ -90,6 +90,57 @@ const externalRuntime = (
 const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), 10_000)
 
+/**
+ * A server that stops while the queue sends `text`: the send dies (as the process would) before its message is posted
+ * (`before`) or right after the steer posted it (`after`), and `hit` says it got there. Nothing marks the row: a dying
+ * process writes nothing, so the next boot settles it.
+ */
+const stopsWhileSending = (options: { readonly text: string; readonly when: 'before' | 'after'; readonly hit: Deferred.Deferred<void> }) =>
+  definePlugin({
+    id: 'test-stops-while-sending',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(agentSteer).around({
+        name: 'stop-while-sending',
+        wrap: next => input =>
+          input.text !== options.text
+            ? next(input)
+            : Effect.gen(function* () {
+                if (options.when === 'after') yield* next(input)
+                yield* Deferred.succeed(options.hit, undefined)
+                return yield* Effect.die('the server stopped')
+              }),
+      }),
+    ]),
+  })
+
+/** The first turn parks on the gate; the message queued meanwhile is what the next boot must settle. */
+const queuedBehindAGate = (options: { readonly home: string; readonly workspace: string; readonly when: 'before' | 'after' }) =>
+  Effect.gen(function* () {
+    const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+    const hit = yield* Deferred.make<void>()
+    return yield* session(
+      {
+        home: options.home,
+        workspace: options.workspace,
+        agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
+        plugins: [fixtureTools(gates), stopsWhileSending({ text: 'second', when: options.when, hit })],
+        turns: [{ toolCalls: [{ name: 'fixture_wait', params: {} }] }, { text: ['first done'] }, { text: ['answered before the stop'] }],
+      },
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'stopped' })
+        yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+        yield* kernel.invoke(agentRun, { threadId: thread.id })
+        yield* Deferred.await(gates.reached)
+        assert.isNull((yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })).sent)
+        yield* Deferred.succeed(gates.release, undefined)
+        yield* Deferred.await(hit)
+        return thread.id
+      }),
+    )
+  })
+
 describe('the message queue', () => {
   live('holds a message while the turn runs, sends it as the next turn once that one completes, and drops a removed one', () =>
     Effect.gen(function* () {
@@ -131,6 +182,115 @@ describe('the message queue', () => {
           assert.deepStrictEqual(yield* messagesOf(thread.id), ['human:first', 'agent:first done', 'human:second', 'agent:second done'])
           assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages, [], 'sent once, then gone')
           assert.deepStrictEqual(yield* kernel.invoke(agentQueueSend, { threadId: thread.id, id: second.queued?.id ?? '' }), { sent: null }, 'never twice')
+        }),
+      )
+    }),
+  )
+
+  live('an add with the sender id it already queued stores one row and answers that row', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
+          plugins: [fixtureTools(gates)],
+          turns: [{ toolCalls: [{ name: 'fixture_wait', params: {} }] }, { text: ['first done'] }, { text: ['second done'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'twice' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          yield* kernel.invoke(agentRun, { threadId: thread.id })
+          yield* Deferred.await(gates.reached)
+          const once = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second', clientId: 'composer-1' })
+          const twice = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second', clientId: 'composer-1' })
+          assert.strictEqual(twice.queued?.id, once.queued?.id, 'the second press answers the first row')
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages.map(message => [message.text, message.state]),
+            [['second', 'queued']],
+          )
+          yield* Deferred.succeed(gates.release, undefined)
+        }),
+      )
+    }),
+  )
+
+  live('a send the server stopped before its post is queued again on the next boot and sent once', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const threadId = yield* queuedBehindAGate({ ...dirs, when: 'before' })
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, agentLoop: { agents: [{ id: 'default', model }] }, turns: [{ text: ['second done'] }] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          // The boot settles the row on its own, so the answer may already be there: wait on the thread, not a later event.
+          const answered = yield* messagesOf(threadId).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: texts => texts.includes('agent:second done') }),
+          )
+          assert.deepStrictEqual(answered, ['human:first', 'agent:first done', 'human:second', 'agent:second done'])
+          assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId })).messages, [], 'sent once, then gone')
+        }),
+      )
+    }),
+  )
+
+  live('a send the server stopped after its post is marked uncertain on the next boot and never re-sent on its own', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const threadId = yield* queuedBehindAGate({ ...dirs, when: 'after' })
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, agentLoop: { agents: [{ id: 'default', model }] }, turns: [] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const settled = yield* kernel
+            .invoke(agentQueueList, { threadId })
+            .pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: found => found.messages.every(message => message.state !== 'sending') }))
+          assert.deepStrictEqual(
+            settled.messages.map(message => [message.text, message.state]),
+            [['second', 'uncertain']],
+          )
+          assert.lengthOf(
+            (yield* messagesOf(threadId)).filter(text => text === 'human:second'),
+            1,
+            'posted once, by the server that stopped',
+          )
+        }),
+      )
+    }),
+  )
+
+  live('a message queued with a picture while the turn runs is posted with that picture as the next turn', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
+          plugins: [fixtureTools(gates)],
+          turns: [{ toolCalls: [{ name: 'fixture_wait', params: {} }] }, { text: ['first done'] }, { text: ['seen it'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'picture' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id })
+          yield* Deferred.await(gates.reached)
+          const picture = { _tag: 'AttachmentRef' as const, uri: 'fixture://queue-test/shot.png', mediaType: 'image/png', name: 'shot.png', size: 70 }
+          const queued = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'look at this', attachments: [picture] })
+          assert.deepStrictEqual(queued.queued?.attachments, [picture], 'the queue keeps the picture with the text')
+          const next = yield* nextCompleted(run.runId)
+          yield* Deferred.succeed(gates.release, undefined)
+          yield* Fiber.join(next)
+          const page = yield* kernel.invoke(messagesList, { thread: thread.id, limit: 500 })
+          const sent = page.messages.find(message => message.parts.some(part => part._tag === 'Text' && part.text === 'look at this'))
+          assert.deepStrictEqual(sent?.parts, [{ _tag: 'Text', text: 'look at this' }, picture], 'posted whole: the text and its picture')
+          assert.include(yield* messagesOf(thread.id), 'agent:seen it')
+          assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages, [], 'sent once, then gone')
         }),
       )
     }),

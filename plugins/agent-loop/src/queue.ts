@@ -1,17 +1,28 @@
-import { contribute, Kernel, KernelHandle } from '@maocode/kernel'
+import { contribute, CurrentInvocation, Kernel, KernelHandle, withInvocation } from '@maocode/kernel'
 import { runsGet, runsKinds, runsList, runsWatch } from '@maocode/runs/contracts'
 import { type Migration, migrate } from '@maocode/storage'
-import { messagesSend } from '@maocode/threads/contracts'
-import { Array as Arr, Cause, Clock, Effect, Option, Stream } from 'effect'
+import { MessagePart, messagesList, messagesSend } from '@maocode/threads/contracts'
+import { Array as Arr, Cause, Clock, Effect, Option, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentRun, agentSteer } from './contracts.ts'
-import { agentQueueAdd, agentQueueList, agentQueueMove, agentQueueRemove, agentQueueSend, type QueuedMessage, QueueFailure } from './queue-contracts.ts'
+import {
+  agentQueueAdd,
+  agentQueueList,
+  agentQueueMove,
+  agentQueueRemove,
+  agentQueueSend,
+  type QueuedMessage,
+  QueuedState,
+  QueueFailure,
+} from './queue-contracts.ts'
 
 /**
- * The thread message queue (`queue-contracts.ts`): rows in this plugin's table until they are sent. Every send claims
- * its row first (`DELETE … RETURNING`), so the turn-end follower, Send now and an add racing a turn's end send a message
- * once. The follower watches `runs.watch` from now on: a turn that completed while the process was down leaves its queue
- * waiting for Send now, never sent twice.
+ * The thread message queue (`queue-contracts.ts`): rows in this plugin's table until their turn has started. Every send
+ * claims its row first (`queued` → `sending`, one UPDATE), so the turn-end follower, Send now and an add racing a turn's
+ * end send a message once; the row is deleted only after its turn started, so a server that stops in between leaves it
+ * stored. The message is posted under the row's id as its correlation id: on the next boot a `sending` row whose post
+ * is not in the thread goes back to `queued`, one whose post is there becomes `uncertain` (never re-sent on its own).
+ * The follower then sends the queue of every thread whose last turn completed while no server watched.
  */
 
 const migrations: ReadonlyArray<Migration> = [
@@ -20,6 +31,21 @@ const migrations: ReadonlyArray<Migration> = [
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
       Effect.asVoid(
         sql`CREATE TABLE message_queue (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, seq INTEGER NOT NULL)`,
+      ),
+    ),
+  },
+  {
+    id: '002-durable-rows',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.all(
+        [
+          sql`ALTER TABLE message_queue ADD COLUMN client_id TEXT`,
+          sql`ALTER TABLE message_queue ADD COLUMN state TEXT NOT NULL DEFAULT 'queued'`,
+          sql`ALTER TABLE message_queue ADD COLUMN error TEXT`,
+          sql`ALTER TABLE message_queue ADD COLUMN attachments TEXT`,
+          sql`CREATE UNIQUE INDEX message_queue_client ON message_queue (thread_id, client_id) WHERE client_id IS NOT NULL`,
+        ],
+        { discard: true },
       ),
     ),
   },
@@ -32,29 +58,72 @@ interface Row {
   readonly thread_id: string
   readonly text: string
   readonly created_at: number
+  readonly state: string
+  readonly error: string | null
+  /** The attachment parts as JSON; null for a text-only message. */
+  readonly attachments: string | null
 }
 
-const toMessage = (row: Row): QueuedMessage => ({ id: row.id, threadId: row.thread_id, text: row.text, createdAt: row.created_at })
+const isQueuedState = Schema.is(QueuedState)
+const decodeAttachments = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(MessagePart)))
+const encodeAttachments = Schema.encodeSync(Schema.fromJsonString(Schema.Array(MessagePart)))
+const attachmentsOf = (row: Row): ReadonlyArray<MessagePart> => (row.attachments === null ? [] : Option.getOrElse(decodeAttachments(row.attachments), () => []))
 
-const failure = (what: string) => (cause: { readonly _tag: string; readonly message?: string }) =>
+/** The request a turn was started with, read loosely: the agent and model its next turn keeps. */
+const TurnRequest = Schema.Struct({ agent: Schema.optionalKey(Schema.String), model: Schema.optionalKey(Schema.String) })
+const decodeTurnRequest = Schema.decodeUnknownOption(TurnRequest)
+const externalPrefix = 'agent.external.'
+
+const toMessage = (row: Row): QueuedMessage => ({
+  id: row.id,
+  threadId: row.thread_id,
+  text: row.text,
+  createdAt: row.created_at,
+  attachments: attachmentsOf(row),
+  state: isQueuedState(row.state) ? row.state : 'queued',
+  error: row.error,
+})
+
+type Refusal = { readonly _tag: string; readonly message?: string }
+
+/** A refusal in one line: its message, else its tag. */
+const reasonOf = (cause: Refusal) => (cause.message === undefined || cause.message === '' ? cause._tag : cause.message)
+
+const failure = (what: string) => (cause: Refusal) =>
   new QueueFailure({
     message: `${what} failed: ${cause._tag}${cause.message === undefined || cause.message === '' ? '' : `: ${cause.message}`}`,
     hint: 'Retry; if it keeps failing, check the thread with mao threads get and the runs plugin with mao plugins list.',
   })
+
+/** Why a row is `uncertain`: in the person's words, with what to do. */
+const uncertainReason =
+  'The server stopped after this message was posted and before its turn was known to start. Check the thread: Send now sends it again, Remove drops it.'
 
 export const queueContributions = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
   yield* migrate({ plugin: 'agent-queue', migrations })
 
   const list = (threadId: string) =>
-    sql<Row>`SELECT id, thread_id, text, created_at FROM message_queue WHERE thread_id = ${threadId} ORDER BY seq`.pipe(Effect.map(rows => rows.map(toMessage)))
+    sql<Row>`SELECT id, thread_id, text, created_at, state, error, attachments FROM message_queue WHERE thread_id = ${threadId} ORDER BY seq`.pipe(
+      Effect.map(rows => rows.map(toMessage)),
+    )
 
-  /** Takes one row out of the queue: only the caller that gets it back sends it. */
+  /**
+   * Takes one row for sending: only the caller whose UPDATE moved it to `sending` sends it. The follower takes the first
+   * `queued` row; Send now takes the named one in any state but `sending`, because a person may resend a failed or
+   * uncertain message.
+   */
   const claim = (threadId: string, id: string | undefined) =>
     (id === undefined
-      ? sql<Row>`DELETE FROM message_queue WHERE id = (SELECT id FROM message_queue WHERE thread_id = ${threadId} ORDER BY seq LIMIT 1) RETURNING id, thread_id, text, created_at`
-      : sql<Row>`DELETE FROM message_queue WHERE thread_id = ${threadId} AND id = ${id} RETURNING id, thread_id, text, created_at`
+      ? sql<Row>`UPDATE message_queue SET state = 'sending', error = NULL WHERE id = (SELECT id FROM message_queue WHERE thread_id = ${threadId} AND state = 'queued' ORDER BY seq LIMIT 1) AND state = 'queued' RETURNING id, thread_id, text, created_at, state, error, attachments`
+      : sql<Row>`UPDATE message_queue SET state = 'sending', error = NULL WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' RETURNING id, thread_id, text, created_at, state, error, attachments`
     ).pipe(Effect.map(rows => Option.fromUndefinedOr(rows[0])))
+
+  /** Removes a row a person took out; one being sent stays, so a send in flight is never cut in half. */
+  const remove = (threadId: string, id: string) =>
+    sql<Row>`DELETE FROM message_queue WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' RETURNING id, thread_id, text, created_at, state, error, attachments`.pipe(
+      Effect.map(rows => Option.fromUndefinedOr(rows[0])),
+    )
 
   /**
    * Moves one row to `index` of its thread's order by handing the thread's own seqs out again in the new order: the
@@ -65,7 +134,7 @@ export const queueContributions = Effect.gen(function* () {
       Effect.gen(function* () {
         const rows = yield* sql<
           Row & { readonly seq: number }
-        >`SELECT id, thread_id, text, created_at, seq FROM message_queue WHERE thread_id = ${threadId} ORDER BY seq`
+        >`SELECT id, thread_id, text, created_at, state, error, attachments, seq FROM message_queue WHERE thread_id = ${threadId} ORDER BY seq`
         const moving = rows.find(row => row.id === id)
         if (moving === undefined) return { moved: false, messages: rows.map(toMessage) }
         const order = rows.filter(row => row.id !== id)
@@ -85,6 +154,7 @@ export const queueContributions = Effect.gen(function* () {
     return kinds.filter(kind => kind.startOperation === agentRun.id).map(kind => kind.kind)
   })
 
+  /** The thread's most recent turn of any runtime, or none. */
   const lastTurn = (threadId: string) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
@@ -95,45 +165,121 @@ export const queueContributions = Effect.gen(function* () {
     })
 
   /**
-   * Sends one claimed message: a steer on the thread's last turn, whichever runtime ran it (read at its next step while it
-   * runs, a new turn once it ended, the same agent and model), or a first turn on a thread that never ran one.
+   * Sends one claimed row under its own id as the correlation id: a steer on the thread's last turn (read at its next
+   * step while it runs, a new turn once it ended, the same agent and model), or a first turn on a thread that never ran
+   * one. The row is deleted once its turn started; a refusal leaves it `failed` with the reason, and a stop in between
+   * leaves it `sending` for the next boot to settle.
    */
-  const send = (threadId: string, text: string) =>
+  const send = (row: Row) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      const last = yield* lastTurn(threadId)
-      if (Option.isSome(last)) return { runId: (yield* kernel.invoke(agentSteer, { runId: last.value.runId, text })).runId }
-      yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text }] })
-      return { runId: (yield* kernel.invoke(agentRun, { threadId })).runId }
-    })
+      const invocation = yield* CurrentInvocation
+      const posted = withInvocation({ ...invocation, correlationId: row.id })
+      const attachments = attachmentsOf(row)
+      const parts: ReadonlyArray<MessagePart> = row.text === '' ? attachments : [{ _tag: 'Text', text: row.text }, ...attachments]
+      const last = yield* lastTurn(row.thread_id)
+      /** Posts the whole message, pictures included, then starts the turn that answers it on the last turn's agent and model. */
+      const postAndRun = (previous: Option.Option<{ readonly runId: string; readonly kind: string }>) =>
+        Effect.gen(function* () {
+          const request = Option.isNone(previous)
+            ? {}
+            : yield* kernel
+                .invoke(runsGet, { runId: previous.value.runId })
+                .pipe(Effect.map(detail => Option.getOrElse(decodeTurnRequest(detail.input), () => ({}))))
+          const agent =
+            'agent' in request && request.agent !== undefined
+              ? request.agent
+              : Option.isSome(previous) && previous.value.kind.startsWith(externalPrefix)
+                ? previous.value.kind.slice(externalPrefix.length)
+                : undefined
+          const model = 'model' in request ? request.model : undefined
+          yield* kernel.invoke(messagesSend, { thread: row.thread_id, parts }).pipe(posted)
+          const threadId = row.thread_id
+          const turn: typeof agentRun.input.Type =
+            agent === undefined
+              ? model === undefined
+                ? { threadId }
+                : { threadId, model }
+              : model === undefined
+                ? { threadId, agent }
+                : { threadId, agent, model }
+          return (yield* kernel.invoke(agentRun, turn).pipe(posted)).runId
+        })
+      // A steer carries text only: a message with pictures waits for the running turn to end, then posts whole.
+      if (attachments.length > 0 && Option.isSome(last) && activeStates.includes(last.value.state))
+        return yield* new QueueFailure({
+          message: 'a message with pictures or files is sent as the next turn, not into the running one',
+          hint: 'Wait for the turn to end (it is sent then), or Stop the turn and press Send now.',
+        })
+      const started =
+        attachments.length > 0 || Option.isNone(last)
+          ? yield* postAndRun(last)
+          : (yield* kernel.invoke(agentSteer, { runId: last.value.runId, text: row.text }).pipe(posted)).runId
+      yield* sql`DELETE FROM message_queue WHERE id = ${row.id}`
+      return { runId: started }
+    }).pipe(Effect.tapError(error => sql`UPDATE message_queue SET state = 'failed', error = ${reasonOf(error)} WHERE id = ${row.id}`.pipe(Effect.ignore)))
 
   /** The next queued message of a thread whose turn just completed. */
   const sendNext = (threadId: string) =>
     Effect.gen(function* () {
       const claimed = yield* claim(threadId, undefined)
       if (Option.isNone(claimed)) return
-      yield* send(threadId, claimed.value.text)
+      yield* send(claimed.value)
     })
+
+  /** Sends the next row when the thread's last turn is `runId` (or any, when undefined) and it completed. */
+  const sendAfter = (threadId: string, runId: string | undefined) =>
+    Effect.gen(function* () {
+      // A later turn of the same thread may already run (a steer started it): its own end sends the next one.
+      const last = yield* lastTurn(threadId)
+      if (Option.isNone(last) || last.value.state !== 'completed' || (runId !== undefined && last.value.runId !== runId)) return
+      yield* sendNext(threadId)
+    })
+
+  /**
+   * What a stopped server left: each `sending` row goes back to `queued` when its post is not in the thread, else to
+   * `uncertain`; then every thread whose last turn completed while nobody watched sends its next row.
+   */
+  const recover = Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const sending = yield* sql<Row>`SELECT id, thread_id, text, created_at, state, error, attachments FROM message_queue WHERE state = 'sending'`
+    yield* Effect.forEach(
+      sending,
+      row =>
+        Effect.gen(function* () {
+          const page = yield* kernel.invoke(messagesList, { thread: row.thread_id, correlationId: row.id, limit: 1 })
+          yield* page.messages.length === 0
+            ? sql`UPDATE message_queue SET state = 'queued', error = NULL WHERE id = ${row.id} AND state = 'sending'`
+            : sql`UPDATE message_queue SET state = 'uncertain', error = ${uncertainReason} WHERE id = ${row.id} AND state = 'sending'`
+        }),
+      { discard: true },
+    )
+    const threads = yield* sql<{ readonly thread_id: string }>`SELECT DISTINCT thread_id FROM message_queue WHERE state = 'queued'`
+    yield* Effect.forEach(threads, row => sendAfter(row.thread_id, undefined), { discard: true })
+  })
 
   const handle = yield* KernelHandle
   const follow = Effect.gen(function* () {
     const kernel = yield* handle.ready
-    yield* kernel.stream(runsWatch, { fromNow: true }).pipe(
+    // Watch first, then settle what the last server left, so a turn that ends during the recovery is not missed.
+    const watching = kernel.stream(runsWatch, { fromNow: true }).pipe(
       Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'completed'),
       Stream.runForEach(event =>
         Effect.gen(function* () {
           const run = yield* kernel.invoke(runsGet, { runId: event.runId })
           if (run.threadId === null || !(yield* turnKinds).includes(run.kind)) return
-          // A later turn of the same thread may already run (a steer started it): its own end sends the next one.
-          const last = yield* lastTurn(run.threadId)
-          if (Option.isSome(last) && last.value.runId !== run.runId) return
-          yield* sendNext(run.threadId)
+          yield* sendAfter(run.threadId, run.runId)
         }).pipe(
           Effect.provideService(Kernel, kernel),
           Effect.catchCause(cause => Effect.logWarning(`a queued message was not sent after turn ${event.runId}: ${Cause.pretty(cause)}`)),
         ),
       ),
     )
+    const recovering = recover.pipe(
+      Effect.provideService(Kernel, kernel),
+      Effect.catchCause(cause => Effect.logWarning(`the message queue could not settle what the last server left: ${Cause.pretty(cause)}`)),
+    )
+    yield* Effect.all([watching, recovering], { concurrency: 'unbounded', discard: true })
   })
 
   return {
@@ -154,23 +300,48 @@ export const queueContributions = Effect.gen(function* () {
         run: input =>
           Effect.gen(function* () {
             const now = yield* Clock.currentTimeMillis
-            const id = crypto.randomUUID()
-            yield* sql`INSERT INTO message_queue (id, thread_id, text, created_at, seq) VALUES (${id}, ${input.threadId}, ${input.text}, ${now}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue))`
+            const clientId = input.clientId ?? null
+            const attachments = input.attachments ?? []
+            if (input.text.trim() === '' && attachments.length === 0)
+              return yield* new QueueFailure({ message: 'the message is empty', hint: 'Type a message or attach a picture or file, then queue it.' })
+            const attachmentsJson = attachments.length === 0 ? null : encodeAttachments(attachments)
+            // One transaction: the same sender id never stores two rows, and the answer is the row it stored first.
+            const stored = yield* sql.withTransaction(
+              Effect.gen(function* () {
+                const [existing] =
+                  clientId === null
+                    ? []
+                    : yield* sql<Row>`SELECT id, thread_id, text, created_at, state, error, attachments FROM message_queue WHERE thread_id = ${input.threadId} AND client_id = ${clientId}`
+                if (existing !== undefined) return { row: existing, fresh: false }
+                const id = crypto.randomUUID()
+                yield* sql`INSERT INTO message_queue (id, thread_id, text, created_at, seq, client_id, state, attachments) VALUES (${id}, ${input.threadId}, ${input.text}, ${now}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue), ${clientId}, 'queued', ${attachmentsJson})`
+                const row: Row = {
+                  id,
+                  thread_id: input.threadId,
+                  text: input.text,
+                  created_at: now,
+                  state: 'queued',
+                  error: null,
+                  attachments: attachmentsJson,
+                }
+                return { row, fresh: true }
+              }),
+            )
+            if (!stored.fresh) return { queued: toMessage(stored.row), sent: null }
             // Queued first, checked second: a turn that ended in between is caught here, the follower catches the rest.
             const last = yield* lastTurn(input.threadId)
-            if (Option.isSome(last) && activeStates.includes(last.value.state))
-              return { queued: { id, threadId: input.threadId, text: input.text, createdAt: now }, sent: null }
-            const claimed = yield* claim(input.threadId, id)
+            if (Option.isSome(last) && activeStates.includes(last.value.state)) return { queued: toMessage(stored.row), sent: null }
+            const claimed = yield* claim(input.threadId, stored.row.id)
             if (Option.isNone(claimed)) return { queued: null, sent: null }
-            return { queued: null, sent: yield* send(input.threadId, claimed.value.text) }
+            return { queued: null, sent: yield* send(claimed.value) }
           }).pipe(Effect.mapError(failure('queueing the message'))),
       }),
       contribute(agentQueueRemove).impl({
         name: 'native',
         strength: 'default',
         run: input =>
-          claim(input.threadId, input.id).pipe(
-            Effect.map(claimed => ({ removed: Option.getOrNull(Option.map(claimed, toMessage)) })),
+          remove(input.threadId, input.id).pipe(
+            Effect.map(removed => ({ removed: Option.getOrNull(Option.map(removed, toMessage)) })),
             Effect.mapError(failure('removing the message')),
           ),
       }),
@@ -186,7 +357,7 @@ export const queueContributions = Effect.gen(function* () {
           Effect.gen(function* () {
             const claimed = yield* claim(input.threadId, input.id)
             if (Option.isNone(claimed)) return { sent: null }
-            return { sent: yield* send(input.threadId, claimed.value.text) }
+            return { sent: yield* send(claimed.value) }
           }).pipe(Effect.mapError(failure('sending the message'))),
       }),
     ],

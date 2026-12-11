@@ -535,7 +535,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
               yield* out.status(
                 parsed.mode === 'now'
                   ? '[steer sent: interrupting the current step]'
-                  : `[steer sent: ${steered.delivered === 'new-run' ? 'it starts the next turn' : 'read at the next step'}]`,
+                  : `[steer sent: ${steered.delivered === 'new-run' ? 'it starts the next turn' : steered.delivered === 'queued' ? 'queued as the next turn' : 'read at the next step'}]`,
               )
             }).pipe(Effect.catch(error => out.status(`[steer failed: ${error.message}; hint: ${error.hint}]`)))
           const watcher = yield* Effect.forkChild(
@@ -929,7 +929,9 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
               yield* out.status(
                 steered.delivered === 'new-run'
                   ? `[the turn had ended; run ${steered.runId} answers it: \`mao runs watch ${steered.runId}\`]`
-                  : `[steer ${mode === 'now' ? 'sent now' : 'queued for the next step'}]`,
+                  : steered.delivered === 'queued'
+                    ? '[queued: it is sent as the next turn once this one ends]'
+                    : `[steer ${mode === 'now' ? 'sent now' : 'queued for the next step'}]`,
               )
               return false
             }

@@ -11,6 +11,7 @@ import {
   NothingToRun,
   SteerUnsupported,
 } from '@maocode/agent-loop'
+import { agentQueueAdd } from '@maocode/agent-loop/queue'
 import { EventBus } from '@maocode/events-bus'
 import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
 import {
@@ -24,14 +25,13 @@ import {
   runsRetry,
   runsStart,
   type RunSummary,
-  runsWatch,
 } from '@maocode/runs'
 import { messagesSend, ThreadArchived, threadsGet } from '@maocode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { Config, Effect, FileSystem, Option, Path, Schema, Semaphore, Stream } from 'effect'
+import { Config, Effect, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
 import {
   type ExternalAgentDefinition,
   ExternalAgentDefinition as ExternalAgentDefinitionSchema,
@@ -487,8 +487,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         }),
         /**
          * A CLI turn reads its prompt once, at spawn (stdin is closed after it), so its next safe point is the end of the
-         * turn: the message is posted now and a follow-up turn, resuming the same CLI session, starts once this one
-         * settles. `now` would need the CLI to accept input mid-turn, which `claude -p` and `codex exec` do not.
+         * turn: while it runs, the message goes into the thread's queue (`agent.queue.add`, stored before this answers)
+         * and is sent as the next turn, resuming the same CLI session, once this one completes, also after a restart. A
+         * turn that already ended gets its new turn at once. `now` would need the CLI to accept input mid-turn, which
+         * `claude -p` and `codex exec` do not here (plans/work/claude-runtime.md D1).
          */
         contribute(agentSteer).around({
           name: definition.id,
@@ -513,22 +515,24 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               /** The turn that answers the steering message: it keeps the explicit model the journaled turn was asked for. */
               const nextTurn = (thread: string, model: string | undefined): typeof agentRun.input.Type =>
                 model === undefined ? { threadId: thread, agent: definition.id } : { threadId: thread, agent: definition.id, model }
-              const message = yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: input.text }] })
-              const sent = { messageSeq: message.seq, messageId: message.id, mode }
               if (activeStates.some(state => state === detail.state)) {
-                const followUp = kernel.stream(runsWatch, { runId: input.runId }).pipe(
-                  Stream.filter(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
-                  Stream.runHead,
-                  // The follow-up answers the same request: an explicit model is kept for it, and a thread with none
-                  // resolves the setting it has by then.
-                  Effect.andThen(start(nextTurn(threadId, turn.value.model))),
-                  Effect.catchCause(cause => Effect.logWarning('the follow-up turn for a steering message did not start; call agent.run', { cause })),
+                const queued = yield* kernel.invoke(agentQueueAdd, { threadId, text: input.text }).pipe(
+                  Effect.mapError(
+                    error =>
+                      new AgentLoopFailure({
+                        message: `the message could not be stored for the next turn: ${error._tag}`,
+                        hint: 'Send it again once the turn ends, or check the agent-loop plugin with mao plugins list.',
+                      }),
+                  ),
                 )
-                yield* Effect.forkIn(followUp, forkScope)
-                return { runId: input.runId, ...sent, delivered: 'next-step' as const }
+                if (queued.sent !== null) return { runId: queued.sent.runId, mode, delivered: 'new-run' as const }
+                return queued.queued === null
+                  ? { runId: input.runId, mode, delivered: 'queued' as const }
+                  : { runId: input.runId, queuedId: queued.queued.id, mode, delivered: 'queued' as const }
               }
+              const message = yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: input.text }] })
               const started = yield* start(nextTurn(threadId, turn.value.model))
-              return { runId: started.runId, ...sent, delivered: 'new-run' as const }
+              return { runId: started.runId, messageSeq: message.seq, messageId: message.id, mode, delivered: 'new-run' as const }
             }),
         }),
         /**

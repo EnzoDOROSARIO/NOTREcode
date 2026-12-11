@@ -13,7 +13,7 @@ import { DragQueued, Queue, QueueEvents, QueueMessage } from '../src/web/views/q
  * `page.thread.queue`, so a click, a key, a drag and a driver change the queue the same way.
  */
 
-const queued = (id: string, text: string) => ({ id, threadId: 't1', text, createdAt: 0 })
+const queued = (id: string, text: string) => ({ id, threadId: 't1', text, createdAt: 0, attachments: [], state: 'queued' as const, error: null })
 const three = [queued('q1', 'first'), queued('q2', 'second'), queued('q3', 'third')]
 const row = (id: string) => Locator.attr('data-queued', id)
 const act = (id: string, part: string) => Locator.inside(row(id), Locator.attr('data-queue-action', part))
