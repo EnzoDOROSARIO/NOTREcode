@@ -198,9 +198,13 @@ A subscription is not a model route: its turns run through the official CLI as a
 
 1. `accounts.select` lists the accounts of the kind on the host (`local` by default: a local CLI turn needs a local
    profile), drops disabled, excluded, signed-out (`auth.state === 'unauthenticated'`) and exhausted ones, and asks
-   `accounts.rank` with the configured strategy. Ordinary routing can use `unknown` auth and quota; strict routing
-   refuses them. Strict Vibe leases can use `unreported` quota only after the CLI identifies a sign-in owned by that
-   profile. The run records that distinction, and known exhaustion still takes precedence.
+   `accounts.rank` with the configured strategy. A turn's admission (strict or not) never runs a CLI read: it decides on
+   the recorded readings, and the stale ones are re-read in the background `admissionRefreshDelayMs` (3 s) after the
+   turn starts. Unknown is not absent: strict routing runs an account whose sign-in or quota is unread, stale or timed
+   out, marks the run's quota `unknown`, and ranks accounts with proven headroom first; only a recorded sign-out, a
+   known spent window (named with its reset) or a provider's refusal holds it, and the CLI refuses a plan really spent.
+   Vibe is the exception for sign-in: a Vibe profile with no sign-in of its own falls back to the machine's keyring, so
+   its strict lease reads its status first (bounded by `probeDeadlineMs`) and needs a sign-in owned by that profile.
 2. Status and quota are what `accounts.status`/`accounts.quota`, turn reports and runtime refusals recorded; see
    [Keeping quota fresh](#keeping-quota-fresh).
 3. An account is exhausted when a plan window (session, weekly, monthly; never a model-scoped one) is at 100% and the

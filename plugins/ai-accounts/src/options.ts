@@ -35,6 +35,11 @@ export const AiAccountsOptions = Schema.Struct({
   probeDeadlineMs: Schema.optionalKey(Millis).annotate({
     description: 'How long a select waits for its stale reads before routing on the recorded readings; the reads still land. Default 2 s.',
   }),
+  /** How long after a turn is admitted on the recorded readings its stale ones are re-read in the background. Default 3 s. */
+  admissionRefreshDelayMs: Schema.optionalKey(Millis).annotate({
+    description:
+      "How long after a turn is admitted on the recorded readings its stale ones are re-read in the background, so the read never competes with the turn's own CLI start. Default 3 s.",
+  }),
   /** A recorded auth status is re-read after this. Default 5 minutes. */
   statusTtlMs: Schema.optionalKey(Millis).annotate({ description: 'A recorded auth status is re-read after this. Default 5 minutes.' }),
   /** A recorded quota is re-read after this, or as soon as one of its plan windows resets. Default 5 minutes. */

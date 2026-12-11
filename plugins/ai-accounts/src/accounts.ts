@@ -57,6 +57,8 @@ export interface AccountsSettings {
   readonly probeOnSelect: boolean
   /** How long `accounts.select` waits for its stale readings; past it, routing uses the recorded ones and the reads land later. */
   readonly probeDeadline: Duration.Input
+  /** How long after a turn's admission its stale readings are re-read in the background, clear of the turn's own CLI start. */
+  readonly admissionRefreshDelay: Duration.Input
   /** Bound on a status or quota read: past it the reading is `unknown`, never a hung command. */
   readonly probeTimeout: Duration.Input
   readonly cliTimeout: Duration.Input
@@ -1033,6 +1035,24 @@ export const makeAccounts = (deps: AccountsDeps) => {
     return yield* list(filter)
   })
 
+  /**
+   * Schedules the due reads of one kind and host in the plugin scope and returns at once: a turn's admission decides on
+   * the readings already recorded and never waits on, or competes with, a CLI read (one `claude` start took seconds at
+   * load 40–60). The reads start `admissionRefreshDelay` later, once the turn's own CLI is up.
+   */
+  const refreshInBackground = (filter: { readonly kind?: AccountKind; readonly host?: string }) =>
+    Effect.gen(function* () {
+      const accounts = yield* deps.store.list({ ...filter, enabled: true })
+      const pending = yield* startDueReads(accounts, yield* Clock.currentTimeMillis)
+      yield* Effect.annotateCurrentSpan({ 'accounts.count': accounts.length, 'reads.count': pending.length })
+    }).pipe(
+      Effect.delay(deps.settings.admissionRefreshDelay),
+      Effect.withSpan('accounts refresh in background'),
+      Effect.catchCause(cause => Effect.logWarning('the background account refresh after a turn failed; the next turn retries', { cause })),
+      Effect.forkIn(deps.scope),
+      Effect.asVoid,
+    )
+
   const quotaRefusal = (input: { readonly state: AccountState; readonly effective: Quota | null; readonly now: number; readonly kind: AccountKind }) => {
     const effective = input.effective
     const heldUntil = input.state.exhaustedUntil !== null && input.state.exhaustedUntil > input.now ? input.state.exhaustedUntil : null
@@ -1043,7 +1063,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
     return `quota exhausted${reset}${detail ? ` (${detail})` : ''}`
   }
 
-  const select = Effect.fn('accounts select')(function* (input: SelectInput) {
+  /** `awaitReads: false` (a turn's admission): the recorded readings decide, and the caller re-reads stale ones in the background. */
+  const select = Effect.fn('accounts select')(function* (input: SelectInput & { readonly awaitReads?: boolean }) {
     const kernel = yield* Kernel
     const strategy = input.strategy ?? deps.settings.strategy
     const host = input.host ?? localHost
@@ -1061,7 +1082,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       else considered.push(stored)
     }
     const started = yield* Clock.currentTimeMillis
-    if (deps.settings.probeOnSelect) {
+    if (deps.settings.probeOnSelect && input.awaitReads !== false) {
       const pending = yield* startDueReads(considered, started)
       const settled = pending.length === 0 ? true : Option.isSome(yield* awaitAll(pending).pipe(Effect.timeoutOption(deps.settings.probeDeadline)))
       yield* Effect.annotateCurrentSpan({ 'reads.count': pending.length, 'reads.settled': settled })
@@ -1162,6 +1183,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     markRefused,
     observeRateLimits,
     refresh,
+    refreshInBackground,
     login,
     select,
     environmentOf,

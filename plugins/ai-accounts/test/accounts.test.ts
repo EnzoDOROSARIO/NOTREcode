@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { agentExternalAccount, agentExternalAccountFailed, agentExternalRateLimits } from '@maocode/agent-runtime-contracts'
 import { CallerGrant, contribute, defineOperation, definePlugin, type KernelShape } from '@maocode/kernel'
-import { Effect, FileSystem, Path, Schema, Tracer } from 'effect'
+import { Effect, FileSystem, Option, Path, Schedule, Schema, Tracer } from 'effect'
 import { TestClock } from 'effect/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import {
@@ -997,6 +997,59 @@ describe('a probe of an official CLI that never answers', () => {
         const lease = yield* kernel.invoke(agentExternalAccount, { agent: 'claude-code', threadId: 't1', exclude: [], strictQuota: true })
         assert.strictEqual(lease.account, 'cc-1')
       }),
+    10_000,
+  )
+
+  // Owner 2026-12-11, :7340 at load 40–60: every Claude turn on a picked account was refused with "quota unknown: claude
+  // did not answer within 5s". Unknown is not absent, and a turn never waits on a quota read: admission decides on what
+  // is recorded, the stale reads run in the background after the turn starts, and the CLI refuses a plan really spent.
+  it.live(
+    'a strict turn on a picked, never-read account whose CLI answers only after 6 s runs as unknown and spawns no CLI',
+    () =>
+      Effect.gen(function* () {
+        const where = yield* scratch
+        const spawnLog = `${where.profilesRoot}.spawns`
+        const { kernel } = yield* accountsKernel({
+          accounts: { cli: fakeCli(where.fakeCli, { 'cc-1': { loggedIn: true, usageDelayMs: 6_000, spawnLog } }), admissionRefreshDelayMs: 60_000 },
+        })
+        yield* kernel.invoke(accountsAdd, { id: 'cc-1', kind: 'claude' })
+        const lease = yield* kernel.invoke(agentExternalAccount, {
+          agent: 'claude-code',
+          threadId: 't1',
+          exclude: [],
+          strictQuota: true,
+          requiredAccount: 'cc-1',
+        })
+        assert.deepInclude(lease, { account: 'cc-1', quota: 'unknown' })
+        const fs = yield* FileSystem.FileSystem
+        assert.isFalse(yield* fs.exists(spawnLog), 'admission started no CLI process')
+        yield* kernel.invoke(accountsStatus, { account: 'cc-1' })
+        assert.isTrue(yield* fs.exists(spawnLog), 'the spawn log counts: a status read starts the fake CLI')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    // A real child process would be slow; the claim is that none starts, so the bound only covers a loaded runner.
+    10_000,
+  )
+
+  it.live(
+    'the stale readings a turn was admitted on are re-read in the background once it started',
+    () =>
+      Effect.gen(function* () {
+        const where = yield* scratch
+        const { kernel } = yield* accountsKernel({
+          accounts: { cli: fakeCli(where.fakeCli, { 'cc-1': { loggedIn: true, fiveHour: 30 } }), admissionRefreshDelayMs: 1 },
+        })
+        yield* kernel.invoke(accountsAdd, { id: 'cc-1', kind: 'claude' })
+        const lease = yield* kernel.invoke(agentExternalAccount, { agent: 'claude-code', threadId: 't1', exclude: [], strictQuota: true })
+        assert.deepInclude(lease, { account: 'cc-1', quota: 'unknown' })
+        // The background read lands in the store: the next read of the account shows the CLI's own answer.
+        const read = yield* kernel.invoke(accountsList, { kind: 'claude' }).pipe(
+          Effect.map(views => views[0]?.quota?.state ?? null),
+          Effect.repeat({ until: state => state === 'known', schedule: Schedule.spaced('50 millis') }),
+          Effect.timeoutOption('8 seconds'),
+        )
+        assert.deepStrictEqual(read, Option.some('known'), 'the background refresh recorded the quota')
+      }),
+    // Real child processes on a real clock; the repeat waits on the store, the bound covers a loaded runner.
     10_000,
   )
 })

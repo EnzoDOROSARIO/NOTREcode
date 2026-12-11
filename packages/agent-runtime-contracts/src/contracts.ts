@@ -298,8 +298,8 @@ export const ExternalTurnOutput = Schema.Struct({
   toolCalls: Count,
   /** `local`, or the idle worker that ran the CLI when the account's profile lives there. */
   ranOn: Schema.optionalKey(Schema.String),
-  /** Strict admission accepted an authenticated CLI that cannot report quota. */
-  quota: Schema.optionalKey(Schema.Literal('unreported')),
+  /** Strict admission accepted an authenticated CLI that cannot report quota (`unreported`) or whose quota nobody could read (`unknown`). */
+  quota: Schema.optionalKey(Schema.Literals(['unreported', 'unknown'])),
   /** Lines the CLI printed that this protocol could not read, whole or in part (a newer CLI's shape); absent when none. */
   unhandledLines: Schema.optionalKey(Count),
 })
@@ -579,8 +579,8 @@ export const ExternalAccountLease = Schema.Struct({
    * worker, inside its synced copy of the workspace, with `environment` selecting the profile that lives there.
    */
   host: Schema.optionalKey(Schema.String),
-  /** A strict lease whose official CLI does not report quota, distinct from a failed read. */
-  quota: Schema.optionalKey(Schema.Literal('unreported')),
+  /** A strict lease whose official CLI does not report quota (`unreported`), or whose quota read failed or is stale (`unknown`). */
+  quota: Schema.optionalKey(Schema.Literals(['unreported', 'unknown'])),
 })
 export type ExternalAccountLease = typeof ExternalAccountLease.Type
 

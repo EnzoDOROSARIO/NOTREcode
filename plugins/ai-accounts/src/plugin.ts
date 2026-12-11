@@ -262,6 +262,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         exhaustedCooldownMs: decoded.exhaustedCooldownMs ?? 15 * minute,
         probeOnSelect: decoded.probeOnSelect ?? true,
         probeDeadline: decoded.probeDeadlineMs ?? 2_000,
+        admissionRefreshDelay: decoded.admissionRefreshDelayMs ?? 3_000,
         probeTimeout: decoded.probeTimeoutMs ?? 5_000,
         cliTimeout: decoded.cliTimeoutMs ?? 20_000,
         loginTimeout: decoded.loginTimeoutMs ?? 15 * minute,
@@ -431,15 +432,17 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       })
 
       /**
-       * One host's strict answer. The readings that are stale here are re-read through the official CLIs first (bounded,
-       * and only for this kind and host); what a read could not refresh stays as recorded and is refused below rather
-       * than trusted. Only the eligible accounts reach `accounts.select`, and the account it returns is checked again
-       * before it becomes a lease.
+       * One host's strict answer, from the readings already recorded: stale ones are re-read in the background, never
+       * waited on. Only the eligible accounts reach `accounts.select`, and the account it returns is checked again before
+       * it becomes a lease.
        */
       const strictAt = (agent: string, kind: CliKind, host: string, input: StrictLeaseInput) =>
         Effect.gen(function* () {
-          // Bounded: past the probe deadline the recorded readings decide, so a slow CLI never holds the lease.
-          yield* accounts.refresh({ kind, host }).pipe(Effect.timeoutOption(settings.probeDeadline), Effect.ignore)
+          // Never a quota read on the turn's path: the recorded readings decide (a stale or unread one is unknown, not spent),
+          // and the due reads run in the background for the next turn and the accounts cards. Vibe alone needs its own
+          // sign-in proven first (its fallback is another login), so its reads stay bounded by the probe deadline.
+          if (kind === 'vibe') yield* accounts.refresh({ kind, host }).pipe(Effect.timeoutOption(settings.probeDeadline), Effect.ignore)
+          else yield* accounts.refreshInBackground({ kind, host })
           const views = yield* accounts.list({ kind, host })
           const now = yield* Clock.currentTimeMillis
           const readings = views.map(view => ({ view, now, quotaTtlMs: settings.quotaTtlMs, vibeAuth: input.vibeAuth }))
@@ -450,7 +453,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           ]
           /** Rank the one candidate set and keep the reasons a refusal lists: a strict turn never hides its answer. */
           const choose = (allowed: ReadonlyArray<string>): Effect.Effect<StrictAnswer, ExternalAccountUnavailable, Kernel> =>
-            accounts.select({ kind, host, thread: input.threadId, exclude: excluding(allowed) }).pipe(
+            accounts.select({ kind, host, thread: input.threadId, exclude: excluding(allowed), awaitReads: false }).pipe(
               Effect.map((selection): StrictAnswer => ({ _tag: 'Lease', lease: leaseFor(selection.account, host) })),
               Effect.catch(error =>
                 error._tag === 'NoAccountAvailable'
@@ -475,7 +478,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               if (checked === null) return noStrictAnswer(verdict.skipped, null, verdict.hint ?? undefined)
               if (checked._tag === 'Held') return noStrictAnswer([{ account: checked.id, reason: checked.reason }], checked.resetAt)
               if (checked._tag === 'Ineligible') return noStrictAnswer([checked.skipped], null, checked.hint)
-              if (checked.quota === 'unreported') return { ...answer, lease: { ...answer.lease, quota: checked.quota } }
+              if (checked.quota !== 'known') return { ...answer, lease: { ...answer.lease, quota: checked.quota } }
               return answer
             })
           const required = input.requiredAccount
@@ -500,7 +503,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         })
 
       /**
-       * A strict lease: no ambient login, no paid overage, and no failed quota read. A signed-in CLI that cannot report quota is explicit.
+       * A strict lease: no ambient login and no known spent plan. A quota nobody could read runs as `unknown` (the CLI refuses
+       * a plan that is really spent); a signed-in CLI that cannot report quota is `unreported`.
        * An exact `requiredAccount` is answered as itself, or refused with the reason and its own reset.
        */
       const strictLease = (agent: string, kind: CliKind, input: StrictLeaseInput) =>
@@ -827,7 +831,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               const excluded = [...new Set([...input.exclude, ...unlisted])]
               /** The lease for `host`, which is `local` here or the worker whose CLI profile the account uses. */
               const leaseAt = (host: string) =>
-                accounts.select({ kind, host, thread: input.threadId, exclude: excluded }).pipe(
+                accounts.refreshInBackground({ kind, host }).pipe(
+                  Effect.andThen(accounts.select({ kind, host, thread: input.threadId, exclude: excluded, awaitReads: false })),
                   Effect.map((selection): ExternalAccountLease => leaseFor(selection.account, host)),
                   Effect.result,
                 )

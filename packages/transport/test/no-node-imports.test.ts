@@ -53,6 +53,8 @@ const adapters = [
   // a gate file a test writes, with no Effect runtime in its process.
   "plugins/agent-runtimes/test/fixtures/fake-claude-warm.mjs: from 'node:fs",
   "plugins/agent-runtimes/test/fixtures/fake-claude-warm.mjs: from 'node:path",
+  // The fake subscription CLIs append one line per start to a test's spawn log, with no Effect runtime in their process.
+  "plugins/ai-accounts/test/fixtures/fake-cli.mjs: from 'node:fs",
   // The codemode sandbox child: TypeScript stripping and V8 contexts exist only as Node built-ins.
   "plugins/codemode/src/sandbox-runner.ts: from 'node:module",
   "plugins/codemode/src/sandbox-runner.ts: from 'node:vm",

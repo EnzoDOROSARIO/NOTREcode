@@ -44,6 +44,8 @@ export type FakeProfiles = Record<
     readonly appServerError?: string
     /** The CLI never answers (it waits this long, so a probe without a bound hangs the command). */
     readonly hangMs?: number
+    /** A file the fake appends one line to per start: how a test counts the CLI processes a call spawned. */
+    readonly spawnLog?: string
     /** Claude's get_usage answers after this long: a read slower than a select's deadline. */
     readonly usageDelayMs?: number
     /** OpenCode's `auth list --format json` integration id; `opencode` is the OpenCode Console (Go) one. */

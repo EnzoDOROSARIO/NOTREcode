@@ -6,7 +6,10 @@
 //
 // argv: --as <kind> --fixture <json> <the driver's own args…>
 // The fixture maps a profile directory's basename to { loggedIn, method, integration, rolling, weekly, monthly,
-// usageEndpoint, fiveHour, sevenDay, resetsAt, extra, primary, secondary }.
+// usageEndpoint, fiveHour, sevenDay, resetsAt, extra, primary, secondary, spawnLog }; `spawnLog` gets one line per start.
+/* oxlint-disable no-restricted-imports -- a child script tests spawn, with no Effect runtime */
+import { appendFileSync } from 'node:fs'
+
 const argv = process.argv.slice(2)
 const flag = name => {
   const index = argv.indexOf(name)
@@ -25,6 +28,7 @@ const profileDir = {
   vibe: process.env.VIBE_HOME,
 }[kind]
 const profile = profileDir === undefined ? undefined : fixture[profileDir.split('/').filter(Boolean).at(-1)]
+if (profile?.spawnLog !== undefined) appendFileSync(profile.spawnLog, `${rest.join(' ')}\n`)
 
 /** A CLI that never answers: the probe must be bounded, not hang the command (measured: `codex login status` stuck). */
 const hang = () => {

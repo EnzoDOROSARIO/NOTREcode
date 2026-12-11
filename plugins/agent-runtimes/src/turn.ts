@@ -169,7 +169,7 @@ const imageFileName = (index: number, name: string | undefined) => `${index + 1}
  * it is read again, by account id, immediately before the CLI starts.
  */
 const QuotaAdmission = Schema.Union([
-  Schema.TaggedStruct('ready', { account: Schema.String, host: Schema.String, quota: Schema.optionalKey(Schema.Literal('unreported')) }),
+  Schema.TaggedStruct('ready', { account: Schema.String, host: Schema.String, quota: Schema.optionalKey(Schema.Literals(['unreported', 'unknown'])) }),
   Schema.TaggedStruct('held', { until: Schema.Number }),
   Schema.TaggedStruct('refused', {
     // A fixed tag, never the seam's own text: the journal keeps why, and the message it gave, apart.
@@ -1413,7 +1413,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             : `${input.agent} runs ${binding.account} on ${pinned.host}, and this start named ${binding.workerId}, so this turn was not started`,
         hint: `Start it where the account lives (execution: { workerId: "${pinned.host}", account: "${pinned.account}" }), or move that account to ${binding.workerId} first (\`mao accounts list\` shows where each one lives). Nothing ran, so retrying repeats no work.`,
       })
-    if (pinned?.quota === 'unreported') yield* scope.record('quota-admission', { quota: pinned.quota, account: pinned.account, host: pinned.host })
+    if (pinned?.quota !== undefined) yield* scope.record('quota-admission', { quota: pinned.quota, account: pinned.account, host: pinned.host })
 
     /**
      * The dispatch this drive recorded, and the fence every CLI start passes: one intent per drive, written before the

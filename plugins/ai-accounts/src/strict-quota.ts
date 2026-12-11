@@ -2,10 +2,11 @@ import type { AccountView, Quota, QuotaWindow, Skipped } from './contracts.ts'
 import { quotaResetLabel } from './quota-reset-label.ts'
 
 /**
- * The decision a strict external lease needs and `accounts.select` alone cannot make: routing skips an account it knows
- * is spent, but it also lets an account with no reading, an old reading or an unknown quota through. A strict turn has
- * no ambient login to fall back on, so the headroom must be proven from the account's own reading, and a refusal names
- * the reset that makes an account ready again instead of hiding it.
+ * The decision a strict external lease needs and `accounts.select` alone cannot make: a strict turn has no ambient login
+ * to fall back on, so the account must be signed in, and a refusal names the reset that makes an account ready again
+ * instead of hiding it. Unknown is not absent (golden rule 19): a quota nobody could read — no reading, an old one, a
+ * probe that timed out on a loaded machine — never refuses a turn on its own; only a known spent window or a provider's
+ * own refusal does, and the CLI itself refuses a plan that is really spent. Accounts with proven headroom rank first.
  */
 
 /** The windows a subscription plan bills against; a `model` allowance never decides the whole account. */
@@ -47,7 +48,8 @@ export interface StrictReading {
 }
 
 export type StrictAccount =
-  | { readonly _tag: 'Eligible'; readonly id: string; readonly quota: 'known' | 'unreported' }
+  /** `unknown`: no reading proves headroom or a spent plan, so the turn runs and the CLI's own answer decides. */
+  | { readonly _tag: 'Eligible'; readonly id: string; readonly quota: 'known' | 'unreported' | 'unknown' }
   /** Otherwise eligible, but every plan window is spent: this account is ready again at `resetAt`. */
   | { readonly _tag: 'Held'; readonly id: string; readonly resetAt: number; readonly reason: string }
   | {
@@ -58,8 +60,8 @@ export type StrictAccount =
     }
 
 /**
- * Require a signed-in profile and either fresh plan headroom or an explicit lack of quota reporting. A failed read is
- * not the lack of a reporting capability; a provider refusal still holds the account even with no plan windows.
+ * Admit a profile no reading shows signed out or spent. A failed, missing or stale read is `unknown`, distinct
+ * from a CLI that cannot report quota; a provider refusal still holds the account even with no plan windows.
  */
 export const strictAccount = (reading: StrictReading): StrictAccount => {
   const { view, now } = reading
@@ -67,20 +69,23 @@ export const strictAccount = (reading: StrictReading): StrictAccount => {
   const skip = (reason: string): StrictAccount => ({ _tag: 'Ineligible', skipped: { account: id, reason } })
   if (!view.account.enabled) return skip('disabled; enable it with accounts.enable')
   const auth = view.auth
-  if (auth === null) return skip('no status reading yet; check it with accounts.status')
-  if (auth.state === 'unauthenticated') return skip(`signed out: ${auth.detail}`)
-  if (auth.state !== 'authenticated') return skip(`sign-in unknown: ${auth.detail}`)
+  if (auth?.state === 'unauthenticated') return skip(`signed out: ${auth.detail}`)
+  // An unread or unanswered sign-in runs in the account's own profile, where the CLI refuses a signed-out turn itself.
+  // Vibe is the exception: a profile with no sign-in of its own falls back to the machine's keyring, another login.
+  const signInUnknown = auth === null || auth.state !== 'authenticated'
   // A turn claimed for one login is only certified by a reading of that login: a key, or a method nobody named, is
   // evidence of a different sign-in, so OIDC never takes it (a dual-mode profile included).
-  if (reading.vibeAuth === 'oidc' && auth.method !== 'vibe-oidc')
+  if ((reading.vibeAuth === 'oidc' || view.account.kind === 'vibe') && signInUnknown)
+    return skip(auth === null ? 'no status reading yet; check it with accounts.status' : `sign-in unknown: ${auth.detail}`)
+  if (reading.vibeAuth === 'oidc' && auth?.method !== 'vibe-oidc')
     return {
       _tag: 'Ineligible',
-      skipped: { account: id, reason: `signed in with ${auth.method ?? 'a sign-in nobody named'}, and this turn runs Vibe's OIDC sign-in` },
+      skipped: { account: id, reason: `signed in with ${auth?.method ?? 'a sign-in nobody named'}, and this turn runs Vibe's OIDC sign-in` },
       hint: `Sign ${id} in with browser sign-in (\`mao accounts login ${id}\`, or \`VIBE_CLI_OIDC_ENABLED=1 vibe --setup\` on its account host), then read it again with accounts.refresh: a key login is not proof of the subscription sign-in this turn needs.`,
     }
   const quota = view.quota
-  if (quota === null) return skip('no quota reading yet; read it with accounts.quota')
-  if (quota.state === 'unknown') return skip(`quota unknown${quota.reason === null ? '' : `: ${quota.reason}`}`)
+  const unknown: StrictAccount = { _tag: 'Eligible', id, quota: 'unknown' }
+  if (quota === null) return unknown
   const held = holds(quota, now)
   if (held.length > 0) {
     const resetAt = Math.max(...held)
@@ -91,19 +96,19 @@ export const strictAccount = (reading: StrictReading): StrictAccount => {
       reason: `quota exhausted until ${quotaResetLabel(view.account.kind, resetAt)}${quota.reason === null ? '' : ` (${quota.reason})`}`,
     }
   }
-  if (pastAReset(quota, now))
-    return skip(`a plan window reset after its last reading (${new Date(quota.checkedAt).toISOString()}); refresh it with accounts.refresh`)
-  if (now - quota.checkedAt >= reading.quotaTtlMs)
-    return skip(`quota reading from ${new Date(quota.checkedAt).toISOString()} is stale; refresh it with accounts.refresh`)
+  // A reading from before a reset, or past its TTL, says nothing about now: the spend it shows is unknown, not proven.
+  if (quota.state === 'unknown' || pastAReset(quota, now) || now - quota.checkedAt >= reading.quotaTtlMs) return unknown
   if (quota.exhausted) return skip(quota.reason ?? 'quota exhausted and no reset is known; wait for a reset or add another account')
-  if (quota.state === 'unreported') return { _tag: 'Eligible', id, quota: quota.state }
-  if (quota.remainingPercent === null) return skip('its last reading has no plan window, so no headroom is proven; read it with accounts.quota')
-  if (quota.remainingPercent <= 0) return skip(quota.reason ?? 'no plan headroom left')
-  return { _tag: 'Eligible', id, quota: quota.state }
+  if (quota.state === 'known' && quota.remainingPercent === null) return unknown
+  if (quota.remainingPercent !== null && quota.remainingPercent <= 0) return skip(quota.reason ?? 'no plan headroom left')
+  return signInUnknown ? unknown : { _tag: 'Eligible', id, quota: quota.state }
 }
 
 export interface StrictVerdict {
-  /** The ids routing may pick from, in the store's own order; every other candidate is excluded from the ranking. */
+  /**
+   * The ids routing may pick from, in the store's own order; every other candidate is excluded from the ranking. Accounts
+   * whose headroom a reading proves come first: an `unknown` one is picked only when no proven one is left.
+   */
   readonly eligible: ReadonlyArray<string>
   /** Every account that is not eligible, with the reason a refusal lists. */
   readonly skipped: ReadonlyArray<Skipped>
@@ -120,8 +125,9 @@ export interface StrictVerdict {
 export const strictQuota = (readings: ReadonlyArray<StrictReading>): StrictVerdict => {
   const states = readings.map(strictAccount)
   const holds = states.flatMap(state => (state._tag === 'Held' ? [state.resetAt] : []))
+  const proven = states.flatMap(state => (state._tag === 'Eligible' && state.quota !== 'unknown' ? [state.id] : []))
   return {
-    eligible: states.flatMap(state => (state._tag === 'Eligible' ? [state.id] : [])),
+    eligible: proven.length > 0 ? proven : states.flatMap(state => (state._tag === 'Eligible' ? [state.id] : [])),
     skipped: states.flatMap(state =>
       state._tag === 'Ineligible' ? [state.skipped] : state._tag === 'Held' ? [{ account: state.id, reason: state.reason }] : [],
     ),

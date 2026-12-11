@@ -42,7 +42,7 @@ describe('a strict external lease', () => {
         .pipe(Effect.provideService(Tracer.Tracer, tracer))
       assert.strictEqual(lease.account, 'cc-fresh')
       assert.strictEqual(lease.environment.CLAUDE_CONFIG_DIR, `${profilesRoot}/claude/cc-fresh`)
-      assert.deepStrictEqual(reread(spans), ['cc-unread'], 'only the unread account is re-read; a fresh reading is used as recorded')
+      assert.deepStrictEqual(reread(spans), [], 'admission reads no CLI: the unread account is re-read in the background, after the turn starts')
     }),
   )
 
@@ -84,7 +84,7 @@ describe('a strict external lease', () => {
     }),
   )
 
-  it.effect('refuses without a timer when a positive reading expired and the bounded refresh failed', () =>
+  it.effect('runs as unknown when a positive reading expired and the bounded refresh failed, and prefers a proven account', () =>
     Effect.gen(function* () {
       const { spans, tracer } = recordingTracer()
       const { kernel } = yield* accountsKernel()
@@ -93,15 +93,16 @@ describe('a strict external lease', () => {
       yield* reported(kernel, 'cc-a', 10, now + 40 * minute)
       // Past the quota TTL (5 min), and the harness points every CLI nowhere: the re-read fails and records nothing.
       yield* TestClock.adjust(10 * minute)
-      const failure = yield* Effect.flip(
-        kernel
-          .invoke(agentExternalAccount, { agent: 'claude-code', threadId: 't1', exclude: [], ...strict })
-          .pipe(Effect.provideService(Tracer.Tracer, tracer)),
-      )
-      assert(failure._tag === 'ExternalAccountUnavailable')
-      assert.isUndefined(failure.resetAt, 'a reading nobody could refresh proves nothing, so it names no timer')
-      assert.match(failure.message, /stale/)
-      assert.deepStrictEqual(reread(spans), ['cc-a'], 'the strict path tries the bounded official CLI read first')
+      const lease = yield* kernel
+        .invoke(agentExternalAccount, { agent: 'claude-code', threadId: 't1', exclude: [], ...strict })
+        .pipe(Effect.provideService(Tracer.Tracer, tracer))
+      assert.deepInclude(lease, { account: 'cc-a', quota: 'unknown' }, 'unknown is not absent: a quota nobody could refresh runs, and the CLI decides')
+      assert.deepStrictEqual(reread(spans), [], 'admission never waits on the official CLI read')
+
+      yield* kernel.invoke(accountsAdd, { id: 'cc-b', kind: 'claude', priority: -1 })
+      yield* reported(kernel, 'cc-b', 10, (yield* Clock.currentTimeMillis) + 40 * minute)
+      const proven = yield* kernel.invoke(agentExternalAccount, { agent: 'claude-code', threadId: 't1', exclude: [], ...strict })
+      assert.strictEqual(proven.account, 'cc-b', 'an account whose reading proves headroom ranks before an unknown one')
     }),
   )
 
