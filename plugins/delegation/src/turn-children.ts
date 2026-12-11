@@ -21,6 +21,7 @@ const AgentInput = Schema.Struct({
   description: Schema.optionalKey(Schema.String),
   prompt: Schema.optionalKey(Schema.String),
   subagent_type: Schema.optionalKey(Schema.String),
+  model: Schema.optionalKey(Schema.String),
 })
 const decodeInput = Schema.decodeUnknownOption(AgentInput)
 
@@ -133,7 +134,7 @@ const answerText = (output: Schema.Json): string | null => {
 const askedOf = (input: Schema.Json) => {
   const decoded = Option.getOrNull(decodeInput(input))
   const name = oneLine(decoded?.description ?? decoded?.subagent_type ?? '', 60) || 'Agent'
-  return { name, task: oneLine(decoded?.prompt ?? decoded?.description ?? '') || name }
+  return { name, task: oneLine(decoded?.prompt ?? decoded?.description ?? '') || name, model: decoded?.model ?? null }
 }
 
 type Activity = (typeof SubagentPart.Type)['activity'] & { readonly at: number }
@@ -264,6 +265,7 @@ export const cliTurnChildren = (input: {
               ? oneLine(answer)
               : (steps.findLast(step => step.kind === 'tool')?.text ?? null),
         steps,
+        model: asked.model,
         threadId: null,
         callId: call.callId,
         retryBlockedBy: state === 'failed' ? 'Claude Code ran this subagent inside its turn: ask the turn again to retry it.' : null,

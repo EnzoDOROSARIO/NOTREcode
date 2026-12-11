@@ -23,7 +23,7 @@ import turnSubagentsIsland, {
  * subagent in the order they started, with its task, slug, duration and outcome in fixed tracks, and a press that opens it.
  */
 
-const base = { startedAt: 1_000, finishedAt: null, result: null, detail: null, current: null, steps: [], retryBlockedBy: null } as const
+const base = { startedAt: 1_000, finishedAt: null, result: null, detail: null, current: null, steps: [], model: null, retryBlockedBy: null } as const
 const delegated: TurnChild = {
   ...base,
   source: 'maocode',
@@ -105,17 +105,17 @@ describe('the subagents under a turn', () => {
 
   it.effect('rows group by state, failed then running then succeeded, each group in the order it started', () =>
     Effect.gen(function* () {
-      const later: TurnChild = { ...delegated, id: 'run-d', task: 'Count the plums', startedAt: 2_000 }
+      const later: TurnChild = { ...delegated, id: 'run-d', name: 'plums', task: 'Count the plums', startedAt: 2_000 }
       const s = yield* loaded([delegated, crashed, cli, later])
       s.expect(Locator.attr('id', 'turn-subagents-run-a')).toHaveText(
-        /^Failed\s*Count the pears.*Running\s*Map the delegation plugin.*Succeeded\s*Count the apples.*Count the plums/su,
+        /^Failed\s*pears.*Running\s*Map delegation.*Succeeded\s*apples.*plums/su,
       )
       s.expect(Locator.attr('data-part', 'group')).toHaveCount(3)
       // One state names itself in the header's counts: no group heading repeats it.
       // Two that failed keep the list (all succeeded would fold it away): one state, no heading.
       const settled = yield* loaded([crashed, { ...crashed, id: 'run-f', name: 'figs', task: 'Count the figs', startedAt: 3_000 }])
       settled.expect(Locator.attr('data-part', 'group')).toBeAbsent()
-      settled.expect(Locator.attr('id', 'turn-subagents-run-b')).toHaveText(/^Count the pears.*Count the figs/su)
+      settled.expect(Locator.attr('id', 'turn-subagents-run-b')).toHaveText(/^pears.*figs/su)
     }),
   )
 
@@ -132,7 +132,7 @@ describe('the subagents under a turn', () => {
     }),
   )
 
-  it.effect('each row: its task as the title, its slug a tag after it, the duration, then its outcome; the running one ticking and saying it runs', () =>
+  it.effect('each row is one line: its name, what it came to, its model and its duration; the running one ticking and saying it runs', () =>
     Effect.gen(function* () {
       const s = yield* loaded([delegated, crashed, cli])
       s.expect(Locator.attr('data-part', 'summary')).toHaveAttribute('aria-label', '3 subagents · 1 failed · 1 running · 1 succeeded')
@@ -145,10 +145,10 @@ describe('the subagents under a turn', () => {
       const single = yield* loaded([delegated])
       single.expect(Locator.attr('data-part', 'elapsed')).toBeAbsent()
       s.expect(row('run-a')).toHaveAttribute('data-state', 'finished')
-      // The task first, the slug after it: the row reads as what it was asked, then which one.
-      s.expect(row('run-a')).toHaveText(/^Count the apples\s*apples\s*8s\s*apples: 3$/u)
+      // dshfiles' dock row: the name, then what it came to; the task waits in the opened row.
+      s.expect(row('run-a')).toHaveText(/^apples\s*apples: 3\s*8s$/u)
       s.expect(part('run-a', 'name')).toHaveText('apples')
-      s.expect(part('run-a', 'task')).toHaveText('Count the apples')
+      s.expect(part('run-a', 'task')).toBeAbsent()
       s.expect(part('run-a', 'outcome')).toHaveText('apples: 3')
       s.expect(part('run-a', 'duration')).toHaveText('8s')
       s.expect(row('run-b')).toHaveAttribute('data-state', 'failed')
@@ -156,7 +156,7 @@ describe('the subagents under a turn', () => {
       s.expect(part('run-b', 'outcome')).toHaveAttribute('data-state', 'failed')
       // A CLI subagent's step is its CLI's own: the row says only that it runs.
       s.expect(part('toolu_1', 'outcome')).toHaveText('Running')
-      s.expect(row('toolu_1')).toHaveAttribute('aria-label', 'Map the delegation plugin (Map delegation), Running, 1m 05s')
+      s.expect(row('toolu_1')).toHaveAttribute('aria-label', 'Map delegation: Map the delegation plugin, Running, 1m 05s')
       s.expect(part('toolu_1', 'duration')).toHaveText('1m 05s')
       // Every row shows whether it is open: a chevron that points down (opens here), turned up by its aria-expanded, never
       // a right arrow (that one would promise a page).
@@ -206,10 +206,9 @@ describe('the subagents under a turn', () => {
       s.click(row('run-a'))
       s.expect(row('run-a')).toHaveAttribute('aria-expanded', 'true')
       s.expect(row('run-a')).toHaveAttribute('aria-controls', 'turn-subagent-body-run-a')
-      // The title reads whole in place; the body does not repeat it.
+      // The whole task leads the opened row, the line keeps its outcome.
       s.expect(part('run-a', 'outcome')).toHaveText('apples: 3')
-      s.expect(part('run-a', 'task')).toHaveText('Count the apples')
-      s.expect(Locator.inside(Locator.attr('id', 'turn-subagent-body-run-a'), Locator.attr('data-part', 'full-task'))).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('id', 'turn-subagent-body-run-a'), Locator.attr('data-part', 'task'))).toHaveText('Count the apples')
       s.expect(Locator.inside(Locator.attr('id', 'turn-subagent-body-run-a'), Locator.attr('data-part', 'detail'))).toHaveText(
         'apples: 3 Counted in the basket.',
       )
@@ -222,7 +221,6 @@ describe('the subagents under a turn', () => {
       s.click(row('run-a'))
       s.expect(row('run-a')).toHaveAttribute('aria-expanded', 'false')
       s.expect(part('run-a', 'outcome')).toHaveText('apples: 3')
-      s.expect(part('run-a', 'task')).toHaveText('Count the apples')
       // Each row opens on its own.
       s.expect(row('run-b')).toHaveAttribute('aria-expanded', 'true')
     }),
@@ -292,6 +290,21 @@ describe('the subagents under a turn', () => {
     }),
   )
 
+  it.effect("each row names its model and has its own ↗: a delegation's thread, a CLI subagent's call", () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([
+        { ...delegated, model: 'anthropic/claude-opus-5-5' },
+        { ...cli, model: 'haiku' },
+      ])
+      s.expect(part('run-a', 'model')).toHaveText('claude-opus-5-5')
+      s.expect(part('toolu_1', 'model')).toHaveText('haiku')
+      const go = (id: string) => Locator.attr('data-turn-subagent-go', id)
+      s.click(go('run-a')).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'child-a' } }))
+      s.expect(row('run-a')).toHaveAttribute('aria-expanded', 'false')
+      s.click(go('toolu_1')).emitted(IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId: 'toolu_1' } }))
+    }),
+  )
+
   it.effect('an open running delegation stops after the person confirms; a CLI subagent and a settled one have no Stop', () =>
     Effect.gen(function* () {
       const working: TurnChild = { ...delegated, id: 'run-c', name: 'cherries', state: 'running', result: null, detail: null, finishedAt: null }
@@ -327,7 +340,7 @@ describe('the subagents under a turn', () => {
       s.expect(Locator.inside(row('run-a'), Locator.attr('data-part', 'chevron'))).toHaveAttribute('aria-hidden', 'true')
       s.click(part('run-a', 'chevron'))
       s.expect(row('run-a')).toHaveAttribute('aria-expanded', 'true')
-      s.click(part('run-a', 'task'))
+      s.click(part('run-a', 'name'))
       s.expect(row('run-a')).toHaveAttribute('aria-expanded', 'false')
     }),
   )
@@ -391,7 +404,7 @@ describe('the subagents under a turn', () => {
     }),
   )
 
-  it.effect("under a finished turn, a list whose subagents all succeeded starts folded to its line, and opens on a press", () =>
+  it.effect('under a finished turn, a list whose subagents all succeeded starts folded to its line, and opens on a press', () =>
     Effect.gen(function* () {
       const s = yield* loaded([delegated], true)
       const head = Locator.attr('data-part', 'summary')

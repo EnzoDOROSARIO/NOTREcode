@@ -128,6 +128,11 @@ export const TurnChild = Schema.Struct({
   current: Schema.NullOr(Schema.String),
   /** A CLI subagent's transcript, newest last (its 40 latest steps), followed live while it runs; empty for maocode, whose thread is its transcript. */
   steps: Schema.Array(SubagentStep),
+  /**
+   * The model it runs on: a delegation's thread model (`<provider>/<name>`), or the model a CLI's `Agent` call asked for
+   * (`haiku`); null when unknown, as a CLI subagent that inherits its turn's model.
+   */
+  model: Schema.NullOr(Schema.String),
   startedAt: Schema.Number,
   finishedAt: Schema.NullOr(Schema.Number),
   /** The child's own thread (maocode); null for a CLI subagent. */

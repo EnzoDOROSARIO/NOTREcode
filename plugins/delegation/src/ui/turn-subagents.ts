@@ -11,20 +11,22 @@ import { PageDialog } from '@maocode/web-plugin/dialog'
 import { classes, inlineError, truncate } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { iconMasks } from '@maocode/web-plugin/icons'
+import { providerIcon } from '@maocode/web-plugin/provider-icon'
 import { stackIcons, stackRow } from '@maocode/web-plugin/stack-card'
 import { Clock, Effect, Layer, Schema, Stream } from 'effect'
 import { delegationTurnChildren, TurnChild } from '../contracts.ts'
 
 /**
- * DSH's per-turn subagent rows (`@dshfiles/chat` run fold, MIT), laid out as GitHub Actions' job list: under a turn,
- * every subagent that turn started, a maocode delegation or the external CLI's own `Agent` call alike. A header that
- * folds the list ("3 subagents · 1 failed · 1 running · 1 succeeded", failures first), then two lines per row on the
- * same tracks: a glyph by state, its task as the title with its short name (the label every other view of it uses) as a
- * quiet tag after it, and how long it ran; then its outcome. Rows in more than one state group under a quiet heading
- * each (Claude Code's agents list): Failed, Running, then Succeeded, each group in the order it started. A running row has an accent bar and a live whole-second timer on the page's wall-second tick, so it agrees
- * with the composer stack; a failed one a red bar and a verdict ("Failed · the model rejected the request"), kept when
- * the row opens, its raw error a muted detail below. A press opens a row in place (a chevron down, up once open): its
- * whole task, its closing message and Open thread, a delegation's own thread, or Show its call, the `Agent` call's row here. A slot item of `timeline.turn.footer`; a turn that started none draws nothing.
+ * DSH's per-turn subagent rows (`@dshfiles/chat` run fold, MIT), each one line as dshfiles' Live work dock draws it
+ * (`subagent-preview-dock.tsx`, owner 2026-12-11): under a turn, every subagent that turn started, a maocode delegation
+ * or the external CLI's own `Agent` call alike. A header that folds the list ("3 subagents · 1 failed · 1 running · 1
+ * succeeded", failures first), then per row a glyph by state, its name, what it does now or came to, its model in a
+ * fixed column, how long it ran, and its own ↗ to the delegation's thread or the CLI's call. Rows in more than one state
+ * group under a quiet heading each (Claude Code's agents list): Failed, Running, then Succeeded, each group in the order
+ * it started. A running row has an accent bar and a live whole-second timer on the page's wall-second tick, a failed one
+ * a red bar and a verdict ("Failed · the model rejected the request"). A press opens a row in place (a chevron down, up
+ * once open): its whole task, its closing message (a failure's raw error, muted), Open thread or Show its call, Stop and
+ * Retry. A slot item of `timeline.turn.footer`; a turn that started none draws nothing.
  * A Claude Code subagent has no thread: its opened row lists its own steps (what it wrote, each tool it called), as
  * Claude Code folds a subagent's transcript under its `Agent` call, followed live with the rest of the list.
  *
@@ -269,25 +271,33 @@ const styles = {
     '&[data-state="failed"]': { color: 'danger-ink' },
   }),
   // Under its heading, a group's first row needs no rule of its own.
-  groupRows: css.class({ '& > li:first-child > button': { borderTopWidth: 0 } }),
-  // One grid per row, the same tracks in every row, on two lines at every width (GitHub Actions' job, Linear's sub-issue):
-  // what it was asked, its slug after it as a quiet tag, and the duration, then what it came to. The duration column lines up.
-  row: css.class({
-    display: 'grid',
-    gridTemplateColumns: '14px minmax(0, 1fr) auto 14px',
-    gridTemplateAreas: '"glyph title time chevron" ". outcome outcome ."',
-    alignItems: 'start',
-    columnGap: 1.5,
-    rowGap: 0.25,
-    width: '100%',
+  groupRows: css.class({ '& > li:first-child > [data-part="line"]': { borderTopWidth: 0 } }),
+  // dshfiles' Live work row (subagent-preview-dock.tsx), one 32 px line per subagent: the row's press target, then its own ↗.
+  line: css.class({
+    display: 'flex',
+    alignItems: 'stretch',
     minWidth: 0,
-    minHeight: '44px',
-    paddingInline: 1.5,
-    paddingBlock: 1,
-    border: 0,
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
     borderTopColor: 'border',
+    // No fills: the glyph and the outcome's colour say the state. The row you watch and the one that failed keep a bar on
+    // their left edge, so they stand out where they started instead of moving.
+    '&[data-state="running"]': { $raw: { boxShadow: 'inset 2px 0 0 var(--mao-color-accent)' } },
+    '&[data-state="failed"]': { $raw: { boxShadow: 'inset 2px 0 0 var(--mao-color-danger)' } },
+  }),
+  // Its name and what it does or came to on one line, then fixed model and clock columns, so every model starts on one x.
+  row: css.class({
+    display: 'grid',
+    flex: 1,
+    gridTemplateColumns: '14px minmax(0, 1fr) 9rem 3.5rem 14px',
+    gridTemplateAreas: '"glyph title model time chevron"',
+    alignItems: 'center',
+    columnGap: 1.5,
+    minWidth: 0,
+    minHeight: '32px',
+    paddingLeft: 1.5,
+    paddingRight: 0.5,
+    border: 0,
     backgroundColor: 'transparent',
     color: 'fg',
     font: 'inherit',
@@ -297,16 +307,11 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
     _active: { backgroundColor: 'bg-active' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
-    // No fills: the glyph and the outcome's colour say the state. The row you watch and the one that failed keep a bar on
-    // their left edge, so they stand out where they started instead of moving.
-    '&[data-state="running"]': { $raw: { boxShadow: 'inset 2px 0 0 var(--mao-color-accent)' } },
-    '&[data-state="failed"]': { $raw: { boxShadow: 'inset 2px 0 0 var(--mao-color-danger)' } },
     // Part of the row's one target: it draws the state, it takes no press of its own.
     '& > [data-part="chevron"]': {
       gridArea: 'chevron',
       justifySelf: 'end',
       pointerEvents: 'none',
-      $raw: { marginTop: '3px' },
       width: '14px',
       height: '14px',
       color: 'fg-subtle',
@@ -314,64 +319,77 @@ const styles = {
       transitionDuration: 'fast',
     },
     '&[aria-expanded="true"] > [data-part="chevron"]': { transform: 'rotate(180deg)' },
-    // A phone keeps the duration on the task's line, right-aligned like every other row's; the outcome takes the whole
-    // second line (three before it cuts). The slug stays in the row's label, not on a line of its own.
+    touch: { minHeight: '44px' },
+    // A phone gives the name the whole first line and puts the model, the clock and the outcome on the second (dshfiles' narrow pane).
     phone: {
-      gridTemplateAreas: '"glyph title time chevron" ". outcome outcome outcome"',
+      gridTemplateColumns: '14px auto auto minmax(0, 1fr) 14px',
+      gridTemplateAreas: '"glyph title title title chevron" ". model time outcome ."',
+      rowGap: 0.25,
+      paddingBlock: 1,
+      minHeight: '54px',
     },
   }),
-  glyph: css.class({ gridArea: 'glyph', width: '14px', height: '14px', $raw: { marginTop: '3px' } }),
+  glyph: css.class({ gridArea: 'glyph', width: '14px', height: '14px' }),
   finished: css.class({ color: 'success-ink' }),
   failed: css.class({ color: 'danger-ink' }),
   // An accent ring that turns; still, and whole, for a reader who asked for less motion.
   running: css.class({
     gridArea: 'glyph',
     justifySelf: 'center',
-    $raw: { marginTop: '3px' },
     borderWidth: '2px',
     borderColor: 'accent-subtle',
     borderTopColor: 'accent',
     '@media (prefers-reduced-motion: reduce)': { animation: 'none', borderColor: 'accent' },
   }),
-  // The task is the row's title, the slug a quiet tag after it (council round 5: a slug alone named nothing).
-  heading: css.class({ gridArea: 'title', display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0, phone: { display: 'contents' } }),
-  // One line on a pointer, two on a phone before it cuts; whole once the row is open.
-  task: css.class({
+  heading: css.class({ gridArea: 'title', display: 'flex', alignItems: 'baseline', gap: 1.5, minWidth: 0, phone: { display: 'contents' } }),
+  name: css.class({ flex: 'none', maxWidth: '60%', color: 'fg', fontWeight: 'medium', phone: { gridArea: 'title', maxWidth: '100%' } }),
+  model: css.class({
+    gridArea: 'model',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.75,
     minWidth: 0,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    color: 'fg',
-    fontWeight: 'medium',
-    phone: {
-      gridArea: 'title',
-      display: '-webkit-box',
-      whiteSpace: 'normal',
-      overflowWrap: 'anywhere',
-      $raw: { WebkitLineClamp: '2', WebkitBoxOrient: 'vertical' },
-    },
-  }),
-  taskWhole: css.class({ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', phone: { display: 'block' } }),
-  tag: css.class({
-    flex: 'none',
-    maxWidth: '10rem',
-    color: 'fg-subtle',
-    fontFamily: 'mono',
+    color: 'fg-muted',
     fontSize: 'xs',
-    phone: { display: 'none' },
+    '&:empty': { visibility: 'hidden' },
   }),
-  // What it came to, under the task; a failure's verdict is red, a running row says what it does now. One line; a phone's narrow column wraps it to two before it cuts.
+  modelName: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  // Its own ↗ beside the row (dshfiles' action column): the thread a delegation ran in, or the CLI's call in this thread.
+  go: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '32px',
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+    touch: { width: '44px' },
+  }),
+  // The whole task, first in the opened row: the line above only had room for the name.
+  task: css.class({
+    alignSelf: 'stretch',
+    margin: 0,
+    color: 'fg',
+    fontSize: 'sm',
+    fontWeight: 'medium',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+  }),
+  // What it does now or came to, after its name, muted; a failure's verdict is red.
   outcome: css.class({
-    gridArea: 'outcome',
+    flex: 1,
     minWidth: 0,
     overflow: 'hidden',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
     color: 'fg-muted',
     '&:empty': { display: 'none' },
-    phone: { display: '-webkit-box', whiteSpace: 'normal', overflowWrap: 'anywhere', $raw: { WebkitLineClamp: '3', WebkitBoxOrient: 'vertical' } },
+    phone: { gridArea: 'outcome', fontSize: 'xs' },
     '&[data-state="failed"]': { color: 'danger-ink' },
-    '&[data-state="running"]': { color: 'fg-muted' },
   }),
   body: css.class({
     display: 'flex',
@@ -380,7 +398,7 @@ const styles = {
     gap: 1,
     paddingBlock: 1,
     paddingRight: 1.5,
-    // Under the task: the row's inset, the glyph's track and the gap.
+    // Under the name: the row's inset, the glyph's track and the gap.
     $raw: { paddingLeft: '38px' },
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
@@ -430,6 +448,7 @@ const styles = {
   time: css.class({
     gridArea: 'time',
     justifySelf: 'end',
+    phone: { justifySelf: 'start' },
     color: 'fg-subtle',
     fontSize: 'xs',
     fontVariantNumeric: 'tabular-nums',
@@ -580,39 +599,64 @@ const stepsView = Def.fragment((h, row: TurnChild) =>
     ),
 )
 
+/** The model it runs on, as the model picker names it: the maker's mark, then the name without its provider. */
+const modelView = Def.fragment((h, row: TurnChild) =>
+  h.span
+    .class(styles.model)
+    .attr('data-part', 'model')
+    .children(
+      ...(row.model === null
+        ? []
+        : [
+            providerIcon(h, { agent: '', provider: row.model.split('/')[0] ?? '', model: row.model }),
+            h.span.class(styles.modelName).children(row.model.split('/').at(-1) ?? row.model),
+          ]),
+    ),
+)
+
 const rowView = Def.fragment((h, model: Model, row: TurnChild) => {
   const outcome = outcomeOf(row, model.ended)
   const duration = TurnSubagentRows.duration(row, model.now)
   const open = model.open.includes(row.id)
   const bodyId = `turn-subagent-body-${row.id}`
+  const goLabel = row.threadId === null ? 'Show its call' : 'Open thread'
   return h.li.key(row.id).children(
-    h.button
-      .attr('type', 'button')
-      .class(styles.row)
-      .attr('data-turn-subagent', row.id)
+    h.div
+      .class(styles.line)
       .attr('data-state', row.state)
-      .attr('data-source', row.source)
-      .attr('aria-expanded', open ? 'true' : 'false')
-      .attr('aria-controls', bodyId)
-      .attr('aria-label', `${row.task} (${row.name}), ${outcome}, ${duration}`)
-      .on('click', TurnSubagentsMessage.RowToggled({ id: row.id }))
       .children(
-        glyphOf(h, row),
-        h.span
-          .class(styles.heading)
-          .attr('data-part', 'heading')
+        h.button
+          .attr('type', 'button')
+          .class(styles.row)
+          .attr('data-turn-subagent', row.id)
+          .attr('data-state', row.state)
+          .attr('data-source', row.source)
+          .attr('aria-expanded', open ? 'true' : 'false')
+          .attr('aria-controls', bodyId)
+          .attr('aria-label', `${row.name}: ${row.task}, ${outcome}, ${duration}`)
+          .on('click', TurnSubagentsMessage.RowToggled({ id: row.id }))
           .children(
-            // Opened, the task reads whole here, so the body below does not repeat it.
+            glyphOf(h, row),
             h.span
-              .class(classes(styles.task, open && styles.taskWhole))
-              .attr('data-part', 'task')
-              .children(row.task),
-            h.span.class(classes(styles.tag, truncate)).attr('data-part', 'name').children(row.name),
+              .class(styles.heading)
+              .attr('data-part', 'heading')
+              .children(
+                h.span.class(classes(styles.name, truncate)).attr('data-part', 'name').children(row.name),
+                h.span.class(styles.outcome).attr('data-part', 'outcome').attr('data-state', row.state).children(outcome),
+              ),
+            modelView(h, row),
+            h.span.class(styles.time).attr('data-part', 'duration').children(duration),
+            h.span.class(iconMasks.chevronDown).attr('data-part', 'chevron').attr('aria-hidden', 'true'),
           ),
-        h.span.class(styles.time).attr('data-part', 'duration').children(duration),
-        h.span.class(iconMasks.chevronDown).attr('data-part', 'chevron').attr('aria-hidden', 'true'),
-        // Kept when the row opens: a failed one's header still says how it ended.
-        h.span.class(styles.outcome).attr('data-part', 'outcome').attr('data-state', row.state).children(outcome),
+        h.button
+          .attr('type', 'button')
+          .class(styles.go)
+          .attr('data-part', 'go')
+          .attr('data-turn-subagent-go', row.id)
+          .attr('aria-label', `${goLabel}: ${row.name}`)
+          .attr('data-tip', goLabel)
+          .on('click', TurnSubagentsMessage.Pressed({ id: row.id }))
+          .children(h.span.class(classes(stackIcons.external, styles.openIcon)).attr('aria-hidden', 'true')),
       ),
     open
       ? h.div
@@ -621,6 +665,8 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild) => {
           .attr('data-part', 'body')
           .attr('data-state', row.state)
           .children(
+            // What it was asked, whole: the line above only had room for its name.
+            h.p.class(styles.task).attr('data-part', 'task').children(row.task),
             // A CLI subagent has no thread to open: its steps read here, followed live while it runs.
             row.steps.length === 0 ? null : stepsView(h, row),
             // The whole closing message, nothing cut: the row above only had room for its first line. A one-line answer
@@ -635,10 +681,7 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild) => {
                 .class(styles.open)
                 .attr('data-part', 'open')
                 .on('click', TurnSubagentsMessage.Pressed({ id: row.id }))
-                .children(
-                  row.threadId === null ? 'Show its call' : 'Open thread',
-                  h.span.class(classes(stackIcons.external, styles.openIcon)).attr('aria-hidden', 'true'),
-                ),
+                .children(goLabel, h.span.class(classes(stackIcons.external, styles.openIcon)).attr('aria-hidden', 'true')),
               // A maocode child that still works can be stopped here; a CLI's own subagent belongs to its CLI.
               row.state === 'running' && row.source === 'maocode'
                 ? h.button

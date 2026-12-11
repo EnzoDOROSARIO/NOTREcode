@@ -139,6 +139,11 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/turn-subagents/desktop-finished.png",
           "phone": "apps/web/artifacts/turn-subagents/phone-finished.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/turn-subagents/desktop-folded.png",
+          "phone": "apps/web/artifacts/turn-subagents/phone-folded.png"
         }
       ]
     },

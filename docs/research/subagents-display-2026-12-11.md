@@ -79,3 +79,48 @@ opened), Show its call as a quiet link rather than the only bordered button.
 
 Two kinds of subagent in one list (a full thread vs. a CLI's event stream) with the same row and the same verbs, each
 verb present only where the engine allows it (Stop and Retry for delegations; "ask the turn again" for a CLI one).
+
+## Later the same day: compact rows, and where subagents show while they run
+
+Owner, 2026-12-11: the "2 subagents · 2 succeeded" card stays under the Working line for the rest of a long turn; the
+rows are two lines each and read the prompt, not the name; subagents should sit in the thread list under their parent
+(dshfiles) and in the floating cards above the composer (t3code, Claude Code); dshfiles' compact Live work rows (model,
+open in a new tab) are the reference, our opened row is kept.
+
+### References studied
+
+1. **dshfiles Live work dock** (`~/dev/dshfiles/plugins/@dshfiles/thread-sidebar/src/subagent-provenance/subagent-preview-dock.tsx`):
+   working children only, one bordered row each, 32 px (44 px on touch): chevron, status ring, name (medium), current step
+   muted and flexible, a fixed 9 rem model column (mark + name), a fixed clock column, a fixed action column whose ↗
+   opens the child's thread (words on hover). More than three rows fold into one "N subagents" row. A narrow pane makes
+   the row two lines: name, then mark · model · clock · step. Finished children leave the dock.
+2. **dshfiles thread list children** (owner screenshots): under a running parent, its children with ring, name, model
+   mark and model; "N more…" and "Show less · N finished".
+3. **t3code** (`~/.references/t3code/apps/web/src/components/sidebar/SidebarThreadRow.tsx`, `chat/ProviderSubagentBar.tsx`):
+   a provider's own subagents are threads with `lineage.relationshipToParent = "subagent"`; the parent row carries a
+   "N subagents running" badge from `pendingBackgroundTasks`; a subagent opens as a right-panel tab with a read-only bar
+   naming its model.
+
+### Element → best reference → maocode before → verdict
+
+| Element                              | Best reference            | maocode before                                  | Verdict                                                       |
+| ------------------------------------ | ------------------------- | ----------------------------------------------- | ------------------------------------------------------------- |
+| Row shape                            | dshfiles dock row         | two lines: prompt as title, slug tag, outcome   | **copied**: one line, name then step/outcome, phone two lines |
+| Model column                         | dshfiles (`RouteModel`)   | none                                            | **copied**: `TurnChild.model`, mark + name in a 9 rem column  |
+| Open in a new tab                    | dshfiles ↗ action column  | only inside the opened row                      | **copied**: a ↗ per row (thread, or the CLI's call)           |
+| Opened detail                        | ours (owner keeps it)     | task, closing message, Open thread, Stop, Retry | **kept**, task now leads it                                   |
+| Settled list under the running turn  | dshfiles: leaves the dock | stayed with every row until the turn ended      | **copied**: drops once all succeeded; a failure keeps it      |
+| Settled list under the finished turn | —                         | open                                            | **adapted**: folded to its summary when all succeeded         |
+| Running rows in the composer stack   | dshfiles dock, t3code     | a "3 subagents ↗" link (delegations only)       | **proposed**, needs the seam below                            |
+| Children in the thread list          | dshfiles, t3code badge    | maocode delegations only, under a chevron       | **proposed**, needs the seam below                            |
+
+### Data seams found
+
+1. A CLI agent's own subagents (Claude Code `Agent`/`Task` calls) are known to the server only as the parent thread's
+   tool rows; `delegation.turnChildren` reads them per turn (`plugins/delegation/src/turn-children.ts`). They are not
+   threads and not in `delegation.activity`, so neither the thread list nor the composer dock can list them today.
+2. The thread panel's regions hand their items `threadId`, `agent` and `reader`, not the running turn
+   (`apps/web/src/web/shell/shell-view.ts`), so a dock item cannot ask `delegation.turnChildren` for the running turn.
+3. Smallest seams, proposed: (a) a `delegation.liveChildren { threads: [...] }` query answering, per thread, the running
+   children of its newest turn (delegations and CLI calls alike, with model), which the thread list and the dock both
+   read; (b) or `runId` in the thread regions' input while a turn runs. (a) serves both places with one read.

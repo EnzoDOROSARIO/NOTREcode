@@ -6,7 +6,7 @@ import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, wi
 import { exposeTools } from '@maocode/mcp/contracts'
 import { runsGet, runsList } from '@maocode/runs'
 import { type Migration, migrate } from '@maocode/storage'
-import { type Message, messagesList, messagesSend, threadsCreate, threadsGet, threadsLink } from '@maocode/threads/contracts'
+import { type Message, messagesList, messagesSend, threadsCreate, threadsGet, threadsLink, threadsModel } from '@maocode/threads/contracts'
 import { triggersCreate, triggersDisable, triggersUpdate } from '@maocode/triggers/contracts'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -731,6 +731,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                       })
                 const answer = settled ? yield* lastResult(row.child_thread) : null
                 const current = settled ? null : yield* latestStep(row.child_thread, yield* views)
+                const model = yield* kernel.invoke(threadsModel, { thread: row.child_thread }).pipe(
+                  Effect.map(answer => answer.current?.model ?? null),
+                  Effect.orElseSucceed(() => null),
+                )
                 const reason = Option.getOrNull(Option.flatMap(run, detail => Option.fromNullishOr(detail.reason)))
                 const result =
                   state === 'failed'
@@ -751,6 +755,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                   finishedAt: settled ? Option.match(run, { onNone: () => null, onSome: detail => detail.updatedAt }) : null,
                   current,
                   steps: [],
+                  model,
                   threadId: row.child_thread,
                   callId: null,
                   retryBlockedBy,
