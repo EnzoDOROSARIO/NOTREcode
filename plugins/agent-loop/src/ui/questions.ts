@@ -367,11 +367,7 @@ const styles = {
   }),
   // "Earlier" inside "Needs you": a quiet divider label on the questions' text edge, no glyph of its own, so it reads as a
   // part of the group above and the group's count holds every row under it.
-  // The rule is clipped to this box, so it can never paint past the row dividers it sits between.
   subgroup: css.class({
-    overflow: 'hidden',
-    width: '100%',
-    boxSizing: 'border-box',
     display: 'flex',
     alignItems: 'center',
     gap: 1,
@@ -383,7 +379,7 @@ const styles = {
     fontWeight: 'normal',
     color: 'fg-subtle',
   }),
-  subgroupRule: css.class({ flex: '1 1 0', minWidth: 0, height: '1px', backgroundColor: 'border' }),
+  subgroupRule: css.class({ flex: '1 1 auto', height: '1px', backgroundColor: 'border' }),
   subgroupList: css.class({ listStyle: 'none', margin: 0, padding: 0 }),
   groupCount: css.class({ marginInlineStart: '4px', color: 'fg-muted', fontWeight: 'medium', fontVariantNumeric: 'tabular-nums' }),
   groupNew: css.class({ display: 'inline-flex', alignItems: 'baseline', color: 'fg-subtle', fontWeight: 'normal' }),
@@ -466,8 +462,23 @@ const styles = {
   }),
   /** When, on the meta line between where and the state: who · where · when · state, one order on every row. */
   age: css.class({ flex: 'none', color: 'fg-muted', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
-  /** A settled row's answer, folded to one muted line under its question ("→ Behind a flag for one release."). */
-  preview: css.class({ fontSize: 'xs', color: 'fg-muted', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }),
+  /**
+   * A settled row's answer, folded to one muted line under its question: the same quote rule the open row and the
+   * thread card draw, never an arrow, so one answer has one treatment.
+   */
+  preview: css.class({
+    display: 'block',
+    minWidth: 0,
+    paddingInlineStart: '8px',
+    borderInlineStartWidth: '2px',
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: 'border-strong',
+    fontSize: 'xs',
+    color: 'fg-muted',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  }),
   metaLine: css.class({ display: 'flex', alignItems: 'baseline', flexWrap: 'nowrap', fontSize: '2xs', minWidth: 0, color: 'fg-muted' }),
   meta: css.class({ color: 'fg-muted', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }),
   /** The state rides the meta line, next to the title, never a column at the lane's far edge. */
@@ -958,7 +969,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
                   .attr('data-open', expanded ? 'true' : 'false')
                   .children(row.text),
                 // Folded, an answered row still says what was decided; open, its quote below says it whole.
-                row.answer === null || expanded ? null : h.span.class(styles.preview).attr('data-question-preview', '').children(`→ ${row.answer.text}`),
+                row.answer === null || expanded ? null : h.span.class(styles.preview).attr('data-question-preview', '').children(answerWordsOf(row.answer)),
                 h.span
                   .class(styles.metaLine)
                   .attr('data-question-meta', '')

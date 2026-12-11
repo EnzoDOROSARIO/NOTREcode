@@ -287,9 +287,9 @@ describe('Questions panel', () => {
         .resolve(questionsUrl.writing, undefined)
         // A folded answered row still says what was decided, and its meta who answered: who · when · state.
         .expect(Locator.attr('data-question-row', 'q:aaaaaaaa'))
-        .toHaveText(/^cKeep the old API\?→ nocoder·(?:\S+·)?alice answered$/u)
+        .toHaveText(/^cKeep the old API\?nocoder·(?:\S+·)?alice answered$/u)
         .expect(Locator.inside(Locator.attr('data-question-row', 'q:aaaaaaaa'), Locator.attr('data-question-preview')))
-        .toHaveText('→ no')
+        .toHaveText('no')
         .expect(Locator.attr('data-question-row', 'a:ak000001'))
         .toHaveText(/Show the Questions card on a phone.*You.*Built/u)
         // A History row ends its meta line on how it settled, in the quiet past's lowercase word.
@@ -375,7 +375,7 @@ describe('Questions panel', () => {
         // An older read across threads may still answer: the pinned panel shows only its own thread's rows.
         .resolve(LoadBoard, QuestionsMessage.Loaded({ board: across, threads, now }))
         // The tab names its thread, as the header's chip does.
-        .emitted(IslandEvents.TitleChanged({ title: 'Questions · Questions check' }))
+        .emitted(IslandEvents.TitleChanged({ title: 'Questions check' }))
         .resolve(
           ReadThreadsSeen,
           QuestionsMessage.SawThreads({
