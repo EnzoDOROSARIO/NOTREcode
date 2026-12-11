@@ -633,8 +633,8 @@ export const RunControl = RunControlDef.make({
       h.button
         .attr('type', 'button')
         .attr('id', id('approval-send'))
-        .attr('data-tip', 'Send (⌘/Ctrl+Enter)')
-        .attr('aria-description', 'Send (⌘/Ctrl+Enter)')
+        .attr('data-tip', 'Send (⌘ or Ctrl+Enter)')
+        .attr('aria-description', 'Send (⌘ or Ctrl+Enter)')
         .disabled(facts.answering || !hasDraft)
         .attr('aria-busy', facts.answering ? 'true' : undefined)
         .class(buttonClasses.secondarySm)
