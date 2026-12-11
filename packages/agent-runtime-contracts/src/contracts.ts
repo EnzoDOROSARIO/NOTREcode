@@ -78,7 +78,7 @@ export const ExternalRuntimeOptions = Schema.Struct({
   claudeIdleMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /** How long a background task keeps an idle warm session alive at most. Default 4 h. */
   claudeBackgroundPinMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
-  /** Idle warm sessions kept at most; a running turn is never refused by it. Default from this machine's memory, at most 16. */
+  /** Idle warm sessions kept at most; a running turn is never refused by it. Default one per 4 GB of this machine's memory, at most 6. */
   maxWarmIdleSessions: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /**
    * Whether the CLI loads the person's own global instructions (`~/.claude/CLAUDE.md`, `~/.config/opencode/AGENTS.md`).

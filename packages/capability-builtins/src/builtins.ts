@@ -613,7 +613,7 @@ const AgentRuntimesConfig = Schema.Struct({
   }),
   maxWarmIdleSessions: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description:
-      'With claudeSessions: idle warm sessions kept at most; over it the least recently used idle one stops. A running turn is never refused or delayed by it. Default from this machine’s memory, at most 16.',
+      'With claudeSessions: idle warm sessions kept at most; over it the least recently used idle one stops. A running turn is never refused or delayed by it. Default one per 4 GB of this machine’s memory, at most 6.',
   }),
   keeperAttachTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description:

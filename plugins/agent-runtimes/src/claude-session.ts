@@ -104,6 +104,13 @@ export interface WarmTurn {
 }
 const turns = new Map<string, WarmTurn>()
 
+/**
+ * The default cap on idle warm sessions for a machine with `totalBytes` of memory: one per 4 GB, at least 1 and at most
+ * 6. A warm claude holds about 250 MB (245–270 MB RSS on cachyos, plans/work/claude-runtime.md §5); the earlier quarter
+ * of memory at 250 MB each let a 24 GB Mac keep 16 of them, about 4 GB, and it swapped (qs-2026-12-11b).
+ */
+const idleCapFor = (totalBytes: number) => Math.min(6, Math.max(1, Math.floor(totalBytes / 4 / 1024 ** 3)))
+
 export const ClaudeSessions = {
   steerInput,
   /** The warm turn a run is answering in this process, if any. */
@@ -111,6 +118,7 @@ export const ClaudeSessions = {
   follow: (runId: string, turn: WarmTurn) => void turns.set(runId, turn),
   unfollow: (runId: string) => void turns.delete(runId),
   keeperIdOf,
+  idleCapFor,
   makeRoom,
   begin: (id: string) => void inFlight.add(id),
   end: (id: string, at: number) => {
