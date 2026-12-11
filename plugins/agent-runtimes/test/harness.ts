@@ -15,6 +15,7 @@ import {
   codexRuntime,
   copilotRuntime,
   externalAgentPlugin,
+  McpGateway,
   opencodeRuntime,
   piRuntime,
   PlainChatRoot,
@@ -24,6 +25,7 @@ import {
   type ExternalAgentDefinition,
   type ExternalProtocol,
 } from '../src/index.ts'
+import type { McpGatewayServer } from '@maocode/agent-runtime-contracts'
 
 const NoConfig = Schema.Struct({})
 
@@ -130,6 +132,8 @@ export interface SessionOptions {
   readonly claudeBinary?: string
   /** Runs local turns under a keeper recorded below `home`, as the built-in entry does; off leaves the CLI in this process. */
   readonly keepers?: boolean
+  /** The MCP gateway each Claude Code turn is handed, as the built-in registry provides it from the home; none by default. */
+  readonly mcpGateway?: McpGatewayServer
   /**
    * In `protocols` mode: the providers this boot loads, each with the definition a distribution ships (its agent id, the
    * protocol id it names, its binary and args) and the protocols its boot resolves, which the harness provides as the
@@ -160,7 +164,8 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     const binary = options.claudeBinary === undefined ? fake(hangs ? ['--fake-hang'] : []) : { binary: options.claudeBinary, args: [] }
     const base = { ...binary, ...options.runtimeOptions }
     const claudeOptions = options.mode === 'claude-fresh' ? { ...base, resume: false } : base
-    const services = options.keepers === true ? Layer.merge(NodeServices.layer, Layer.succeed(CliLedger, { home: options.home })) : NodeServices.layer
+    const kept = options.keepers === true ? Layer.merge(NodeServices.layer, Layer.succeed(CliLedger, { home: options.home })) : NodeServices.layer
+    const services = options.mcpGateway === undefined ? kept : Layer.merge(kept, Layer.succeed(McpGateway, options.mcpGateway))
     runtimes.push(withSpawner(claudeCodeRuntime(claudeOptions), services))
   }
   if (options.mode === 'codex' || options.mode === 'both' || options.mode === 'hang-with-codex')

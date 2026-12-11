@@ -109,6 +109,35 @@ describe('warm Claude Code sessions', () => {
     }),
   )
 
+  // QA 2026-12-11 row 11: with the MCP gateway on, every turn started a new keeper: the gateway's per-turn run id made
+  // `--mcp-config` differ, and the keeper id hashes the launch arguments.
+  live('with the MCP gateway, two turns on one thread still share one claude and one keeper', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const path = yield* Path.Path
+      const spawns = path.join(path.dirname(dirs.home), 'spawns.log')
+      const capture = yield* path.fromFileUrl(new URL('./fixtures/claude-live/two-turns.ndjson', import.meta.url))
+      const claude = yield* shim(dirs, 'replay', { FAKE_CLAUDE_CAPTURE: capture, FAKE_CLI_SPAWNS: spawns })
+      const mcpGateway = { name: 'maocode', command: process.execPath, args: ['mao', 'mcp', 'serve'], env: { MAOCODE_HOME: dirs.home } }
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, mcpGateway, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'warm with a gateway' })
+          const first = yield* turn(thread.id, 'first message')
+          assert.strictEqual(first.state, 'completed', first.reason ?? '')
+          const second = yield* turn(thread.id, 'second message')
+          assert.strictEqual(second.state, 'completed', second.reason ?? '')
+        }),
+      )
+      const launched = yield* spawnsOf(spawns)
+      assert.lengthOf(launched, 1, 'one claude answered both turns')
+      assert.include(launched[0] ?? '', '--mcp-config', 'the gateway reached the launch')
+      assert.lengthOf(yield* sessionsOf(dirs.home), 1, 'one keeper holds the session')
+    }),
+  )
+
   live('an idle session is reaped, and the next turn starts a claude that resumes the session', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

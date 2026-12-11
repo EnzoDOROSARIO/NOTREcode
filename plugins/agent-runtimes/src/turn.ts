@@ -1029,8 +1029,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               images,
               sessionId: resumable,
               fullAccess,
-              // A worker's `mao mcp serve` would reach another installation: the remote runner never passes it on.
-              mcpGateway: deps.mcpGateway === undefined ? undefined : McpGatewayServers.forTurn(deps.mcpGateway, { threadId: input.threadId, runId }),
+              // A worker's `mao mcp serve` would reach another installation: the remote runner never passes it on. A warm
+              // session's CLI outlives this turn and is reused while its launch stays the same, so its gateway names the
+              // thread only: a run id would change the launch every turn and be stale on the next one.
+              mcpGateway:
+                deps.mcpGateway === undefined
+                  ? undefined
+                  : McpGatewayServers.forTurn(deps.mcpGateway, deps.warmSessions === null ? { threadId: input.threadId, runId } : { threadId: input.threadId }),
               model: runModel,
               effort: input.reasoningEffort ?? null,
               askPermission,
