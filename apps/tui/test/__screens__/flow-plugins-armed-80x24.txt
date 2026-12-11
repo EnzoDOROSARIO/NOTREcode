@@ -11,7 +11,7 @@
 │ │ › ● health                  builtin · 1.0.0 · 3 ops                      │ │
 │ │   ○ budgets                 builtin · no version · 0 ops                 │ │
 │ │   ● triggers                builtin · 0.1.0 · 14 ops                     │ │
-│ │   ● delegation              builtin · 0.1.0 · 4 ops                      │ │
+│ │   ● delegation              builtin · 0.1.0 · 5 ops                      │ │
 │ │   ● goals                   builtin · 0.1.0 · 12 ops                     │ │
 │ │   ● decide                  builtin · 0.1.0 · 2 ops                      │ │
 │ │   ● plans                   builtin · 0.1.0 · 12 ops                     │ │
