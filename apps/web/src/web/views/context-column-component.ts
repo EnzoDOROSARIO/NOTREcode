@@ -1,15 +1,17 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
+import { Menu } from '@effect/ui-kit'
 import { agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { ContextCardView } from '@maocode/runtime-contracts/context-cards'
 import { TextKit, wallSeconds } from '@maocode/runtime-contracts/text'
 import { uiContextCards } from '@maocode/runtime-contracts/ui'
 import { copyText } from '@maocode/web-plugin/clipboard'
+import { headerChip } from '@maocode/web-plugin/header-chip'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { BrandMarks } from '@maocode/web-plugin/provider-icon'
 import { Identity, Meta } from '@maocode/web-plugin/identity'
 import { Effect, Schema, Stream } from 'effect'
-import { classes, phoneTargets, srOnly, truncate } from '../design/common.ts'
+import { classes, phoneTargets, popupHeight, srOnly, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { makePanelChannels } from '../effect-ui/panel-channel.ts'
 import { KernelClient } from '../kernel-client.ts'
@@ -137,7 +139,8 @@ const every30s = Stream.tick('30 seconds').pipe(
 /** Escape closes the open sheet wherever the focus is: it may still be on the strip, before the sheet takes it a frame later. */
 const escapes = Stream.suspend(() =>
   Stream.fromEventListener<KeyboardEvent>(globalThis.document, 'keydown').pipe(
-    Stream.filter(event => event.key === 'Escape'),
+    // Escape in the places menu closes the menu (the kit's own shortcut), never the sheet under it as well.
+    Stream.filter(event => event.key === 'Escape' && !(event.target instanceof Element && event.target.closest('[role="menu"]') !== null)),
     Stream.map(event => {
       event.preventDefault()
       return ContextColumnMessage.PressedKey({ key: event.key })
@@ -214,22 +217,6 @@ const marks = {
 }
 
 const iconBox = { flex: 'none', width: '14px', height: '14px', color: 'fg-subtle' } as const
-
-/** The places menu's box: a popover under a wide pane's chevron, above it inside a phone's sheet. */
-const placeMenuBase = {
-  display: 'flex',
-  flexDirection: 'column',
-  minWidth: '168px',
-  margin: 0,
-  padding: 0.5,
-  listStyle: 'none',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border',
-  borderRadius: 'lg',
-  backgroundColor: 'bg-raised',
-  boxShadow: 'popover',
-} as const
 
 /** The cards' scroll, on a wide pane and in a phone's sheet. */
 const columnBase = {
@@ -541,8 +528,27 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
   }),
-  placeMenu: css.class(placeMenuBase, { position: 'absolute', top: '100%', right: 0, zIndex: 30, marginTop: 0.5 }),
-  placeMenuAbove: css.class(placeMenuBase, { position: 'absolute', bottom: '100%', right: 0, zIndex: 30, marginBottom: 0.5 }),
+  /** The places menu's card, in the top layer: no card or column clips it. */
+  placeMenu: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: '168px',
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+    outline: 'none',
+  }),
+  placeEntry: css.class({
+    boxSizing: 'border-box',
+    cursor: 'pointer',
+    outline: 'none',
+    '&[data-highlighted]': { backgroundColor: 'bg-hover' },
+    phone: { minHeight: '44px' },
+  }),
   folded: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -956,19 +962,16 @@ const factView = (h: H, fact: Cards[number]['facts'][number], copied: string) =>
 }
 
 /** The places menu's last row: the kind forgets this device's place, so it opens where its view declares next time. */
-const resetPlaceRow = (h: H, kind: string) =>
-  h.li.children(
-    h.button
-      .attr('type', 'button')
-      .attr('role', 'menuitem')
-      .class(classes(styles.row, phoneTargets))
-      .attr('data-context-place-reset', '')
-      .on('click', ContextColumnMessage.PickedPlace({ command: 'panel.place.reset', input: { kind } }))
-      .children(h.span.class(classes(styles.icon, iconMasks.refresh)).attr('aria-hidden', 'true'), 'Reset to default place'),
-  )
+const resetPlace = 'reset'
 
 /** One action: a quiet button; one that opens a panel has a chevron with the dock's places (VS Code's Open to the Side). */
-const actionView = (h: H, card: Cards[number], action: Cards[number]['actions'][number], placing: string, phone: boolean) => {
+const actionView = (
+  h: H,
+  card: Cards[number],
+  action: Cards[number]['actions'][number],
+  options: { readonly scope: string; readonly placing: string; readonly phone: boolean },
+) => {
+  const { placing, phone } = options
   const icon = iconOf(action.icon)
   const key = `${card.id}:${action.id}`
   const button = h.button
@@ -982,48 +985,90 @@ const actionView = (h: H, card: Cards[number], action: Cards[number]['actions'][
   if (!opensPanel(action.command) || !action.places) return button
   const kind = typeof action.input['kind'] === 'string' ? action.input['kind'] : ''
   const open = placing === key
+  const triggerId = `${options.scope}-${card.id.replace(/[^a-z0-9-]/giu, '-')}-place-${action.id}`
+  const picked = ({ value }: { readonly value: string }) =>
+    value === resetPlace
+      ? ContextColumnMessage.PickedPlace({ command: 'panel.place.reset', input: { kind } })
+      : ContextColumnMessage.PickedPlace({ command: action.command, input: { ...action.input, to: value } })
+  // The kit's menu, as the thread row's ⋯ and the start bar's Runs on: a popover in the top layer, so no card or column
+  // clips it, placed against the chevron and flipped or shifted to stay inside the window; it takes the focus, closes on
+  // Escape or a press outside, and gives the focus back to the chevron.
   const menu = open
-    ? h.ul
-        .class(phone ? styles.placeMenuAbove : styles.placeMenu)
-        .attr('role', 'menu')
-        // Which way it opens: a phone's sheet has no room below the last card, so the places open above the chevron.
-        .attr('data-context-place-menu', phone ? 'above' : 'below')
-        .attr('aria-label', `Open ${action.title} in`)
-        .children(
-          ...places.map(place =>
-            h.li.children(
-              h.button
-                .attr('type', 'button')
-                .attr('role', 'menuitem')
-                .class(classes(styles.row, phoneTargets))
-                .attr('data-context-place-item', place.to)
-                .on('click', ContextColumnMessage.PickedPlace({ command: action.command, input: { ...action.input, to: place.to } }))
-                .children(h.span.class(classes(styles.icon, iconOf(place.icon) ?? '')).attr('aria-hidden', 'true'), place.label),
-            ),
+    ? Menu(h, {
+        key: `place:${triggerId}`,
+        props: {
+          open: true,
+          id: `${triggerId}-menu`,
+          triggerId,
+          anchor: triggerId,
+          items: [
+            ...places.map(place => ({ value: place.to, label: place.label })),
+            ...(kind === '' ? [] : [{ value: resetPlace, label: 'Reset to default place' }]),
+          ],
+          // A phone's sheet has no room under its last card: the places open above the chevron there.
+          side: phone ? 'top' : 'bottom',
+          align: 'end',
+          sideOffset: 4,
+          collisionPadding: 8,
+          collisionAvoidance: { side: 'flip', align: 'shift', fallbackAxisSide: 'none' },
+        },
+        onEmit: {
+          Picked: picked,
+          Highlighted: () => undefined,
+          RequestedQuery: () => undefined,
+          Settled: () => undefined,
+          RequestedOpen: () => undefined,
+          // The chevron's own click closes it: a press on the chevron is not one outside.
+          RequestedClose: ({ reason }) => (reason === 'trigger-press' ? undefined : ContextColumnMessage.PressedPlace({ action: '' })),
+        },
+        view: menu =>
+          menu.positioner(h.div.class(headerChip.positioner)).children(
+            menu
+              .popup(h.div.class(classes(styles.placeMenu, popupHeight)))
+              .attr('data-context-place-menu', phone ? 'above' : 'below')
+              .attr('aria-label', `Open ${action.title} in`)
+              .children(
+                ...places.map(place =>
+                  menu
+                    .item({ element: h.div, value: place.to })
+                    .class(classes(styles.row, styles.placeEntry))
+                    .attr('data-context-place-item', place.to)
+                    .children(h.span.class(classes(styles.icon, iconOf(place.icon) ?? '')).attr('aria-hidden', 'true'), place.label),
+                ),
+                // A view whose place this device already remembers gets the way back (VS Code's Reset Location).
+                ...(kind === ''
+                  ? []
+                  : [
+                      menu.separator(h.div.class(styles.rule)),
+                      menu
+                        .item({ element: h.div, value: resetPlace })
+                        .class(classes(styles.row, styles.placeEntry))
+                        .attr('data-context-place-reset', '')
+                        .children(h.span.class(classes(styles.icon, iconMasks.refresh)).attr('aria-hidden', 'true'), 'Reset to default place'),
+                    ]),
+              ),
           ),
-          // A view whose place this device already remembers gets the way back (VS Code's Reset Location).
-          ...(kind === '' ? [] : [h.li.attr('role', 'separator').children(h.div.class(styles.rule).attr('aria-hidden', 'true')), resetPlaceRow(h, kind)]),
-        )
+      })
     : null
   const segment = h.button
     .attr('type', 'button')
+    .attr('id', triggerId)
     .class(classes(styles.placeSegment, phoneTargets))
     .attr('data-context-place', action.id)
     .attr('aria-haspopup', 'menu')
     .attr('aria-expanded', open ? 'true' : 'false')
     .attr('aria-label', `Open ${action.title} in…`)
     .attr('data-tip', `Open ${action.title} in…`)
+    .attr('aria-controls', open ? `${triggerId}-menu` : undefined)
     .on('click', ContextColumnMessage.PressedPlace({ action: open ? '' : key }))
     .children(h.span.class(classes(styles.icon, iconMasks.chevronDown)).attr('aria-hidden', 'true'))
-  // A phone's sheet has no room under its last card: the places open above the chevron there, where a popup below it
-  // ran past the sheet's edge and its last rows could not be reached at all. A wide pane keeps them under the chevron.
   return h.span.class(styles.actionGroup).children(button, segment, menu)
 }
 
 const bodyView = (
   h: H,
   card: Cards[number],
-  options: { readonly now: number; readonly placing: string; readonly copied: string; readonly phone: boolean; readonly pinned: string },
+  options: { readonly id: string; readonly now: number; readonly placing: string; readonly copied: string; readonly phone: boolean; readonly pinned: string },
 ) => {
   const shown = card.rows.slice(0, rowsShown)
   return h.div
@@ -1040,7 +1085,7 @@ const bodyView = (
         : h.div
             .class(styles.actions)
             .attr('data-quiet', card.actions.every(action => action.quiet) ? '' : undefined)
-            .children(...card.actions.map(action => actionView(h, card, action, options.placing, options.phone))),
+            .children(...card.actions.map(action => actionView(h, card, action, { scope: options.id, placing: options.placing, phone: options.phone }))),
     )
 }
 
@@ -1284,7 +1329,11 @@ const stripView = (h: H, model: ContextColumnModel, props: Props) => {
                 : h.div
                     .class(styles.sheetFooter)
                     .attr('data-part', 'context-sheet-footer')
-                    .children(...pinned.actions.map(action => actionView(h, pinned, action, model.placing, true))),
+                    .children(
+                      ...pinned.actions.map(action =>
+                        actionView(h, pinned, action, { scope: `context-sheet-${props.panel}-footer`, placing: model.placing, phone: true }),
+                      ),
+                    ),
             ),
         )
       : null,
@@ -1326,7 +1375,8 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
           )
         : false,
       timed ? Subscription.make('tick', ticks) : false,
-      $.model.sheet || $.model.placing !== '' ? Subscription.make('escape', escapes) : false,
+      // The places menu closes itself on Escape (the kit's menu); this one is the sheet's.
+      $.model.sheet ? Subscription.make('escape', escapes) : false,
     ]
   },
   update: {

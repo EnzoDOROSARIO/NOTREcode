@@ -4,6 +4,7 @@ import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import type { ContextCardView } from '@maocode/runtime-contracts/context-cards'
 import { Effect } from 'effect'
 import {
@@ -567,7 +568,10 @@ describe("a phone's context strip", () => {
         .click(Locator.attr('data-context-action', 'graph'))
         .emitted(ContextColumnEvents.Ran({ command: 'panel.open', input: { kind: 'vcs-history', params: { threadId: 't1' } } }))
       scene.expect(Locator.attr('data-context-place-item')).toBeAbsent()
+      // The places are the kit's menu (a top-layer popover no card clips), anchored to the chevron it opened from.
+      const menu = 'place:context-p1-workspace-jj-changes-place-graph'
       scene.click(Locator.attr('data-context-place', 'graph')).expect(Locator.attr('data-context-place-item')).toHaveCount(5)
+      scene.expect(Locator.attr('data-context-place', 'graph')).toHaveAttribute('aria-controls', 'context-p1-workspace-jj-changes-place-graph-menu')
       // This scene is a phone: its sheet has no room below the last card, so the places open above the chevron.
       scene.expect(Locator.attr('data-context-place-menu')).toHaveAttribute('data-context-place-menu', 'above')
       // A wide pane keeps the popover under the chevron, so it never covers the facts its card just showed.
@@ -575,13 +579,19 @@ describe("a phone's context strip", () => {
       wide.click(Locator.attr('data-context-place', 'graph'))
       wide.expect(Locator.attr('data-context-place-menu')).toHaveAttribute('data-context-place-menu', 'below')
       scene
-        .click(Locator.attr('data-context-place-item', 'bottom'))
+        .childEmit(Menu, menu, MenuEvents.Picked({ value: 'bottom' }))
         .emitted(ContextColumnEvents.Ran({ command: 'panel.open', input: { kind: 'vcs-history', params: { threadId: 't1' }, to: 'bottom' } }))
+      scene.expect(Locator.attr('data-context-place-item')).toBeAbsent()
+      // Escape or a press outside asks the menu to close; the chevron's own press toggles it instead.
+      scene.click(Locator.attr('data-context-place', 'graph'))
+      scene.childEmit(Menu, menu, MenuEvents.RequestedClose({ reason: 'escape-key' }))
       scene.expect(Locator.attr('data-context-place-item')).toBeAbsent()
       // The last row resets this device's place for the kind: the next open lands where the view declares again.
       scene.click(Locator.attr('data-context-place', 'graph'))
       scene.expect(Locator.attr('data-context-place-reset')).toHaveCount(1)
-      scene.click(Locator.attr('data-context-place-reset')).emitted(ContextColumnEvents.Ran({ command: 'panel.place.reset', input: { kind: 'vcs-history' } }))
+      scene
+        .childEmit(Menu, menu, MenuEvents.Picked({ value: 'reset' }))
+        .emitted(ContextColumnEvents.Ran({ command: 'panel.place.reset', input: { kind: 'vcs-history' } }))
       scene.expect(Locator.attr('data-context-place-item')).toBeAbsent()
     }),
   )
