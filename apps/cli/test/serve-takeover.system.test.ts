@@ -12,7 +12,7 @@ import { publishDist } from '../dist-swap.ts'
  * VISION 7.20: restarting `mao serve` interrupts nothing (plans/03-harness.md "Zero-downtime `mao serve` restart").
  *
  * A real bundle serves a scratch home on an ephemeral port. A scripted turn runs a shell tool that blocks on a gate file,
- * so the turn is in flight when `mao serve restart` hands the port to a new server. A page-like client follows the
+ * so the turn is in flight when `mao serve restart --same-binary` hands the port to a new server. A page-like client follows the
  * thread's `agent.events` over the WebSocket the whole time: the old server's listener closes under it, it reconnects to
  * the same address and resumes from its cursor. The gate opens only after the takeover, so the turn finishes in the old,
  * draining server; its events reach the client through the new one. Every server is owned by the test's stdin pipe
@@ -27,6 +27,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
 const Restarted = Schema.fromJsonString(Schema.Struct({ previousPid: Schema.Int, nextPid: Schema.Int, url: Schema.String, log: Schema.String }))
+const Version = Schema.Struct({ version: Schema.String, commit: Schema.NullOr(Schema.String) })
 const Created = Schema.Struct({ id: Schema.String })
 const Started = Schema.Struct({ runId: Schema.String })
 const Served = Schema.fromJsonString(Schema.Struct({ pid: Schema.Int, url: Schema.String }))
@@ -163,7 +164,7 @@ const restartAcrossATurn = (options: {
 
     if (options.beforeRestart !== undefined) yield* options.beforeRestart
     if (options.crash !== undefined) yield* fs.writeFileString(dirs.crash, options.crash)
-    const restarted = yield* mao({ bundle: options.bundle, home: dirs.home, cwd: dirs.project, args: ['serve', 'restart', '--json'] })
+    const restarted = yield* mao({ bundle: options.bundle, home: dirs.home, cwd: dirs.project, args: ['serve', 'restart', '--same-binary', '--json'] })
     const recordedPid = Effect.map(fs.readFileString(path.join(dirs.home, 'servers', 'served.json')), text => Schema.decodeUnknownSync(Served)(text).pid)
     const lockPid = Effect.map(fs.readFileString(path.join(dirs.home, 'servers', 'serve.lock')), text => Schema.decodeUnknownSync(Lock)(text).pid)
     const receipt =
@@ -327,7 +328,7 @@ const restartAcrossACliTurn = (options: { readonly bundle: string }) =>
     yield* eventually(fs.exists(`${gate}.started`), '60 seconds', 'the CLI to stop at its gate')
     const cliPid = Number((yield* fs.readFileString(`${gate}.started`)).trim())
 
-    const restarted = yield* mao({ bundle: options.bundle, home, cwd: project, args: ['serve', 'restart', '--json'] })
+    const restarted = yield* mao({ bundle: options.bundle, home, cwd: project, args: ['serve', 'restart', '--same-binary', '--json'] })
     assert.strictEqual(restarted.code, 0, `mao serve restart: ${restarted.stderr}${restarted.stdout}`)
     const receipt = Schema.decodeUnknownSync(Restarted)(restarted.stdout.trim().split('\n').at(-1) ?? '')
     // The point of the keeper: the old server leaves while the CLI turn is still mid-way, instead of draining it (once its
@@ -452,7 +453,7 @@ const restartAcrossAnAskingCliTurn = (options: { readonly bundle: string }) =>
       )
     const cliPid = Number((yield* fs.readFileString(cliPidFile)).trim())
 
-    const restarted = yield* mao({ bundle: options.bundle, home, cwd: project, args: ['serve', 'restart', '--json'] })
+    const restarted = yield* mao({ bundle: options.bundle, home, cwd: project, args: ['serve', 'restart', '--same-binary', '--json'] })
     assert.strictEqual(restarted.code, 0, `mao serve restart: ${restarted.stderr}${restarted.stdout}`)
     const receipt = Schema.decodeUnknownSync(Restarted)(restarted.stdout.trim().split('\n').at(-1) ?? '')
     const recorded = Effect.map(fs.readFileString(path.join(home, 'servers', 'served.json')), text => Schema.decodeUnknownSync(Served)(text).pid)
@@ -483,6 +484,48 @@ const restartAcrossAnAskingCliTurn = (options: { readonly bundle: string }) =>
   })
 
 describe('mao serve restart', () => {
+  live(
+    'runs the calling entry and reports its source version when it replaces a different entry',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const host = yield* Host
+        const dirs = yield* scratchHome
+        const entry = new URL('../src/main.ts', import.meta.url).href
+        const old = path.join(dirs.root, 'old.mjs')
+        const next = path.join(dirs.root, 'next.mjs')
+        const nextCommand = path.join(dirs.root, 'mao-next')
+        yield* fs.symlink(next, nextCommand)
+        const oldCommit = 'a'.repeat(40)
+        const nextCommit = 'b'.repeat(40)
+        for (const fixture of [
+          { file: old, commit: oldCommit },
+          { file: next, commit: nextCommit },
+        ])
+          yield* fs.writeFileString(fixture.file, `globalThis.MAO_SOURCE_COMMIT = '${fixture.commit}'; await import(${JSON.stringify(entry)});\n`)
+        const running = yield* startOwnedServe({ bundle: old, home: dirs.home, cwd: dirs.project, env: { MAOCODE_SHARED_SERVER: 'off' } })
+        const token = (yield* fs.readFileString(path.join(dirs.home, 'secrets', 'SERVER_OWNER'))).trim()
+        const readVersion = invoke({ url: running.url, token, id: 'installation.version', input: {} }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Version)))
+        const before = yield* readVersion
+        assert.strictEqual(before.commit, oldCommit)
+        const record = path.join(dirs.home, 'servers', 'served.json')
+        yield* Effect.addFinalizer(() =>
+          Effect.gen(function* () {
+            const current = yield* fs.readFileString(record).pipe(Effect.map(Schema.decodeUnknownOption(Served)), Effect.orElseSucceed(Option.none))
+            if (Option.isNone(current) || current.value.pid === running.pid) return
+            const pid = current.value.pid
+            yield* host.signal({ pid, signal: 'SIGTERM' }).pipe(Effect.ignore)
+            yield* eventually(host.isAlive(pid).pipe(Effect.map(alive => !alive)), '30 seconds', 'the caller’s successor to stop')
+          }),
+        )
+        const restarted = yield* mao({ bundle: nextCommand, home: dirs.home, cwd: dirs.project, args: ['serve', 'restart'] })
+        assert.strictEqual(restarted.code, 0, `mao serve restart: ${restarted.stderr}${restarted.stdout}`)
+        assert.strictEqual((yield* readVersion).commit, nextCommit)
+        assert.include(restarted.stdout, `${before.version} (source ${oldCommit.slice(0, 12)}) → ${before.version} (source ${nextCommit.slice(0, 12)})`)
+      }),
+    120_000,
+  )
   live(
     'hands the port to a new server: the turn in flight finishes, the followed stream resumes once, and no process is left',
     () =>

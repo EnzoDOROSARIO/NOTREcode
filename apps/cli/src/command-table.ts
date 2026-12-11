@@ -386,9 +386,9 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   {
     path: 'serve restart',
     summary:
-      "Restart this home's `mao serve` on the installed build, interrupting nothing: the new server takes the port over, the old one finishes its turns. Prints a fresh one-use login link once it serves; --open opens it.",
-    target: local('asks the running `mao serve` for serve.restart, then waits until the new one serves and mints a login link'),
-    json: 'ServeRestarted',
+      "Restart this home's `mao serve` using this CLI's build, interrupting nothing: the new server takes the port over and the old one finishes its turns. Prints the version change and a fresh one-use login link; --open opens it.",
+    target: local('starts a takeover here, or asks the running server to start one with --same-binary, then waits until it serves'),
+    json: 'ServeRestarted plus previousVersion and nextVersion (strings or null)',
     replaces: ['serve.restart'],
     repl: false,
   },

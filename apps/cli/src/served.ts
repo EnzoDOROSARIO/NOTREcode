@@ -6,6 +6,7 @@ import { cliErrors, type CliFailure } from './errors.ts'
 import { projectPath } from './project.ts'
 import { serversOf } from './servers-config.ts'
 import { sharedServerSlots } from './shared-server/attach.ts'
+import { versionLabel } from './version.ts'
 
 /**
  * The address the running `mao serve` bound, recorded at `<home>/servers/served.json` when it starts. A one-shot
@@ -34,6 +35,9 @@ export const ServedAddress = Schema.Struct({
    * already serves from one an older build holds. Absent on a schema-2 record.
    */
   build: Schema.optionalKey(Schema.String),
+  hot: Schema.optionalKey(Schema.Boolean),
+  /** The version observed at boot, not the current HEAD of a checkout that may have moved. */
+  version: Schema.optionalKey(Schema.String),
 })
 export type ServedAddress = typeof ServedAddress.Type
 
@@ -61,11 +65,22 @@ const safeLeaveHint = "Restart without --safe or unset MAOCODE_SAFE to boot with
 /** Whether this process runs the recovery boot: the same provider read the runtime makes, so `--safe` and the variable agree. */
 const safeBoot: Effect.Effect<boolean> = Effect.map(configOption('MAOCODE_SAFE'), Option.match({ onNone: () => false, onSome: value => value !== '' }))
 
+const InstallationVersion = Schema.Struct({ version: Schema.String, commit: Schema.NullOr(Schema.String) })
+
+const versionOf = <A, E, R>(read: Effect.Effect<A, E, R>) =>
+  read.pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(InstallationVersion)),
+    Effect.map(found => (found.commit === null ? found.version : `${found.version} (source ${found.commit.slice(0, 12)})`)),
+    Effect.option,
+    Effect.timeoutOption('5 seconds'),
+    Effect.map(Option.flatten),
+  )
+
 /**
  * Records the bound address of this `mao serve`: a temporary neighbour named for this pid (two servers recording at once never
  * share one) renamed over the path, mode 0600, like the slot files.
  */
-const record = (options: { readonly home: string; readonly url: string }) =>
+const record = (options: { readonly home: string; readonly url: string; readonly hot?: boolean; readonly version?: string | undefined }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -83,6 +98,8 @@ const record = (options: { readonly home: string; readonly url: string }) =>
       safe,
       safeHint: safe ? safeLeaveHint : null,
       build,
+      hot: options.hot === true,
+      version: options.version ?? versionLabel,
     }
     yield* fs.writeFileString(`${file}.${String(host.pid)}.tmp`, JSON.stringify(address), { mode: 0o600 })
     yield* fs.rename(`${file}.${String(host.pid)}.tmp`, file)
@@ -158,6 +175,8 @@ export interface LiveServer {
   readonly url: string
   /** The build that recorded it; `undefined` on a record written before the stamp existed. */
   readonly build: string | undefined
+  readonly hot: boolean
+  readonly version: string | undefined
 }
 
 /** The live `mao serve` of this home, `None` when none recorded one or it no longer answers. */
@@ -174,7 +193,7 @@ const liveAddress = (home: string): Effect.Effect<Option.Option<LiveServer>, nev
     if (!(yield* host.isAlive(address.value.pid))) return Option.none<LiveServer>()
     const url = address.value.url.replace(/\/$/u, '')
     if (!(yield* answers(url))) return Option.none<LiveServer>()
-    return Option.some({ pid: address.value.pid, url, build: address.value.build })
+    return Option.some({ pid: address.value.pid, url, build: address.value.build, hot: address.value.hot === true, version: address.value.version })
   }).pipe(Effect.catchCause(() => Effect.succeed(Option.none<LiveServer>())))
 
 /** The live `mao serve` origin of this home, `None` when none recorded one or it no longer answers. */
@@ -400,6 +419,7 @@ export const served = {
   liveServer: liveAddress,
   recorded,
   record,
+  versionOf,
   forget,
   otherServers,
   whereRequestsWait,

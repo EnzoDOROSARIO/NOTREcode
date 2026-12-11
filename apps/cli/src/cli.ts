@@ -295,6 +295,10 @@ const serveInstall = Command.make(
 const serveRestartCommand = Command.make(
   'restart',
   {
+    sameBinary: Flag.Boolean('same-binary').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription('Use the running server’s entry and environment instead of this CLI’s.'),
+    ),
     open: Flag.Boolean('open').pipe(
       Flag.withDefault(false),
       Flag.withDescription('Open the one-use login link in the default browser once the new server serves.'),
@@ -303,7 +307,7 @@ const serveRestartCommand = Command.make(
   config =>
     run(
       () => import('./commands/serve-restart-client.ts'),
-      module => module.restartServe({ open: config.open }),
+      module => module.restartServe({ open: config.open, sameBinary: config.sameBinary }),
     ),
 ).pipe(described('serve restart'))
 

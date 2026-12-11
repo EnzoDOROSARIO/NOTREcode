@@ -187,7 +187,7 @@ describe('mao serve: a home that already serves', () => {
           `took ${url} over from pid ${String(currentRecord.pid)}`,
           'it says it took the server over, in one line',
         )
-        assert.match(yield* successor.output.text(), /#login=[\w-]{10,}/u, 'the takeover prints the one-use link too')
+        yield* eventually(successor.output.text(), text => /#login=[\w-]{10,}/u.test(text), 'the takeover to print its one-use link')
         assert.isTrue(Option.isSome(yield* first.child.exitCode.pipe(Effect.timeoutOption('30 seconds'))), 'the replaced server drained and exited')
         yield* successor.child.kill().pipe(Effect.ignore)
         assert.isTrue(Option.isSome(yield* successor.child.exitCode.pipe(Effect.timeoutOption('30 seconds'))), 'the successor stopped')

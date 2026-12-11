@@ -464,7 +464,8 @@ export const runServe = (options: ServeOptions) =>
             }
             // Record the address before announcing: `mao web login` in another terminal, a launcher or a test that reacts to
             // the printed URL must find where the page answers.
-            yield* served.record({ home: runtime.config.home, url: running.url })
+            const servedVersion = Option.getOrUndefined(yield* served.versionOf(kernel.invokeEncoded('installation.version', {})))
+            yield* served.record({ home: runtime.config.home, url: running.url, hot: options.hot === true, version: servedVersion })
             yield* announceEndpoints({ out, url: running.url, wsUrl: running.wsUrl })
             // The address is known now: `mao serve :7340` is what a system monitor should show, not `mao serve`.
             titleProcess(serveTitle(running.url))
@@ -477,7 +478,9 @@ export const runServe = (options: ServeOptions) =>
             yield* announce({ kernel, runtime, url: running.url, out, page: options.page ?? 'app', open: options.open === true, opener })
             return yield* Effect.raceFirst(
               Effect.scoped(whenStopped),
-              Effect.scoped(serveHandoff.whenHandedOff({ kernel, runtime, url: running.url, out, draining })),
+              Effect.scoped(
+                serveHandoff.whenHandedOff({ kernel, runtime, url: running.url, out, draining, hot: options.hot === true, version: servedVersion }),
+              ),
             ).pipe(
               Effect.ensuring(
                 Effect.gen(function* () {

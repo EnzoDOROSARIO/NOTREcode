@@ -2,11 +2,11 @@ import { Host, titleProcess } from '@maocode/host'
 import { contribute, CurrentInvocation, definePlugin, type KernelShape, Verdict, whenLoaded, withInvocation } from '@maocode/kernel'
 import { bootRecovery, type MaocodeConfig, recoveryConcurrency, type RuntimeShape } from '@maocode/runtime'
 import { RecoveryReport, runsStart } from '@maocode/runs/contracts'
-import { hotSinceVariable, ServeRestartFailed } from '@maocode/runtime-contracts/serve-restart'
-import { Clock, Config, Deferred, Duration, Effect, FileSystem, Option, Path, PubSub, Queue, Ref, Result, Schedule, Schema, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
+import { Config, Deferred, Duration, Effect, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Stream } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import type { OutputShape } from './output.ts'
 import { served } from './served.ts'
+import { startSuccessor } from './serve-successor.ts'
 
 /**
  * A `mao serve` restart that interrupts nothing (plans/03-harness.md "Zero-downtime `mao serve` restart", VISION 7.20).
@@ -156,12 +156,14 @@ const rollBack = (options: {
   readonly out: OutputShape
   readonly draining: Ref.Ref<boolean>
   readonly successor: number
+  readonly hot: boolean
+  readonly version: string | undefined
 }) =>
   Effect.gen(function* () {
     const home = options.runtime.config.home
     yield* options.runtime.rebind
     yield* served.reclaim(home)
-    yield* served.record({ home, url: options.url })
+    yield* served.record({ home, url: options.url, hot: options.hot, version: options.version })
     yield* Ref.set(options.draining, false)
     titleProcess(`mao serve :${portOf(options.url)}`)
     yield* options.out.status(
@@ -187,6 +189,8 @@ const whenHandedOff = (options: {
   readonly url: string
   readonly out: OutputShape
   readonly draining: Ref.Ref<boolean>
+  readonly hot: boolean
+  readonly version: string | undefined
 }) =>
   Effect.gen(function* () {
     const host = yield* Host
@@ -270,81 +274,6 @@ const recoverWhenGone = (options: { readonly kernel: KernelShape; readonly previ
     )
   }).pipe(Effect.withSpan('serve takeover recover'))
 
-/** `mao serve` as the running build starts it: the source entry in a checkout, the bundle's script, or the binary. */
-const serveWords = Effect.gen(function* () {
-  const host = yield* Host
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const entry = yield* path.fromFileUrl(new URL('./main.ts', import.meta.url)).pipe(Effect.option)
-  if (Option.isSome(entry) && (yield* fs.exists(entry.value).pipe(Effect.orElseSucceed(() => false)))) return [host.execPath, entry.value]
-  if (host.script !== undefined && /\.[cm]?[jt]s$/u.test(host.script) && !host.script.includes('/$bunfs/')) return [host.execPath, host.script]
-  return [host.execPath]
-})
-
-/** The environment a successor inherits: this server's, without the unset entries a snapshot may hold. */
-const inherited = (env: Readonly<Record<string, string | undefined>>) =>
-  Object.fromEntries(Object.entries(env).flatMap(([key, value]) => (value === undefined ? [] : [[key, value] as const])))
-
-/**
- * Starts `mao serve --takeover` on this server's address as a detached child, appending what it prints to
- * `<home>/logs/serve.log` by shell redirection (never a pipe: it outlives this process). Under the test owner pipe the
- * child inherits this server's stdin, so the launcher that owns this server owns its successor too.
- */
-const startSuccessor = (options: { readonly home: string; readonly url: string; readonly ownerPipe: boolean; readonly hot: boolean }) =>
-  Effect.gen(function* () {
-    const host = yield* Host
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const address = new URL(options.url)
-    const log = path.join(options.home, 'logs', 'serve.log')
-    yield* fs.makeDirectory(path.dirname(log), { recursive: true, mode: 0o700 })
-    const words = [
-      ...(yield* serveWords),
-      'serve',
-      '--takeover',
-      '--port',
-      address.port,
-      '--host',
-      address.hostname.replace(/^\[|\]$/gu, ''),
-      // A `--hot` server's successor keeps reloading: it is what the next save expects.
-      ...(options.hot ? ['--hot'] : []),
-    ]
-    const command = Result.getOrThrow(CommandLine.join(words, { format: 'posix' }))
-    const quotedLog = Result.getOrThrow(CommandLine.quote(log, { format: 'posix' }))
-    const env = inherited(yield* host.env)
-    if (options.hot) env[hotSinceVariable] = String(yield* Clock.currentTimeMillis)
-    const pid = yield* Effect.scoped(
-      Effect.gen(function* () {
-        const child = yield* spawner.spawn(
-          ChildProcess.make(`exec ${command} >>${quotedLog} 2>&1`, {
-            shell: '/bin/sh',
-            cwd: path.resolve('.'),
-            env,
-            extendEnv: false,
-            detached: true,
-            stdin: options.ownerPipe ? 'inherit' : 'ignore',
-            stdout: 'ignore',
-            stderr: 'ignore',
-            windowsHide: true,
-          }),
-        )
-        yield* child.unref
-        return Number(child.pid)
-      }),
-    )
-    return { previousPid: host.pid, nextPid: pid, url: options.url, log }
-  }).pipe(
-    Effect.mapError(
-      error =>
-        new ServeRestartFailed({
-          message: `the next \`mao serve\` could not be started: ${error.message}`,
-          hint: 'Check that the installation home is writable, then run `mao serve restart` again; this server keeps serving meanwhile.',
-        }),
-    ),
-    Effect.withSpan('serve restart start'),
-  )
-
 /**
  * `serve.restart` in the `mao serve` process (the runtime plugin defines it everywhere and answers "no server here"
  * elsewhere): start the successor on the address this server bound, once it is bound: a `--hot` core save made while this
@@ -371,7 +300,7 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
   })
   return Effect.gen(function* () {
     const url = yield* Deferred.await(options.address)
-    const started = yield* startSuccessor({ home: options.home, url, ownerPipe: options.ownerPipe, hot: options.hot })
+    const started = yield* startSuccessor({ home: options.home, url, previousPid: host.pid, ownerPipe: options.ownerPipe, hot: options.hot })
     yield* Effect.forkIn(watchSuccessor(started.nextPid), scope)
     return started
   }).pipe(Effect.provideContext(services), Effect.provideService(Host, host))

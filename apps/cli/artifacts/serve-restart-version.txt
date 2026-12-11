@@ -1,0 +1,10 @@
+2026-12-11 · cachyos · scratch installation, initial serve --port 0
+
+Built two separate Node entries with node apps/cli/build.ts --no-binaries
+and distinct test release stamps. Started old/mao.mjs, then ran
+node new/mao.mjs serve restart against the same scratch home.
+
+Built old: mao 0.0.3
+Built new: mao 0.0.3-d15-proof
+version: 0.0.3 → 0.0.3-d15-proof
+installation.version on the same ephemeral address: 0.0.3 → 0.0.3-d15-proof
