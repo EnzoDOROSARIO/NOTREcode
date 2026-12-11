@@ -82,6 +82,8 @@ export const TimelineItem = Schema.Union([
     quotes: Schema.Array(Quote),
     /** When it was posted (ms since the epoch): the message's time on hover. */
     at: Schema.Number,
+    /** Sent by this page and not acknowledged yet: drawn at once, marked as sending, instead of a bare "Working". */
+    pending: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.TaggedStruct('Prose', {
     key: Schema.String,
@@ -201,6 +203,14 @@ export interface TimelineInput {
   readonly seenThrough?: number
   /** `Extension` part kinds a plugin draws (`timeline.part:<kind>`): such a part stands for its message's text. */
   readonly partViews?: (kind: string) => boolean
+  /**
+   * This page's message on its way, before the server acknowledged it (creating a thread with its own workspace takes
+   * seconds): drawn as the last message, and no "Working" line while no run exists yet.
+   */
+  readonly sending?: {
+    readonly text: string
+    readonly files: ReadonlyArray<{ readonly name: string; readonly mediaType: string; readonly dataUrl: string }>
+  }
 }
 
 /** The loop stamps each step's message with `{ runId, step }` under this extension kind. */
@@ -460,8 +470,23 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
           at: 0,
         })
   }
+  const sending = input.sending
+  if (sending !== undefined)
+    shown.push({
+      _tag: 'User',
+      key: 'sending',
+      messageId: '',
+      author: undefined,
+      authorName: undefined,
+      text: sending.text,
+      steer: undefined,
+      files: sending.files.map(file => ({ uri: file.dataUrl, name: file.name, mediaType: file.mediaType, size: undefined })),
+      quotes: [],
+      at: 0,
+      pending: true,
+    })
   // A turn parked on a person does no work: the approval card is the one signal, not a "Working" clock beside it.
-  if (input.busy && input.waiting !== true && !TimelineRead.parked(input.toolStatus))
+  if (input.busy && sending === undefined && input.waiting !== true && !TimelineRead.parked(input.toolStatus))
     shown.push({
       _tag: 'Working',
       key: 'working',

@@ -41,6 +41,17 @@ const stamped = (seq: number, runId: string, step: number, text: string) =>
   ])
 
 describe('timeline', () => {
+  // Owner 2026-12-11: a new thread's first message waited 5–10 s for the thread's workspace, and the page showed only a
+  // bare "Working" with the words still in the composer.
+  it('draws a message on its way as the last message, sending, with no bare Working line', () => {
+    const drawn = rows(input({ busy: true, sending: { text: 'Fix the banner', files: [] } }))
+    assert.deepStrictEqual(
+      drawn.map(item => item._tag),
+      ['User'],
+    )
+    assert.deepInclude(drawn[0], { text: 'Fix the banner', pending: true })
+  })
+
   it('ends each finished agent turn with a footer row, not the one still running', () => {
     const messages = [
       message(1, me, [{ _tag: 'Text', text: 'One' }]),

@@ -1954,8 +1954,10 @@ export const Timeline = TimelineDef.make({
                     ]
                   : []),
                 ...(item.steer === undefined ? [] : [steerView(item.steer)]),
-                // A message of only annotations or files still copies: its payload carries them.
-                actionsView(item, 'user'),
+                // On its way: no message exists yet to copy or act on, and the line says so instead of a bare "Working".
+                ...(item.pending === true
+                  ? [h.p.class(styles.steerStatus).attr('data-part', 'message-sending').attr('role', 'status').children('Sending…')]
+                  : [actionsView(item, 'user')]),
               ),
           ]
         }

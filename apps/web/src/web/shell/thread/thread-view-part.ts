@@ -41,7 +41,17 @@ import { ThreadAccess, ThreadRights } from './thread-rights.ts'
 import { pageRegistry } from '../page-registry.ts'
 import { ToolViews } from '@maocode/runtime-contracts/tool-view'
 import { directStreams, makeKeptStreams } from '../../kept-streams.ts'
-import { CallGroups, type Item, type SteerStatus, timelineItems, timelinePage, TimelineRead, windowItems, type ToolRow } from '../../timeline.ts'
+import {
+  CallGroups,
+  type Item,
+  type SteerStatus,
+  type TimelineInput,
+  timelineItems,
+  timelinePage,
+  TimelineRead,
+  windowItems,
+  type ToolRow,
+} from '../../timeline.ts'
 import type { MarkOwner } from '@maocode/web-plugin/find-marks'
 import { FindInThread, FindKind, FindMatch } from '../../find-in-thread.ts'
 import { Attachments, maxPending, Pending, PickedFile } from '../../views/attachments.ts'
@@ -1344,8 +1354,8 @@ const itemsOf = (model: ThreadViewModel) => (model.scrub !== null && model.scrub
 const replayItemsOf = (model: ThreadViewModel, scrub: ThreadReplayState) =>
   liveItemsOf({ ...model, messages: ThreadReplays.transcript(scrub), live: idleStep, toolStatus: {}, busy: false, steers: {} })
 
-const liveItemsOf = (model: ThreadViewModel) =>
-  timelineItems({
+const liveItemsOf = (model: ThreadViewModel) => {
+  const input: TimelineInput = {
     messages: model.messages,
     live: model.live,
     runId: model.runId,
@@ -1361,7 +1371,18 @@ const liveItemsOf = (model: ThreadViewModel) =>
     partViews: kind => pageRegistry.slotItems(`timeline.part:${kind}`).length > 0,
     foldsOpen: model.foldsOpen,
     seenThrough: model.seen.thread === model.threadId ? model.seen.seq : 0,
-  })
+  }
+  const sending = pendingSend(model)
+  return timelineItems(sending === null ? input : { ...input, sending })
+}
+
+/**
+ * A message this page sent that no run has taken yet: a new thread waits seconds for its workspace before the message
+ * lands (owner 2026-12-11), so it shows at once, marked as sending, instead of a bare "Working". A steer joins a
+ * running turn and is drawn by its own status.
+ */
+const pendingSend = (model: ThreadViewModel) =>
+  model.sending === null || model.runId !== '' ? null : { text: model.sending.draft.trim(), files: model.sending.files }
 
 /** A press that arrived while the composer read files waits for them, instead of sending the words alone. */
 const heldFrom = (model: ThreadViewModel, held: ThreadViewModel['held']): ThreadViewStep => only({ ...model, held })
@@ -1385,6 +1406,23 @@ const sendingFrom = (model: ThreadViewModel, files: ThreadViewModel['pending'] =
   sending: { draft: model.draft, files },
   guard: null,
 })
+
+/**
+ * A send that starts a turn (not a steer into one): the message shows in the timeline at once (`pendingSend`), so the
+ * composer empties instead of holding the same words and pictures beside it; a send that fails puts them back.
+ */
+const sendingFresh = (model: ThreadViewModel): ThreadViewModel => ({ ...sendingFrom(model, model.pending), draft: '', pending: [] })
+
+/** A send that did not land: its words and pictures go back into the composer, before whatever was typed since. */
+const restoredFrom = (model: ThreadViewModel): ThreadViewModel => {
+  const sent = model.sending
+  if (sent === null) return model
+  return {
+    ...model,
+    draft: model.draft.trim() === '' || sent.draft === '' ? `${sent.draft}${model.draft}` : `${sent.draft}\n${model.draft}`,
+    pending: [...sent.files, ...model.pending.filter(file => !sent.files.includes(file))],
+  }
+}
 
 /**
  * What the person typed into the field between Send and its acknowledgement: the field still holds the sent text, so
@@ -1487,7 +1525,7 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
   // A new thread keeps its files pending until it exists; `CreatedThread` sends them.
   if (model.threadId === '')
     return {
-      model: { ...sendingFrom(model, model.pending), busy: true, elsewhere: null },
+      model: { ...sendingFresh(model), busy: true, elsewhere: null },
       commands: [
         CreateThread.make({
           text,
@@ -1501,7 +1539,7 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
     }
   return {
     // The previous run is over: a run id set again means this send's run, or another page's that won the revision.
-    model: { ...sendingFrom(model, model.pending), busy: true, runId: '' },
+    model: { ...sendingFresh(model), busy: true, runId: '' },
     commands: [
       SendMessage.make({
         threadId: model.threadId,
@@ -1892,7 +1930,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
             effort: model.effort,
             route: model.route,
             keepRoute: true,
-            files: model.pending,
+            files: model.sending?.files ?? model.pending,
             correlationId: message.correlationId,
           }),
         ],
@@ -2189,7 +2227,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return only({ ...model, busy: false })
     case 'SendFailed':
       return only({
-        ...(message.posted ? sentFrom(model) : model),
+        ...(message.posted ? sentFrom(model) : restoredFrom(model)),
         sending: null,
         busy: model.busy && model.runId !== '',
         error: message.message,

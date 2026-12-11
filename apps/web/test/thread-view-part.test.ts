@@ -409,7 +409,9 @@ describe('thread view attachments', () => {
     const next = send(model, { _tag: 'Submitted' })
     assert.strictEqual(next.commands[0]?.name, 'SendMessage')
     assert.deepInclude(argsOf(next.commands[0]), { text: '', files: [dot] })
-    assert.deepStrictEqual(next.model.pending, [dot], 'the tray holds them until the server saved the message')
+    // The message shows at once in the timeline, marked as sending, so the tray empties instead of holding them beside it.
+    assert.deepStrictEqual(next.model.pending, [])
+    assert.deepStrictEqual(next.model.sending?.files, [dot])
     assert.deepStrictEqual(send(next.model, { _tag: 'StartedRun', runId: 'run-1' }).model.pending, [])
     assert.deepStrictEqual(send({ ...model, pending: [] }, { _tag: 'Submitted' }).commands, [], 'nothing to send')
   })
@@ -437,7 +439,7 @@ describe('thread view attachments', () => {
     })
     const sent = send(created.model, { _tag: 'CreatedThread', threadId: 't9', title: 'dot.png', text: '', correlationId: '' })
     assert.deepInclude(argsOf(sent.commands[0]), { threadId: 't9', text: '', files: [dot] })
-    assert.deepStrictEqual(sent.model.pending, [dot], 'the tray holds them until the new thread’s first message is saved')
+    assert.deepStrictEqual(sent.model.pending, [], 'the tray emptied on send: the pending message carries them')
     assert.deepStrictEqual(send(sent.model, { _tag: 'StartedRun', runId: 'run-1' }).model.pending, [])
   })
 
