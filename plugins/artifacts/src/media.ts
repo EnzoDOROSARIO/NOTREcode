@@ -72,7 +72,13 @@ const pairsOf = (items: ReadonlyArray<MediaDraft>): ReadonlyArray<MediaDraft> =>
 }
 
 /** What one message carries or names, in the order it does, once per uri. */
-const itemsOf = (input: { readonly thread: Thread; readonly message: Message; readonly turn: number }): ReadonlyArray<MediaDraft> => {
+const itemsOf = (input: {
+  readonly thread: Thread
+  readonly message: Message
+  readonly turn: number
+  /** Workspace matches for the image patterns the message names, by the pattern as written. */
+  readonly expand?: ReadonlyMap<string, ReadonlyArray<string>> | undefined
+}): ReadonlyArray<MediaDraft> => {
   const message = input.message
   const seen = new Set<string>()
   const drafts: Array<MediaDraft> = []
@@ -102,19 +108,30 @@ const itemsOf = (input: { readonly thread: Thread; readonly message: Message; re
     if (part._tag === 'AttachmentRef') add({ uri: part.uri, name: part.name ?? part.uri, mediaType: part.mediaType, source: 'attachment' })
     if (part._tag === 'ToolResult' && !part.isError)
       Option.map(storedResult(part.output), stored => add({ uri: stored.uri, mediaType: stored.mediaType, name: stored.name ?? stored.uri, source: 'stored' }))
-    if (part._tag === 'Text')
+    if (part._tag === 'Text') {
       for (const image of InlineRefs.imagesOf(part.text).filter(each => !copied.has(each.uri)))
         add({ uri: image.uri, name: image.name, mediaType: null, source: 'named' })
+      // A glob or brace names the files it matches, never itself: only what the workspace actually holds becomes an item.
+      for (const pattern of InlineRefs.imagePatternsOf(part.text))
+        for (const path of input.expand?.get(pattern) ?? []) {
+          const image = InlineRefs.imageOf(path)
+          if (image !== null) add({ uri: image.uri, name: image.name, mediaType: null, source: 'named' })
+        }
+    }
   }
   return pairsOf(drafts)
 }
 
 /** Every item of one thread's messages (oldest first, as read), each with its turn: the person messages up to it. */
-const threadMedia = (input: { readonly thread: Thread; readonly messages: ReadonlyArray<Message> }): ReadonlyArray<MediaDraft> => {
+const threadMedia = (input: {
+  readonly thread: Thread
+  readonly messages: ReadonlyArray<Message>
+  readonly expand?: ReadonlyMap<string, ReadonlyArray<string>> | undefined
+}): ReadonlyArray<MediaDraft> => {
   let turn = 0
   return input.messages.flatMap(message => {
     if (message.author.kind === 'human') turn += 1
-    return itemsOf({ thread: input.thread, message, turn })
+    return itemsOf({ thread: input.thread, message, turn, expand: input.expand })
   })
 }
 

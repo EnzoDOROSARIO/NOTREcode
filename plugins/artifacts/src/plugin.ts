@@ -8,6 +8,7 @@ import {
   type Participant,
   resolveIdPrefix,
   whenLoaded,
+  withInvocation,
 } from '@maocode/kernel'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { serveUiFolder } from '@maocode/docklayout/serve-ui'
@@ -58,6 +59,8 @@ import { ArtifactLocalSource, makeLocalSource } from './local-source.ts'
 import { modelsAttachments } from './model-attachments.ts'
 import { ArtifactsOptions, resolveOptions, type S3Options, s3TargetOf } from './options.ts'
 import { Reveal } from '@maocode/tools-core/reveal'
+import { fsGlob } from '@maocode/tools-core/contracts'
+import { InlineRefs } from '@maocode/web-plugin/inline-refs'
 import { s3ArtifactStore } from './s3-store.ts'
 import { isTextual, sniffMediaType } from './sniff.ts'
 import { type Loaded, loadSource } from './sources.ts'
@@ -569,6 +572,40 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           return messages
         })
 
+      /**
+       * Workspace matches for the image patterns a thread's messages name, keyed by the pattern as written: a brace or
+       * glob is expanded in that thread's workspace (`fs.glob`, so .gitignore and the resolver apply) and dropped when
+       * nothing can expand it. A message's `*.png` never becomes a card titled `*.png`.
+       */
+      const expansionsOf = (thread: string, messages: ReadonlyArray<Message>) =>
+        Effect.gen(function* () {
+          const patterns = [
+            ...new Set(messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? InlineRefs.imagePatternsOf(part.text) : [])))),
+          ]
+          if (patterns.length === 0) return new Map<string, ReadonlyArray<string>>()
+          const invocation = yield* CurrentInvocation
+          const inThread = { ...invocation, scope: { ...invocation.scope, thread } }
+          const matched = yield* Effect.forEach(
+            patterns,
+            pattern =>
+              invoke(fsGlob, { pattern, limit: mediaPatternLimit }).pipe(
+                withInvocation(inThread),
+                Effect.map(result => [pattern, result.paths] as const),
+                // No file tools here (a worker, a page-only host): the pattern drops instead of drawing a card it cannot read.
+                Effect.orElseSucceed((): readonly [string, ReadonlyArray<string>] => [pattern, []]),
+              ),
+            { concurrency: 4 },
+          )
+          return new Map(matched)
+        })
+
+      /** A thread's items, with the patterns its messages name expanded against that thread's workspace. */
+      const draftsOf = (thread: Thread) =>
+        Effect.gen(function* () {
+          const messages = yield* messagesOf(thread.id)
+          return MediaIndex.threadMedia({ thread, messages, expand: yield* expansionsOf(thread.id, messages) })
+        })
+
       /** A draft with its pixel size and a handle a page may fetch: stored files only; an http(s) image is its own URL. */
       const filled = (draft: MediaDraft) =>
         Effect.gen(function* () {
@@ -588,11 +625,8 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           thread =>
             input.thread === undefined
               ? // Across threads, one the caller may not read lends nothing instead of failing the whole view.
-                messagesOf(thread.id).pipe(
-                  Effect.map(messages => MediaIndex.threadMedia({ thread, messages })),
-                  Effect.orElseSucceed((): ReadonlyArray<MediaDraft> => []),
-                )
-              : messagesOf(thread.id).pipe(Effect.map(messages => MediaIndex.threadMedia({ thread, messages }))),
+                draftsOf(thread).pipe(Effect.orElseSucceed((): ReadonlyArray<MediaDraft> => []))
+              : draftsOf(thread),
           { concurrency: 4 },
         )
         const sorted = MediaIndex.newestFirst(perThread.flat().filter(MediaIndex.keep(input)))
@@ -804,6 +838,9 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
 /** How many threads the all-threads view reads (the most recently updated), and how many 500-message pages per thread. */
 const mediaThreads = 200
 const mediaPagesPerThread = 20
+
+/** How many files one image pattern in a message may add: a `*.png` in a big workspace stays a sample, not the whole tree. */
+const mediaPatternLimit = 24
 
 /** The config fields only: `root`, `baseDir`, `expose`, `localParticipant` and `dns` come from the runtime, not from config. */
 const configOf = (options: ArtifactsPluginOptions): ArtifactsOptions => ({

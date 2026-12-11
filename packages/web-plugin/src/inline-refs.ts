@@ -37,6 +37,8 @@ const videoExtension = /\.(?:mp4|webm|mov|m4v)$/i
 /** `artifact:sha256:<hex>` as the store writes it, or any other id of eight or more word characters. */
 const artifactUri = /^artifact:(?:sha256:[0-9a-f]{8,64}|[\w-]{8,})$/
 const tokenRef = /^([a-z][a-z0-9-]*):([A-Za-z0-9](?:[\w.@/+-]*[\w@])?)$/
+/** A shell wildcard or brace: what makes a token a pattern to expand, never a file to read. */
+const globPart = /[*?[\]{}]/u
 
 /**
  * The refs a plain run of text holds, as one capturing group so `split` keeps them: an image URL, an artifact uri, an
@@ -86,6 +88,8 @@ const mediaRefOf = (raw: string, extension: RegExp, spaces: boolean): { readonly
   if (artifactUri.test(uri)) return { uri, name: uri }
   if (!extension.test(uri.replace(/[?#].*$/u, ''))) return null
   if (/^https?:\/\//iu.test(uri)) return { uri, name: nameOf(uri) }
+  // A shell glob or brace names candidates, not a file: only an expansion against the workspace may turn it into images.
+  if (globPart.test(uri)) return null
   // Any other scheme (`data:`, `javascript:`) is never read.
   return scheme.test(uri) ? null : { uri, name: nameOf(uri) }
 }
@@ -106,6 +110,18 @@ const embedOf = (alt: string, target: string): Embed | null => {
   return video === null || video.uri.startsWith('artifact:') ? null : { kind: 'video', ...video, alt }
 }
 
+/**
+ * A local image pattern a message names (`*.png`, `shots/{a,b}.png`): a shell wildcard or brace ending in an image
+ * extension, never a URL or an artifact uri. The media index expands these against the workspace; whatever cannot
+ * expand drops them rather than drawing an unreadable card.
+ */
+const imagePatternOf = (candidate: string): string | null => {
+  const uri = candidate.trim()
+  if (uri === '' || /\s/u.test(uri) || !globPart.test(uri)) return null
+  if (artifactUri.test(uri) || /^[a-z][a-z0-9+.-]*:/iu.test(uri)) return null
+  return imageExtension.test(uri.replace(/[?#].*$/u, '')) ? uri : null
+}
+
 /** What one code span or bare match is: an image, a `<scheme>:<value>` token, or nothing (it stays text). */
 const inlineRefOf = (text: string): InlineRef | null => {
   const image = imageRefOf(text)
@@ -114,23 +130,38 @@ const inlineRefOf = (text: string): InlineRef | null => {
   return token === null ? null : { _tag: 'Token', scheme: token[1] ?? '', value: token[2] ?? '' }
 }
 
+/** Each candidate an inline ref could name, in order: a code span's text, an embed's or a link's target, a bare token. */
+const forEachCandidate = (text: string, visit: (candidate: string) => void): void => {
+  for (const piece of text.split(inlineToken)) {
+    if (piece.length > 2 && piece.startsWith('`') && piece.endsWith('`')) visit(piece.slice(1, -1))
+    else if (embedToken.test(piece)) visit(embedToken.exec(piece)?.[2] ?? '')
+    else if (linkToken.test(piece)) visit(linkToken.exec(piece)?.[2] ?? '')
+    // `split` puts the captured refs at the odd indexes.
+    else piece.split(bareRef).forEach((part, index) => (index % 2 === 1 ? visit(part) : undefined))
+  }
+}
+
 /**
  * Every image a message names, in the order it names them, once each: Markdown links, code spans and bare paths or
  * URLs. The thread view adds them to what the gallery walks.
  */
 const imageRefsOf = (text: string): ReadonlyArray<{ readonly uri: string; readonly name: string }> => {
   const found = new Map<string, string>()
-  const add = (ref: InlineRef | null) => {
+  forEachCandidate(text, candidate => {
+    const ref = inlineRefOf(candidate)
     if (ref?._tag === 'Image' && !found.has(ref.uri)) found.set(ref.uri, ref.name)
-  }
-  for (const piece of text.split(inlineToken)) {
-    if (piece.length > 2 && piece.startsWith('`') && piece.endsWith('`')) add(inlineRefOf(piece.slice(1, -1)))
-    else if (embedToken.test(piece)) add(imageRefOf(embedToken.exec(piece)?.[2] ?? ''))
-    else if (linkToken.test(piece)) add(imageRefOf(linkToken.exec(piece)?.[2] ?? ''))
-    // `split` puts the captured refs at the odd indexes.
-    else piece.split(bareRef).forEach((part, index) => add(index % 2 === 1 ? inlineRefOf(part) : null))
-  }
+  })
   return [...found].map(([uri, name]) => ({ uri, name }))
+}
+
+/** Every local image pattern a message names, in order, once each: what the media index expands against the workspace. */
+const imagePatternsOf = (text: string): ReadonlyArray<string> => {
+  const found = new Set<string>()
+  forEachCandidate(text, candidate => {
+    const pattern = imagePatternOf(candidate)
+    if (pattern !== null) found.add(pattern)
+  })
+  return [...found]
 }
 
 /** Every `![alt](target)` a text shows in place, in order, once per uri: what the thread view reads before it draws. */
@@ -174,4 +205,6 @@ export class InlineRefs {
   static readonly imageOf = imageRefOf
   static readonly of = inlineRefOf
   static readonly imagesOf = imageRefsOf
+  /** The local image patterns a message names, for an expansion against the workspace (the media index). */
+  static readonly imagePatternsOf = imagePatternsOf
 }

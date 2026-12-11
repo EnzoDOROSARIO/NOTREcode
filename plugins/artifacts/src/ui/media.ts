@@ -52,11 +52,15 @@ const Order = Schema.Literals(['chat', 'newest'])
 
 export const mediaUrl = PanelUrl.make({
   plugin: 'artifacts',
-  fields: { sender: SenderFilter, kind: KindFilter, thread: Schema.String, order: Order, open: Schema.String },
-  defaults: { sender: '', kind: '', thread: '', order: 'chat', open: '' },
+  fields: { sender: SenderFilter, kind: KindFilter, thread: Schema.String, order: Order, open: Schema.String, removed: Schema.String },
+  defaults: { sender: '', kind: '', thread: '', order: 'chat', open: '', removed: '' },
 })
 
-const UrlValues = Schema.Struct({ sender: SenderFilter, kind: KindFilter, thread: Schema.String, order: Order, open: Schema.String })
+const UrlValues = Schema.Struct({ sender: SenderFilter, kind: KindFilter, thread: Schema.String, order: Order, open: Schema.String, removed: Schema.String })
+
+/** The items this panel removed from its list, as the address bar carries them: one `thread\nuri` per item, JSON. */
+const removedKeys = (text: string): ReadonlyArray<string> =>
+  Option.getOrElse(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)))(text), () => [])
 
 export const MediaMessage = UiSchema.TaggedEnum({
   Loaded: { instance: Schema.String, scope: Schema.String, items: Schema.Array(MediaItemSchema) },
@@ -78,6 +82,8 @@ export const MediaMessage = UiSchema.TaggedEnum({
   Thumbs: { read: Schema.Record(Schema.String, Schema.String), failed: Schema.Record(Schema.String, Schema.String) },
   Refreshed: {},
   Settled: {},
+  /** Take one card out of this panel's list (`thread\nuri`): a file that cannot be read stays out until its link is gone. */
+  RemoveAsked: { id: Schema.String },
   Failed: { message: Schema.String },
 })
 type MediaMessage = typeof MediaMessage.Type
@@ -207,6 +213,8 @@ const Model = Schema.Struct({
   unreadable: Schema.Record(Schema.String, Schema.String),
   /** Path images asked for and not answered yet. */
   asked: Schema.Array(Schema.String),
+  /** The cards this panel removed, by `thread\nuri`. */
+  removed: Schema.Array(Schema.String),
   notice: Schema.String,
   error: Schema.String,
 })
@@ -231,6 +239,7 @@ const placeOf = (item: MediaItem) => Number(item.id.slice(item.id.lastIndexOf(':
 /** The items the filters keep, oldest first: the order the grid groups them in. */
 const visibleOf = (model: Model): ReadonlyArray<MediaItem> =>
   model.items
+    .filter(item => !model.removed.includes(thumbKey(item)))
     .filter(
       item =>
         (model.kind === '' || item.kind === model.kind) &&
@@ -419,6 +428,11 @@ const styles = {
     color: 'fg-inverse',
     fontSize: '2xs',
     lineHeight: 'tight',
+  }),
+  // A file the panel could not read is a card of its own: the reason, and the one way to take it out of this list.
+  unreadableTile: css.class({
+    cursor: 'default',
+    _hover: { borderColor: 'border' },
   }),
   // A screenshot's top is where its title bar and header are: crop from the bottom.
   image: css.class({ display: 'block', width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top' }),
@@ -654,6 +668,7 @@ const initial: Model = {
   thumbs: {},
   unreadable: {},
   asked: [],
+  removed: [],
   notice: '',
   error: '',
 }
@@ -699,7 +714,7 @@ export const MediaNoDeps = Def.make({
       return wanted.length === 0 ? $.set(next) : $.set(next).run(LoadThumbs.make({ wanted }))
     },
     ReadUrl: ($, { values }) => {
-      const { next, wanted } = withThumbs({ ...$.model, ...values })
+      const { next, wanted } = withThumbs({ ...$.model, ...values, removed: removedKeys(values.removed) })
       return wanted.length === 0 ? $.set(next) : $.set(next).run(LoadThumbs.make({ wanted }))
     },
     PickedSender: ($, { value }) => {
@@ -765,6 +780,15 @@ export const MediaNoDeps = Def.make({
       return wanted.length === 0 ? $.set(next) : $.set(next).run(LoadThumbs.make({ wanted }))
     },
     Refreshed: $ => $.evolve({ error: '' }).run(LoadMedia.make()),
+    // A person took a card out of this panel's list: the address carries the removal, so a reload keeps it out.
+    RemoveAsked: ($, { id }) => {
+      const item = $.model.items.find(each => each.id === id)
+      if (item === undefined) return $.evolve({})
+      const key = thumbKey(item)
+      if ($.model.removed.includes(key)) return $.evolve({})
+      const removed = [...$.model.removed, key]
+      return $.evolve({ removed, open: $.model.open === id ? '' : $.model.open }).run(mediaUrl.save({ removed: JSON.stringify(removed) }, 'push'))
+    },
     Settled: $ => $.evolve({}),
     Failed: ($, { message }) => $.evolve({ error: message, loaded: true }),
   },
@@ -792,7 +816,7 @@ const pictureOf = Def.fragment((h, model: Model, item: MediaItem) => {
       .class(styles.plain)
       .attr('data-media-unreadable', item.id)
       .attr('data-tip', why)
-      .children(h.span.class(styles.plainName).children(item.name), h.span.class(styles.plainNote).children('Cannot read this file'))
+      .children(h.span.class(styles.plainName).children(item.name), h.span.class(styles.plainNote).children(`Cannot read this file: ${why}`))
   if (src === '') return h.span.class(styles.image).attr('data-media-pending', item.id)
   return h.img.class(styles.image).attr('src', src).attr('alt', '').attr('loading', 'lazy').attr('decoding', 'async').attr('draggable', 'false')
 })
@@ -824,6 +848,29 @@ const tileView = Def.fragment((h, model: Model, tile: Tile) => {
       )
   const item = tile.item
   const ratio = isPicture(item) ? ratioOf(item) : 4 / 3
+  const why = isPicture(item) ? model.unreadable[thumbKey(item)] : undefined
+  // A missing or refused file cannot open a viewer: the card says why and offers to leave this panel's list.
+  if (why !== undefined)
+    return h.div
+      .key(item.id)
+      .attr('data-media-tile', item.id)
+      .attr('data-media-kind', item.kind)
+      .attr('data-media-unreadable-card', '')
+      .attr('data-media-unreadable', item.id)
+      .attr('data-tip', why)
+      .attr('style', `--media-ratio:${ratio.toFixed(3)}`)
+      .class(`${styles.tile} ${styles.singleTile} ${styles.unreadableTile}`)
+      .children(
+        h.span.class(styles.plain).children(
+          h.span.class(styles.plainName).children(item.name),
+          h.span.class(styles.plainNote).children(`Cannot read this file: ${why}`),
+          Button(h, { props: { type: 'button' }, onPress: MediaMessage.RemoveAsked({ id: item.id }) })
+            .attr('data-media-remove', item.id)
+            .class(buttonClasses.ghostSm)
+            .children('Remove from media'),
+        ),
+        captionOf(h, item),
+      )
   return h.button
     .key(item.id)
     .attr('type', 'button')

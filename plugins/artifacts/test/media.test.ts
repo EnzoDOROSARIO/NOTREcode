@@ -3,7 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, Verdict, withInvocation } from '@maocode/kernel'
 import { agent } from '@maocode/kernel-test/invocation'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { Effect, Exit } from 'effect'
+import { toolsCoreFsPlugin } from '@maocode/tools-core/fs'
+import { Effect, Exit, FileSystem, Path } from 'effect'
 import { artifactsMedia, artifactsPut } from '../src/contracts.ts'
 import { alice, artifactsKernel, pngBase64, scratch } from './harness.ts'
 
@@ -83,6 +84,33 @@ describe('artifacts.media', () => {
         'two pages are the whole list, in order, once each',
       )
       assert.isNull(rest.next)
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('expands the image patterns a message names against the workspace, and drops one that matches nothing (r84)', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      yield* fs.makeDirectory(path.join(dir.dir, 'shots'), { recursive: true })
+      yield* fs.writeFileString(path.join(dir.dir, 'shots', '01-appearance-desktop.png'), 'a')
+      yield* fs.writeFileString(path.join(dir.dir, 'shots', '02-hover-prev.png'), 'b')
+      const kernel = yield* artifactsKernel({ scratch: dir, providers: [toolsCoreFsPlugin({ root: dir.dir })] })
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'Shots' })
+      yield* kernel.invoke(messagesSend, {
+        thread: thread.id,
+        parts: [{ _tag: 'Text', text: 'Took `shots/{01-appearance-desktop,02-hover-prev}.png` and `shots/*.webp`, missing `shots/gone.png`.' }],
+      })
+      const media = yield* kernel.invoke(artifactsMedia, { thread: thread.id })
+      assert.deepStrictEqual(
+        media.items.map(item => item.name),
+        ['gone.png', '01-appearance-desktop.png', '02-hover-prev.png'],
+        'the brace expands to the files it names; the pattern that matches nothing is dropped; a plain missing file stays',
+      )
+      assert.isFalse(
+        media.items.some(item => /[{*]/u.test(item.name)),
+        'no card is titled with the pattern itself',
+      )
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

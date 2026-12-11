@@ -145,6 +145,22 @@ describe('what a message names', () => {
     )
   })
 
+  /** Owner round 84: a glob or brace names candidates, not a file. It is expanded against the workspace or dropped. */
+  it('never reads a shell glob or brace as an image, and lists it as a pattern to expand', () => {
+    assert.deepStrictEqual(InlineRefs.imagesOf('`*.png` and `shots/{01-a,02-b}.png` and [x](art/{a,b}/c.png)'), [])
+    assert.deepStrictEqual(InlineRefs.imagePatternsOf('`*.png` and `shots/{01-a,02-b}.png` and [x](art/{a,b}/c.png)'), [
+      '*.png',
+      'shots/{01-a,02-b}.png',
+      'art/{a,b}/c.png',
+    ])
+    // A real file, a URL with a query and an artifact uri stay images: only the wildcard makes a pattern.
+    assert.deepStrictEqual(InlineRefs.imagesOf('`shots/a.png` `https://x.dev/c.gif?w=2`'), [
+      { uri: 'shots/a.png', name: 'a.png' },
+      { uri: 'https://x.dev/c.gif?w=2', name: 'c.gif' },
+    ])
+    assert.deepStrictEqual(InlineRefs.imagePatternsOf('a plate file: shots/a.png'), [])
+  })
+
   it.effect('draws a claimed token and every image through the refs, and keeps what nobody claims as written', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(RefProse, {

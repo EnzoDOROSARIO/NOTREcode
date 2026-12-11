@@ -171,6 +171,28 @@ describe('the Media panel', () => {
     }),
   )
 
+  it.effect('an unreadable file says why, and Remove from media keeps it out of this panel (r84)', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MediaNoDeps, {})
+      s.resolve(mediaUrl.reading, mediaUrl.defaults)
+        .resolve(LoadMedia, loaded('thread-a', threadA))
+        .resolve(ScrollToNewest, MediaMessage.Settled())
+        .resolve(LoadThumbs, MediaMessage.Thumbs({ read: {}, failed: { 'thread-a\ndocs/phone.png': 'the file is gone' } }))
+        .expect(Locator.attr('data-media-unreadable-card'))
+        .toExist()
+        .expect(Locator.text('Cannot read this file: the file is gone'))
+        .toExist()
+        .expect(Locator.attr('data-media-tile'))
+        .toHaveCount(3)
+        .click(Locator.attr('data-media-remove', 'm3:0'))
+        .resolve(mediaUrl.writing, undefined)
+        .expect(Locator.attr('data-media-tile', 'm3:0'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-media-tile'))
+        .toHaveCount(2)
+    }),
+  )
+
   it.effect('a link names the filters, the order and the open item, and a panel with no thread is All media', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MediaNoDeps, {})
