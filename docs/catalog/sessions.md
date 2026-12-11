@@ -3,15 +3,15 @@ readme: plugins/sessions/README.md
 recordings: apps/cli/artifacts/sessions-sources.txt, apps/cli/artifacts/sessions-search.txt, apps/cli/artifacts/sessions-show.txt
 ---
 
-A searchable local archive of your Claude Code, Codex, opencode and pi sessions plus maocode threads, in one full-text index.
+A searchable local archive of your Claude Code, Codex, opencode and pi sessions plus NOTREcode threads, in one full-text index.
 
 ## Use cases
 
 1. **Find that Claude Code session**: `mao sessions search "migration"` searches every harness at once.
-2. **Import a session as a thread**: `sessions.import` continues an old Codex session in maocode.
+2. **Import a session as a thread**: `sessions.import` continues an old Codex session in NOTREcode.
 
 ## Key settings
 
-1. `sessions.sources`: each source (`claude`, `codex`, `opencode`, `pi`, `maocode`) with `enabled` and extra `roots`; maocode threads are indexed by default, other tools opt in.
+1. `sessions.sources`: each source (`claude`, `codex`, `opencode`, `pi`, `maocode`) with `enabled` and extra `roots`; NOTREcode threads are indexed by default, other tools opt in.
 2. `sessions.home`: replaces `HOME` when finding the harnesses' session directories.
 3. `sessions.batchSize`: sessions indexed per batch (20), so a search never waits for a full index.

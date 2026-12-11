@@ -3,7 +3,7 @@ readme: plugins/agent-runtimes/README.md
 recordings: apps/cli/artifacts/threads-tree-handoff.txt
 ---
 
-Claude Code and OpenAI Codex as maocode agents: turns run through the official CLIs, on the accounts ai-accounts selects, in the same thread, workspace and durable run as the native agent.
+Claude Code and OpenAI Codex as NOTREcode agents: turns run through the official CLIs, on the accounts ai-accounts selects, in the same thread, workspace and durable run as the native agent.
 
 ## Use cases
 

@@ -43,7 +43,7 @@ empty environment) and read files.
 | Package, Plugin, App READMEs         | each `packages/*/README.md`, `plugins/*/README.md`, `apps/*/README.md`                                                                                                                                                                                                                                                                                                               |
 | `/reference/schemas/<id>.input.json` | the JSON Schemas `tools.list` publishes (site only)                                                                                                                                                                                                                                                                                                                                  |
 
-## Setting maocode up from outside it
+## Setting NOTREcode up from outside it
 
 1. **The plugin catalog** has one page per built-in: what it is for, on or off by default (and the command that flips
    it), real use cases, the screenshots its browser tests take and its recorded CLI sessions as terminal blocks, then

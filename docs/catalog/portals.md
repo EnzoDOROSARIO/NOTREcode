@@ -14,7 +14,7 @@ so nothing public is opened by accident. Off by default, because enabling it let
 2. **Give a paired installation the same page**: `mao portals link <id>` prints a `mao-portal:…` link carrying the
    owner's relay address; `mao portals attach <link>` serves it locally at `http://<id>.portal.localhost:<port>` (and a
    `127.0.0.1` form for curl and Safari) over the relay's end-to-end encrypted `portal` channel.
-3. **A browser session that cannot touch maocode**: `portals.ticket` mints a single-use, 60-second
+3. **A browser session that cannot touch NOTREcode**: `portals.ticket` mints a single-use, 60-second
    `/__mao_portal/enter?t=…` URL; the exchange sets an `HttpOnly; SameSite=Lax` `mao_portal_<id>` cookie and every later
    request is forwarded as that viewer. The harness's own session and cookies never reach the app.
 4. **Close or let it expire instead of remembering**: `mao portals close <id> --confirm` ends every open channel at once;

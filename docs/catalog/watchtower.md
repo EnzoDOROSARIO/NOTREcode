@@ -3,7 +3,7 @@ readme: plugins/watchtower/README.md
 recordings: apps/cli/artifacts/watchtower-scan.txt
 ---
 
-Watches the harnesses maocode competes with or learns from and keeps the feature map and COMPARISON.md current.
+Watches the harnesses NOTREcode competes with or learns from and keeps the feature map and COMPARISON.md current.
 
 ## Use cases
 

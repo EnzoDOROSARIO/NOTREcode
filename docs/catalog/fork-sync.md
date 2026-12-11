@@ -2,7 +2,7 @@
 readme: plugins/fork-sync/README.md
 ---
 
-Run maocode from your own fork and keep it in step with upstream, as GitHub's Sync fork does: how far the fork is ahead of and behind upstream, what upstream changed since they met, when a sync is worth it, and a previewed sync on request. On, but inert where maocode runs from no checkout: nothing polls, and only a person fetches or syncs.
+Run NOTREcode from your own fork and keep it in step with upstream, as GitHub's Sync fork does: how far the fork is ahead of and behind upstream, what upstream changed since they met, when a sync is worth it, and a previewed sync on request. On, but inert where NOTREcode runs from no checkout: nothing polls, and only a person fetches or syncs.
 
 ## Use cases
 

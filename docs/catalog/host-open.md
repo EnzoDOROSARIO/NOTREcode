@@ -2,7 +2,7 @@
 readme: plugins/host-open/README.md
 ---
 
-Open a thread's workspace folder in the editor you use: the top bar's Open split button lists only the editors installed on the machine maocode runs on (VS Code, Cursor, Zed, JetBrains IDEs, Sublime) and the file manager, and a press repeats the last one. The same two operations, `host.editors` and `host.open`, serve the CLI, MCP and the palette.
+Open a thread's workspace folder in the editor you use: the top bar's Open split button lists only the editors installed on the machine NOTREcode runs on (VS Code, Cursor, Zed, JetBrains IDEs, Sublime) and the file manager, and a press repeats the last one. The same two operations, `host.editors` and `host.open`, serve the CLI, MCP and the palette.
 
 ## Use cases
 

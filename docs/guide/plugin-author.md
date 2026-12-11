@@ -1,13 +1,13 @@
 # Write a plugin
 
-Everything in maocode is a plugin on the same public API you use here: the agent loop, storage, the CLI's commands, the
+Everything in NOTREcode is a plugin on the same public API you use here: the agent loop, storage, the CLI's commands, the
 MCP server. This guide builds `hello`, a plugin with one query, one write and one destructive write, and takes it
 through every step a real plugin needs. Every code block below is a file of [`hello-plugin/`](hello-plugin/), and
 [`hello-plugin/test/hello.test.ts`](hello-plugin/test/hello.test.ts) and
 [`docs/test/hello-plugin.system.test.ts`](../test/hello-plugin.system.test.ts) build and run exactly those files, so
 this page cannot drift from working code.
 
-| Step                                                   | You write                              | maocode gives you                                       |
+| Step                                                   | You write                              | NOTREcode gives you                                       |
 | ------------------------------------------------------ | -------------------------------------- | ------------------------------------------------------- |
 | [1. Manifest](#1-manifest)                             | `maocode.plugin.json`                  | install, enable, configure, revert, onboarding          |
 | [2. Contracts](#2-contracts)                           | `defineOperation` with Effect Schemas  | typed calls, JSON Schema, validation on every channel   |
@@ -35,7 +35,7 @@ Read [PRINCIPLES.md](../../PRINCIPLES.md) once: the rules below follow from it.
 3. `capabilities.operations` lists what it serves; `requires.plugins` and `requires.operations` what it needs (the manager refuses to enable it without them, with the command that fixes each), and `requires.maocode` pins the plugin API it is written against (`pluginApiVersion`). A dependency may pin a range (`{ "id": "hello-dependency", "version": "^1.2" }`), and `requires.resources` asks for binaries on the `PATH`, environment variables and `memoryMb`; one `PluginRequirementsMissing` reports every unmet item with its `fix` before anything is written. Ranges are an npm subset (`1.2.3`, `1.2`, `^1.2`, `~1.2`, `>=1 <2`, `^1 || ^2`), no hyphen ranges. `placement` (`local` default) is recorded and shown; a non-local one runs locally with a diagnostic until a loader exists.
 4. `onboarding` (not needed here) adds guided setup steps: see the greeter example in the manager's README.
 
-The `package.json` beside it holds nothing maocode-specific: maocode, Effect and the kernel are peers the installation
+The `package.json` beside it holds nothing NOTREcode-specific: NOTREcode, Effect and the kernel are peers the installation
 provides. A plugin imports these, and the installation answers each with the copy it runs, so services and schemas are
 the host's own: `effect`, `effect/encoding`, `effect/process`, `effect/sql`, `@effect/platform-node/NodeSocket`, `@maocode/kernel`,
 `@maocode/runtime`, `@maocode/mcp`, `@maocode/mcp/contracts`, `@maocode/storage`, `@maocode/tools-core/workspace`,

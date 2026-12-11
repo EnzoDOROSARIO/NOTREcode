@@ -2,7 +2,7 @@
 readme: plugins/keep-awake/README.md
 ---
 
-Keep a machine awake while maocode works on it: one OS sleep inhibitor, held while a durable run, a fleet command or a test run is in flight here, released with the last one. On by default, and inert until work starts.
+Keep a machine awake while NOTREcode works on it: one OS sleep inhibitor, held while a durable run, a fleet command or a test run is in flight here, released with the last one. On by default, and inert until work starts.
 
 ## Use cases
 

@@ -2,7 +2,7 @@
 readme: plugins/web-app/README.md
 ---
 
-A server serves the whole maocode web UI itself: `mao serve` answers `/` with the build it carries, and the page talks to
+A server serves the whole NOTREcode web UI itself: `mao serve` answers `/` with the build it carries, and the page talks to
 the same server over the same port, with the same exposure as any other client. Signing a browser in is `web-auth`.
 
 ## Use cases

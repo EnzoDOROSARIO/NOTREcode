@@ -3,7 +3,7 @@ readme: plugins/share-links/README.md
 recordings: apps/cli/artifacts/share-links-create.txt, apps/cli/artifacts/share-links-list.txt, apps/cli/artifacts/share-links-revoke.txt
 ---
 
-A read-only public link to one thread: `/share/<token>` is a plain HTML page anyone with the link can read, with no maocode account. Text only, credentials and home paths redacted, behind a strict CSP; an optional passphrase, an optional expiry, and revocation that takes effect at once. Off by default, because publishing a thread outside the installation is a deliberate act.
+A read-only public link to one thread: `/share/<token>` is a plain HTML page anyone with the link can read, with no NOTREcode account. Text only, credentials and home paths redacted, behind a strict CSP; an optional passphrase, an optional expiry, and revocation that takes effect at once. Off by default, because publishing a thread outside the installation is a deliberate act.
 
 ## Use cases
 

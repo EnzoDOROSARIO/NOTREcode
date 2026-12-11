@@ -1,7 +1,7 @@
-# Use maocode from an editor
+# Use NOTREcode from an editor
 
-`mao acp` serves maocode as an [Agent Client Protocol](https://agentclientprotocol.com/protocol/v1/overview) agent, so an
-editor that speaks ACP (Zed, Cursor, Goose, anything else that spawns an ACP agent) gets maocode as an agent in its own
+`mao acp` serves NOTREcode as an [Agent Client Protocol](https://agentclientprotocol.com/protocol/v1/overview) agent, so an
+editor that speaks ACP (Zed, Cursor, Goose, anything else that spawns an ACP agent) gets NOTREcode as an agent in its own
 panel. This page is how an editor starts it; [plugins/acp/README.md](../../plugins/acp/README.md) has the wire mapping,
 the limitations and the provenance of the schema subset.
 
@@ -20,7 +20,7 @@ then `node apps/cli/src/main.ts acp` is the same program.
 
 ## From an ACP registry
 
-[`plugins/acp/registry/maocode.json`](../../plugins/acp/registry/maocode.json) is maocode's registry entry: the file a
+[`plugins/acp/registry/maocode.json`](../../plugins/acp/registry/maocode.json) is NOTREcode's registry entry: the file a
 registry index lists per agent. In Zed, `zed: acp registry` (or Agent Settings, `agent: open settings`, **External
 Agents**, `Add Agent`, `Install from Registry`) reads such an index, downloads the entry's archive for the machine,
 verifies its `sha256` and starts `cmd` with `args`.
@@ -38,7 +38,7 @@ What the entry declares, and why nothing else is in it:
 | `distribution.binary.<platform>.cmd`     | the asset itself, `./mao-<platform>` (a raw binary)         |
 | `distribution.binary.<platform>.args`    | `["acp"]`: the subcommand that serves ACP on stdio          |
 
-maocode is **not published** to the public registry yet: that is the owner's decision, not a missing step. Until then the
+NOTREcode is **not published** to the public registry yet: that is the owner's decision, not a missing step. Until then the
 file is the artifact, and the two installs below give the same agent.
 
 ## Add it as a custom agent
@@ -58,11 +58,11 @@ An editor that reads no registry takes the same declaration in its settings. Zed
 }
 ```
 
-Pick maocode in the new-thread menu; Zed spawns `mao acp` and talks JSON-RPC 2.0 to it over stdio.
+Pick NOTREcode in the new-thread menu; Zed spawns `mao acp` and talks JSON-RPC 2.0 to it over stdio.
 
 ## Environment the agent reads
 
-`env` in an entry is a map of values, so maocode's entry leaves it empty: the editor's own environment is what the agent
+`env` in an entry is a map of values, so NOTREcode's entry leaves it empty: the editor's own environment is what the agent
 gets, and cwd is the workspace. These variables change what it serves:
 
 | variable                 | effect                                                                                              |
@@ -74,7 +74,7 @@ gets, and cwd is the workspace. These variables change what it serves:
 
 ## What a session is
 
-Each ACP session is a maocode thread in the served project, and each prompt is an ordinary turn: `messages.send` plus
+Each ACP session is a NOTREcode thread in the served project, and each prompt is an ordinary turn: `messages.send` plus
 `agent.run`, streamed back as `agent_message_chunk`. A tool call the run parks on becomes a permission request in the
 editor, and only the person's `approve` runs the tool: the editor's own approval UI is the human-only decision, never
 the agent's. Diagnostics go to stderr; stdout carries only JSON-RPC lines. Run `mao acp` from the project you want served,

@@ -1,6 +1,6 @@
 # What you can do
 
-A tour of what maocode does today, one task at a time. Every command here is a real `mao` command, and each one calls an
+A tour of what NOTREcode does today, one task at a time. Every command here is a real `mao` command, and each one calls an
 operation, so the same action is also an agent tool, an MCP tool and a web palette action
 ([Write a plugin](plugin-author.md) explains why). The [plugin catalog](../catalog/README.md) has one page per built-in
 with its switches, operations and settings; [Commands](../reference/commands.md) lists every command.
@@ -80,7 +80,7 @@ with its switches, operations and settings; [Commands](../reference/commands.md)
 
 ## Drive the open web UI
 
-1. A person pairs the tab: in the maocode page you mean, click **Pair WebMCP**. The strip copies a random pairing id that
+1. A person pairs the tab: in the NOTREcode page you mean, click **Pair WebMCP**. The strip copies a random pairing id that
    lasts while the tab is open, dies with the tab, and is revoked from the same strip. Nothing pairs a tab without that click.
 2. `mao page tools --remote --pairing <id>` lists what that tab registered — its page actions (`page.layout.open`,
    `page.palette.open`, `page.state`, …) and the exposed operations.

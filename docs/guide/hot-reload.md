@@ -9,7 +9,7 @@ throws defects during probation is reverted, and `plugins.revert` restores any e
 
 1. **Data reload**: a plugin generation changes and a surface re-derives what it shows from it, keeping drafts, scroll,
    sessions and panels. A production feature on every surface.
-2. **Code reload**: maocode's own source of a surface changes and the running process swaps the module. A development
+2. **Code reload**: NOTREcode's own source of a surface changes and the running process swaps the module. A development
    feature (`mao tui --hot`), never in the bundle.
 3. **Process swap**: a new build replaces a process (a shared-daemon slot, a `mao serve` rebind, `mao server reload`),
    blue/green with a drain.
@@ -50,7 +50,7 @@ the runtime's scope, not at module scope: a module-level one leaks once per swap
 
 ## Built-in plugins under `mao serve --hot`
 
-From a source checkout, `mao serve --hot` also reloads maocode's own plugins: every built-in package's `src/` is watched
+From a source checkout, `mao serve --hot` also reloads NOTREcode's own plugins: every built-in package's `src/` is watched
 (`packages/runtime/src/hot-plugins.ts`), and the server answers only once the watchers are live. A save imports that
 package's entry afresh through Vite's module runner with every bare import left to Node, so the new module shares the
 server's kernel and Effect; each plugin it makes is versioned `<version>+hot.<content hash>`, `loadPlugin` answers the new

@@ -1,8 +1,8 @@
-# maocode
+# NOTREcode
 
 Our coding harness. Every part is a plugin — yours to swap.
 
-maocode runs coding agents in threads you can open from the terminal, the browser or a TUI. The agent loop, storage,
+NOTREcode runs coding agents in threads you can open from the terminal, the browser or a TUI. The agent loop, storage,
 the CLI commands and every panel of the web UI are plugins on the same public API as anything you write.
 
 ![A thread in the web UI: the thread list on the left, the agent's edit to src/client.ts shown as a diff inside its tool card, the context column on the right and the composer below](docs/assets/readme-hero.png)
@@ -35,7 +35,7 @@ Pass `--help` to a command group to see its commands. An unknown command gets a 
    CLIs, with several accounts per provider; API keys work too.
 2. **Work in threads from anywhere.** The same thread opens in the CLI, the web UI (phone included) and the TUI.
 3. **Swap any part.** Every behavior is an operation plugins can replace, guard, decorate or observe; turn off any
-   plugin and maocode still runs.
+   plugin and NOTREcode still runs.
 4. **Get every capability on every channel.** One declaration makes an operation a CLI command, an agent tool, an MCP
    tool and a web palette action.
 5. **Run agents on other machines.** Add a server or a fleet worker over SSH or Tailscale and send work to it.

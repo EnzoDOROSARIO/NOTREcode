@@ -2,7 +2,7 @@
 readme: plugins/tailscale/README.md
 ---
 
-Use this machine's tailnet from maocode, without copying addresses by hand: the other machines on it
+Use this machine's tailnet from NOTREcode, without copying addresses by hand: the other machines on it
 (`tailscale.machines`, `mao tailscale machines`), `mao serve` reachable over HTTPS on a tailnet address when asked, and
 Taildrop as a drop target. A Tailscale that is missing or logged out answers one hint with the step that fixes it, and
 `mao doctor` carries the same finding while the plugin is enabled. Off by default: it spawns the `tailscale` CLI and reads
@@ -11,7 +11,7 @@ the owner's tailnet. It never runs `funnel`, `up`, `down`, `set` or an ACL call.
 ## Use cases
 
 1. **Picking a machine to run on**: `mao tailscale machines` lists this tailnet's machines, online first, with OS and 100.x address; agents and the MCP server call the same read when they need a host.
-2. **A tailnet-only maocode**: `mao tailscale serve start` serves this `mao serve`'s port over HTTPS on the tailnet, on the port the person names, and `mao tailscale serve stop` removes exactly that entry — never another person's.
+2. **A tailnet-only NOTREcode**: `mao tailscale serve start` serves this `mao serve`'s port over HTTPS on the tailnet, on the port the person names, and `mao tailscale serve stop` removes exactly that entry — never another person's.
 3. **Sending a file to another machine**: Taildrop appears as a drop target (`mao drop targets`), so `mao drop send` and the Drop panel pick it up with no new screen.
 4. **Finding out why nothing answers**: the typed error names the fix — install it, `tailscale up`, `sudo tailscale set --operator=$USER` — and `mao doctor` says whether the tailnet is reachable here.
 
@@ -20,4 +20,4 @@ the owner's tailnet. It never runs `funnel`, `up`, `down`, `set` or an ACL call.
 1. `tailscale.binary`: the program to run instead of `tailscale` from `PATH`, for an installation in a non-standard place.
 2. `tailscale.timeoutSeconds`: how long one call may take before it is killed. Default 10; Taildrop sends get 300.
 3. `tailscale.serveHttpsPort`: the HTTPS port `mao tailscale serve start` asks for. Default 8444, so a server already on 443 keeps it.
-4. `tailscale.maoPort`: the port another tailnet machine's maocode serves on, used when suggesting machines to pair. Default 7340.
+4. `tailscale.maoPort`: the port another tailnet machine's NOTREcode serves on, used when suggesting machines to pair. Default 7340.

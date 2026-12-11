@@ -13,5 +13,5 @@ Run small deterministic tasks under several agent configurations (model, agent p
 ## Key settings
 
 1. `evals.tasks`: replaces the task set.
-2. `evals.cli`: how a run starts maocode in its scratch home (default `mao` on PATH).
+2. `evals.cli`: how a run starts NOTREcode in its scratch home (default `mao` on PATH).
 3. `evals.scratchRoot`: where runs make their scratch directories (default the system temporary directory).
