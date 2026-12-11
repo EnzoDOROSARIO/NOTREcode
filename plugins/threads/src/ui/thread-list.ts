@@ -918,8 +918,8 @@ const styles = {
     borderRadius: 'md',
     _hover: { '&:not([data-active="true"]):not([data-open="true"])': { backgroundColor: 'bg-hover' } },
     '&:not([data-active="true"]):not([data-open="true"]):focus-within': { backgroundColor: 'bg-hover' },
-    // The open thread is outlined, not filled (DSH): its glyph and tint stay readable on it.
-    '&[data-active="true"]': { outlineWidth: '1px', outlineStyle: 'solid', outlineColor: 'border-strong', outlineOffset: '-1px' },
+    // The open thread is filled, not outlined (Linear, Zed): an outlined row read as one more card in the sidebar.
+    '&[data-active="true"]': { backgroundColor: 'bg-active' },
   }),
   rowMain: css.class({ display: 'flex', alignItems: 'center', minWidth: 0 }),
   select: css.class(selectBase, { paddingBlock: 0.75, paddingRight: 0.5 }),
