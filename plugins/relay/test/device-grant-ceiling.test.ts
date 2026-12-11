@@ -49,15 +49,24 @@ const toolsIds = defineOperation({
   output: Schema.Struct({ operations: Schema.Array(Schema.String), views: Schema.Array(Schema.String) }),
 })
 
+const panelRead = defineOperation({
+  id: 'panel.read',
+  kind: 'query',
+  description: 'What a plugin panel draws: a View exposure, which `tools.ids` names under `views` and `@tools` never grants.',
+  input: Schema.Struct({}),
+  output: Schema.Boolean,
+})
+
 /** The tool catalog this kernel answers with: a read a device holding `@tools` keeps, and two `@admin` writes. */
 const toolIds = [threadsList.id, secretsSet.id, webLogin.id]
 
 const catalogPlugin = definePlugin({
   id: 'test-tool-catalog',
   version: '0.0.0',
-  operations: [toolsIds, secretsSet, webLogin],
+  operations: [toolsIds, secretsSet, webLogin, panelRead],
   setup: Effect.succeed([
-    contribute(toolsIds).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ operations: toolIds, views: [] }) }),
+    contribute(toolsIds).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ operations: toolIds, views: [panelRead.id] }) }),
+    contribute(panelRead).impl({ name: 'test', strength: 'default', run: () => Effect.succeed(true) }),
     contribute(secretsSet).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ stored: true }) }),
     contribute(webLogin).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ minted: true }) }),
   ]),
@@ -160,6 +169,8 @@ describe('what one paired device may call', () => {
           // The admin half does not: writing a secret and minting a browser login are the owner's own.
           refusedByExposure(yield* Effect.flip(client.invoke(secretsSet, { name: 'OPENAI_API_KEY', value: 'sk-test' })))
           refusedByExposure(yield* Effect.flip(client.invoke(webLogin, {})))
+          // A plugin's View exposure is discoverable through `tools.ids`, but `@tools` does not grant it.
+          refusedByExposure(yield* Effect.flip(client.invoke(panelRead, {})))
         }),
       ),
     10_000,

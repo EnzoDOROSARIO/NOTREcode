@@ -1,12 +1,13 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { fleetEnroll } from '@maocode/fleet/contracts'
-import { Kernel } from '@maocode/kernel'
-import { toolsList } from '@maocode/mcp/contracts'
+import { contribute, defineOperation, definePlugin, Kernel } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp'
+import { toolsIds, toolsList } from '@maocode/mcp/contracts'
 import { installationInfo } from '@maocode/federation/contracts'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { connect } from '@maocode/transport/client'
-import { Effect, Layer, Option } from 'effect'
+import { Effect, Layer, Option, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { adminOperations, InvalidConfig, Runtime, runtimeInfo, SecretNotFound, server } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
@@ -40,6 +41,24 @@ const postFederation = (url: string, path: string, body: string) =>
   }).pipe(Effect.orDie)
 
 const aliceConfig = { server: { port: 0, tokens: [{ token: 'secret:ALICE', participant: { id: 'alice', kind: 'human' } }] } }
+
+const viewRead = defineOperation({
+  id: 'fixture.view.read',
+  kind: 'query',
+  description: 'Read the fixture panel.',
+  input: Schema.Struct({}),
+  output: Schema.Boolean,
+})
+
+const viewPlugin = definePlugin({
+  id: 'fixture-view',
+  version: '1.0.0',
+  operations: [viewRead],
+  setup: Effect.succeed([
+    contribute(viewRead).impl({ name: 'read', run: () => Effect.succeed(true) }),
+    exposeTools({ name: 'view', entries: [{ _tag: 'View', operation: viewRead.id, reason: 'Rendered by the fixture panel.' }] }),
+  ]),
+})
 
 /**
  * The first server-profile boot in a worker loads the plugin graph, the transport server, the HTTP and WebSocket clients
@@ -113,6 +132,29 @@ describe('server profile over loopback', () => {
           }).pipe(
             Effect.provide(
               server({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home, MAOCODE_SECRET_ALICE: token }))),
+            ),
+          )
+        }).pipe(Effect.scoped),
+      timeout,
+    )
+
+    it.effect(
+      '@tools does not grant transport access merely because a plugin declares a View',
+      () =>
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          yield* dirs.writeJson(dirs.installationFile, { server: { ...aliceConfig.server, expose: ['@tools'] } })
+          yield* Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const runtime = yield* Runtime
+            const running = Option.getOrThrow(runtime.server)
+            assert.include((yield* kernel.invoke(toolsIds, {})).views, viewRead.id)
+            assert.strictEqual(yield* post({ url: running.url, operation: viewRead.id, token }), 403)
+          }).pipe(
+            Effect.provide(
+              server({ project: null, pluginLoad: 'off', plugins: [viewPlugin] }).pipe(
+                Layer.provide(environment({ MAOCODE_HOME: dirs.home, MAOCODE_SECRET_ALICE: token })),
+              ),
             ),
           )
         }).pipe(Effect.scoped),

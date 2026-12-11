@@ -41,7 +41,7 @@ subscription). Marks naming operations that are not loaded are skipped.
 `defaultExposures`; turning that off leaves only what plugins mark themselves): a `Tool` (agent tool, MCP tool, generated `mao` command, web and TUI palette action) or an
 `{ _tag: 'Internal', operation, reason }` (a seam another operation drives, a boot step, an agent-only tool, a
 subscription), or a `{ _tag: 'View', operation, reason }` (an operation only the plugin's own views call: `tools.ids`
-returns it under `views`, and a client granted `@tools` reaches it, never as a tool). Plugins that mark their own operations keep doing so; two entries for one operation merge, the later
+returns it under `views` so it is discoverable; it is never listed as a tool and `@tools` never grants it). Plugins that mark their own operations keep doing so; two entries for one operation merge, the later
 fields winning, so the catalog can add a `render` to a plugin's entry. `pnpm run audit plugins packages apps` reports an
 operation that is neither as `unexposed-operation` (0 since 2026-11-24) and an `Internal` without a reason as an error.
 

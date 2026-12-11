@@ -86,9 +86,9 @@ transform or watch any operation, yours or another plugin's ([kernel README](../
 tool on the built-in server, a generated `mao` command with flags from its Schema and completions, and a web palette
 action. An operation you keep local still gets classified, with the reason:
 `{ _tag: 'Internal', operation, reason }`. An operation only your own views call (a panel's live feed, a stream it
-plays) is `{ _tag: 'View', operation, reason }`: a client granted `@tools` (the web page) reaches it as it reaches your
-tools, and it is never offered as a tool, so a plugin installed from outside maocode needs no line in the runtime's
-exposure lists.
+plays) is `{ _tag: 'View', operation, reason }`: `tools.ids` lists it under `views` so it is discoverable, it is never
+offered as a tool, and `@tools` does not grant it: a remote client reaches it only when its own grant names the
+operation.
 
 Each `Tool` entry may carry ([plugins/mcp/README.md](../../plugins/mcp/README.md#exposure-entries-render-cli-complete)):
 

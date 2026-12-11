@@ -63,9 +63,9 @@ export const ResourceExposure = Schema.TaggedStruct('Resource', {
 export type ResourceExposure = typeof ResourceExposure.Type
 
 /**
- * An operation a plugin's own views call and nothing else does (a panel's live feed, a stream it plays): served to every
- * client granted `@tools`, as the plugin's tools are, so a plugin installed from outside maocode reaches its page without
- * a line in the runtime's exposure lists; never offered as a tool to agents or MCP callers.
+ * An operation a plugin's own views call and nothing else does (a panel's live feed, a stream it plays): discoverable
+ * through `tools.ids` (`views`), never offered as a tool to agents or MCP callers, and never part of what `@tools` grants a
+ * remote client.
  */
 export const ViewExposure = Schema.TaggedStruct('View', {
   operation: Schema.NonEmptyString,
@@ -138,7 +138,7 @@ export const toolsIds = defineOperation({
   id: 'tools.ids',
   kind: 'query',
   description:
-    'The operation ids tools.list would list for the same input, without building their JSON Schemas: for callers that only need ids. `views` are the operations plugins mark for their own views (`View` exposures): what a client granted `@tools` also reaches. Read-only.',
+    'The operation ids tools.list would list for the same input, without building their JSON Schemas: for callers that only need ids. `views` are the operations plugins mark for their own views (`View` exposures), listed for discovery only: `@tools` does not grant them. Read-only.',
   input: ToolsListInput,
   output: Schema.Struct({ operations: Schema.Array(Schema.String), views: Schema.Array(Schema.String) }),
 })

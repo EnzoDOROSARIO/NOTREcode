@@ -211,7 +211,7 @@ const noPageServed = (request: HttpServerRequest.HttpServerRequest, path: string
 const browserAddress = (config: MaocodeConfig, bound: RunningServer): Option.Option<string> =>
   wildcardHosts.has(config.server.host) ? Option.none() : Option.some(bound.url.replace(/^https?:\/\//u, ''))
 
-const ToolIds = Schema.Struct({ operations: Schema.Array(Schema.String), views: Schema.Array(Schema.String) })
+const ToolIds = Schema.Struct({ operations: Schema.Array(Schema.String) })
 
 const admin = new Set(adminOperations)
 
@@ -380,7 +380,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
   // `tools.ids` per generation: a plugin that exposes an operation (or a reload that drops one) changes what `@tools` serves.
   const refreshTools = options.kernel.invokeEncoded('tools.ids', {}).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(ToolIds)),
-    Effect.map(list => new Set([...list.operations, ...list.views])),
+    Effect.map(list => new Set(list.operations)),
     withLocalParticipant({ participant: options.config.participant, project: null }),
     Effect.tap(ids =>
       Effect.sync(() => {

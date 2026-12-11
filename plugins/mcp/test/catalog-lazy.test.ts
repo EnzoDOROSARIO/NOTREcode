@@ -53,7 +53,7 @@ describe('the tool catalog is built on request', () => {
 })
 
 describe('a plugin’s own views', () => {
-  it.live('a View exposure is reached through @tools (tools.ids views) and never listed as a tool', () =>
+  it.live('a View exposure is listed under tools.ids views and never as a tool', () =>
     Effect.scoped(
       Effect.gen(function* () {
         const panel = definePlugin({
