@@ -195,8 +195,13 @@ is not a failure, and `SteerDelivery` events on agent.events say `queued`, `deli
 `applied` (a result answered it). A turn that settles while its CLI's background tasks still run is followed: at the
 first sign of their end (a `task_notification`, or the CLI's own next result) a wake run (`ExternalTurnInput.wake`)
 reads the session from that turn's last line up to the CLI's next result, posts the late output on the thread and
-records the ended task ids (`external-wake` in its run record). Not yet: crash recovery of a session turn (S11), and a
-wake when the server restarted while a task ran, which is why the setting stays off.
+records the ended task ids (`external-wake` in its run record). Crash recovery (S11): before a turn writes its messages
+it records where it starts in the session's lines (`external-warm`: keeper, line, message ids). A drive that resumes the
+run after its server died re-attaches to the session's keeper and reads from that line to the result that answers them;
+a keeper that died too is read from its spool, and only a spool without that result leaves the turn "delivery
+uncertain". Every message a line posts is keyed by its line, so nothing is posted twice. A pending wake is written down
+(`<keeper>.<line>.wake.json`) and followed again after `runs.recover` at boot; the wake run's id is fixed by the session
+line, so it never starts twice.
 
 Not under a keeper: a turn on a fleet worker, a CLI that writes a report file (Vibe: the file lives in a directory the
 attempt owns) and Codex's app-server mode. Why not the processes supervisor: it is one daemon per

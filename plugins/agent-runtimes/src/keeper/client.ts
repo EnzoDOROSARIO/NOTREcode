@@ -30,6 +30,8 @@ const spoolOf = (options: { readonly path: Path.Path; readonly home: string; rea
 
 /** What a server may do on its keeper connection. */
 interface KeeperControls {
+  /** How many lines the CLI had printed when this server attached: a warm session's turn starts after them. */
+  readonly printed: number
   readonly kill: Effect.Effect<void>
   readonly write: (text: string) => Effect.Effect<void>
   readonly endInput: Effect.Effect<void>
@@ -143,7 +145,7 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
    * The connection's controls, as soon as the keeper answered: stop the CLI (a server leaving before `Launched` still
    * stops what it launched), write a line to its stdin, and close that stdin.
    */
-  readonly onConnected?: ((controls: KeeperControls) => Effect.Effect<void, never, Scope.Scope>) | undefined
+  readonly onConnected?: ((controls: KeeperControls) => Effect.Effect<void, F, Scope.Scope>) | undefined
   readonly authorize: Effect.Effect<void, F>
   /** The CLI's first stdin, sent with `Launch`, and whether it is all of it (`end`): a CLI that asks keeps it open. */
   readonly launch: { readonly input: string | null; readonly end: boolean }
@@ -181,6 +183,7 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
   // leaves from here on stops what it launched.
   if (options.onConnected !== undefined)
     yield* options.onConnected({
+      printed: welcome.printed,
       kill,
       write: text => conn.write(encodeClientFrame({ _tag: 'Write', text })),
       endInput: conn.write(encodeClientFrame({ _tag: 'EndInput' })),

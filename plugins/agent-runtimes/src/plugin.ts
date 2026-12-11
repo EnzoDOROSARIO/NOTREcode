@@ -60,6 +60,12 @@ const runsFailure = (error: { readonly _tag: string }) =>
 
 const decodeTurnInput = Schema.decodeUnknownOption(ExternalTurnInput)
 
+/** A wake a warm session's turn left pending: the turn, the session line it settled at and its tasks still running. */
+const PendingWake = Schema.Struct({ turn: ExternalTurnInput, keeperId: Schema.String, after: Schema.Int, taskIds: Schema.Array(Schema.String) })
+type PendingWake = typeof PendingWake.Type
+const encodePendingWake = Schema.encodeSync(Schema.fromJsonString(PendingWake))
+const decodePendingWake = Schema.decodeUnknownOption(Schema.fromJsonString(PendingWake))
+
 /** A warm session's line after its turn that means background work reported: a task's end or the CLI's own next result. */
 const decodeLateLine = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -251,32 +257,50 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           )
           return { runId: input.runId, messageSeq: message.seq, messageId: message.id, mode: input.mode, delivered: 'next-step' as const }
         })
+      /** Where a pending wake waits on disk, so a server that restarts while the task runs follows it again. */
+      const wakeFile = (wake: { readonly keeperId: string; readonly after: number }) =>
+        keeperHome === null
+          ? null
+          : path.join(path.dirname(KeeperClient.recordOf({ path, home: keeperHome, runId: 'any' })), `${wake.keeperId}.${String(wake.after)}.wake.json`)
       /**
        * A warm turn settled while its CLI's background tasks run (S10): wait, attached to the session, for the first sign
        * of their end (a `task_notification`, or the CLI's own next result), then start a wake turn that reads the session
-       * from that turn's last line and posts the late output on the thread. Gives up after `backgroundPinMs`.
+       * from that turn's last line and posts the late output on the thread. Gives up after `backgroundPinMs`. The pending
+       * wake (its turn, the session line and the running task ids) is written down first and removed once the wake run
+       * exists, and the wake run's id is fixed by the session line, so a restart re-arms it and never starts it twice.
        */
-      const watchBackground = (wake: { readonly turn: typeof ExternalTurnInput.Type; readonly keeperId: string; readonly after: number }) =>
+      const watchBackground = (wake: PendingWake) =>
         Effect.gen(function* () {
-          if (keeperHome === null) return
+          const file = wakeFile(wake)
+          if (keeperHome === null || file === null) return
+          yield* fileSystem.writeFileString(file, encodePendingWake(wake), { mode: 0o600 })
           const record = yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId })
-          if (Option.isNone(record)) return
-          const reported = yield* KeeperClient.attach({
-            record: record.value,
-            authorize: Effect.void,
-            launch: { input: null, end: false },
-            after: wake.after,
-            onAttached: () => Effect.void,
-            onLine: () => Effect.void,
-            until: text => Effect.succeed(Option.isSome(decodeLateLine(text))),
-          }).pipe(Effect.scoped, Effect.timeoutOption(Duration.millis(definition.claudeBackgroundPinMs ?? 14_400_000)), Effect.option)
-          if (Option.isNone(Option.flatten(reported))) return
-          const kernel = yield* Kernel
-          yield* kernel.invoke(runsStart, {
-            kind,
-            input: { ...wake.turn, wake: { keeperId: wake.keeperId, after: wake.after } },
-            threadId: wake.turn.threadId,
-          })
+          const reported = Option.isNone(record)
+            ? Option.none()
+            : yield* KeeperClient.attach({
+                record: record.value,
+                authorize: Effect.void,
+                launch: { input: null, end: false },
+                after: wake.after,
+                onAttached: () => Effect.void,
+                onLine: () => Effect.void,
+                until: text => Effect.succeed(Option.isSome(decodeLateLine(text))),
+              }).pipe(
+                Effect.scoped,
+                Effect.timeoutOption(Duration.millis(definition.claudeBackgroundPinMs ?? 14_400_000)),
+                Effect.option,
+                Effect.map(Option.flatten),
+              )
+          if (Option.isSome(reported)) {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(runsStart, {
+              kind,
+              runId: `wake-${wake.keeperId}-${String(wake.after)}`,
+              input: { ...wake.turn, wake: { keeperId: wake.keeperId, after: wake.after } },
+              threadId: wake.turn.threadId,
+            })
+          }
+          yield* fileSystem.remove(file).pipe(Effect.ignore)
         }).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
@@ -284,6 +308,25 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           Effect.forkIn(forkScope),
           Effect.asVoid,
         )
+      /** At boot: every wake a previous server of this home was waiting on is followed again. */
+      const rearmWakes = Effect.gen(function* () {
+        if (keeperHome === null || protocol.id !== claudeCodeProtocolId) return
+        const directory = path.dirname(KeeperClient.recordOf({ path, home: keeperHome, runId: 'any' }))
+        const names = yield* fileSystem.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+        const pending = yield* Effect.forEach(
+          names.filter(name => name.endsWith('.wake.json')),
+          name =>
+            fileSystem.readFileString(path.join(directory, name)).pipe(
+              Effect.map(decodePendingWake),
+              Effect.orElseSucceed(() => Option.none<PendingWake>()),
+            ),
+        )
+        yield* Effect.forEach(
+          pending.flatMap(each => (Option.isSome(each) ? [each.value] : [])),
+          watchBackground,
+          { discard: true },
+        )
+      }).pipe(Effect.catchCause(cause => Effect.logWarning('the pending wakes of warm Claude Code sessions were not re-armed', { cause })))
       /** How to stop each CLI this process started, by run. */
       const kills = new Map<string, Effect.Effect<void>>()
       /** Each CLI this process runs on this machine, by run: `harness.processes` names its thread to the host dashboard. */
@@ -334,7 +377,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         const kernel = yield* Kernel
         const directory = path.dirname(KeeperClient.spoolOf({ path, home: keeperHome, runId: 'any' }))
         const names = yield* fileSystem.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
-        const runIds = names.filter(name => name.endsWith('.spool.jsonl')).map(name => name.slice(0, -'.spool.jsonl'.length))
+        // A warm session's spool is read by the turn that resumes it (S11), never swept here; a new session of the same id
+        // starts over it.
+        const runIds = names.filter(name => name.endsWith('.spool.jsonl') && !name.startsWith('session-')).map(name => name.slice(0, -'.spool.jsonl'.length))
         yield* Effect.forEach(
           runIds,
           runId =>
@@ -366,7 +411,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         remoteTurnTimeoutMs: definition.remoteTurnTimeoutMs ?? 14_400_000,
         /** Two minutes: a keeper on a loaded host (load 27 seen) took longer than 10 s to listen. */
         keeperAttachTimeoutMs: definition.keeperAttachTimeoutMs ?? 120_000,
-        onBackground: wake => watchBackground(wake),
+        onBackground: wake => watchBackground({ turn: wake.turn, keeperId: wake.keeperId, after: wake.after, taskIds: [...wake.taskIds] }),
         warmSessions:
           definition.claudeSessions === true && protocol.id === claudeCodeProtocolId
             ? {
@@ -740,7 +785,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         }),
         contribute(runsRecover).observe({
           name: `${definition.id}-keeper-spools`,
-          tap: event => (event._tag === 'Succeeded' ? sweepSpools : Effect.void),
+          tap: event => (event._tag === 'Succeeded' ? Effect.andThen(sweepSpools, rearmWakes) : Effect.void),
         }),
         // The native interrupt expects an `agent.turn`; this one handles external turns without replacing it.
         contribute(agentInterrupt).around({

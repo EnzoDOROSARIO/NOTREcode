@@ -6,6 +6,9 @@
 // FAKE_CLI_SPAWNS=<file>  one line per start: the pid and the arguments (a resume shows as `--resume <id>`)
 // FAKE_WARM_GATE=<file>   when set, each result waits until this file exists (a turn held running)
 // FAKE_WARM_INPUTS=<file> one line per user message read: its uuid, so a test sees nothing was sent twice
+// FAKE_WARM_TASK_GATE=<file> a message containing BACKGROUND starts a background task (`task_started`) before its result;
+//                         the task reports once this file exists: its output, `task_notification`, and the CLI's own
+//                         result answering no message (background-agent-late.ndjson, claude 2.1.332)
 //
 // A line read while a turn runs waits its turn (`command_lifecycle` queued). An interrupt `control_request` answers with
 // the messages still queued (`still_queued`), ends the running turn `aborted_tools` and goes on with the queue, as
@@ -21,20 +24,21 @@ const session = resumed >= 0 ? process.argv[resumed + 1] : 'warm-1'
 const write = line => process.stdout.write(`${JSON.stringify(line)}\n`)
 const gate = process.env.FAKE_WARM_GATE
 // Waits on the gate's directory, so a held turn ends the moment the test writes the file.
-const opened = () =>
-  gate === undefined || existsSync(gate)
+const gated = file =>
+  file === undefined || existsSync(file)
     ? Promise.resolve()
     : new Promise(resolve => {
-        const watcher = watch(dirname(gate), (_, name) => {
-          if (name !== basename(gate) || !existsSync(gate)) return
+        const watcher = watch(dirname(file), (_, name) => {
+          if (name !== basename(file) || !existsSync(file)) return
           watcher.close()
           resolve()
         })
-        if (existsSync(gate)) {
+        if (existsSync(file)) {
           watcher.close()
           resolve()
         }
       })
+const opened = () => gated(gate)
 
 const inputs = process.env.FAKE_WARM_INPUTS
 const queue = []
@@ -56,6 +60,8 @@ const next = async () => {
   const text = line.message.content.find(block => block.type === 'text')?.text ?? ''
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' })
   write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: `echo: ${text}` }] } })
+  const background = text.includes('BACKGROUND')
+  if (background) write({ type: 'system', subtype: 'task_started', task_id: 'task-1', tool_use_id: 'toolu-bg', description: 'background task' })
   await opened()
   if (turn.aborted) return
   write({
@@ -70,7 +76,17 @@ const next = async () => {
   })
   lifecycle(line.uuid, 'completed')
   running = null
+  if (background) void reportLater()
   void next()
+}
+
+const reportLater = async () => {
+  await gated(process.env.FAKE_WARM_TASK_GATE)
+  write({ type: 'assistant', session_id: session, parent_tool_use_id: 'toolu-bg', message: { content: [{ type: 'text', text: 'background done' }] } })
+  write({ type: 'system', subtype: 'task_notification', task_id: 'task-1', tool_use_id: 'toolu-bg', status: 'completed', summary: 'background done' })
+  write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' })
+  write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: 'noted the background result' }] } })
+  write({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed', result: 'done', session_id: session })
 }
 
 const interrupt = request => {

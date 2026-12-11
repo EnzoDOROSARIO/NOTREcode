@@ -32,7 +32,16 @@ import {
   vibeProtocolId,
   codexProtocolId,
 } from '@maocode/agent-runtime-contracts'
-import { externalStep, ExternalReceipt, ExternalTurnReceipt, type ExternalTurnIntent, intentStep, launchStep } from './external-receipt.ts'
+import {
+  externalStep,
+  ExternalReceipt,
+  ExternalTurnReceipt,
+  type ExternalTurnIntent,
+  type ExternalWarmTurn,
+  intentStep,
+  launchStep,
+  warmStep,
+} from './external-receipt.ts'
 import { ExternalThreadHistory } from './history.ts'
 import { McpGatewayServers } from './mcp-gateway.ts'
 import { publishAgentOsc } from './notification.ts'
@@ -188,7 +197,12 @@ export interface TurnDeps {
    * A warm turn settled while its CLI's background tasks still run: start watching that session from keeper line `after`,
    * so their late output reaches the thread in a wake turn (plans/work/claude-runtime.md S10).
    */
-  readonly onBackground: (wake: { readonly turn: ExternalTurnInput; readonly keeperId: string; readonly after: number }) => Effect.Effect<void, never, Kernel>
+  readonly onBackground: (wake: {
+    readonly turn: ExternalTurnInput
+    readonly keeperId: string
+    readonly after: number
+    readonly taskIds: ReadonlyArray<string>
+  }) => Effect.Effect<void, never, Kernel>
 }
 
 /**
@@ -838,10 +852,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               messages,
               ...warm,
               wake: input.wake,
-              onBackground: (at: { readonly keeperId: string; readonly after: number }) =>
+              onBackground: (at: { readonly keeperId: string; readonly after: number; readonly taskIds: ReadonlyArray<string> }) =>
                 deps.onBackground({ turn: input, ...at }).pipe(Effect.provideService(Kernel, kernel)),
               // The late output a wake turn posts is tied to the tasks whose end it reported.
               onTasks: (taskIds: ReadonlyArray<string>) => scope.record('external-wake', { keeperId: input.wake?.keeperId ?? '', taskIds: [...taskIds] }),
+              onStart: (at: ExternalWarmTurn) => scope.record(warmStep, { keeperId: at.keeperId, after: at.after, uuids: [...at.uuids] }),
             }
       return {
         home: deps.keeperHome,
@@ -860,6 +875,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      */
     const reattached = Effect.gen(function* () {
       if (deps.keeperHome === null) return Option.none<ExternalProcessResult>()
+      // A warm-session turn whose server died (S11): read it again from where it started in its session's lines.
+      const warmTurn = (yield* dispatchRecord).warm
+      if (Option.isSome(warmTurn)) return Option.some(yield* resumedWarm(deps.keeperHome, warmTurn.value))
       const record = yield* KeeperClient.find({ home: deps.keeperHome, runId }).pipe(withPlatform)
       // No keeper runs, but one left its spool (its server and then it went away): the turn settles from that.
       const spool = Option.isSome(record) ? Option.none<Spooled>() : yield* KeeperClient.readSpool({ home: deps.keeperHome, runId }).pipe(withPlatform)
@@ -896,6 +914,54 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       }).pipe(withPlatform)
       return Option.some({ ...result, ranOn: 'local', account, failedAccounts: [] })
     })
+
+    /**
+     * A warm-session turn resumed by a new drive: the session's keeper, if it still runs, is read from the line the turn
+     * started after (each message it posts is keyed by its line, so nothing posts twice) up to the result that answers its
+     * messages; a keeper that is gone too is read from its spool. Nothing is written to the CLI again.
+     */
+    const resumedWarm = (home: string, start: ExternalWarmTurn) =>
+      Effect.gen(function* () {
+        const record = yield* KeeperClient.find({ home, runId: start.keeperId }).pipe(withPlatform)
+        const account = Option.isSome(record) ? record.value.account : null
+        yield* Ref.set(currentAccount, account)
+        yield* Ref.set(currentHost, 'local')
+        const limits = deps.warmSessions ?? { idleMs: 600_000, backgroundPinMs: 14_400_000, maxWarmIdle: 1 }
+        const result = yield* runExternalProcess(deps.spawner, {
+          binary: deps.binary,
+          extraArgs: deps.args,
+          cwd: root.root,
+          environment: {},
+          protocol: deps.protocol,
+          prompt,
+          sessionId: null,
+          model: runModel,
+          exportDir: null,
+          fullAccess,
+          register: (started: StartedCli) => deps.register({ runId, thread: input.threadId, started }),
+          unregister: () => deps.unregister(runId),
+          onEvents,
+          onReplayed,
+          onNotifications,
+          keeper: {
+            home,
+            runId,
+            account,
+            cleanup: [],
+            attachTimeoutMs: deps.keeperAttachTimeoutMs,
+            authorize: authorizeLaunch,
+            session: {
+              threadId: input.threadId,
+              messages: ExternalThreadHistory.linesOf(history, range),
+              ...limits,
+              resume: start,
+              onBackground: (at: { readonly keeperId: string; readonly after: number; readonly taskIds: ReadonlyArray<string> }) =>
+                deps.onBackground({ turn: input, ...at }).pipe(Effect.provideService(Kernel, kernel)),
+            },
+          },
+        }).pipe(withPlatform)
+        return { ...result, ranOn: 'local', account, failedAccounts: [] }
+      })
 
     /** One CLI process per account, until one is not refused or the attempts run out. */
     const attempts = Effect.gen(function* () {
@@ -1178,6 +1244,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       Effect.map(record => ({
         intent: Option.flatMap(Option.fromNullishOr(record.entries.find(entry => entry.name === intentStep)), entry => ExternalReceipt.readIntent(entry.data)),
         launch: Option.flatMap(Option.fromNullishOr(record.entries.find(entry => entry.name === launchStep)), entry => ExternalReceipt.readLaunch(entry.data)),
+        warm: Option.flatMap(Option.fromNullishOr(record.entries.findLast(entry => entry.name === warmStep)), entry => ExternalReceipt.readWarm(entry.data)),
       })),
       // A record that cannot be read leaves the fence a guess, and a guess must not start a CLI: refuse instead.
       Effect.mapError(error => ExternalReceipt.unreadableDispatch({ runId, threadId: input.threadId, cause: error._tag })),

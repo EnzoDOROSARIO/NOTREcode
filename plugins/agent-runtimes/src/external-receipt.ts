@@ -24,6 +24,12 @@ export const intentStep = 'external-intent'
  * which the server sends once this row is committed. A fenced intent without it is proof that no CLI ran.
  */
 export const launchStep = 'external-launch'
+/**
+ * Where a warm-session turn starts in its session's keeper lines, recorded before its messages are written: the keeper,
+ * the last line before them and their ids. A drive that resumes the run reads the turn from there to the result that
+ * answers them, from the live keeper or from its spool, instead of calling the turn uncertain.
+ */
+export const warmStep = 'external-warm'
 
 /** A session id is one identifier; anything longer is not one and is not stored. */
 const sessionLimit = 512
@@ -49,6 +55,9 @@ export type ExternalTurnIntent = typeof ExternalTurnIntent.Type
 /** That the CLI of the dispatch `nonce` may start: committed before its keeper is told to start it. */
 const ExternalTurnLaunch = Schema.Struct({ nonce: Schema.String })
 type ExternalTurnLaunch = typeof ExternalTurnLaunch.Type
+
+export const ExternalWarmTurn = Schema.Struct({ keeperId: Schema.String, after: Schema.Int, uuids: Schema.Array(Schema.String) })
+export type ExternalWarmTurn = typeof ExternalWarmTurn.Type
 
 /**
  * One turn's process outcome together with the half of it that used to live only in refs: the session to resume, the
@@ -95,6 +104,10 @@ export class ExternalReceipt {
   /** The launch a run committed, or none. */
   static readLaunch(data: typeof Schema.Json.Type): Option.Option<ExternalTurnLaunch> {
     return Schema.decodeUnknownOption(ExternalTurnLaunch)(data)
+  }
+
+  static readWarm(data: typeof Schema.Json.Type): Option.Option<ExternalWarmTurn> {
+    return Schema.decodeUnknownOption(ExternalWarmTurn)(data)
   }
 
   /**
