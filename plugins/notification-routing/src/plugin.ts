@@ -17,6 +17,7 @@ import {
   NotificationSettingInvalid,
   notificationsMute,
   notificationsPreferences,
+  notificationsSendTest,
   notificationsSetPreference,
   notificationsSetQuietHours,
   notificationsUnmute,
@@ -27,6 +28,7 @@ import {
   RoutingStorageFailure,
   type RouteOutcome,
   type RouteRequest,
+  type SentTest,
   type UrgencyAdvice,
 } from './contracts.ts'
 import { makePreferencesStore, migrations, type Principal, PreferenceRules } from './preferences-store.ts'
@@ -112,7 +114,15 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
   definePlugin({
     id: 'notification-routing',
     version: '0.1.0',
-    operations: [notifyRoute, notificationsPreferences, notificationsSetPreference, notificationsSetQuietHours, notificationsMute, notificationsUnmute],
+    operations: [
+      notifyRoute,
+      notificationsPreferences,
+      notificationsSetPreference,
+      notificationsSetQuietHours,
+      notificationsMute,
+      notificationsUnmute,
+      notificationsSendTest,
+    ],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'notification-routing', migrations: [...migrations, advicePermissionMigration] })
@@ -470,6 +480,53 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
               return yield* viewFor(principal)
             }),
         }),
+        /**
+         * The settings surface's test notice: the channels one row has switched on decide its route, and it goes through
+         * `notifications.send`, so it lands in the inbox (marked as a test by its source) and a desktop notice fires
+         * through the real delivery plugins.
+         */
+        contribute(notificationsSendTest).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: (input): Effect.Effect<SentTest, RoutingStorageFailure, Kernel> =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const principal = callerPrincipal(invocation)
+              const rules = yield* store.rules(principal)
+              const kind = input.kind ?? '*'
+              const enabled = channels.filter(
+                channel => PreferenceRules.decide({ rules, kind, subject: undefined, channel, device: undefined }).decision === 'enabled',
+              )
+              const inboxChannels = enabled.flatMap(channel =>
+                channel === inAppChannel ? ['inApp'] : channel === 'desktop' || channel === 'push' ? [channel] : [],
+              )
+              const title = kind === '*' ? 'Test notification: every kind' : `Test notification: ${kinds.find(each => each.id === kind)?.title ?? kind}`
+              const kernel = yield* Kernel
+              yield* kernel
+                .invokeEncoded('notifications.send', {
+                  participant: {
+                    id: invocation.participant.id,
+                    kind: invocation.participant.kind,
+                    installation: invocation.participant.installation ?? null,
+                  },
+                  title,
+                  body: 'This is a test notice from Settings › Notification rules. Nothing else happened.',
+                  source: { kind: 'test', id: `${kind}:${yield* Clock.currentTimeMillis}` },
+                  route: { category: 'test', channels: inboxChannels.length === 0 ? ['inApp'] : inboxChannels, sound: null },
+                })
+                .pipe(
+                  // The real path's own refusal becomes the routing error the settings surface shows, never a raw wiring tag.
+                  Effect.mapError(
+                    () =>
+                      new RoutingStorageFailure({
+                        message: 'the test notice could not be recorded: the inbox refused it',
+                        hint: 'Enable the inbox plugin (plugins.builtin.inbox), then send the test again.',
+                      }),
+                  ),
+                )
+              return { kind, title, channels: enabled }
+            }),
+        }),
         contributeUi({ plugin: 'notification-routing', entries: [notificationRulesSection] }),
         // Optional, like every exposure: the router loads without the MCP plugin and exposes its tools once it is there.
         whenLoaded(
@@ -487,6 +544,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
               { _tag: 'Tool', operation: notificationsSetQuietHours.id },
               { _tag: 'Tool', operation: notificationsMute.id },
               { _tag: 'Tool', operation: notificationsUnmute.id },
+              { _tag: 'Tool', operation: notificationsSendTest.id },
             ],
           }),
         ),

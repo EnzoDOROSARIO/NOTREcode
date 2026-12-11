@@ -301,3 +301,27 @@ export const notificationsUnmute = defineOperation({
   output: PreferencesView,
   error: NotificationSettingRefused,
 })
+
+/** One test notice's outcome: for which kind row it was sent, and the channels that row has switched on. */
+export const SentTest = Schema.Struct({
+  kind: BoundedId,
+  title: Schema.String,
+  /** The channels the notice went to, in this plugin's own words (`in-app`, `desktop`, `push`). */
+  channels: Schema.Array(BoundedId),
+})
+export type SentTest = typeof SentTest.Type
+
+/**
+ * A settings surface's test notice: one clearly labelled notification, published through the real path so it lands in
+ * the inbox and fires the desktop notice, to exactly the channels one kind's row has checked (every kind `*` with none).
+ */
+export const notificationsSendTest = defineOperation({
+  id: 'notifications.sendTest',
+  kind: 'mutation',
+  version: '1',
+  description:
+    'Send one clearly labelled test notice through the real notification path to the channels this person has checked for one notification kind (or for every kind when none is named): it appears in the inbox marked as a test and fires the desktop notice where that row allows one. Runs only when the user asked.',
+  input: Schema.Struct({ kind: Schema.optionalKey(BoundedId) }),
+  output: SentTest,
+  error: NotificationSettingRefused,
+})

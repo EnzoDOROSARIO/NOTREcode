@@ -12,6 +12,7 @@ import {
   inAppChannel,
   NotificationSubjectRef,
   notificationsPreferences,
+  notificationsSendTest,
   notificationsSetPreference,
   notificationsSetQuietHours,
   notificationsUnmute,
@@ -42,6 +43,9 @@ export const NotificationRulesMessage = UiSchema.TaggedEnum({
   BreakthroughToggled: {},
   AdviceToggled: {},
   CellToggled: { kind: Schema.String, channel: Schema.String },
+  /** A settings surface's test notice: one kind row, or `*` for every kind. */
+  TestAsked: { kind: Schema.String },
+  TestSent: { notice: Schema.String },
   SubjectUnmuted: { subject: NotificationSubjectRef },
   /** The empty grid's way to an interruption channel: the notification-os setting that turns desktop popups on. */
   OpenedChannels: {},
@@ -112,6 +116,32 @@ export class SetChannelRule extends Command.Service<SetChannelRule>()('notificat
   )
 }
 
+/** `notifications.sendTest`: a labelled test notice to the channels one kind's row has checked (every kind with none). */
+export class SendTestNotification extends Command.Service<SendTestNotification>()('notification-rules/SendTest', {
+  args: { kind: Schema.String },
+  success: NotificationRulesMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client: Client = yield* KernelClient
+      return ({ kind }: { readonly kind: string }) =>
+        client.invoke(notificationsSendTest, kind === '*' ? {} : { kind }).pipe(
+          Effect.map(sent =>
+            NotificationRulesMessage.TestSent({
+              notice:
+                sent.channels.length === 0
+                  ? `${sent.title} is in your inbox.`
+                  : `${sent.title} went to ${sent.channels
+                      .map(channel => (channel === 'in-app' ? 'In the inbox' : SettingsText.channelLabel(channel)))
+                      .join(', ')}.`,
+            }),
+          ),
+          Effect.catch(failedTo('The test notification was not sent')),
+        )
+    }),
+  )
+}
+
 /** `notifications.unmute` for one item a person muted from its own menu (a thread, a run). */
 export class UnmuteSubject extends Command.Service<UnmuteSubject>()('notification-rules/UnmuteSubject', {
   args: { subject: NotificationSubjectRef },
@@ -134,6 +164,8 @@ const Model = Schema.Struct({
   /** A read answered: until then a refusal shows alone, never controls drawn over a view nobody read. */
   read: Schema.Boolean,
   error: Schema.String,
+  /** The last test notice's outcome, under the grid. */
+  notice: Schema.String,
   view: PreferencesView,
   zones: Schema.Array(Schema.String),
   browserZone: Schema.String,
@@ -262,7 +294,7 @@ const withQuiet = (model: Model, patch: Partial<QuietHours>): QuietHours | undef
 const Definition = Html.component({ name: 'NotificationRules', model: Model, message: NotificationRulesMessage, events: IslandEvents })
 
 export const NotificationRulesNoDeps = Definition.make({
-  init: $ => $.set({ loaded: false, read: false, error: '', view: emptyView, zones: [], browserZone: 'UTC' }).run(LoadNotificationRules.make()),
+  init: $ => $.set({ loaded: false, read: false, error: '', notice: '', view: emptyView, zones: [], browserZone: 'UTC' }).run(LoadNotificationRules.make()),
   update: {
     Loaded: ($, { view, zones, browserZone }) => $.evolve({ loaded: true, read: true, error: '', view, zones: [...zones], browserZone }),
     Saved: ($, { view }) => $.evolve({ error: '', view }),
@@ -298,6 +330,8 @@ export const NotificationRulesNoDeps = Definition.make({
     },
     CellToggled: ($, { kind, channel }) =>
       $.run(SetChannelRule.make({ kind, channel, decision: cellOf($.model.view, kind, channel)?.decision === 'enabled' ? 'muted' : 'enabled' })),
+    TestAsked: ($, { kind }) => $.evolve({ notice: '', error: '' }).run(SendTestNotification.make({ kind })),
+    TestSent: ($, { notice }) => $.evolve({ notice, error: '' }),
     SubjectUnmuted: ($, { subject }) => $.run(UnmuteSubject.make({ subject })),
     OpenedChannels: $ => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'general', query: 'notification-os' } })),
   },
@@ -439,7 +473,16 @@ export const NotificationRulesNoDeps = Definition.make({
                         .attr('scope', 'row')
                         .class(classes(styles.kindCell, kind.id === '*' ? styles.kindAll : styles.kindOne))
                         .attr('data-tip', kind.id === '*' ? undefined : kind.id)
-                        .children(kind.title),
+                        .children(
+                          kind.title,
+                          h.button
+                            .attr('type', 'button')
+                            .attr('data-send-test', kind.id)
+                            .attr('aria-label', kind.id === '*' ? 'Send a test notification for every kind' : `Send a test notification for ${kind.title}`)
+                            .class(styles.link)
+                            .on('click', () => NotificationRulesMessage.TestAsked({ kind: kind.id }))
+                            .children('Send test'),
+                        ),
                       ...interruptions.map(channel => {
                         const cell = cellOf(model.view, kind.id, channel)
                         const unavailable = cell?.decision === 'unavailable'
@@ -490,6 +533,7 @@ export const NotificationRulesNoDeps = Definition.make({
           : h.div
               .class(styles.block)
               .children(h.h3.class(styles.heading).attr('id', 'notification-grid-title').children('Where notifications reach you'), grid),
+        model.notice === '' ? [] : h.p.attr('role', 'status').attr('data-notification-test', '').class(settingsNote).children(model.notice),
         mutedItems.length === 0
           ? []
           : h.div.class(styles.block).children(
@@ -522,7 +566,7 @@ export const NotificationRulesNoDeps = Definition.make({
 
 /** The section on Effect UI: the read and every write go through the page's own connection. */
 export const NotificationRules = NotificationRulesNoDeps.pipe(
-  Component.provide([LoadNotificationRules.layer, SetQuietHours.layer, SetChannelRule.layer, UnmuteSubject.layer]),
+  Component.provide([LoadNotificationRules.layer, SetQuietHours.layer, SetChannelRule.layer, UnmuteSubject.layer, SendTestNotification.layer]),
 )
 
 export default { component: NotificationRules, events: IslandEvents } satisfies IslandModule

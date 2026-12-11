@@ -351,6 +351,11 @@ export const notificationsSend = defineOperation({
     /** The thread the notification belongs to, so the thread's unread badge counts it. */
     thread: Schema.optionalKey(Schema.String),
     source: Schema.optionalKey(NotificationSource),
+    /**
+     * The channels and sound this one notice uses, instead of the category a kind and source match: what a settings
+     * surface's test notice needs, so it reaches exactly the channels that row has checked.
+     */
+    route: Schema.optionalKey(NotificationRoute),
   }),
   output: AttentionItem,
   error: InboxStorageFailure,

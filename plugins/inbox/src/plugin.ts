@@ -375,12 +375,14 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         readonly body: string
         readonly url: string | null
         readonly source?: NotificationSource | null
+        /** The route this notice takes instead of the category it matches (a settings surface's test notice). */
+        readonly route?: NotificationRoute | null
         readonly dedupeKey: string
         readonly notify: boolean
       }) =>
         Effect.gen(function* () {
           const at = yield* Clock.currentTimeMillis
-          const route = routeFor({ categories, kind: input.kind, source: input.source ?? null })
+          const route = input.route ?? routeFor({ categories, kind: input.kind, source: input.source ?? null })
           const item: AttentionItem = {
             id: crypto.randomUUID(),
             participant: input.participant,
@@ -1019,6 +1021,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                 body: input.body,
                 url: input.url ?? null,
                 source: input.source ?? null,
+                route: input.route ?? null,
                 dedupeKey: `notification:${crypto.randomUUID()}`,
                 notify: true,
               }),

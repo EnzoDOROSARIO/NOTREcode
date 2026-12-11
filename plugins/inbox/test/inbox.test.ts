@@ -14,6 +14,7 @@ import {
   notificationsCategories,
   notificationsDeliver,
   notificationsRoute,
+  notificationsSend,
 } from '../src/contracts.ts'
 import { inboxPlugin, makeInboxPlugin } from '../src/index.ts'
 import {
@@ -359,6 +360,31 @@ describe('attention inbox', () => {
       assert.deepInclude(quiet, { notify: false })
       const rows = yield* listInbox(kernel, {})
       assert.isTrue(rows.items.some(item => item.runId === run2.runId && item.kind === 'finished' && item.status === 'unread'))
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('a notice that names its own route reaches exactly those channels, listed as a test (r84)', () =>
+    Effect.gen(function* () {
+      const capture = yield* deliveryCapture
+      const kernel = yield* makeKernelWithBus([...plugins(), capture.plugin])
+      // A settings surface's test notice: the row's checked channels, not the category the notice's kind matches.
+      const sent = yield* kernel
+        .invoke(notificationsSend, {
+          participant: aliceRef,
+          title: 'Test notification: Runs failed',
+          body: 'This is a test notice from Settings › Notification rules. Nothing else happened.',
+          source: { kind: 'test', id: 'runs.failed:1' },
+          route: { category: 'test', channels: ['inApp'], sound: null },
+        })
+        .pipe(withInvocation(alice))
+      const delivered = yield* takeUntil(capture.take, entry => entry.item.id === sent.id)
+      assert.deepStrictEqual(delivered.route, { category: 'test', channels: ['inApp'], sound: null })
+      assert.strictEqual(delivered.item.source?.kind, 'test')
+      assert.deepStrictEqual(
+        (yield* listInbox(kernel, {})).items.map(item => [item.source?.kind, item.title]),
+        [['test', 'Test notification: Runs failed']],
+        'the inbox lists the test notice, marked as a test by its source',
+      )
     }).pipe(Effect.provide(database)),
   )
 

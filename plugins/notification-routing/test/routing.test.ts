@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, contribute, definePlugin, type Invocation, Kernel, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { CallerGrant, contribute, defineOperation, definePlugin, type Invocation, Kernel, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { temporaryDatabase } from '@maocode/kernel-test/database'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import {
@@ -12,6 +12,7 @@ import {
   notificationsSetPreference,
   notificationsSetQuietHours,
   notificationsUnmute,
+  notificationsSendTest,
   notifyRoute,
   type RouteOutcome,
   type RouteRequest,
@@ -505,4 +506,35 @@ describe('notification preferences', () => {
       }),
     ),
   )
+})
+
+/** `notifications.send` as the inbox serves it, recorded: what the test notice asked the real delivery path for. */
+const sendStub = defineOperation({
+  id: 'notifications.send',
+  kind: 'mutation',
+  input: Schema.Struct({ participant: Schema.Unknown, title: Schema.String, body: Schema.String, source: Schema.Unknown, route: Schema.Unknown }),
+  output: Schema.Struct({}),
+})
+
+describe('notification test notices', () => {
+  it.effect('sendTest publishes one labelled notice to the channels a kind row has checked (r84)', () => {
+    const sent: Array<typeof sendStub.input.Type> = []
+    const stub = definePlugin({
+      id: 'send-stub',
+      version: '1.0.0',
+      operations: [sendStub],
+      setup: Effect.succeed([contribute(sendStub).impl({ name: 'stub', strength: 'default', run: input => Effect.sync(() => (sent.push(input), {})) })]),
+    })
+    return Effect.gen(function* () {
+      const kernel = yield* makeKernel([exposureBase, notificationRoutingPlugin({ channels: installationChannels }), stub])
+      yield* kernel.invoke(notificationsSetPreference, { kind: 'runs.failed', channel: 'desktop', decision: 'muted' }).pipe(withInvocation(alice))
+      const one = yield* kernel.invoke(notificationsSendTest, { kind: 'runs.failed' }).pipe(withInvocation(alice))
+      assert.strictEqual(one.kind, 'runs.failed')
+      assert.deepInclude(sent.at(-1), { title: 'Test notification: runs.failed' })
+      assert.deepStrictEqual(sent.at(-1)?.route, { category: 'test', channels: ['inApp'], sound: null }, 'the muted row keeps only the inbox')
+      assert.deepInclude(sent.at(-1)?.source, { kind: 'test' })
+      yield* kernel.invoke(notificationsSendTest, {}).pipe(withInvocation(alice))
+      assert.deepStrictEqual(sent.at(-1)?.route, { category: 'test', channels: ['inApp', 'desktop'], sound: null }, 'All follows every row')
+    }).pipe(Effect.scoped, Effect.provide(database))
+  })
 })

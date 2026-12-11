@@ -11,6 +11,7 @@ import NotificationRulesIsland, {
   NotificationRules,
   NotificationRulesMessage,
   NotificationRulesNoDeps,
+  SendTestNotification,
   SetChannelRule,
   SetQuietHours,
   UnmuteSubject,
@@ -124,7 +125,7 @@ describe('Settings › Notification rules', () => {
       s.expect(Locator.attr('data-channel', 'in-app'))
         .toBeAbsent()
         .expect(Locator.inside(Locator.attr('data-notification-kind', '*'), Locator.attr('scope', 'row')))
-        .toHaveText('All notifications')
+        .toHaveText('All notificationsSend test')
         .expect(Locator.attr('data-cell', 'budgets.exceeded/push'))
         .toBeChecked(false)
         .expect(Locator.attr('data-cell', 'budgets.exceeded/desktop'))
@@ -173,6 +174,26 @@ describe('Settings › Notification rules', () => {
         .resolve(UnmuteSubject, NotificationRulesMessage.Saved({ view: view() }))
         .expect(Locator.attr('data-muted-subject', 'thread/t1'))
         .toBeAbsent()
+    }),
+  )
+})
+
+describe('Settings › Notification rules: test notices', () => {
+  it.effect('scene: every kind row and All offer Send test, one labelled notice through the real path (r84)', () =>
+    Effect.gen(function* () {
+      const s = yield* opened(view())
+      s.expect(Locator.attr('data-send-test', '*'))
+        .toHaveText('Send test')
+        .expect(Locator.attr('data-send-test'))
+        .toHaveCount(3)
+        .click(Locator.attr('data-send-test', 'budgets.exceeded'))
+        .expectExact(SendTestNotification.make({ kind: 'budgets.exceeded' }))
+        .resolve(
+          SendTestNotification,
+          NotificationRulesMessage.TestSent({ notice: 'Test notification: A budget is exceeded went to In the inbox, Desktop, Push.' }),
+        )
+        .expect(Locator.attr('data-notification-test', ''))
+        .toHaveText('Test notification: A budget is exceeded went to In the inbox, Desktop, Push.')
     }),
   )
 })
