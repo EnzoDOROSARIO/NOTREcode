@@ -1,6 +1,6 @@
 import { Command, Component } from '@effect/ui'
 import { ThreadModelRoute } from '@maocode/agent-loop/contracts'
-import { configSet, configUnset } from '@maocode/config/contracts'
+import { loadChunk } from '@maocode/web-plugin/chunk-load'
 import { toasts } from '@maocode/web-plugin/toast'
 import { ReasoningEffort } from '@maocode/models/contracts'
 import { describeError } from '../errors.ts'
@@ -53,6 +53,9 @@ const decodeIslandEvent = Schema.decodeUnknownOption(IslandEvents)
 /** The key the per-thread agent choices use for a thread that does not exist yet. */
 const newThreadChoiceKey = 'new'
 
+/** Settings' contract is a chunk of its own (bundle-budget.test.ts): a kept picker route fetches it on the first save. */
+const configContracts = loadChunk(() => import('@maocode/config/contracts'))
+
 /** The reconnect bar's Retry now: the transport dials at once (`TransportClient.retryNow`) and nothing waits any more. */
 class RetryConnection extends Command.Service<RetryConnection>()('RetryConnection', { args: {}, success: ShellMessage }) {
   static readonly layer = this.toLayer(
@@ -73,7 +76,8 @@ class KeepPickerRoute extends Command.Service<KeepPickerRoute>()('KeepPickerRout
       const client = yield* KernelClient
       return ({ thread, route }) => {
         const target = { key: 'agent-loop.modelRoute', scope: 'thread' as const, thread }
-        return (route === null ? client.invoke(configUnset, target) : client.invoke(configSet, { ...target, value: route })).pipe(
+        return configContracts.pipe(
+          Effect.flatMap(config => (route === null ? client.invoke(config.configUnset, target) : client.invoke(config.configSet, { ...target, value: route }))),
           Effect.as(ShellMessage.PickerSaved()),
           Effect.catch(error =>
             Effect.sync(() => {

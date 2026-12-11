@@ -11,7 +11,6 @@ import {
   isAgentProgress,
   ThreadModelRoute,
 } from '@maocode/agent-loop/contracts'
-import { configGet, configSet } from '@maocode/config/contracts'
 import { accountsList } from '@maocode/ai-accounts/contracts'
 import { runsList, runsWatch, RunStates } from '@maocode/runs/contracts'
 import {
@@ -84,6 +83,8 @@ const ImageMenu = Component.lazy('ImageMenu', () => import('../../views/image-me
 
 /** A thread started in its own workspace or on another machine (`thread-start.ts`): its own chunk, on first use. */
 const startChunk = loadChunk(() => import('./thread-start.ts'))
+/** Settings' contract is a chunk of its own (bundle-budget.test.ts): an open thread's route read fetches it. */
+const configContracts = loadChunk(() => import('@maocode/config/contracts'))
 
 /** File reading and thumbnails load with their own chunk on first use. */
 const attachmentIo = loadChunk(() => import('./attachment-io.ts'))
@@ -986,7 +987,11 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
             files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId })))
           const parts: typeof messagesSend.input.Type.parts = [...(text === '' ? [] : [{ _tag: 'Text' as const, text }]), ...attached]
           if (route !== null && keepRoute)
-            yield* client.invoke(configSet, { key: 'agent-loop.modelRoute', scope: 'thread', thread: threadId, value: route }, correlated(correlationId))
+            yield* configContracts.pipe(
+              Effect.flatMap(config =>
+                client.invoke(config.configSet, { key: 'agent-loop.modelRoute', scope: 'thread', thread: threadId, value: route }, correlated(correlationId)),
+              ),
+            )
           yield* client.invoke(messagesSend, { thread: threadId, parts }, correlated(correlationId))
           const input: Types.Mutable<typeof agentRun.input.Type> = { threadId }
           if (route !== null) input.route = route
@@ -2126,7 +2131,8 @@ const readModelRoute = (thread: string): Stream.Stream<ThreadViewMessage, never,
     : Stream.unwrap(
         KernelClient.use(client =>
           Effect.gen(function* () {
-            const found = yield* client.invoke(configGet, { thread, key: 'agent-loop.modelRoute' })
+            const config = yield* configContracts
+            const found = yield* client.invoke(config.configGet, { thread, key: 'agent-loop.modelRoute' })
             const decoded = Schema.decodeUnknownOption(ThreadModelRoute)(found.settings[0]?.value)
             if (Option.isNone(decoded)) return Stream.empty
             const route = decoded.value
@@ -2535,7 +2541,7 @@ export const Recording = {
     { operation: messagesWatch.id, stream: model.threadId === '' ? Stream.empty : watchMessages(model.threadId, model.opened, model.replay) },
     { operation: agentEvents.id, stream: model.threadId === '' ? Stream.empty : watchAgent(model.threadId, model.replay) },
     { operation: runsList.id, stream: model.threadId === '' ? Stream.empty : readLastRun(model.threadId) },
-    { operation: configGet.id, stream: readModelRoute(model.threadId) },
+    { operation: 'config.get', stream: readModelRoute(model.threadId) },
   ],
   /** What the timeline draws at one waypoint: the replay page shows one per recorded input. */
   timeline: (model: ThreadViewModel): TimelineFacts => timelineFactsOf(model),
