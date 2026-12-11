@@ -83,6 +83,20 @@ describe('messages', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  // Owner 2026-12-11: a confirm pressed twice acted twice. The same key posts one message and answers the repeat with it.
+  it.live('a repeated send with the same idempotency key posts one message', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const thread = yield* createThread(kernel)
+      const send = kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'once' }], idempotencyKey: 'send-1' })
+      const [first, second] = yield* Effect.all([send, send], { concurrency: 2 })
+      const again = yield* send
+      assert.strictEqual(second.id, first.id)
+      assert.strictEqual(again.id, first.id)
+      assert.lengthOf((yield* kernel.invoke(messagesList, { thread: thread.id })).messages, 1)
+    }).pipe(Effect.provide(database)),
+  )
+
   it.live('cursor pagination, oldest or newest first, with a next cursor until the last page', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin])

@@ -1,4 +1,4 @@
-import { defineOperation, type ParticipantKind } from '@maocode/kernel'
+import { defineOperation, type ParticipantKind, idempotencyKeyField } from '@maocode/kernel'
 import { Schema } from 'effect'
 
 import { ModelChange, ModelRef } from './model-changes.ts'
@@ -615,9 +615,11 @@ export const messagesSend = defineOperation({
           'Subscribe the calling agent’s thread to the thread posted to, so each of its turns reports back its status and a short answer. Off by default: a plain prompt starts no notice (the thread-notify plugin records the subscription).',
       }),
     ),
+    idempotencyKey: idempotencyKeyField,
   }),
   output: Message,
   error: Schema.Union([ThreadNotFound, ThreadArchived, ThreadsStorageFailure, MessageAttachmentFailed]),
+  idempotencyKey: input => input.idempotencyKey,
 })
 
 export const messagesList = defineOperation({

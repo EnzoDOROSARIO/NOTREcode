@@ -1,5 +1,5 @@
 import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation, idempotencyKeyField } from '@maocode/kernel'
 import { Schema } from 'effect'
 
 export const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -192,6 +192,7 @@ export const AccountsAddInput = Schema.Struct({
   labels: Schema.optionalKey(Schema.Array(Label)),
   allowExtraUsage: Schema.optionalKey(Schema.Boolean),
   enabled: Schema.optionalKey(Schema.Boolean),
+  idempotencyKey: idempotencyKeyField,
 })
 export type AccountsAddInput = typeof AccountsAddInput.Type
 
@@ -203,6 +204,7 @@ export const accountsAdd = defineOperation({
   input: AccountsAddInput,
   output: Account,
   error: AccountsError,
+  idempotencyKey: input => input.idempotencyKey,
 })
 
 export const LoginInstructions = Schema.Struct({

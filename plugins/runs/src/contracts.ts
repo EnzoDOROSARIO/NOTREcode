@@ -1,4 +1,4 @@
-import { defineOperation, type Kernel, OperationDenied, PlanDrift } from '@maocode/kernel'
+import { defineOperation, type Kernel, OperationDenied, PlanDrift, idempotencyKeyField } from '@maocode/kernel'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { ApprovalRemember } from './approval.ts'
 import {
@@ -339,9 +339,11 @@ export const runsApprove = defineOperation({
           'thread: the same tool also runs unasked in this thread for the rest of the turns the same person starts ("Allow for this thread"). Absent: this call only.',
       }),
     ),
+    idempotencyKey: idempotencyKeyField,
   }),
   output: Answered,
   error: Schema.Union([RunError, ApprovalChanged]),
+  idempotencyKey: input => input.idempotencyKey,
 })
 
 export const runsReject = defineOperation({
@@ -349,9 +351,15 @@ export const runsReject = defineOperation({
   kind: 'mutation',
   description:
     'Rejects the approval a run waits for. A body that asked to handle rejections gets `{ _tag: "Rejected", by, reason? }` and continues; otherwise the run fails with the reason and runs.retry asks again. Idempotent. Runs only when the user asked.',
-  input: Schema.Struct({ runId: Schema.String, approval: approvalKey, reason: Schema.optionalKey(Schema.String) }),
+  input: Schema.Struct({
+    runId: Schema.String,
+    approval: approvalKey,
+    reason: Schema.optionalKey(Schema.String),
+    idempotencyKey: idempotencyKeyField,
+  }),
   output: Answered,
   error: RunError,
+  idempotencyKey: input => input.idempotencyKey,
 })
 
 export const runsGet = defineOperation({

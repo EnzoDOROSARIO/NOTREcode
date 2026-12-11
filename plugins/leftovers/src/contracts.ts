@@ -1,4 +1,4 @@
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation, idempotencyKeyField } from '@maocode/kernel'
 import { Effect, Option, Schema } from 'effect'
 
 /**
@@ -317,8 +317,10 @@ export const leftoversRemove = defineOperation({
       description: 'The grace period the preview used. Default: the configured threshold.',
     }),
     project: Schema.optionalKey(Schema.String).annotate({ description: 'The project the preview was narrowed to, if any.' }),
+    idempotencyKey: idempotencyKeyField,
   }),
   output: Schema.Struct({ outcomes: Schema.Array(Outcome) }),
+  idempotencyKey: input => input.idempotencyKey,
 })
 
 /**
@@ -431,6 +433,7 @@ const confirmed = {
     description: 'The grace period the preview used. Default: the configured threshold.',
   }),
   project: Schema.optionalKey(Schema.String).annotate({ description: 'The project the preview was narrowed to, if any.' }),
+  idempotencyKey: idempotencyKeyField,
 } as const
 
 const humanOnly = 'Only a person may run it, with `confirm: true`. Runs only when the user asked.'
@@ -478,6 +481,7 @@ export const leftoversLand = defineOperation({
   input: Schema.Struct({ ...confirmed }),
   output: Schema.Struct({ results: Schema.Array(ActionResult) }),
   error: LeftoverFailure,
+  idempotencyKey: input => input.idempotencyKey,
 })
 
 /** `abandon`: fan out over the owners' `leftovers.abandonWork`; `vcs.undo` brings it back. */
@@ -489,6 +493,7 @@ export const leftoversAbandon = defineOperation({
   input: Schema.Struct({ ...confirmed }),
   output: Schema.Struct({ results: Schema.Array(ActionResult) }),
   error: LeftoverFailure,
+  idempotencyKey: input => input.idempotencyKey,
 })
 
 /**

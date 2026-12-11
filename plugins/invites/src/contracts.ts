@@ -1,4 +1,4 @@
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation, idempotencyKeyField } from '@maocode/kernel'
 import { Schema } from 'effect'
 
 /**
@@ -138,6 +138,7 @@ export const invitesCreate = defineOperation({
         description: 'The origin the guest’s browser reaches, when `web-auth.publicUrl` is not it. Default: web-auth’s publicUrl, then the bound tailnet URL.',
       }),
     ),
+    idempotencyKey: idempotencyKeyField,
   }),
   output: Schema.Struct({
     invite: Invite,
@@ -147,6 +148,7 @@ export const invitesCreate = defineOperation({
     warnings: Schema.Array(Schema.String),
   }),
   error: InviteFailure,
+  idempotencyKey: input => input.idempotencyKey,
 })
 
 export const invitesList = defineOperation({

@@ -43,6 +43,18 @@ describe('accounts.add', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  // Owner 2026-12-11: a confirm pressed twice acted twice. The same key adds one account and answers the repeat with it.
+  it.effect('a repeated add with the same idempotency key adds one account', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel()
+      const add = kernel.invoke(accountsAdd, { kind: 'api', provider: 'deepseek', secret: 'secret:DEEPSEEK_KEY', idempotencyKey: 'add-1' })
+      const first = yield* add
+      const again = yield* add
+      assert.strictEqual(again.id, first.id)
+      assert.lengthOf(yield* kernel.invoke(accountsList, {}), 1)
+    }),
+  )
+
   it.effect('an API-key account stores only the secret reference and needs a provider', () =>
     Effect.gen(function* () {
       const { kernel } = yield* accountsKernel()
