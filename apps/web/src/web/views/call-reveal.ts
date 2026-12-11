@@ -32,10 +32,10 @@ const drawnRow = (input: { readonly root: string; readonly selector: string; rea
     Effect.orElseSucceed(() => undefined),
   )
 
-const wash = (input: { readonly row: Element | undefined; readonly part: string }): boolean => {
+const wash = (input: { readonly row: Element | undefined; readonly part: string; readonly flash?: boolean }): boolean => {
   if (input.row === undefined) return false
   input.row.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  QuoteMarks.flash({ element: input.row.querySelector(input.part) ?? input.row })
+  if (input.flash !== false) QuoteMarks.flash({ element: input.row.querySelector(input.part) ?? input.row })
   return true
 }
 
@@ -48,9 +48,9 @@ const reveal = (input: { readonly root: string; readonly callId: string }): Effe
  * The Media viewer's Jump to message (`page.timeline.message.reveal`): the message row scrolled into view and washed.
  * A thread just opened reads its messages first, so it waits longer than a group's reveal.
  */
-const revealMessage = (input: { readonly root: string; readonly messageId: string }): Effect.Effect<boolean> =>
+const revealMessage = (input: { readonly root: string; readonly messageId: string; readonly wash: boolean }): Effect.Effect<boolean> =>
   drawnRow({ root: input.root, selector: `[data-message-id="${CSS.escape(input.messageId)}"]`, waitMs: messageWaitMs }).pipe(
-    Effect.map(row => wash({ row, part: '[data-part="message-body"]' })),
+    Effect.map(row => wash({ row, part: '[data-part="message-body"]', flash: input.wash })),
   )
 
 /** `page.timeline.turn.reveal`: what plugins draw under the turn `runId`, its live slot while it runs, else its footer. */

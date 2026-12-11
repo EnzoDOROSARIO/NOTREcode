@@ -656,7 +656,7 @@ describe('the bounded first page', () => {
       found.commands.map(command => command.name),
       ['RevealMessage'],
     )
-    assert.deepStrictEqual(argsOf(found.commands[0]), { root: 'thread-scroll', messageId: 'm5' })
+    assert.deepStrictEqual(argsOf(found.commands[0]), { root: 'thread-scroll', messageId: 'm5', wash: true })
     assert.isAtLeast(found.model.shown, timelinePage + 40 - 4, 'the window reaches down to m5, so its row is drawn')
     // A loaded message is revealed at once.
     assert.deepStrictEqual(
@@ -899,14 +899,15 @@ describe('find in thread', () => {
       ['m1', 'm3'],
     )
     assert.strictEqual(typed.model.find.index, 1, 'the newest match, where the reader is')
-    assert.deepStrictEqual(argsOf(typed.commands[0]), { root: 'thread-scroll', messageId: 'm3' })
+    // Owner 2026-12-11: the jump only scrolls; a 1.6 s wash over the whole message hid the find marks behind it.
+    assert.deepStrictEqual(argsOf(typed.commands[0]), { root: 'thread-scroll', messageId: 'm3', wash: false })
     assert.deepStrictEqual(
       typed.commands.map(command => command.name),
       ['RevealMessage'],
     )
     const older = send(typed.model, { _tag: 'FindStepped', direction: 'older' })
     assert.strictEqual(older.model.find.index, 0)
-    assert.deepStrictEqual(argsOf(older.commands[0]), { root: 'thread-scroll', messageId: 'm1' }, 'Enter walks older')
+    assert.deepStrictEqual(argsOf(older.commands[0]), { root: 'thread-scroll', messageId: 'm1', wash: false }, 'Enter walks older')
     const wrapped = send(older.model, { _tag: 'FindStepped', direction: 'older' })
     assert.strictEqual(wrapped.model.find.index, 1, 'and wraps at the oldest')
     const newer = send(wrapped.model, { _tag: 'FindStepped', direction: 'newer' })

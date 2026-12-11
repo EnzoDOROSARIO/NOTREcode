@@ -323,7 +323,14 @@ export const ThreadViewModel = Schema.Struct({
    * A jump to a message not loaded yet (`timeline.message.reveal`, Jump to message): the pages before are read until it
    * is, then its row is drawn and revealed. Null when no jump waits.
    */
-  seek: Schema.NullOr(Schema.Struct({ messageId: Schema.String, root: Schema.String })),
+  seek: Schema.NullOr(
+    Schema.Struct({
+      messageId: Schema.String,
+      root: Schema.String,
+      /** Flash the whole message once it is in view; Find in thread does not, its own marks name the match. */
+      wash: Schema.Boolean,
+    }),
+  ),
   /** The run waits out a rate limit or an outage (its run control counts down): the timeline draws no "Working" line. */
   waitingOut: Schema.Boolean,
   /**
@@ -711,7 +718,7 @@ const RevealTurn = Command.make('RevealTurn', { args: { root: Schema.String, run
 )
 
 /** `page.timeline.message.reveal`: the message's row scrolled into view and washed, once the thread draws it. */
-const RevealMessage = Command.make('RevealMessage', { args: { root: Schema.String, messageId: Schema.String } }, input =>
+const RevealMessage = Command.make('RevealMessage', { args: { root: Schema.String, messageId: Schema.String, wash: Schema.Boolean } }, input =>
   Effect.promise(() => import('../../views/call-reveal.ts')).pipe(
     Effect.flatMap(({ CallReveal }) => CallReveal.revealMessage(input)),
     Effect.map(found => ThreadViewMessage.RevealSettled({ found })),
@@ -1566,7 +1573,7 @@ const seekMessage = (step: ThreadViewStep): ThreadViewStep => {
   return {
     ...step,
     model: { ...model, seek: null, shown: Math.max(model.shown, below) },
-    commands: [...step.commands, RevealMessage.make({ root: seek.root, messageId: seek.messageId })],
+    commands: [...step.commands, RevealMessage.make({ root: seek.root, messageId: seek.messageId, wash: seek.wash })],
   }
 }
 
@@ -1625,7 +1632,9 @@ const findJump = (model: ThreadViewModel, find: FindState): ThreadViewStep => {
       model: { ...model, find, expanded: model.expanded.includes(match.callId) ? model.expanded : [...model.expanded, match.callId] },
       commands: [RevealCall.make({ root: scopedId('thread-scroll'), callId: match.callId })],
     }
-  return seekMessage(only({ ...model, find, seek: { messageId: match.messageId, root: scopedId('thread-scroll') } }))
+  // Only scrolled to: the find marks paint the match itself, and a wash over the whole message hid it for 1.6 s
+  // (owner 2026-12-11: "it highlights the whole source text, then after a while what's needed").
+  return seekMessage(only({ ...model, find, seek: { messageId: match.messageId, root: scopedId('thread-scroll'), wash: false } }))
 }
 
 const reachUnread = (step: ThreadViewStep): ThreadViewStep => {
@@ -2098,7 +2107,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     case 'RevealedTurn':
       return { model, commands: [RevealTurn.make({ root: message.root, runId: message.runId })] }
     case 'RevealedMessage':
-      return seekMessage(only({ ...model, seek: { messageId: message.messageId, root: message.root } }))
+      return seekMessage(only({ ...model, seek: { messageId: message.messageId, root: message.root, wash: true } }))
     case 'FindOpened': {
       // A query or scope given with the open is a new search; a bare open keeps the bar's last query and its match.
       const starting = {
