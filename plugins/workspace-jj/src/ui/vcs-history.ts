@@ -11,6 +11,7 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, idText, inlineError, phoneTargets, settingsNote, srOnly, truncate } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { SelectField } from '@maocode/web-plugin/select-field'
+import { toasts } from '@maocode/web-plugin/toast'
 import { headerChip } from '@maocode/web-plugin/header-chip'
 import { Clock, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { projectsList } from '@maocode/threads/projects'
@@ -1669,8 +1670,13 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
     Focused: $ => $.evolve({}),
     Rewrote: ($, { output }) => reading($.evolve({ rewriting: false, notice: output === '' ? 'Done' : output })),
     RewriteFailed: ($, { problem }) => $.evolve({ rewriting: false, problem }),
-    Copied: ($, { id, copied }) =>
-      copied ? $.evolve({ notice: `Copied ${id}` }) : $.evolve({ problem: { message: 'The browser refused the clipboard here.', hint: id } }),
+    Copied: ($, { id, copied }) => {
+      if (copied) {
+        toasts.show({ message: `Copied ${id}` })
+        return $.evolve({ notice: '' })
+      }
+      return $.evolve({ problem: { message: 'The browser refused the clipboard here.', hint: id } })
+    },
     ToggledEmpty: $ => {
       return reading($.evolve({ hideEmpty: !$.model.hideEmpty }))
     },

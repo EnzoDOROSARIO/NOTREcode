@@ -1,10 +1,11 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
-import { Locator } from '@effect/ui/testing'
+import { Locator, Story } from '@effect/ui/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { Kernel } from '@maocode/kernel'
 import { Effect } from 'effect'
+import { toasts } from '@maocode/web-plugin/toast'
 import { type PackPlan, PackSummary } from '../src/contracts.ts'
 import { Export, Install, LoadPacks, PacksMessage, PacksNoDeps, Preview } from '../src/ui/packs.ts'
 import { scratch, session } from './harness.ts'
@@ -93,6 +94,18 @@ describe('Packs panel', () => {
         assert.deepStrictEqual(packs.source, { _tag: 'Island', module: '@maocode/plugin-manager/ui/packs' })
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
+  )
+
+  it.effect('scene: a copied pack document reports through the page toast, not a line in the panel', () =>
+    Effect.gen(function* () {
+      const heard: Array<string> = []
+      const stop = toasts.subscribe(input => heard.push(input.message))
+      const s = yield* Story.make(PacksNoDeps, {})
+      s.resolve(LoadPacks, loaded([codingDefault, multiplayer])).send(PacksMessage.Copied())
+      assert.strictEqual(s.model.notice, '')
+      assert.deepStrictEqual(heard, ['Copied the pack document.'])
+      stop()
+    }),
   )
 
   it.effect('scene: the list names every known pack with where it comes from and what it holds', () =>

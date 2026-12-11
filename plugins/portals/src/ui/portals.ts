@@ -19,6 +19,7 @@ import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { copyText } from '@maocode/web-plugin/clipboard'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
+import { toasts } from '@maocode/web-plugin/toast'
 import { ProcessNames } from '@maocode/processes/names'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
@@ -902,8 +903,13 @@ export const PortalsNoDeps = PortalsDef.make({
         notice: openedTab ? `Opened in a new tab: ${url}` : `Pop-up blocked: open ${url} within 60 seconds.`,
       }),
     ClickedLink: ($, { id }) => $.evolve({ busy: true, notice: '', error: '', link: '' }).run(CopyLink.make({ id })),
-    Linked: ($, { link, copied }) =>
-      $.evolve({ busy: false, link, notice: copied ? 'Link copied for a teammate.' : 'The clipboard was unavailable: copy the link below.' }),
+    Linked: ($, { link, copied }) => {
+      if (copied) {
+        toasts.show({ message: 'Link copied for a teammate.' })
+        return $.evolve({ busy: false, link, notice: '' })
+      }
+      return $.evolve({ busy: false, link, notice: 'The clipboard was unavailable: copy the link below.' })
+    },
     Failed: ($, { message, needs }) => $.evolve({ busy: false, pending: '', error: message, needs: needs ?? [] }),
     ClickedEnable: ($, { need }) => $.evolve({ busy: true, notice: '' }).run(EnableNeed.make({ need })),
     // A plugin that needs a setting leads straight into it: Settings opens on that one setting (round 36, item 4).

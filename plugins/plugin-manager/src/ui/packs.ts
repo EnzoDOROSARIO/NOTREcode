@@ -7,6 +7,7 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { phoneTargets, settingsNote } from '@maocode/web-plugin/design'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
+import { toasts } from '@maocode/web-plugin/toast'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import { PackPlan, packsExport, packsInstall, packsList, packsPreview, PackSummary } from '../contracts.ts'
@@ -399,7 +400,10 @@ export const PacksNoDeps = PacksDef.make({
     ClickedExport: $ => $.evolve({ busy: true, notice: '', error: '' }).run(Export.make({ name: $.model.exportName.trim() })),
     Exported: ($, { document }) => $.evolve({ document, busy: false, notice: 'Exported the setup as a pack. Copy it, or save it under <home>/packs.' }),
     ClickedCopy: $ => $.evolve({ document: $.model.document }).run(CopyDocument.make({ document: $.model.document })),
-    Copied: $ => $.evolve({ notice: 'Copied the pack document.' }),
+    Copied: $ => {
+      toasts.show({ message: 'Copied the pack document.' })
+      return $.evolve({ notice: '' })
+    },
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
   view: (h, model) =>

@@ -7,6 +7,7 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { srOnly } from '@maocode/web-plugin/design'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
+import { toasts } from '@maocode/web-plugin/toast'
 import { describeError } from '@maocode/web-plugin/errors'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { Effect, Layer, Schema, Stream } from 'effect'
@@ -365,7 +366,10 @@ export const PromptsNoDeps = PromptsDef.make({
         ? $.evolve({ error: 'That prompt is gone from the library: it changed elsewhere, so read the list again.' })
         : $.run(CopyPrompt.make({ title: prompt.title, text: prompt.text }))
     },
-    Copied: ($, { title }) => $.evolve({ notice: copiedNote(title), error: '' }),
+    Copied: ($, { title }) => {
+      toasts.show({ message: copiedNote(title) })
+      return $.evolve({ notice: '', error: '' })
+    },
     TypedTitle: ($, { value }) => $.evolve({ title: value }),
     TypedText: ($, { value }) => $.evolve({ text: value }),
     ClickedSave: $ =>

@@ -1,7 +1,8 @@
 import { HtmlScene } from '@effect/ui/html/testing'
-import { Locator } from '@effect/ui/testing'
+import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@maocode/web-plugin'
+import { toasts } from '@maocode/web-plugin/toast'
 import { Effect } from 'effect'
 import type { MediaItem } from '../src/contracts.ts'
 import { allMediaCommand, mediaCommand, mediaMenuItem, mediaPanel } from '../src/ui-metadata.ts'
@@ -152,6 +153,21 @@ describe('the Media panel', () => {
         .resolve(mediaUrl.writing, undefined)
         .expect(Locator.attr('data-media-viewer'))
         .toHaveAttribute('data-media-viewer', '')
+    }),
+  )
+
+  it.effect('a copied image reports through the page toast, not a line over the grid', () =>
+    Effect.gen(function* () {
+      const heard: Array<string> = []
+      const stop = toasts.subscribe(input => heard.push(input.message))
+      const s = yield* Story.make(MediaNoDeps, {})
+      s.resolve(mediaUrl.reading, mediaUrl.defaults)
+        .resolve(LoadMedia, loaded('thread-a', []))
+        .resolve(ScrollToNewest, MediaMessage.Settled())
+        .send(MediaMessage.CopySettled({ copied: true }))
+      assert.strictEqual(s.model.notice, '')
+      assert.deepStrictEqual(heard, ['Copied.'])
+      stop()
     }),
   )
 

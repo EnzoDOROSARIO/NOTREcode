@@ -11,6 +11,7 @@ import { describeError } from '@maocode/web-plugin/errors'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { SelectField } from '@maocode/web-plugin/select-field'
+import { toasts } from '@maocode/web-plugin/toast'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { viewer } from '@maocode/web-plugin/viewer'
 import { Effect, Option, Schema, Stream } from 'effect'
@@ -738,7 +739,13 @@ export const MediaNoDeps = Def.make({
       const src = item === undefined ? '' : srcOf($.model, item)
       return src === '' ? $.evolve({ notice: 'Nothing to copy yet.' }) : $.evolve({ notice: '' }).run(CopyImage.make({ src }))
     },
-    CopySettled: ($, { copied }) => $.evolve({ notice: copied ? 'Copied.' : 'This browser did not allow copying the image: use Download.' }),
+    CopySettled: ($, { copied }) => {
+      if (copied) {
+        toasts.show({ message: 'Copied.' })
+        return $.evolve({ notice: '' })
+      }
+      return $.evolve({ notice: 'This browser did not allow copying the image: use Download.' })
+    },
     Scrubbed: ($, { day }) => $.evolve({}).run(ScrollToDay.make({ anchor: anchorOf($.model, day) })),
     Thumbs: ($, { read, failed }) => {
       const answered = new Set([...Object.keys(read), ...Object.keys(failed)])

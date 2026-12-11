@@ -6,6 +6,7 @@ import type { Portal } from '../src/contracts.ts'
 import { PortalListed } from '../src/contracts.ts'
 import type { Process } from '@maocode/processes/contracts'
 import { Effect, Schema } from 'effect'
+import { toasts } from '@maocode/web-plugin/toast'
 import scenes from '../ui/scenes.ts'
 import {
   AskConfirm,
@@ -305,6 +306,8 @@ describe('Portals on Effect UI', () => {
   it.effect('scene: Copy link reads the mao-portal link for a teammate and shows it', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PortalsNoDeps, {})
+      const heard: Array<string> = []
+      const stop = toasts.subscribe(input => heard.push(input.message))
       s.resolve(LoadPortals, loaded([portal({ id: 'ptl_a' })]))
         .resolve(LoadProcesses, processes([]))
         .click(inPortal('ptl_a', button('Copy link')))
@@ -312,6 +315,11 @@ describe('Portals on Effect UI', () => {
         .resolve(CopyLink, PortalsMessage.Linked({ id: 'ptl_a', link: 'mao-portal:ptl_a', copied: true }))
         .expect(Locator.text('mao-portal:ptl_a'))
         .toExist()
+        // The copied receipt leaves the panel's flow: the page toast says it.
+        .expect(Locator.text('Link copied for a teammate.'))
+        .toBeAbsent()
+      assert.deepStrictEqual(heard, ['Link copied for a teammate.'])
+      stop()
     }),
   )
 

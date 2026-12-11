@@ -2,6 +2,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { toasts } from '@maocode/web-plugin/toast'
 import { Effect, Schema } from 'effect'
 import { type SavedPrompt } from '../src/contracts.ts'
 import { promptStashPlugin } from '../src/index.ts'
@@ -148,6 +149,8 @@ describe('Prompts panel', () => {
       // A body that is markup and a line break: the panel draws characters, never markup.
       const body = 'Review the <b>diff</b> before merging.\nCheck the edge cases.'
       const markup = prompt({ text: body })
+      const heard: Array<string> = []
+      const stop = toasts.subscribe(input => heard.push(input.message))
       const s = yield* opened()
       listed(s, [markup])
         .click(Locator.attr('data-prompt-action', 'open'))
@@ -159,11 +162,14 @@ describe('Prompts panel', () => {
         .click(Locator.attr('data-prompt-action', 'copy'))
         .expectExact(CopyPrompt.make({ title: markup.title, text: body }))
         .resolve(CopyPrompt, PromptsMessage.Copied({ title: markup.title }))
+        // The receipt rides the page toast: no line enters the panel and pushes the next row down.
         .expect(Locator.attr('data-prompts-notice'))
-        .toHaveText(copiedNote(markup.title))
+        .toBeAbsent()
         .click(Locator.attr('data-prompt-action', 'close'))
         .expect(Locator.attr('data-prompt-open', markup.id))
         .toBeAbsent()
+      assert.deepStrictEqual(heard, [copiedNote(markup.title)])
+      stop()
       // A browser that refuses the clipboard says so, and names the way out rather than failing silently.
       assert.include(clipboardHint, 'https')
     }),

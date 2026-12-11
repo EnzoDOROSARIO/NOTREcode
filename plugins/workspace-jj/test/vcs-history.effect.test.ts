@@ -4,6 +4,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@maocode/web-plugin'
+import { toasts } from '@maocode/web-plugin/toast'
 import { Effect } from 'effect'
 import { vcsHistoryPanel } from '../src/ui-metadata.ts'
 import VcsHistoryIsland, {
@@ -776,6 +777,22 @@ describe('which repository the VCS graph reads', () => {
     assert.deepStrictEqual(vcsUrl.decode({ instance: 'p0', search: cleared }), { root: '', q: '' })
     assert.deepStrictEqual(vcsUrl.decode({ instance: 'p4', search: cleared }), { root: 'C:/work/win', q: 'fix' })
   })
+
+  it.effect('scene: a copied revision id reports through the page toast, not a line in the graph', () =>
+    Effect.gen(function* () {
+      const heard: Array<string> = []
+      const stop = toasts.subscribe(input => heard.push(input.message))
+      const s = yield* Story.make(VcsHistoryNoDeps, {})
+      s.resolve(ReadOpening, opening())
+        .resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+        .emitted(IslandEvents.TitleChanged({ title: '' }))
+        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null }))
+      s.send(VcsHistoryMessage.Copied({ id: 'kkkkkkkk', copied: true }))
+      assert.strictEqual(s.model.notice, '')
+      assert.deepStrictEqual(heard, ['Copied kkkkkkkk'])
+      stop()
+    }),
+  )
 
   it.effect('scene: a link opens the panel on its search', () =>
     Effect.gen(function* () {
