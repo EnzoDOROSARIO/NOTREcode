@@ -14,18 +14,7 @@ import {
 import { agentQueueAdd } from '@maocode/agent-loop/queue'
 import { EventBus } from '@maocode/events-bus'
 import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
-import {
-  RunStateConflict,
-  runKind,
-  runsCancel,
-  runsGet,
-  runsList,
-  runsRecord,
-  runsRecover,
-  runsRetry,
-  runsStart,
-  type RunSummary,
-} from '@maocode/runs'
+import { RunStateConflict, runKind, runsCancel, runsGet, runsList, runsRecord, runsRecover, runsRetry, runsStart, type RunSummary } from '@maocode/runs'
 import { messagesSend, ThreadArchived, threadsGet } from '@maocode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
