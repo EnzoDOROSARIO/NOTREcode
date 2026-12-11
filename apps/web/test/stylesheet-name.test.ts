@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { semanticColors } from '@maocode/design/preset'
 import { Effect } from 'effect'
-import { productionBuild } from './production-build.ts'
+import { buildTimeout, productionBuild } from './production-build.ts'
 
 /** The first eight characters of the text's SHA-256, in base64url: what the stylesheet's name must carry. */
 const sha256Prefix = (text: string) =>
@@ -33,8 +33,8 @@ describe('web build: the atomic stylesheet', () => {
         const page = files.find(file => file.fileName === 'index.html')
         assert.include(page?.text ?? '', `/${sheet.fileName}`, 'the page links the renamed stylesheet')
       }),
-    // Justified: one production web build (measured 5 s alone on this machine).
-    120_000,
+    // Justified: it waits on the shared production web build.
+    buildTimeout,
   )
 
   // A colour property the preset does not map ships its token name as a bare word: `border-inline-color:border` is
@@ -53,7 +53,6 @@ describe('web build: the atomic stylesheet', () => {
         assert.include(sheet, 'border-inline-start-color:var(--mao-color-border)')
         assert.include(sheet, 'border-inline-color:var(--mao-color-border)')
       }),
-    // Justified: it waits on the same shared production web build.
-    120_000,
+    buildTimeout,
   )
 })

@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { measureBuild } from '../src/bundle-size.ts'
-import { productionBuild } from './production-build.ts'
+import { buildTimeout, productionBuild } from './production-build.ts'
 import { buildSandbox, sandboxIndex } from '../sandbox/serve.ts'
 
 /**
@@ -37,7 +37,7 @@ describe('the production bundle holds no scene tooling', () => {
             'the scene tooling or the viewer reached the production bundle: import them from tests only',
           )
         }),
-      30_000,
+      buildTimeout,
     )
 
     it.effect(

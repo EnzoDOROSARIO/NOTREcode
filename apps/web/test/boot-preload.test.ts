@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { BuiltChunk } from '../src/build.ts'
-import { productionBuild } from './production-build.ts'
+import { buildTimeout, productionBuild } from './production-build.ts'
 
 /**
  * A cold load used to find the thread view's lazy chunks one `import()` wave at a time: the entry, then the session check,
@@ -48,7 +48,6 @@ describe('web boot preload', () => {
         assert.isNotEmpty(later)
         for (const chunk of later) assert.isFalse(links.has(chunk.fileName), `${chunk.fileName} is not preloaded`)
       }),
-    // A real Vite production build of the whole UI; ~3 s on an M-series laptop, so the 2 s default is too tight.
-    30_000,
+    buildTimeout,
   )
 })

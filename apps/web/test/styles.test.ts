@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Path } from 'effect'
 import { createServer } from 'vite'
-import { productionBuild } from './production-build.ts'
+import { buildTimeout, productionBuild } from './production-build.ts'
 import { buttonClasses } from '../src/web/ui/button-classes.ts'
 import { cssExtractor, webViteConfig } from '../src/vite-config.ts'
 
@@ -61,8 +61,7 @@ describe('web styles', () => {
           assert.notInclude(script, 'requires an explicit CSS unit')
           assert.notInclude(script, 'gray-25')
         }),
-      // A real Vite production build of the whole UI; ~2 s on an M-series laptop, so the 2 s default is too tight.
-      30_000,
+      buildTimeout,
     )
 
     // The plugin styling contract: plugins read these instead of hashed custom properties (README, "Styling a plugin view").
@@ -108,7 +107,7 @@ describe('web styles', () => {
           const dark = sheet.slice(sheet.indexOf('@media (prefers-color-scheme: dark)'))
           assert.include(dark, '--mao-color-fg:')
         }),
-      30_000,
+      buildTimeout,
     )
 
     // The button classes are shared: every Effect UI component uses one as its `class`, so all draw the same button. The
