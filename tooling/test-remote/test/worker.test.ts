@@ -7,7 +7,8 @@ describe('the workers a run enrolls', () => {
     assert.equal(parsed._tag, 'Unconfigured')
     const hint = parsed._tag === 'Unconfigured' ? parsed.hint : ''
     assert.include(hint, 'MAOCODE_TEST_REMOTE_WORKERS')
-    assert.include(hint, '.maocode/test-workers.json')
+    assert.include(hint, 'mkdir -p .maocode && echo \'{"workers":[{"name":"<host>","ssh":"<user@host>"}]}\' > .maocode/test-workers.json')
+    assert.notInclude(hint, '\n', 'one line to copy')
   })
 
   it('keeps the one-worker pair working and refuses half of it', () => {

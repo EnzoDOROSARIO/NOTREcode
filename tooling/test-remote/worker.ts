@@ -26,9 +26,10 @@ export type RemoteWorkers =
 const workerIdPattern = /^[a-z0-9][\w-]*$/iu
 const sshTargetPattern = /^(?:[\w.-]+@)?[a-z0-9][\w.-]*$/iu
 
+/** One line to copy: it writes the untracked file every later run reads, or names the variable for this run alone. */
 const workersHint =
-  'Set MAOCODE_TEST_REMOTE_WORKERS="worker-a=you@worker-a,worker-b=you@worker-b", or write the same list to the untracked ' +
-  '.maocode/test-workers.json as {"workers":[{"name":"worker-a","ssh":"you@worker-a"}]}. Neither is committed.'
+  `To send runs to a fleet host: mkdir -p .maocode && echo '{"workers":[{"name":"<host>","ssh":"<user@host>"}]}' > .maocode/test-workers.json` +
+  ' (untracked; or MAOCODE_TEST_REMOTE_WORKERS=<host>=<user@host> for one run)'
 
 /** The untracked file that carries the same list as the environment variable, so a repeated run need not retype it. */
 const workersFileSchema = Schema.fromJsonString(

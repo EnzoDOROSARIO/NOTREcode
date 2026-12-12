@@ -297,6 +297,28 @@ describe.concurrent('fleet', () => {
   )
 
   it.live(
+    'a file the workspace can run stays runnable on the worker, and a plain one stays plain',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const cluster = yield* startCluster({ workers: 1 })
+          const workspace = yield* makeWorkspace(tests(1, 0))
+          yield* fs.writeFileString(path.join(workspace.root, 'fake-cli.sh'), '#!/bin/sh\necho ran\n')
+          yield* fs.chmod(path.join(workspace.root, 'fake-cli.sh'), 0o755)
+          const run = yield* cluster.kernel.invoke(fleetRun, {
+            workspace: workspace.root,
+            command: './fake-cli.sh && test ! -x package.json && echo plain',
+            placement: 'remote',
+          })
+          assert.strictEqual(run.result.stdout, 'ran\nplain\n', run.result.stderr)
+        }),
+      ),
+    deadline,
+  )
+
+  it.live(
     'a tests.run deletes its snapshot on every synced worker when the run ends',
     () =>
       live(

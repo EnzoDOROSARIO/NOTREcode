@@ -220,9 +220,16 @@ export const takeSnapshot = Effect.fn('snapshot take')(function* (root: string, 
   const manifest = yield* Effect.forEach(
     paths,
     relative =>
-      Effect.flatMap(readWorkspaceFile(relative), content =>
-        Effect.map(hash(content), contentHash => ({ path: relative, hash: contentHash, size: content.byteLength })),
-      ),
+      Effect.gen(function* () {
+        const content = yield* readWorkspaceFile(relative)
+        const contentHash = yield* hash(content)
+        // The mode travels with the content: a test that spawns a fixture CLI fails on the worker when it lands as 0600.
+        const info = yield* fs.stat(path.join(root, relative)).pipe(Effect.mapError(error => failure(relative, error.message)))
+        const entry: FileEntry = { path: relative, hash: contentHash, size: content.byteLength }
+        if ((info.mode & 0o111) === 0) return entry
+        const runnable: FileEntry = { ...entry, executable: true }
+        return runnable
+      }),
     { concurrency: 16 },
   )
   const pathByHash = new Map(manifest.map(entry => [entry.hash, entry.path]))

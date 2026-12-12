@@ -58,8 +58,12 @@ const normalize = (text: string, dirs: Scratch) =>
     text: sortActivities(
       maskPinPlugins(
         recordedIds
-          .reduce((current, pattern) => current.replace(pattern, match => `<${match.includes('_') ? match.split('_')[0] : 'id'}>`), maskShortIds(text))
-          .replaceAll(dirs.root, '<root>')
+          // The root goes first: a checkout whose own path holds an id (a fleet run directory, `<snapshot>.<uuid>`) would
+          // otherwise lose that id to `<id>` and keep the rest of its path in the transcript.
+          .reduce(
+            (current, pattern) => current.replace(pattern, match => `<${match.includes('_') ? match.split('_')[0] : 'id'}>`),
+            maskShortIds(text.replaceAll(dirs.root, '<root>')),
+          )
           .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu, '<time>')
           .replace(/fingerprint [0-9a-f]{8,}/gu, 'fingerprint <hash>')
           // Content hashes name what a build composed (a plugin version's `+<hash>`, a run's pinned plan identity), not what

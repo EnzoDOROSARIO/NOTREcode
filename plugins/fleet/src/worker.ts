@@ -326,6 +326,8 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
             error => error.reason._tag === 'AlreadyExists',
             () => Effect.void,
           ),
+          // The copy takes the private blob's 0600; a file the snapshot marks runnable gets its execute bits back.
+          Effect.andThen(entry.executable === true ? fs.chmod(target, 0o755) : Effect.void),
           Effect.mapError(toWorkerError),
         )
       },

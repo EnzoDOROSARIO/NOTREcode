@@ -2,7 +2,8 @@ import { Schema } from 'effect'
 import { CommandResult, CollectedFile, maxRepositoryKeys, RepositoryKey, TestResult } from './contracts.ts'
 import { HostReading } from './host-reading.ts'
 
-export const FileEntry = Schema.Struct({ path: Schema.String, hash: Schema.String, size: Schema.Number })
+/** `executable` is present, and true, only for a file someone may run: a fixture CLI a test spawns, a script. */
+export const FileEntry = Schema.Struct({ path: Schema.String, hash: Schema.String, size: Schema.Number, executable: Schema.optionalKey(Schema.Literal(true)) })
 export type FileEntry = typeof FileEntry.Type
 
 /** A worker lists each checkout once: the same key twice is one repository, so repeating it is a malformed advertisement. */
