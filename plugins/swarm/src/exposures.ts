@@ -41,6 +41,8 @@ const entries: ReadonlyArray<ToolExposure> = [
     _tag: 'Tool',
     operation: SwarmLand.id,
     title: 'Accept, join and land a swarm',
+    // It moves the packet's landing bookmark once, which nothing undoes; MCP clients show it with the warning.
+    destructive: true,
     cli: { path: ['swarm', 'land'] },
     render: {
       _tag: 'Text',
