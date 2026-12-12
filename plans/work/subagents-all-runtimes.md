@@ -4,7 +4,7 @@ VISION 33 (◐). Claude Code subagents already show live steps under their turn 
 `8617392a`, `e50d2e52`). Still missing: Codex and OpenCode subagents, nested subagents (a subagent's own subagents) and
 a web proof driven by a recorded Claude Code turn. Planned 2026-12-12 on `main@origin` `ca414a3b`, read-only.
 
-**Resume here:** R1 recorded (`fixtures/claude-live/nested-agent.ndjson`, 2026-12-12; also shows `task_started.spawn_depth`/`parent_task_id` and a top-level `Agent` started backgrounded unasked). S1 built: `Started{name,task,model}`, `Ended`, `TurnChild.parent`/`depth`, and a new `Backgrounded` activity (lead 2026-12-12) for a subagent's own background command, which Claude also reported as `Started`. S2 built: Claude posts `Started` at every `Agent`/`Task` call (nested too) and passes `--forward-subagent-text`; the reader keeps only calls with a `Started` (no tool-name fallback). Next S3–S5 in parallel (R2–R4 first).
+**Resume here:** R1 recorded (`fixtures/claude-live/nested-agent.ndjson`, 2026-12-12; also shows `task_started.spawn_depth`/`parent_task_id` and a top-level `Agent` started backgrounded unasked). S1 built: `Started{name,task,model}`, `Ended`, `TurnChild.parent`/`depth`, and a new `Backgrounded` activity (lead 2026-12-12) for a subagent's own background command, which Claude also reported as `Started`. S2 built: Claude posts `Started` at every `Agent`/`Task` call (nested too) and passes `--forward-subagent-text`; the reader keeps only calls with a `Started` (no tool-name fallback). R2 recorded (`real-nested-agent.ndjson`, haiku on Claude Work, 2026-12-12): the outer ran in the foreground this time, and every `Agent` result came wrapped in a hand-back frame for the model, which the Claude adapter now strips to the report. S5 built (nested rows fold under their parent as GitHub's sub-issues: count beside the name, children right under it with their rule at their indent, then its detail on one guide; council Opus 8) and S6 built (`turn-subagents-claude.system.test.ts` replays R2 through `fake-claude.mjs`, held on the inner Bash call). Next: S3, S4 (R3, R4 first), S7.
 
 ## 1. What each CLI exposes (measured)
 
@@ -126,7 +126,7 @@ Executor brief: `.agents/skills/plan-and-delegate/references/executor-brief.md`.
    "completed" row for the launch; `Ended` only if R4 shows the wake on stdout, else the row stays running while the
    turn runs and reads "Ran in the background" after (state `finished`, no answer), worded in S1's reader.
 
-**S5 — nested rows in the web** (after S1; parallel with S2–S4). Files:
+**S5 — nested rows in the web** ✓ (after S1; parallel with S2–S4). Files:
 `plugins/delegation/src/ui/turn-subagents.ts`, `plugins/delegation/test/turn-subagents.effect.test.ts`.
 
 1. Red: a model with a depth-1 child under row A renders A with "· 1 subagent" and a chevron; opening A shows the
@@ -136,7 +136,7 @@ Executor brief: `.agents/skills/plan-and-delegate/references/executor-brief.md`.
 3. UX review: Claude review with desktop and phone screenshots (plan-and-delegate §2.4), `replicate-best` beside
    SubagentHeaderLineage and Claude Code's agent fold before landing.
 
-**S6 — the web proof from a recorded Claude turn** (after S2, S5). Files: new
+**S6 — the web proof from a recorded Claude turn** ✓ (after S2, S5). Files: new
 `apps/web/test/turn-subagents-claude.system.test.ts`, new `apps/web/artifacts/turn-subagents/claude-nested-*.png`.
 
 1. Boot as `plugins/agent-runtimes/test/claude-live-fake.system.test.ts` does, with `fake-claude-warm.mjs` replaying
