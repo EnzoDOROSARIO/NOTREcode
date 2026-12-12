@@ -16,6 +16,7 @@ import { loopbackTwoProcesses } from './fleet.ts'
 import { backlogGithubSync, prStewardCheck, triggersGithubPr } from './gh.ts'
 import { goalsLiveRound } from './goals.ts'
 import { handoffExternalCli } from './handoff.ts'
+import { landerOrphans } from './lander.ts'
 import { languageHostReloadRss } from './language-host.ts'
 import { memoryLedger } from './memory.ts'
 import { microvmLifecycle, microvmReal } from './microvm.ts'
@@ -85,6 +86,7 @@ export const checks: ReadonlyArray<Check> = [
   browserEngines,
   otlpCollector,
   loopbackTwoProcesses,
+  landerOrphans,
   assistX64Fallback,
   foreignBinaries,
   dockerReal,

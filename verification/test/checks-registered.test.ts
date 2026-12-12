@@ -20,6 +20,7 @@ import * as gh from '../src/checks/gh.ts'
 import * as goals from '../src/checks/goals.ts'
 import * as handoff from '../src/checks/handoff.ts'
 import * as index from '../src/checks/index.ts'
+import * as lander from '../src/checks/lander.ts'
 import * as languageHost from '../src/checks/language-host.ts'
 import * as memory from '../src/checks/memory.ts'
 import * as microvm from '../src/checks/microvm.ts'
@@ -61,6 +62,7 @@ const modules = {
   'goals.ts': goals,
   'handoff.ts': handoff,
   'index.ts': index,
+  'lander.ts': lander,
   'language-host.ts': languageHost,
   'memory.ts': memory,
   'microvm.ts': microvm,
