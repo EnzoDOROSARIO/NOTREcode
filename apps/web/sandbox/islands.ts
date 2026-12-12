@@ -274,7 +274,7 @@ const drawn = {
           onEvent: () => {},
         })
         // The tray's own row, opened as a person would: the commits and files it holds, read on demand.
-        if (scene === 'leftovers-panel') yield* pressWhenDrawn(element, '[data-leftover="jj-workspace:/dev/maocode|agent-x"] [data-row-action="expand"]')
+        if (scene === 'leftovers-panel') yield* pressWhenDrawn(element, '[data-leftover="jj-workspace:/dev/notrecode|agent-x"] [data-row-action="expand"]')
       }),
   },
   activity: {
