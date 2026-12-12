@@ -72,4 +72,23 @@ describe('a message with pictures sent while a turn runs', () => {
       ],
     )
   })
+
+  it("a queued message's pictures open in the gallery, their thumbnails read", () => {
+    const idle = openThread(ThreadViewPart.init().model, 't1', 'Pictures', undefined)
+    const images = [
+      { uri: 'artifact:2', name: 'b.png' },
+      { uri: 'artifact:1', name: 'a.png' },
+    ]
+    const step = send(idle, ThreadViewMessage.OpenedQueuedImages({ images }))
+    assert.strictEqual(step.model.gallery, 'artifact:2', 'the gallery opens on the picture asked for')
+    assert.deepStrictEqual(step.model.queuedImages, images)
+    assert.deepStrictEqual(
+      step.commands.filter(command => command.name === 'LoadThumb').map(command => argsOf(command)),
+      [
+        { uri: 'artifact:2', threadId: 't1' },
+        { uri: 'artifact:1', threadId: 't1' },
+      ],
+    )
+  })
 })
+

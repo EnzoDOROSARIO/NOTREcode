@@ -42,9 +42,44 @@ export const QueueMessage = UiSchema.TaggedEnum({
   Toggled: {},
   Pressed: { id: Schema.String, change: QueueChange },
   Dragged: { drag: Drag },
+  /** A row's "N images" or one of its @ImageN names: the gallery opens on that picture. */
+  OpenedImages: { id: Schema.String, imageRef: Schema.NullOr(Schema.String) },
 })
 
-export const QueueEvents = UiSchema.TaggedEnum({ Change: { id: Schema.String, change: QueueChange } })
+const QueuedImage = Schema.Struct({ uri: Schema.String, name: Schema.String })
+
+export const QueueEvents = UiSchema.TaggedEnum({
+  Change: { id: Schema.String, change: QueueChange },
+  /** The pictures a queued message carries, the one to open first. */
+  OpenImages: { images: Schema.Array(QueuedImage) },
+})
+
+/** A queued message's pictures in the order its words name them, `first` leading. */
+const imagesOf = (queued: QueuedMessage, first: string | null) => {
+  const images = queued.attachments.flatMap(part =>
+    part._tag === 'AttachmentRef' && part.mediaType.startsWith('image/') ? [{ uri: part.uri, name: part.name ?? part.imageRef ?? part.uri, imageRef: part.imageRef }] : [],
+  )
+  const at = first === null ? 0 : Math.max(0, images.findIndex(image => image.imageRef === first))
+  return [...images.slice(at), ...images.slice(0, at)].map(image => ({ uri: image.uri, name: image.name }))
+}
+
+/** `@ImageN` the way the composer draws it: an accent name that opens its picture, the rest of the words as typed. */
+const imageRefPattern = /(?<![\p{L}\p{N}_@])@Image[1-9]\d*(?![\p{L}\p{N}_])/gu
+
+/** A queued message's words split at each @ImageN it carries a picture for, so the row draws those as the composer does. */
+const segmentsOf = (queued: QueuedMessage) => {
+  const carried = new Set(queued.attachments.flatMap(part => (part._tag === 'AttachmentRef' && part.imageRef !== undefined ? [part.imageRef] : [])))
+  const segments: Array<{ readonly _tag: 'Words'; readonly text: string } | { readonly _tag: 'Image'; readonly imageRef: string }> = []
+  let at = 0
+  if (carried.size > 0)
+    for (const match of queued.text.matchAll(imageRefPattern)) {
+      if (!carried.has(match[0])) continue
+      segments.push({ _tag: 'Words', text: queued.text.slice(at, match.index) }, { _tag: 'Image', imageRef: match[0] })
+      at = match.index + match[0].length
+    }
+  segments.push({ _tag: 'Words', text: queued.text.slice(at) })
+  return segments
+}
 
 const QueueModel = Schema.Struct({
   messages: Schema.Array(QueuedMessage),
@@ -154,7 +189,6 @@ const action = css.class({
 })
 
 const styles = {
-  card: css.class({ marginInline: 2, phone: { marginInline: 0 } }),
   header: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -224,6 +258,8 @@ const styles = {
     touch: { opacity: 1 },
   }),
   carries: css.class({ flex: 'none', fontSize: 'xs', color: 'fg-muted', whiteSpace: 'nowrap' }),
+  carriesOpen: css.class({ cursor: 'zoom-in', _hover: { color: 'fg', textDecoration: 'underline' } }),
+  imageRef: css.class({ color: 'accent', cursor: 'zoom-in', whiteSpace: 'nowrap' }),
   /** A row that did not go out: its state in words, the reason on hover and focus. */
   state: css.class({
     flex: 'none',
@@ -303,6 +339,11 @@ export const Queue = QueueDef.make({
       }
       return $.evolve({ error: '' }).emit(QueueEvents.Change({ id, change }))
     },
+    OpenedImages: ($, { id, imageRef }) => {
+      const queued = $.model.messages.find(message => message.id === id)
+      const images = queued === undefined ? [] : imagesOf(queued, imageRef)
+      return images.length === 0 ? $ : $.emit(QueueEvents.OpenImages({ images }))
+    },
     Dragged: ($, { drag }) => {
       if (drag._tag === 'Over') return $.evolve({ drag: { id: drag.id, over: drag.index } })
       if (drag._tag === 'Cancel') return $.evolve({ drag: null })
@@ -334,6 +375,17 @@ export const Queue = QueueDef.make({
                 .children('Send now'),
             )
         : null
+    /** A queued message's words, each @ImageN it carries drawn as the composer draws it. */
+    const wordsOf = (queued: QueuedMessage) =>
+      segmentsOf(queued).map(segment =>
+        segment._tag === 'Words'
+          ? segment.text
+          : h.span
+              .class(styles.imageRef)
+              .attr('data-image-reference', segment.imageRef)
+              .on('click', QueueMessage.OpenedImages({ id: queued.id, imageRef: segment.imageRef }))
+              .children(segment.imageRef),
+      )
     const rows = model.messages.map((queued, index) => {
       const carries = carried(queued.attachments)
       return h.li
@@ -366,8 +418,18 @@ export const Queue = QueueDef.make({
             .attr('data-tip', 'Drag to reorder')
             .attr('aria-hidden', 'true')
             .children(h.span.class(gripGlyph)),
-          h.span.class(classes(styles.text, stackText)).attrs(stackReadable(queued.text)).children(queued.text),
-          carries === '' ? null : h.span.class(styles.carries).attr('data-queue-carries', '').attr('aria-hidden', 'true').children(carries),
+          h.span.class(classes(styles.text, stackText)).attrs(stackReadable(queued.text)).children(...wordsOf(queued)),
+          carries === ''
+            ? null
+            : imagesOf(queued, null).length === 0
+              ? h.span.class(styles.carries).attr('data-queue-carries', '').attr('aria-hidden', 'true').children(carries)
+              : h.button
+                  .attr('type', 'button')
+                  .class(classes(styles.carries, styles.carriesOpen))
+                  .attr('data-queue-carries', '')
+                  .attr('aria-label', `Open the pictures of: ${queued.text}`)
+                  .on('click', QueueMessage.OpenedImages({ id: queued.id, imageRef: null }))
+                  .children(carries),
           queued.state === 'queued'
             ? null
             : h.span
@@ -446,7 +508,7 @@ export const Queue = QueueDef.make({
         )
     })
     return h.div
-      .class(classes(stackCard, styles.card))
+      .class(stackCard)
       .attr('data-part', 'queue')
       .attr('data-version', h.props.version)
       .attr('aria-label', 'Queued messages')

@@ -273,6 +273,8 @@ export const ThreadViewModel = Schema.Struct({
   fontSize: Schema.Number,
   /** The image the gallery shows (its attachment uri); `''` while it is closed. */
   gallery: Schema.String,
+  /** The pictures of the queued message opened in the gallery (its "N images"): shown after the thread's own. */
+  queuedImages: Schema.Array(Schema.Struct({ uri: Schema.String, name: Schema.String })),
   /** An image's right-click menu, at the pointer; null while closed. */
   imageMenu: Schema.NullOr(Schema.Struct({ uri: Schema.String, x: Schema.Number, y: Schema.Number })),
   /**
@@ -489,6 +491,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ReceivedSeen: { thread: Schema.String, seq: Schema.Number, at: Schema.NullOr(Schema.Number) },
   /** The gallery: an image opened (a thumbnail, `page.thread.image.open`), the next or previous one, or closed. */
   OpenedImage: { uri: Schema.String },
+  /** A queued message's "N images" (its row in the queue): the gallery opens on its first picture. */
+  OpenedQueuedImages: { images: Schema.Array(Schema.Struct({ uri: Schema.String, name: Schema.String })) },
   SteppedImage: { delta: Schema.Number },
   ClosedImage: {},
   /** A right click on an image (a thumbnail, an image a message names, the gallery's): its menu opens at the pointer. */
@@ -2057,6 +2061,13 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     case 'ReceivedPreferences':
       return only({ ...model, foldsOpen: message.foldsOpen, busyEnter: message.busyEnter, fontSize: message.fontSize })
     // The gallery walks every image the thread holds: the ones its messages name are read as it opens, then loaded.
+    case 'OpenedQueuedImages': {
+      const first = message.images[0]
+      if (first === undefined) return only(model)
+      const uris = message.images.map(image => image.uri).filter(uri => !(uri in model.thumbs))
+      const opened = withFull({ ...model, queuedImages: message.images, gallery: first.uri, thumbs: { ...model.thumbs, ...Object.fromEntries(uris.map(uri => [uri, ''])) } })
+      return { model: opened.model, commands: [...uris.map(uri => LoadThumb.make({ uri, threadId: model.threadId })), ...opened.commands] }
+    }
     case 'OpenedImage': {
       const texts = model.messages.flatMap(item => item.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
       const known = imagesOf(model).some(image => image.uri === message.uri)
@@ -2608,6 +2619,7 @@ const emptyModel: ThreadViewModel = {
   seen: { thread: '', seq: 0, at: null, line: 'pending' },
   reported: 0,
   gallery: '',
+  queuedImages: [],
   imageMenu: null,
   names: {},
   askedNames: [],
@@ -2916,11 +2928,18 @@ const imagesOf = (model: ThreadViewModel) => {
     const src = model.thumbs[uri]
     return src === undefined || src === '' || attached.some(sent => sent.uri === uri) ? [] : [{ uri, name: 'Tool image', src, place: null }]
   })
+  const queued = model.queuedImages.flatMap((image, at) => {
+    const src = model.full[image.uri] || model.thumbs[image.uri]
+    return src === undefined || src === '' || attached.some(sent => sent.uri === image.uri)
+      ? []
+      : [{ uri: image.uri, name: image.name, src, place: { number: at + 1, of: model.queuedImages.length } }]
+  })
   return [
     ...attached,
     ...fromTools,
     ...named,
     ...drafted.map(({ file, index }, at) => ({ uri: pendingUri(index), name: file.name, src: file.dataUrl, place: { number: at + 1, of: drafted.length } })),
+    ...queued,
   ]
 }
 

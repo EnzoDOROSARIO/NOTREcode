@@ -1390,7 +1390,12 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                     Queue(h, {
                                       key: `queue:${inputs.panel}:${view.threadId}`,
                                       props: { threadId: view.threadId, version, busy: view.busy, stopped: model.runControl.state === 'cancelled' },
-                                      onEmit: event => inputs.wrap(ThreadPanelMessage.ChangedQueue({ id: event.id, change: event.change })),
+                                      onEmit: event =>
+                                        inputs.wrap(
+                                          event._tag === 'OpenImages'
+                                            ? ThreadPanelMessage.GotThreadViewMessage({ message: ThreadViewMessage.OpenedQueuedImages({ images: event.images }) })
+                                            : ThreadPanelMessage.ChangedQueue({ id: event.id, change: event.change }),
+                                        ),
                                     }),
                                   )
                                 },
