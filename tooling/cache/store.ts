@@ -122,8 +122,19 @@ const localStore = (dir: string): Store => {
   }
 }
 
-/** Turborepo's remote cache API: `GET`/`PUT /v8/artifacts/:hash?slug=<team>` with a bearer token. */
-const httpStore = (input: { readonly url: string; readonly token: string; readonly team: string; readonly canWrite: boolean }): Store => {
+/**
+ * Turborepo's remote cache API: `GET`/`PUT /v8/artifacts/:hash?slug=<team>` with a bearer token. Every call is bounded by
+ * its own timeout, so one endpoint taking its time or gone never spends another endpoint's budget: `readTimeoutMs` bounds
+ * a `GET`/`DELETE` on this URL alone (5 s by default) and a `PUT` keeps its 10 s.
+ */
+const httpStore = (input: {
+  readonly url: string
+  readonly token: string
+  readonly team: string
+  readonly canWrite: boolean
+  readonly readTimeoutMs?: number | undefined
+}): Store => {
+  const readTimeout = input.readTimeoutMs ?? 5_000
   const urlOf = (key: string) => `${input.url.replace(/\/+$/u, '')}/v8/artifacts/${key}?slug=${encodeURIComponent(input.team)}`
   return {
     name: `http:${input.url}`,
@@ -134,7 +145,7 @@ const httpStore = (input: { readonly url: string; readonly token: string; readon
         if (response.status !== 200) return Option.none<Entry>()
         return Option.some(yield* decodeEntry(yield* response.text))
       }).pipe(
-        Effect.timeout('5 seconds'),
+        Effect.timeout(readTimeout),
         Effect.orElseSucceed(() => Option.none<Entry>()),
       ),
     put: entry =>
@@ -159,7 +170,7 @@ const httpStore = (input: { readonly url: string; readonly token: string; readon
             const response = yield* client.execute(HttpClientRequest.make('DELETE')(urlOf(key)).pipe(HttpClientRequest.bearerToken(input.token)))
             return response.status === 200 || response.status === 202 || response.status === 204 || response.status === 404
           }).pipe(
-            Effect.timeout('10 seconds'),
+            Effect.timeout(readTimeout),
             Effect.orElseSucceed(() => false),
           )
         : Effect.succeed(false),
@@ -174,22 +185,34 @@ interface Lookup {
 }
 
 /**
- * Read local first, then each remote in order; a remote hit is copied into the local store. With `trust: 'signed'`
- * (a gate) an entry counts only when a trusted key signed it; `any` (a developer's inner loop) also takes the unsigned
- * entries this machine wrote for itself.
+ * Read local first, then every remote at once: a read answers from whichever endpoint holds a trusted entry, and each
+ * endpoint spends only its own timeout, so a coordinator that is down costs one bounded wait, never a hit. A remote hit is
+ * copied into the local store.
+ *
+ * With `trust: 'signed'` (a gate) an entry counts only when a trusted key signed it; `any` (a developer's inner loop) also
+ * takes the unsigned entries this machine wrote for itself, and only from its local store: an unsigned remote entry is
+ * never authority.
  */
 const lookup = (input: { readonly stores: ReadonlyArray<Store>; readonly key: string; readonly trust: Trust; readonly trusted: TrustedKeys }) =>
   Effect.gen(function* () {
-    for (const [index, store] of input.stores.entries()) {
-      const found = yield* store.get(input.key)
-      if (Option.isNone(found) || found.value.key !== input.key || !found.value.ok) continue
-      const signed = yield* verify({ entry: found.value, trusted: input.trusted }).pipe(Effect.orElseSucceed(() => false))
-      const accepted = signed || (input.trust === 'any' && index === 0 && found.value.signature === undefined)
-      if (!accepted) continue
-      if (index > 0) yield* input.stores[0]?.put(found.value) ?? Effect.void
-      return Option.some({ entry: found.value, from: store.name } satisfies Lookup)
+    const probe = (store: Store, index: number) =>
+      Effect.gen(function* () {
+        const found = yield* store.get(input.key)
+        if (Option.isNone(found) || found.value.key !== input.key || !found.value.ok) return Option.none<Lookup>()
+        const signed = yield* verify({ entry: found.value, trusted: input.trusted }).pipe(Effect.orElseSucceed(() => false))
+        const accepted = signed || (input.trust === 'any' && index === 0 && found.value.signature === undefined)
+        return accepted ? Option.some({ entry: found.value, from: store.name } satisfies Lookup) : Option.none<Lookup>()
+      })
+    const [local, ...remotes] = input.stores
+    if (local !== undefined) {
+      const found = yield* probe(local, 0)
+      if (Option.isSome(found)) return found
     }
-    return Option.none<Lookup>()
+    const answers = yield* Effect.forEach(remotes, store => probe(store, 1), { concurrency: 'unbounded' })
+    const hit = answers.find(Option.isSome)
+    if (hit === undefined) return Option.none<Lookup>()
+    yield* local?.put(hit.value.entry) ?? Effect.void
+    return hit
   })
 
 /** Signing, the two backends and the trusted lookup, in one namespace. */

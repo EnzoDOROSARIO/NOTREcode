@@ -9,8 +9,21 @@ them with the fleet is a server's decision, because the server is where other ma
 ## The wire API is Turborepo's
 
 `notre serve` mounts `GET`/`HEAD`/`PUT /v8/artifacts/<key>` beside the transport, which is the same API the R2 Worker in
-`deploy/` serves. `tooling/cache`'s one HTTP store speaks it, so a machine with no R2 credentials shares results over the
-tailnet exactly as it would through the bucket. Nothing about the client changes; only `NOTRECODE_CACHE_URL` and its token.
+`deploy/` serves. `tooling/cache`'s HTTP stores speak it, so a machine with no R2 credentials shares results over the
+tailnet exactly as it would through the bucket. Nothing about the client changes; only the endpoint list and its token.
+
+## Any host can be the coordinator, and a machine may know several
+
+The coordinator is whichever installation serves `/v8/artifacts`, and no host is baked into a machine: a client takes an
+ordered list of endpoints (`NOTRECODE_CACHE_URLS`, or `NOTRECODE_CACHE_CONFIG` naming a `{ "urls": [...] }` file; the
+older single `NOTRECODE_CACHE_URL` is a one-entry list). A read asks every endpoint at once, each under its own timeout
+(`NOTRECODE_CACHE_TIMEOUT_MS`, 5 s by default), takes the first trusted answer in list order, and copies it into this
+machine's local store; a write goes to every endpoint, so moving the coordinator from one `notre serve` host to another
+costs no reconfiguration and loses no pass. A coordinator that is down is one bounded wait, never a cold cache.
+
+Each installation still stores its own entries in its own SQLite (`cache` table): the endpoints are not peer-to-peer, they
+are the list of stores this machine knows, and the trusted-key check is the same on every one of them — a token that can
+upload is still not enough to plant a pass.
 
 An entry is the prototype's JSON document, stored byte for byte (a signature covers those bytes, so a store never
 re-encodes one). The path is a key, never a file: letters, digits, dot, dash and underscore, so nothing can escape the row

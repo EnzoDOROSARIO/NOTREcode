@@ -7,7 +7,8 @@ import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient } from 'effect/http'
 import { type BundleLane, buildBundle, httpBlobs, lanes, localBlobs } from './bundle-artifacts.ts'
 import { readSignerFile, signerFileOf, signerOf, type SignerFile, trustedKeysFile } from './keys.ts'
-import { type Signer, type Store, Stores, TrustedKeys } from './store.ts'
+import { type Signer, Stores, TrustedKeys } from './store.ts'
+import { CacheUrls } from './urls.ts'
 
 const usage = `node tooling/cache/build-bundle.ts <web|cli> --out-dir <new-directory> [--no-read]
 
@@ -18,8 +19,9 @@ const usage = `node tooling/cache/build-bundle.ts <web|cli> --out-dir <new-direc
   held still and no unhashed input (an untracked apps/web/.env*) could have changed it.
 
 Environment: NOTRECODE_CACHE_DIR (default ~/.cache/notrecode/task-cache, artifacts under its bundle/ subdirectory),
-NOTRECODE_CACHE_URL + NOTRECODE_CACHE_TOKEN (+ NOTRECODE_CACHE_TEAM) for a remote speaking Turborepo's
-/v8/artifacts/:hash API, NOTRECODE_CACHE_SIGNER_FILE for this machine's key, and NOTRECODE_CACHE_SIGNER +
+NOTRECODE_CACHE_URLS (an ordered list, or NOTRECODE_CACHE_URL for one) + NOTRECODE_CACHE_TOKEN (+ NOTRECODE_CACHE_TEAM)
+for remotes speaking Turborepo's /v8/artifacts/:hash API (manifests and blobs read from any endpoint that answers,
+written to every one), NOTRECODE_CACHE_SIGNER_FILE for this machine's key, and NOTRECODE_CACHE_SIGNER +
 NOTRECODE_CACHE_SIGNING_KEY to sign from the environment (CI). Without a key nothing is signed or uploaded.`
 
 class BundleUsage extends Schema.TaggedError<BundleUsage>()('BundleUsage', { message: Schema.String, hint: Schema.String }) {}
@@ -27,7 +29,6 @@ class BundleUsage extends Schema.TaggedError<BundleUsage>()('BundleUsage', { mes
 const options = Config.all({
   home: Config.String('HOME').pipe(Config.withDefault('.')),
   dir: Config.String('NOTRECODE_CACHE_DIR').pipe(Config.withDefault('')),
-  url: Config.String('NOTRECODE_CACHE_URL').pipe(Config.withDefault('')),
   token: Config.String('NOTRECODE_CACHE_TOKEN').pipe(Config.withDefault('')),
   team: Config.String('NOTRECODE_CACHE_TEAM').pipe(Config.withDefault('notrecode')),
   signer: Config.String('NOTRECODE_CACHE_SIGNER').pipe(Config.withDefault('')),
@@ -55,8 +56,26 @@ const signerFor = Effect.fn('cache bundle signer')(function* (
   return Option.isNone(stored) ? undefined : signerOf(stored.value)
 })
 
+/**
+ * The stores a bundle client uses: this machine's own directory first (always the local copy), then one manifest store and
+ * one blob store per endpoint, in list order. A read asks every endpoint and takes the first answer, a write lands on all
+ * of them, so a fleet whose coordinator host moved keeps restoring and publishing either way.
+ */
+export const bundleStores = (input: {
+  readonly directory: string
+  readonly urls: ReadonlyArray<string>
+  readonly token: string
+  readonly team: string
+  readonly canWrite: boolean
+  readonly readTimeoutMs?: number | undefined
+}) => ({
+  manifests: [Stores.localStore(input.directory), ...CacheUrls.remoteStores(input)],
+  blobs: [localBlobs(input.directory), ...input.urls.map(url => httpBlobs({ url, token: input.token, team: input.team }))],
+})
+
 const program = Effect.gen(function* () {
   const host = yield* Host
+  const environment = yield* host.env
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const args = (yield* (yield* Stdio.Stdio).args).filter(arg => arg !== '--')
@@ -70,12 +89,15 @@ const program = Effect.gen(function* () {
   // The artifact namespace: manifests under `bundle/<aa>/<key>.json`, blobs under `bundle/blobs/`, never mixed with the
   // task cache's verdicts even when both live in one directory.
   const directory = config.dir === '' ? path.join(config.home, '.cache/notrecode/task-cache/bundle') : path.join(config.dir, 'bundle')
-  const manifests: Array<Store> = [Stores.localStore(directory)]
-  const blobs = [localBlobs(directory)]
-  if (config.url !== '') {
-    manifests.push(Stores.httpStore({ url: config.url, token: config.token, team: config.team, canWrite: signer !== undefined }))
-    blobs.push(httpBlobs({ url: config.url, token: config.token, team: config.team }))
-  }
+  const urls = yield* CacheUrls.cacheUrls({ environment })
+  const { manifests, blobs } = bundleStores({
+    directory,
+    urls,
+    token: config.token,
+    team: config.team,
+    canWrite: signer !== undefined,
+    readTimeoutMs: CacheUrls.readTimeoutOf(environment),
+  })
   const trustedText = yield* fs.readFileString(path.join(import.meta.dirname, trustedKeysFile)).pipe(
     Effect.mapError(
       () =>
@@ -108,19 +130,21 @@ const program = Effect.gen(function* () {
 
 const crypto = Layer.mergeAll(Digest.layerWebCrypto, Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)))
 
-program.pipe(
-  Effect.catchTag('BundleUsage', error =>
-    Effect.gen(function* () {
-      yield* Console.error(`${error.message}\n${error.hint}`)
-      yield* (yield* Host).setExitCode(8)
-    }),
-  ),
-  Effect.catchTag('BundleFailed', error =>
-    Effect.gen(function* () {
-      yield* Console.error(`${error.message}\n${error.hint}`)
-      yield* (yield* Host).setExitCode(1)
-    }),
-  ),
-  Effect.provide(Layer.mergeAll(NodeServices.layer, layerNode, FetchHttpClient.layer, crypto)),
-  NodeRuntime.runMain,
-)
+if (import.meta.main) {
+  program.pipe(
+    Effect.catchTag('BundleUsage', error =>
+      Effect.gen(function* () {
+        yield* Console.error(`${error.message}\n${error.hint}`)
+        yield* (yield* Host).setExitCode(8)
+      }),
+    ),
+    Effect.catchTag('BundleFailed', error =>
+      Effect.gen(function* () {
+        yield* Console.error(`${error.message}\n${error.hint}`)
+        yield* (yield* Host).setExitCode(1)
+      }),
+    ),
+    Effect.provide(Layer.mergeAll(NodeServices.layer, layerNode, FetchHttpClient.layer, crypto)),
+    NodeRuntime.runMain,
+  )
+}

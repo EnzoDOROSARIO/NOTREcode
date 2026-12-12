@@ -7,6 +7,7 @@ import { type CacheContext, taskKey } from '../cache/cache.ts'
 import type { Tree } from '../cache/inputs.ts'
 import { readSignerFile, signerFileOf, signerOf, trustedKeysFile } from '../cache/keys.ts'
 import { type Entry, Stores, TrustedKeys } from '../cache/store.ts'
+import { CacheUrls } from '../cache/urls.ts'
 import type { Task } from '../cache/tasks.ts'
 import type { Gate, GateOutcome } from './gates.ts'
 
@@ -132,8 +133,10 @@ const readTrusted = Effect.gen(function* () {
 
 /**
  * The cache this machine reads and writes, in `signed` trust because a gate is what reads it. It is built from the same
- * `NOTRECODE_CACHE_*` variables `node tooling/cache/main.ts` reads, so one machine configures both once. `None` when the
- * enrolled keys are unreadable: a land that cannot use the cache still earns every pass, it just never skips one.
+ * `NOTRECODE_CACHE_*` variables `node tooling/cache/main.ts` reads, so one machine configures both once: the endpoints are
+ * the ordered list `NOTRECODE_CACHE_URLS` (or one `NOTRECODE_CACHE_URL`, or `NOTRECODE_CACHE_CONFIG`), read from any that
+ * answers and written to all of them. `None` when the enrolled keys are unreadable: a land that cannot use the cache still
+ * earns every pass, it just never skips one.
  */
 export const openCache = (input: { readonly cwd: string }) =>
   Effect.gen(function* () {
@@ -142,7 +145,6 @@ export const openCache = (input: { readonly cwd: string }) =>
     const environment = yield* host.env
     const home = environment['HOME'] ?? '.'
     const dir = environment['NOTRECODE_CACHE_DIR'] ?? ''
-    const url = environment['NOTRECODE_CACHE_URL'] ?? ''
     const token = environment['NOTRECODE_CACHE_TOKEN'] ?? ''
     const signerFile = environment['NOTRECODE_CACHE_SIGNER_FILE'] ?? signerFileOf({ home, dir, path })
     const stored = yield* readSignerFile(signerFile).pipe(Effect.orElseSucceed(() => Option.none()))
@@ -152,8 +154,13 @@ export const openCache = (input: { readonly cwd: string }) =>
     const trusted = yield* readTrusted
     if (Option.isNone(trusted)) return Option.none<CacheContext>()
     const local = dir === '' ? path.join(home, '.cache/notrecode/task-cache') : dir
-    const remote =
-      url === '' ? [] : [Stores.httpStore({ url, token, team: environment['NOTRECODE_CACHE_TEAM'] ?? 'notrecode', canWrite: signer !== undefined })]
+    const remote = CacheUrls.remoteStores({
+      urls: yield* CacheUrls.cacheUrls({ environment }),
+      token,
+      team: environment['NOTRECODE_CACHE_TEAM'] ?? 'notrecode',
+      canWrite: signer !== undefined,
+      readTimeoutMs: CacheUrls.readTimeoutOf(environment),
+    })
     return Option.some({
       cwd: input.cwd,
       stores: [Stores.localStore(local), ...remote],

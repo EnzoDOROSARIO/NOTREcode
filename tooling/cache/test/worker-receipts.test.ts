@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { Schema } from 'effect'
 import { checkReceipts, WorkerReceipt } from '../worker-receipts.ts'
 
 /**
@@ -36,10 +37,10 @@ const served = (task: string, fill: string, from: string): Receipt['gates'][numb
 
 /** Worker A: an ordinary local store, so it earned every pass it holds and read nothing. */
 const earning: Receipt = {
-  version: 1,
+  version: 2,
   worker: { home: homeA, signer: signerA, localEntries: 812 },
   base: { sha: reviewed, toolchain },
-  remote: { endpoint: 'https://cache.notrecode.test', team: 'notrecode', credential: 'read-write' },
+  remote: { endpoints: ['https://cache.notrecode.test'], team: 'notrecode', credential: 'read-write' },
   wire: { gets: 0, hits: 0, misses: 0, refused: 0, puts: 4 },
   gates: [ran('typecheck', '1'), ran('fmt', '2')],
   unit: { files: 12, hits: 0, ran: 12, failed: [], stored: 12, exit: 0, notes: [] },
@@ -47,10 +48,10 @@ const earning: Receipt = {
 
 /** Worker B: its own home with an empty local store, reading the one coordinator under a read-only credential. */
 const consuming: Receipt = {
-  version: 1,
+  version: 2,
   worker: { home: homeB, signer: signerB, localEntries: 0 },
   base: { sha: reviewed, toolchain },
-  remote: { endpoint: 'https://cache.notrecode.test', team: 'notrecode', credential: 'read' },
+  remote: { endpoints: ['https://cache.notrecode.test'], team: 'notrecode', credential: 'read' },
   wire: { gets: 3, hits: 3, misses: 0, refused: 0, puts: 0 },
   gates: [served('typecheck', '1', signerA.name), served('fmt', '2', signerA.name)],
   unit: { files: 12, hits: 12, ran: 0, failed: [], stored: 0, exit: 0, notes: [] },
@@ -105,6 +106,29 @@ describe('worker cache receipts', () => {
     // A wrong or absent read credential falls back cold: a refused read is never a hit.
     assert.match(only(broken(consumer => ({ ...consumer, wire: { ...consumer.wire, refused: 1 } }))), /credential|refused/u)
     assert.match(only(broken(consumer => ({ ...consumer, remote: { ...consumer.remote, credential: 'none' } }))), /credential/u)
+  })
+
+  it('reads a shared coordinator out of any endpoint either worker listed, and refuses two disjoint lanes', () => {
+    const expected = { sha: reviewed, toolchain }
+    // The reader lists its own coordinator and the writer's: one common endpoint is what a hit can cross.
+    const two = {
+      ...consuming,
+      remote: { ...consuming.remote, endpoints: ['https://cache-b.notrecode.test', 'https://cache.notrecode.test'] },
+    }
+    assert.deepStrictEqual(checkReceipts({ receipts: pair(two), expected }).problems, [])
+    // Two lanes that never meet look live (each side has a coordinator) and prove nothing.
+    const apart = { ...consuming, remote: { ...consuming.remote, endpoints: ['https://cache-b.notrecode.test'] } }
+    assert.match(only(pair(apart)), /coordinator/u)
+    const otherTeam = { ...consuming, remote: { ...consuming.remote, team: 'someone-else' } }
+    assert.match(only(pair(otherTeam)), /coordinator|team/u)
+  })
+
+  it('refuses a receipt naming one endpoint or none: version 2 records the list the client read from', () => {
+    const v1 = { ...earning, version: 1, remote: { endpoint: 'https://cache.notrecode.test', team: 'notrecode', credential: 'read-write' } }
+    assert.isFalse(Schema.is(WorkerReceipt)(v1), 'a version 1 receipt')
+    const empty = { ...earning, remote: { ...earning.remote, endpoints: [] } }
+    assert.isFalse(Schema.is(WorkerReceipt)(empty), 'a receipt listing no endpoint')
+    assert.isTrue(Schema.is(WorkerReceipt)(earning))
   })
 
   it('refuses a red run: a nonzero exit, a failed file, an empty project, an unhandled error at exit 0', () => {

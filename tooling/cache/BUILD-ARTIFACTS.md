@@ -26,7 +26,9 @@ A built directory is not one document, so it travels the REAPI way — an action
    Manifests are stored under `bundle-v1-<lane>-<hex>` and blobs by digest, so an artifact never collides with a verdict.
 
 Everything lives in a distinct namespace: `<NOTRECODE_CACHE_DIR>/bundle` (`~/.cache/notrecode/task-cache/bundle` by default),
-manifests under `<aa>/<key>.json` and blobs under `blobs/<aa>/<digest>.bin`, or the remote the task cache already reads.
+manifests under `<aa>/<key>.json` and blobs under `blobs/<aa>/<digest>.bin`, or the remotes the task cache already reads:
+`NOTRECODE_CACHE_URLS` is an ordered list, a restore asks every endpoint and takes the first answer, and a publish writes
+the manifest and every blob to all of them (`NOTRECODE_CACHE_URL` is a one-entry list).
 
 ## The key
 

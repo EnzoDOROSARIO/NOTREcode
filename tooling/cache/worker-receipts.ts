@@ -53,7 +53,8 @@ const UnitRow = Schema.Struct({
 })
 
 export const WorkerReceipt = Schema.Struct({
-  version: Schema.Literal(1),
+  /** Version 2 records every endpoint a worker's client knew: a fleet may answer from more than one coordinator. */
+  version: Schema.Literal(2),
   worker: Schema.Struct({
     /** A hash of the worker's home directory, never the path: the receipt is committed next to the feature. */
     home: Schema.String.check(Schema.isPattern(/^sha256:[0-9a-f]{16,64}$/u)),
@@ -62,9 +63,12 @@ export const WorkerReceipt = Schema.Struct({
     localEntries: Schema.Int,
   }),
   base: Schema.Struct({ sha, toolchain: Toolchain }),
-  /** The one coordinator every worker reads: an R2 Worker or `notre serve`, never a value holding a token. */
+  /**
+   * The coordinators this worker's client knew, in its configured order (`NOTRECODE_CACHE_URLS`): a read asks each and a
+   * write lands on all, so a hit can come from any of them. Never a value holding a token.
+   */
   remote: Schema.Struct({
-    endpoint: Schema.String.check(Schema.isMinLength(1)),
+    endpoints: Schema.Array(Schema.String.check(Schema.isMinLength(1))).check(Schema.isMinLength(1)),
     team: Schema.String.check(Schema.isMinLength(1)),
     credential: Schema.Literals(['read-write', 'read', 'none']),
   }),
@@ -146,10 +150,14 @@ const problemsOf = (receipts: ReadonlyArray<Receipt>, expected: Expected): Reado
     )
   }
 
-  const coordinators = [...new Set(receipts.map(receipt => `${receipt.remote.endpoint} ${receipt.remote.team}`))]
-  if (coordinators.length !== 1) {
+  // Sharing a coordinator is what makes a cross-machine hit possible: some endpoint under one team must be in both
+  // lists. Two disjoint lists are two lanes, however many endpoints each side named.
+  const sharesOne = (left: Receipt, right: Receipt) =>
+    left.remote.team === right.remote.team && left.remote.endpoints.some(endpoint => right.remote.endpoints.includes(endpoint))
+  if (receipts.length > 1 && !receipts.every(receipt => receipts.every(other => other === receipt || sharesOne(receipt, other)))) {
+    const listed = receipts.map(receipt => `${receipt.worker.home} → ${receipt.remote.endpoints.join(', ')} (team ${receipt.remote.team})`)
     problems.push(
-      `the workers spoke to different coordinators (${coordinators.join(' vs ')}): point one NOTRECODE_CACHE_URL and NOTRECODE_CACHE_TEAM at a single coordinator on both workers.`,
+      `the workers share no coordinator (${listed.join(' vs ')}): put an endpoint both workers read in NOTRECODE_CACHE_URLS and one NOTRECODE_CACHE_TEAM on both, so a pass one earned can reach the other.`,
     )
   }
 
@@ -194,7 +202,7 @@ const problemsOf = (receipts: ReadonlyArray<Receipt>, expected: Expected): Reado
     }
     if (receipt.remote.credential === 'none') {
       problems.push(
-        `worker ${worker} read under credential none: without a read credential every lookup falls back cold, so no hit in this receipt can exist. Set NOTRECODE_CACHE_URL and NOTRECODE_CACHE_TOKEN (or NOTRECODE_CACHE_READ_TOKEN) on the worker and record it again.`,
+        `worker ${worker} read under credential none: without a read credential every lookup falls back cold, so no hit in this receipt can exist. Set NOTRECODE_CACHE_URLS and NOTRECODE_CACHE_TOKEN (or NOTRECODE_CACHE_READ_TOKEN) on the worker and record it again.`,
       )
     }
     if (receipt.remote.credential !== 'read-write' && receipt.wire.puts > 0) {
@@ -245,9 +253,9 @@ export const checkReceipts = (input: { readonly receipts: ReadonlyArray<Receipt>
 const usage = `node tooling/cache/worker-receipts.ts <receipt.json>... [--sha <full commit sha>]
 
 Checks the receipts two enrolled workers saved for the shared result cache. Exit 0 means one reviewed commit, one
-toolchain and one coordinator, every gate and unit run green, and every hit answered by another worker's signed pass
-while the reader's local store was empty. Anything weaker exits 1 with each problem and the step that fixes it.
-Receipts live next to the rollout plan (plans/work/cache-worker-rollout.md); they hold no token, no seed and no path.`
+toolchain, a coordinator both workers read, every gate and unit run green, and every hit answered by another worker's
+signed pass while the reader's local store was empty. Anything weaker exits 1 with each problem and the step that fixes
+it. Receipts live next to the rollout plan (plans/work/cache-worker-rollout.md); they hold no token, no seed and no path.`
 
 class ReceiptInvalid extends Schema.TaggedError<ReceiptInvalid>()('ReceiptInvalid', { message: Schema.String, hint: Schema.String }) {}
 

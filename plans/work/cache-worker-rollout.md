@@ -6,18 +6,26 @@ on a first landing). The receipt pair (§6) was still not recorded. Base:
 `main@origin` `029a1adad`. This file serves the fleet result-cache line the planner numbers VISION 11.23; the ledger row
 itself belongs to the lead.
 
+2026-12-12, multi-endpoint (`l-cache-any`, on top of `l-rename2-env`): the client now takes an ordered list of
+coordinators (`NOTRECODE_CACHE_URLS`, or a `NOTRECODE_CACHE_CONFIG` file), reads from any that answers and writes to all
+of them — `tooling/cache/urls.ts`, `main.ts`, `tooling/land/cache.ts`, `build-bundle.ts` (manifests and blobs) and a
+receipt that records the list (§6). Done: one client everywhere, the receipt contract at `version: 2` with a shared
+endpoint required. Missing: a real receipt pair (no second enrolled worker and no `wrangler tail` window — unchanged
+from §8b), and the R2 Worker / `notre serve` side is untouched because it already serves one endpoint at a time.
+
 What it is for: two trusted Linux worker accounts, each with its own home, local store and 0600 signing key, read and write
-**one** coordinator (the R2 Worker in `deploy/src/cache-worker.ts` or `mao serve`'s `/v8/artifacts` mount). A pass one
-worker earns (`typecheck:all`, `fmt:check`, a unit test file) is served to the other, and the evidence is a pair of
-receipts `tooling/cache/worker-receipts.ts` accepts. Not a second cache implementation: the wire API, the keys, the
-trusted list and the keys are `tooling/cache`'s own (`store.ts`, `keys.ts`, `cache.ts`), and the gates are the land's own
-(`tooling/land/gates.ts`), so a worker's pass is the exact pass a land reuses.
+**the same** coordinators (the R2 Worker in `deploy/src/cache-worker.ts` or `notre serve`'s `/v8/artifacts` mount; more than
+one may be listed, and a worker reads from any that answers and writes to all). A pass one worker earns (`typecheck:all`,
+`fmt:check`, a unit test file) is served to the other, and the evidence is a pair of receipts
+`tooling/cache/worker-receipts.ts` accepts. Not a second cache implementation: the wire API, the keys, the
+trusted list and the keys are `tooling/cache`'s own (`store.ts`, `keys.ts`, `cache.ts`, `urls.ts`), and the gates are the
+land's own (`tooling/land/gates.ts`), so a worker's pass is the exact pass a land reuses.
 
 ## 1. What this proves, and what it does not
 
 | Proves | Does not prove |
 | --- | --- |
-| Two homes, two keys, one coordinator: B consumes A's signed passes with an empty local store, without rerunning | A second cache: the Turborepo `/v8/artifacts` API and Ed25519 enrolment are adopted, not rebuilt |
+| Two homes, two keys, one shared coordinator: B consumes A's signed passes with an empty local store, without rerunning | A second cache: the Turborepo `/v8/artifacts` API and Ed25519 enrolment are adopted, not rebuilt |
 | The static gates (`typecheck:all`, `fmt:check`) and the `unit` project are keyed identically on both workers | The `system`/`acceptance` suites: no keyed selection exists for them yet |
 | A wrong or absent read credential falls back cold (a rerun, never a hit) | Any write from a PR, an agent subprocess, an arbitrary snapshot or an unreviewed checkout: those are refused by policy, not by a key |
 | Rotation and revocation as commits to `tooling/cache/trusted-keys.json` | That a fleet task can carry the key: the signer and the cache token stay in the trusted local launcher (§2) |
@@ -25,7 +33,8 @@ trusted list and the keys are `tooling/cache`'s own (`store.ts`, `keys.ts`, `cac
 
 ## 2. Provision the coordinator
 
-The coordinator is the R2 Worker (the default) or `mao serve`. One endpoint, one team, two bearer tokens:
+The coordinator is the R2 Worker (the default) or `notre serve`, possibly on more than one host (`NOTRECODE_CACHE_URLS`
+lists them in preference order; a worker reads from any that answers and writes to all). One team, two bearer tokens:
 
 - reads: `MAOCODE_CACHE_READ_TOKEN`, writes: `MAOCODE_CACHE_WRITE_TOKEN` on the R2 Worker; on `mao serve`,
   `cache.readToken` / `cache.writeToken` as `secret:` aliases (`mao secrets set CACHE_READ_TOKEN`, `mao config set
@@ -179,7 +188,7 @@ One JSON document per worker, saved next to this plan:
 | `worker.localEntries` | `find "$HOME/.cache/maocode/task-cache" -name '*.json' \| wc -l` before the run |
 | `base.sha` | the 40-hex commit both workers checked out |
 | `base.toolchain` | `node --version`, `node -p "process.platform + '-' + process.arch"`, and the cache's own lockfile digest (`cache.ts`'s `toolchain`) |
-| `remote` | the coordinator's URL and team, plus the credential class this worker held (`read-write`, `read`, `none`) |
+| `remote` | the coordinators this worker's client knew (its `NOTRECODE_CACHE_URLS` list, in order) and the team, plus the credential class this worker held (`read-write`, `read`, `none`) |
 | `wire` | the coordinator's request log for that worker's window (R2 `wrangler tail`, or the `mao serve` request log): GET/HEAD answered, hits, misses, refused reads, PUTs. S5's launcher counts these itself; until then they are the one block an operator copies |
 | `gates` | one row per gate the recipe printed: `task`, its `key`, `ok`, the signer named after `from` in `detail` as `hit`, and the process's own `exit` |
 | `unit` | the CLI's `vitest` line verbatim (`files`, `hits`, `ran`, `failed`, `stored`, `notes`) plus the process exit code |
@@ -194,7 +203,7 @@ Exit 0 means the pair is evidence. Exit 1 prints one line per problem with the s
 unreadable or not a receipt. What it refuses:
 
 - two receipts from one home, one signer, or a consumer whose local store was not empty (a local read, not a shared one);
-- two commits, two toolchains or two coordinators, or a pair that is not the commit passed in `--sha`;
+- two commits, two toolchains or no coordinator the two workers both list, or a pair that is not the commit passed in `--sha`;
 - a hit while the wire answered only misses, a hit naming the reader's own signer, a hit beside a refused read, or a
   receipt that read under `none`;
 - a gate row at a nonzero exit, a unit run at a nonzero exit, a failed unit file, an empty unit project, a PUT under a

@@ -22,11 +22,12 @@ node tooling/cache/main.ts audit --since 24h                # rerun what the sto
 | `--since <24h\|7d\|instant>` | `audit` only the passes earned at or after this moment (`7d`, `30m`, or an ISO instant) |
 | `--drop`                     | `audit` also deletes each disagreeing entry from every store (never the default)        |
 
-| Variable                                                               | Meaning                                                                                                |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `NOTRECODE_CACHE_DIR`                                                  | local store, default `~/.cache/notrecode/task-cache`                                                   |
-| `NOTRECODE_CACHE_URL`, `NOTRECODE_CACHE_TOKEN`, `NOTRECODE_CACHE_TEAM` | a remote speaking Turborepo's `/v8/artifacts/:hash` API (e.g. ducktors/turborepo-remote-cache over R2) |
-| `NOTRECODE_CACHE_SIGNER`, `NOTRECODE_CACHE_SIGNING_KEY`                | this writer's name and Ed25519 seed; without them nothing is signed or uploaded                        |
+| Variable                                                                | Meaning                                                                                                                                                                                                                                                       |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NOTRECODE_CACHE_DIR`                                                   | local store, default `~/.cache/notrecode/task-cache`                                                                                                                                                                                                          |
+| `NOTRECODE_CACHE_URLS`, `NOTRECODE_CACHE_TOKEN`, `NOTRECODE_CACHE_TEAM` | the ordered list of remotes speaking Turborepo's `/v8/artifacts/:hash` API (e.g. ducktors/turborepo-remote-cache over R2, or `notre serve` on each fleet host): a read answers from any, a write goes to every one. `NOTRECODE_CACHE_URL` is a one-entry list |
+| `NOTRECODE_CACHE_CONFIG`, `NOTRECODE_CACHE_TIMEOUT_MS`                  | a JSON `{ "urls": [...] }` file instead of the variables, and how long one endpoint may take before a read gives up on it (default 5000)                                                                                                                      |
+| `NOTRECODE_CACHE_SIGNER`, `NOTRECODE_CACHE_SIGNING_KEY`                 | this writer's name and Ed25519 seed; without them nothing is signed or uploaded                                                                                                                                                                               |
 
 ## Keys
 
@@ -100,7 +101,7 @@ all run cold.
 4. **Its own signing key**, generated as that account (`node tooling/cache/main.ts keygen`), kept `0600` and
    outside the tree (`NOTRECODE_CACHE_SIGNER_FILE`), its public half enrolled by a commit to `trusted-keys.json` that is
    reviewed like code. The seed never enters argv, a task payload or a log.
-5. **A scoped token** for the existing coordinator or R2 API (`NOTRECODE_CACHE_URL`, `NOTRECODE_CACHE_TOKEN`): a cache write
+5. **A scoped token** for the existing coordinator or R2 API (`NOTRECODE_CACHE_URLS`, `NOTRECODE_CACHE_TOKEN`): a cache write
    token of the installation's own, never the owner credential, which reaches `@ui` and `@admin`.
 6. **Trusted checkouts only.** Vitest loads the project's code in the worker's own process: this lane is not a sandbox.
    The token and the key stay in the service manager's environment and are never handed to `fleet.run`, `fleet.exec`, an

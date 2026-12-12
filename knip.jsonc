@@ -59,7 +59,8 @@
         // module imports it.
         "tooling/cache/ci-sign.ts",
         // `node tooling/cache/build-bundle.ts <web|cli> --out-dir <dir>` restores or publishes a build artifact
-        // (tooling/cache/BUILD-ARTIFACTS.md): a command someone runs, so no module imports it.
+        // (tooling/cache/BUILD-ARTIFACTS.md): a command someone runs, and only its endpoint wiring is imported (by
+        // tooling/cache/test/build-bundle-stores.test.ts).
         "tooling/cache/build-bundle.ts",
       ],
       "project": ["bench/**/*.{ts,mjs}", "tooling/**/*.{ts,mjs}", "*.ts"],
