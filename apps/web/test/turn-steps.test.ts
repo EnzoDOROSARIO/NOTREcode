@@ -31,6 +31,20 @@ describe('a turn step as the thread list reads it', () => {
     assert.isNull(TurnSteps.ofEvent(event('TurnFinished', 2)).state)
   })
 
+  it('a fleet stop clears Running and refreshes the row without a local run lifecycle', () => {
+    const threadId = 'server:b/thread-1'
+    const step = TurnSteps.ofEvent({
+      _tag: 'Interrupted',
+      runId: 'server:b/run-1',
+      threadId,
+      step: 0,
+      state: 'cancelled',
+      by: { id: 'web-dev', as: 'person' },
+      reason: null,
+    })
+    assert.deepStrictEqual(step, { threadId, state: null, refresh: true })
+  })
+
   // M6 leftover: the decision is in the run's lifecycle the moment it is made; the turn's next step can be a long tool away.
   it('stops waiting as soon as the approval is answered, by anyone', () => {
     const lifecycle = (state: 'running' | 'waitingApproval', answered?: { readonly kind: 'approve' | 'reject'; readonly by: string }): RunEvent => ({
