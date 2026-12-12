@@ -1,0 +1,14 @@
+{"method":"item/started","params":{"threadId":"parent","item":{"type":"subAgentActivity","model":"gpt-6.3-astra","reasoningEffort":"low","id":"id1","kind":"started","agentThreadId":"id2","agentPath":"/root/child"}}}
+{"method":"item/completed","params":{"threadId":"parent","item":{"type":"subAgentActivity","model":"gpt-6.3-astra","reasoningEffort":"low","id":"id1","kind":"started","agentThreadId":"id2","agentPath":"/root/child"}}}
+{"method":"item/started","params":{"threadId":"parent","item":{"type":"collabAgentToolCall","id":"id3","tool":"wait","status":"inProgress","senderThreadId":"parent","receiverThreadIds":[],"prompt":null,"model":null,"reasoningEffort":null,"agentsStates":{}}}}
+{"method":"item/started","params":{"threadId":"id2","item":{"type":"commandExecution","id":"id4","command":"/bin/bash -c 'echo child'","status":"inProgress","aggregatedOutput":null,"exitCode":null}}}
+{"method":"item/completed","params":{"threadId":"id2","item":{"type":"commandExecution","id":"id4","command":"/bin/bash -c 'echo child'","status":"completed","aggregatedOutput":"child\n","exitCode":0}}}
+{"method":"item/started","params":{"threadId":"id2","item":{"type":"agentMessage","id":"id5","text":""}}}
+{"method":"item/completed","params":{"threadId":"id2","item":{"type":"agentMessage","id":"id5","text":"child"}}}
+{"method":"item/started","params":{"threadId":"parent","item":{"type":"subAgentActivity","model":null,"reasoningEffort":null,"id":"id6","kind":"completed","agentThreadId":"id2","agentPath":"/root/child"}}}
+{"method":"turn/completed","params":{"threadId":"id2","turn":{"status":"completed"}}}
+{"method":"item/completed","params":{"threadId":"parent","item":{"type":"subAgentActivity","model":null,"reasoningEffort":null,"id":"id6","kind":"completed","agentThreadId":"id2","agentPath":"/root/child"}}}
+{"method":"item/completed","params":{"threadId":"parent","item":{"type":"collabAgentToolCall","id":"id3","tool":"wait","status":"completed","senderThreadId":"parent","receiverThreadIds":[],"prompt":null,"model":null,"reasoningEffort":null,"agentsStates":{}}}}
+{"method":"item/started","params":{"threadId":"parent","item":{"type":"agentMessage","id":"id7","text":""}}}
+{"method":"item/completed","params":{"threadId":"parent","item":{"type":"agentMessage","id":"id7","text":"child"}}}
+{"method":"turn/completed","params":{"threadId":"parent","turn":{"status":"completed"}}}
