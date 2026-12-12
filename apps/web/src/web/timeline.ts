@@ -500,7 +500,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     shown.push({
       _tag: 'Working',
       key: 'working',
-      since: TimelineRead.workingSince(input.messages),
+      since: TimelineRead.workingSince({ messages: input.messages, runId: running }),
       thought: lastLine(input.live.reasoning ?? ''),
       runId: running,
     })
@@ -704,9 +704,17 @@ export class TimelineRead {
 
   /**
    * When the running turn started, as every Working clock reads it (the timeline's "Working for 6s" and the composer
-   * stack's Working row): the last message a person posted; 0 when none did.
+   * stack's Working row). The new run can arrive before its prompt: never reach past another run's answer.
    */
-  static readonly workingSince = (messages: ReadonlyArray<ThreadMessage>): number => messages.findLast(message => message.author.kind === 'human')?.at ?? 0
+  static readonly workingSince = ({ messages, runId }: { readonly messages: ReadonlyArray<ThreadMessage>; readonly runId: string }): number => {
+    if (runId === '') return 0
+    const latest = messages.findLast(message => {
+      if (message.author.kind === 'human') return true
+      const stamp = stampOf(message)
+      return stamp !== undefined && stamp.runId !== runId
+    })
+    return latest?.author.kind === 'human' ? latest.at : 0
+  }
 }
 
 export class CallGroups {

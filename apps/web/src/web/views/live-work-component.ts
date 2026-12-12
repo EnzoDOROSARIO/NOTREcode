@@ -217,7 +217,7 @@ export const LiveWork = LiveWorkDef.make({
     ToggledWorking: $ => $.evolve({ working: !$.model.working }),
     PressedRuns: $ => $.emit(LiveWorkEvents.Open({ kind: 'runs', params: {} })),
   },
-  view: (h, model) => h.div.attr('data-part', 'live-work').children(h.props.busy ? workingView(h, model, h.props.since) : null),
+  view: (h, model) => h.div.attr('data-part', 'live-work').children(h.props.busy ? workingView(h, model, h.props) : null),
 })
 
 /**
@@ -225,17 +225,18 @@ export const LiveWork = LiveWorkDef.make({
  * turn has worked, and Open in Runs. Unfolded, the calls so far, each with its mark
  * and time.
  */
-const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: typeof LiveWorkModel.Type, turnSince: number) => {
-  const steps = model.turn.steps
+const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: typeof LiveWorkModel.Type, props: typeof LiveWorkProps.Type) => {
+  const turn = model.turn.runId === props.runId ? model.turn : undefined
+  const steps = turn?.steps ?? []
   const current = currentStep(steps)
   // The turn's time, never the running call's: the timeline's Working line beside it counts the turn.
-  const since = turnSince > 0 ? turnSince : model.turn.startedAt
+  const since = props.since > 0 ? props.since : (turn?.startedAt ?? 0)
   const duration = since > 0 && model.now > 0 ? TextKit.elapsed({ since, now: model.now }) : ''
   return h.div
     .key('working')
     .class(classes(stackCard, stackRow.card))
     .attr('data-part', 'working')
-    .attr('data-run', model.turn.runId)
+    .attr('data-run', props.runId)
     .attr('data-dock-approval', current?.status === 'approval' ? '' : undefined)
     .children(
       h.div.class(classes(stackRow.line, phoneTargets)).children(

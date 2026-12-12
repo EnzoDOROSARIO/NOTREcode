@@ -531,6 +531,15 @@ describe('timeline model changes', () => {
     )
   })
 
+  it('does not count the previous turn while a new run is ahead of its prompt on another page', () => {
+    const previous = [message(1_000, me, [{ _tag: 'Text', text: 'First' }]), stamped(2_000, 'r1', 1, 'Done')]
+    const working = (messages: ReadonlyArray<ThreadMessage>) => rows(input({ busy: true, runId: 'r2', messages })).at(-1)
+    assert.deepInclude(working(previous), { _tag: 'Working', since: 0 })
+    const next = message(120_000, me, [{ _tag: 'Text', text: 'Next' }])
+    assert.deepInclude(working([...previous, next]), { _tag: 'Working', since: next.at })
+    assert.deepInclude(working([...previous, next, stamped(121_000, 'r2', 1, 'Started')]), { _tag: 'Working', since: next.at })
+  })
+
   it('draws the working line with the newest thinking line while a turn runs, and a finished turn’s thought inside its fold', () => {
     const asked = message(1_000, me, [{ _tag: 'Text', text: 'Think' }])
     const working = rows(input({ messages: [asked], busy: true, live: { runId: 'r1', step: 1, text: '', reasoning: 'first\nsecond\n', calls: [] } }))

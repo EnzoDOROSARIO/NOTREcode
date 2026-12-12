@@ -1346,7 +1346,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                               threadId: model.threadView.threadId,
                                               runId: model.threadView.runId,
                                               busy: working(model.threadView) && !RunControlPart.waitsOnAnswer(model.runControl),
-                                              since: TimelineRead.workingSince(model.threadView.messages),
+                                              since: TimelineRead.workingSince(model.threadView),
                                             },
                                             onEmit: event => inputs.wrap(ThreadPanelMessage.OpenedPanel({ kind: event.kind, params: event.params })),
                                           }),
