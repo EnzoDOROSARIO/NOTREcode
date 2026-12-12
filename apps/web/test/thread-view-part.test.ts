@@ -319,6 +319,28 @@ describe('thread view messages', () => {
     assert.deepInclude(argsOf(send({ ...picked, draft: 'Go' }, { _tag: 'Submitted' }).commands[0]), { agentId: 'codex', model: 'codex/gpt-6-sol' })
   })
 
+  it('a warm turn can finish before its start reply or opening snapshot arrives without restoring Working', () => {
+    const sent = send({ ...threadViewInitial('t1', 'Landing'), draft: 'wait for verdict' }, { _tag: 'Submitted' }).model
+    const started = send(sent, { _tag: 'ReceivedAgentEvent', event: { _tag: 'StepStarted', threadId: 't1', runId: 'r1', step: 1 } }).model
+    assert.isTrue(started.busy)
+    const settled = send(started, { _tag: 'RunSettled', runId: 'r1' }).model
+    const acknowledged = send(settled, { _tag: 'StartedRun', runId: 'r1' }).model
+    assert.isFalse(acknowledged.busy)
+    assert.isNull(acknowledged.sending)
+    const snapshot = { _tag: 'ReceivedLastRun', runId: 'r1', active: true, agent: '', model: '' } as const
+    assert.isFalse(send(settled, snapshot).model.busy)
+    assert.isFalse(send(started, { ...snapshot, active: false }).model.busy)
+    assert.isTrue(send(started, { ...snapshot, runId: 'older', active: false }).model.busy)
+  })
+
+  it('a warm turn ends even when the CLI keeps background calls open', () => {
+    const busy = { ...threadViewInitial('t1', 'Landing'), busy: true, runId: 'r1', toolStatus: { task: 'running' as const } }
+    const finished = send(busy, { _tag: 'ReceivedAgentEvent', event: { _tag: 'TurnFinished', threadId: 't1', runId: 'r1', step: 1, stopReason: 'stop' } }).model
+    assert.isFalse(finished.busy)
+    assert.deepStrictEqual(finished.toolStatus, {})
+    assert.deepStrictEqual(send(busy, { _tag: 'RunSettled', runId: 'r1' }).model.toolStatus, {})
+  })
+
   it('a run that settles without a TurnFinished (an external CLI runtime) still gives the composer Send back', () => {
     const busy = {
       ...threadViewInitial('t1', 'Fix login'),

@@ -1340,6 +1340,14 @@ const advanceSteer = (steers: ThreadViewModel['steers'], messageId: string, next
 const stepOf = (live: LiveStep, event: { readonly runId: string; readonly step: number }): LiveStep =>
   live.runId === event.runId && live.step === event.step ? live : { runId: event.runId, step: event.step, text: '', reasoning: '', calls: [] }
 
+// A warm keeper may keep tasks alive, but no open call belongs to the next turn.
+const idleTurn = (model: ThreadViewModel): ThreadViewModel => ({
+  ...model,
+  busy: false,
+  approvalCallId: '',
+  toolStatus: Object.fromEntries(Object.entries(model.toolStatus).filter(([, status]) => status === 'done' || status === 'failed')),
+})
+
 const onAgentEvent = (model: ThreadViewModel, event: AgentEvent): ThreadViewModel => {
   switch (event._tag) {
     case 'StepStarted':
@@ -1365,15 +1373,8 @@ const onAgentEvent = (model: ThreadViewModel, event: AgentEvent): ThreadViewMode
     case 'ApprovalNeeded':
       return { ...model, toolStatus: { ...model.toolStatus, [event.callId]: 'approval' }, approvalCallId: event.callId }
     case 'TurnFinished':
-      return { ...model, busy: false, approvalCallId: '' }
     case 'Interrupted':
-      // A stopped turn's calls never finish: a call that waited on a person or ran reads as not run, not as still waiting.
-      return {
-        ...model,
-        busy: false,
-        approvalCallId: '',
-        toolStatus: Object.fromEntries(Object.entries(model.toolStatus).filter(([, status]) => status === 'done' || status === 'failed')),
-      }
+      return idleTurn(model)
     case 'SteerDelivery':
       return { ...model, steers: advanceSteer(model.steers, event.messageId, { state: event.state, mode: event.mode }) }
     case 'ReasoningDelta': {
@@ -2052,13 +2053,15 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return { model: next, commands: [imageAction({ action: message.after, uri: message.uri, src: message.dataUrl, model: next })] }
     }
     case 'StartedRun':
+      // A warm turn can start and finish on the event stream before agent.run answers. Acknowledge the draft, not a second start.
+      if (message.runId === model.runId) return only({ ...sentFrom(model), sendKey: '' })
       return { model: { ...sentFrom(model), sendKey: '', runId: message.runId, busy: true }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
     case 'Steered': {
       // A runtime that cannot read a steer mid-turn queues it instead (`delivered: 'queued'`, no message id): the
       // message is saved, so it settles like `QueuedMessage` and there is no bubble to advance.
       if (message.delivered === 'queued') return only({ ...sentFrom(model), queued: model.queued + 1 })
       const steers = advanceSteer(model.steers, message.messageId, { state: 'queued', mode: message.mode })
-      return message.delivered === 'new-run'
+      return message.delivered === 'new-run' && message.runId !== model.runId
         ? { model: { ...sentFrom(model), runId: message.runId, busy: true, steers }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
         : only({ ...sentFrom(model), steers })
     }
@@ -2218,7 +2221,9 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     case 'ReceivedLastRun': {
       // The thread keeps the agent and model its last run recorded across a restart or a reload, unless picked here.
       const resumed = message.agent === '' || model.agentPicked ? model : { ...model, agent: { id: message.agent, model: message.model } }
-      return message.runId === '' || model.busy
+      // The opening read may trail live events. Only a terminal snapshot of the same turn can advance them.
+      if (model.runId !== '' && model.runId === message.runId && !message.active) return only(idleTurn({ ...resumed, live: idleStep }))
+      return message.runId === '' || model.busy || model.runId !== ''
         ? only(resumed)
         : { model: { ...resumed, runId: message.runId, busy: message.active }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
     }
@@ -2299,7 +2304,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     case 'Interrupt':
       return model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId })] }
     case 'RunSettled':
-      return message.runId === model.runId ? only({ ...model, busy: false, live: idleStep, approvalCallId: '' }) : only(model)
+      return message.runId === model.runId ? only(idleTurn({ ...model, live: idleStep })) : only(model)
     case 'Retried':
       return only({ ...model, runId: message.runId, busy: true, error: '' })
     case 'Interrupted':
@@ -2359,10 +2364,11 @@ const watchMessages = (threadId: string, opened: number, replay: boolean, prefix
     ),
   )
 
-const watchAgent = (threadId: string, replay: boolean) =>
+// Kept streams are queues, not broadcasts: panels sharing a thread must each receive its terminal events.
+const watchAgent = (threadId: string, replay: boolean, prefix = '') =>
   readStream(
     replay,
-    `agent:${threadId}`,
+    `${prefix}agent:${threadId}`,
     Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
       Stream.filter(isAgentProgress),
       Stream.map(({ event }) => ThreadViewMessage.ReceivedAgentEvent({ event })),
@@ -2463,10 +2469,10 @@ const readThreadAgent = (threadId: string): Stream.Stream<ThreadViewMessage, nev
  * An external CLI runtime publishes no `TurnFinished` on `agent.events`, so the run's own lifecycle is what ends the turn:
  * without it the composer kept Stop and Steer after the answer landed.
  */
-const watchRun = (runId: string, replay: boolean) =>
+const watchRun = (runId: string, replay: boolean, prefix: string) =>
   readStream(
     replay,
-    `run:${runId}`,
+    `${prefix}run:${runId}`,
     Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { runId })))).pipe(
       Stream.filter(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
       Stream.map(() => ThreadViewMessage.RunSettled({ runId })),
@@ -2595,7 +2601,9 @@ const subscriptions = <M>(
           Subscription.make(`${prefix}messages`, [model.threadId, model.opened, model.replay], ([threadId, opened, replay]) =>
             watchMessages(threadId, opened, replay, prefix).pipe(Stream.map(wrap)),
           ),
-          Subscription.make(`${prefix}agent`, [model.threadId, model.replay], ([threadId, replay]) => watchAgent(threadId, replay).pipe(Stream.map(wrap))),
+          Subscription.make(`${prefix}agent`, [model.threadId, model.replay], ([threadId, replay]) =>
+            watchAgent(threadId, replay, prefix).pipe(Stream.map(wrap)),
+          ),
           Subscription.make(`${prefix}lastRun`, model.threadId, threadId => readLastRun(threadId).pipe(Stream.map(wrap))),
           Subscription.make(`${prefix}modelRoute`, model.threadId, threadId => readModelRoute(threadId).pipe(Stream.map(wrap))),
           ...(model.replay
@@ -2612,7 +2620,7 @@ const subscriptions = <M>(
         ]),
     ...replaySubscriptions(model, wrap, prefix),
     ...(model.busy && model.runId !== ''
-      ? [Subscription.make(`${prefix}run`, [model.runId, model.replay], ([runId, replay]) => watchRun(runId, replay).pipe(Stream.map(wrap)))]
+      ? [Subscription.make(`${prefix}run`, [model.runId, model.replay], ([runId, replay]) => watchRun(runId, replay, prefix).pipe(Stream.map(wrap)))]
       : []),
     Subscription.make(`${prefix}paste`, model.threadId, threadId =>
       Attachments.pasted(threadId).pipe(Stream.map(files => wrap(ThreadViewMessage.GotFiles({ files })))),

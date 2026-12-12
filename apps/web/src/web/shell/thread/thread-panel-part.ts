@@ -1835,7 +1835,7 @@ const runningCall = (model: ThreadPanelModel) => {
 }
 
 /** The turn works: it is busy and not only waiting on a person's approval. */
-const working = (view: ThreadPanelModel['threadView']) => view.busy && !TimelineRead.parked(view.toolStatus)
+const working = (view: ThreadPanelModel['threadView']) => view.busy && view.runId !== '' && !TimelineRead.parked(view.toolStatus)
 
 const runningView = <M>(h: Html.H<M>, model: ThreadPanelModel) => {
   const call = runningCall(model)

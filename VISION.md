@@ -498,6 +498,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 37. ◐ A fleet lead sees and drives the landing queue from inside notrecode: the queue file and its ledger are read behind an opt-in path, the CLI, MCP, palette and a Fleet landing queue panel say what runs on which lane and lander, what waits in pop order and why the last attempt refused, enqueue delegates to the precheck owner, and reorder or drop edits the same file under the same lock the scripts pop with. missing: a `replicate-best` visual council median of at least 8 for the panel, and the consumer itself as a plugin (the scripts stay the queue's writer until then).
 38. ◐ From the web UI of any machine of my fleet I see the threads of every server I paired beside my own, with the machine each lives on, open one and follow it live, and send or steer when that machine allows it, with no share step; a machine that is off keeps its last rows marked offline. missing: a visual council round on the fixed screens; the merged list with the machine on each row, grouping by machine, the offline row and header, opening one live with resume after a drop and its last screen while the machine is off, sending, running, steering and approving there, the machine's account on its routes, last rows kept across a restart and the list updating live are built and proven between two installations.
 
+39. ○ A thread waiting on a landing verdict stops showing Working when its turn ends, even if a warm CLI keeps background tasks alive. missing: clear stale turn activity and let the thread request a queued wake when its bookmark lands or is refused.
+
 ## 12. Deployment and storage
 
 1. ✓ One-command local start with an embedded database and zero services.

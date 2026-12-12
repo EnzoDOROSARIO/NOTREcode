@@ -168,6 +168,7 @@ describe('web: the composer stack and its queue', () => {
             yield* seeText(page, '#messages', 'gamma')
             yield* seeText(page, '#messages', 'Queued one answered.')
             yield* seeGone(page, '[data-queued]')
+            yield* seeGone(page, '[data-part="working"]')
             assert.strictEqual(yield* Effect.promise(() => page.locator('#messages', { hasText: 'alpha' }).count()), 0, 'the deleted one never went out')
             assert.deepStrictEqual(yield* drawnQueue(page), [])
             assert.deepStrictEqual(pageErrors, [])
