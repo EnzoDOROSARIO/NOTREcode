@@ -1,5 +1,5 @@
 # The disposable TLS reverse proxy `deploy/test/vps-tls-proxy.system.test.ts` puts in front of a real `vpsLayer`: the
-# shape a VPS installation runs (one HTTPS origin in front of `mao serve`), with nothing that leaves the machine.
+# shape a VPS installation runs (one HTTPS origin in front of `notre serve`), with nothing that leaves the machine.
 {
 	# Caddy's own CA instead of ACME: no ACME account, no public DNS, no certificate for a name nobody here owns.
 	local_certs

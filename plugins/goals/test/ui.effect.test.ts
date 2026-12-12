@@ -152,7 +152,7 @@ describe('Goals on Effect UI', () => {
         .toBeAbsent()
         // The CLI stays a `<code>` line under the action, for the person who lives in a terminal.
         .expect(Locator.inside(Locator.attr('id', 'goals-empty'), Locator.tag('code')))
-        .toHaveText('mao goals create <thread> --objective "…"')
+        .toHaveText('notre goals create <thread> --objective "…"')
         .click(Locator.attr('data-action', 'new-goal'))
         // Starting a goal needs a thread: the form reads the recent ones, newest first, and starts with the first.
         .resolve(LoadThreads, GoalsMessage.ThreadsLoaded({ threads: [{ id: running.threadId, title: 'Billing exporter' }] }))

@@ -102,7 +102,7 @@ describe('a paired device starting a run kind it was not granted', () => {
           if (refused._tag !== 'OperationDenied') return
           assert.include(refused.reason, gatedKind)
           assert.include(refused.reason, 'agent.run', 'names the operation the kind needs')
-          assert.include(refused.reason, 'mao pair --expose agent.run', 'names how to grant it to a device')
+          assert.include(refused.reason, 'notre pair --expose agent.run', 'names how to grant it to a device')
           // Refused at admit: the device wrote no run row, and nothing was started on the owner's accounts.
           assert.deepStrictEqual(yield* plain.invoke(runsList, {}), [])
 

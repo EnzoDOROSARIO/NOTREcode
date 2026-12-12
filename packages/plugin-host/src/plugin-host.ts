@@ -881,7 +881,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
           return yield* new RevertUnavailable({
             id: input.to,
             reason: `version ${input.to} holds no plugin file: restoring it would delete every plugin file this installation has`,
-            hint: 'Pick a version that served a plugin (`mao plugins history` lists them), or remove a plugin with `mao plugins remove <id>`.',
+            hint: 'Pick a version that served a plugin (`notre plugins history` lists them), or remove a plugin with `notre plugins remove <id>`.',
           })
         const foreign = Object.keys(files).filter(key => Option.isNone(history.fileOf(key)))
         if (foreign.length > 0)
@@ -898,7 +898,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
           return yield* new RevertUnavailable({
             id: input.to,
             reason: `version ${input.to} would remove plugin files: ${missing.join(', ')}`,
-            hint: 'Use mao plugins history to pick a version that includes these plugins.',
+            hint: 'Use notre plugins history to pick a version that includes these plugins.',
           })
         if (Option.isSome(current) && current.value.entry.manifest === target.value.manifest) {
           if (input.restoreFiles && disk.manifest !== target.value.manifest) yield* history.restore(files)

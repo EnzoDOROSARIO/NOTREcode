@@ -3,8 +3,8 @@ import type { TuiFrame } from './frames.ts'
 
 /**
  * A tape as an [asciicast v2](https://docs.asciinema.org/manual/asciicast/v2/) file: the recording's frames written as
- * NDJSON — a header, then one `o` event per frame carrying the bytes the loop wrote — so a `.maoreplay` can be watched
- * where `.maoreplay` has no player (a browser with asciinema-player, an issue, a README). Data in, data out: no kernel, no
+ * NDJSON — a header, then one `o` event per frame carrying the bytes the loop wrote — so a `.notrereplay` can be watched
+ * where `.notrereplay` has no player (a browser with asciinema-player, an issue, a README). Data in, data out: no kernel, no
  * socket, no terminal and no file, and the archive stays the playback source. A cast carries what a viewer needs to draw
  * the frames, never a recorded answer.
  *

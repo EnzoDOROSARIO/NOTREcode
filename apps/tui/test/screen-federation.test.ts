@@ -21,12 +21,12 @@ interface Call {
   readonly input: Schema.Json
 }
 
-/** Two installations: this one (`owner`) and the peer it shared an agent with. Base58, as did:key and `mao://` ids are. */
+/** Two installations: this one (`owner`) and the peer it shared an agent with. Base58, as did:key and `notre://` ids are. */
 const owner = 'z6MkownerBBBbbBBBbbBBBbbBBBbbBBBbbBBBbbBBBbbB'
 const peer = 'did:key:z6MkpeerAAAaaAAAaaAAAaaAAAaaAAAaaAAAaaAA'
 
-const sharedAgent = `mao://${owner}/agent/reviewer`
-const heldThread = `mao://${peer.slice('did:key:'.length)}/thread/thread-1`
+const sharedAgent = `notre://${owner}/agent/reviewer`
+const heldThread = `notre://${peer.slice('did:key:'.length)}/thread/thread-1`
 
 const at = 1_764_000_000_000
 const until = at + 24 * 60 * 60 * 1_000
@@ -46,7 +46,7 @@ const issued: ReadonlyArray<IssuedShare> = [
   },
   {
     capabilityId: '6f1c2a44-0000-4000-8000-000000000002',
-    resource: `mao://${owner}/thread/thread-9`,
+    resource: `notre://${owner}/thread/thread-9`,
     kind: 'thread',
     name: 'thread-9',
     grantee: peer,

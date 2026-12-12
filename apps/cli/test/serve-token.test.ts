@@ -33,7 +33,7 @@ const untilLine = (stream: { readonly nextLine: Effect.Effect<string> }, prefix:
     }
   }).pipe(Effect.timeout('20 seconds'))
 
-describe('mao serve with an empty server.tokens', () => {
+describe('notre serve with an empty server.tokens', () => {
   live(
     'refuses a public bind at once, naming the one-line fixes and writing nothing',
     () =>
@@ -44,10 +44,10 @@ describe('mao serve with an empty server.tokens', () => {
         const result = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['serve', '--host', '0.0.0.0'] })
         assert.strictEqual(result.exitCode, 1)
         assert.include(result.stderr, 'neither loopback nor a tailnet address')
-        assert.include(result.stderr, 'mao serve --host 127.0.0.1')
-        assert.include(result.stderr, 'mao setup')
+        assert.include(result.stderr, 'notre serve --host 127.0.0.1')
+        assert.include(result.stderr, 'notre setup')
         assert.isFalse(yield* fs.exists(path.join(dirs.home, 'secrets')), 'no token was minted')
-        yield* recordOutput({ name: 'serve-public-refusal', command: 'mao serve --host 0.0.0.0', text: result.output, replace: [] })
+        yield* recordOutput({ name: 'serve-public-refusal', command: 'notre serve --host 0.0.0.0', text: result.output, replace: [] })
       }),
     15_000,
   )
@@ -66,13 +66,13 @@ describe('mao serve with an empty server.tokens', () => {
         assert.include(result.stderr, 'neither loopback nor a tailnet address')
         // The copyable credential path, and the README heading that holds it in full.
         assert.include(result.stderr, 'apps/cli/README.md#serving-on-a-lan-or-a-tailnet', 'the hint names the heading')
-        assert.include(result.stderr, 'mao secrets set LAN_SERVE_TOKEN')
-        assert.include(result.stderr, 'mao config set server.tokens')
+        assert.include(result.stderr, 'notre secrets set LAN_SERVE_TOKEN')
+        assert.include(result.stderr, 'notre config set server.tokens')
         // The less privileged route, for someone only enrolling a fleet worker: loopback here, the LAN address in fleet.listen.
-        assert.include(result.stderr, 'mao serve --host 127.0.0.1')
+        assert.include(result.stderr, 'notre serve --host 127.0.0.1')
         assert.include(result.stderr, 'fleet.listen')
-        assert.include(result.stderr, 'mao fleet enroll')
-        assert.include(result.stderr, 'mao setup')
+        assert.include(result.stderr, 'notre fleet enroll')
+        assert.include(result.stderr, 'notre setup')
         // A refusal, not a repair: nothing was minted, written or bound.
         assert.isFalse(yield* fs.exists(path.join(dirs.home, 'secrets')), 'no token was minted')
         assert.strictEqual(yield* fs.readFileString(configFile).pipe(Effect.orElseSucceed(() => '')), before, 'no config was written')
@@ -102,9 +102,9 @@ describe('mao serve with an empty server.tokens', () => {
         // The heading the refusal points at carries the same commands, so the hint and the README cannot drift apart.
         const readme = yield* fs.readFileString(path.join(import.meta.dirname, '..', 'README.md'))
         assert.include(readme, '## Serving on a LAN or a tailnet')
-        assert.include(readme, 'mao secrets set LAN_SERVE_TOKEN')
+        assert.include(readme, 'notre secrets set LAN_SERVE_TOKEN')
         assert.include(readme, JSON.stringify(entry), 'the entry is copyable as it is, for an empty token list')
-        assert.include(readme, 'mao config set server.tokens')
+        assert.include(readme, 'notre config set server.tokens')
         assert.include(readme, 'fleet.listen')
       }),
     30_000,
@@ -152,7 +152,7 @@ describe('mao serve with an empty server.tokens', () => {
         assert.isDefined(minted, stderr)
         yield* recordOutput({
           name: 'serve-owner-token',
-          command: 'mao serve (loopback, empty server.tokens)',
+          command: 'notre serve (loopback, empty server.tokens)',
           text: `${minted ?? ''}\nweb UI: <link printed on the terminal>\n`,
           replace: [[dirs.home, '<home>']],
         })
@@ -173,8 +173,8 @@ describe('mao serve with an empty server.tokens', () => {
         const refused = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['serve', '--host', '0.0.0.0'] })
         assert.strictEqual(refused.exitCode, 1)
         assert.include(refused.stderr, 'web-auth is off, so binding 0.0.0.0 would let every machine')
-        assert.include(refused.stderr, 'mao plugins enable web-auth')
-        assert.include(refused.stderr, 'mao config set server.host 127.0.0.1')
+        assert.include(refused.stderr, 'notre plugins enable web-auth')
+        assert.include(refused.stderr, 'notre config set server.host 127.0.0.1')
         assert.isFalse(yield* fs.exists(path.join(dirs.home, 'secrets')), 'nothing was minted for a refused bind')
 
         const cli = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], terminal: true })
@@ -182,7 +182,7 @@ describe('mao serve with an empty server.tokens', () => {
         assert.match(line, /^web UI: http:\/\/127\.0\.0\.1:\d+ {2}\(this machine only; sign-in is off\)$/u)
         assert.notInclude(line, '#login=', 'nobody signs in, so there is no link to print')
         yield* cli.stop
-        yield* recordOutput({ name: 'serve-sign-in-off', command: 'mao serve --host 0.0.0.0 (web-auth off)', text: refused.output, replace: [] })
+        yield* recordOutput({ name: 'serve-sign-in-off', command: 'notre serve --host 0.0.0.0 (web-auth off)', text: refused.output, replace: [] })
       }),
     // A refused start, then one runtime boot, plugin load and bind.
     60_000,
@@ -248,7 +248,7 @@ describe('mao serve with an empty server.tokens', () => {
         assert.notInclude(stderr, 'server.expose', 'no @ui hint on the path that now works out of the box')
         yield* recordOutput({
           name: 'serve-owner-ui',
-          command: 'mao serve --port 0 (fresh home)',
+          command: 'notre serve --port 0 (fresh home)',
           text: `${stderr.split('\n').find(line => line.includes('server: minted')) ?? ''}\nweb UI: <link printed on the terminal>\nui.contributions: 200\nthreads.list: 200\n`,
           replace: [[dirs.home, '<home>']],
         })
@@ -258,11 +258,11 @@ describe('mao serve with an empty server.tokens', () => {
   )
 })
 
-/** The two endpoints `mao serve` binds: what `--json` declares for it (`{url, wsUrl} once bound`). */
+/** The two endpoints `notre serve` binds: what `--json` declares for it (`{url, wsUrl} once bound`). */
 const Endpoints = Schema.Struct({ url: Schema.String, wsUrl: Schema.String })
 const decodeEndpoints = Schema.decodeUnknownSync(Schema.fromJsonString(Endpoints))
 
-describe('mao serve: the endpoints it bound, read by a person and by a script', () => {
+describe('notre serve: the endpoints it bound, read by a person and by a script', () => {
   live(
     '--json prints the declared {url, wsUrl} for an ephemeral bind, and the one-use link stays off the stream',
     () =>
@@ -290,14 +290,14 @@ describe('mao serve: the endpoints it bound, read by a person and by a script', 
         assert.isTrue(Option.isSome(announced), 'the serve log names the way in')
         const stderr = Option.getOrElse(announced, () => '')
         assert.notInclude(stderr, '#login=', 'a machine stream never carries a one-use link')
-        assert.include(stderr, 'mao web login', 'it names the command that mints one instead')
+        assert.include(stderr, 'notre web login', 'it names the command that mints one instead')
         yield* cli.stop
-        // Interrupting goes through the same finalizer Ctrl-C does: the recorded address is gone, so `mao web login`
+        // Interrupting goes through the same finalizer Ctrl-C does: the recorded address is gone, so `notre web login`
         // cannot point at a dead port.
         assert.isFalse(yield* fs.exists(path.join(dirs.home, 'servers', 'served.json')), 'an interrupted serve forgets its address')
         yield* recordOutput({
           name: 'serve-json-endpoints',
-          command: 'mao serve --port 0 --json',
+          command: 'notre serve --port 0 --json',
           text: `${JSON.stringify(bound)}\n`,
           replace: [
             [bound.url, '<url>'],
@@ -339,9 +339,9 @@ const webLogin = (dirs: { readonly home: string; readonly project: string }) =>
     })),
   )
 
-describe('mao web login', () => {
+describe('notre web login', () => {
   live(
-    'refuses when no `mao serve` runs, naming the command that serves the page, and prints no link',
+    'refuses when no `notre serve` runs, naming the command that serves the page, and prints no link',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -349,11 +349,11 @@ describe('mao web login', () => {
         assert.isFalse(result.success, 'a link nothing answers is a refusal')
         assert.isUndefined(link, 'no login link is printed')
         assert.notInclude(result.stdout, '#login=', 'stdout never holds a dead link')
-        assert.include(result.failure?.message ?? '', 'no `mao serve` is running', 'the refusal says what is missing')
-        assert.include(result.failure?.hint ?? '', 'mao serve', 'the hint names the command that starts the server')
+        assert.include(result.failure?.message ?? '', 'no `notre serve` is running', 'the refusal says what is missing')
+        assert.include(result.failure?.hint ?? '', 'notre serve', 'the hint names the command that starts the server')
         yield* recordOutput({
           name: 'web-login-no-server',
-          command: 'mao web login (no server)',
+          command: 'notre web login (no server)',
           text: `error: ${result.failure?.message ?? ''}\nhint: ${result.failure?.hint ?? ''}\n`,
           replace: [[dirs.home, '<home>']],
         })

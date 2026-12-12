@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Clock, Effect, FileSystem, Path, Schema } from 'effect'
-import { maoCli, openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
+import { notreCli, openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
  * Settings › Accounts against the real dev app: a scratch `HOME` holding a `.codex` login, and `codex`/`claude` on
@@ -131,7 +131,7 @@ describe('Settings › Accounts', () => {
             // A reading the CLI reported (its rate-limit windows), so the card and its details draw the windows the
             // AI accounts panel draws.
             const now = yield* Clock.currentTimeMillis
-            yield* maoCli(home, [
+            yield* notreCli(home, [
               'ops',
               'run',
               'accounts.observeRateLimits',
@@ -183,7 +183,7 @@ describe('Settings › Accounts', () => {
           // page-level scroll would hide the footer (owner round 84).
           yield* Effect.forEach(
             Array.from({ length: 9 }, (_, index) => index + 1),
-            account => maoCli(home, ['accounts', 'add', '--kind', 'claude', '--display-name', `Work account ${account}`]),
+            account => notreCli(home, ['accounts', 'add', '--kind', 'claude', '--display-name', `Work account ${account}`]),
             { concurrency: 1 },
           )
           // One API-key account (a reference only; nothing is called through it): with a real provider beside the scripted

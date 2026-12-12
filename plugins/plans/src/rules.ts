@@ -228,7 +228,7 @@ const mayApprove = (input: {
   if (input.participant.kind !== 'human')
     return new PlansRefused({
       message: `only a person may decide a plan gate (${id} is ${input.participant.kind})`,
-      hint: 'Tell the user what the step needs decided and let them approve it (`mao plans approve`).',
+      hint: 'Tell the user what the step needs decided and let them approve it (`notre plans approve`).',
     })
   if (input.workers.includes(id))
     return new PlansRefused({
@@ -256,7 +256,7 @@ const planIdInvalid = (input: {
         reason: 'too-short',
         matches: [],
         message: `plan id ${input.id} is too short to name one plan`,
-        hint: `Pass at least the first ${input.minPrefix} characters \`mao plans list\` prints, or the full id.`,
+        hint: `Pass at least the first ${input.minPrefix} characters \`notre plans list\` prints, or the full id.`,
       })
     : new PlanIdInvalid({
         id: input.id,

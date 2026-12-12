@@ -5,20 +5,20 @@ import { platform } from './dev-session.ts'
 import { servedBundle, startServe, startServeThroughLauncher } from './served-app.ts'
 
 /**
- * A built scratch server dies with the test that launched it. The bundle proofs spawn real `mao serve` processes, and a
+ * A built scratch server dies with the test that launched it. The bundle proofs spawn real `notre serve` processes, and a
  * worker that dies — a cancelled run, a crashed file, a killed CI job — used to leave its server listening forever: the
  * child's stdin was `ignore`, so nothing in the server could notice its launcher was gone, and the only cleanup left was
- * a sweep that matched `mao serve :<port>` by title and age, which is a guess at ownership rather than a proof of it
+ * a sweep that matched `notre serve :<port>` by title and age, which is a guess at ownership rather than a proof of it
  * (owner report, 2027-12: orphaned test servers after five emi reboots and a dozen Vibe gateway losses).
  *
  * The fix is a pipe, not a sweep: `NOTRECODE_TEST_OWNER_PIPE=1` tells the server its stdin pipe is the test that owns it,
  * and EOF there stops it through the ordinary finalizers (listener closed, home's claim released). Nothing here sends a
  * signal to another pid, matches a process by name or guesses a port. This proves the two ways the pipe goes away — the
- * launcher closing its writer and the launcher dying — and that an ordinary `mao serve`, whose stdin was closed all
+ * launcher closing its writer and the launcher dying — and that an ordinary `notre serve`, whose stdin was closed all
  * along, keeps serving until its own scope ends.
  */
 
-/** `mao serve`'s health route: the one surface that answers with no credential, so a stopped server shows as a refusal. */
+/** `notre serve`'s health route: the one surface that answers with no credential, so a stopped server shows as a refusal. */
 const answers = (url: string) =>
   Effect.tryPromise(() => fetch(new URL('/health', url), { signal: AbortSignal.timeout(2000) }).then(response => response.ok)).pipe(
     Effect.orElseSucceed(() => false),
@@ -60,7 +60,7 @@ describe('web: a built scratch server dies with the test that launched it', () =
               for (const directory of [home, outside]) yield* fs.makeDirectory(directory, { recursive: true })
               return { home, outside }
             })
-          const bundle = path.join(yield* servedBundle, 'mao.mjs')
+          const bundle = path.join(yield* servedBundle, 'notre.mjs')
 
           // 1. The launcher closes the writer it keeps — the server's stdin reaches EOF while the launcher still runs.
           const closing = yield* place('pipe-closed')
@@ -102,7 +102,7 @@ describe('web: a built scratch server dies with the test that launched it', () =
           )
           assert.isTrue(yield* answers(rehosted.url), 'the home of a killed launcher can be served again')
 
-          // 3. A server whose stdin was closed all along (an ordinary `mao serve`, stdin `ignore`) is untouched: it serves
+          // 3. A server whose stdin was closed all along (an ordinary `notre serve`, stdin `ignore`) is untouched: it serves
           // until its own scope ends, so the fix cannot be "stop when stdin ends" applied to everyone.
           const ordinary = yield* place('ordinary')
           const plain = yield* Effect.acquireRelease(startServe({ bundle, home: ordinary.home, cwd: ordinary.outside, env: {} }), ({ child }) =>

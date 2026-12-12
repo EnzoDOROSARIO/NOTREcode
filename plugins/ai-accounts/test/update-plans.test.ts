@@ -51,7 +51,7 @@ describe('harness update plans', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-update-plans-' })
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-update-plans-' })
           const file = path.join(root, 'database.sqlite')
           // Real milliseconds: an expiry in the past is pruned by the next write, which is what this also checks.
           const now = yield* Clock.currentTimeMillis
@@ -62,7 +62,7 @@ describe('harness update plans', () => {
           yield* first.keep({ plan: approved, targetVersion: '2.1.400' })
           yield* first.keep({ plan: stale, targetVersion: null })
 
-          // A second connection is what the next `mao` run opens: the approval is still there, with its targets intact.
+          // A second connection is what the next `notre` run opens: the approval is still there, with its targets intact.
           const second = yield* connection(file)
           const found = yield* second.get('a1')
           assert.isTrue(Option.isSome(found))

@@ -13,7 +13,7 @@ import { accountsKernel, sentinel, withEnv } from './harness.ts'
 const fixtureRoot = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-install-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-install-' })
   const bin = path.join(root, 'bin')
   yield* fs.makeDirectory(bin, { recursive: true })
   const file = (name: string, body: string, mode = 0o755) =>

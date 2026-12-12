@@ -139,7 +139,7 @@ circle, done filled circle with a check, cancelled filled circle with a cross. S
 | View model   | `board-view.ts`: groups, orderings, URL codec, drop writes, neighbours, sub-progress, feed sections — sound and tested.                 | no collapsed groups; feed newest-first       |
 | Column       | `bg-muted` slab, `flex: 0 0 272px`, stretched to the lane height; header = name + count only when non-zero.                             | §1.3: no glyph, no `+`, no collapse, slab    |
 | Empty column | nothing; empty board = "No item yet." line before the columns.                                                                          | §1.3/§1.6.3: no quiet empty state            |
-| Card         | title, then one mono line joining every fact as text (`b:z2q6needs trackerlowMAO-142`: no separators).                                  | §1.4: no glyphs, chips, avatar, hover menu   |
+| Card         | title, then one mono line joining every fact as text (`b:z2q6needs trackerlowNOTRE-142`: no separators).                                | §1.4: no glyphs, chips, avatar, hover menu   |
 | List         | 4-column grid with status as a word; facts as one mono string; no glyphs, no avatar, no collapse.                                       | §1.5                                         |
 | Top bar      | title + text segmented control + filter input + Display + Reconcile, then a **full-width "New item" field + Add** on its own row.       | §1.1: capture should be `C` / `+`            |
 | Display      | an inline strip of selects and checkboxes under the header.                                                                             | §1.2: a popover, property toggle chips       |

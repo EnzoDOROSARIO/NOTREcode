@@ -6,13 +6,13 @@ import { processPaths, Registration, supervisorProtocol } from '../src/protocol.
 import { installation, kernelWith, nodeCommand, script, shutdown } from './harness.ts'
 
 /**
- * mao-live restarted on a build that speaks supervisor protocol 2 while the protocol-1 supervisor kept running, and every
+ * notre-live restarted on a build that speaks supervisor protocol 2 while the protocol-1 supervisor kept running, and every
  * thread showed "The thread's processes could not be read: a supervisor from another maocode build still runs for this
- * home … Run `mao processes shutdown`" until the owner stopped it by hand. That supervisor is this home's own: one that
+ * home … Run `notre processes shutdown`" until the owner stopped it by hand. That supervisor is this home's own: one that
  * runs nothing is replaced on the next call, and one that runs processes is named with the one action that replaces it.
  *
  * A real supervisor, made to look like an older build by rewriting its registration: the protocol, or only the build
- * id (mao-live 2026-12-06: same protocol, older code, so the HOME fix never reached a new shell). The `ping` and
+ * id (notre-live 2026-12-06: same protocol, older code, so the HOME fix never reached a new shell). The `ping` and
  * `shutdown` requests the handover uses are the ones every protocol shares.
  */
 const decodeRegistration = Schema.decodeUnknownSync(Schema.fromJsonString(Registration))
@@ -70,7 +70,7 @@ describe('a supervisor an older build left running', () => {
         assert.strictEqual(failure.outdated?.protocol, supervisorProtocol - 1)
         assert.strictEqual(failure.outdated?.running, 1)
         assert.include(failure.message, 'runs 1 process')
-        assert.include(failure.hint, 'mao processes shutdown --yes')
+        assert.include(failure.hint, 'notre processes shutdown --yes')
         assert.strictEqual((yield* registeredPid(home)).pid, older, 'the busy supervisor was not stopped behind the owner')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
@@ -120,7 +120,7 @@ describe('a supervisor an older build left running', () => {
         if (failure._tag !== 'SupervisorUnavailable') return assert.fail(`expected SupervisorUnavailable, got ${failure._tag}`)
         assert.deepStrictEqual(failure.outdated, { pid: older, protocol: supervisorProtocol, build: 'source-0000000000000000', running: 1 })
         assert.include(failure.message, 'runs 1 process')
-        assert.include(failure.hint, 'mao processes shutdown --yes')
+        assert.include(failure.hint, 'notre processes shutdown --yes')
 
         yield* kernel.invoke(processesStop, { name: 'dev' })
         assert.strictEqual((yield* registeredPid(home)).pid, older, 'the busy supervisor was not stopped behind the owner')

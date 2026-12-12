@@ -62,14 +62,14 @@ export const buildCoreBundle = Effect.fn('composition core-bundle build')(functi
         input: `${options.root}/apps/cli/src/main.ts`,
         platform: 'node',
         transform: {
-          define: { 'globalThis.MAO_BUILD_ID': '"core-bundle"', 'globalThis.MAO_SOURCE_COMMIT': 'undefined', 'globalThis.MAO_SOURCE_TIME': 'undefined' },
+          define: { 'globalThis.NOTRE_BUILD_ID': '"core-bundle"', 'globalThis.NOTRE_SOURCE_COMMIT': 'undefined', 'globalThis.NOTRE_SOURCE_TIME': 'undefined' },
         },
         external: [...bundleExternals, ...(pattern === undefined ? [] : [pattern])],
         plugins: [CompositionForge.resolutions().plugin, ...(options.plugins ?? [])],
         logLevel: 'silent',
         output: {
           dir: options.outDir,
-          entryFileNames: 'mao.mjs',
+          entryFileNames: 'notre.mjs',
           format: 'esm',
           minify: cliMinify,
           codeSplitting: true,

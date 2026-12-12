@@ -246,7 +246,7 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     file: '../../packages/web-plugin/src/markdown-blocks.ts',
     recipe: 'tableFrame.&::after',
     property: 'backgroundImage',
-    value: 'linear-gradient(to right, transparent, var(--mao-color-bg))',
+    value: 'linear-gradient(to right, transparent, var(--notre-color-bg))',
     count: 1,
   },
   // Shared button recipes, read since the scan covers `@maocode/web-plugin` (where the Markdown renderer moved): hover
@@ -255,14 +255,14 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     file: '../../packages/web-plugin/src/button-classes.ts',
     recipe: 'accentHover',
     property: 'backgroundColor',
-    value: 'color-mix(in oklab, var(--mao-color-accent) 90%, var(--mao-color-fg))',
+    value: 'color-mix(in oklab, var(--notre-color-accent) 90%, var(--notre-color-fg))',
     count: 1,
   },
   {
     file: '../../packages/web-plugin/src/button-classes.ts',
     recipe: 'primaryHover',
     property: 'backgroundColor',
-    value: 'color-mix(in oklab, var(--mao-color-fg) 85%, var(--mao-color-bg))',
+    value: 'color-mix(in oklab, var(--notre-color-fg) 85%, var(--notre-color-bg))',
     count: 1,
   },
   // The filled buttons' press: their fill a step deeper than at rest (an ink wash on an ink fill shows nothing).
@@ -270,14 +270,14 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     file: '../../packages/web-plugin/src/button-classes.ts',
     recipe: 'accentPress',
     property: 'backgroundColor',
-    value: 'color-mix(in oklab, var(--mao-color-accent) 78%, black)',
+    value: 'color-mix(in oklab, var(--notre-color-accent) 78%, black)',
     count: 1,
   },
   {
     file: '../../packages/web-plugin/src/button-classes.ts',
     recipe: 'primaryPress',
     property: 'backgroundColor',
-    value: 'color-mix(in oklab, var(--mao-color-fg) 78%, black)',
+    value: 'color-mix(in oklab, var(--notre-color-fg) 78%, black)',
     count: 1,
   },
   // The replay's phone sheet is docked to the screen's bottom: it clears the home indicator, which no token spells.
@@ -296,21 +296,21 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     file: 'src/web/views/timeline-component.ts',
     recipe: 'styles.foldedBubble',
     property: 'maskImage',
-    value: 'linear-gradient(to bottom, var(--mao-color-fg) calc(100% - 3lh), transparent)',
+    value: 'linear-gradient(to bottom, var(--notre-color-fg) calc(100% - 3lh), transparent)',
     count: 1,
   },
   // `web.fontSize`: the thread panel sets the conversation's size per installation (13–18 px) on a custom property, and
   // a token would resolve it at the root instead of at the panel that sets it.
-  { file: 'src/web/views/timeline-component.ts', recipe: 'styles.timeline', property: 'fontSize', value: 'var(--mao-conversation-text, 14px)', count: 1 },
+  { file: 'src/web/views/timeline-component.ts', recipe: 'styles.timeline', property: 'fontSize', value: 'var(--notre-conversation-text, 14px)', count: 1 },
   // DSH's phone prose step: the reader's own size, never under 15 px on a phone.
   {
     file: 'src/web/views/timeline-component.ts',
     recipe: 'styles.timeline.phone',
     property: 'fontSize',
-    value: 'max(var(--mao-conversation-text, 14px), 15px)',
+    value: 'max(var(--notre-conversation-text, 14px), 15px)',
     count: 1,
   },
-  { file: 'src/web/views/composer-component.ts', recipe: 'styles.input', property: 'fontSize', value: 'var(--mao-conversation-text, 14px)', count: 1 },
+  { file: 'src/web/views/composer-component.ts', recipe: 'styles.input', property: 'fontSize', value: 'var(--notre-conversation-text, 14px)', count: 1 },
   // The notch and the home bar: no token can read the device's insets, and a sheet is where they bite.
   {
     file: 'src/web/shell/settings-dialog.ts',
@@ -335,42 +335,42 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     file: '../../plugins/reviews/src/ui/review.ts',
     recipe: 'styles.lineAdd',
     property: 'backgroundColor',
-    value: 'color-mix(in srgb, var(--mao-color-success) 10%, transparent)',
+    value: 'color-mix(in srgb, var(--notre-color-success) 10%, transparent)',
     count: 1,
   },
   {
     file: '../../plugins/reviews/src/ui/review.ts',
     recipe: 'styles.lineDel',
     property: 'backgroundColor',
-    value: 'color-mix(in srgb, var(--mao-color-danger) 10%, transparent)',
+    value: 'color-mix(in srgb, var(--notre-color-danger) 10%, transparent)',
     count: 1,
   },
   {
     file: '../../plugins/reviews/src/ui/review.ts',
     recipe: 'styles.cellAdd',
     property: 'backgroundColor',
-    value: 'color-mix(in srgb, var(--mao-color-success) 10%, transparent)',
+    value: 'color-mix(in srgb, var(--notre-color-success) 10%, transparent)',
     count: 1,
   },
   {
     file: '../../plugins/reviews/src/ui/review.ts',
     recipe: 'styles.cellDel',
     property: 'backgroundColor',
-    value: 'color-mix(in srgb, var(--mao-color-danger) 10%, transparent)',
+    value: 'color-mix(in srgb, var(--notre-color-danger) 10%, transparent)',
     count: 1,
   },
   {
     file: '../../plugins/reviews/src/ui/review.ts',
     recipe: 'styles.wordAdd',
     property: 'backgroundColor',
-    value: 'color-mix(in srgb, var(--mao-color-success) 32%, transparent)',
+    value: 'color-mix(in srgb, var(--notre-color-success) 32%, transparent)',
     count: 1,
   },
   {
     file: '../../plugins/reviews/src/ui/review.ts',
     recipe: 'styles.wordDel',
     property: 'backgroundColor',
-    value: 'color-mix(in srgb, var(--mao-color-danger) 32%, transparent)',
+    value: 'color-mix(in srgb, var(--notre-color-danger) 32%, transparent)',
     count: 1,
   },
   // The context column's phone sheet sits on the home bar too: its last card keeps clear of it.
@@ -441,10 +441,10 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     count: 1,
   },
   // The card tone bar: the inset offset is a hairline, only the color is a token.
-  { file: 'src/web/ui/card-tones.ts', recipe: 'cardTones.accent', property: 'boxShadow', value: 'inset 2px 0 0 var(--mao-color-accent)', count: 1 },
-  { file: 'src/web/ui/card-tones.ts', recipe: 'cardTones.danger', property: 'boxShadow', value: 'inset 2px 0 0 var(--mao-color-danger)', count: 1 },
-  { file: 'src/web/ui/card-tones.ts', recipe: 'cardTones.success', property: 'boxShadow', value: 'inset 2px 0 0 var(--mao-color-success)', count: 1 },
-  { file: 'src/web/ui/card-tones.ts', recipe: 'cardTones.warning', property: 'boxShadow', value: 'inset 2px 0 0 var(--mao-color-warning)', count: 1 },
+  { file: 'src/web/ui/card-tones.ts', recipe: 'cardTones.accent', property: 'boxShadow', value: 'inset 2px 0 0 var(--notre-color-accent)', count: 1 },
+  { file: 'src/web/ui/card-tones.ts', recipe: 'cardTones.danger', property: 'boxShadow', value: 'inset 2px 0 0 var(--notre-color-danger)', count: 1 },
+  { file: 'src/web/ui/card-tones.ts', recipe: 'cardTones.success', property: 'boxShadow', value: 'inset 2px 0 0 var(--notre-color-success)', count: 1 },
+  { file: 'src/web/ui/card-tones.ts', recipe: 'cardTones.warning', property: 'boxShadow', value: 'inset 2px 0 0 var(--notre-color-warning)', count: 1 },
   // A QR code's quiet zone is four modules, and a module's whole-pixel size depends on the code (`qr.ts`).
   { file: '../../packages/web-plugin/src/qr.ts', recipe: 'qrClasses.plate', property: 'padding', value: 'var(--qr-quiet)', count: 1 },
   // The kit's bottom sheet clears a phone's home indicator.
@@ -469,14 +469,14 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     file: '../../plugins/memory/src/ui/memory.ts',
     recipe: 'styles.word.[data-line="removed"] &',
     property: 'backgroundColor',
-    value: 'color-mix(in srgb, var(--mao-color-danger) 22%, transparent)',
+    value: 'color-mix(in srgb, var(--notre-color-danger) 22%, transparent)',
     count: 1,
   },
   {
     file: '../../plugins/memory/src/ui/memory.ts',
     recipe: 'styles.word.[data-line="added"] &',
     property: 'backgroundColor',
-    value: 'color-mix(in srgb, var(--mao-color-success) 22%, transparent)',
+    value: 'color-mix(in srgb, var(--notre-color-success) 22%, transparent)',
     count: 1,
   },
   { file: '../../plugins/models/src/ui/models.ts', recipe: 'styles.badge', property: 'paddingInline', value: '7px', count: 1 },
@@ -506,7 +506,7 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     recipe: 'styles.body',
     property: 'background',
     value:
-      'linear-gradient(var(--mao-color-bg-raised) 30%, transparent) center top / 100% 24px no-repeat local, linear-gradient(transparent, var(--mao-color-bg-raised) 70%) center bottom / 100% 24px no-repeat local, radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.12), transparent) center top / 100% 8px no-repeat scroll, radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.12), transparent) center bottom / 100% 8px no-repeat scroll',
+      'linear-gradient(var(--notre-color-bg-raised) 30%, transparent) center top / 100% 24px no-repeat local, linear-gradient(transparent, var(--notre-color-bg-raised) 70%) center bottom / 100% 24px no-repeat local, radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.12), transparent) center top / 100% 8px no-repeat scroll, radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.12), transparent) center bottom / 100% 8px no-repeat scroll',
     count: 1,
   },
   // A phone's pushed server screen: its Back bar reaches both edges through the screen's 16 px pad, and the scale's

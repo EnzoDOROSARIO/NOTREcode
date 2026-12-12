@@ -141,7 +141,7 @@ describe('the resolution chain', () => {
       const { secrets } = yield* session({})
       const error = yield* Effect.flip(secrets.resolve('secret:K'))
       assert.instanceOf(error, SecretNotFound)
-      assert.include(error.hint, 'mao secrets set K')
+      assert.include(error.hint, 'notre secrets set K')
       assert.include(error.variable, 'NOTRECODE_SECRET_K')
       // A missing key must not mention the value that is nowhere near it.
       assert.notInclude(error.message, sentinel)
@@ -155,7 +155,7 @@ describe('the resolution chain', () => {
       const error = yield* Effect.flip(secrets.resolve('secret:MISSING'))
       // Today's message is unchanged; only the hint beside it is new.
       assert.include(error.message, 'export NOTRECODE_SECRET_MISSING')
-      assert.include(error.hint, 'mao secrets set MISSING')
+      assert.include(error.hint, 'notre secrets set MISSING')
     }),
   )
 })

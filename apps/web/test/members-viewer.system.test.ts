@@ -14,7 +14,7 @@ import { servedBundle, setupLeft } from './served-app.ts'
  * minted and the member removed, at 1280 and 390 px with the phone's controls measured at the 44 px touch target.
  * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/members-{desktop,phone}-0{1-empty,2-roster,3-invited}.png`.
  *
- * NF3: a viewer invitation's browser session. One real `mao serve` (a scratch home, the run's shared bundle) is
+ * NF3: a viewer invitation's browser session. One real `notre serve` (a scratch home, the run's shared bundle) is
  * invited twice as `role: viewer`, so two browser contexts — desktop and phone — hold read-only guest credentials. Each
  * one lists the thread, reads its timeline and the run parked on its approval, and is offered only reading (multiplayer
  * M4, guest-clean): View only where the composer was, the approval waiting with no Approve or Reject, and no refusal on
@@ -178,8 +178,8 @@ describe('web: the Members section', () => {
 })
 
 /**
- * A loopback port the OS hands out and takes back again: `mao serve` then binds that exact port, so the invitation link
- * (`invites.create` refuses a loopback origin) names the address `mao serve` really answers on.
+ * A loopback port the OS hands out and takes back again: `notre serve` then binds that exact port, so the invitation link
+ * (`invites.create` refuses a loopback origin) names the address `notre serve` really answers on.
  */
 const tailnetHost = 'mates.tail1234.ts.net'
 const browserArgs = [`--host-resolver-rules=MAP ${tailnetHost} 127.0.0.1`] as const
@@ -204,7 +204,7 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
   })
 
 /**
- * `mao serve` from the run's shared bundle (`served-app.ts`), which carries the page in memory. A source `mao serve`
+ * `notre serve` from the run's shared bundle (`served-app.ts`), which carries the page in memory. A source `notre serve`
  * reads `apps/web/dist` once, on the first request, and other system files rebuild that directory in parallel
  * (`emptyOutDir`): a read that met an emptied or half-written dist kept a page with no `index.html` or no scripts for the
  * server's whole life, and the viewer's browser drew nothing. It binds the config's port, so the invitation's origin is
@@ -231,7 +231,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       Stream.filter(candidate => candidate.startsWith('http://')),
       Stream.runHead,
     )
-    if (Option.isNone(line)) return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address`))
+    if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
     return { child, url: line.value }
   })
 
@@ -329,7 +329,7 @@ describe('web: a viewer session', () => {
             )}\n`,
           )
 
-          const bundle = path.join(yield* servedBundle, 'mao.mjs')
+          const bundle = path.join(yield* servedBundle, 'notre.mjs')
           const serve = yield* Effect.acquireRelease(
             startServe({ bundle, home: serveHome, outside, env: { NOTRECODE_SECRET_OWNER: ownerToken, NOTRECODE_SCRIPTED_MODEL: scriptFile } }),
             ({ child }) => child.kill().pipe(Effect.ignore),
@@ -465,7 +465,7 @@ describe('web: a viewer session', () => {
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors on any page')
         }).pipe(Effect.scoped),
-      // A whole web build, a real `mao serve`, three Chromium contexts and a scripted turn parking on its approval; the
+      // A whole web build, a real `notre serve`, three Chromium contexts and a scripted turn parking on its approval; the
       // work is cross-process and the machine may be loaded.
       240_000,
     )

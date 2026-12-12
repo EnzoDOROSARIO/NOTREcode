@@ -251,7 +251,7 @@ export const makeHarnessInstall = Effect.fnUntraced(function* () {
         effects: 'None: the CLI is already installed, so nothing is downloaded.',
         rollback: 'None needed: nothing was run.',
         signIn,
-        hint: `${recipe.executable} is installed at ${input.installed}; \`mao harness versions\` shows its version, and \`mao harness plan\` previews an update.`,
+        hint: `${recipe.executable} is installed at ${input.installed}; \`notre harness versions\` shows its version, and \`notre harness plan\` previews an update.`,
       })
     if (command === undefined)
       return seal({
@@ -263,7 +263,7 @@ export const makeHarnessInstall = Effect.fnUntraced(function* () {
         effects: 'None: maocode has no install step it can run on this machine.',
         rollback: 'None needed: nothing was run.',
         signIn,
-        hint: `Install ${recipe.label} the way its documentation says (${recipe.script?.documentedAt ?? recipe.managers[0]?.documentedAt ?? 'its own site'}), then run \`mao harness versions\` to see it.`,
+        hint: `Install ${recipe.label} the way its documentation says (${recipe.script?.documentedAt ?? recipe.managers[0]?.documentedAt ?? 'its own site'}), then run \`notre harness versions\` to see it.`,
       })
     return seal({
       runtime: recipe.runtime,
@@ -333,7 +333,7 @@ export const makeHarnessInstall = Effect.fnUntraced(function* () {
   /** Exit 0 is not proof on its own: the CLI has to start and answer, from a home that holds none of its profile. */
   const answers = Effect.fnUntraced(function* (resolvedPath: string) {
     const probe = Effect.gen(function* () {
-      const home = yield* deps.fs.makeTempDirectoryScoped({ prefix: 'mao-install-probe-' })
+      const home = yield* deps.fs.makeTempDirectoryScoped({ prefix: 'notre-install-probe-' })
       const env = yield* installerEnv
       const answer = yield* spawnAnswer({
         argv: [resolvedPath, '--version'],
@@ -361,7 +361,7 @@ export const makeHarnessInstall = Effect.fnUntraced(function* () {
         message: `This machine changed since the plan was printed (${
           target === undefined ? 'it has no step for this CLI' : `${input.runtime} is now ${target.state}`
         }), so the command the person approved is not the one maocode would run. Nothing was run.`,
-        hint: `Run \`mao ops run harness.installPlan '{"runtime":"${input.runtime}"}'\` again and approve the command it prints.`,
+        hint: `Run \`notre ops run harness.installPlan '{"runtime":"${input.runtime}"}'\` again and approve the command it prints.`,
       })
     const startedAt = yield* Clock.currentTimeMillis
     const finish = (fields: OutcomeFields): Effect.Effect<HarnessInstallReport> =>
@@ -391,14 +391,14 @@ export const makeHarnessInstall = Effect.fnUntraced(function* () {
       return yield* finish({
         state: 'failed',
         message: `The installer did not finish within ${Math.round(installTimeoutMs / 1000)} s, so it was stopped.`,
-        hint: `${byHand} and watch it, then \`mao harness versions\` reads the result.`,
+        hint: `${byHand} and watch it, then \`notre harness versions\` reads the result.`,
       })
-    if (answer.kind === 'start-failed') return yield* finish({ state: 'failed', message: answer.message, hint: `${byHand}, then \`mao harness versions\`.` })
+    if (answer.kind === 'start-failed') return yield* finish({ state: 'failed', message: answer.message, hint: `${byHand}, then \`notre harness versions\`.` })
     if (answer.exitCode !== 0)
       return yield* finish({
         state: 'failed',
         message: `The installer exited ${answer.exitCode}${answer.stderr.trim().length === 0 ? '' : `: ${redact(answer.stderr.trim())}`}.`,
-        hint: `${byHand} to see the whole output, then \`mao harness versions\`.`,
+        hint: `${byHand} to see the whole output, then \`notre harness versions\`.`,
         exitCode: answer.exitCode,
       })
     // Exit 0 alone is not success: the CLI has to be on PATH and start, or nothing was installed that maocode can use.
@@ -407,7 +407,7 @@ export const makeHarnessInstall = Effect.fnUntraced(function* () {
       return yield* finish({
         state: 'failed',
         message: `The installer exited 0, but ${target.executable} is still not on PATH.`,
-        hint: 'A new shell may be needed for the installer’s PATH entry: open one and run `mao harness versions`.',
+        hint: 'A new shell may be needed for the installer’s PATH entry: open one and run `notre harness versions`.',
         exitCode: 0,
       })
     if (!(yield* answers(installed)))

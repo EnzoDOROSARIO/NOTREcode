@@ -90,7 +90,7 @@ export interface ScriptedTurn {
 export type ScriptedStep = ScriptedTurn | ((request: ModelRequest) => ScriptedTurn)
 
 /**
- * The JSON form of `ScriptedTurn`: no functions, so a demo or a test can write the script as a file. `mao` and the web
+ * The JSON form of `ScriptedTurn`: no functions, so a demo or a test can write the script as a file. `notre` and the web
  * dev server both read it, which is why it lives here rather than beside either one.
  */
 export const SerializedTurn = Schema.Struct({
@@ -181,7 +181,7 @@ const conversationOf = (request: ModelRequest) => {
  * so the script length bounds the calls as before; a call no turn fits gets a text saying so.
  *
  * A process reads the script afresh, so a conversation first seen here may have been answered by another process
- * already (a run approved with `mao runs approve` resumes in a new one): its earlier assistant replies mark that many
+ * already (a run approved with `notre runs approve` resumes in a new one): its earlier assistant replies mark that many
  * of its turns as played.
  */
 const routed = (turns: ReadonlyArray<SerializedTurn>): ReadonlyArray<ScriptedStep> => {
@@ -205,7 +205,7 @@ const routed = (turns: ReadonlyArray<SerializedTurn>): ReadonlyArray<ScriptedSte
   return turns.map(() => pick)
 }
 
-/** A `NOTRECODE_SCRIPTED_MODEL` script as its readers (`mao` and the web dev server) play it. */
+/** A `NOTRECODE_SCRIPTED_MODEL` script as its readers (`notre` and the web dev server) play it. */
 export class ScriptedScript {
   /** The turn a script file line describes: every field it sets, none it leaves out (a turn reports no usage it omitted). */
   static readonly toTurn = toTurn

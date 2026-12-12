@@ -8,7 +8,7 @@ import { pluginBuiltinEntries } from './builtin-entries.gen.ts'
 import { type PluginPackageName, pluginLoaders, reloadPlugin } from './plugin-loaders.gen.ts'
 
 /**
- * `mao serve --hot` (plans/work/true-hmr.md S2): a built-in plugin's server source edited in a checkout reloads in the
+ * `notre serve --hot` (plans/work/true-hmr.md S2): a built-in plugin's server source edited in a checkout reloads in the
  * running process, make-before-break like a plugin file (architecture rule 6).
  *
  * A built-in's code comes from `loadPlugin(<package>)`, a native `import()` Node caches for the life of the process. Here
@@ -17,7 +17,7 @@ import { type PluginPackageName, pluginLoaders, reloadPlugin } from './plugin-lo
  * packages and re-reads only the package's own files. Each plugin it makes is stamped `<version>+hot.<content hash>`, so a
  * generation names the code it runs and a durable run pinned on the old one keeps it. Then the configuration is applied
  * again (`apply`): every built-in is re-resolved, now through the fresh module, and the kernel swaps with `strict`, so an
- * edit whose setup fails keeps the generation that serves and is reported in `mao health list` with the file to fix.
+ * edit whose setup fails keeps the generation that serves and is reported in `notre health list` with the file to fix.
  *
  * Only a checkout has sources to watch: a package whose entry is not a `.ts` file (a bundle) is skipped, and a bundle
  * with none answers nothing.
@@ -30,7 +30,7 @@ export interface HotBuiltinsOptions {
   readonly cacheDir: string
   /** Called once per save with what happened, for the server's own output. */
   readonly report: (line: string) => Effect.Effect<void>
-  /** Records a kept-out edit (and its recovery) where `mao health list` shows it; the runtime passes `health.report`'s. */
+  /** Records a kept-out edit (and its recovery) where `notre health list` shows it; the runtime passes `health.report`'s. */
   readonly reportHealth: (input: {
     readonly source: string
     readonly problem: string
@@ -40,7 +40,7 @@ export interface HotBuiltinsOptions {
   }) => Effect.Effect<void>
   /**
    * A save that no plugin reload can serve: the kernel, the runtime, the CLI or another core package's source, or the
-   * lockfile (a dependency bump). `mao serve` passes its make-before-break takeover (`serve.restart`): a successor on the
+   * lockfile (a dependency bump). `notre serve` passes its make-before-break takeover (`serve.restart`): a successor on the
    * new code takes the port over, the open pages reconnect, and a successor that dies hands it back. Absent: reported only.
    */
   readonly onCoreEdit?: ((file: string) => Effect.Effect<string, { readonly message: string }>) | undefined
@@ -191,7 +191,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
     const path = yield* Path.Path
     const digest = yield* Digest.Digest
     const packages = yield* hotPackages
-    if (packages.length === 0) return yield* options.report('hot: no built-in plugin sources to watch (a bundle has none); edits need mao serve --restart')
+    if (packages.length === 0) return yield* options.report('hot: no built-in plugin sources to watch (a bundle has none); edits need notre serve --restart')
     const graphs = yield* Ref.make(new Map<string, ModuleGraph>())
     /** The packages whose last save was kept out, with the problem their health entry is keyed on. */
     const failing = yield* Ref.make(new Map<string, string>())
@@ -459,7 +459,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
     const baseline = yield* Ref.make<Baseline | undefined>(undefined)
     const handOver = (file: string) =>
       Effect.gen(function* () {
-        if (options.onCoreEdit === undefined) return yield* options.report(`hot: ${file} is core code; it applies after mao serve --restart`)
+        if (options.onCoreEdit === undefined) return yield* options.report(`hot: ${file} is core code; it applies after notre serve --restart`)
         if (yield* Ref.getAndSet(handedOver, true)) return
         const since = yield* Clock.currentTimeMillis
         const paths = yield* listCore
@@ -517,7 +517,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
           Stream.map(event => (path.isAbsolute(event.path) ? event.path : path.join(core.directory, event.path))),
           Stream.filter(core.matches),
           Stream.catch(error =>
-            Stream.fromEffect(options.report(`hot: ${core.directory} is not watched (${error.message}); its edits need mao serve --restart`)).pipe(
+            Stream.fromEffect(options.report(`hot: ${core.directory} is not watched (${error.message}); its edits need notre serve --restart`)).pipe(
               Stream.tap(() => Effect.sync(onReady)),
               Stream.drain,
             ),
@@ -537,7 +537,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
           Stream.filter(event => isSourceFile(path.relative(hot.source, event.file))),
           // A package whose directory cannot be watched is left out and said so; the others keep reloading.
           Stream.catch(error =>
-            Stream.fromEffect(options.report(`hot: ${hot.name} is not watched (${error.message}); its edits need mao serve --restart`)).pipe(
+            Stream.fromEffect(options.report(`hot: ${hot.name} is not watched (${error.message}); its edits need notre serve --restart`)).pipe(
               Stream.tap(() => Effect.sync(onReady)),
               Stream.drain,
             ),

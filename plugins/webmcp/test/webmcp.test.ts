@@ -52,7 +52,7 @@ describe('served origins', () => {
   const tailscale = { address: '100.101.102.103', family: 'IPv4', internal: false } as const
   const loop = { address: '127.0.0.1', family: 'IPv4', internal: true } as const
 
-  it('names the transport’s own address, whatever a `mao serve` page is served from', () => {
+  it('names the transport’s own address, whatever a `notre serve` page is served from', () => {
     assert.deepStrictEqual(servedOriginPatterns({ host: '192.168.1.10', port: 7340, publicUrl: undefined, addresses: [lan] }), ['http://192.168.1.10:7340'])
     assert.deepStrictEqual(servedOriginPatterns({ host: '127.0.0.1', port: 7340, publicUrl: undefined, addresses: [] }), ['http://127.0.0.1:7340'])
     assert.deepStrictEqual(servedOriginPatterns({ host: '::1', port: 7340, publicUrl: undefined, addresses: [] }), ['http://[::1]:7340'])
@@ -65,9 +65,9 @@ describe('served origins', () => {
   })
 
   it('adds the federation public URL, and nothing when the port is picked at runtime', () => {
-    assert.deepStrictEqual(servedOriginPatterns({ host: '0.0.0.0', port: 7340, publicUrl: 'https://mao.example.com', addresses: [lan] }), [
+    assert.deepStrictEqual(servedOriginPatterns({ host: '0.0.0.0', port: 7340, publicUrl: 'https://notre.example.com', addresses: [lan] }), [
       'http://192.168.1.10:7340',
-      'https://mao.example.com',
+      'https://notre.example.com',
     ])
     assert.deepStrictEqual(
       servedOriginPatterns({ host: '127.0.0.1', port: 0, publicUrl: undefined, addresses: [lan] }),
@@ -137,9 +137,9 @@ describe('webmcp.page', () => {
 
   it.effect('follows its configuration', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([makeWebMcpPlugin({ origins: ['https://mao.example.com'], operations: false, surface: { mode: 'progressive' } })])
+      const kernel = yield* makeKernel([makeWebMcpPlugin({ origins: ['https://notre.example.com'], operations: false, surface: { mode: 'progressive' } })])
       assert.isFalse((yield* kernel.invoke(webmcpPage, { origin: 'http://127.0.0.1:5173' })).allowed, 'the list replaces the loopback default')
-      const hosted = yield* kernel.invoke(webmcpPage, { origin: 'https://mao.example.com' })
+      const hosted = yield* kernel.invoke(webmcpPage, { origin: 'https://notre.example.com' })
       assert.deepStrictEqual(hosted, {
         allowed: true,
         reason: '',
@@ -147,7 +147,7 @@ describe('webmcp.page', () => {
         pageActions: true,
         reads: false,
         surface: { mode: 'progressive' },
-        origins: ['https://mao.example.com'],
+        origins: ['https://notre.example.com'],
         autoPair: false,
         strip: 'folded',
       })
@@ -184,7 +184,7 @@ describe('webmcp.page', () => {
   it.effect('lets webmcp.origins replace the served list too', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([
-        makeWebMcpPlugin({ origins: ['https://mao.example.com'] }),
+        makeWebMcpPlugin({ origins: ['https://notre.example.com'] }),
         configFixture({ 'server.host': '192.168.1.10', 'server.port': 7340 }),
       ])
       assert.isFalse((yield* kernel.invoke(webmcpPage, { origin: 'http://192.168.1.10:7340' })).allowed, 'an explicit list is the whole list')
@@ -194,7 +194,7 @@ describe('webmcp.page', () => {
   it('refuses an origin pattern that is not one, where the built-in decodes its config', () => {
     assert.isFalse(Schema.is(WebMcpOptions)({ origins: ['javascript:alert(1)'] }), 'a malformed pattern fails the config instead of matching nothing')
     assert.isFalse(Schema.is(WebMcpOptions)({ origins: ['http://a.test/path'] }), 'a path is not an origin')
-    assert.isTrue(Schema.is(WebMcpOptions)({ origins: ['http://[::1]:*', 'https://mao.example.com'] }))
+    assert.isTrue(Schema.is(WebMcpOptions)({ origins: ['http://[::1]:*', 'https://notre.example.com'] }))
   })
 })
 
@@ -388,7 +388,7 @@ describe('current WebMCP authority', () => {
       const ambiguous = JSON.stringify(yield* Effect.flip(as(ownerCli, owner, kernel.invoke(pageToolsOp, {}))))
       assert.include(ambiguous, first.pairing)
       assert.include(ambiguous, second.pairing)
-      assert.include(ambiguous, 'mao webmcp pairings')
+      assert.include(ambiguous, 'notre webmcp pairings')
     }).pipe(Effect.scoped),
   )
 

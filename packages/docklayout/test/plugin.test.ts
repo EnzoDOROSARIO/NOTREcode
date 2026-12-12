@@ -80,7 +80,7 @@ describe('layout plugin', () => {
       assert.deepStrictEqual(yield* kernel.invoke(layoutPresetsRemove, { name: 'Review', confirm: true }), { removed: true })
       const missing = yield* Effect.flip(kernel.invoke(layoutPresetsGet, { name: 'Review' }))
       assert.strictEqual(missing._tag, 'LayoutPresetMissing')
-      assert.include('hint' in missing ? missing.hint : '', 'mao docklayout presets list')
+      assert.include('hint' in missing ? missing.hint : '', 'notre docklayout presets list')
     }).pipe(Effect.provide(services)),
   )
 

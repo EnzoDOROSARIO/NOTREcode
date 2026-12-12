@@ -53,7 +53,7 @@ export const decisionsRecent = defineOperation({
   output: Schema.Struct({ entries: Schema.Array(DecisionEntry) }),
 })
 
-/** What one thread cost so far: the figures a thread's meter line, `mao usage thread` and an agent read alike. */
+/** What one thread cost so far: the figures a thread's meter line, `notre usage thread` and an agent read alike. */
 export const ThreadUsage = Schema.Struct({
   /** Agent turns run in the thread (`runs.list`); `null` when no runs plugin answered. */
   turns: Schema.NullOr(Count),
@@ -74,7 +74,7 @@ export const ThreadUsage = Schema.Struct({
 })
 export type ThreadUsage = typeof ThreadUsage.Type
 
-const ThreadInput = Schema.Struct({ threadId: Schema.String.annotate({ description: 'Thread id, as `mao threads list` prints it.' }) })
+const ThreadInput = Schema.Struct({ threadId: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it.' }) })
 
 export const usageThread = defineOperation({
   id: 'usage.thread',
@@ -150,7 +150,7 @@ export const UsageRequestsQuery = Schema.Struct({
   to: Schema.optionalKey(Count),
   outcome: Schema.optionalKey(UsageOutcome.annotate({ description: 'Only calls that ended this way: succeeded, failed or aborted.' })),
   purpose: Schema.optionalKey(UsagePurpose.annotate({ description: 'Only calls made for this: agent, compaction, summary, cache-warm or other.' })),
-  thread: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls made in this thread (`mao threads list`).' })),
+  thread: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls made in this thread (`notre threads list`).' })),
   search: Schema.optionalKey(
     Schema.String.check(Schema.isMaxLength(200)).annotate({ description: 'Only calls whose model, provider, account or project contains this text.' }),
   ),
@@ -281,5 +281,5 @@ export const usageDashboard = defineOperation({
   error: UsageStoreError,
 })
 
-/** The observability operations a CLI may call, in one list: what `mao ops list` shows for this plugin. */
+/** The observability operations a CLI may call, in one list: what `notre ops list` shows for this plugin. */
 export const operations = [usageRecord, usageReport, usageDashboard, usageRequests, usageThread, usageThreadTiming, usageThreadRoutes, decisionsRecent] as const

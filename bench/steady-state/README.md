@@ -31,7 +31,7 @@ other agents (load average 18-39), so every A/B below is interleaved and reports
 | web: snapshot merged in one pass                    | `snapshot-merge.ts` 10 000 messages, median of 5                  | 1 718 ms                         | 33 ms                       |
 | TUI: snapshot merged in one pass                    | same                                                              | 2 068 ms                         | 2.5 ms                      |
 
-End to end through `mao serve` (bundle, WebSocket subscribers, 40 calls × 50 deltas, 5 subscribers, 3 interleaved pairs):
+End to end through `notre serve` (bundle, WebSocket subscribers, 40 calls × 50 deltas, 5 subscribers, 3 interleaved pairs):
 28.4-37.8 s before, 7.7-9.2 s after. Opening a 10 000-message thread in headless Chromium: newest message drawn after
 4.9-5.4 s with one 3.0-3.3 s frame before, 2.1-3.2 s with a longest frame of 0.43-0.57 s after.
 

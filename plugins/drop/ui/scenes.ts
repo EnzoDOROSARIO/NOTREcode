@@ -108,7 +108,7 @@ export default defineScenes({
       label: 'The drop store is locked',
       state: 'error',
       viewport: 'desktop',
-      fixtures: [{ operation: 'drop.list', reply: { ok: false, error: 'DropFailure: the drop store is locked; run mao doctor' } }, key],
+      fixtures: [{ operation: 'drop.list', reply: { ok: false, error: 'DropFailure: the drop store is locked; run notre doctor' } }, key],
     },
     {
       id: 'drop-populated',

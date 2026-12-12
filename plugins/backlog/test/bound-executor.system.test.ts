@@ -75,7 +75,7 @@ const accountsOnWorkers = (asked: Ref.Ref<ReadonlyArray<Asked>>) =>
               return yield* new ExternalAccountUnavailable({
                 agent: request.agent,
                 message: `this installation has no account ${wanted}`,
-                hint: 'Name an account `mao accounts list` shows, or add one with accounts.add, then start the item again.',
+                hint: 'Name an account `notre accounts list` shows, or add one with accounts.add, then start the item again.',
               })
             const lease: ExternalAccountLease = { account: wanted, environment: { VIBE_HOME: profileOf(worker) }, host: worker }
             if (wanted !== 'vibe-spent') return lease
@@ -83,7 +83,7 @@ const accountsOnWorkers = (asked: Ref.Ref<ReadonlyArray<Asked>>) =>
             return yield* new ExternalAccountUnavailable({
               agent: request.agent,
               message: `${wanted} is spent on ${worker} until ${new Date(until).toISOString()}`,
-              hint: `Wait for that reset, or start the item on the worker that holds another account (\`mao accounts list\` shows where each one lives).`,
+              hint: `Wait for that reset, or start the item on the worker that holds another account (\`notre accounts list\` shows where each one lives).`,
               resetAt: until,
             })
           }),

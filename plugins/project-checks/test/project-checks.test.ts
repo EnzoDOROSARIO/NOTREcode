@@ -275,7 +275,7 @@ describe('checks operations', () => {
             )
             assert.strictEqual(listed.afterTurn, 'off')
             const before = yield* kernel.invoke(checksDone, { threadId: 't1' })
-            assert.deepStrictEqual([before.done, before.reason], [false, 'no check receipt yet; run `mao checks run --thread t1`'])
+            assert.deepStrictEqual([before.done, before.reason], [false, 'no check receipt yet; run `notre checks run --thread t1`'])
 
             const failed = yield* kernel.invoke(checksRun, { threadId: 't1' }).pipe(withInvocation(agent('t1')))
             assert.strictEqual(failed.status, 'failed')

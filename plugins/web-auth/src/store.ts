@@ -164,7 +164,7 @@ const storageFailure = (cause: { readonly message?: string; readonly _tag?: stri
 const corrupt = (cause: { readonly message: string }) =>
   new WebFailure({
     message: `a stored web session is not valid: ${cause.message}`,
-    hint: 'The row was edited by hand; revoke the session (`mao web revoke`) and sign in with a fresh link.',
+    hint: 'The row was edited by hand; revoke the session (`notre web revoke`) and sign in with a fresh link.',
   })
 
 /** How many login rows one mint prunes. Bounded, so the work stays the same however long a server runs. */
@@ -296,7 +296,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
       if (row === undefined)
         return yield* new WebFailure({
           message: `no browser session ${input.id}`,
-          hint: 'List the sessions with `mao web sessions --all` and revoke one of those ids.',
+          hint: 'List the sessions with `notre web sessions --all` and revoke one of those ids.',
         })
       return yield* publicSession(row)
     })

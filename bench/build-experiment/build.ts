@@ -91,7 +91,7 @@ const program = Effect.gen(function* () {
       yield* timed(
         'cli-modules (preserveModules)',
         rolldown({
-          input: { mao: cliEntry },
+          input: { notre: cliEntry },
           external: ['bun:sqlite'],
           output: { dir: out, format: 'esm', preserveModules: true, preserveModulesRoot: repo, entryFileNames: '[name].mjs' },
         }),
@@ -110,7 +110,7 @@ const program = Effect.gen(function* () {
             dir: out,
             format: 'esm',
             minify: true,
-            entryFileNames: 'mao.mjs',
+            entryFileNames: 'notre.mjs',
             chunkFileNames: 'chunks/[name]-[hash].mjs',
             codeSplitting: { groups: [{ name: packageOf }] },
           },

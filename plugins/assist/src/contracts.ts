@@ -8,7 +8,7 @@ import { InviteScope } from './invite.ts'
  * A helper who starts a session for a machine with nothing installed mints a peer pairing on their own installation
  * (`devices.pair { peer: true, expose: ['assist.deliver'] }`) and prints a one-liner. The host runs that line, joins the
  * peer pairing, mints its own scoped pairing link and calls this operation with it: the helper then pairs with the
- * host's link like any `mao join`, compares the match code and is a device of the host for the session.
+ * host's link like any `notre join`, compares the match code and is a device of the host for the session.
  *
  * Who may call it: only a paired device of the helper's installation (the host, through the peer link). The guard refuses
  * every other caller, a local agent included, so an invite is never delivered by someone the helper did not hand it to.
@@ -19,7 +19,7 @@ export const AssistTool = Schema.Struct({
   operation: Schema.NonEmptyString,
   title: Schema.optionalKey(Schema.String),
   description: Schema.String,
-  /** JSON Schema 2020-12 of the operation's encoded input, the same document `mao ops describe <id>` prints. */
+  /** JSON Schema 2020-12 of the operation's encoded input, the same document `notre ops describe <id>` prints. */
   inputSchema: Schema.Json,
   readOnly: Schema.Boolean,
   destructive: Schema.Boolean,
@@ -50,7 +50,7 @@ export const assistDeliver = defineOperation({
   id: 'assist.deliver',
   kind: 'mutation',
   description:
-    "Hands the host's pairing link to the running `mao assist` of an invite: the helper then joins that link, shows its match code and keeps the session's credentials until the host stops. Only the paired host an invite minted may call it, and an invite delivers once. Runs only when the user asked: the host's consent screen is what starts the session.",
+    "Hands the host's pairing link to the running `notre assist` of an invite: the helper then joins that link, shows its match code and keeps the session's credentials until the host stops. Only the paired host an invite minted may call it, and an invite delivers once. Runs only when the user asked: the host's consent screen is what starts the session.",
   input: AssistDelivery,
   output: Schema.Struct({ accepted: Schema.Boolean }),
   error: AssistDeliverRefused,

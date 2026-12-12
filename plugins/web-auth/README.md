@@ -10,7 +10,7 @@ timer and Signed-in browsers, Pair a phone and Access requests.
   **browser session** token (`mws_` + 43 base64url, SHA-256 stored, 7 days by default, revocable). The route refuses a
   cross-origin `Origin`, and the token is kept in `localStorage` on that one origin.
 - A session acts as the participant who minted the link, with the server's normal `server.expose`: it never widens
-  exposure. The one exception is the owner credential `mao serve` mints on loopback or a tailnet address with the
+  exposure. The one exception is the owner credential `notre serve` mints on loopback or a tailnet address with the
   built-in exposure: its sessions also carry the owner's `@ui` and `@admin` groups, so a fresh home serves a working page
   without editing `server.expose`. `server.expose` remains every other token's ceiling; `web.login` says the command
   when a non-owner session is the one missing `@ui`.
@@ -21,17 +21,17 @@ timer and Signed-in browsers, Pair a phone and Access requests.
   watching for. Past `sessionMaxDays` from the session's creation the call stops for a person's approval — an agent can
   ask for a longer session but never grant itself one — and a revoked or expired session matches no row, so nothing
   brings it back. Settings › Session is the page's own way in: it shows when this browser signs out and extends it by a
-  day or a week; the command line (`mao web extend <id> --days 7`), the agent tool and the MCP tool are the same
+  day or a week; the command line (`notre web extend <id> --days 7`), the agent tool and the MCP tool are the same
   operation.
 - **Idle window** (`plugins.builtin.web-auth.config.sessionIdleHours`, 8 hours by default): a session that nobody used for
   that many hours is signed out, counted from its last authenticated call (or its creation, if it was never used). A
   session passed its window is refused by the resolver — a browser already connected is told `signed out after N hours
-  idle; open the link again or run mao web login` on its next call — and `web.sessions` keeps listing it with the moment
+  idle; open the link again or run notre web login` on its next call — and `web.sessions` keeps listing it with the moment
   it went idle (`idleAt`, also in `--json`) until a sweep ends it. The owner/CLI token is not a browser session and is never idled out. Extending a
   session does not wake it: `web.extend` moves the expiry and still asks a person past `sessionMaxDays`.
 - **Ask the owner** (the sign-in page's Request access button, with an optional name): `web.requestAccess` creates a
   pending request that expires in five minutes and shows a two-word match code while the page polls
-  `web.requestStatus`. The owner gets a `web.access-request` notification (neutral contract, kind owned by this plugin, audience the configured owner) with Approve and Deny actions that run `web.approveAccess` / `web.denyAccess` with the request id as the clicker, re-checked when they run; deciding the request anywhere closes it. The owner also sees the request in `mao web requests` (or the Access
+  `web.requestStatus`. The owner gets a `web.access-request` notification (neutral contract, kind owned by this plugin, audience the configured owner) with Approve and Deny actions that run `web.approveAccess` / `web.denyAccess` with the request id as the clicker, re-checked when they run; deciding the request anywhere closes it. The owner also sees the request in `notre web requests` (or the Access
   requests panel), compares the code and approves (`web.approveAccess`) or denies (`web.denyAccess`). Approval hands the
   browser a session on its next poll, acting as the approving owner; denial and expiry say so and the page falls back to
   a login link. The browser's request id is stored only as a hash and never appears in a list, a notification or a span;
@@ -58,7 +58,7 @@ sign-in here too, and setting `publicUrl` (a proxy forwards other machines to th
 
 ## Sign-in off
 
-`mao plugins disable web-auth` makes maocode usable with no sign-in at all, on this machine only, the way Jupyter, Vite
+`notre plugins disable web-auth` makes maocode usable with no sign-in at all, on this machine only, the way Jupyter, Vite
 and Docker Desktop's dashboards behave on localhost:
 
 - The page at `http://127.0.0.1:<port>` opens straight into the app. It reads `GET /web/local`, which answers a
@@ -66,8 +66,8 @@ and Docker Desktop's dashboards behave on localhost:
   owner's own authority applies. A reload asks again, so a restarted server is picked up.
 - Every sign-in surface leaves with the plugin: no sign-in screen, no login links, no Sign-out timer or Signed-in
   browsers in Settings, no Pair a phone.
-- Two guards keep it on this machine. `mao serve` (and a live rebind) refuses any bind but loopback (`localhost`,
-  `127.0.0.0/8`, `::1`) with "turn sign-in on with `mao plugins enable web-auth`, or `mao config set server.host
+- Two guards keep it on this machine. `notre serve` (and a live rebind) refuses any bind but loopback (`localhost`,
+  `127.0.0.0/8`, `::1`) with "turn sign-in on with `notre plugins enable web-auth`, or `notre config set server.host
   127.0.0.1`"; a LAN, tailnet or `0.0.0.0` bind needs sign-in. And every request must name a loopback `Host` and, when
   it carries one, a loopback `Origin`: a page that rebinds its own DNS name to 127.0.0.1 is refused with 403 before any
   route, the transport included. `/web/local` itself also needs the `Origin`, when sent, to be this server's own
@@ -96,12 +96,12 @@ Plain HTTP is accepted for loopback (`localhost`, `127.0.0.0/8`, `::1`) and tail
 is minted with a warning that the page shows as a warning bar, because the session token travels in the clear.
 
 ```sh
-mao config set server.expose '["@default","@ui"]'
-mao web login --origin https://worker-a.example.ts.net:3000
-mao web sessions
-mao web revoke <id> --confirm
-mao web requests                     # who asks; compare the two-word match code
-mao approve <match code>             # or mao deny <match code>; the waiting page shows the command
+notre config set server.expose '["@default","@ui"]'
+notre web login --origin https://worker-a.example.ts.net:3000
+notre web sessions
+notre web revoke <id> --confirm
+notre web requests                     # who asks; compare the two-word match code
+notre approve <match code>             # or notre deny <match code>; the waiting page shows the command
 ```
 
 ## Operations

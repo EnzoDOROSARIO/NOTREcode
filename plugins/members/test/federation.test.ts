@@ -36,7 +36,7 @@ describe('members on federation', () => {
         yield* a.kernel.invoke(membersAdd, { org: 'acme', participant: 'bob', role: 'viewer' }).pipe(withInvocation(root))
         yield* a.kernel.invoke(membersAdd, { org: 'acme', participant: peer.id, role: 'viewer', source: 'peer' }).pipe(withInvocation(root))
         const thread = yield* a.kernel.invoke(threadsCreate, { title: 'Release' }).pipe(withInvocation(alice))
-        const resource = `mao://${a.did.slice('did:key:'.length)}/thread/${thread.id}`
+        const resource = `notre://${a.did.slice('did:key:'.length)}/thread/${thread.id}`
         yield* a.kernel.invoke(messagesSend, { thread: thread.id, parts: [text('plan')] }).pipe(withInvocation(alice))
 
         const byViewer = yield* Effect.exit(
@@ -77,7 +77,7 @@ describe('members on federation', () => {
         const asPeer = withInvocation({ participant: peer, scope: {}, correlationId: 'peer' })
 
         const thread = yield* a.kernel.invoke(threadsCreate, { title: 'Release' }).pipe(withInvocation(alice))
-        const resource = `mao://${a.did.slice('did:key:'.length)}/thread/${thread.id}`
+        const resource = `notre://${a.did.slice('did:key:'.length)}/thread/${thread.id}`
         yield* a.kernel.invoke(messagesSend, { thread: thread.id, parts: [text('plan')] }).pipe(withInvocation(alice))
 
         const shared = yield* a.kernel.invoke(threadsShare, { thread: resource, with: peer.id, rights: ['read'] }).pipe(withInvocation(alice))

@@ -123,12 +123,12 @@ describe('a hand-written command never loads the exposed-operation manifest', ()
     Effect.gen(function* () {
       const unreadable = yield* unreadableManifest
       for (const args of [['status'], ['status', '--help'], ['status', '-h'], ['plugins', 'list', '--help'], ['--json', 'status', '--help']] as const) {
-        assert.isFalse(needsCurrent(args), `mao ${args.join(' ')} needs no current table`)
+        assert.isFalse(needsCurrent(args), `notre ${args.join(' ')} needs no current table`)
         const exit = yield* generatedFor
           .args(args)
           .pipe(Effect.provideService(FileSystem.FileSystem, unreadable), Effect.provide(Layer.mergeAll(environment(dirs), seams)), Effect.exit)
-        if (Exit.isFailure(exit)) assert.fail(`mao ${args.join(' ')} loaded the manifest\n${Cause.pretty(exit.cause)}`)
-        assert.deepStrictEqual(exit.value.commands, [], `mao ${args.join(' ')} plans no generated command`)
+        if (Exit.isFailure(exit)) assert.fail(`notre ${args.join(' ')} loaded the manifest\n${Cause.pretty(exit.cause)}`)
+        assert.deepStrictEqual(exit.value.commands, [], `notre ${args.join(' ')} plans no generated command`)
       }
     }),
   )
@@ -136,19 +136,19 @@ describe('a hand-written command never loads the exposed-operation manifest', ()
   live('every help that documents the table still reads the manifest once', dirs =>
     Effect.gen(function* () {
       // The root's help names the groups a generated command opens, `--all` lists every path below them, a hand-written
-      // *group* documents the generated verbs under it (`mao threads --help`), and a word the table does not know may be a
+      // *group* documents the generated verbs under it (`notre threads --help`), and a word the table does not know may be a
       // generated command: each reads the cached manifest, stale or not, and boots nothing.
       for (const args of [['--help'], ['--help', '--all'], ['threads', '--help'], ['threads', 'list', '--help'], ['seerve']] as const) {
         const ran = yield* generatedAt(dirs, args)
-        assert.strictEqual(ran.reads, 1, `mao ${args.join(' ')} reads the manifest once`)
+        assert.strictEqual(ran.reads, 1, `notre ${args.join(' ')} reads the manifest once`)
       }
     }),
   )
 
-  live('mao status and its --help print their own document', dirs =>
+  live('notre status and its --help print their own document', dirs =>
     Effect.gen(function* () {
       const status = yield* run(dirs, ['status'])
-      assert.strictEqual(status.manifestReads, 0, 'mao status reaches no generated command')
+      assert.strictEqual(status.manifestReads, 0, 'notre status reaches no generated command')
       assert.strictEqual(status.refusal, '')
       assert.include(status.output, 'Installation')
       const help = yield* run(dirs, ['status', '--help'])
@@ -166,7 +166,7 @@ describe('a hand-written command never loads the exposed-operation manifest', ()
     Effect.gen(function* () {
       const ran = yield* run(dirs, ['seerve'])
       assert.include(ran.refusal, 'unknown command "seerve"')
-      assert.include(ran.refusal, 'Did you mean mao serve?')
+      assert.include(ran.refusal, 'Did you mean notre serve?')
     }),
   )
 })

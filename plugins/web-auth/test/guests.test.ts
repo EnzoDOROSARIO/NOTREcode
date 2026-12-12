@@ -129,7 +129,7 @@ describe('web guest logins', () => {
 
       const third = yield* Effect.flip(redeem(kernel, codeOf(minted.link)))
       assert.strictEqual(third.message, 'this login link is not valid', 'a spent link answers like an unknown one')
-      assert.include(third.hint, 'mao web login')
+      assert.include(third.hint, 'notre web login')
 
       const listed = yield* guestSessions(kernel, inviteA)
       assert.deepStrictEqual(
@@ -318,7 +318,7 @@ const servedScenario = (title: string, body: (harness: ServedHarness) => Effect.
               Effect.flatMap(sessions(token), session =>
                 Option.match(session, {
                   onNone: () =>
-                    Effect.fail(new Unauthenticated({ reason: 'no browser session for this token; sign in again with a link from `mao web login`' })),
+                    Effect.fail(new Unauthenticated({ reason: 'no browser session for this token; sign in again with a link from `notre web login`' })),
                   onSome: found => Effect.succeed(found),
                 }),
               ),

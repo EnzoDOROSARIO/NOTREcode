@@ -6,7 +6,7 @@ import { fillTemplate, onboardingSkip, onboardingStatus, type OnboardingReport, 
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
- * The guided onboarding walk: the engine `mao setup` and the plugin manager's `add` share. It lives here, in the plugin
+ * The guided onboarding walk: the engine `notre setup` and the plugin manager's `add` share. It lives here, in the plugin
  * that owns the onboarding operations, so the walk is one implementation; the CLI hands it a caller and the answers, and
  * keeps the boot, the `--skip`/`--unskip` writes and the routing between a terminal, a pipe and `--yes`.
  */
@@ -33,7 +33,7 @@ export interface StepCalls {
 
 const ask = <A>(prompt: Prompt.Prompt<A>) =>
   Prompt.run(prompt).pipe(
-    Effect.catchTag('QuitError', () => Effect.fail(failure('setup stopped', 'Run `mao setup` again to continue where you left off.', 'cancelled'))),
+    Effect.catchTag('QuitError', () => Effect.fail(failure('setup stopped', 'Run `notre setup` again to continue where you left off.', 'cancelled'))),
   )
 
 const status = (calls: StepCalls, plugin?: string) =>
@@ -42,7 +42,7 @@ const status = (calls: StepCalls, plugin?: string) =>
     .pipe(
       Effect.flatMap(report =>
         Schema.decodeUnknownEffect(Schema.toCodecJson(onboardingStatus.output))(report).pipe(
-          Effect.mapError(() => failure('onboarding.status answered an unexpected shape', 'Check `mao ops describe onboarding.status`.', 'operation_failed')),
+          Effect.mapError(() => failure('onboarding.status answered an unexpected shape', 'Check `notre ops describe onboarding.status`.', 'operation_failed')),
         ),
       ),
     )
@@ -55,7 +55,7 @@ const Created = Schema.Struct({ id: Schema.String, title: Schema.String })
  * this model`, which model): the answers it ran with, and the accounts or thread its output names.
  *
  * `pending` is an action that had nothing to do, so the step it ran for is still owed: adopting when there is no new
- * login to adopt. It answered `no new login: did not take effect (accounts.detect adopted is 0) → mao accounts adopt`
+ * login to adopt. It answered `no new login: did not take effect (accounts.detect adopted is 0) → notre accounts adopt`
  * before — an internal verdict over a JSON path read as two facts, for someone who has no Claude Code, Codex, OpenCode,
  * Copilot or Vibe login yet and needs to know that signing in to one is the way forward (QA 2026-12-01, finding 3). An
  * empty adoption also means every detected login already has an account, so the sentence says what to do when none is
@@ -68,7 +68,7 @@ const describeRun = (label: string, answers: Readonly<Record<string, string>>, o
   const pending = Option.isSome(adopted) && adopted.value.adopted.length === 0
   const detail = Option.isSome(adopted)
     ? pending
-      ? 'No new CLI login to adopt — if none is signed in, sign in, then run mao setup again'
+      ? 'No new CLI login to adopt — if none is signed in, sign in, then run notre setup again'
       : `${adopted.value.adopted.map(account => account.id).join(', ')}${adopted.value.runtimesEnabled === true ? '; agent runtimes turned on' : ''}`
     : Option.isSome(created)
       ? `"${created.value.title}" (${created.value.id})`
@@ -195,11 +195,11 @@ const nextAction = (step: OnboardingStepStatus) => step.command ?? step.hint
  * What offers a left step next: a skipped step is not offered by a run, so the action that puts it back in the walk
  * comes first and its own command follows.
  */
-const nextMove = (step: OnboardingStepStatus) => (step.status === 'skipped' ? `mao setup --unskip ${keyOf(step)}` : nextAction(step))
+const nextMove = (step: OnboardingStepStatus) => (step.status === 'skipped' ? `notre setup --unskip ${keyOf(step)}` : nextAction(step))
 
 /**
  * An incomplete installation is a failure (exit 1), so a script or an installer can tell: the hint names the one next
- * step, never the list (QA 2026-11-28, M6 / linux 10: `mao setup` piped exited 0 while incomplete). The last sentence
+ * step, never the list (QA 2026-11-28, M6 / linux 10: `notre setup` piped exited 0 while incomplete). The last sentence
  * says what this surface does next: a pipe names the walk a terminal offers, and a terminal — where the walk just
  * happened — says to run it again, since telling a person on a terminal to use a terminal was the one thing they were
  * already doing (QA 2026-11-29, setup on Linux).
@@ -212,8 +212,8 @@ const incomplete = (report: OnboardingReport, ran: 'terminal' | 'pipe') =>
     const skipped = next.status === 'skipped' ? ` Skipping only stopped the walk asking; the step's own action is \`${nextAction(next)}\`.` : ''
     const rest =
       ran === 'terminal'
-        ? 'Run `mao setup` again to continue where you left off, or `mao --json setup` for the whole list.'
-        : 'Run `mao setup` on a terminal to be walked through them in order, or `mao --json setup` for the whole list.'
+        ? 'Run `notre setup` again to continue where you left off, or `notre --json setup` for the whole list.'
+        : 'Run `notre setup` on a terminal to be walked through them in order, or `notre --json setup` for the whole list.'
     return yield* Effect.fail(
       failure(
         `setup is not complete: ${TextKit.plural({ count: left.length, one: 'required step' })} left`,
@@ -250,7 +250,7 @@ const nextStep = (report: OnboardingReport) =>
   })
 
 /**
- * The last line of a run. The recommended steps a walk leaves behind are offered again by the next `mao setup`, and
+ * The last line of a run. The recommended steps a walk leaves behind are offered again by the next `notre setup`, and
  * which sentence says so depends on who is reading: a terminal run walked them already, so telling it to find a terminal
  * was the one thing that reader was doing (QA 2026-12-01, finding 6 — the line is shared by `--yes`, which really is a
  * script). `--json` carries the same facts as data, so this line is the text surface's alone.
@@ -261,9 +261,9 @@ const summaryText = (report: OnboardingReport, ran: 'terminal' | 'pipe') => {
   if (report.complete && left.length === 0) {
     if (optional.length === 0) return 'setup complete'
     const count = `${TextKit.plural({ count: optional.length, one: 'recommended step' })} left`
-    return `setup complete; ${count} (${ran === 'terminal' ? '`mao setup` offers them again' : '`mao setup` on a terminal offers them'})`
+    return `setup complete; ${count} (${ran === 'terminal' ? '`notre setup` offers them again' : '`notre setup` on a terminal offers them'})`
   }
-  return `${TextKit.plural({ count: left.length, one: 'step' })} left: run \`mao setup\` again when ready (\`--skip <plugin>/<id>\` stops asking)`
+  return `${TextKit.plural({ count: left.length, one: 'step' })} left: run \`notre setup\` again when ready (\`--skip <plugin>/<id>\` stops asking)`
 }
 
 const summarize = (report: OnboardingReport, ran: 'terminal' | 'pipe') =>
@@ -391,7 +391,7 @@ export const runSteps = (options: { readonly calls: StepCalls; readonly plugin?:
           if (choice === 'later') return settle(step, 'left', 'left for later')
           if (choice === 'skip') {
             yield* options.calls.invokeEncoded(onboardingSkip.id, { plugin: step.plugin, id: step.id })
-            return settle(step, 'skipped', `skipped (mao setup --unskip ${keyOf(step)} offers it again)`)
+            return settle(step, 'skipped', `skipped (notre setup --unskip ${keyOf(step)} offers it again)`)
           }
           const answers: Record<string, string> = {}
           for (const prompt of action.prompts)
@@ -431,7 +431,7 @@ const listSteps = (report: OnboardingReport) =>
   })
 
 /**
- * The walk and its reporting, for the two callers that drive it: `mao setup`'s own routing (terminal, pipe, `--yes`) and
+ * The walk and its reporting, for the two callers that drive it: `notre setup`'s own routing (terminal, pipe, `--yes`) and
  * the plugin manager's `add`, which walks one plugin's steps right after it installs it. The engine reads no runtime of
  * its own — a caller hands it the encoded calls, which is why the same walk runs here and on a `--remote` server.
  */

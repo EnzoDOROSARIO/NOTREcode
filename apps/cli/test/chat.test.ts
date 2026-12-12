@@ -259,13 +259,13 @@ export default claude
 
 describe('chat on a fresh install', () => {
   live(
-    'the first turn names mao setup as the next step, never answering on the test-only offline demo',
+    'the first turn names notre setup as the next step, never answering on the test-only offline demo',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['chat', 'new', 'hi'] })
         assert.isFalse(result.success, result.output)
-        assert.include(result.failure?.hint ?? '', 'Run `mao setup` to connect a model')
+        assert.include(result.failure?.hint ?? '', 'Run `notre setup` to connect a model')
         assert.notInclude(result.output, 'offline fallback')
       }),
     30_000,

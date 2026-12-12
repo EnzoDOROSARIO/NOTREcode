@@ -7,7 +7,7 @@ import { PluginUi } from '../src/ui/sources.ts'
 /**
  * A plugin's module and frame ask a person through the page dialog (fleet order U8): the question is asked in the
  * entry's plugin name whatever the plugin wrote, a page with no dialog refuses with `DialogUnavailable`, and a frame's
- * `mao.ask` and the page's `mao.answer` are messages the protocol Schema reads and writes.
+ * `notre.ask` and the page's `notre.answer` are messages the protocol Schema reads and writes.
  */
 
 const unused = () => Effect.die('the dialog bridge invokes nothing')
@@ -50,24 +50,24 @@ describe('api.dialog', () => {
 })
 
 describe('the frame protocol’s questions', () => {
-  it('reads a frame’s mao.ask, its plugin field optional, and ignores a malformed one', () => {
+  it('reads a frame’s notre.ask, its plugin field optional, and ignores a malformed one', () => {
     const request = { title: 'Remove this rule?', choices: [{ id: 'remove', label: 'Remove', tone: 'danger' }], decidedBy: 'human' }
-    assert.strictEqual(decodeFrameRequest({ type: 'mao.ask', id: 'q1', request })._tag, 'Some')
-    assert.strictEqual(decodeFrameRequest({ type: 'mao.ask', id: 'q1', request: { ...request, plugin: 'members' } })._tag, 'Some')
+    assert.strictEqual(decodeFrameRequest({ type: 'notre.ask', id: 'q1', request })._tag, 'Some')
+    assert.strictEqual(decodeFrameRequest({ type: 'notre.ask', id: 'q1', request: { ...request, plugin: 'members' } })._tag, 'Some')
     // No choice, four choices, or no title: never a question the page draws.
-    assert.strictEqual(decodeFrameRequest({ type: 'mao.ask', id: 'q1', request: { ...request, choices: [] } })._tag, 'None')
-    assert.strictEqual(decodeFrameRequest({ type: 'mao.ask', id: 'q1', request: { ...request, title: '' } })._tag, 'None')
+    assert.strictEqual(decodeFrameRequest({ type: 'notre.ask', id: 'q1', request: { ...request, choices: [] } })._tag, 'None')
+    assert.strictEqual(decodeFrameRequest({ type: 'notre.ask', id: 'q1', request: { ...request, title: '' } })._tag, 'None')
   })
 
-  it('writes the page’s mao.answer: a decision, or the refusal with its recovery', () => {
-    assert.deepStrictEqual(encodeFrameReply({ type: 'mao.answer', id: 'q1', decision: { _tag: 'Chosen', choice: 'remove', by: 'human' } }), {
-      type: 'mao.answer',
+  it('writes the page’s notre.answer: a decision, or the refusal with its recovery', () => {
+    assert.deepStrictEqual(encodeFrameReply({ type: 'notre.answer', id: 'q1', decision: { _tag: 'Chosen', choice: 'remove', by: 'human' } }), {
+      type: 'notre.answer',
       id: 'q1',
       decision: { _tag: 'Chosen', choice: 'remove', by: 'human' },
     })
     assert.deepStrictEqual(
-      encodeFrameReply({ type: 'mao.answer', id: 'q2', error: { _tag: 'DialogBusy', message: 'another question is open', hint: 'answer it first' } }),
-      { type: 'mao.answer', id: 'q2', error: { _tag: 'DialogBusy', message: 'another question is open', hint: 'answer it first' } },
+      encodeFrameReply({ type: 'notre.answer', id: 'q2', error: { _tag: 'DialogBusy', message: 'another question is open', hint: 'answer it first' } }),
+      { type: 'notre.answer', id: 'q2', error: { _tag: 'DialogBusy', message: 'another question is open', hint: 'answer it first' } },
     )
   })
 })

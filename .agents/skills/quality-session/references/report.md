@@ -17,7 +17,7 @@ and one line of isolation proof: `~/.notrecode` untouched, the 7340 server not c
 | --- | ---- | --------------------------------- | ------------------- | -------- | ------ |
 ```
 
-1. **One row per finding.** The step is the exact sequence (`mao plugins enable hello`), not the feature name.
+1. **One row per finding.** The step is the exact sequence (`notre plugins enable hello`), not the feature name.
 2. **Verbatim, trimmed.** Copy the output, cut the middle, keep the line that carries the symptom and its exit code.
    Never paraphrase an error: the wording is the finding. A screenshot name goes in the same row when one exists.
 3. **Expectation is one sentence, from the user.** "Disable then enable works", "the first message answers". Not

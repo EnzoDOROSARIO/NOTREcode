@@ -10,7 +10,7 @@ import { CliSettings } from '../settings.ts'
 import { StatusItemText } from '@maocode/runtime-contracts/status-items'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
-/** The `MAO_*` variables a turn exported into this shell, so `mao status` inside an agent's command says where it is. */
+/** The `NOTRE_*` variables a turn exported into this shell, so `notre status` inside an agent's command says where it is. */
 const contextFromEnvironment = Effect.forEach(contextVariables, name =>
   Config.option(Config.String(name)).pipe(
     Effect.map(value => [name, Option.getOrUndefined(value)] as const),
@@ -31,7 +31,7 @@ const approvalValue = (mode: string) =>
 
 /**
  * The model a turn would use, and what answers: a test fallback (the offline demo a harness loads) is a real answer, so
- * a screen that called it "nothing answers yet" contradicted the `mao -p` in the next terminal; with no account and no
+ * a screen that called it "nothing answers yet" contradicted the `notre -p` in the next terminal; with no account and no
  * fallback there is no model at all. The verdict above names the one command that changes it.
  */
 const modelValue = (model: ModelState | null) => {
@@ -43,7 +43,7 @@ const modelValue = (model: ModelState | null) => {
 
 /** The same fact as `--json` carries it, unchanged since before the block was redesigned: the id, and the next step. */
 const modelJson = (model: ModelState | null) =>
-  model === null ? null : model.usable ? (model.id ?? model.answering.join('; ')) : `${model.id ?? 'none'} (nothing answers yet: mao setup)`
+  model === null ? null : model.usable ? (model.id ?? model.answering.join('; ')) : `${model.id ?? 'none'} (nothing answers yet: notre setup)`
 
 /** `~/x` for a path under the user's home, so the block fits a narrow terminal and reads like the shell beside it. */
 const tildify = (value: string, home: string | undefined) => {
@@ -75,7 +75,7 @@ const Recommendation = Schema.Struct({
 
 /**
  * What `onboarding.status` answers in the one fact the verdict reads: whether a required step is still `todo`. A step
- * marked optional never blocks setup (`mao setup`, `plugins/plugin-manager/src/manager.ts`), so it never makes the
+ * marked optional never blocks setup (`notre setup`, `plugins/plugin-manager/src/manager.ts`), so it never makes the
  * verdict say setup again.
  */
 const OnboardingBlocking = Schema.Struct({
@@ -98,12 +98,12 @@ interface ModelState {
  *
  * An unusable model means two different things, and the command that fixes each is not the same one: with a required
  * setup step still waiting, setup is what the person owes; once none does, they picked a model nobody can answer through,
- * and `mao setup` would only offer to pick another one. `blocking` is `null` when onboarding is not readable here (its
+ * and `notre setup` would only offer to pick another one. `blocking` is `null` when onboarding is not readable here (its
  * plugin is off, or the server does not serve it): a line that cannot tell the two apart keeps the older one.
  *
  * A fallback is a real answer, not "needs setup": the guided run finishes with no account, the model is picked, and the
- * demo replies to a prompt (QA 2026-12-01: `mao setup` reported `"complete": true` while the first line said `! needs
- * setup — run mao setup to pick a model`, a loop for the one reader who just walked it, and a `mao -p` in the next
+ * demo replies to a prompt (QA 2026-12-01: `notre setup` reported `"complete": true` while the first line said `! needs
+ * setup — run notre setup to pick a model`, a loop for the one reader who just walked it, and a `notre -p` in the next
  * terminal contradicted the row). What is missing once setup is done is the account.
  */
 const verdictLine = (options: {
@@ -115,19 +115,19 @@ const verdictLine = (options: {
   const label = (role: 'ok' | 'warning', word: string) => presentation.statusLabel(role, { color: options.color, word })
   if (options.model !== null && !options.model.usable) {
     // No model at all: connecting one is the owed step, whatever else setup still asks.
-    if (options.model.id === null) return `${label('warning', 'needs an account')} — nothing answers yet: run mao accounts adopt, or mao setup to add one`
+    if (options.model.id === null) return `${label('warning', 'needs an account')} — nothing answers yet: run notre accounts adopt, or notre setup to add one`
     if (options.blocking === 0)
       return options.model.fallback
-        ? `${label('warning', 'needs an account')} — the offline demo answers; run mao accounts adopt to add one, or mao setup to pick another`
-        : `${label('warning', 'needs an account')} — the model ${options.model.id} has no account: run mao accounts adopt, or mao setup to pick another`
-    return `${label('warning', 'needs setup')} — run mao setup to pick a model`
+        ? `${label('warning', 'needs an account')} — the offline demo answers; run notre accounts adopt to add one, or notre setup to pick another`
+        : `${label('warning', 'needs an account')} — the model ${options.model.id} has no account: run notre accounts adopt, or notre setup to pick another`
+    return `${label('warning', 'needs setup')} — run notre setup to pick a model`
   }
-  if (options.untrusted) return `${label('warning', 'needs you')} — run mao trust to load this project`
+  if (options.untrusted) return `${label('warning', 'needs you')} — run notre trust to load this project`
   return label('ok', 'ready')
 }
 
 /**
- * What `mao status` says a turn can reach, as one namespace the test reads: the model row, its `--json` twin and the
+ * What `notre status` says a turn can reach, as one namespace the test reads: the model row, its `--json` twin and the
  * verdict share one `ModelState`, so a rendering cannot disagree with the data it prints.
  */
 export class StatusModel {
@@ -138,7 +138,7 @@ export class StatusModel {
 
 /** What a project's trust state means for a reader: the word, and the plugin's own sentence when something is due. */
 const trustValue = (trust: { readonly status: string; readonly hint: string | null }) =>
-  trust.status === 'trusted' ? 'trusted' : `${trust.status} — ${trust.hint ?? 'run mao trust'}`
+  trust.status === 'trusted' ? 'trusted' : `${trust.status} — ${trust.hint ?? 'run notre trust'}`
 
 /**
  * Names in columns across the terminal's cells, filled down each column: the wall of forty-five ids becomes a block a
@@ -191,7 +191,7 @@ const KeepAwakeRow = Schema.Struct({
 })
 type KeepAwakeRow = typeof KeepAwakeRow.Type
 
-/** What the installation no longer needs (`leftovers.list`), counted: the full list is `mao leftovers`. */
+/** What the installation no longer needs (`leftovers.list`), counted: the full list is `notre leftovers`. */
 const LeftoversRow = Schema.Struct({ items: Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String })) })
 type LeftoversRow = typeof LeftoversRow.Type
 
@@ -286,7 +286,7 @@ const runLines = (runs: ReadonlyArray<RunRow>, now: number) => {
     if (known === undefined) {
       bySubject.set(key, {
         label: run.threadId === null ? `run ${short}` : `thread ${short}`,
-        hint: run.threadId === null ? `mao runs show ${short}` : `mao chat ${short} --follow`,
+        hint: run.threadId === null ? `notre runs show ${short}` : `notre chat ${short} --follow`,
         runs: [run],
       })
     } else known.runs.push(run)
@@ -370,13 +370,14 @@ const probeWord = (probe: ProbeAnswer) => {
  * What the Activity block says when this machine is idle and no probe asked: it keeps "nothing runs here" meaning
  * exactly here, and names the check nobody ran instead of implying a quiet world.
  */
-const notChecked = 'nothing runs here · elsewhere not checked (mao servers list, mao harness peers)'
+const notChecked = 'nothing runs here · elsewhere not checked (notre servers list, notre harness peers)'
 
 /**
  * One row per thread a check found running: its title (or its id when nobody titled it), what it does, whose it is, and
  * the command that lists the rest. A state this block does not know keeps the plugin's own word.
  */
-const liveRow = (row: ElsewhereThread) => `  live “${row.title ?? row.threadId}” ${stateLine(row.state ?? 'unknown')} · ${row.owner} · mao threads remote list`
+const liveRow = (row: ElsewhereThread) =>
+  `  live “${row.title ?? row.threadId}” ${stateLine(row.state ?? 'unknown')} · ${row.owner} · notre threads remote list`
 
 /**
  * How the live check ended, when the rows do not already say it: an installation whose `runs.elsewhere` takes `probe`
@@ -385,7 +386,7 @@ const liveRow = (row: ElsewhereThread) => `  live “${row.title ?? row.threadId
  * which they are as soon as one place reported running or a refusal: "nobody reported work" would contradict a row.
  */
 const probeOutcome = (report: ElsewhereReport) => {
-  if (report.runs === null) return '  probe unavailable: no live scan (mao ops describe runs.elsewhere)'
+  if (report.runs === null) return '  probe unavailable: no live scan (notre ops describe runs.elsewhere)'
   const states = Object.values(report.probes ?? {}).map(probe => probe.state)
   // A place that answered `running`, or a thread a check found, is one of the rows above: saying nobody reported work
   // would contradict it.
@@ -419,29 +420,30 @@ const elsewhereLines = (report: ElsewhereReport, probed: boolean) => {
   const threadWord = (id: string, state: string | null) => answerOf(id) ?? stateLine(state ?? 'unknown')
   const machines = report.machines ?? []
   const places = [
-    ...(report.servers ?? []).map(server => `  server ${server.name}${word(`server:${server.name}`)} · mao servers list`),
-    ...machines.map(machine => `  machine ${machine.peerId} (${machine.kind})${word(`machine:${machine.peerId}`)} · mao harness peers`),
+    ...(report.servers ?? []).map(server => `  server ${server.name}${word(`server:${server.name}`)} · notre servers list`),
+    ...machines.map(machine => `  machine ${machine.peerId} (${machine.kind})${word(`machine:${machine.peerId}`)} · notre harness peers`),
     ...(report.workers ?? []).map(
       worker =>
-        `  worker ${worker.id} ${TextKit.plural({ count: worker.slots, one: 'slot' })}, ${worker.outstanding} outstanding${worker.draining ? ', draining' : ''} · mao fleet workers`,
+        `  worker ${worker.id} ${TextKit.plural({ count: worker.slots, one: 'slot' })}, ${worker.outstanding} outstanding${worker.draining ? ', draining' : ''} · notre fleet workers`,
     ),
     // A peer that did not answer is a reason and its fix, never a row that claims that peer holds nothing — and never a
     // second row for a machine already listed, whose own check said why.
     ...report.unreachable
       .filter(peer => !machines.some(machine => machine.peerId === peer.name))
-      .map(peer => `  unreachable ${peer.name}: ${peer.reason} · mao harness peers`),
+      .map(peer => `  unreachable ${peer.name}: ${peer.reason} · notre harness peers`),
     ...(report.shared ?? []).map(
-      row => `  shared “${row.title ?? row.threadId}” ${threadWord(`shared:${row.owner}:${row.threadId}`, row.state)} · ${row.owner} · mao threads remote list`,
+      row =>
+        `  shared “${row.title ?? row.threadId}” ${threadWord(`shared:${row.owner}:${row.threadId}`, row.state)} · ${row.owner} · notre threads remote list`,
     ),
     ...(report.team ?? []).map(
-      row => `  team “${row.title ?? row.threadId}” ${threadWord(`team:${row.owner}:${row.threadId}`, row.state)} · ${row.owner} · mao team feed`,
+      row => `  team “${row.title ?? row.threadId}” ${threadWord(`team:${row.owner}:${row.threadId}`, row.state)} · ${row.owner} · notre team feed`,
     ),
     ...(report.runs ?? []).map(liveRow),
   ]
   // Nothing to list and nothing was asked: the idle line already named the check nobody ran, so an empty section adds
   // nothing. Nothing to list *after* asking is an answer, and it prints.
   if (!probed && places.length === 0) return []
-  const closing = probed ? probeOutcome(report) : '  not probed: cached places only · mao status --probe'
+  const closing = probed ? probeOutcome(report) : '  not probed: cached places only · notre status --probe'
   return closing === null ? places : [...places, closing]
 }
 
@@ -457,11 +459,11 @@ const elsewhereLines = (report: ElsewhereReport, probed: boolean) => {
  * costs no scan, and the `Elsewhere` block says "not probed" rather than dressing a cached read up as a live answer.
  *
  * With `--remote` it describes the running server instead (its mode, its boot time, the participant its token runs
- * as); the `MAO_*` variables stay this shell's, because they say where this command ran.
+ * as); the `NOTRE_*` variables stay this shell's, because they say where this command ran.
  */
 export const runStatus = (target: RemoteTarget, probe: boolean) =>
   // Only the config capability: the `Elsewhere` block names the servers this installation pairs, and that setting is
-  // what `mao servers list` already reads this way. Everything else a status line shows comes from the runtime.
+  // what `notre servers list` already reads this way. Everything else a status line shows comes from the runtime.
   withCaller(target, { capabilities: ['config'] }, caller =>
     Effect.gen(function* () {
       const out = yield* Output
@@ -502,9 +504,9 @@ export const runStatus = (target: RemoteTarget, probe: boolean) =>
       // The steps setup still owes a required answer for; `null` when onboarding answered nothing.
       const blocking = onboarding === null ? null : onboarding.decoded.steps.filter(step => !step.optional && step.status === 'todo').length
       const now = yield* Clock.currentTimeMillis
-      // `runtime.info` names `local`/`server`/`worker` a `profile`; this command may not, because `mao profiles` owns
-      // that word for the settings profile, and `mao status --json | jq .profile` read `local` as the answer to
-      // "which profile am I on". The mode is the mode; the profile is `mao profiles list`.
+      // `runtime.info` names `local`/`server`/`worker` a `profile`; this command may not, because `notre profiles` owns
+      // that word for the settings profile, and `notre status --json | jq .profile` read `local` as the answer to
+      // "which profile am I on". The mode is the mode; the profile is `notre profiles list`.
       const { profile: mode, ...runtime } = info
       const running: RunningHere = {
         runs: runs?.decoded ?? null,
@@ -584,19 +586,19 @@ export const runStatus = (target: RemoteTarget, probe: boolean) =>
               ...block([
                 {
                   key: 'inbox',
-                  value: `${inbox.decoded.unread} unread · ${inbox.decoded.needsYou} need you${inbox.decoded.unread > 0 ? ' · mao inbox' : ''}`,
+                  value: `${inbox.decoded.unread} unread · ${inbox.decoded.needsYou} need you${inbox.decoded.unread > 0 ? ' · notre inbox' : ''}`,
                 },
               ]),
             )
           activity.push(...lines)
           for (const process of managed)
-            activity.push(`  process ${process.name} ${process.status} · ${TextKit.age({ now, at: process.startedAt, style: 'detail' })} · mao ps`)
+            activity.push(`  process ${process.name} ${process.status} · ${TextKit.age({ now, at: process.startedAt, style: 'detail' })} · notre ps`)
           if (running.keepAwake !== null) {
             const holders = running.keepAwake.holders.map(holder => holder.label).join(', ')
             const count = running.keepAwake.holders.length
             activity.push(`  keep awake ${TextKit.plural({ count: count, one: 'holder' })}: ${holders} · ${running.keepAwake.inhibitor}`)
           }
-          if (running.leftovers !== null) activity.push(`  leftovers ${running.leftovers.items.length} · mao leftovers`)
+          if (running.leftovers !== null) activity.push(`  leftovers ${running.leftovers.items.length} · notre leftovers`)
           for (const item of statusItems?.decoded ?? []) activity.push(`  ${item.text}`)
 
           yield* out.line('')

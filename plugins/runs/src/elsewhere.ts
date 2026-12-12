@@ -108,7 +108,7 @@ export interface ElsewhereOptions {
  *   peer route, and each paired server once with its own stored token.
  *
  * `null` is a source that answered nothing or was not checked — never "nothing runs there". A local read performs zero
- * networking, so a one-shot `mao status` still answers when nothing is reachable.
+ * networking, so a one-shot `notre status` still answers when nothing is reachable.
  */
 const elsewhere = () =>
   Effect.gen(function* () {

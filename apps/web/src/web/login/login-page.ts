@@ -12,13 +12,13 @@ import { type AccessStatus, AccessStatus as AccessStatusSchema, LoginSession } f
 /**
  * The sign-in screen of a served page, an Effect UI island of its own (`effect-ui/island.ts` shows the same mount): the
  * page has no transport yet, so it is the one view that reads nothing from the kernel. A one-use code from
- * `mao web login` becomes a browser session here, or the visitor asks the owner for access and the page polls until the
+ * `notre web login` becomes a browser session here, or the visitor asks the owner for access and the page polls until the
  * owner approves it, then reloads into the app once the session is saved.
  *
  * Three ways in show it: no session yet (`signin`), a session the server refused (`expired`), and a server whose
  * `server.expose` lacks the `@ui` group the page needs (`exposure`) — the last one names the exact command that fixes it.
  * When the UI operations are unserved because the plugin serving them is turned off (`plugin-off`), it names
- * `mao plugins enable <plugin>` instead.
+ * `notre plugins enable <plugin>` instead.
  */
 const LoginMode = Schema.Literals(['signin', 'expired', 'exposure', 'plugin-off'])
 
@@ -45,7 +45,7 @@ const Model = Schema.Struct({
   matchCode: Schema.String,
   host: Schema.String,
   expiresAt: Schema.Int,
-  /** What the owner runs on the server (`mao approve <match code>`, never a path); empty until it answers. */
+  /** What the owner runs on the server (`notre approve <match code>`, never a path); empty until it answers. */
   approveCommand: Schema.String,
   /** The server runs on a non-default home: say so in words, since this unauthenticated page never shows the path. */
   otherHome: Schema.Boolean,
@@ -80,7 +80,7 @@ const Message = UiSchema.TaggedEnum({
 })
 type Message = typeof Message.Type
 
-const freshLinkHint = 'Run `mao web login` for a fresh link: a link works once, for ten minutes.'
+const freshLinkHint = 'Run `notre web login` for a fresh link: a link works once, for ten minutes.'
 
 /**
  * A pasted code, or a whole link pasted as text: the fragment carries the code, and a link with a query before it still
@@ -259,7 +259,7 @@ const exposureHint = (h: Html.H<Message>) =>
     .class(styles.field)
     .children(
       h.p.class(styles.lead).children('The server does not serve the UI operations the page calls. Add "@ui" to server.expose:'),
-      command(h, `mao config set server.expose '["@default","@ui"]'`),
+      command(h, `notre config set server.expose '["@default","@ui"]'`),
       h.p.class(styles.lead).children('Then reload this page.'),
     )
 
@@ -269,7 +269,7 @@ const pluginOffHint = (h: Html.H<Message>, plugin: string) =>
     .class(styles.field)
     .children(
       h.p.class(styles.lead).children(`The web UI needs the ${plugin} plugin, which is turned off. Turn it back on:`),
-      command(h, `mao plugins enable ${plugin}`),
+      command(h, `notre plugins enable ${plugin}`),
       h.p.class(styles.lead).children('Then reload this page.'),
     )
 
@@ -370,14 +370,14 @@ const Login = LoginDef.make({
             outcome: 'denied' as const,
             requestId: '',
             error: 'The owner refused this request.',
-            hint: 'Sign in with a link instead: ask the owner for `mao web login`, or request access again.',
+            hint: 'Sign in with a link instead: ask the owner for `notre web login`, or request access again.',
           })
         if (status._tag === 'Expired')
           return $.evolve({
             outcome: 'expired' as const,
             requestId: '',
             error: 'This request expired before the owner approved it.',
-            hint: 'Request access again, or sign in with a link from `mao web login`.',
+            hint: 'Request access again, or sign in with a link from `notre web login`.',
           })
         return $.evolve({
           outcome: 'used' as const,
@@ -445,15 +445,15 @@ const Login = LoginDef.make({
                     .children(model.copied ? 'Copied' : 'Copy'),
                 ),
               // The owner may sit at another machine that paired this server: the page names that form with its own match
-              // code, and never an alias it cannot know (QA remote #5: `mao approve <code>` failed with no `mao serve`).
+              // code, and never an alias it cannot know (QA remote #5: `notre approve <code>` failed with no `notre serve`).
               h.p
                 .attr('id', 'login-paired-approve')
                 .class(styles.lead)
                 .children(
                   'On a paired installation, use ',
-                  h.el('code', `mao approve ${model.matchCode} --server <name>`),
+                  h.el('code', `notre approve ${model.matchCode} --server <name>`),
                   '. ',
-                  h.el('code', 'mao servers list'),
+                  h.el('code', 'notre servers list'),
                   ' shows the names.',
                 ),
               model.approveCommand !== '' &&

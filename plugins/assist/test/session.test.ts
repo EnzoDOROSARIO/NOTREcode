@@ -9,7 +9,7 @@ import { TestClock } from 'effect/testing'
 import { type AssistEvent, type AssistPrompt, type AssistScope, assistPlugin, makeAssistSession } from '../src/index.ts'
 
 /**
- * The host's guard, driven the way `mao get-help` drives it: a session object, a real tools-core kernel over a temporary
+ * The host's guard, driven the way `notre get-help` drives it: a session object, a real tools-core kernel over a temporary
  * workspace, and calls made as the paired device's `did:key`. No relay is involved, so a failure here is the guard's,
  * not a socket's.
  */
@@ -19,7 +19,7 @@ const setup = (options: { readonly scope?: AssistScope; readonly trustSession?: 
     const path = yield* Path.Path
     const root = yield* fs.makeTempDirectoryScoped({ prefix: 'assist-workspace-' })
     yield* fs.writeFileString(path.join(root, 'hello.txt'), 'hello world\n')
-    const auditPath = path.join(root, 'mao-get-help.log')
+    const auditPath = path.join(root, 'notre-get-help.log')
     const session = yield* makeAssistSession({
       scope: options.scope ?? 'shell',
       trustSession: options.trustSession ?? false,
@@ -161,7 +161,7 @@ describe('the host guard over a help session', () => {
       yield* session.end('stopped')
       const denied = yield* Effect.flip(kernel.invoke(fsRead, { path: 'hello.txt' }).pipe(withInvocation(asDevice)))
       assert.strictEqual(denied._tag, 'OperationDenied')
-      assert.include(denied._tag === 'OperationDenied' ? denied.reason : '', 'mao get-help')
+      assert.include(denied._tag === 'OperationDenied' ? denied.reason : '', 'notre get-help')
       assert.include(denied._tag === 'OperationDenied' ? denied.reason : '', 'stopped')
     }),
   )

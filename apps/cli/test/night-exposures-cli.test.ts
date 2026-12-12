@@ -8,7 +8,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 /**
  * Two user-facing queries the night review found unexposed (`runs.simulate`, `watchtower.runs`) now have a channel, and
- * this drives the `mao` command the exposure entry generates: the string an entry spells is not a command until the
+ * this drives the `notre` command the exposure entry generates: the string an entry spells is not a command until the
  * command runs, boots its capabilities and prints something a person reads.
  */
 describe('the commands the night’s exposures generate run on a fresh installation', () => {

@@ -119,13 +119,13 @@ describe('render specs', () => {
     const spec: RenderSpec = {
       _tag: 'Table',
       columns: [{ label: 'id', value: '{id}' }],
-      after: ['{@count} row(s)', { status: 'next: `mao runs show <id>`' }],
+      after: ['{@count} row(s)', { status: 'next: `notre runs show <id>`' }],
     }
     const rendered = renderOutput({ spec, output: [{ id: 'a' }] })
     // The footer survives a channel that redraws the rows: it is not part of them.
     assert.deepStrictEqual(rendered?.after, [
       { status: false, text: '1 row(s)' },
-      { status: true, text: 'next: `mao runs show <id>`' },
+      { status: true, text: 'next: `notre runs show <id>`' },
     ])
     assert.deepStrictEqual(rendered?.table, { columns: ['id'], rows: [['a']] })
     assert.deepStrictEqual(renderOutput({ spec: { _tag: 'Text', lines: ['{id}'] }, output: { id: 'a' } })?.after, [])
@@ -166,14 +166,14 @@ describe('render specs', () => {
         { label: 'run', value: '{runId}' },
         { label: 'updated', value: '{updatedAt}' },
       ],
-      after: ['next: `mao runs list --limit 1`'],
+      after: ['next: `notre runs list --limit 1`'],
     }
     const run = { runId: '1698e938-21e0-4b6a-9e0d-3c1f0a2b4d5e', updatedAt: '2026-11-29T17:40:00.000Z' }
     const wide = renderOutput({ spec: runs, output: [run] })
     if (wide?.table === undefined) return assert.fail('a Table spec renders a table')
     assert.deepStrictEqual(
       TableLayout.lines({ table: wide.table, after: wide.after, width: 80 }).map(line => line.text),
-      [wide.lines[0]?.text, wide.lines[1]?.text, 'next: `mao runs list --limit 1`'],
+      [wide.lines[0]?.text, wide.lines[1]?.text, 'next: `notre runs list --limit 1`'],
     )
   })
 
@@ -193,7 +193,7 @@ describe('render specs', () => {
     assert.deepStrictEqual(text(created, item), ['b:k3f9\tinbox\tmedium\t-\tRecord T6'])
     assert.deepStrictEqual(text(started, { item: { ...item, status: 'doing' }, runId: 'r1', threadId: 't1', workspace: null, reviewMode: 'human' }), [
       'b:k3f9 doing: run r1 on thread t1',
-      '! next: `mao runs show r1` (a parked run: `mao runs approve r1`), then `mao review list` (review gate: human)',
+      '! next: `notre runs show r1` (a parked run: `notre runs approve r1`), then `notre review list` (review gate: human)',
     ])
   })
 
@@ -221,7 +221,7 @@ describe('render specs', () => {
     // Every row first: one line each, and no advice inside any of them.
     assert.strictEqual(rendered.filter(line => line.startsWith('#')).length, 4, rendered.join('\n'))
     assert.isFalse(
-      rendered.slice(0, 4).some(line => line.includes('mao plugins')),
+      rendered.slice(0, 4).some(line => line.includes('notre plugins')),
       'a row carries no recovery',
     )
     assert.include(first, '#5\t1970-01-01T00:00:00.000Z\trejected (changed files: installed-hello/hello.plugin.ts) — ')
@@ -236,12 +236,12 @@ describe('render specs', () => {
     // Then the footer: a blank line and one copy of each command that acts on what the rows above showed.
     assert.deepStrictEqual(footer, [
       '',
-      '`mao plugins history --json` has the whole reason; `mao plugins forget` drops the versions that never served',
+      '`notre plugins history --json` has the whole reason; `notre plugins forget` drops the versions that never served',
       '',
-      '`mao plugins history --json` has the whole reason; `mao plugins revert <id>` serves an earlier version again',
+      '`notre plugins history --json` has the whole reason; `notre plugins revert <id>` serves an earlier version again',
     ])
-    assert.strictEqual(rendered.filter(line => line.includes('mao plugins forget')).length, 1, 'one copy, not one per rejected version')
-    assert.strictEqual(rendered.filter(line => line.includes('mao plugins revert')).length, 1)
+    assert.strictEqual(rendered.filter(line => line.includes('notre plugins forget')).length, 1, 'one copy, not one per rejected version')
+    assert.strictEqual(rendered.filter(line => line.includes('notre plugins revert')).length, 1)
     // A list with nothing to recover from has no footer at all.
     assert.deepStrictEqual(text(spec, [{ id: 3, at: 0, status: 'active' }]), ['#3\t1970-01-01T00:00:00.000Z\tactive'])
     // An empty log still says why it is empty, and stays footer-free.
@@ -273,7 +273,7 @@ describe('render specs', () => {
       '1970-01-01T00:00:00.000Z\tAsk: outside the envelope\tfs.write\tapprovals\tc1',
     ])
     assert.deepStrictEqual(text(spec, { entries: [] }), [
-      'no guard verdicts yet; one is recorded whenever a call is asked, deferred or denied, by any mao process on this installation.',
+      'no guard verdicts yet; one is recorded whenever a call is asked, deferred or denied, by any notre process on this installation.',
     ])
   })
 
@@ -294,7 +294,7 @@ describe('render specs', () => {
     const rendered = text(spec, {
       order: ['file'],
       writeTo: 'secret-service',
-      backends: [row('file'), row('secret-service', 'run mao secrets set --for openai'), row('long-backend-name')],
+      backends: [row('file'), row('secret-service', 'run notre secrets set --for openai'), row('long-backend-name')],
     })
     const report = rendered.join('\n')
     // `pad:13` stops padding once an id reaches the column, so a 14-character id used to run into the writes cell and the
@@ -307,7 +307,7 @@ describe('render specs', () => {
     assert.match(report, /^long-backend-name +yes +ready +\S/m)
     // The header keeps the same one-column gap and the rest of the report is unchanged.
     assert.match(report, /^BACKEND +WRITES +STATE +WHERE$/m)
-    assert.include(report, '  next: run mao secrets set --for openai')
+    assert.include(report, '  next: run notre secrets set --for openai')
     assert.include(report, 'a new key is written to secret-service')
   })
 

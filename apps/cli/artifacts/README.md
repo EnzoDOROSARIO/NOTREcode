@@ -1,7 +1,7 @@
 # Recorded CLI output (golden rule 9)
 
 Every user-visible feature ships with proof. For the CLI that proof is a plain-text transcript in this directory: the
-command a person types, and exactly what `mao` printed beneath it. The transcripts are the evidence the plans, READMEs
+command a person types, and exactly what `notre` printed beneath it. The transcripts are the evidence the plans, READMEs
 and the feature map
 ([`.agents/skills/verify-maocode/references/feature-map.md`](../../../.agents/skills/verify-maocode/references/feature-map.md))
 link to.
@@ -12,13 +12,13 @@ One file per feature or case: `<feature>.txt` or `<feature>-<case>.txt`. Inside,
 blank line:
 
 ```text
-$ mao threads digest <thread>
+$ notre threads digest <thread>
 # Write notes.md
 
 `<thread>` · project <project> · created <time> · updated <time>
 …
 
-$ mao runs storage --json
+$ notre runs storage --json
 {
   "runs": 1,
   "settled": 1,
@@ -53,7 +53,7 @@ value to exist it is written `<not-a-real-key>`. Nothing here may leak a credent
 
 ## Scratch homes, always
 
-Every recording runs on a fresh scratch `NOTRECODE_HOME` (and `NOTRECODE_PROJECT`), never `~/.notrecode`: `mao` boots, applies
+Every recording runs on a fresh scratch `NOTRECODE_HOME` (and `NOTRECODE_PROJECT`), never `~/.notrecode`: `notre` boots, applies
 its migrations and may write runs, threads and settings. Tests get theirs from `scratch` in
 [`test/harness.ts`](../test/harness.ts); a by-hand recording uses `mktemp -d`.
 
@@ -65,7 +65,7 @@ rewrites, so drift goes red.
 1. **Recorded by a test** with `recordOutput` from [`test/harness.ts`](../test/harness.ts). The test drives the real CLI
    in-process and hands the transcript to `recordOutput`, which applies the replacements above. Most files here
    (`threads-*`, `sessions-*`, `lkg.txt`, `page-cli.txt`, `tool-context-*`, `render-parity/`) come from their own test.
-2. **Hand-recorded, compared by a test.** The models evidence, `presence-session`, `runs-storage` and the `mao page`
+2. **Hand-recorded, compared by a test.** The models evidence, `presence-session`, `runs-storage` and the `notre page`
    refusal were recorded by hand on a scratch home and are now regenerated and compared line for line by
    [`test/artifacts.test.ts`](../test/artifacts.test.ts). A new hand-recorded file belongs in that test, or it will age
    silently.

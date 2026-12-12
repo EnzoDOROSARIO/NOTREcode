@@ -58,15 +58,18 @@ describe('cli presentation vocabulary', () => {
     const empty: EmptyState = {
       subject: 'no threads',
       scope: 'in /tmp/project',
-      next: { command: 'mao -p "hello"', why: 'starts one' },
+      next: { command: 'notre -p "hello"', why: 'starts one' },
     }
-    assert.deepStrictEqual(presentation.emptyState(empty), ['no threads in /tmp/project', 'next: mao -p "hello" — starts one'])
+    assert.deepStrictEqual(presentation.emptyState(empty), ['no threads in /tmp/project', 'next: notre -p "hello" — starts one'])
     // Without a scope the subject stands alone, and a next action needs no reason to be copyable.
-    assert.deepStrictEqual(presentation.emptyState({ subject: 'nothing runs here', next: { command: 'mao chat' } }), ['nothing runs here', 'next: mao chat'])
+    assert.deepStrictEqual(presentation.emptyState({ subject: 'nothing runs here', next: { command: 'notre chat' } }), [
+      'nothing runs here',
+      'next: notre chat',
+    ])
 
-    const failure: ErrorBlock = { message: 'thread nope not found', hint: 'Run `mao threads list` to pick one.' }
-    // The two lines `mao` already prints on stderr (cli.ts) and the REPL reuses, so one renderer replaces both.
-    assert.deepStrictEqual(presentation.errorBlock(failure), ['error: thread nope not found', 'hint: Run `mao threads list` to pick one.'])
+    const failure: ErrorBlock = { message: 'thread nope not found', hint: 'Run `notre threads list` to pick one.' }
+    // The two lines `notre` already prints on stderr (cli.ts) and the REPL reuses, so one renderer replaces both.
+    assert.deepStrictEqual(presentation.errorBlock(failure), ['error: thread nope not found', 'hint: Run `notre threads list` to pick one.'])
     assert.strictEqual(presentation.errorBlock(failure).length, 2)
   })
 

@@ -253,7 +253,7 @@ const namedOption = /plugin option ([A-Za-z][A-Za-z0-9]*): '([^']+)'/u
  */
 const trustCommand = (recovery: string): string | null => {
   const option = namedOption.exec(recovery)
-  return option === null ? null : `mao plugins configure instructions '{"${option[1]}":"${option[2]}"}'`
+  return option === null ? null : `notre plugins configure instructions '{"${option[1]}":"${option[2]}"}'`
 }
 
 const refusalView = InstructionsDef.fragment((h, refusal: { readonly problem: string; readonly recovery: string }) => {

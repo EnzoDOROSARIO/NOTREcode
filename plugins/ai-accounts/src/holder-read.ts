@@ -5,7 +5,7 @@ import { type Account, AuthStatus, accountsList, accountsQuota, accountsStatus, 
 /**
  * A holder answers two narrow readings about one account of its own, for a coordinator that holds the grant its owner
  * issued here: `peers.accounts.holderStatus` and `peers.accounts.holderQuota`. The resource names the holder and the one
- * account (`mao://<the holder key>/account-holder/<account id>`), so a grant covers exactly that account and exactly one
+ * account (`notre://<the holder key>/account-holder/<account id>`), so a grant covers exactly that account and exactly one
  * verb — a status grant never lets a quota read through.
  *
  * Nothing is forwarded. The reading is produced inside the holder's own installation from the account row it already
@@ -22,8 +22,8 @@ const holderField = 'holder'
 const holderStatusOperationId = 'peers.accounts.holderStatus'
 const holderQuotaOperationId = 'peers.accounts.holderQuota'
 
-/** `mao://<owner key>/account-holder/<account id>`: the owner is the holder's did and the id its own `AccountId`. */
-const holderPattern = /^mao:\/\/(z[1-9A-HJ-NP-Za-km-z]+)\/account-holder\/([a-z0-9][a-z0-9_-]{0,62})$/u
+/** `notre://<owner key>/account-holder/<account id>`: the owner is the holder's did and the id its own `AccountId`. */
+const holderPattern = /^notre:\/\/(z[1-9A-HJ-NP-Za-km-z]+)\/account-holder\/([a-z0-9][a-z0-9_-]{0,62})$/u
 const prefix = 'did:key:'
 
 /** The account a holder resource names, and the installation whose key it carries. */
@@ -39,7 +39,7 @@ const parseHolderResource = (resource: string): HolderResource | undefined => {
 }
 
 /** The id a holder prints for one of its accounts; only that holder's installation answers for it. */
-export const holderResourceOf = (input: HolderResource): string => `mao://${input.owner.slice(prefix.length)}/${holderKind}/${input.account}`
+export const holderResourceOf = (input: HolderResource): string => `notre://${input.owner.slice(prefix.length)}/${holderKind}/${input.account}`
 
 /** What a peer's request may be refused with here: a resource that is not this holder's, or a store that cannot answer. */
 class HolderReadRefused extends Schema.TaggedError<HolderReadRefused>()('HolderReadRefused', {
@@ -54,7 +54,7 @@ class HolderReadRefused extends Schema.TaggedError<HolderReadRefused>()('HolderR
 const HolderAsk = Schema.Struct({
   /** `holderField`: the input field a capability covers, as `holderPeerAccess` declares it. */
   holder: Schema.NonEmptyString.annotate({
-    description: `The holder-owned resource id (\`mao://<the holder key>/${holderKind}/<account id>\`) the peer's grant covers.`,
+    description: `The holder-owned resource id (\`notre://<the holder key>/${holderKind}/<account id>\`) the peer's grant covers.`,
   }),
 })
 
@@ -76,10 +76,10 @@ const unsaid = (text: string, fixed: string) => (leaks(text) ? fixed : text)
 const statusDetail = (detail: string) =>
   unsaid(detail, 'the holder checked this account itself; the detail it reported names a local path or a credential reference and is not sent.')
 const quotaReason = (account: string, reason: string) =>
-  unsaid(reason, `the holder could not read this account's buckets; run \`mao accounts quota ${account}\` there for the reason.`)
+  unsaid(reason, `the holder could not read this account's buckets; run \`notre accounts quota ${account}\` there for the reason.`)
 
 const unreadable = (account: string, verb: HolderVerb) =>
-  `the holder could not read this account; run \`mao accounts ${verb} ${account}\` there for the reason.`
+  `the holder could not read this account; run \`notre accounts ${verb} ${account}\` there for the reason.`
 
 /** Every field of a reading, enumerated: what a coordinator reads back and nothing else. */
 const projectWindow = (window: QuotaWindow): QuotaWindow => {
@@ -148,12 +148,12 @@ const answeredQuota = (account: string, reason: string, checkedAt: number): Quot
 })
 
 const unconfigured = (account: string) =>
-  `no account ${account} exists on this machine, so there is nothing to read here: add it there (\`mao accounts add --id ${account} --kind api --provider mistral --secret secret:ALIAS\`), then retry.`
+  `no account ${account} exists on this machine, so there is nothing to read here: add it there (\`notre accounts add --id ${account} --kind api --provider mistral --secret secret:ALIAS\`), then retry.`
 
 const elsewhere = (account: Account) =>
-  `this account's profile lives on ${account.host}, not here, so this installation reads no bucket for it and asks no other machine: read it where it lives (\`mao accounts quota ${account.id}\` on ${account.host}), or move it here.`
+  `this account's profile lives on ${account.host}, not here, so this installation reads no bucket for it and asks no other machine: read it where it lives (\`notre accounts quota ${account.id}\` on ${account.host}), or move it here.`
 
-const disabled = (account: string) => `this account is disabled here: enable it on this machine (\`mao accounts enable ${account}\`), then retry.`
+const disabled = (account: string) => `this account is disabled here: enable it on this machine (\`notre accounts enable ${account}\`), then retry.`
 
 const refusal = (message: string, hint: string) => new HolderReadRefused({ message, hint })
 
@@ -176,7 +176,7 @@ const wordsOf = (error: unknown) => {
   const inner = innerRaw === undefined ? undefined : Option.getOrUndefined(Schema.decodeUnknownOption(Words)(innerRaw))
   return {
     message: said(inner?.reason) ?? said(inner?.message) ?? said(outer?.reason) ?? said(outer?.message) ?? 'this machine could not read its own account store.',
-    hint: said(inner?.hint) ?? said(outer?.hint) ?? 'Run `mao doctor` on this machine, then retry the read.',
+    hint: said(inner?.hint) ?? said(outer?.hint) ?? 'Run `notre doctor` on this machine, then retry the read.',
   }
 }
 
@@ -200,7 +200,7 @@ const select: (resource: string) => Effect.Effect<Selection, HolderReadRefused, 
     return yield* Effect.fail(
       refusal(
         `${resource} is not a holder resource id.`,
-        `Read \`mao://<the holder's key>/${holderKind}/<account id>\`, as the holder's \`mao shares list\` prints it.`,
+        `Read \`notre://<the holder's key>/${holderKind}/<account id>\`, as the holder's \`notre shares list\` prints it.`,
       ),
     )
   const self = yield* localDid
@@ -208,7 +208,7 @@ const select: (resource: string) => Effect.Effect<Selection, HolderReadRefused, 
     return yield* Effect.fail(
       refusal(
         'this installation cannot name its own key, so it cannot answer as an account holder.',
-        'Enable federation on the machine holding the account (`mao plugins enable federation`), then retry.',
+        'Enable federation on the machine holding the account (`notre plugins enable federation`), then retry.',
       ),
     )
   if (parsed.owner !== self.value)

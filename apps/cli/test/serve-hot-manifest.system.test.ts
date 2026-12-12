@@ -4,11 +4,11 @@ import { Effect, FileSystem, Layer, Path, Schedule, Schema } from 'effect'
 import { run, spawnLongRunning, succeeded } from '../../../acceptance/test/support/processes.ts'
 
 /**
- * plans/17 T8: `mao serve` wires the `kernel.generations` follower (`apps/cli/src/exposed/manifest.ts`), so a hot reload
- * that adds an exposed operation rewrites the CLI command manifest — and a second `mao`, in another process on the same
+ * plans/17 T8: `notre serve` wires the `kernel.generations` follower (`apps/cli/src/exposed/manifest.ts`), so a hot reload
+ * that adds an exposed operation rewrites the CLI command manifest — and a second `notre`, in another process on the same
  * home, lists the new command without booting a runtime to discover it.
  *
- * Two processes, because that is the claim: the server that reloads and the `mao` a person types in another terminal
+ * Two processes, because that is the claim: the server that reloads and the `notre` a person types in another terminal
  * only share the home and the project the manifest is cached for.
  */
 
@@ -18,7 +18,7 @@ const added = 'greet.cheer'
 
 /**
  * One plugin file as a person drops one into the installation's plugin directory, at the two revisions this test needs:
- * `greet.say` alone, then `greet.say` and `greet.cheer`, each exposed as a generated `mao greet <verb>` command. A
+ * `greet.say` alone, then `greet.say` and `greet.cheer`, each exposed as a generated `notre greet <verb>` command. A
  * single-file plugin, because that is what the plugin host watches (`apps/cli/test/serve.system.test.ts`).
  */
 const pluginFile = (options: { readonly cheer: boolean }): string =>
@@ -66,7 +66,7 @@ const pluginFile = (options: { readonly cheer: boolean }): string =>
     '',
   ].join('\n')
 
-/** What `mao ops exposed --json` prints: the manifest's own file, whether it is current, and the commands it yields. */
+/** What `notre ops exposed --json` prints: the manifest's own file, whether it is current, and the commands it yields. */
 const ExposedReport = Schema.Struct({
   file: Schema.String,
   fresh: Schema.Boolean,
@@ -76,9 +76,9 @@ const ExposedReport = Schema.Struct({
 /** The manifest as it sits on disk, read for the one thing this test is about: the operations it lists. */
 const ManifestOnDisk = Schema.fromJsonString(Schema.Struct({ operations: Schema.Array(Schema.Struct({ operation: Schema.String })) }))
 
-describe('mao serve rewrites the generated-command manifest on a hot reload', () => {
+describe('notre serve rewrites the generated-command manifest on a hot reload', () => {
   it.live(
-    'an exposed operation added by a plugin edit is a command the next mao lists, without a boot',
+    'an exposed operation added by a plugin edit is a command the next notre lists, without a boot',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -109,10 +109,10 @@ describe('mao serve rewrites the generated-command manifest on a hot reload', ()
         // The first line is the http URL, the second the ws URL: the transport is bound and the first plugin load is done.
         yield* server.waitFor(/^ws:\/\//)
 
-        /** `mao <args>` in another process, on the same home and project: what a person types in a second terminal. */
-        const mao = (args: ReadonlyArray<string>) => run('node', [entry, ...args], { cwd: packageDirectory, env: environment })
+        /** `notre <args>` in another process, on the same home and project: what a person types in a second terminal. */
+        const notre = (args: ReadonlyArray<string>) => run('node', [entry, ...args], { cwd: packageDirectory, env: environment })
         const exposed = Effect.gen(function* () {
-          const ran = yield* succeeded(yield* mao(['ops', 'exposed', '--json']), 'mao ops exposed --json')
+          const ran = yield* succeeded(yield* notre(['ops', 'exposed', '--json']), 'notre ops exposed --json')
           return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ExposedReport))(ran.stdout)
         })
         const paths = (report: typeof ExposedReport.Type) => report.commands.map(command => command.path)
@@ -157,10 +157,10 @@ describe('mao serve rewrites the generated-command manifest on a hot reload', ()
         assert.include(paths(after), 'greet say')
 
         // And the command a person actually runs says so too.
-        const help = yield* succeeded(yield* mao(['--help', '--all']), 'mao --help --all')
+        const help = yield* succeeded(yield* notre(['--help', '--all']), 'notre --help --all')
         assert.include(help.stdout, 'greet cheer')
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer))),
-    // Two `mao` boots in separate processes per read, one `mao serve` boot, and one file-watch reload.
+    // Two `notre` boots in separate processes per read, one `notre serve` boot, and one file-watch reload.
     120_000,
   )
 })

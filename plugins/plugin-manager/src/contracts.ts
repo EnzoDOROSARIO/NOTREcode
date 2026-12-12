@@ -104,7 +104,7 @@ export const OnboardingStepStatus = Schema.Struct({
   /** `skipped`: the user chose to leave it (onboarding.skip); like `unavailable`, it never blocks `complete`. */
   status: Schema.Literals(['done', 'todo', 'unavailable', 'skipped']),
   optional: Schema.Boolean,
-  /** What `mao setup --yes` does with it: `run` its action with the defaults, or `leave` it for the user. */
+  /** What `notre setup --yes` does with it: `run` its action with the defaults, or `leave` it for the user. */
   unattended: Schema.Literals(['run', 'leave']),
   hint: Schema.String,
   command: Schema.NullOr(Schema.String),
@@ -145,7 +145,7 @@ export const OnboardingReport = Schema.Struct({
   /** True when every required step is done, skipped or cannot be checked here (its plugin is not loaded). */
   complete: Schema.Boolean,
   steps: Schema.Array(OnboardingStepStatus),
-  /** Where the person left setup unfinished, so the next visit (web or `mao setup`) opens there; absent once finished. */
+  /** Where the person left setup unfinished, so the next visit (web or `notre setup`) opens there; absent once finished. */
   resume: Schema.optionalKey(SetupPlace),
 })
 export type OnboardingReport = typeof OnboardingReport.Type
@@ -153,7 +153,7 @@ export type OnboardingReport = typeof OnboardingReport.Type
 /**
  * A step's action input with each `{{key}}` replaced by the answer the person gave: the one template rule of onboarding,
  * here rather than in the plugin's implementation because a channel that runs a step builds the input too, without
- * loading the operations the other steps name (`mao setup`).
+ * loading the operations the other steps name (`notre setup`).
  */
 export const fillTemplate = (value: Schema.Json, answers: Readonly<Record<string, string>>): Schema.Json => {
   if (typeof value === 'string') return value.replace(/\{\{(\w+)\}\}/gu, (whole, key: string) => answers[key] ?? whole)
@@ -168,7 +168,7 @@ export const PluginDetail = Schema.Struct({
   ...PluginSummary.fields,
   /** The configuration the plugin runs with (`null`: its defaults). */
   config: Schema.NullOr(Schema.Json),
-  /** JSON Schema 2020-12 of the config, for forms and `mao plugins configure`; `null` when the plugin takes none. */
+  /** JSON Schema 2020-12 of the config, for forms and `notre plugins configure`; `null` when the plugin takes none. */
   configSchema: Schema.NullOr(Schema.Json),
   /** What each config file says about this plugin; `project` is `null` without a (trusted) project. */
   settings: Schema.Struct({ installation: ScopeSettings, project: Schema.NullOr(ScopeSettings) }),
@@ -980,7 +980,7 @@ export const onboardingSkip = defineOperation({
   id: 'onboarding.skip',
   kind: 'mutation',
   description:
-    'Marks one setup step skipped (or, with `skipped: false`, offered again), so `mao setup` and the first-run checklist stop asking; a skipped step never blocks completion. Stored under the maocode home. Runs only when the user asked.',
+    'Marks one setup step skipped (or, with `skipped: false`, offered again), so `notre setup` and the first-run checklist stop asking; a skipped step never blocks completion. Stored under the maocode home. Runs only when the user asked.',
   input: Schema.Struct({ plugin: Schema.String, id: Schema.String, skipped: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Struct({ plugin: Schema.String, id: Schema.String, skipped: Schema.Boolean }),
   error: PluginManagerError,
@@ -988,13 +988,13 @@ export const onboardingSkip = defineOperation({
 
 /**
  * Resumable setup (owner round 37, council: Finish later everywhere): the place the person left, kept under the maocode
- * home beside the skipped steps, so the web page and `mao setup` both open where they stopped, on any machine's client.
+ * home beside the skipped steps, so the web page and `notre setup` both open where they stopped, on any machine's client.
  */
 export const onboardingPlace = defineOperation({
   id: 'onboarding.place',
   kind: 'mutation',
   description:
-    'Records where the person is in setup (a setup page screen such as `accounts`, or a step `<plugin>/<id>`) so the next visit, on the web or `mao setup`, opens there; an empty screen records that setup was finished and forgets the place. Only the user’s own setup state. Runs only when the user asked.',
+    'Records where the person is in setup (a setup page screen such as `accounts`, or a step `<plugin>/<id>`) so the next visit, on the web or `notre setup`, opens there; an empty screen records that setup was finished and forgets the place. Only the user’s own setup state. Runs only when the user asked.',
   input: Schema.Struct({
     screen: Schema.String.annotate({ description: 'The screen or `<plugin>/<id>` step the person is on; empty once setup is finished.' }),
   }),
@@ -1290,7 +1290,7 @@ export const PublishPlan = Schema.Struct({
   /** `owner/repo` of the GitHub remote; `null` without one. */
   repository: Schema.NullOr(Schema.String),
   tag: Schema.String,
-  /** What others pass to `mao plugins add` (`github:owner/repo#v1.2.0`); `null` until the plugin has a GitHub remote. */
+  /** What others pass to `notre plugins add` (`github:owner/repo#v1.2.0`); `null` until the plugin has a GitHub remote. */
   source: Schema.NullOr(Schema.String),
   /** The whole line to share, with `--path` when the plugin is a subdirectory of its repository. */
   install: Schema.NullOr(Schema.String),
@@ -1305,7 +1305,7 @@ export const pluginsPublish = defineOperation({
   id: 'plugins.publish',
   kind: 'mutation',
   description:
-    'Publish a plugin on GitHub, the source that needs no registry: checks its manifest, its GitHub remote, a clean tree and a `v<version>` tag, and answers the line others install it with (`mao plugins add github:owner/repo#v1.2.0`). Without `push: true` it changes nothing; with it, it tags the version and pushes the tag. Runs only when the user asked.',
+    'Publish a plugin on GitHub, the source that needs no registry: checks its manifest, its GitHub remote, a clean tree and a `v<version>` tag, and answers the line others install it with (`notre plugins add github:owner/repo#v1.2.0`). Without `push: true` it changes nothing; with it, it tags the version and pushes the tag. Runs only when the user asked.',
   input: Schema.Struct({
     path: Schema.optionalKey(Schema.String.annotate({ description: 'The plugin directory; default: the current directory.' })),
     push: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Tag the version and push the tag to the GitHub remote. Without it nothing changes.' })),

@@ -19,7 +19,7 @@ const header = (title: string, source: string) =>
     '\n',
   )
 
-/** The `mao` command that runs an operation, from the command table (generated rows first, then hand-written ones). */
+/** The `notre` command that runs an operation, from the command table (generated rows first, then hand-written ones). */
 const commandsByOperation = (commands: ReadonlyArray<Command>) => {
   const map = new Map<string, Array<string>>()
   for (const command of [...commands].sort(
@@ -60,8 +60,8 @@ const operationsPage = (registry: Registry): string => {
   const operations = [...registry.operations].sort((left, right) => byString(left.id, right.id))
   const groups = [...new Set(operations.map(operation => operation.id.split('.')[0] ?? ''))]
   const lines = [
-    header('Operations', '`mao ops --json`, `tools.list` and `tools.exposed`'),
-    "Each one's full input and output JSON Schema: `mao ops describe <id>` (or the linked file in the built site).",
+    header('Operations', '`notre ops --json`, `tools.list` and `tools.exposed`'),
+    "Each one's full input and output JSON Schema: `notre ops describe <id>` (or the linked file in the built site).",
     '',
     groups.map(group => `[${group}](#${group.toLowerCase()})`).join(' · '),
   ]
@@ -81,7 +81,7 @@ const operationsPage = (registry: Registry): string => {
         classification,
         ...(tool?.destructive === true ? ['**destructive**'] : []),
         ...(tool !== undefined && tool.kind === 'mutation' && tool.readOnly ? ['read-only'] : []),
-        ...(commands.get(operation.id) ?? []).slice(0, 2).map(path => code(`mao ${path}`)),
+        ...(commands.get(operation.id) ?? []).slice(0, 2).map(path => code(`notre ${path}`)),
         ...(tool?.render === undefined ? [] : [`render: ${renderKind(tool.render) ?? 'custom'}`]),
       ]
       lines.push(
@@ -100,7 +100,7 @@ const operationsPage = (registry: Registry): string => {
   return `${lines.join('\n')}\n`
 }
 
-/** Every `mao` command: the hand-written table and the commands generated from exposed operations, by group. */
+/** Every `notre` command: the hand-written table and the commands generated from exposed operations, by group. */
 const commandsPage = (registry: Registry): string => {
   const commands = [...registry.commands].sort((left, right) => byString(left.path, right.path))
   const groupOf = (command: Command) => command.path.split(' ')[0] ?? ''
@@ -108,18 +108,18 @@ const commandsPage = (registry: Registry): string => {
   const target = (command: Command) =>
     command.target.operations === undefined ? cell(command.target.action ?? command.target.kind) : command.target.operations.map(code).join(' ')
   const lines = [
-    header('Commands', '`mao guide commands --json` (the command table plus the generated commands)'),
-    '`mao <command> --help` shows the flags; `--json` prints what the last column says.',
+    header('Commands', '`notre guide commands --json` (the command table plus the generated commands)'),
+    '`notre <command> --help` shows the flags; `--json` prints what the last column says.',
     '',
     "The Alias column is the one-letter shorthand a command answers to: a word's alias is its own first letter, kept only",
-    'where that letter is unique among its siblings, and a group declares its own beside its summary. So `mao t l` is',
-    '`mao threads list`, and `mao --help` prints each group’s letter beside its name.',
+    'where that letter is unique among its siblings, and a group declares its own beside its summary. So `notre t l` is',
+    '`notre threads list`, and `notre --help` prints each group’s letter beside its name.',
   ]
   for (const group of groups) {
-    lines.push('', `## ${group === '' ? 'mao' : group}`, '', '| Command | Alias | What | Calls | `--json` |', '| ------- | ----- | ---- | ----- | -------- |')
+    lines.push('', `## ${group === '' ? 'notre' : group}`, '', '| Command | Alias | What | Calls | `--json` |', '| ------- | ----- | ---- | ----- | -------- |')
     for (const command of commands.filter(each => groupOf(each) === group))
       lines.push(
-        `| ${code(`mao ${command.path}`.trim())}${command.generated === true ? ' (generated)' : ''} | ${command.shorthand === undefined ? '' : code(`mao ${command.shorthand}`)} | ${cell(command.summary)} | ${target(command)} | ${cell(command.json)} |`,
+        `| ${code(`notre ${command.path}`.trim())}${command.generated === true ? ' (generated)' : ''} | ${command.shorthand === undefined ? '' : code(`notre ${command.shorthand}`)} | ${cell(command.summary)} | ${target(command)} | ${cell(command.json)} |`,
       )
   }
   return `${lines.join('\n')}\n`
@@ -139,8 +139,8 @@ const typeOf = (setting: Setting) => {
 const configPage = (registry: Registry): string => {
   const plugins = [...registry.config.plugins].sort((left, right) => byString(left.id, right.id))
   const lines = [
-    header('Configuration', '`mao config schema --json` (the settings registry)'),
-    'Set one with `mao config set <key> <value> [--scope project | --scope thread --thread <id>]`; `mao config` shows what differs from the defaults. **live** applies at once, **restart** at the next start.',
+    header('Configuration', '`notre config schema --json` (the settings registry)'),
+    'Set one with `notre config set <key> <value> [--scope project | --scope thread --thread <id>]`; `notre config` shows what differs from the defaults. **live** applies at once, **restart** at the next start.',
   ]
   for (const plugin of plugins) {
     lines.push('', `## ${plugin.id}`, '', cell(plugin.description))

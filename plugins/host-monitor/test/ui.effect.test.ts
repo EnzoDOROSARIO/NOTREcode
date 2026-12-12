@@ -52,12 +52,12 @@ const process = (over: Partial<HostProcess> & Pick<HostProcess, 'pid' | 'name'>)
 })
 
 const claude = process({ pid: 900, name: 'claude', cpuPercent: 58.3, owner: { kind: 'harness', label: 'claude', thread: null }, killable: true })
-const server = process({ pid: 812, name: 'mao serve :7340', command: 'mao serve :7340', owner: { kind: 'server', label: 'maocode server', thread: null } })
+const server = process({ pid: 812, name: 'notre serve :7340', command: 'notre serve :7340', owner: { kind: 'server', label: 'maocode server', thread: null } })
 const zed = process({ pid: 501, name: 'zed', cpuPercent: 4.2 })
 
 const loaded = HostMessage.Loaded({ metrics, processes: [claude, server, zed], matched: 3, scope: 'maocode' })
 
-const studio = 'mao://z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/host/studio'
+const studio = 'notre://z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/host/studio'
 const targets: ReadonlyArray<HostTarget> = [
   { _tag: 'Local', name: 'This machine' },
   { _tag: 'Paired', host: studio, name: 'studio' },
@@ -69,7 +69,7 @@ const targets: ReadonlyArray<HostTarget> = [
     freeDiskBytes: 200 * gib,
     freeMemoryBytes: 24 * gib,
     reason: 'a fleet worker runs work but boots no maocode, so nothing there answers CPU, load or process readings',
-    hint: 'Pair it to read it here: run `mao pair` on this machine and `mao join <link>` on cachyos.',
+    hint: 'Pair it to read it here: run `notre pair` on this machine and `notre join <link>` on cachyos.',
   },
 ]
 
@@ -191,7 +191,7 @@ describe('Host panel', () => {
         .expectExact(hostUrl.save({ host: 'worker:cachyos' }, 'push'))
         .resolve(hostUrl.writing, undefined)
         .expect(Locator.attr('data-host-worker', ''))
-        .toHaveText(/cachyos is not readable from here.*Connected fleet worker · last reported 200 GB disk free, 24 GB memory free.*mao pair/u)
+        .toHaveText(/cachyos is not readable from here.*Connected fleet worker · last reported 200 GB disk free, 24 GB memory free.*notre pair/u)
         .expect(Locator.attr('data-host-tile', 'cpu'))
         .toBeAbsent()
     }),
@@ -205,7 +205,7 @@ describe('Host panel', () => {
         .resolve(hostUrl.writing, undefined)
         .resolve(LoadHost, HostMessage.Failed({ message: 'did not answer: PeerUnreachable' }))
         .expect(Locator.attr('id', 'host-error'))
-        .toHaveText(/studio is not reachable: did not answer: PeerUnreachable.*mao peers list.*Retry/u)
+        .toHaveText(/studio is not reachable: did not answer: PeerUnreachable.*notre peers list.*Retry/u)
         .click(HtmlLocator.role('button', { name: 'Retry' }))
         .expectExact(LoadHost.make({ host: studio, scope: 'maocode', sort: 'cpu', query: '' }))
         .resolve(LoadHost, loaded)

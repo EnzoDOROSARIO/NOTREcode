@@ -37,7 +37,7 @@ export interface ToolsCoreOptions {
   /** Tell the next step which files it read changed on disk since. Off by default: `enabled` adds the contribution. */
   readonly fileChanged?: FileChangedOptions
   /**
-   * Export the calling turn's context (`MAO_THREAD_ID`, `MAO_RUN_ID`, …) into every `shell.run`, so a nested `mao` call
+   * Export the calling turn's context (`NOTRE_THREAD_ID`, `NOTRE_RUN_ID`, …) into every `shell.run`, so a nested `notre` call
    * targets the same run and project. Off by default: a kernel that is not the CLI's exports nothing.
    */
   readonly turnContext?: { readonly project: string } | undefined

@@ -110,17 +110,17 @@ const program = Effect.gen(function* () {
   if (!Number.isInteger(warmup) || warmup < 0) return yield* Effect.die(new Error('--warmup must be a nonnegative integer'))
   const here = path.dirname(yield* path.fromFileUrl(new URL(import.meta.url)))
   const repo = path.resolve(here, '../..')
-  const work = path.resolve(flag('--work-dir', `/tmp/mao-forge-2026-11-28/work-${Date.now()}`))
+  const work = path.resolve(flag('--work-dir', `/tmp/notre-forge-2026-11-28/work-${Date.now()}`))
   const home = path.join(work, 'home')
   const serveHome = path.join(work, 'serve-home')
   const project = path.join(work, 'project')
   const compileCache = path.join(work, 'compile-cache')
-  const baseline = path.resolve(flag('--dist', '/tmp/mao-forge-2026-11-28/baseline'))
-  const profileDist = path.resolve(flag('--profile-dist', '/tmp/mao-forge-profile-minimal'))
+  const baseline = path.resolve(flag('--dist', '/tmp/notre-forge-2026-11-28/baseline'))
+  const profileDist = path.resolve(flag('--profile-dist', '/tmp/notre-forge-profile-minimal'))
   const output = path.resolve(flag('--output', path.join(here, 'results', 'forge-2026-11-28.json')))
   const hyperfine = flag('--hyperfine', 'hyperfine')
   for (const bundle of [baseline, profileDist]) {
-    if (!(yield* fs.exists(path.join(bundle, 'mao.mjs')))) return yield* Effect.die(new Error(`missing ${bundle}/mao.mjs`))
+    if (!(yield* fs.exists(path.join(bundle, 'notre.mjs')))) return yield* Effect.die(new Error(`missing ${bundle}/notre.mjs`))
   }
   const sourceCommit = (yield* fs.readFileString(path.join(baseline, '.source-commit'))).trim()
   const profileArtifact = yield* fs.readFileString(path.join(profileDist, 'forge-profile.json')).pipe(Effect.flatMap(decodeProfileArtifact))
@@ -156,9 +156,9 @@ const program = Effect.gen(function* () {
   }
   const serveEnv = { ...baseEnv, NOTRECODE_HOME: serveHome, NOTRECODE_SECRET_BENCH_TOKEN: 'forge-benchmark-only' }
   const variants: ReadonlyArray<Variant> = [
-    { name: 'baseline-no-cache', bundle: path.join(baseline, 'mao.mjs') },
-    { name: 'baseline-compile-cache', bundle: path.join(baseline, 'mao.mjs'), compileCache },
-    { name: `profile-${profile}-no-cache`, bundle: path.join(profileDist, 'mao.mjs') },
+    { name: 'baseline-no-cache', bundle: path.join(baseline, 'notre.mjs') },
+    { name: 'baseline-compile-cache', bundle: path.join(baseline, 'notre.mjs'), compileCache },
+    { name: `profile-${profile}-no-cache`, bundle: path.join(profileDist, 'notre.mjs') },
   ]
   const envFor = (base: ProcessEnvironment, variant: Variant) => {
     const env: ProcessEnvironment = { ...base }
@@ -170,7 +170,7 @@ const program = Effect.gen(function* () {
   const exitOk = (name: string, code: number | string) => (Number(code) === 0 ? Effect.void : Effect.die(new Error(`${name} exited ${code}`)))
 
   const status = yield* spawner.exitCode(
-    ChildProcess.make(node, [path.join(baseline, 'mao.mjs'), 'threads', 'new', 'forge benchmark'], {
+    ChildProcess.make(node, [path.join(baseline, 'notre.mjs'), 'threads', 'new', 'forge benchmark'], {
       cwd: project,
       env: baseEnv,
       extendEnv: true,
@@ -180,7 +180,7 @@ const program = Effect.gen(function* () {
   )
   yield* exitOk('seed thread', status)
   const manifestCode = yield* spawner.exitCode(
-    ChildProcess.make(node, [path.join(baseline, 'mao.mjs'), 'threads', 'list', '--json'], {
+    ChildProcess.make(node, [path.join(baseline, 'notre.mjs'), 'threads', 'list', '--json'], {
       cwd: project,
       env: baseEnv,
       extendEnv: true,

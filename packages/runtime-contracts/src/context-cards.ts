@@ -4,7 +4,7 @@ import { TextKit } from './text.ts'
 
 /**
  * A card of the thread's context column as data (`ContextCard`, golden rule 16) and the one reader that evaluates it, in
- * a module of its own: the web column, the phone's status strip and `mao ui context-cards` all draw a card from
+ * a module of its own: the web column, the phone's status strip and `notre ui context-cards` all draw a card from
  * `ContextCards.view`, so a thin client imports this without the rest of the UI contracts.
  *
  * t3code's and Claude's right-side cards (owner round 39): where the thread runs, its changes, its subagents, its plan,

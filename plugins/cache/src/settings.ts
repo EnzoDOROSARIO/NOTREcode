@@ -9,10 +9,10 @@ const SecretRef = Schema.String.check(
 
 /**
  * The fleet coordinator's result cache (`cache.*`): the same entries the R2 Worker serves, stored in this installation's
- * SQLite database and reachable over `mao serve` by every machine on the tailnet. Off by default: a local machine reads
+ * SQLite database and reachable over `notre serve` by every machine on the tailnet. Off by default: a local machine reads
  * its own directory store, and sharing results with the fleet is a server's decision.
  *
- * `mao serve` mounts Turborepo's `/v8/artifacts/:hash` (GET/HEAD/PUT) beside the transport, so a client that speaks the
+ * `notre serve` mounts Turborepo's `/v8/artifacts/:hash` (GET/HEAD/PUT) beside the transport, so a client that speaks the
  * Worker's API speaks this one too: `tooling/cache`'s `httpStore` is the only client code, and it is the same code.
  *
  * This module is schema-only, so a boot that leaves the entry off never evaluates the plugin.
@@ -29,11 +29,11 @@ export const CacheOptions = Schema.Struct({
   /**
    * The write token `PUT /v8/artifacts` requires, as a `secret:ALIAS` reference. Unset: every write is refused, and the
    * owner credential (`secret:SERVER_OWNER`) is never accepted in its place. A key of the installation's own:
-   * `mao secrets set CACHE_WRITE_TOKEN`, then point this at `secret:CACHE_WRITE_TOKEN`.
+   * `notre secrets set CACHE_WRITE_TOKEN`, then point this at `secret:CACHE_WRITE_TOKEN`.
    */
   writeToken: Schema.optionalKey(SecretRef).annotate({
     description:
-      'The write token `PUT /v8/artifacts` requires, as a `secret:ALIAS` reference. Unset: every write is refused, and the owner credential (secret:SERVER_OWNER) is never accepted in its place: store a key with `mao secrets set CACHE_WRITE_TOKEN` and point this at secret:CACHE_WRITE_TOKEN.',
+      'The write token `PUT /v8/artifacts` requires, as a `secret:ALIAS` reference. Unset: every write is refused, and the owner credential (secret:SERVER_OWNER) is never accepted in its place: store a key with `notre secrets set CACHE_WRITE_TOKEN` and point this at secret:CACHE_WRITE_TOKEN.',
   }),
   /** The read token `GET`/`HEAD /v8/artifacts` requires, as a `secret:ALIAS` reference. Unset: reads are open. */
   readToken: Schema.optionalKey(SecretRef).annotate({
@@ -47,7 +47,7 @@ export type CacheOptions = typeof CacheOptions.Type
  * installation's `cache` settings (`plugins.builtin.cache`). The runtime resolves these references server-side; the values
  * never reach this module, a response or a log.
  *
- * The write token is the installation's own, with no fallback: `secret:SERVER_OWNER` is the credential `mao serve` mints
+ * The write token is the installation's own, with no fallback: `secret:SERVER_OWNER` is the credential `notre serve` mints
  * for the owner, it carries `@ui` and `@admin`, and handing it to every machine that writes a cached pass is how a fleet
  * writer ends up holding the owner's authority. An installation that wants writers enrols a key of its own.
  */
@@ -79,5 +79,5 @@ export const cacheTokenSources = (
  */
 export const cacheWriteTokenMissing = {
   error: 'this installation configures no cache write token (cache.writeToken), so a fleet write cannot be cached',
-  hint: "Store a key for this installation with `mao secrets set CACHE_WRITE_TOKEN` (paste or pipe a long random key: it stays on this machine), then point the cache at it with `mao config set cache.writeToken 'secret:CACHE_WRITE_TOKEN'`.",
+  hint: "Store a key for this installation with `notre secrets set CACHE_WRITE_TOKEN` (paste or pipe a long random key: it stays on this machine), then point the cache at it with `notre config set cache.writeToken 'secret:CACHE_WRITE_TOKEN'`.",
 } as const

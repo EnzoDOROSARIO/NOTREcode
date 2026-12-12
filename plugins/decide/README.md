@@ -46,7 +46,7 @@ cannot read, or a spent budget. `decidedBy` says which of the two answered (`dec
 
 1. `decide.jev.enabled` — `false` by default.
 2. `decide.jev.credential` — a `secret:ALIAS` reference, `secret:DSH_JEV_MEMORY` by default, so the key dshfiles
-   already keeps answers here too (or `mao secrets set DSH_JEV_MEMORY`). Resolved server-side, once per call.
+   already keeps answers here too (or `notre secrets set DSH_JEV_MEMORY`). Resolved server-side, once per call.
 3. `decide.jev.endpoint` — `https://api.typesafe.ai/v1/systemone`; `decide.jev.model` — `jev-latest`.
 4. `decide.jev.timeoutMillis` — the whole call, 4 000 by default. The request is aborted at that bound, so a socket
    that never answers cannot hold the caller.
@@ -61,7 +61,7 @@ the question, the criteria and the text are never recorded.
 
 ## Who asks the judge, and adding a judge from config
 
-`decide.callers` (`mao decide callers`, Settings › Decide) lists every place that asks `decide.ask` in this generation:
+`decide.callers` (`notre decide callers`, Settings › Decide) lists every place that asks `decide.ask` in this generation:
 the plugin, the operation whose run asks, the question, the setting that turns it on and whether it is on. A plugin
 that asks declares itself next to its other contributions, inert while no judge is loaded:
 

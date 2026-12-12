@@ -63,46 +63,46 @@ describe('web styles', () => {
 
     // The plugin styling contract: plugins read these instead of hashed custom properties (README, "Styling a plugin view").
     it.effect(
-      'publishes the documented --mao-* token variables',
+      'publishes the documented --notre-* token variables',
       () =>
         Effect.gen(function* () {
           const files = yield* productionBuild
           const sheet = files.find(file => file.fileName.endsWith('.css'))?.text ?? ''
           const documented = [
-            '--mao-color-bg',
-            '--mao-color-bg-raised',
-            '--mao-color-fg',
-            '--mao-color-fg-muted',
-            '--mao-color-border',
-            '--mao-color-accent',
-            '--mao-color-success',
-            '--mao-color-danger',
-            '--mao-space-0-5',
-            '--mao-space-2',
-            '--mao-space-neg-1',
-            '--mao-radius-md',
-            '--mao-font-sans',
-            '--mao-text-base',
-            '--mao-weight-semibold',
-            '--mao-leading-base',
-            '--mao-elevation-raised',
-            '--mao-color-accent-subtle',
-            '--mao-duration-fast',
-            '--mao-ease-out',
-            '--mao-tracking-normal',
+            '--notre-color-bg',
+            '--notre-color-bg-raised',
+            '--notre-color-fg',
+            '--notre-color-fg-muted',
+            '--notre-color-border',
+            '--notre-color-accent',
+            '--notre-color-success',
+            '--notre-color-danger',
+            '--notre-space-0-5',
+            '--notre-space-2',
+            '--notre-space-neg-1',
+            '--notre-radius-md',
+            '--notre-font-sans',
+            '--notre-text-base',
+            '--notre-weight-semibold',
+            '--notre-leading-base',
+            '--notre-elevation-raised',
+            '--notre-color-accent-subtle',
+            '--notre-duration-fast',
+            '--notre-ease-out',
+            '--notre-tracking-normal',
           ]
           for (const name of documented) assert.include(sheet, `${name}:`, `${name} is documented in apps/web/README.md`)
           // Every custom property the sheet declares is part of the contract: a hashed name would leak past the docs.
           const declared = [...sheet.matchAll(/(?:^|[{;\s])(--[^:;\s{}]+)\s*:/gu)].map(match => match[1])
           assert.isAbove(declared.length, 50)
           assert.deepStrictEqual(
-            declared.filter(name => !name?.startsWith('--mao-')),
+            declared.filter(name => !name?.startsWith('--notre-')),
             [],
-            'a token without an authored --mao-* name',
+            'a token without an authored --notre-* name',
           )
           // Light is the base, dark follows the OS, as documented for plugins.
           const dark = sheet.slice(sheet.indexOf('@media (prefers-color-scheme: dark)'))
-          assert.include(dark, '--mao-color-fg:')
+          assert.include(dark, '--notre-color-fg:')
         }),
       buildTimeout,
     )

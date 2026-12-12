@@ -239,7 +239,7 @@ describe('external hooks: Claude Code hooks.json runs unmodified as typed contri
         })
         const untrusted = yield* kernel.invoke(hooksList, {})
         assert.deepStrictEqual(untrusted.hooks, [])
-        assert.include(untrusted.sources[0]?.why ?? '', 'mao trust grant')
+        assert.include(untrusted.sources[0]?.why ?? '', 'notre trust grant')
 
         yield* Ref.set(trusted, true)
         yield* kernel.refresh({ strict: true })
@@ -289,7 +289,7 @@ describe('external hooks: Claude Code hooks.json runs unmodified as typed contri
         assert.include(reason, `hook ${listed?.id ?? ''}`)
         assert.include(reason, 'jq: command not found')
         assert.include(reason, 'onFailure')
-        assert.include(reason, `mao hooks revoke ${listed?.id ?? ''}`)
+        assert.include(reason, `notre hooks revoke ${listed?.id ?? ''}`)
         assert.deepStrictEqual(
           (yield* kernel.invoke(hooksHistory, {})).runs.map(run => run.outcome),
           ['deny', 'error'],

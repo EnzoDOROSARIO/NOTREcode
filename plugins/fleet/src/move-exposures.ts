@@ -188,7 +188,7 @@ export type MoveDecision =
 const refused = (code: MoveRefusal, message: string, hint: string): MoveDecision => ({ _tag: 'Refused', code, message, hint })
 
 const asksFirst =
-  'Ask the user to confirm, then retry with `--confirm` (or set a standing policy in `mao config set fleet.move.confirm policy`); nothing was staged.'
+  'Ask the user to confirm, then retry with `--confirm` (or set a standing policy in `notre config set fleet.move.confirm policy`); nothing was staged.'
 
 /**
  * Whether one drain control may run for this actor, with the confirmation it carries. The rules are the plan's: only the
@@ -205,7 +205,7 @@ export const decideMove = (ask: MoveAsk): MoveDecision => {
     return refused(
       'not-your-work',
       `thread ${actor.threadId} follows its own move; a participant does not move an installation's work`,
-      'Read the thread: its move event shows the phase and the next step. Ask the machine owner to run `mao fleet drain --help`.',
+      'Read the thread: its move event shows the phase and the next step. Ask the machine owner to run `notre fleet drain --help`.',
     )
   }
   if (actor._tag === 'HomeAdmin' && !actor.dataPlacement) {
@@ -277,7 +277,7 @@ export class MoveStatus {
     }
   }
 
-  /** The same payload as text: `mao fleet drain status` and the palette row render this, never a second wording. */
+  /** The same payload as text: `notre fleet drain status` and the palette row render this, never a second wording. */
   static lines(payload: MoveStatusPayload): ReadonlyArray<string> {
     return [
       `${payload.drainId}\t${payload.phase}`,

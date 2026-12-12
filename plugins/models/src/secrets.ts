@@ -49,7 +49,7 @@ export const envSecrets: Layer.Layer<Secrets> = Layer.succeed(Secrets, {
             ref: reference,
             variable: alias,
             message: `${alias} is not set; export ${alias}=… before starting`,
-            hint: `Export ${alias} before starting, or store the key once with \`mao secrets set ${alias}\`.`,
+            hint: `Export ${alias} before starting, or store the key once with \`notre secrets set ${alias}\`.`,
           }),
         ),
       ),

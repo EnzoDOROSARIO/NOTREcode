@@ -4,12 +4,12 @@ import { Schema } from 'effect'
 /**
  * The Holds screen (VISION 16.40, the TUI half): why the open thread is kept out of auto-archive. `threads.archiveHolds`
  * is the seam every plugin that owns unfinished work on a thread appends to (an open goal, a failed last turn, a pending
- * question, unlanded revisions), so this screen lists exactly what `mao threads holds` prints and what the sweeper reads
+ * question, unlanded revisions), so this screen lists exactly what `notre threads holds` prints and what the sweeper reads
  * before it skips the thread — who holds it, why, and the one step that releases it. Read-only: nothing here archives,
  * answers or lands anything, because each of those is the owning plugin's own command.
  *
  * One row per hold. A hold carries no instant of its own (the contract is `by`, `reason`, `hint`), so the frame says who
- * holds the thread and why, and the reason names the run, goal or question that started it: `mao runs inspect` on that id
+ * holds the thread and why, and the reason names the run, goal or question that started it: `notre runs inspect` on that id
  * gives the time. With no thread open the one row names the command that opens one; with no hold, the row and the Enter
  * read say that no plugin reports an archive hold, which is what this seam answered and nothing more: the sweep beside it
  * also weighs queued messages, the thread's `threads.autoArchive` setting and live runs, so an empty answer here is never
@@ -58,7 +58,7 @@ const makeHoldsScreen = (): ScreenSpec => {
         {
           key: noThread,
           label: 'No thread open',
-          detail: 'open one with mao threads list, then /holds says what keeps it',
+          detail: 'open one with notre threads list, then /holds says what keeps it',
           data: { thread: null, by: noThread },
         },
       ]
@@ -101,7 +101,7 @@ const makeHoldsScreen = (): ScreenSpec => {
         operation: 'threads.archiveHolds',
         input: row => {
           const { thread } = keyOf(row)
-          if (thread === null) throw new Error('no thread is open: open one with `mao threads list`, then /holds says what keeps it')
+          if (thread === null) throw new Error('no thread is open: open one with `notre threads list`, then /holds says what keeps it')
           return { thread }
         },
         confirm: false,

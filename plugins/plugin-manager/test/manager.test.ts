@@ -137,7 +137,7 @@ describe('plugin manager', () => {
         const source = path.join(dirs.sources, 'greeter')
         yield* writeGreeter({ directory: source })
         yield* session({ home: dirs.home, use: installFixture(source) })
-        // `mao plugins add greeter` where `greeter` is already installed: a bare id is no source, and the refusal names
+        // `notre plugins add greeter` where `greeter` is already installed: a bare id is no source, and the refusal names
         // the commands that act on what is there instead of the forms an install takes.
         yield* session({
           home: dirs.home,
@@ -151,10 +151,10 @@ describe('plugin manager', () => {
             assert.strictEqual(installed._tag, 'PluginOperationFailed')
             if (installed._tag !== 'PluginOperationFailed') return
             assert.strictEqual(installed.message, 'greeter is already installed')
-            assert.strictEqual(installed.hint, 'Run mao plugins onboarding greeter to see its setup, or mao plugins update greeter to update it.')
+            assert.strictEqual(installed.hint, 'Run notre plugins onboarding greeter to see its setup, or notre plugins update greeter to update it.')
             assert.strictEqual(yield* fs.readFileString(lockFile), lock, 'the lockfile keeps its bytes')
             assert.strictEqual((yield* kernel.generation).id, generation, 'nothing reloaded')
-            // A bare word nobody installed is an npm name (`mao plugins add my-plugin`); one no package can be named keeps the
+            // A bare word nobody installed is an npm name (`notre plugins add my-plugin`); one no package can be named keeps the
             // advice about the forms an install takes.
             const unknown = yield* Effect.flip(kernel.invoke(pluginsInstall, { source: 'No Such Plugin', grant: ['trusted'] }))
             assert.include(unknown.message, 'No Such Plugin is neither a directory, a git URL nor an npm package')
@@ -197,8 +197,8 @@ describe('plugin manager', () => {
             const diagnostics = failed?.diagnostics.join('\n') ?? ''
             assert.include(diagnostics, 'broken is enabled but not serving', 'the diagnostic names the member that did not load')
             assert.include(diagnostics, 'broken on purpose', 'the generation diagnostic carries the reason')
-            assert.include(diagnostics, 'mao plugins info broken', 'the diagnostic names the next step')
-            assert.include(diagnostics, 'mao plugins disable broken')
+            assert.include(diagnostics, 'notre plugins info broken', 'the diagnostic names the next step')
+            assert.include(diagnostics, 'notre plugins disable broken')
           }),
         })
       }).pipe(Effect.provide(NodeServices.layer)),
@@ -225,8 +225,8 @@ describe('plugin manager', () => {
               invalid.issues.map(issue => issue.path),
               ['greeting', 'times', 'extra'],
             )
-            // The command the hint names has to show the Schema: `plugins info` prints `schema: mao plugins info <id> --json`.
-            assert.include(invalid.hint, 'mao plugins info greeter --json')
+            // The command the hint names has to show the Schema: `plugins info` prints `schema: notre plugins info <id> --json`.
+            assert.include(invalid.hint, 'notre plugins info greeter --json')
             assert.include(invalid.hint, 'fix the reported keys')
             assert.strictEqual(yield* greet('ada'), 'hello ada', 'an invalid config changes nothing')
             // A step that is not done reports what its check saw, so setup names it when an action does not take effect.
@@ -310,7 +310,7 @@ describe('plugin manager', () => {
               refused.issues.map(issue => issue.path),
               ['greeting'],
             )
-            assert.include(refused.hint, 'mao plugins configure greeter')
+            assert.include(refused.hint, 'notre plugins configure greeter')
             assert.notInclude(yield* registered, 'greet.say', 'a refused enable changes nothing')
 
             yield* kernel.invoke(pluginsConfigure, { id: 'greeter', config: { greeting: 'hey' } })
@@ -360,14 +360,14 @@ describe('plugin manager', () => {
             const missing = yield* Effect.flip(kernel.invoke(pluginsEnable, { id: 'budgets' }))
             assert.strictEqual(missing._tag, 'PluginRequirementsMissing')
             if (missing._tag !== 'PluginRequirementsMissing') return
-            assert.deepStrictEqual(missing.missing, [{ kind: 'plugin', id: 'usage', fix: 'enable it: mao plugins enable usage' }])
+            assert.deepStrictEqual(missing.missing, [{ kind: 'plugin', id: 'usage', fix: 'enable it: notre plugins enable usage' }])
             yield* kernel.invoke(pluginsEnable, { id: 'usage' })
             yield* kernel.invoke(pluginsConfigure, { id: 'budgets', config: { operations: [], budgets: [] } })
             yield* kernel.invoke(pluginsEnable, { id: 'budgets' })
             const dependents = yield* Effect.flip(kernel.invoke(pluginsDisable, { id: 'usage' }))
             assert.strictEqual(dependents._tag, 'PluginRequirementsMissing')
             if (dependents._tag !== 'PluginRequirementsMissing') return
-            assert.include(dependents.hint, 'mao plugins disable budgets')
+            assert.include(dependents.hint, 'notre plugins disable budgets')
 
             // The manager never disables itself; the project scope needs a project.
             assert.include((yield* Effect.flip(kernel.invoke(pluginsDisable, { id: 'plugin-manager' }))).message, 'cannot disable itself')
@@ -439,7 +439,7 @@ describe('plugin manager', () => {
         assert.strictEqual(mismatch._tag, 'PluginOperationFailed')
         if (mismatch._tag !== 'PluginOperationFailed') return
         assert.include(mismatch.message, 'plugins.lock.json says')
-        assert.include(mismatch.hint, 'mao plugins update')
+        assert.include(mismatch.hint, 'notre plugins update')
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
   )
@@ -563,8 +563,8 @@ describe('plugin manager', () => {
             const account = before.steps.find(step => step.id === 'model-account')
             assert.strictEqual(account?.action?.operation, 'plugins.configure')
             assert.strictEqual(account?.action?.prompts[0]?.default, 'anthropic')
-            // The terminal twin of the form: the accounts command with the flags `mao help accounts add` prints, never JSON.
-            assert.strictEqual(account?.command?.startsWith('mao accounts add --kind api'), true)
+            // The terminal twin of the form: the accounts command with the flags `notre help accounts add` prints, never JSON.
+            assert.strictEqual(account?.command?.startsWith('notre accounts add --kind api'), true)
 
             assert.deepStrictEqual(yield* kernel.invoke(onboardingSkip, { plugin: 'harness', id: 'first-thread' }), {
               plugin: 'harness',

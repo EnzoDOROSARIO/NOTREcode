@@ -109,7 +109,7 @@ describe('a backlog item opens without moving the board', () => {
           assert.deepStrictEqual(yield* columnBoxes(desktop), before, 'the page moved no column')
 
           // The comment box is the page's composer: its field, its + and its Send; typed text keeps the ink it is read in.
-          const comment = desktop.locator('mao-composer-editor#backlog-comment')
+          const comment = desktop.locator('notre-composer-editor#backlog-comment')
           yield* Effect.promise(() => comment.click())
           yield* Effect.promise(() => desktop.keyboard.type('Repro on Safari only'))
           yield* Effect.promise(() => desktop.keyboard.press('ControlOrMeta+a'))
@@ -122,8 +122,8 @@ describe('a backlog item opens without moving the board', () => {
 
           // The feed's box is the same composer.
           yield* Effect.promise(() => desktop.locator('#backlog-layout-feed').click())
-          yield* waitFor(desktop, 'mao-composer-editor#backlog-dump')
-          yield* Effect.promise(() => desktop.locator('mao-composer-editor#backlog-dump').click())
+          yield* waitFor(desktop, 'notre-composer-editor#backlog-dump')
+          yield* Effect.promise(() => desktop.locator('notre-composer-editor#backlog-dump').click())
           yield* Effect.promise(() => desktop.keyboard.type('bug: login fails on Safari !1 #web'))
           yield* waitFor(desktop, '#backlog-parsed')
           yield* shoot(desktop, 'backlog-desktop-13-feed-composer')

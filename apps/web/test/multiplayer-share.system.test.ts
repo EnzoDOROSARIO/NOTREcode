@@ -39,7 +39,7 @@ const connected = (page: Page) =>
       }),
   )
 
-/** The invitation link must name the address `mao serve` answers on, and `invites.create` refuses a loopback origin. */
+/** The invitation link must name the address `notre serve` answers on, and `invites.create` refuses a loopback origin. */
 const tailnetHost = 'mates.tail1234.ts.net'
 const browserArgs = [`--host-resolver-rules=MAP ${tailnetHost} 127.0.0.1`] as const
 
@@ -47,7 +47,7 @@ const reservePort: Effect.Effect<number> = Effect.scoped(
   NodeSocketServer.make({ host: '127.0.0.1', port: 0 }).pipe(Effect.map(server => (server.address._tag === 'InetAddressV4' ? server.address.port : 0))),
 ).pipe(Effect.orDie)
 
-/** `mao serve` from the run's shared bundle (`served-app.ts`); stdout carries its address, stderr is kept for a refusal. */
+/** `notre serve` from the run's shared bundle (`served-app.ts`); stdout carries its address, stderr is kept for a refusal. */
 const startServe = (options: { readonly bundle: string; readonly home: string; readonly outside: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -81,7 +81,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       Stream.runHead,
     )
     if (Option.isNone(line))
-      return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
+      return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
     return { child, url: line.value }
   })
 
@@ -148,7 +148,7 @@ describe('web: the commenter role and Share', () => {
             )}\n`,
           )
           const serve = yield* Effect.acquireRelease(
-            startServe({ bundle: path.join(yield* servedBundle, 'mao.mjs'), home: serveHome, outside, env: { NOTRECODE_SECRET_OWNER: ownerToken } }),
+            startServe({ bundle: path.join(yield* servedBundle, 'notre.mjs'), home: serveHome, outside, env: { NOTRECODE_SECRET_OWNER: ownerToken } }),
             ({ child }) => child.kill().pipe(Effect.ignore),
           )
           const owner = (operation: string, body: typeof Schema.Json.Type) => callOk({ url: serve.url, token: ownerToken, operation, body })
@@ -393,7 +393,7 @@ describe('web: the commenter role and Share', () => {
           yield* shoot(mia, 'phone-03-reset.png')
           assert.deepStrictEqual(pageErrors, [], 'no page errors on any page')
         }).pipe(Effect.scoped),
-      // A whole web build, a real `mao serve` and two Chromium contexts.
+      // A whole web build, a real `notre serve` and two Chromium contexts.
       240_000,
     )
   })

@@ -18,10 +18,10 @@ const parse = <A, I>(schema: Schema.Codec<A, I, never, never>, text: string): A 
 /**
  * plans/17 AM2: `read` follows the recipient's turn (`agent.events`), and a turn in another process on the same home
  * settles it too — the posted message's `seq` is durable, and a step message carries the prompt it answered
- * (`plugins/agent-mail/README.md` §2). Three `mao` processes, one file home with `events.backend: sqlite`: the sender
+ * (`plugins/agent-mail/README.md` §2). Three `notre` processes, one file home with `events.backend: sqlite`: the sender
  * posts the mail and exits, the recipient's scripted turn runs in a second process, and a third process reports `read`.
  */
-describe('agent mail read state across mao processes', () => {
+describe('agent mail read state across notre processes', () => {
   it.live(
     'a mail sent by one process is reported read once the recipient’s turn ran in another process',
     () =>
@@ -36,30 +36,30 @@ describe('agent mail read state across mao processes', () => {
         yield* fs.writeFileString(script, JSON.stringify([{ text: ['noted: the mail is in my prompt'] }]))
         const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NOTRECODE_SCRIPTED_MODEL: script }
         // A fresh process per call: that is the claim — nothing is shared but the home.
-        const mao = (args: ReadonlyArray<string>) =>
+        const notre = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
             const child = yield* spawner.spawn(ChildProcess.make(process.execPath, [entry, ...args], { env, extendEnv: true, killSignal: 'SIGKILL' }))
             const [stdout, stderr, code] = yield* Effect.all(
               [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
               { concurrency: 'unbounded' },
             )
-            if (Number(code) !== 0) return yield* Effect.fail(new Error(`mao ${args.join(' ')} exited ${Number(code)}: ${stderr}`))
+            if (Number(code) !== 0) return yield* Effect.fail(new Error(`notre ${args.join(' ')} exited ${Number(code)}: ${stderr}`))
             return stdout
           })
 
-        const sent = parse(MailJson, yield* mao(['agents', 'send', 'agent:default', '--body', 'the build is green', '--wake', 'false', '--json']))
+        const sent = parse(MailJson, yield* notre(['agents', 'send', 'agent:default', '--body', 'the build is green', '--wake', 'false', '--json']))
         assert.strictEqual(sent.state, 'delivered', 'the sender only posted it: no turn has read it yet')
         assert.isNull(sent.readAt)
         const thread = sent.thread
         assert.isNotNull(thread, 'the mail landed in the recipient’s mailbox thread')
 
-        const turn = yield* mao(['chat', thread, '--agent', 'default', 'ping'])
+        const turn = yield* notre(['chat', thread, '--agent', 'default', 'ping'])
         assert.include(turn, 'noted: the mail is in my prompt', 'the recipient’s turn ran in this process')
 
-        const listed = parse(Schema.Array(MailJson), yield* mao(['agents', 'read', '--box', 'out', '--json']))
+        const listed = parse(Schema.Array(MailJson), yield* notre(['agents', 'read', '--box', 'out', '--json']))
         assert.strictEqual(listed.find(mail => mail.id === sent.id)?.state, 'read', 'agents.read settles it from another process')
 
-        const read = parse(MailJson, yield* mao(['agents', 'mail', sent.id, '--json']))
+        const read = parse(MailJson, yield* notre(['agents', 'mail', sent.id, '--json']))
         assert.strictEqual(read.state, 'read')
         assert.isNotNull(read.readAt, 'the read is durable: a later process reports it')
         assert.isNotNull(read.runId, 'the recipient turn that read it is recorded')

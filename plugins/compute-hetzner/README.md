@@ -44,8 +44,8 @@ with its Secrets (`packages/runtime/src/compute-hosted.ts`):
         "serverType": "cx23",
         "location": "fsn1",
         "coordinatorUrl": "wss://fleet.example.com",
-        "installCommand": "<install Node and mao>",
-        "workerCommand": ["mao", "worker", "join", "{url}"]
+        "installCommand": "<install Node and notre>",
+        "workerCommand": ["notre", "worker", "join", "{url}"]
       }
     }
   }
@@ -87,6 +87,6 @@ takes one to two minutes on top of the boot.
 1. **Never run against the real API** (no Hetzner token in this setup; [plans/17](../../plans/17-verification-debt.md)
    CP3): Hetzner-side behaviour (cloud-init on `ubuntu-24.04`, `latest-v24.x` naming, label selector syntax) is proven
    only against the stub.
-2. **The worker install is the operator's**: the default `installCommand` installs Node only; `mao` is not published,
+2. **The worker install is the operator's**: the default `installCommand` installs Node only; `notre` is not published,
    so `workerCommand` must point at something the install put there (the real check downloads a bundled worker).
 3. **No private networks, firewalls or volumes**; the server gets a public IPv4 and IPv6.

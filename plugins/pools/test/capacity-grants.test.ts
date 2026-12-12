@@ -11,7 +11,7 @@ import { type GrantVerdict, makeStore, type StoredGrant } from '../src/store.ts'
 const scratchStore = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-pools-grants-' })
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-pools-grants-' })
   const services = yield* Layer.build(SqlitePlatform.node({ filename: path.join(directory, 'pools.sqlite') }))
   return yield* makeStore.pipe(Effect.provideContext(services))
 })

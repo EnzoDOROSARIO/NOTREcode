@@ -7,7 +7,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { ReplayViewDivergence, threadReplay, type ReplayRun, type ThreadReplay } from '../src/web/replay/player.ts'
 
 /**
- * The web pilot: a `.maoreplay` drives the real thread view (`views/thread-view.ts`) — its dispatch, its Commands and its
+ * The web pilot: a `.notrereplay` drives the real thread view (`views/thread-view.ts`) — its dispatch, its Commands and its
  * Subscriptions — with `@maocode/replay`'s strict connection answering instead of a kernel. These cases hold the
  * behaviour the pilot claims: a whole recorded turn renders, two executions produce the same waypoints, seeking back is a
  * re-fold of the same inputs, the generated Messages are checked once and never injected twice, and a recording that no
@@ -40,7 +40,7 @@ const divergenceOf = (effect: Effect.Effect<unknown, ReplayViewDivergence>) =>
 describe('a recorded turn plays through the real thread view', () => {
   it.effect('the whole turn renders: the posted answer, the live preview, the run, and the profile it read', () =>
     Effect.gen(function* () {
-      const replay = yield* replayOf(yield* archiveOf('thread-turn.maoreplay'))
+      const replay = yield* replayOf(yield* archiveOf('thread-turn.notrereplay'))
       const run = yield* played(replay)
 
       assert.strictEqual(replay.thread.threadId, 't1', 'the thread is read from the recording, not passed in')
@@ -62,7 +62,7 @@ describe('a recorded turn plays through the real thread view', () => {
 
   it.effect('the generated Messages are the ones the recording names, each produced once', () =>
     Effect.gen(function* () {
-      const replay = yield* replayOf(yield* archiveOf('thread-turn.maoreplay'))
+      const replay = yield* replayOf(yield* archiveOf('thread-turn.notrereplay'))
       const run = yield* played(replay)
       const witnesses = replay.records.filter(record => record.kind === 'witness').map(record => record.message)
       assert.deepStrictEqual(run.produced, witnesses, 'a witness is checked where the Message is generated, never injected')
@@ -72,7 +72,7 @@ describe('a recorded turn plays through the real thread view', () => {
 
   it.effect('the record kinds this pilot does not play are reported, not silently dropped', () =>
     Effect.gen(function* () {
-      const replay = yield* replayOf(yield* archiveOf('thread-turn.maoreplay'))
+      const replay = yield* replayOf(yield* archiveOf('thread-turn.notrereplay'))
       const run = yield* played(replay)
       // Shell render boundaries are the shell's, and the pilot does not claim frame fidelity (plan 3.1.5).
       assert.deepStrictEqual(run.unsupported, ['render:27'])
@@ -81,7 +81,7 @@ describe('a recorded turn plays through the real thread view', () => {
 
   it.effect('two executions of one archive produce the same waypoints', () =>
     Effect.gen(function* () {
-      const archive = yield* archiveOf('thread-turn.maoreplay')
+      const archive = yield* archiveOf('thread-turn.notrereplay')
       const first = yield* played(yield* replayOf(archive))
       const second = yield* played(yield* replayOf(archive))
       assert.deepStrictEqual(second.markers, first.markers, 'the same recording, twice, is the same page')
@@ -92,7 +92,7 @@ describe('a recorded turn plays through the real thread view', () => {
 
   it.effect('seeking back re-folds the same inputs from a clean view', () =>
     Effect.gen(function* () {
-      const replay = yield* replayOf(yield* archiveOf('thread-turn.maoreplay'))
+      const replay = yield* replayOf(yield* archiveOf('thread-turn.notrereplay'))
       const full = yield* played(replay)
       const firstDispatch = full.markers[0]
       assert.isDefined(firstDispatch)
@@ -109,7 +109,7 @@ describe('a recorded turn plays through the real thread view', () => {
 
   it.effect('a perturbed input stops the run where the recording and the page disagree', () =>
     Effect.gen(function* () {
-      const archive = yield* archiveOf('thread-turn.maoreplay')
+      const archive = yield* archiveOf('thread-turn.notrereplay')
       // The same page, typing something else: the recorded call no longer matches what the view sends.
       const perturbed = archive.replace('"value":"Hello there"', '"value":"Hello again"')
       assert.notStrictEqual(perturbed, archive, 'the fixture holds the input this case perturbs')
@@ -124,7 +124,7 @@ describe('a recorded turn plays through the real thread view', () => {
 
   it.effect('a recorded failure renders in the composer, decoded through the operation own error', () =>
     Effect.gen(function* () {
-      const replay = yield* replayOf(yield* archiveOf('thread-error.maoreplay'))
+      const replay = yield* replayOf(yield* archiveOf('thread-error.notrereplay'))
       const run = yield* played(replay)
       assert.strictEqual(run.model.busy, false)
       // The recorded AgentLoopFailure's own message and hint: a value nothing decoded would draw the generic retry line.

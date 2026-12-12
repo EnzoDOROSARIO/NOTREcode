@@ -21,7 +21,7 @@ export const watchtowerPanel = {
 
 /**
  * The status item: `Watchtower · N new` while the last scan found commits the last report does not have, nothing
- * otherwise; a press opens the panel. Data only (`StatusItem`), so the web status bar, the TUI status line and `mao
+ * otherwise; a press opens the panel. Data only (`StatusItem`), so the web status bar, the TUI status line and `notre
  * status` draw it alike; with no `watch`, the page reads it every 30 s while visible (one database read).
  */
 export const watchtowerStatus = {

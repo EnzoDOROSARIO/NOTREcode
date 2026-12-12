@@ -46,7 +46,7 @@ const parseJson = (options: { readonly text: string; readonly what: string; read
       Effect.mapError(error =>
         cliErrors.failure(
           `${options.what} is not JSON: ${error.message}`,
-          `Pass JSON (quote it for the shell), or see the schema with \`mao ops describe ${options.operationId}\`.`,
+          `Pass JSON (quote it for the shell), or see the schema with \`notre ops describe ${options.operationId}\`.`,
           'invalid_value',
         ),
       ),
@@ -66,7 +66,7 @@ const baseInput = (options: { readonly input: string | undefined; readonly opera
 
 /**
  * A positional argument arrives as text; an `integer`, `number` or `boolean` field gets the value its JSON Schema
- * expects (`mao pr-steward watch owner/repo 42` sends `number: 42`), so the kernel's decode sees the same input as a flag.
+ * expects (`notre pr-steward watch owner/repo 42` sends `number: 42`), so the kernel's decode sees the same input as a flag.
  */
 const positionalValue = (options: { readonly field: FieldSpec; readonly text: string; readonly usage: string }) =>
   Effect.gen(function* () {
@@ -113,7 +113,7 @@ export const generatedInput = (options: {
   Effect.gen(function* () {
     const command = options.command
     const operationId = command.exposed.operation
-    const usage = `mao ${command.path.join(' ')}`
+    const usage = `notre ${command.path.join(' ')}`
     const base = yield* baseInput({ input: options.input, operationId })
     const withFlags = yield* Effect.reduce(
       command.fields.map((field, index) => ({ field, raw: options.values[index] })),
@@ -127,7 +127,7 @@ export const generatedInput = (options: {
       (current, { positional, given }) =>
         Effect.gen(function* () {
           const convert = (text: string) => positionalValue({ field: positional.field, text, usage })
-          // An argument wins over the flag; the environment fills only what neither set (`MAO_THREAD_ID` in a turn).
+          // An argument wins over the flag; the environment fills only what neither set (`NOTRE_THREAD_ID` in a turn).
           if (given !== undefined)
             return setAt(
               current,
@@ -146,7 +146,7 @@ const waitIsDefaulted = (command: GeneratedCommand, input: InputObject) =>
   !command.exposed.readOnly && input['wait'] === undefined && command.fields.some(field => field.type === 'boolean' && field.key.join('.') === 'wait')
 
 /**
- * A one-shot `mao` exits once the call returns, and work a mutation forked into the process dies with it: `mao backlog
+ * A one-shot `notre` exits once the call returns, and work a mutation forked into the process dies with it: `notre backlog
  * start` answered a run id that was never recorded. In-process, such a mutation therefore waits unless the caller passes
  * `--no-wait`. With `--remote` the server keeps the run alive, so the call returns at once (see `watchHint`).
  */
@@ -164,11 +164,11 @@ const decodeRequestList = Schema.decodeUnknownOption(Schema.Struct({ requests: S
 const watchHint = (output: unknown) =>
   Option.match(Schema.decodeUnknownOption(RunIdOutput)(output), {
     onNone: () => undefined,
-    onSome: started => `the server keeps run ${started.runId} going: follow it with \`mao runs watch ${started.runId}\``,
+    onSome: started => `the server keeps run ${started.runId} going: follow it with \`notre runs watch ${started.runId}\``,
   })
 
 /**
- * How a generated call reaches the kernel: this process's own runtime, the installation's running `mao serve`, or a shared
+ * How a generated call reaches the kernel: this process's own runtime, the installation's running `notre serve`, or a shared
  * server a thin client is already attached to, which carries its own address and token (a thin client must not boot a
  * runtime to read them).
  */
@@ -181,7 +181,7 @@ type RemoteCallTarget = { readonly _tag: 'Remote'; readonly url: string | undefi
 const explicitServer = (target: { readonly url: string; readonly token: string }): ServerTarget => ({
   url: target.url.replace(/\/$/u, ''),
   token: target.token,
-  client: { kind: 'cli', name: 'mao', version },
+  client: { kind: 'cli', name: 'notre', version },
 })
 
 /**
@@ -230,7 +230,7 @@ const locally = <A>(options: {
     // pumping to the installation's long-lived runtime (`ownerTarget` sends it there when one is live).
     const runtimeOptions: CliRuntimeOptions =
       selected === undefined ? { submitOnly: true } : { capabilities: selected, readOnly: options.command.exposed.kind === 'query', submitOnly: true }
-    const only = narrowedBuiltins({ exposed: options.command.exposed, bundled: globalThis.MAO_BUILD_ID !== undefined })
+    const only = narrowedBuiltins({ exposed: options.command.exposed, bundled: globalThis.NOTRE_BUILD_ID !== undefined })
     if (Option.isSome(only)) return yield* withNarrowedRuntime({ only: only.value, runtime: runtimeOptions, use: options.use })
     const runtime = yield* Effect.promise(() => import('../runtime.ts'))
     return yield* runtime.withCliRuntime(({ kernel }) => options.use(kernel), runtimeOptions)
@@ -238,12 +238,12 @@ const locally = <A>(options: {
 
 /**
  * The two queue mutations an installation's own pump must receive. A landing is a durable run plus a claimed target: forked
- * into a one-shot `mao` it dies with the process, and the entry it claimed waits for a restart that may never come.
+ * into a one-shot `notre` it dies with the process, and the entry it claimed waits for a restart that may never come.
  */
 const ownedByTheInstallation: ReadonlySet<string> = new Set(['integrations.enqueue', 'integrations.cancel'])
 
 /**
- * Where a queue mutation runs. This installation's `mao serve` owns the pump, so when one answers for this home the call
+ * Where a queue mutation runs. This installation's `notre serve` owns the pump, so when one answers for this home the call
  * goes there through the path `--remote` already uses: the same authenticated target, the same address resolution, the
  * same refusals. An explicit target always wins, and an uncertain call is never retried in this process — a landing the
  * served installation started is reported, never duplicated here. With no owner the call runs locally, where the queue
@@ -251,7 +251,7 @@ const ownedByTheInstallation: ReadonlySet<string> = new Set(['integrations.enque
  */
 const ownerTarget = Effect.fn('call owner target')(function* (options: { readonly target: CallTarget; readonly operationId: string }) {
   if (options.target._tag !== 'Local' || !ownedByTheInstallation.has(options.operationId)) return options.target
-  // `requireOrigin` answers the live `mao serve` of this home, or refuses with the command that starts one: here that
+  // `requireOrigin` answers the live `notre serve` of this home, or refuses with the command that starts one: here that
   // refusal is simply "no owner", and the local queue takes the call instead.
   const live = yield* Effect.promise(() => import('../served.ts')).pipe(Effect.flatMap(module => Effect.option(module.served.requireOrigin)))
   return Option.match(live, {
@@ -263,7 +263,7 @@ const ownerTarget = Effect.fn('call owner target')(function* (options: { readonl
 /**
  * Where a local query runs (`cli.queriesViaDaemon`, on by default): the running shared daemon of this build, home and
  * secret set, found from its slot files without a runtime (`../shared-server/query-target.ts`), or in-process with the
- * reason `mao doctor` reports. A mutation never goes, and an explicit target always wins (`undefined`: nothing to record).
+ * reason `notre doctor` reports. A mutation never goes, and an explicit target always wins (`undefined`: nothing to record).
  */
 const queryRouteOf = Effect.fn('call query route')(function* (options: { readonly target: CallTarget; readonly command: GeneratedCommand }) {
   if (options.target._tag !== 'Local' || options.command.exposed.kind !== 'query') return undefined
@@ -273,7 +273,7 @@ const queryRouteOf = Effect.fn('call query route')(function* (options: { readonl
   )
 })
 
-/** Records where the last local query ran, for `mao doctor`; loaded on demand like the route itself, and never fails the call. */
+/** Records where the last local query ran, for `notre doctor`; loaded on demand like the route itself, and never fails the call. */
 const recordRoute = (record: { readonly operation: string; readonly route: QueryRouteReason }) =>
   Effect.flatMap(
     Effect.promise(() => import('../shared-server/query-target.ts')),
@@ -307,7 +307,7 @@ export const callGenerated = (options: GeneratedCall & { readonly target?: CallT
   Effect.gen(function* () {
     const command = options.command
     const operationId = command.exposed.operation
-    const usage = `mao ${command.path.join(' ')}`
+    const usage = `notre ${command.path.join(' ')}`
     const owned = yield* ownerTarget({ target: options.target ?? { _tag: 'Local' }, operationId })
     const route = yield* queryRouteOf({ target: owned, command })
     const daemon = route?._tag === 'Daemon' ? { url: route.url, token: route.token } : undefined
@@ -366,7 +366,7 @@ export const callGenerated = (options: GeneratedCall & { readonly target?: CallT
     }
     const final = command.confirmKey === undefined || previewOnly ? input : setAt(input, [command.confirmKey], true)
     /**
-     * `mao web login` must name the address the running `mao serve` bound: a link minted from config alone can point at a
+     * `notre web login` must name the address the running `notre serve` bound: a link minted from config alone can point at a
      * port nothing listens on. The preflight is loaded on demand, so a generated command never pulls it (or its HTTP client).
      */
     const sent =
@@ -457,17 +457,17 @@ export const callGenerated = (options: GeneratedCall & { readonly target?: CallT
     )
     const hint = returnsAtOnce ? watchHint(output) : undefined
     if (hint !== undefined) yield* out.status(hint)
-    // A queue mutation that recorded an entry instead of starting it says so: its note names `mao serve`, the command that
+    // A queue mutation that recorded an entry instead of starting it says so: its note names `notre serve`, the command that
     // owns the pump. A landing that started needs no line — `watchHint` covers a run a server keeps.
     const queued =
       hint !== undefined || settings.json || settings.quiet
         ? Option.none<string>()
         : Option.flatMap(Schema.decodeUnknownOption(QueuedEntry)(output), entry =>
-            entry.status === 'queued' && entry.note !== null && entry.note.includes('mao serve') ? Option.some(entry.note) : Option.none<string>(),
+            entry.status === 'queued' && entry.note !== null && entry.note.includes('notre serve') ? Option.some(entry.note) : Option.none<string>(),
           )
     if (Option.isSome(queued)) yield* out.status(queued.value)
     // A command whose output is a verdict exits non-zero on the failing value: the report is already on stdout, so a
-    // script or a CI step that ran `mao doctor` fails with the installation instead of passing on it.
+    // script or a CI step that ran `notre doctor` fails with the installation instead of passing on it.
     const verdict = command.verdict
     const reported = verdict === undefined ? undefined : getAt(objectOf(output) ?? {}, verdict.field.split('.'))
     if (verdict !== undefined && reported !== undefined && verdict.fail.includes(String(reported))) {

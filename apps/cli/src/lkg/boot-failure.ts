@@ -10,7 +10,7 @@ export const handleBootFailure = (error: unknown) =>
       const host = yield* Host
       const code = yield* recoverFromBootFailure(error).pipe(
         Effect.catchCause(cause =>
-          Effect.as(Console.error(`hint: the last-known-good store could not be read (${Cause.pretty(cause)}); run mao-lkg <same arguments>`), 1),
+          Effect.as(Console.error(`hint: the last-known-good store could not be read (${Cause.pretty(cause)}); run notre-lkg <same arguments>`), 1),
         ),
       )
       yield* host.setExitCode(code)

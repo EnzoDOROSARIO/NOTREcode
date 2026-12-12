@@ -6,8 +6,8 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type CliResult, runCliIn, scratch, type Scratch, startCli } from './harness.ts'
 
 /**
- * Which project `mao workspaces create` and `mao workspaces recipe` act on when the caller names none, proved the way the
- * bug reached a person: a paired machine whose own checkout is a different repository from the one `mao serve` runs on.
+ * Which project `notre workspaces create` and `notre workspaces recipe` act on when the caller names none, proved the way the
+ * bug reached a person: a paired machine whose own checkout is a different repository from the one `notre serve` runs on.
  *
  * Both installations are real and separate (`scratch` twice): the host serves its own repository beside its own home, the
  * paired machine has a checkout with its own base and its own recipe markers. Sending the client's directory to the
@@ -60,7 +60,7 @@ const initRepo = (root: string, marker: string) =>
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | HttpClient.HttpClient | Scope.Scope>, timeout: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer))), timeout)
 
-const mao = (dirs: Scratch, args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) =>
+const notre = (dirs: Scratch, args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) =>
   runCliIn({ home: dirs.home, project: dirs.project, args, env })
 
 const Created = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
@@ -93,7 +93,7 @@ const post = (url: string, body: Schema.Json, bearer: string) =>
   }).pipe(Effect.orDie)
 
 /**
- * Two installations on this machine: the host `mao serve` runs on, and a paired machine with its own home and its own
+ * Two installations on this machine: the host `notre serve` runs on, and a paired machine with its own home and its own
  * checkout. Both keep their secrets in the home's own 0600 files, never this machine's keyring. The host serves the
  * groups these commands belong to (`@default`, `@ui`, `@admin`), because the credential a pairing mints carries the
  * server's own exposure and never the owner's extra grant.
@@ -110,7 +110,7 @@ const paired = Effect.gen(function* () {
   const recorded = path.join(host.root, 'recorded')
   yield* initRepo(recorded, 'recorded')
 
-  // The owner's own credential, under the reference `mao serve` mints for itself: its value lives in the home's 0600
+  // The owner's own credential, under the reference `notre serve` mints for itself: its value lives in the home's 0600
   // secrets directory, never in this machine's keyring and never in the config document.
   yield* fs.makeDirectory(path.join(host.home, 'secrets'), { recursive: true, mode: 0o700 })
   yield* fs.writeFileString(path.join(host.home, 'secrets', 'SERVER_OWNER'), `${ownerToken}\n`, { mode: 0o600 })
@@ -129,16 +129,16 @@ const paired = Effect.gen(function* () {
   // instead of withholding it.
   for (const project of [host.project, recorded]) {
     const trusted = yield* runCliIn({ home: host.home, project, args: ['trust', '--yes'] })
-    assert.isTrue(trusted.success, `mao trust --yes in ${project}: ${trusted.output}`)
+    assert.isTrue(trusted.success, `notre trust --yes in ${project}: ${trusted.output}`)
   }
 
   const server = yield* startCli({ home: host.home, project: host.project, args: ['serve', '--port', '0'] })
   // A boot that refuses prints its reason on stderr and returns: waiting on the address alone would hang the file.
   const ready = yield* Effect.race(server.nextLine.pipe(Effect.map(Option.some)), server.done.pipe(Effect.map(() => Option.none<string>())))
-  assert.isTrue(Option.isSome(ready), `mao serve printed no address: ${yield* server.stderr}`)
+  assert.isTrue(Option.isSome(ready), `notre serve printed no address: ${yield* server.stderr}`)
   const url = Option.getOrThrow(ready)
   yield* Effect.addFinalizer(() => server.stop)
-  // The pairing `mao servers add` records: one `web-app.servers` entry and the token it names, in this home's own 0600
+  // The pairing `notre servers add` records: one `web-app.servers` entry and the token it names, in this home's own 0600
   // secret file. Written here rather than redeemed from a one-time code, so this file proves the workspace commands and
   // not the login exchange, which `servers add`'s own test covers.
   yield* fs.writeFileString(
@@ -164,28 +164,28 @@ describe('a paired CLI defaults on the host that owns the thread', () => {
       Effect.gen(function* () {
         const { host, client, recorded, fs, path } = yield* paired
 
-        // The thread the host owns: filed under the host's own project, because `mao threads new` ran in the host home.
-        const createdThread = yield* mao(host, ['threads', 'new', 'host workspace', '--json'])
+        // The thread the host owns: filed under the host's own project, because `notre threads new` ran in the host home.
+        const createdThread = yield* notre(host, ['threads', 'new', 'host workspace', '--json'])
         assert.isTrue(createdThread.success, createdThread.output)
         const thread = decode(Created, createdThread).id
 
         // A preview from the paired machine. The recipe's setup command and copied file are the values that only an
         // owner read carries, and both markers say which repository answered.
-        const preview = yield* mao(client, ['workspaces', 'recipe', '--server', 'vps', '--json'])
-        assert.isTrue(preview.success, `mao workspaces recipe --server vps: ${preview.output}`)
+        const preview = yield* notre(client, ['workspaces', 'recipe', '--server', 'vps', '--json'])
+        assert.isTrue(preview.success, `notre workspaces recipe --server vps: ${preview.output}`)
         const hostRecipe = decode(Recipe, preview)
         assert.strictEqual(hostRecipe.project, host.project, 'the preview names the repository the host serves')
         assert.deepStrictEqual(hostRecipe.setup, ['echo host-setup'], 'the host recipe answered, not the client’s')
         assert.deepStrictEqual(hostRecipe.files, ['host-marker.txt'], 'the host project’s copy rule matched')
 
         // A preview on the host itself reads the same thing: the default is one project, whichever machine asks.
-        const onHost = yield* mao(host, ['workspaces', 'recipe', '--json'])
+        const onHost = yield* notre(host, ['workspaces', 'recipe', '--json'])
         assert.isTrue(onHost.success, onHost.output)
         assert.deepStrictEqual(decode(Recipe, onHost), hostRecipe, 'a local preview and a paired one agree')
 
         // The create: no `--project`, so the host decides. A workspace beside the client's checkout is the bug.
-        const created = yield* mao(client, ['workspaces', 'create', thread, '--server', 'vps', '--json'])
-        assert.isTrue(created.success, `mao workspaces create --server vps: ${created.output}`)
+        const created = yield* notre(client, ['workspaces', 'create', thread, '--server', 'vps', '--json'])
+        assert.isTrue(created.success, `notre workspaces create --server vps: ${created.output}`)
         const workspace = decode(Workspace, created)
         assert.strictEqual(workspace.project, host.project, 'the workspace branches the host repository')
         assert.strictEqual(workspace.path, path.join(path.dirname(host.project), `${path.basename(host.project)}-threads`, `thread-${thread}`))
@@ -198,15 +198,15 @@ describe('a paired CLI defaults on the host that owns the thread', () => {
         )
 
         // The rung between an explicit path and the installation default: the project the thread itself recorded.
-        const elsewhere = yield* mao(host, ['threads', 'new', 'recorded project', '--project', recorded, '--json'])
+        const elsewhere = yield* notre(host, ['threads', 'new', 'recorded project', '--project', recorded, '--json'])
         assert.isTrue(elsewhere.success, elsewhere.output)
         const recordedThread = decode(Created, elsewhere).id
-        const onRecorded = yield* mao(client, ['workspaces', 'create', recordedThread, '--server', 'vps', '--json'])
-        assert.isTrue(onRecorded.success, `mao workspaces create on a thread that records its project: ${onRecorded.output}`)
+        const onRecorded = yield* notre(client, ['workspaces', 'create', recordedThread, '--server', 'vps', '--json'])
+        assert.isTrue(onRecorded.success, `notre workspaces create on a thread that records its project: ${onRecorded.output}`)
         assert.strictEqual(decode(Workspace, onRecorded).project, recorded, 'a thread that records a project is created there')
         assert.strictEqual(decode(Workspace, onRecorded).path, path.join(recorded, '..', 'recorded-threads', `thread-${recordedThread}`))
       }),
-    // Two jj repositories plus one `mao serve`, a pairing and three workspace creations on real `jj`.
+    // Two jj repositories plus one `notre serve`, a pairing and three workspace creations on real `jj`.
     180_000,
   )
 
@@ -218,39 +218,39 @@ describe('a paired CLI defaults on the host that owns the thread', () => {
 
         // The same explicit path, once executed on the host and once sent from the paired machine: identical answers,
         // because the path names a directory on the machine that runs the call.
-        const first = yield* mao(host, ['threads', 'new', 'explicit here', '--json'])
-        const second = yield* mao(client, ['threads', 'new', 'explicit there', '--server', 'vps', '--json'])
+        const first = yield* notre(host, ['threads', 'new', 'explicit here', '--json'])
+        const second = yield* notre(client, ['threads', 'new', 'explicit there', '--server', 'vps', '--json'])
         assert.isTrue(first.success && second.success, `${first.output}${second.output}`)
-        const here = yield* mao(host, ['workspaces', 'create', decode(Created, first).id, '--project', recorded, '--json'])
-        assert.isTrue(here.success, `mao workspaces create --project on the host: ${here.output}`)
-        const there = yield* mao(client, ['workspaces', 'create', decode(Created, second).id, '--server', 'vps', '--project', recorded, '--json'])
-        assert.isTrue(there.success, `mao workspaces create --project over the pairing: ${there.output}`)
+        const here = yield* notre(host, ['workspaces', 'create', decode(Created, first).id, '--project', recorded, '--json'])
+        assert.isTrue(here.success, `notre workspaces create --project on the host: ${here.output}`)
+        const there = yield* notre(client, ['workspaces', 'create', decode(Created, second).id, '--server', 'vps', '--project', recorded, '--json'])
+        assert.isTrue(there.success, `notre workspaces create --project over the pairing: ${there.output}`)
         const [local, remote] = [decode(Workspace, here), decode(Workspace, there)]
         assert.strictEqual(remote.project, local.project, 'the same explicit path names the same project on the host')
         assert.strictEqual(remote.base, local.base)
         assert.strictEqual(path.dirname(path.dirname(remote.path)), path.dirname(path.dirname(local.path)))
 
         // The recipe takes the same flag: an explicit project previews that project, whichever machine asks.
-        const previewed = yield* mao(client, ['workspaces', 'recipe', '--server', 'vps', '--project', recorded, '--json'])
+        const previewed = yield* notre(client, ['workspaces', 'recipe', '--server', 'vps', '--project', recorded, '--json'])
         assert.isTrue(previewed.success, previewed.output)
         assert.deepStrictEqual(decode(Recipe, previewed).setup, ['echo recorded-setup'], 'the explicit project’s recipe answered')
 
         // A relative path is meaningless on the other machine: refused there, with the absolute one it wants instead.
-        const relative = yield* mao(client, ['workspaces', 'create', decode(Created, second).id, '--server', 'vps', '--project', 'recorded'])
+        const relative = yield* notre(client, ['workspaces', 'create', decode(Created, second).id, '--server', 'vps', '--project', 'recorded'])
         assert.isFalse(relative.success, 'a relative --project is refused rather than resolved against the server’s own directory')
         assert.include(refusal(relative), 'not an absolute path')
 
         // A path that does not exist on the host refuses, names `--project`, and creates nothing anywhere: the thread
         // named here is fresh, so the refusal is the missing project and never an existing workspace.
-        const pending = yield* mao(host, ['threads', 'new', 'no project there', '--json'])
+        const pending = yield* notre(host, ['threads', 'new', 'no project there', '--json'])
         assert.isTrue(pending.success, pending.output)
         const missing = path.join(host.root, 'no-such-project')
-        const absent = yield* mao(client, ['workspaces', 'create', decode(Created, pending).id, '--server', 'vps', '--project', missing])
+        const absent = yield* notre(client, ['workspaces', 'create', decode(Created, pending).id, '--server', 'vps', '--project', missing])
         assert.isFalse(absent.success, 'a missing explicit project is refused: the host has no repository there')
         assert.include(refusal(absent), missing, 'the refusal names the path the host does not have')
         assert.isFalse(yield* fs.exists(missing), 'no folder was created for the missing path')
         assert.isFalse(yield* fs.exists(`${missing}-threads`), 'and no workspace beside it')
-        const listed = yield* mao(client, ['workspaces', 'list', '--server', 'vps', '--json'])
+        const listed = yield* notre(client, ['workspaces', 'list', '--server', 'vps', '--json'])
         assert.isTrue(listed.success, listed.output)
         assert.notInclude(listed.stdout, decode(Created, pending).id, 'the refused call recorded no workspace for that thread')
 
@@ -286,7 +286,7 @@ describe('a paired CLI defaults on the host that owns the thread', () => {
         )
         const server = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'] })
         const ready = yield* Effect.race(server.nextLine.pipe(Effect.map(Option.some)), server.done.pipe(Effect.map(() => Option.none<string>())))
-        assert.isTrue(Option.isSome(ready), `mao serve printed no address: ${yield* server.stderr}`)
+        assert.isTrue(Option.isSome(ready), `notre serve printed no address: ${yield* server.stderr}`)
         const url = Option.getOrThrow(ready)
         yield* Effect.addFinalizer(() => server.stop)
 

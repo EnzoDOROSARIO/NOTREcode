@@ -91,7 +91,7 @@ const encodeBase32 = (bytes: Uint8Array): string => [...bytes].map(byte => base3
 
 const failure = (reason: DropFailure['reason'], message: string, hint: string) => new DropFailure({ reason, message, hint })
 
-const notFound = (id: string) => failure('not-found', `no drop ${id} addressed to you`, 'List your drops with `mao drop list` and use one of those ids.')
+const notFound = (id: string) => failure('not-found', `no drop ${id} addressed to you`, 'List your drops with `notre drop list` and use one of those ids.')
 
 const forbidden = (message: string, hint: string) => failure('forbidden', message, hint)
 
@@ -270,7 +270,7 @@ const makeDrop = (deps: DropPluginDeps) => {
         return yield* failure(
           'agent-refused',
           `an agent may not send over the ${target.channel} channel`,
-          'Ask the user to send it (`mao drop send`), or drop it to the owner’s devices instead.',
+          'Ask the user to send it (`notre drop send`), or drop it to the owner’s devices instead.',
         )
       if (caller.id.startsWith('guest:') || ((yield* CallerGrant) !== undefined && !(yield* CallerOwner)))
         return yield* forbidden(`only the installation owner may send over the ${target.channel} channel`, 'Ask the installation owner to send it.')
@@ -285,7 +285,7 @@ const makeDrop = (deps: DropPluginDeps) => {
         return yield* failure(
           'too-large',
           `the text is ${size} bytes, above the ${textLimitBytes}-byte limit`,
-          'Send it as a file instead (`mao drop <target> <file>`).',
+          'Send it as a file instead (`notre drop <target> <file>`).',
         )
       if (payload.kind === 'file' && size > settings.maxBytes)
         return yield* failure(
@@ -310,10 +310,10 @@ const makeDrop = (deps: DropPluginDeps) => {
                 ? Effect.fail(
                     invalid(
                       `no enabled plugin delivers \`${target.channel}\``,
-                      'See which plugins are on with `mao plugins list`, then enable the one for that channel.',
+                      'See which plugins are on with `notre plugins list`, then enable the one for that channel.',
                     ),
                   )
-                : Effect.fail(storageOf(`the ${target.channel} channel did not take the drop`, 'Run `mao doctor`, then retry.')),
+                : Effect.fail(storageOf(`the ${target.channel} channel did not take the drop`, 'Run `notre doctor`, then retry.')),
           ),
         )
       const ttlSeconds = input.ttlSeconds ?? settings.ttlSeconds
@@ -376,7 +376,7 @@ const makeDrop = (deps: DropPluginDeps) => {
           return yield* failure(
             'too-large',
             `the text is ${bytes} bytes, above the ${textLimitBytes}-byte limit`,
-            'Send it as a file instead (`mao drop <target> <file>`).',
+            'Send it as a file instead (`notre drop <target> <file>`).',
           )
         text = input.payload.text
         size = bytes
@@ -406,10 +406,10 @@ const makeDrop = (deps: DropPluginDeps) => {
               return Effect.fail(
                 storageOf(
                   'the artifacts plugin is not loaded, so a file cannot be stored',
-                  'Enable it with `mao plugins enable artifacts`, or send text instead.',
+                  'Enable it with `notre plugins enable artifacts`, or send text instead.',
                 ),
               )
-            return Effect.fail(storageOf('the file could not be stored', 'Run `mao doctor`, or send a smaller file.'))
+            return Effect.fail(storageOf('the file could not be stored', 'Run `notre doctor`, or send a smaller file.'))
           }),
         )
         const stored = yield* decodeSome(Artifact(put), 'artifacts.put')
@@ -525,7 +525,7 @@ const makeDrop = (deps: DropPluginDeps) => {
       const found = yield* store.find(input.id)
       if (found === undefined) return yield* notFound(input.id)
       if (found.recipient !== recipient)
-        return yield* forbidden(`drop ${input.id} is not addressed to you`, 'Open your own drops (`mao drop list`); a drop belongs to one recipient.')
+        return yield* forbidden(`drop ${input.id} is not addressed to you`, 'Open your own drops (`notre drop list`); a drop belongs to one recipient.')
       if (found.expiresAt <= now) {
         yield* store.removeExpired({ id: found.id, now })
         yield* store.appendEvent({ drop: found.id, at: now, event: 'expired', actor: 'system', targetKind: found.targetKind })
@@ -537,7 +537,7 @@ const makeDrop = (deps: DropPluginDeps) => {
         return yield* failure(
           'not-found',
           `drop ${input.id} was already accepted into this installation’s secret store`,
-          'Find the value with `mao secrets list`, or ask the sender to send it again.',
+          'Find the value with `notre secrets list`, or ask the sender to send it again.',
         )
       if (found.kind === 'secret' && found.envelope === null)
         return yield* failure('not-found', `drop ${input.id} carries no secret envelope any more`, 'Ask the sender to send it again.')
@@ -582,12 +582,12 @@ const makeDrop = (deps: DropPluginDeps) => {
         return yield* failure('expired', `drop ${input.id} expired at ${new Date(found.expiresAt).toISOString()}`, 'Ask the sender to send it again.')
       }
       if (found.kind !== 'secret' || found.envelope === null)
-        return yield* invalid(`drop ${input.id} is not a secret with an envelope`, 'Use `mao drop open <id>` for a text or a file.')
+        return yield* invalid(`drop ${input.id} is not a secret with an envelope`, 'Use `notre drop open <id>` for a text or a file.')
       if (found.status === 'accepted')
         return yield* failure(
           'not-found',
           `drop ${input.id} was already accepted`,
-          'Find the value with `mao secrets list`, or ask the sender to send it again.',
+          'Find the value with `notre secrets list`, or ask the sender to send it again.',
         )
 
       yield* sweep(now)
@@ -605,11 +605,14 @@ const makeDrop = (deps: DropPluginDeps) => {
               failure(
                 'no-secret-store',
                 'no secret store is loaded, so the secret cannot be kept after this call; nothing was decrypted or lost',
-                'Enable it with `mao plugins enable secret-stores` (or `mao secrets set DROP_KEY`) and accept again.',
+                'Enable it with `notre plugins enable secret-stores` (or `notre secrets set DROP_KEY`) and accept again.',
               ),
             )
           return Effect.fail(
-            storageOf('the secret could not be written to this installation’s secret store', 'Run `mao doctor` to check the secret stores, then accept again.'),
+            storageOf(
+              'the secret could not be written to this installation’s secret store',
+              'Run `notre doctor` to check the secret stores, then accept again.',
+            ),
           )
         }),
       )
@@ -716,7 +719,7 @@ const makeDrop = (deps: DropPluginDeps) => {
     if (Option.isNone(me) && invocation.participant.id === 'local' && invocation.participant.kind === 'human') return
     return yield* forbidden(
       'only the installation owner may read the drop audit trail',
-      'Ask the owner to run `mao drop audit`, or check it from their session.',
+      'Ask the owner to run `notre drop audit`, or check it from their session.',
     )
   })
 

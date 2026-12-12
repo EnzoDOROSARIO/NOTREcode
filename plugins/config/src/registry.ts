@@ -124,7 +124,7 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
   {
     path: ['profile', 'default'],
     description:
-      'The user profile laid over the installation (`mao profiles list`): minimal, full or a named one. `--profile` and NOTRECODE_PROFILE win for one invocation; a repository may only suggest one.',
+      'The user profile laid over the installation (`notre profiles list`): minimal, full or a named one. `--profile` and NOTRECODE_PROFILE win for one invocation; a repository may only suggest one.',
     scopes: both,
     machine: true,
     merge: 'installation-first',
@@ -132,7 +132,7 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
   },
   {
     path: ['profile', 'projects'],
-    description: 'The profile this installation uses in a given project: absolute project path → profile name (`mao profiles use <name> --this-project`).',
+    description: 'The profile this installation uses in a given project: absolute project path → profile name (`notre profiles use <name> --this-project`).',
     default: {},
   },
   {
@@ -149,35 +149,35 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
   { path: ['trust', 'reaskOnChange'], description: 'Ask again when the trusted project changed its config, hooks or plugin files.', default: true },
   {
     path: ['cli', 'defaultInterface'],
-    description: 'What bare `mao` opens on a terminal: the line REPL (repl) or the full-screen terminal UI (tui). `mao repl` and `mao tui` open either.',
+    description: 'What bare `notre` opens on a terminal: the line REPL (repl) or the full-screen terminal UI (tui). `notre repl` and `notre tui` open either.',
     default: 'repl',
   },
   {
     path: ['cli', 'barePrompt'],
     description:
-      'What words after `mao` mean when they name no command: explicit (default) refuses them as an unknown command, with the forms that do start a turn (`mao -p "<prompt>"`, `mao chat "<prompt>"`, `mao repl`); chat opens the REPL with the prompt as its first message. Bare `mao` opens the REPL/TUI either way.',
+      'What words after `notre` mean when they name no command: explicit (default) refuses them as an unknown command, with the forms that do start a turn (`notre -p "<prompt>"`, `notre chat "<prompt>"`, `notre repl`); chat opens the REPL with the prompt as its first message. Bare `notre` opens the REPL/TUI either way.',
     default: 'explicit',
     jsonSchema: { type: 'string', enum: ['explicit', 'chat'] },
   },
   {
     path: ['cli', 'aliases'],
     description:
-      'Letters typed in place of a command word: {"s": "inbox"} makes `mao s` run `mao inbox`, {"threads.l": "threads list"} reaches a verb inside a group as `mao t l`, and a value may be an operation id ({"i": "inbox.list"}), which is how a letter two plugins claimed is settled. A key that does not fit its command is refused with the spelling that would; `mao guide commands` lists the effective table.',
+      'Letters typed in place of a command word: {"s": "inbox"} makes `notre s` run `notre inbox`, {"threads.l": "threads list"} reaches a verb inside a group as `notre t l`, and a value may be an operation id ({"i": "inbox.list"}), which is how a letter two plugins claimed is settled. A key that does not fit its command is refused with the spelling that would; `notre guide commands` lists the effective table.',
     default: {},
   },
   {
     path: ['tui', 'mouse'],
     description:
-      'Mouse in `mao tui`: clicks and the wheel (on) or none (off). With it on, shift+drag selects text in most terminals. `--mouse` / `--no-mouse` override it.',
+      'Mouse in `notre tui`: clicks and the wheel (on) or none (off). With it on, shift+drag selects text in most terminals. `--mouse` / `--no-mouse` override it.',
     default: true,
   },
   {
     path: ['assist', 'releaseBaseUrl'],
     description:
-      'Where `mao assist` downloads the binary and reads SHA256SUMS for its one-liner: the public mirror for this version, because GitHub Release assets need a token while the repository is private. `--release-url` wins; unset uses this version’s mirror.',
+      'Where `notre assist` downloads the binary and reads SHA256SUMS for its one-liner: the public mirror for this version, because GitHub Release assets need a token while the repository is private. `--release-url` wins; unset uses this version’s mirror.',
   },
-  { path: ['server', 'host'], description: 'The address `mao serve` binds.', default: '127.0.0.1' },
-  { path: ['server', 'port'], description: 'The port `mao serve` binds; 0 picks a free one.', default: 7340 },
+  { path: ['server', 'host'], description: 'The address `notre serve` binds.', default: '127.0.0.1' },
+  { path: ['server', 'port'], description: 'The port `notre serve` binds; 0 picks a free one.', default: 7340 },
   {
     path: ['server', 'tokens'],
     description: 'Who may connect: each token is a secret:ALIAS reference with the participant it authenticates.',
@@ -191,12 +191,12 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
   },
   {
     path: ['server', 'restartReadyMs'],
-    description: 'How long `mao serve` waits for the next server of a takeover before it reports that the old one keeps serving, in milliseconds.',
+    description: 'How long `notre serve` waits for the next server of a takeover before it reports that the old one keeps serving, in milliseconds.',
     default: 120_000,
   },
   {
     path: ['fleet', 'enabled'],
-    description: 'Host the fleet coordinator in `mao serve`; then Fleet › Add a machine enrolls the first worker.',
+    description: 'Host the fleet coordinator in `notre serve`; then Fleet › Add a machine enrolls the first worker.',
     default: false,
   },
   { path: ['fleet', 'listen'], description: 'Where the fleet coordinator listens for workers.', default: { host: '127.0.0.1', port: 0 } },

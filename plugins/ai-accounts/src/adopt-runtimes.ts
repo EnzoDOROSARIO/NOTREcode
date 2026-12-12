@@ -47,7 +47,7 @@ const addTurnsRuntimesOn = (agents: Agents) =>
       Effect.gen(function* () {
         const runtimesEnabled = yield* turnRuntimesOnFor(agents, new Set([output.kind]))
         const kernel = yield* Kernel
-        if (output.kind === 'api') return { ...output, runtimesEnabled, next: `mao accounts status ${output.id}` }
+        if (output.kind === 'api') return { ...output, runtimesEnabled, next: `notre accounts status ${output.id}` }
         const signedIn =
           input.profileDir === undefined
             ? false
@@ -55,7 +55,7 @@ const addTurnsRuntimesOn = (agents: Agents) =>
                 Effect.map(status => status.state === 'authenticated'),
                 Effect.orElseSucceed(() => false),
               )
-        return { ...output, runtimesEnabled, next: signedIn ? 'mao models list' : `mao accounts login ${output.id}` }
+        return { ...output, runtimesEnabled, next: signedIn ? 'notre models list' : `notre accounts login ${output.id}` }
       }),
   })
 

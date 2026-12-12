@@ -118,7 +118,7 @@ export const shareLinksOpen = defineOperation({
     /** The viewer's address, for the per-minute view limit; `unknown` when the transport has none. */
     client: Schema.String,
     passphrase: Schema.optionalKey(Schema.String),
-    /** The `mao_share` cookie's grant, from an earlier 303. */
+    /** The `notre_share` cookie's grant, from an earlier 303. */
     grant: Schema.optionalKey(Schema.String),
     /** The live page's own meta refresh: rendered, never counted as a view. */
     refresh: Schema.optionalKey(Schema.Boolean),

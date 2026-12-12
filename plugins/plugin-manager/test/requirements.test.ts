@@ -38,7 +38,7 @@ describe('plugin requirements', () => {
                 id: 'greeter',
                 wanted: '^2.0.0',
                 found: '1.0.0',
-                fix: 'update it: mao plugins update greeter (or install a version matching ^2.0.0)',
+                fix: 'update it: notre plugins update greeter (or install a version matching ^2.0.0)',
               },
             ])
             assert.notProperty((yield* readJson(path.join(dirs.home, 'plugins.lock.json'))).plugins, 'fan')
@@ -85,7 +85,7 @@ describe('plugin requirements', () => {
             // The dependents check still sees a ranged requirement.
             const dependents = yield* Effect.flip(kernel.invoke(pluginsDisable, { id: 'greeter' }))
             assert.strictEqual(dependents._tag, 'PluginRequirementsMissing')
-            assert.include(dependents.hint, 'mao plugins disable fan')
+            assert.include(dependents.hint, 'notre plugins disable fan')
           }),
         })
       }).pipe(Effect.provide(NodeServices.layer)),
@@ -107,7 +107,7 @@ describe('plugin requirements', () => {
         yield* writeFixture({
           directory: tooling,
           id: 'tooling',
-          manifest: { requires: { resources: { binaries: ['mao-fake-tool'], env: ['MAO_FAKE_KEY'], memoryMb: 1 } }, placement: 'worker' },
+          manifest: { requires: { resources: { binaries: ['notre-fake-tool'], env: ['NOTRE_FAKE_KEY'], memoryMb: 1 } }, placement: 'worker' },
         })
         yield* writeFixture({ directory: huge, id: 'huge', manifest: { requires: { resources: { memoryMb: 100_000_000 } } } })
 
@@ -123,8 +123,8 @@ describe('plugin requirements', () => {
             assert.deepStrictEqual(
               missing.missing.map(item => [item.kind, item.id, item.wanted, item.found]),
               [
-                ['resource', 'binary:mao-fake-tool', 'on PATH', 'missing'],
-                ['resource', 'env:MAO_FAKE_KEY', 'set', 'not set'],
+                ['resource', 'binary:notre-fake-tool', 'on PATH', 'missing'],
+                ['resource', 'env:NOTRE_FAKE_KEY', 'set', 'not set'],
               ],
             )
             assert.notInclude(
@@ -137,11 +137,11 @@ describe('plugin requirements', () => {
 
         // With both present it installs, and the variable's value never reaches the output.
         yield* fs.makeDirectory(bin, { recursive: true })
-        yield* fs.writeFileString(path.join(bin, 'mao-fake-tool'), '#!/bin/sh\nexit 0\n')
-        yield* fs.chmod(path.join(bin, 'mao-fake-tool'), 0o755)
+        yield* fs.writeFileString(path.join(bin, 'notre-fake-tool'), '#!/bin/sh\nexit 0\n')
+        yield* fs.chmod(path.join(bin, 'notre-fake-tool'), 0o755)
         yield* session({
           home: dirs.home,
-          env: { PATH: bin, MAO_FAKE_KEY: 'sekrit-value' },
+          env: { PATH: bin, NOTRE_FAKE_KEY: 'sekrit-value' },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const installed = yield* kernel.invoke(pluginsInstall, { source: tooling, grant: ['trusted'] })

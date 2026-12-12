@@ -9,4 +9,4 @@ File and shell tools (read, write, edit, patch, glob, grep, shell) scoped to the
 ## Use cases
 
 1. **Let an agent edit code safely**: edits go through `fs.edit` / `fs.applyPatch` with approvals; shell commands run under the approval mode you chose.
-2. **Switch approval mode**: `mao mode auto-edit` lets edits through and still asks before shell commands.
+2. **Switch approval mode**: `notre mode auto-edit` lets edits through and still asks before shell commands.

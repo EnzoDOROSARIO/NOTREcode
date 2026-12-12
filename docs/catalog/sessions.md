@@ -7,7 +7,7 @@ A searchable local archive of your Claude Code, Codex, opencode and pi sessions 
 
 ## Use cases
 
-1. **Find that Claude Code session**: `mao sessions search "migration"` searches every harness at once.
+1. **Find that Claude Code session**: `notre sessions search "migration"` searches every harness at once.
 2. **Import a session as a thread**: `sessions.import` continues an old Codex session in NOTREcode.
 
 ## Key settings

@@ -7,11 +7,11 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { recordOutput } from './harness.ts'
 
 /**
- * Two real `mao serve` processes, one loopback relay, neither with a public URL: B publishes the `relay://` address
- * `mao relay status` prints as its `federation.publicUrl`, A pairs with it through the documented peer path
- * (`mao devices pair --peer` here, `mao relay pair --link` there) and reaches B's federation app over the relay.
+ * Two real `notre serve` processes, one loopback relay, neither with a public URL: B publishes the `relay://` address
+ * `notre relay status` prints as its `federation.publicUrl`, A pairs with it through the documented peer path
+ * (`notre devices pair --peer` here, `notre relay pair --link` there) and reaches B's federation app over the relay.
  *
- * The sibling `relay-peers.system.test.ts` runs the same pairing in this process, against a stand-in for `mao serve`;
+ * The sibling `relay-peers.system.test.ts` runs the same pairing in this process, against a stand-in for `notre serve`;
  * this one boots the production CLI wiring on both sides, so the relay client and host paths a user gets are the ones
  * under test. The control case pins what the relay address is for: with a direct host record nothing answers, A cannot
  * read the same thread while both installations stay healthy.
@@ -25,7 +25,7 @@ const marker = 'seeded on B, read from A over one relay'
 /** B is the person at the served installation, A the one reading: two participant ids only one side has. */
 const ownerOfB = 'owner-b'
 
-/** The slice of `mao threads messages --json` this test reads, decoded rather than asserted. */
+/** The slice of `notre threads messages --json` this test reads, decoded rather than asserted. */
 const Page = Schema.Struct({
   messages: Schema.Array(
     Schema.Struct({
@@ -37,7 +37,7 @@ const Page = Schema.Struct({
 })
 
 /**
- * The two settings a run can move under an installation: the port `mao serve` binds, and the address its host record
+ * The two settings a run can move under an installation: the port `notre serve` binds, and the address its host record
  * names. `freePort` releases the port it hands out, so another process on a busy machine can take it before the bind
  * lands; a serving attempt that loses it picks the next free one, and `writeConfig` writes the values as they stand.
  */
@@ -84,7 +84,7 @@ const configOf = (options: {
   plugins: { builtin: { relay: { enabled: true, config: { url: options.relayUrl } } } },
 })
 
-/** The settings file the next `mao` process on this installation reads, written from the values as they stand. */
+/** The settings file the next `notre` process on this installation reads, written from the values as they stand. */
 const writeConfig = (installation: Installation) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -102,8 +102,8 @@ const writeConfig = (installation: Installation) =>
     )
   })
 
-/** One `mao` command as a user runs it: a real process on an installation's home, its whole output captured. */
-const mao = (options: { readonly installation: Installation; readonly args: ReadonlyArray<string> }) =>
+/** One `notre` command as a user runs it: a real process on an installation's home, its whole output captured. */
+const notre = (options: { readonly installation: Installation; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const path = yield* Path.Path
@@ -128,14 +128,14 @@ const mao = (options: { readonly installation: Installation; readonly args: Read
     )
   })
 
-/** How many fresh ports one `mao serve` may lose before the failure is the test's own: each loss is another process's bind. */
+/** How many fresh ports one `notre serve` may lose before the failure is the test's own: each loss is another process's bind. */
 const serveAttempts = 3
 
 /**
- * `mao serve` on one home: answers the address it printed and stays up until the test's scope closes.
+ * `notre serve` on one home: answers the address it printed and stays up until the test's scope closes.
  *
  * A child that exits before it announces is what a busy machine causes: `freePort` released the port it handed out, and
- * the bind that follows finds another process there, so `mao serve` dies on `EADDRINUSE` with no address line. Each
+ * the bind that follows finds another process there, so `notre serve` dies on `EADDRINUSE` with no address line. Each
  * attempt writes the next free port into the settings and starts over; an attempt still dead on the last try fails the
  * test with the child's own stderr, at once, rather than waiting out the budget on an answer that never comes.
  */
@@ -175,13 +175,13 @@ const serve = (installation: Installation) =>
         yield* writeConfig(installation)
       }
     }
-    return yield* Effect.die(`mao serve on ${installation.home} announced no address: ${lastStderr}`)
+    return yield* Effect.die(`notre serve on ${installation.home} announced no address: ${lastStderr}`)
   })
 
 /**
- * Both installations on their own home, served by their own `mao serve`, paired through the loopback relay, with one
+ * Both installations on their own home, served by their own `notre serve`, paired through the loopback relay, with one
  * thread on B shared to A and accepted there. `publish` decides what B's host record names: the `relay://` address
- * `mao relay status` prints (behind NAT), or a direct address nothing answers (the control).
+ * `notre relay status` prints (behind NAT), or a direct address nothing answers (the control).
  */
 const session = (options: {
   readonly root: string
@@ -214,10 +214,10 @@ const session = (options: {
     /** One command on one installation, rendered into the transcript when the caller keeps one. */
     const run = (who: 'A' | 'B', installation: Installation, args: ReadonlyArray<string>, record = true) =>
       Effect.gen(function* () {
-        const result = yield* mao({ installation, args })
+        const result = yield* notre({ installation, args })
         if (record)
           options.transcript?.push(
-            `[${who}] $ mao ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${result.exitCode === 0 ? result.stdout : `${result.stdout}${result.stderr}`}`,
+            `[${who}] $ notre ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${result.exitCode === 0 ? result.stdout : `${result.stdout}${result.stderr}`}`,
           )
         return result
       })
@@ -242,7 +242,7 @@ const session = (options: {
     const pairing = yield* run('B', b, ['devices', 'pair', '--peer', '--json'])
     assert.strictEqual(pairing.exitCode, 0, pairing.stderr)
     const link = /"link":\s*"([^"]+)"/.exec(pairing.stdout)?.[1] ?? assert.fail(pairing.stdout)
-    assert.match(link, /^mao-relay-pair:#relay=/)
+    assert.match(link, /^notre-relay-pair:#relay=/)
 
     const paired = yield* run('A', a, ['relay', 'pair', '--link', link, '--name', 'laptop-a'])
     assert.strictEqual(paired.exitCode, 0, paired.stderr)
@@ -277,10 +277,10 @@ const session = (options: {
     const invitation = shared.stdout.split('\n')[0] ?? assert.fail(shared.stdout)
     const accepted = yield* run('A', a, ['accept', invitation])
     assert.strictEqual(accepted.exitCode, 0, accepted.stderr)
-    // The block `mao accept` prints starts with the resource id, whole; the facts below it are aligned rows, and a host
+    // The block `notre accept` prints starts with the resource id, whole; the facts below it are aligned rows, and a host
     // address longer than the row's room wraps under its own column. Read the capability it stored instead.
     const [resource] = accepted.stdout.trim().split('\n')
-    assert.match(resource ?? '', /^mao:\/\/[1-9A-HJ-NP-Za-km-z]+\/thread\/[0-9a-f-]{36}$/)
+    assert.match(resource ?? '', /^notre:\/\/[1-9A-HJ-NP-Za-km-z]+\/thread\/[0-9a-f-]{36}$/)
     const held = yield* run('A', a, ['ops', 'run', 'capabilities.list', '{}'])
     assert.strictEqual(held.exitCode, 0, held.stderr)
     const acceptedUrl = /"host":\s*"([^"]+)"/.exec(held.stdout)?.[1] ?? assert.fail(held.stdout)
@@ -290,7 +290,7 @@ const session = (options: {
     return { a, b, deviceId, didB: didB ?? '', didOfA, pairId, peerUrl, publishedUrl, resource: resource ?? '', secret, threadId, run }
   })
 
-describe('two real mao serve processes federate through one relay', () => {
+describe('two real notre serve processes federate through one relay', () => {
   it.live(
     'B publishes the relay address `relay status` prints, A pairs with it there and reads the thread B shared',
     () =>
@@ -345,7 +345,7 @@ describe('two real mao serve processes federate through one relay', () => {
         yield* recordOutput({
           name: 'relay-serve-peer',
           command:
-            'two mao serve processes, one loopback relay, no public URL: mao relay status (B) / mao devices pair --peer (B) / mao relay pair (A) / mao share (B) / mao accept (A) / mao threads messages (A)',
+            'two notre serve processes, one loopback relay, no public URL: notre relay status (B) / notre devices pair --peer (B) / notre relay pair (A) / notre share (B) / notre accept (A) / notre threads messages (A)',
           text: transcript.join('\n').replace(/"qr": "[^"]*"/u, '"qr": "<terminal QR code of the link>"'),
           replace: [
             // The relay's own address, in each spelling the transcript carries it in.
@@ -360,7 +360,7 @@ describe('two real mao serve processes federate through one relay', () => {
             [deviceId, '<device>'],
             // Full values before the shorter forms the same ones appear as: the link carries the did percent-encoded.
             [encodeURIComponent(didB), encodeURIComponent('did:key:<B installation>')],
-            [resource, 'mao://<B installation>/thread/<thread>'],
+            [resource, 'notre://<B installation>/thread/<thread>'],
             [didOfA, 'did:key:<A participant>'],
             [didB, 'did:key:<B installation>'],
             [threadId, '<thread>'],
@@ -369,7 +369,7 @@ describe('two real mao serve processes federate through one relay', () => {
           ],
         })
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Two `mao serve` processes from source and fifteen CLI processes, each booting a runtime on its own home: ~50 s
+    // Two `notre serve` processes from source and fifteen CLI processes, each booting a runtime on its own home: ~50 s
     // idle, and 112 s when the machine is shared with other checkouts' suites (measured alone at load 30, 16 cores,
     // 2026-11-30). The gates run it beside five other process-spawning files, so the budget carries that whole slack.
     300_000,
@@ -403,7 +403,7 @@ describe('two real mao serve processes federate through one relay', () => {
           assert.include(status.stdout, relay.wsUrl, `${who} is still configured for the relay`)
         }
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Its own two `mao serve` processes, the same pairing, and twelve CLI processes on their own homes: ~40 s idle, and
+    // Its own two `notre serve` processes, the same pairing, and twelve CLI processes on their own homes: ~40 s idle, and
     // 83 s measured alone at load 30 on 16 cores (2026-11-30), beside the same five files in a gate run.
     300_000,
   )

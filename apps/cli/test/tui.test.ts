@@ -3,15 +3,15 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { runCliIn, scratch } from './harness.ts'
 
-describe('mao tui and cli.defaultInterface', () => {
+describe('notre tui and cli.defaultInterface', () => {
   it.live(
-    '`mao tui` is a command with the TUI flags, and cli.defaultInterface is a validated setting',
+    '`notre tui` is a command with the TUI flags, and cli.defaultInterface is a validated setting',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
-        const help = yield* mao('tui', '--help')
+        const help = yield* notre('tui', '--help')
         assert.isTrue(help.success, help.output)
         for (const flag of ['--url', '--token-env', '--color', '--mouse', '--hot']) assert.include(help.stdout, flag)
 
@@ -26,14 +26,14 @@ describe('mao tui and cli.defaultInterface', () => {
         assert.include(both.failure?.message ?? '', '--hot', 'the refusal names the flag it cannot honour')
         assert.include(both.failure?.hint ?? '', '--url', 'the hint names the flag to drop')
 
-        const set = yield* mao('config', 'set', 'cli.defaultInterface', 'tui')
+        const set = yield* notre('config', 'set', 'cli.defaultInterface', 'tui')
         assert.isTrue(set.success, set.output)
-        const read = yield* mao('config', 'get', 'cli.defaultInterface', '--json')
+        const read = yield* notre('config', 'get', 'cli.defaultInterface', '--json')
         assert.include(read.stdout, '"tui"')
-        const invalid = yield* mao('config', 'set', 'cli.defaultInterface', 'gui')
+        const invalid = yield* notre('config', 'set', 'cli.defaultInterface', 'gui')
         assert.isFalse(invalid.success)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Five in-process `mao` commands, each reading and writing the installation config.
+    // Five in-process `notre` commands, each reading and writing the installation config.
     10_000,
   )
 
@@ -42,19 +42,19 @@ describe('mao tui and cli.defaultInterface', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
-        const help = yield* mao('tui', '--help')
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const help = yield* notre('tui', '--help')
         assert.include(help.stdout, '--no-mouse')
-        const mouseDefault = yield* mao('config', 'get', 'tui.mouse', '--json')
+        const mouseDefault = yield* notre('config', 'get', 'tui.mouse', '--json')
         assert.include(mouseDefault.stdout, 'true')
-        const mouseOff = yield* mao('config', 'set', 'tui.mouse', 'false')
+        const mouseOff = yield* notre('config', 'set', 'tui.mouse', 'false')
         assert.isTrue(mouseOff.success, mouseOff.output)
-        const mouseRead = yield* mao('config', 'get', 'tui.mouse', '--json')
+        const mouseRead = yield* notre('config', 'get', 'tui.mouse', '--json')
         assert.include(mouseRead.stdout, 'false')
-        const mouseInvalid = yield* mao('config', 'set', 'tui.mouse', 'sometimes')
+        const mouseInvalid = yield* notre('config', 'set', 'tui.mouse', 'sometimes')
         assert.isFalse(mouseInvalid.success)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Five in-process `mao` commands, each reading and writing the installation config.
+    // Five in-process `notre` commands, each reading and writing the installation config.
     10_000,
   )
 })

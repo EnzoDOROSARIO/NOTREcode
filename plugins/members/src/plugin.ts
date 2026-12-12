@@ -177,7 +177,9 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
       const orgOf = (snapshot: Snapshot, id: string): Effect.Effect<Org, MembersFailure> => {
         const found = snapshot.orgs.find(org => org.id === id)
         return found === undefined
-          ? Effect.fail(failure('not-found', `no organization ${id}`, 'List organizations with `mao orgs list`, or create one with `mao orgs create <id>`.'))
+          ? Effect.fail(
+              failure('not-found', `no organization ${id}`, 'List organizations with `notre orgs list`, or create one with `notre orgs create <id>`.'),
+            )
           : Effect.succeed(found)
       }
 
@@ -195,7 +197,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               failure(
                 'forbidden',
                 `${subject} is not an owner or admin of ${org}`,
-                `Ask an owner of ${org} to run this, or to make you an admin (mao members update ${org} ${subject} --role admin).`,
+                `Ask an owner of ${org} to run this, or to make you an admin (notre members update ${org} ${subject} --role admin).`,
               ),
             )
       const requireOwner = (snapshot: Snapshot, org: string, subject: string) =>
@@ -206,7 +208,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
         isMember(snapshot, org, subject)
           ? Effect.void
           : Effect.fail(
-              failure('forbidden', `${subject} is not a member of ${org}`, `Ask an owner or admin of ${org} for an invitation (mao members invite ${org}).`),
+              failure('forbidden', `${subject} is not a member of ${org}`, `Ask an owner or admin of ${org} for an invitation (notre members invite ${org}).`),
             )
 
       const roleExists = (snapshot: Snapshot, org: string, role: string) =>
@@ -218,7 +220,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               failure(
                 'invalid',
                 `${org} has no role ${role}`,
-                `Use owner, admin, member, commenter or viewer, or define it first: mao orgs roles set ${org} ${role} --operations 'messages.*'.`,
+                `Use owner, admin, member, commenter or viewer, or define it first: notre orgs roles set ${org} ${role} --operations 'messages.*'.`,
               ),
             )
 
@@ -235,12 +237,16 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             failure(
               'invalid',
               `a reporting line belongs to the organization-wide membership, not to project ${line.project}`,
-              `Drop --project: mao members update ${line.org} ${line.participant} --role <role> --reports-to ${line.reportsTo}.`,
+              `Drop --project: notre members update ${line.org} ${line.participant} --role <role> --reports-to ${line.reportsTo}.`,
             ),
           )
         if (line.reportsTo === line.participant)
           return Effect.fail(
-            failure('invalid', `${line.participant} cannot report to themself`, `Name another member of ${line.org}; mao members list ${line.org} lists them.`),
+            failure(
+              'invalid',
+              `${line.participant} cannot report to themself`,
+              `Name another member of ${line.org}; notre members list ${line.org} lists them.`,
+            ),
           )
         const manager = line.snapshot.memberships.find(row => row.org === line.org && row.participant === line.reportsTo && row.project === null)
         if (manager === undefined)
@@ -248,7 +254,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             failure(
               'not-found',
               `${line.reportsTo} is not a member of ${line.org}`,
-              `Add them first: mao members add ${line.org} ${line.reportsTo} --role member.`,
+              `Add them first: notre members add ${line.org} ${line.reportsTo} --role member.`,
             ),
           )
         const chain = Policy.reportingChain({ snapshot: line.snapshot, org: line.org, from: line.reportsTo })
@@ -258,7 +264,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
           failure(
             'invalid',
             `${line.participant} → ${line.reportsTo} would close a reporting cycle: ${[line.participant, ...chain.slice(0, loop + 1)].join(' → ')}`,
-            `Point ${line.reportsTo}'s line elsewhere first: mao members update ${line.org} ${line.reportsTo} --role ${manager.role} --reports-to <participant>.`,
+            `Point ${line.reportsTo}'s line elsewhere first: notre members update ${line.org} ${line.reportsTo} --role ${manager.role} --reports-to <participant>.`,
           ),
         )
       }
@@ -276,7 +282,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
         failure(
           'last-owner',
           `${target} is the sole owner of ${org}`,
-          `Make someone else an owner first (mao members update ${org} <participant> --role owner), or remove the organization (mao orgs remove ${org} --yes).`,
+          `Make someone else an owner first (notre members update ${org} <participant> --role owner), or remove the organization (notre orgs remove ${org} --yes).`,
         )
       /** Stores a membership; a refused demotion of the last owner (also one raced by another process) fails with its recovery. */
       const storeMembership = (membership: Membership) =>
@@ -331,7 +337,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             return yield* failure(
               'not-found',
               `no thread ${options_.thread}`,
-              'List threads with `mao threads list`; the id may belong to another installation.',
+              'List threads with `notre threads list`; the id may belong to another installation.',
             )
           const setting = Policy.settingOf({ snapshot: options_.snapshot, thread: facts, defaultVisibility })
           const decide = { snapshot: options_.snapshot, subject: options_.subject, installationOwners, thread: facts, defaultVisibility }
@@ -389,7 +395,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
        */
       const unsignShare = (options: { readonly thread: string; readonly participant?: string | undefined }) =>
         Effect.gen(function* () {
-          if (!options.thread.startsWith('mao://')) return 0
+          if (!options.thread.startsWith('notre://')) return 0
           const kernel = yield* Kernel
           const live = (yield* liveShares(options.thread)).filter(row => options.participant === undefined || row.grantee === options.participant)
           // One revocation at a time: the first failure names itself instead of racing the others.
@@ -402,7 +408,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   failure(
                     'invalid',
                     `the capability behind the share of ${share.resource} with ${share.grantee} could not be revoked`,
-                    'Retry; if it keeps failing, revoke it by hand with `mao shares revoke <id>`, then share again.',
+                    'Retry; if it keeps failing, revoke it by hand with `notre shares revoke <id>`, then share again.',
                   ),
                 ),
               )
@@ -425,7 +431,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
       }) =>
         Effect.gen(function* () {
           const operations = peerOperationsOf(options.granted)
-          if (!options.thread.startsWith('mao://') || !options.participant.startsWith('did:key:') || operations.length === 0) return
+          if (!options.thread.startsWith('notre://') || !options.participant.startsWith('did:key:') || operations.length === 0) return
           const kernel = yield* Kernel
           if (Option.isNone(yield* Effect.option(kernel.operation('capabilities.grant')))) return
           // Renewing or narrowing a share revokes the capability it replaces first, so the wider one never outlives it;
@@ -443,7 +449,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 failure(
                   'invalid',
                   `the capability carrying the share of ${options.thread} with ${options.participant} could not be signed`,
-                  'Check that the federation plugin is enabled and its key is loadable (`mao doctor`), then share again.',
+                  'Check that the federation plugin is enabled and its key is loadable (`notre doctor`), then share again.',
                 ),
               ),
             )
@@ -526,10 +532,10 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   return yield* failure(
                     'forbidden',
                     `${subject} may not create organizations`,
-                    'Only an owner of this installation or of an existing organization creates one; ask them to run `mao orgs create`.',
+                    'Only an owner of this installation or of an existing organization creates one; ask them to run `notre orgs create`.',
                   )
                 if (snapshot.orgs.some(org => org.id === input.id))
-                  return yield* failure('conflict', `organization ${input.id} exists already`, `Pick another id, or see it with mao orgs get ${input.id}.`)
+                  return yield* failure('conflict', `organization ${input.id} exists already`, `Pick another id, or see it with notre orgs get ${input.id}.`)
                 const at = yield* now
                 const org: Org = { id: input.id, name: input.name ?? input.id, isDefault: snapshot.orgs.length === 0, createdBy: subject, createdAt: at }
                 const candidates = yield* knownCandidates
@@ -603,7 +609,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 yield* requireHuman({
                   participant: who.participant,
                   action: `put the project ${input.project} under ${input.org}`,
-                  hint: `Ask the person to run \`mao orgs projects add ${input.org} ${input.project}\` themselves.`,
+                  hint: `Ask the person to run \`notre orgs projects add ${input.org} ${input.project}\` themselves.`,
                 })
                 const snapshot = yield* fresh
                 const org = yield* orgOf(snapshot, input.org)
@@ -625,7 +631,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 yield* requireHuman({
                   participant: who.participant,
                   action: `take the project ${input.project} out of ${input.org}`,
-                  hint: `Ask the person to run \`mao orgs projects remove ${input.org} ${input.project}\` themselves.`,
+                  hint: `Ask the person to run \`notre orgs projects remove ${input.org} ${input.project}\` themselves.`,
                 })
                 const snapshot = yield* fresh
                 const org = yield* orgOf(snapshot, input.org)
@@ -656,7 +662,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 yield* requireHuman({
                   participant: who.participant,
                   action: `define the role ${input.name} in ${input.org}`,
-                  hint: `Ask the person to run \`mao orgs roles set ${input.org} ${input.name}\` themselves and name the operations it allows.`,
+                  hint: `Ask the person to run \`notre orgs roles set ${input.org} ${input.name}\` themselves and name the operations it allows.`,
                 })
                 const snapshot = yield* fresh
                 const org = yield* orgOf(snapshot, input.org)
@@ -682,7 +688,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 yield* requireHuman({
                   participant: who.participant,
                   action: `remove the role ${input.name} from ${input.org}`,
-                  hint: `Ask the person to run \`mao orgs roles remove ${input.org} ${input.name}\` themselves.`,
+                  hint: `Ask the person to run \`notre orgs roles remove ${input.org} ${input.name}\` themselves.`,
                 })
                 const snapshot = yield* fresh
                 const org = yield* orgOf(snapshot, input.org)
@@ -692,7 +698,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   return yield* failure(
                     'conflict',
                     `${holders.length} member(s) of ${org.id} hold role ${input.name}`,
-                    `Give them another role first (mao members update ${org.id} <participant> --role member).`,
+                    `Give them another role first (notre members update ${org.id} <participant> --role member).`,
                   )
                 return { org: org.id, name: input.name, removed: yield* store.removeRole({ org: org.id, name: input.name }) }
               }),
@@ -723,7 +729,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 yield* requireHuman({
                   participant: who.participant,
                   action: `add a member to ${input.org}`,
-                  hint: `Ask the person to run \`mao members add ${input.org} ${input.participant} --role ${input.role}\` themselves.`,
+                  hint: `Ask the person to run \`notre members add ${input.org} ${input.participant} --role ${input.role}\` themselves.`,
                 })
                 const snapshot = yield* fresh
                 const org = yield* orgOf(snapshot, input.org)
@@ -733,7 +739,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   return yield* failure(
                     'forbidden',
                     `${org.id} hires agents with an owner's approval`,
-                    `File the request with \`mao members hire ${org.id} ${input.participant} --role ${input.role}\`; an owner answers it with \`mao members decide <request> --allow --yes\`.`,
+                    `File the request with \`notre members hire ${org.id} ${input.participant} --role ${input.role}\`; an owner answers it with \`notre members decide <request> --allow --yes\`.`,
                   )
                 const project = input.project ?? null
                 const existing = Policy.membershipOf(snapshot, { org: org.id, subject: input.participant, project })
@@ -771,7 +777,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 yield* requireHuman({
                   participant: who.participant,
                   action: `change the role of a member of ${input.org}`,
-                  hint: `Ask the person to run \`mao members update ${input.org} ${input.participant} --role ${input.role}\` themselves.`,
+                  hint: `Ask the person to run \`notre members update ${input.org} ${input.participant} --role ${input.role}\` themselves.`,
                 })
                 const snapshot = yield* fresh
                 const org = yield* orgOf(snapshot, input.org)
@@ -783,7 +789,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   return yield* failure(
                     'not-found',
                     `${input.participant} is not a member of ${org.id}${project === null ? '' : ` in project ${project}`}`,
-                    `Add them first: mao members add ${org.id} ${input.participant} --role ${input.role}.`,
+                    `Add them first: notre members add ${org.id} ${input.participant} --role ${input.role}.`,
                   )
                 yield* guardOwnerChange({
                   snapshot,
@@ -813,7 +819,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   yield* requireHuman({
                     participant: who.participant,
                     action: `remove ${input.participant} from ${input.org}`,
-                    hint: `Ask the person to run \`mao members remove ${input.org} ${input.participant} --yes\` themselves.`,
+                    hint: `Ask the person to run \`notre members remove ${input.org} ${input.participant} --yes\` themselves.`,
                   })
                   yield* requireAdmin(snapshot, org.id, who.subject.id)
                 }
@@ -847,7 +853,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 yield* requireHuman({
                   participant: who.participant,
                   action: `invite someone to ${input.org}`,
-                  hint: `Ask the person to run \`mao members invite ${input.org} --role ${input.role}\` themselves.`,
+                  hint: `Ask the person to run \`notre members invite ${input.org} --role ${input.role}\` themselves.`,
                 })
                 const snapshot = yield* fresh
                 const org = yield* orgOf(snapshot, input.org)
@@ -895,7 +901,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 const snapshot = yield* fresh
                 const invitation = yield* store.invitation({ id: input.id })
                 if (invitation === undefined)
-                  return yield* failure('not-found', `no invitation ${input.id}`, 'List invitations with `mao members invitations <org>`.')
+                  return yield* failure('not-found', `no invitation ${input.id}`, 'List invitations with `notre members invitations <org>`.')
                 yield* requireAdmin(snapshot, invitation.org, who.subject.id)
                 const at = yield* now
                 yield* store.revokeInvitation({ id: invitation.id, at })
@@ -914,7 +920,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 const unusable = failure(
                   'expired',
                   'this invitation code is unknown, used, revoked or expired',
-                  'Ask the person who invited you for a new code (mao members invite <org>).',
+                  'Ask the person who invited you for a new code (notre members invite <org>).',
                 )
                 if (invitation === undefined) return yield* unusable
                 const at = yield* now
@@ -986,13 +992,13 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               Effect.gen(function* () {
                 const who = yield* caller
                 const facts = yield* access.factsOf(input.thread)
-                if (facts === undefined) return yield* failure('not-found', `no thread ${input.thread}`, 'List threads with `mao threads list`.')
+                if (facts === undefined) return yield* failure('not-found', `no thread ${input.thread}`, 'List threads with `notre threads list`.')
                 const at = yield* now
                 if (input.until !== undefined && input.with === undefined)
                   return yield* failure(
                     'invalid',
                     `a deadline belongs to a share with someone, and ${facts.id} names none`,
-                    `Name the participant whose rights end: \`mao threads share ${facts.id} --with <participant> --until <ms>\`.`,
+                    `Name the participant whose rights end: \`notre threads share ${facts.id} --with <participant> --until <ms>\`.`,
                   )
                 if (input.until !== undefined) {
                   const problem = ShareUntil.problem({ until: input.until, now: at })
@@ -1000,7 +1006,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     return yield* failure(
                       'invalid',
                       problem,
-                      `Pass the deadline as ms since the epoch, later than now and within seven days: \`mao threads share ${facts.id} --with <participant> --until ${at + 60 * 60_000}\`.`,
+                      `Pass the deadline as ms since the epoch, later than now and within seven days: \`notre threads share ${facts.id} --with <participant> --until ${at + 60 * 60_000}\`.`,
                     )
                 }
                 if (input.with === undefined) yield* store.setVisibility({ thread: facts.id, visibility: 'shared', by: who.subject.id, at })
@@ -1032,7 +1038,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               Effect.gen(function* () {
                 const who = yield* caller
                 const facts = yield* access.factsOf(input.thread)
-                if (facts === undefined) return yield* failure('not-found', `no thread ${input.thread}`, 'List threads with `mao threads list`.')
+                if (facts === undefined) return yield* failure('not-found', `no thread ${input.thread}`, 'List threads with `notre threads list`.')
                 const at = yield* now
                 if (input.with === undefined) {
                   yield* store.setVisibility({ thread: facts.id, visibility: 'private', by: who.subject.id, at })
@@ -1060,10 +1066,10 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   return yield* failure(
                     'forbidden',
                     `${who.participant.id} is not a person, and only a person decides who approves agent changes on ${input.thread}`,
-                    `Ask the user to choose it in Share, or to run \`mao threads approvals set ${input.thread} --policy ${input.policy}\` themselves.`,
+                    `Ask the user to choose it in Share, or to run \`notre threads approvals set ${input.thread} --policy ${input.policy}\` themselves.`,
                   )
                 const facts = yield* access.factsOf(input.thread)
-                if (facts === undefined) return yield* failure('not-found', `no thread ${input.thread}`, 'List threads with `mao threads list`.')
+                if (facts === undefined) return yield* failure('not-found', `no thread ${input.thread}`, 'List threads with `notre threads list`.')
                 yield* store.setApprovals({ thread: facts.id, policy: input.policy, by: who.subject.id, at: yield* now })
                 return yield* threadAccess({ thread: facts.id, snapshot: yield* fresh, subject: who.subject.id })
               }),
@@ -1077,7 +1083,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               Effect.gen(function* () {
                 const who = yield* caller
                 const facts = yield* access.factsOf(input.thread)
-                if (facts === undefined) return yield* failure('not-found', `no thread ${input.thread}`, 'List threads with `mao threads list`.')
+                if (facts === undefined) return yield* failure('not-found', `no thread ${input.thread}`, 'List threads with `notre threads list`.')
                 const rights = rightsOn({ snapshot: yield* access.current, subject: who.subject.id, facts })
                 if (rights.includes('steer'))
                   return yield* failure(
@@ -1127,17 +1133,17 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   return yield* failure(
                     'not-found',
                     `no request ${input.request}`,
-                    'List the requests waiting here with `mao threads requests`, or ask again with `mao threads request <thread>`.',
+                    'List the requests waiting here with `notre threads requests`, or ask again with `notre threads request <thread>`.',
                   )
                 if (request.status !== 'pending')
                   return yield* failure(
                     'conflict',
                     `request ${request.id} was already ${request.status}`,
-                    'A request is decided once; ask again with `mao threads request <thread> --kind steer` if the rights are still needed.',
+                    'A request is decided once; ask again with `notre threads request <thread> --kind steer` if the rights are still needed.',
                   )
                 const facts = yield* access.factsOf(request.thread)
                 if (facts === undefined)
-                  return yield* failure('not-found', `no thread ${request.thread}`, 'List threads with `mao threads list`; the thread may be gone.')
+                  return yield* failure('not-found', `no thread ${request.thread}`, 'List threads with `notre threads list`; the thread may be gone.')
                 if (!decidesShares({ snapshot: yield* access.current, subject: who.subject.id, facts }))
                   return yield* failure(
                     'forbidden',
@@ -1148,7 +1154,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 if (!input.allow) {
                   const denied = yield* shares.requests.decide({ id: request.id, by: who.subject.id, at, until: undefined })
                   if (denied === undefined)
-                    return yield* failure('conflict', `request ${request.id} was decided meanwhile`, 'Read it again with `mao threads requests`.')
+                    return yield* failure('conflict', `request ${request.id} was decided meanwhile`, 'Read it again with `notre threads requests`.')
                   return denied
                 }
                 const until = ShareUntil.deadline({ now: at, minutes: ShareUntil.minutes(input.minutes ?? request.minutes) })
@@ -1163,7 +1169,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 })
                 const allowed = yield* shares.requests.decide({ id: request.id, by: who.subject.id, at, until })
                 if (allowed === undefined)
-                  return yield* failure('conflict', `request ${request.id} was decided meanwhile`, 'Read it again with `mao threads requests`.')
+                  return yield* failure('conflict', `request ${request.id} was decided meanwhile`, 'Read it again with `notre threads requests`.')
                 return allowed
               }),
             ),
@@ -1199,7 +1205,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                           audienceUnsupported(
                             request.audience._tag,
                             `${request.audience._tag} resolves to nobody membership knows here`,
-                            'Name an explicit participant, or ask an owner or admin to add the people who should hear about it (mao members add <org> <participant>).',
+                            'Name an explicit participant, or ask an owner or admin to add the people who should hear about it (notre members add <org> <participant>).',
                           ),
                         )
                       if (MembershipAudience.overflow(recipients))
@@ -1233,7 +1239,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                             audienceUnsupported(
                               'Thread',
                               `no thread ${threadId} here, so its readers cannot be resolved`,
-                              'List threads with `mao threads list`; a thread id from another installation reaches its own readers there.',
+                              'List threads with `notre threads list`; a thread id from another installation reaches its own readers there.',
                             ),
                           )
                         return yield* answered(
@@ -1260,7 +1266,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                             audienceUnsupported(
                               'Deciders',
                               `no thread ${threadId} here, so who may approve in it cannot be resolved`,
-                              'List threads with `mao threads list`; a thread id from another installation asks its own deciders there.',
+                              'List threads with `notre threads list`; a thread id from another installation asks its own deciders there.',
                             ),
                           )
                         return yield* answered(MembershipAudience.deciders({ snapshot, installationOwners, defaultVisibility, thread: facts, starter }))

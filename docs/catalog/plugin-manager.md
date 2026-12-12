@@ -8,6 +8,6 @@ Install, update, remove, enable, disable and configure plugins and packs, with a
 
 ## Use cases
 
-1. **Install a plugin pack**: `mao packs preview` shows what a pack adds and the grants it needs before `packs install`.
-2. **Turn a built-in on or off**: `mao plugins enable backlog`, or the toggle in Settings › Plugins.
+1. **Install a plugin pack**: `notre packs preview` shows what a pack adds and the grants it needs before `packs install`.
+2. **Turn a built-in on or off**: `notre plugins enable backlog`, or the toggle in Settings › Plugins.
 3. **Roll back a bad update**: every version is recorded by hash; `plugins.revert` restores the previous one.

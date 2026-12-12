@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { writeFixtureHome } from '../../../plugins/sessions/test/fixtures.ts'
 import { scratch, withScript } from './harness.ts'
-import { firstId, mao, parityRecorder } from './parity.ts'
+import { firstId, notre, parityRecorder } from './parity.ts'
 import { writeRecording } from './scrub.ts'
 
 /**
@@ -49,20 +49,20 @@ describe('generated commands render like the hand-written ones they replaced', (
         yield* writeFixtureHome(dirs.home)
         yield* fs.makeDirectory(path.join(dirs.project, '.agents', 'skills', 'parity-skill'), { recursive: true })
         yield* fs.writeFileString(path.join(dirs.project, '.agents', 'skills', 'parity-skill', 'SKILL.md'), skill)
-        const eachMao = (args: ReadonlyArray<string>) => mao(dirs, args)
-        const noted = yield* eachMao(['memory', 'note', 'parity note for the render test', '--tags', 'render,parity'])
+        const eachNotre = (args: ReadonlyArray<string>) => notre(dirs, args)
+        const noted = yield* eachNotre(['memory', 'note', 'parity note for the render test', '--tags', 'render,parity'])
         assert.isTrue(noted.success, noted.output)
-        for (const source of ['claude', 'codex', 'opencode', 'pi']) assert.isTrue((yield* eachMao(['sessions', 'enable', source])).success)
+        for (const source of ['claude', 'codex', 'opencode', 'pi']) assert.isTrue((yield* eachNotre(['sessions', 'enable', source])).success)
 
         const capture = Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_RENDER_BASELINE')))
         const directory = path.resolve(import.meta.dirname, '..', 'artifacts', 'render-parity')
         yield* fs.makeDirectory(directory, { recursive: true })
         const mismatches: Array<string> = []
         for (const each of cases) {
-          const result = yield* eachMao(each.args)
+          const result = yield* eachNotre(each.args)
           const threadId = /as thread (\S+):/u.exec(result.stdout)?.[1]
           const text = [
-            `$ mao ${each.args.map(arg => (/\s/u.test(arg) ? `'${arg}'` : arg)).join(' ')}`,
+            `$ notre ${each.args.map(arg => (/\s/u.test(arg) ? `'${arg}'` : arg)).join(' ')}`,
             result.output
               .replaceAll(dirs.home, '<home>')
               .replaceAll(dirs.project, '<project>')
@@ -88,7 +88,7 @@ describe('generated commands render like the hand-written ones they replaced', (
 })
 
 /**
- * The review of `round` waiting for a decision, read out of `mao review list`'s blocks: the id alone on the block's first
+ * The review of `round` waiting for a decision, read out of `notre review list`'s blocks: the id alone on the block's first
  * line, the thread under it, and the status line that says which round it is.
  */
 const pendingReview = (output: string, round: number) => {
@@ -124,10 +124,10 @@ describe('the second wave of retired commands prints what the hand-written ones 
         const parity = yield* parityRecorder(dirs, env)
         const check = parity.check
         // `processes list` and `ps` below start this home's supervisor: stop it before the temporary home goes away.
-        yield* Effect.addFinalizer(() => Effect.ignore(mao(dirs, ['ops', 'run', 'processes.shutdown', '{"confirm":true}'])))
+        yield* Effect.addFinalizer(() => Effect.ignore(notre(dirs, ['ops', 'run', 'processes.shutdown', '{"confirm":true}'])))
 
         yield* check('threads-list-empty', ['threads', 'list'])
-        const created = yield* mao(dirs, ['threads', 'new', 'parity thread'])
+        const created = yield* notre(dirs, ['threads', 'new', 'parity thread'])
         const thread = created.stdout.split('\n')[0] ?? ''
         yield* check('threads-rename', ['threads', 'rename', thread, 'renamed parity thread'])
         yield* check('threads-search', ['threads', 'search', 'turn'])
@@ -137,18 +137,18 @@ describe('the second wave of retired commands prints what the hand-written ones 
         yield* check('threads-archive', ['threads', 'archive', thread])
         yield* check('threads-list', ['threads', 'list'])
         yield* check('threads-list-all', ['threads', 'list', '--all', '--limit', '1'])
-        yield* check('threads-unarchive-env', ['threads', 'unarchive'], { MAO_THREAD_ID: thread })
+        yield* check('threads-unarchive-env', ['threads', 'unarchive'], { NOTRE_THREAD_ID: thread })
         yield* check('threads-archive-missing', ['threads', 'archive', 'no-such-thread'])
 
-        const done = yield* mao(dirs, ['chat', 'new', 'rename hello', '--yes', '--json'], env)
+        const done = yield* notre(dirs, ['chat', 'new', 'rename hello', '--yes', '--json'], env)
         assert.isTrue(done.success, done.output)
         const turn = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ threadId: Schema.String, runId: Schema.String })))(done.stdout)
         yield* dirs.write('notes.txt', 'hello world\n')
-        const parked = yield* mao(dirs, ['chat', 'new', 'rename hello again'], env)
+        const parked = yield* notre(dirs, ['chat', 'new', 'rename hello again'], env)
         assert.isFalse(parked.success, parked.output)
         const runs = Schema.decodeUnknownSync(
           Schema.fromJsonString(Schema.Array(Schema.Struct({ runId: Schema.String, state: Schema.String, threadId: Schema.NullOr(Schema.String) }))),
-        )((yield* mao(dirs, ['runs', 'list', '--json'])).stdout)
+        )((yield* notre(dirs, ['runs', 'list', '--json'])).stdout)
         const waitingRun = runs.find(run => run.state === 'waitingApproval')
         const waiting = waitingRun?.runId ?? '<none>'
 
@@ -158,7 +158,7 @@ describe('the second wave of retired commands prints what the hand-written ones 
         yield* check('runs-list-none', ['runs', 'list', '--kind', 'nope'])
         // Not parity: `runs show` prints the `runs.get` Text report every channel draws now (recorded after the switch).
         yield* check('runs-show', ['runs', 'show', turn.runId])
-        yield* check('runs-show-env', ['runs', 'show'], { MAO_RUN_ID: turn.runId })
+        yield* check('runs-show-env', ['runs', 'show'], { NOTRE_RUN_ID: turn.runId })
         yield* check('runs-pause', ['runs', 'pause', waiting])
         yield* check('runs-reject', ['runs', 'reject', waiting, '--reason', 'not now'])
         // Not parity: `runs approve` shows the call it binds to and asks first, so a pipe without --yes is refused (multiplayer M6).
@@ -168,12 +168,12 @@ describe('the second wave of retired commands prints what the hand-written ones 
         yield* check('runs-resume-cancelled', ['runs', 'resume', waiting])
         yield* check('runs-show-missing', ['runs', 'show', 'no-such-run'])
 
-        const listed = yield* mao(dirs, ['checkpoints', 'list', turn.threadId, '--json'])
+        const listed = yield* notre(dirs, ['checkpoints', 'list', turn.threadId, '--json'])
         const checkpoint = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String }))))(listed.stdout)[0]?.id ?? '<none>'
         yield* check('checkpoints-list', ['checkpoints', 'list', turn.threadId])
-        yield* check('checkpoints-list-env', ['checkpoints', 'list'], { MAO_THREAD_ID: thread })
+        yield* check('checkpoints-list-env', ['checkpoints', 'list'], { NOTRE_THREAD_ID: thread })
         // The baseline starts from a checkpoint id flag: the thread is the command's positional now, so `since` can
-        // resolve the same way (`mao checkpoints diff <thread> --since-message <id>`).
+        // resolve the same way (`notre checkpoints diff <thread> --since-message <id>`).
         yield* check('checkpoints-diff', ['checkpoints', 'diff', '--checkpoint', checkpoint])
 
         yield* check('agents-show', ['agents', 'show', 'default'])
@@ -212,8 +212,8 @@ describe('the second wave of retired commands prints what the hand-written ones 
 
         yield* check('triggers-list-empty', ['triggers', 'list'])
         yield* check('triggers-sources', ['triggers', 'sources'])
-        const thread = (yield* mao(dirs, ['threads', 'new', 'deploy watch'], env)).stdout.split('\n')[0] ?? ''
-        const timer = yield* mao(dirs, ['wake', thread, 'on', 'timer', '30m', '--message', 'Check the deploy.'], env)
+        const thread = (yield* notre(dirs, ['threads', 'new', 'deploy watch'], env)).stdout.split('\n')[0] ?? ''
+        const timer = yield* notre(dirs, ['wake', thread, 'on', 'timer', '30m', '--message', 'Check the deploy.'], env)
         const trigger = /(trg_\w+)/u.exec(timer.stdout)?.[1] ?? '<none>'
         yield* check('triggers-list', ['triggers', 'list'])
         yield* check('triggers-list-thread', ['triggers', 'list', '--thread', thread, '--enabled'])
@@ -225,22 +225,22 @@ describe('the second wave of retired commands prints what the hand-written ones 
         yield* check('triggers-history-all', ['triggers', 'history', '--limit', '5'])
         yield* check('triggers-show-missing', ['triggers', 'show', 'trg_missing'])
 
-        const turn = yield* mao(dirs, ['-p', 'add a greeting file', '--output-format', 'json'], env)
+        const turn = yield* notre(dirs, ['-p', 'add a greeting file', '--output-format', 'json'], env)
         assert.include(turn.stdout, 'error_waiting_review')
-        const listed = pendingReview((yield* mao(dirs, ['review', 'list'], env)).stdout, 1)
+        const listed = pendingReview((yield* notre(dirs, ['review', 'list'], env)).stdout, 1)
         const review = listed.id
         const reviewThread = listed.thread
         yield* check('review-show', ['review', 'show', review])
-        yield* mao(dirs, ['review', 'comment', review, 'greeting.txt:1', 'Capitalize it'], env)
+        yield* notre(dirs, ['review', 'comment', review, 'greeting.txt:1', 'Capitalize it'], env)
         yield* check('review-show-commented', ['review', 'show', review])
         yield* check('review-changes', ['review', 'changes', review, '--text', 'Use title case.'])
-        const second = pendingReview((yield* mao(dirs, ['review', 'list'], env)).stdout, 2).id
+        const second = pendingReview((yield* notre(dirs, ['review', 'list'], env)).stdout, 2).id
         yield* check('review-accept', ['review', 'accept', second])
         yield* check('review-show-accepted', ['review', 'show', second])
         yield* check('review-reject-decided', ['review', 'reject', second, '--reason', 'too late'])
         yield* check('review-show-missing', ['review', 'show', 'no-such-review'])
 
-        const envelope = yield* mao(dirs, ['envelopes', 'create', '--thread', reviewThread, '--op', 'fs.write', '--path', 'src/**', '--max-calls', '3'], env)
+        const envelope = yield* notre(dirs, ['envelopes', 'create', '--thread', reviewThread, '--op', 'fs.write', '--path', 'src/**', '--max-calls', '3'], env)
         const envelopeId = firstLine(envelope.stdout)
         yield* check('envelopes-show', ['envelopes', 'show', envelopeId])
         yield* check('envelopes-revoke', ['envelopes', 'revoke', envelopeId])
@@ -262,7 +262,7 @@ describe('the second wave of retired commands prints what the hand-written ones 
         const parity = yield* parityRecorder(dirs)
         const check = parity.check
 
-        const granted = yield* mao(dirs, ['trust', '--yes'])
+        const granted = yield* notre(dirs, ['trust', '--yes'])
         assert.isTrue(granted.success, granted.output)
         // New with the generated command (destructive): nobody can be asked here, so it refuses and nothing changes.
         yield* check('trust-revoke-unconfirmed', ['trust', 'revoke'])
@@ -271,7 +271,7 @@ describe('the second wave of retired commands prints what the hand-written ones 
         yield* check('trust-revoke-default', ['trust', 'revoke', '--yes'], { NOTRECODE_TRUST_ALL: '1' })
 
         // Port 9 (discard) refuses connections on loopback, so the add fails to connect at once and is still stored.
-        const added = yield* mao(dirs, ['mcp', 'add', 'offline', '--url', 'http://127.0.0.1:9/mcp'])
+        const added = yield* notre(dirs, ['mcp', 'add', 'offline', '--url', 'http://127.0.0.1:9/mcp'])
         assert.isTrue(added.success, added.output)
         yield* check('mcp-remove-unconfirmed', ['mcp', 'remove', 'offline'])
         yield* check('mcp-remove', ['mcp', 'remove', 'offline', '--yes'])
@@ -297,13 +297,13 @@ describe('the second wave of retired commands prints what the hand-written ones 
         yield* check('threads-send-second', ['threads', 'send', thread, 'second message'])
         yield* check('threads-send-empty', ['threads', 'send', thread, '-'])
         yield* check('threads-show', ['threads', 'show', thread])
-        yield* check('threads-show-env', ['threads', 'show'], { MAO_THREAD_ID: thread })
+        yield* check('threads-show-env', ['threads', 'show'], { NOTRE_THREAD_ID: thread })
         yield* check('threads-show-missing', ['threads', 'show', 'no-such-thread'])
         yield* check('threads-messages', ['threads', 'messages', thread, '--limit', '1'])
         yield* check('threads-messages-missing', ['threads', 'messages', 'no-such-thread'])
         yield* check('threads-digest', ['threads', 'digest', thread])
 
-        const exported = yield* mao(dirs, ['threads', 'export', thread])
+        const exported = yield* notre(dirs, ['threads', 'export', thread])
         assert.isTrue(exported.success, exported.output)
         yield* dirs.write('export.json', exported.stdout)
         yield* check('threads-import', ['threads', 'import', dirs.file('export.json')])

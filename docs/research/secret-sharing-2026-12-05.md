@@ -42,4 +42,4 @@ _(recall)_; the rest is from the linked pages.
 ## Gaps left
 
 1. A key stored but referenced by no config does not appear unless a grant names it: `secrets.list` lists references.
-2. No machine picker from the federation peers yet: the key is pasted (the hint names `mao federation id`).
+2. No machine picker from the federation peers yet: the key is pasted (the hint names `notre federation id`).

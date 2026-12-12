@@ -23,7 +23,7 @@ import { integrationQueuePlugin } from '../../../plugins/integration-queue/src/i
 import { makeEntryStore } from '../../../plugins/integration-queue/src/store.ts'
 import { modelsPlugin, scriptedModels } from '../../../plugins/models/src/index.ts'
 import { plansApprove, plansCancel, plansGet, plansPlugin } from '../../../plugins/plans/src/index.ts'
-import { fleetOrdersRepair, maoRepairPlugin, repairRecordFileOf, RepairRecord, repairRunIdOf } from '../mao-repair.ts'
+import { fleetOrdersRepair, notreRepairPlugin, repairRecordFileOf, RepairRecord, repairRunIdOf } from '../notre-repair.ts'
 
 /**
  * A parked native landing opens at most one owner-gated repair. The order is refused on a scratch JJ repository by a
@@ -38,13 +38,13 @@ import { fleetOrdersRepair, maoRepairPlugin, repairRecordFileOf, RepairRecord, r
  */
 const deadline = 180_000
 
-const alice = human('alice', { correlationId: 'mao-repair' })
-const bob = human('bob', { correlationId: 'mao-repair-peer' })
+const alice = human('alice', { correlationId: 'notre-repair' })
+const bob = human('bob', { correlationId: 'notre-repair-peer' })
 const asThread = (thread: string): Invocation => ({ ...alice, scope: { thread } })
 const agentIn = (thread: string): Invocation => ({
   participant: { id: 'agent:default', kind: 'agent', onBehalfOf: { id: 'alice', kind: 'human' } },
   scope: { thread },
-  correlationId: 'mao-repair-agent',
+  correlationId: 'notre-repair-agent',
 })
 
 /** The lane a repair is approved on: the landing bookmark the queue integrates onto in this scratch project. */
@@ -149,7 +149,7 @@ const boot = (input: { readonly filename: string; readonly calls: { count: numbe
       plansPlugin(),
       budgetsPlugin({ budgets: [{ id: 'repair', scope: 'installation', metric: 'costMicros', window: 'day', limit: 5_000_000 }] }),
       integrationQueuePlugin({}),
-      maoRepairPlugin({ ownerId: alice.participant.id, lane, dataDir: input.dataDir, triggerParticipant: 'trigger:repair' }),
+      notreRepairPlugin({ ownerId: alice.participant.id, lane, dataDir: input.dataDir, triggerParticipant: 'trigger:repair' }),
     ]).pipe(Effect.provideContext(services), Effect.provideContext(tools))
     return { kernel }
   })

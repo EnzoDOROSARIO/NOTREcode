@@ -52,7 +52,7 @@ const withConfig = (config: Schema.Json) =>
     return dirs
   })
 
-describe.concurrent('mao web', () => {
+describe.concurrent('notre web', () => {
   live(
     'fetch prints readable markdown with the untrusted marker; search and providers render; refusals and missing providers give a hint',
     () =>
@@ -68,7 +68,7 @@ describe.concurrent('mao web', () => {
         assert.include(fetched.stderr, 'title: Release notes')
         yield* recordOutput({
           name: 'web-fetch',
-          command: 'mao web fetch http://127.0.0.1:<port>/notes',
+          command: 'notre web fetch http://127.0.0.1:<port>/notes',
           text: fetched.output,
           replace: [[base, 'http://127.0.0.1:<port>']],
         })
@@ -88,7 +88,7 @@ describe.concurrent('mao web', () => {
         assert.include(searched.stderr, 'searxng: 2 result(s) for "rust ownership"')
         yield* recordOutput({
           name: 'web-search',
-          command: 'mao web search "rust ownership" --limit 2',
+          command: 'notre web search "rust ownership" --limit 2',
           text: searched.output,
           replace: [[base, 'http://127.0.0.1:<port>']],
         })
@@ -97,7 +97,7 @@ describe.concurrent('mao web', () => {
         assert.isTrue(providers.success, providers.output)
         assert.match(providers.stdout, /^searxng\s+SearXNG\s+yes/mu)
         assert.match(providers.stdout, /^brave\s+Brave Search\s+no\s+apiKey secret:BRAVE/mu)
-        yield* recordOutput({ name: 'web-providers', command: 'mao web providers', text: providers.output, replace: [[base, 'http://127.0.0.1:<port>']] })
+        yield* recordOutput({ name: 'web-providers', command: 'notre web providers', text: providers.output, replace: [[base, 'http://127.0.0.1:<port>']] })
 
         const guarded = yield* withConfig({})
         const blocked = yield* runMainIn({ home: guarded.home, project: guarded.project, args: ['web', 'fetch', `${base}/notes`] })
@@ -106,7 +106,7 @@ describe.concurrent('mao web', () => {
         assert.include(blocked.stderr, 'allowHosts')
         yield* recordOutput({
           name: 'web-fetch-blocked',
-          command: 'mao web fetch http://127.0.0.1:<port>/notes',
+          command: 'notre web fetch http://127.0.0.1:<port>/notes',
           text: blocked.output,
           replace: [[base, 'http://127.0.0.1:<port>']],
         })
@@ -115,7 +115,7 @@ describe.concurrent('mao web', () => {
         assert.strictEqual(unconfigured.exitCode, 1)
         assert.include(unconfigured.stderr, 'no web search provider is configured')
         assert.include(unconfigured.stderr, 'secret:BRAVE')
-        yield* recordOutput({ name: 'web-search-unconfigured', command: 'mao web search rust', text: unconfigured.output, replace: [] })
+        yield* recordOutput({ name: 'web-search-unconfigured', command: 'notre web search rust', text: unconfigured.output, replace: [] })
       }),
     // Six commands, each booting the CLI runtime in-process (and the first one building the generated command table).
     10_000,

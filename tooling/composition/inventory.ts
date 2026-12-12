@@ -108,7 +108,7 @@ const graphOf = (root: string) =>
           platform: 'node',
           external: [...bundleExternals],
           logLevel: 'silent',
-          output: { format: 'esm', minify: true, codeSplitting: true, entryFileNames: 'mao.mjs', chunkFileNames: 'chunks/[name]-[hash].mjs' },
+          output: { format: 'esm', minify: true, codeSplitting: true, entryFileNames: 'notre.mjs', chunkFileNames: 'chunks/[name]-[hash].mjs' },
         }),
       catch: error =>
         new InventoryFailed({
@@ -119,7 +119,7 @@ const graphOf = (root: string) =>
     const chunks = output.output.flatMap(file => (file.type === 'chunk' ? [file] : []))
     const byName = new Map(chunks.map(chunk => [chunk.fileName, chunk]))
     const sizeOf = (chunk: (typeof chunks)[number]) => new TextEncoder().encode(chunk.code).length
-    // The entry plus whatever it imports statically: the modules a bare `mao` evaluates before any command is loaded.
+    // The entry plus whatever it imports statically: the modules a bare `notre` evaluates before any command is loaded.
     const eagerChunks = CompositionForge.staticClosure({ chunks: byName, start: [chunks.find(chunk => chunk.isEntry)?.fileName ?? chunks[0]?.fileName ?? ''] })
     const owners = new Map<string, Owner>()
     for (const chunk of chunks)

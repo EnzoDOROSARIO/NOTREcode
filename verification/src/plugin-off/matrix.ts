@@ -9,7 +9,7 @@ import { Option, Schema } from 'effect'
  */
 
 /**
- * The surfaces a row is driven through, in the order the report lists them. `recover` is the way back: `mao plugins enable`
+ * The surfaces a row is driven through, in the order the report lists them. `recover` is the way back: `notre plugins enable`
  * on the row's first asked id must work, or every guided refusal above points at a command that cannot run.
  */
 const surfaces = ['help', 'doctor', 'serve', 'web', 'mcp', 'tui', 'recover'] as const
@@ -47,7 +47,7 @@ export interface Row {
 
 /**
  * The pairwise sample the brief names: the plugins every other surface leans on (threads, the agent loop, the web app
- * and its sign-in, the dock layout under the web shell, the jj workspace, config). Ids as `mao plugins list` prints them.
+ * and its sign-in, the dock layout under the web shell, the jj workspace, config). Ids as `notre plugins list` prints them.
  */
 const corePairIds = ['threads', 'agent-loop', 'web-app', 'web-auth', 'docklayout', 'workspace', 'config'] as const
 
@@ -86,7 +86,7 @@ export const knownBroken = {
 } satisfies Record<(typeof fastRowIds)[number], ReadonlyArray<Surface>>
 
 /**
- * `mao plugins disable <id>` refuses while enabled built-ins require it and names them (`a, b require <id>`). This reads
+ * `notre plugins disable <id>` refuses while enabled built-ins require it and names them (`a, b require <id>`). This reads
  * that sentence back into the direct dependents; a disable that went through has none.
  */
 export const dependentsFromRefusal = (target: string, message: string): ReadonlyArray<string> => {
@@ -154,7 +154,7 @@ export const judgeCommand = (run: {
 
 const DoctorReport = Schema.fromJsonString(Schema.Struct({ findings: Schema.Array(Schema.Struct({ check: Schema.String, status: Schema.String })) }))
 
-/** The failing finding names of a `mao doctor --json` answer, or `undefined` when it printed no such document. */
+/** The failing finding names of a `notre doctor --json` answer, or `undefined` when it printed no such document. */
 export const doctorFails = (stdout: string): ReadonlyArray<string> | undefined =>
   Option.getOrUndefined(
     Option.map(Schema.decodeUnknownOption(DoctorReport)(stdout), report =>
@@ -163,7 +163,7 @@ export const doctorFails = (stdout: string): ReadonlyArray<string> | undefined =
   )
 
 /**
- * `mao plugins enable <id>` after the row turned it off: the one way back every refusal names. Only exit 0 counts — a
+ * `notre plugins enable <id>` after the row turned it off: the one way back every refusal names. Only exit 0 counts — a
  * refusal here, however well worded, leaves the person with no command that works.
  */
 export const judgeRecovery = (options: {
@@ -172,15 +172,15 @@ export const judgeRecovery = (options: {
 }): Outcome => {
   const judged = judgeCommand(options.run)
   return judged.verdict === 'ok'
-    ? { verdict: 'ok', note: `mao plugins enable ${options.id} turned it back on` }
-    : { verdict: 'broken', note: `mao plugins enable ${options.id}: ${judged.note}`.slice(0, 200) }
+    ? { verdict: 'ok', note: `notre plugins enable ${options.id} turned it back on` }
+    : { verdict: 'broken', note: `notre plugins enable ${options.id}: ${judged.note}`.slice(0, 200) }
 }
 
 /** The doctor findings that say the installation itself is unusable, not that this host lacks a tool or a login. */
 const fatalFindings = new Set(['home', 'database', 'config', 'plugins'])
 
 /**
- * `mao doctor --json` against the baseline's: a fatal finding the defaults did not fail is `broken` (the row's set does
+ * `notre doctor --json` against the baseline's: a fatal finding the defaults did not fail is `broken` (the row's set does
  * not load, or its config no longer applies); a doctor that is itself off must say how to turn it on.
  */
 export const judgeDoctor = (options: {
@@ -217,16 +217,16 @@ export const judgePage = (reading: PageReading): Outcome => {
   if (reading.signIn) return { verdict: 'guided', note: 'sign-in page (no login link to follow)' }
   const text = reading.text.replaceAll(/\s+/gu, ' ').trim()
   if (text === '') return { verdict: 'broken', note: `blank page (HTTP ${reading.status})` }
-  return /mao plugins enable|mao \w+/u.test(text)
+  return /notre plugins enable|notre \w+/u.test(text)
     ? { verdict: 'guided', note: `page names a next step: ${text}`.slice(0, 200) }
     : { verdict: 'broken', note: `never connected; page says: ${text}`.slice(0, 200) }
 }
 
-/** A finished row: the closure it booted with, how `mao plugins disable` answered, and every surface's outcome. */
+/** A finished row: the closure it booted with, how `notre plugins disable` answered, and every surface's outcome. */
 export interface RowResult {
   readonly row: Row
   readonly closure: ReadonlyArray<string>
-  /** `mao plugins disable <id>` for each asked id, on the defaults: `ok` or the dependents it named. */
+  /** `notre plugins disable <id>` for each asked id, on the defaults: `ok` or the dependents it named. */
   readonly refusals: ReadonlyArray<{ readonly id: string; readonly dependents: ReadonlyArray<string> }>
   readonly outcomes: Readonly<Record<Surface, Outcome>>
 }

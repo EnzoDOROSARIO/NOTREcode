@@ -4,7 +4,7 @@ import { runsWatch } from '@maocode/runs'
 import { messagesSend, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Fiber, FileSystem, Path, Stream } from 'effect'
 import { repoRoot } from './support/processes.ts'
-import { buildCli, client, installation, jjEnvironment, jjRepository, maoOk, platform, serve } from './support/installation.ts'
+import { buildCli, client, installation, jjEnvironment, jjRepository, notreOk, platform, serve } from './support/installation.ts'
 
 /**
  * The recorded `claude -p --output-format stream-json` stand-in from @maocode/agent-runtimes: it echoes the prompt, the
@@ -27,7 +27,7 @@ export default externalAgentPlugin({
 
 describe('criterion 8: a thread runs on an external agent CLI through agent.run', () => {
   it.live(
-    '`mao chat --agent claude-code` runs the CLI in the thread workspace, resumes its session on the next turn, and agent.interrupt cancels a running one',
+    '`notre chat --agent claude-code` runs the CLI in the thread workspace, resumes its session on the next turn, and agent.interrupt cancels a running one',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -42,12 +42,12 @@ describe('criterion 8: a thread runs on an external agent CLI through agent.run'
         yield* where.writePlugin('claude-hang.plugin.ts', hangingPlugin(fakeCli))
 
         // Same command, same thread model, same workspace isolation as the native loop; only --agent differs.
-        const first = yield* maoOk(cli, where, ['chat', 'new', 'hello claude', '--agent', 'claude-code', '--workspace'], jjEnvironment)
+        const first = yield* notreOk(cli, where, ['chat', 'new', 'hello claude', '--agent', 'claude-code', '--workspace'], jjEnvironment)
         const workspace = /^workspace (.+)$/m.exec(first.stderr)?.[1] ?? ''
         assert.notStrictEqual(workspace, '', first.stderr)
         assert.match(first.stderr, /run [0-9a-f-]+: completed/)
-        const threadId = (yield* maoOk(cli, where, ['threads', 'list'])).stdout.split('\t')[0] ?? ''
-        const transcript = (yield* maoOk(cli, where, ['threads', 'show', threadId])).stdout
+        const threadId = (yield* notreOk(cli, where, ['threads', 'list'])).stdout.split('\t')[0] ?? ''
+        const transcript = (yield* notreOk(cli, where, ['threads', 'show', threadId])).stdout
         assert.include(transcript, 'prompt:hello claude resume:none cwd:')
         // The CLI reports its realpath (/private/var on macOS); the workspace directory name is the stable part.
         assert.include(transcript, `${path.basename(workspace)}`, `the external CLI ran inside the thread workspace:\n${transcript}`)
@@ -56,11 +56,11 @@ describe('criterion 8: a thread runs on an external agent CLI through agent.run'
         assert.include(transcript, 'agent:claude-code', 'its output is posted as the external agent')
         assert.include(transcript, '[tool Read]', 'its own tool calls are shown, not re-run')
 
-        const second = yield* maoOk(cli, where, ['chat', threadId, 'and again', '--agent', 'claude-code'])
+        const second = yield* notreOk(cli, where, ['chat', threadId, 'and again', '--agent', 'claude-code'])
         assert.match(second.stderr, /run [0-9a-f-]+: completed/)
-        const resumed = (yield* maoOk(cli, where, ['threads', 'show', threadId])).stdout
+        const resumed = (yield* notreOk(cli, where, ['threads', 'show', threadId])).stdout
         assert.include(resumed, 'prompt:and again resume:sess-1', 'the next turn resumed the stored CLI session with only the new prompt')
-        const runs = (yield* maoOk(cli, where, ['runs', 'list'])).stdout
+        const runs = (yield* notreOk(cli, where, ['runs', 'list'])).stdout
         assert.strictEqual(runs.split('\n').filter(line => / completed +agent\.external\.claude-code /u.test(line)).length, 2, runs)
 
         // Run control: a running external turn is interrupted like a native one (the CLI's process group is killed).

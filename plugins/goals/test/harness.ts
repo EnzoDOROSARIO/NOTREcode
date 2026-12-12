@@ -84,7 +84,7 @@ export const session = <A, E>(input: {
   return input.use.pipe(Effect.provideService(CurrentInvocation, alice), Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
 }
 
-/** The trigger supervisor in the background, as `mao serve` runs it; its fires are handed out one by one. */
+/** The trigger supervisor in the background, as `notre serve` runs it; its fires are handed out one by one. */
 export const supervise = (kernel: KernelShape) =>
   Effect.gen(function* () {
     const fires = yield* Queue.unbounded<Fire>()

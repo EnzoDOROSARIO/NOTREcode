@@ -128,8 +128,8 @@ const mirrored = item({
   priority: 'low',
   tags: ['sync'],
   attention: 'tracker',
-  attentionNote: 'linear closed MAO-142',
-  external: { source: 'linear', key: 'MAO-142', url: 'https://linear.app/maocode/issue/MAO-142', state: 'closed', version: '7', syncedAt: now - hour },
+  attentionNote: 'linear closed NOTRE-142',
+  external: { source: 'linear', key: 'NOTRE-142', url: 'https://linear.app/maocode/issue/NOTRE-142', state: 'closed', version: '7', syncedAt: now - hour },
 })
 
 const shipped = item({ id: 'd4v7', title: 'Ship the phone layout', status: 'done', priority: 'none', revision: 2, updatedAt: now - 30 * hour })

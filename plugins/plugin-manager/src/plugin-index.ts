@@ -219,7 +219,7 @@ const make = Effect.fn('plugin index make')(function* (options: {
     if (!named || !isRemote(input.file))
       return yield* Store.failed(
         `${input.file} is not a screenshot the plugin catalog names for ${input.id}`,
-        `Ask for one of the files \`mao plugins catalog --query ${input.id}\` lists under screenshots.`,
+        `Ask for one of the files \`notre plugins catalog --query ${input.id}\` lists under screenshots.`,
       )
     const response = yield* client
       .get(input.file)

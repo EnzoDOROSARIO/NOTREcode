@@ -8,9 +8,9 @@ Deny policies: a call matching a rule is refused whatever the approval mode. App
 ## Use cases
 
 1. **Never let an agent force-push**: a rule on `shell.run` matching `git push.*--force` refuses it even in full-access mode, and the agent reads the `reason` in the refusal.
-2. **Test a rule before saving it**: `mao policies check <tool> --arguments '<json>'` says whether a given call would be refused, by which rule.
+2. **Test a rule before saving it**: `notre policies check <tool> --arguments '<json>'` says whether a given call would be refused, by which rule.
 3. **Keep agents away from production**: a rule on `shell.run` matching `kubectl .*--context[= ]prod` refuses any agent command aimed at the production cluster, while staging stays open; the refusal tells the agent why.
-4. **Keep a reviewed rule set in config**: `policies.rules` is read-only through the operations, so an agent cannot rewrite the rules that bind it; `mao policies save` and `policies.remove` are for a person only.
+4. **Keep a reviewed rule set in config**: `policies.rules` is read-only through the operations, so an agent cannot rewrite the rules that bind it; `notre policies save` and `policies.remove` are for a person only.
 
 ## Key settings
 

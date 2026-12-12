@@ -19,8 +19,8 @@ const Listing = Schema.fromJsonString(
 
 /**
  * What every exposure group names: the ids a `@default`, `@admin`, `@ui` or `@guest` token may call. A command the
- * help, the exposure table and the docs all list must answer, not fail with `MissingImpl` (QA remote #1: `mao web
- * servers`/`mao web open` were generated from the exposure and had no implementation to reach).
+ * help, the exposure table and the docs all list must answer, not fail with `MissingImpl` (QA remote #1: `notre web
+ * servers`/`notre web open` were generated from the exposure and had no implementation to reach).
  */
 const exposedIds = exposureOf(['@default', '@admin', '@ui', '@guest'])
 

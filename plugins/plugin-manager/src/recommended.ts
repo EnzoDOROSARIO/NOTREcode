@@ -47,14 +47,14 @@ const make = <E extends { readonly message: string }, R>(options: {
     const pending: Array<{ readonly id: string; readonly reason: string; readonly command: string }> = []
     for (const id of picked)
       if (!choices.some(choice => choice.id === id))
-        pending.push({ id, reason: 'not a recommended plugin this installation can turn on', command: 'mao plugins recommended' })
+        pending.push({ id, reason: 'not a recommended plugin this installation can turn on', command: 'notre plugins recommended' })
     // One at a time: each enable or install writes the config and loads a new generation, so two at once would race.
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each write builds on the generation the previous one loaded
     for (const choice of choices) {
       if (choice.install === null) {
         const result = yield* Effect.result(options.manager.enable({ id: choice.id }))
         if (result._tag === 'Success') enabled.push(choice.id)
-        else pending.push({ id: choice.id, reason: result.failure.message, command: `mao plugins enable ${choice.id}` })
+        else pending.push({ id: choice.id, reason: result.failure.message, command: `notre plugins enable ${choice.id}` })
         continue
       }
       const result = yield* Effect.result(options.manager.install({ source: choice.install }))
@@ -67,7 +67,7 @@ const make = <E extends { readonly message: string }, R>(options: {
       pending.push({
         id: choice.id,
         reason: failure._tag === 'PluginPermissionsMissing' ? `asks for ${failure.missing.join(', ')}` : failure.message,
-        command: `mao plugins add ${choice.install}${grants}`,
+        command: `notre plugins add ${choice.install}${grants}`,
       })
     }
     yield* options.manager.decide(stepKey)

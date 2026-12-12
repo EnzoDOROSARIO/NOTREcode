@@ -52,11 +52,11 @@ const humansOnly = (what: string) =>
     if (invocation.participant.kind === 'human') return
     return yield* new BudgetsRefused({
       message: `only a person can ${what}; ${invocation.participant.id} is a ${invocation.participant.kind}`,
-      hint: 'Ask the user to run `mao budgets …` or change it in Settings › Budgets.',
+      hint: 'Ask the user to run `notre budgets …` or change it in Settings › Budgets.',
     })
   })
 
-const notFound = (id: string) => new BudgetNotFound({ id, hint: 'List budgets with `mao budgets list` (budgets.list), or create it with budgets.set.' })
+const notFound = (id: string) => new BudgetNotFound({ id, hint: 'List budgets with `notre budgets list` (budgets.list), or create it with budgets.set.' })
 
 /**
  * Budgets: definitions as config and data, a projection of `usage.record` facts with run-tree and trigger attribution,
@@ -101,7 +101,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
           if (targets.length === 0)
             return yield* new BudgetsRefused({
               message: `budget ${input.id} holds no run, so there is no run to let through`,
-              hint: `Pass the run with \`mao budgets override ${input.id} --scope run --run <runId>\` (runs.list), or use --scope call.`,
+              hint: `Pass the run with \`notre budgets override ${input.id} --scope run --run <runId>\` (runs.list), or use --scope call.`,
             })
           const roots = [...new Set(yield* Effect.forEach(targets, engine.rootOf))]
           const at = yield* Clock.currentTimeMillis
@@ -180,7 +180,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
               if (entry.source === 'config')
                 return yield* new BudgetsRefused({
                   message: `budget ${input.id} comes from config`,
-                  hint: 'Remove it from plugins.builtin.budgets.config.budgets (mao config edit), or disable it with budgets.set { enabled: false }.',
+                  hint: 'Remove it from plugins.builtin.budgets.config.budgets (notre config edit), or disable it with budgets.set { enabled: false }.',
                 })
               yield* store.removeDefinition(input.id)
               yield* engine.invalidateDefinitions

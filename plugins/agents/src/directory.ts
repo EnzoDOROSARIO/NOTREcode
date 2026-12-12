@@ -115,7 +115,7 @@ const changedKeys = (before: StoredAgent, after: StoredAgent): ReadonlyArray<str
 const failure = (what: string) => (error: { readonly message: string }) =>
   new AgentDirectoryFailure({
     message: `${what} failed: ${error.message}`,
-    hint: 'hint' in error && typeof error.hint === 'string' ? error.hint : `Check it with \`mao config get ${agentsSetting}\`, then retry.`,
+    hint: 'hint' in error && typeof error.hint === 'string' ? error.hint : `Check it with \`notre config get ${agentsSetting}\`, then retry.`,
   })
 
 const unknownAgent = (handle: string, known: ReadonlyArray<string>) =>
@@ -142,7 +142,7 @@ export const makeDirectory = (store: DirectoryStore, options: AgentsOptions) => 
         return yield* new AgentTemplateFailure({
           template: id,
           message: `there is no agent template called ${id}`,
-          hint: `Use one of ${listed.map(entry => entry.id).join(', ')} (\`mao agents templates\`).`,
+          hint: `Use one of ${listed.map(entry => entry.id).join(', ')} (\`notre agents templates\`).`,
         })
       const ready = template.routes.flatMap(route => (route.state === 'ready' && route.model !== null ? [{ model: route.model, account: route.account }] : []))
       const [first, ...rest] = ready

@@ -181,16 +181,19 @@ const accountCli = (options: AiAccountsOptions, provider: Provider) => {
 
 /** What to do next, per registry state: a row always says which step is actionable. */
 const registryHints = {
-  offline: 'Registry metadata is opt-in: run `mao harness versions --refresh` to look it up.',
-  stale: 'The cached registry version is expired; `mao harness versions --refresh` looks it up again.',
-  timeout: 'The registry did not answer; check network access, then retry `mao harness versions --refresh`.',
-  unavailable: 'The registry did not answer; check network access, then retry `mao harness versions --refresh`.',
+  offline: 'Registry metadata is opt-in: run `notre harness versions --refresh` to look it up.',
+  stale: 'The cached registry version is expired; `notre harness versions --refresh` looks it up again.',
+  timeout: 'The registry did not answer; check network access, then retry `notre harness versions --refresh`.',
+  unavailable: 'The registry did not answer; check network access, then retry `notre harness versions --refresh`.',
   unsupported: 'No registry is evidenced for this CLI: update it through the installer its owner evidence names.',
   fresh: 'Registry versions are untrusted: update with the installer this row names, then run this again to verify.',
 } satisfies Readonly<Record<VersionRow['latestState'], string>>
 
 const inventoryError = (message: string) =>
-  new HarnessInventoryUnavailable({ message, hint: 'Check that PATH and the temporary directory are available to maocode, then retry `mao harness versions`.' })
+  new HarnessInventoryUnavailable({
+    message,
+    hint: 'Check that PATH and the temporary directory are available to maocode, then retry `notre harness versions`.',
+  })
 
 /** What a probe found, before the row's owner and registry fields are added. */
 interface ProbedState {
@@ -403,7 +406,7 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
           ),
         ].slice(0, 256)
         const home = yield* fs
-          .makeTempDirectoryScoped({ prefix: 'mao-version-' })
+          .makeTempDirectoryScoped({ prefix: 'notre-version-' })
           .pipe(Effect.mapError(() => inventoryError('Could not create an isolated temporary home for version probes.')))
         const kernel = yield* Kernel
         // The runtime targets are a read of this installation's own configuration: a refusal here is the inventory

@@ -20,8 +20,8 @@ const map = `# Feature map
 
 | Feature | Defined in | Operations | CLI | Evidence |
 | ------- | ---------- | ---------- | --- | -------- |
-| threads | \`plugins/threads\` | \`threads.create\` | \`mao threads new\` | none |
-| usage | \`plugins/observability\` | \`usage.report\` | \`mao usage\` | none |
+| threads | \`plugins/threads\` | \`threads.create\` | \`notre threads new\` | none |
+| usage | \`plugins/observability\` | \`usage.report\` | \`notre usage\` | none |
 `
 
 const run = (input: { readonly command: string; readonly args: ReadonlyArray<string>; readonly cwd: string; readonly env: Record<string, string> }) =>
@@ -73,7 +73,7 @@ const conflicted = () =>
       file,
       map
         .replace('`usage.report` |', '`usage.report` `usage.record` |')
-        .replace('| usage |', '| lanterns | `plugins/threads` | `lanterns.light` | `mao ops run lanterns.light` | none |\n| usage |'),
+        .replace('| usage |', '| lanterns | `plugins/threads` | `lanterns.light` | `notre ops run lanterns.light` | none |\n| usage |'),
     )
     yield* jj(['bookmark', 'create', 'sideB', '-r', '@'])
     yield* jj(['new', 'sideA', 'sideB', '-m', 'merge'])
@@ -110,9 +110,9 @@ it.effect(
 
 | Feature | Defined in | Operations | CLI | Evidence |
 | ------- | ---------- | ---------- | --- | -------- |
-| threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` | \`mao threads new\` | none |
-| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`mao usage\` | none |
-| lanterns | \`plugins/threads\` | \`lanterns.light\` | \`mao ops run lanterns.light\` | none |
+| threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` | \`notre threads new\` | none |
+| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`notre usage\` | none |
+| lanterns | \`plugins/threads\` | \`lanterns.light\` | \`notre ops run lanterns.light\` | none |
 `)
       // A second run is the same answer: the fix is idempotent, so a lander can run it twice.
       expect((yield* scratch.fix([])).output).toContain('no change')

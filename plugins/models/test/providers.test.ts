@@ -55,7 +55,7 @@ describe('model providers from settings', () => {
   )
 
   // The providers read `currentSettings` in their own setup: without ModelsConfig there, every model is unavailable and
-  // `mao models list` answers "no account" for an account that a turn then uses (the CLI wires providers through here).
+  // `notre models list` answers "no account" for an account that a turn then uses (the CLI wires providers through here).
   it.effect('a configured account marks its models available through the plugins this function wires', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([

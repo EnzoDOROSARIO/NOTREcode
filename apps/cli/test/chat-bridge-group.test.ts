@@ -3,9 +3,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { runCliIn, scratch } from './harness.ts'
 
-describe('mao chat-bridge', () => {
+describe('notre chat-bridge', () => {
   it.live(
-    'is the group named after the plugin, and the old `mao bridge` name is gone',
+    'is the group named after the plugin, and the old `notre bridge` name is gone',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch

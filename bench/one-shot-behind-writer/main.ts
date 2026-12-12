@@ -9,7 +9,7 @@ import { SqlClient } from 'effect/sql'
 /**
  * How long one-shot commands take on a used home, idle and behind a starting server (live pid, a port that accepts and
  * never answers, the database write lock held). Usage: `node bench/one-shot-behind-writer/main.ts [bundle] [runs]`,
- * where the bundle is what `node apps/cli/build.ts --no-binaries` wrote (default `apps/cli/dist/mao.mjs`).
+ * where the bundle is what `node apps/cli/build.ts --no-binaries` wrote (default `apps/cli/dist/notre.mjs`).
  */
 const commands = [['config', 'get', 'server.port'], ['doctor'], ['threads', 'list'], ['plugins', 'list'], ['accounts', 'list'], ['status']]
 
@@ -17,15 +17,15 @@ const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  const bundle = path.resolve(process.argv[2] ?? 'apps/cli/dist/mao.mjs')
+  const bundle = path.resolve(process.argv[2] ?? 'apps/cli/dist/notre.mjs')
   const runs = Number(process.argv[3] ?? 3)
-  const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-bench-behind-writer-' })
+  const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-bench-behind-writer-' })
   const home = path.join(scratch, 'home')
   const work = path.join(scratch, 'project')
   yield* fs.makeDirectory(home)
   yield* fs.makeDirectory(work)
 
-  const mao = (args: ReadonlyArray<string>) =>
+  const notre = (args: ReadonlyArray<string>) =>
     Effect.scoped(
       Effect.gen(function* () {
         const started = yield* Clock.currentTimeMillis
@@ -45,14 +45,14 @@ const program = Effect.gen(function* () {
     )
   const sample = (args: ReadonlyArray<string>) =>
     Effect.map(
-      Effect.forEach(Array.from({ length: runs }), () => mao(args)),
+      Effect.forEach(Array.from({ length: runs }), () => notre(args)),
       samples => {
         const sorted = samples.map(sample => sample.ms).toSorted((one, other) => one - other)
         return { median: sorted[Math.floor(sorted.length / 2)] ?? 0, codes: [...new Set(samples.map(sample => sample.code))].join('/') }
       },
     )
 
-  yield* mao(['threads', 'new', 'Used home', '--json'])
+  yield* notre(['threads', 'new', 'Used home', '--json'])
   const idle = yield* Effect.forEach(commands, sample)
 
   const connections = yield* Ref.make(0)
@@ -86,7 +86,7 @@ const program = Effect.gen(function* () {
 
   yield* Console.log(`| command | idle (median ms, exit) | behind a starting server (median ms, exit) |\n|---|---|---|`)
   for (const [index, args] of commands.entries())
-    yield* Console.log(`| mao ${args.join(' ')} | ${idle[index]?.median} (${idle[index]?.codes}) | ${behind[index]?.median} (${behind[index]?.codes}) |`)
+    yield* Console.log(`| notre ${args.join(' ')} | ${idle[index]?.median} (${idle[index]?.codes}) | ${behind[index]?.median} (${behind[index]?.codes}) |`)
   yield* Console.log(`\nconnections to the starting server: ${yield* Ref.get(connections)} (runs per cell: ${runs})`)
 })
 

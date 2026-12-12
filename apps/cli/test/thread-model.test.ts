@@ -19,7 +19,7 @@ const placeholders = (dirs: Scratch, text: string) => [
 
 describe('the model a thread runs on, from the CLI', () => {
   live(
-    '`mao threads show` names the model and its changes, `mao threads model` lists each change old → new',
+    '`notre threads show` names the model and its changes, `notre threads model` lists each change old → new',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -39,7 +39,7 @@ describe('the model a thread runs on, from the CLI', () => {
 
         const shown = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', thread] })
         assert.isTrue(shown.success, shown.output)
-        assert.match(shown.stdout, new RegExp(`^ {2}model +scripted/fast · 1 change\\(s\\): mao threads model ${thread}$`, 'mu'), shown.stdout)
+        assert.match(shown.stdout, new RegExp(`^ {2}model +scripted/fast · 1 change\\(s\\): notre threads model ${thread}$`, 'mu'), shown.stdout)
         // The first answer's receipt (lead decision 2026-12-06): the machine, then the model, after the answer's text.
         assert.match(shown.stdout, /\tOne\. \[Answered on .+ · scripted\/default\]$/mu, shown.stdout)
         assert.include(shown.stdout, '[Model scripted/default → scripted/fast (selected)]')
@@ -49,8 +49,13 @@ describe('the model a thread runs on, from the CLI', () => {
         assert.include(model.stdout, `${thread}\tscripted/fast · scripted`)
         assert.match(model.stdout, /\tinitial\tscripted\/default\tby /u)
         assert.match(model.stdout, /\tselected\tscripted\/default → scripted\/fast\tby /u)
-        yield* recordOutput({ name: 'threads-model', command: 'mao threads model <thread>', text: model.output, replace: placeholders(dirs, model.output) })
-        yield* recordOutput({ name: 'threads-show-model', command: 'mao threads show <thread>', text: shown.output, replace: placeholders(dirs, shown.output) })
+        yield* recordOutput({ name: 'threads-model', command: 'notre threads model <thread>', text: model.output, replace: placeholders(dirs, model.output) })
+        yield* recordOutput({
+          name: 'threads-show-model',
+          command: 'notre threads show <thread>',
+          text: shown.output,
+          replace: placeholders(dirs, shown.output),
+        })
       }),
     // Three CLI runs in process, two of them scripted turns.
     30_000,

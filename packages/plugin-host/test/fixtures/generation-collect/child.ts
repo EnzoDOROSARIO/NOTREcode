@@ -9,7 +9,7 @@ import { probe } from './probe.ts'
  * The child that answers what a running process cannot ask itself: are retired plugin generations collectable?
  *
  * It boots a kernel and the plugin host on one source directory, then hot-swaps a trusted in-process plugin
- * `swaps` times. The kernel and the host stay live, exactly as they do in a long-lived `mao serve`: only the retired
+ * `swaps` times. The kernel and the host stay live, exactly as they do in a long-lived `notre serve`: only the retired
  * generations must be free. Each swap's `setup` allocates a token (`./probe.ts`) that nothing but that generation's
  * contribution refers to, so a token the collector reaches proves the generation around it was released.
  *

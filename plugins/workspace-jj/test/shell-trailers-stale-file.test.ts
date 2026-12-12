@@ -114,7 +114,7 @@ describe('a trailer file written before an installation key changed', () => {
           }),
         )
         const description = yield* repo.jj.text(['log', '-r', '@-', '-T', 'description'], { cwd: workspace.path })
-        assert.include(description, 'Maocode-Thread: mao://z6MkSecondKey/thread/tr1', 'the next commit names the key that is current now')
+        assert.include(description, 'Maocode-Thread: notre://z6MkSecondKey/thread/tr1', 'the next commit names the key that is current now')
       }).pipe(Effect.provide(services)),
     60_000,
   )

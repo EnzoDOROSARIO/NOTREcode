@@ -95,6 +95,6 @@ it.effect('keeps redacted patterns after their friction events are pruned, and f
     assert.strictEqual(allowed.patterns.length, 2)
     const denied = yield* Effect.flip(kernel.invoke(improvePatterns, {}).pipe(withInvocation(agent('cron', { correlationId: 'cron-1' }))))
     assert.strictEqual(denied._tag, 'ImproveRefused')
-    assert.include(denied._tag === 'ImproveRefused' ? denied.hint : '', 'mao improve patterns')
+    assert.include(denied._tag === 'ImproveRefused' ? denied.hint : '', 'notre improve patterns')
   }).pipe(Effect.provide(database)),
 )

@@ -94,7 +94,7 @@ const pickTarget = (targets: ReadonlyArray<TargetCandidate>, name: string, threa
       failure(
         chosen === undefined ? `no target named "${name}"` : `"${name}" names ${matches.length} targets`,
         inThread.length === 0
-          ? 'No target is reachable yet: pair a phone or a laptop with `mao pair`, or drop into a thread you can queue on.'
+          ? 'No target is reachable yet: pair a phone or a laptop with `notre pair`, or drop into a thread you can queue on.'
           : `Name one of:\n${lines.join('\n')}`,
         'invalid_value',
       ),
@@ -108,7 +108,7 @@ const readStdin = (takeAll: boolean) =>
   Effect.gen(function* () {
     const stdio = yield* Stdio.Stdio
     const text = yield* Stream.mkString(Stream.decodeText(stdio.stdin)).pipe(
-      Effect.mapError(() => failure('stdin could not be read', 'Pipe the text in (`printf %s /etc/hosts | mao drop phone -`).')),
+      Effect.mapError(() => failure('stdin could not be read', 'Pipe the text in (`printf %s /etc/hosts | notre drop phone -`).')),
     )
     if (takeAll) return text
     return text.endsWith('\n') ? (text.endsWith('\r\n') ? text.slice(0, -2) : text.slice(0, -1)) : text
@@ -117,7 +117,7 @@ const readStdin = (takeAll: boolean) =>
 /** A secret: a masked prompt on a terminal, stdin otherwise. Never a flag, which would put it in `ps` and the shell history. */
 const noSecret = failure(
   'no secret was given',
-  'Run it on a terminal and type the secret at the hidden prompt, or pipe it (`printf %s "$KEY" | mao drop phone --secret`).',
+  'Run it on a terminal and type the secret at the hidden prompt, or pipe it (`printf %s "$KEY" | notre drop phone --secret`).',
 )
 
 const readSecret = () =>
@@ -142,8 +142,8 @@ const readSecret = () =>
 const dropUnavailable = (error: unknown) => error instanceof CliFailure && error.code === 'not_found' && error.message.includes('UnknownOperation')
 
 const pluginOff = failure(
-  'the drop plugin is built in and disabled, so mao drop is not a command',
-  'Enable it: mao plugins enable drop. See what it does: mao plugins info drop.',
+  'the drop plugin is built in and disabled, so notre drop is not a command',
+  'Enable it: notre plugins enable drop. See what it does: notre plugins info drop.',
   'unknown_command',
 )
 
@@ -189,7 +189,7 @@ const payloadOf = (options: DropSendOptions, maxBytes: number) =>
       if (terminal)
         return yield* failure(
           'nothing to send',
-          'Name a file or `-` for stdin (`mao drop phone ./build.log`, `git log | mao drop phone -`), or `--secret` for a secret.',
+          'Name a file or `-` for stdin (`notre drop phone ./build.log`, `git log | notre drop phone -`), or `--secret` for a secret.',
           'missing_required',
         )
       const text = yield* readStdin(false)
@@ -233,7 +233,7 @@ const sealedPayloadOf = (options: {
     Effect.mapError(error => failure(error.message, error.hint, 'operation_failed')),
   )
 
-/** The bare form and `mao drop send`: one code path, so `--help` lists both once and both refuse the same way. */
+/** The bare form and `notre drop send`: one code path, so `--help` lists both once and both refuse the same way. */
 const sendDrop = (options: DropSendOptions) =>
   withDrop(caller =>
     Effect.gen(function* () {
@@ -243,7 +243,7 @@ const sendDrop = (options: DropSendOptions) =>
       if (options.secret && options.source !== undefined)
         return yield* failure(
           'a secret is typed, never read from a file',
-          'Run `mao drop <target> --secret` with the secret at the prompt or on stdin; a file becomes a `file` drop.',
+          'Run `notre drop <target> --secret` with the secret at the prompt or on stdin; a file becomes a `file` drop.',
           'invalid_value',
         )
       yield* checkSize(options.source, limit)
@@ -302,7 +302,7 @@ const listDrops = (options: { readonly box: 'inbox' | 'outbox'; readonly limit: 
           ? Effect.forEach(
               presentation.emptyState({
                 subject: `the ${options.box} holds no drops in this installation`,
-                next: { command: 'mao drop <target> <file>', why: 'sends one' },
+                next: { command: 'notre drop <target> <file>', why: 'sends one' },
               }),
               line => out.line(line),
               { discard: true },
@@ -325,7 +325,7 @@ const listTargets = (options: { readonly query: string | undefined; readonly thr
           ? Effect.forEach(
               presentation.emptyState({
                 subject: 'no drop targets in this installation',
-                next: { command: 'mao pair', why: 'pairs a phone or a laptop' },
+                next: { command: 'notre pair', why: 'pairs a phone or a laptop' },
               }),
               line => out.line(line),
               { discard: true },
@@ -359,7 +359,7 @@ const openDrop = (options: { readonly id: string; readonly save: string | undefi
       if (stored.base64 === null)
         return yield* failure(
           `the bytes of ${opened.payload.artifact} could not be read`,
-          'The artifact store may have pruned them; `mao drop list --box inbox` shows the drop’s expiry.',
+          'The artifact store may have pruned them; `notre drop list --box inbox` shows the drop’s expiry.',
         )
       yield* fs
         .writeFile(file, Base64.decode(stored.base64).pipe(Result.getOrThrow))
@@ -368,7 +368,7 @@ const openDrop = (options: { readonly id: string; readonly save: string | undefi
     }),
   )
 
-/** `mao drop watch`: the pending inbox, then one line per arrival. */
+/** `notre drop watch`: the pending inbox, then one line per arrival. */
 const watchDrops = () =>
   withDrop(caller =>
     Effect.gen(function* () {
@@ -416,7 +416,7 @@ const text = (description: string) => Schema.optionalKey(Schema.String.annotate(
 const integer = (description: string) => Schema.optionalKey(Schema.Int.annotate({ description }))
 const toggle = (description: string) => Schema.optionalKey(Schema.Boolean.annotate({ description }))
 
-const targetDescription = 'A target from `mao drop targets`: a device, a person in a thread, or another installation.'
+const targetDescription = 'A target from `notre drop targets`: a device, a person in a thread, or another installation.'
 const file = text('The file to send, or `-` for stdin. Omitted on a terminal, nothing is sent; omitted in a pipe, stdin is the text.')
 const sendFlags = Schema.Struct({
   secret: toggle('Send a secret: typed at a hidden prompt or piped on stdin, never as an argument, and sealed before it leaves this machine.'),
@@ -425,7 +425,7 @@ const sendFlags = Schema.Struct({
   thread: text('Only look for the target in this thread.'),
 })
 /**
- * What `mao drop` with no verb does: send, with every target still to be named. It takes no argument, so `mao drop lsit`
+ * What `notre drop` with no verb does: send, with every target still to be named. It takes no argument, so `notre drop lsit`
  * stays the parser's unknown subcommand (it names the verb meant) and the group's own help lists the verbs only.
  */
 export const overview = defineCliCommand({
@@ -457,7 +457,7 @@ export const list = defineCliCommand({
 })
 
 export const open = defineCliCommand({
-  args: Schema.Struct({ id: Schema.String.annotate({ description: 'Drop id from `mao drop list`.' }) }),
+  args: Schema.Struct({ id: Schema.String.annotate({ description: 'Drop id from `notre drop list`.' }) }),
   flags: Schema.Struct({
     save: text('Directory a file drop is written to (default: this one).'),
     force: toggle('Overwrite an existing file.'),

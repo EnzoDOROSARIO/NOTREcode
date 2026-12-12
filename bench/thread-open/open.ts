@@ -48,7 +48,7 @@ const microsPerCall = (run: () => void, calls: number, rounds: number) => {
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const scratch = path.join('/tmp/mao-thread-open', `open-${Date.now()}`)
+  const scratch = path.join('/tmp/notre-thread-open', `open-${Date.now()}`)
   const home = path.join(scratch, 'home')
   yield* fs.makeDirectory(home, { recursive: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(scratch, { recursive: true })))

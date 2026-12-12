@@ -42,7 +42,7 @@ const startDev = (options: { readonly cwd: string; readonly node: string; readon
     return yield* Schema.decodeUnknownEffect(Ready)(line.value.slice('READY '.length))
   })
 
-describe('mao page', () => {
+describe('notre page', () => {
   it.layer(NodeServices.layer, { excludeTestServices: true })(it => {
     it.effect(
       'requires an authenticated exact pairing to list, call or revoke page tools',
@@ -68,37 +68,37 @@ describe('mao page', () => {
           const pairing = yield* Effect.promise(() => page.locator('#webmcp-pairing-id').innerText())
           const remote = dev.wsUrl.replace(/^ws/u, 'http')
           const args = ['--remote-url', remote, '--pairing', pairing]
-          const mao = (argv: ReadonlyArray<string>) =>
+          const notre = (argv: ReadonlyArray<string>) =>
             run({
               command: node,
               args: ['apps/cli/src/main.ts', ...argv],
               cwd,
               env: { NOTRECODE_HOME: home, NOTRECODE_OPEN: '0', NOTRECODE_SECRET_WEB_DEV_TOKEN: token },
             })
-          const listed = yield* mao(['page', 'tools', ...args])
+          const listed = yield* notre(['page', 'tools', ...args])
           assert.isTrue(listed.success, listed.output)
           assert.include(listed.stdout, 'page.state')
           assert.include(listed.stdout, 'page.layout.open')
           assert.notInclude(listed.stdout, 'page.approval.approve')
-          const didOpen = yield* mao(['page', 'call', 'page.layout.open', '--input', '{"kind":"settings"}', ...args])
+          const didOpen = yield* notre(['page', 'call', 'page.layout.open', '--input', '{"kind":"settings"}', ...args])
           assert.isTrue(didOpen.success, didOpen.output)
           assert.include(didOpen.stdout, 'settings')
-          const unconfirmed = yield* mao(['page', 'call', 'page.layout.reset', ...args])
+          const unconfirmed = yield* notre(['page', 'call', 'page.layout.reset', ...args])
           assert.isFalse(unconfirmed.success)
           assert.include(unconfirmed.output, 'confirm')
           yield* Effect.promise(() => page.getByRole('button', { name: 'Revoke WebMCP', exact: true }).click())
-          const revoked = yield* mao(['page', 'call', 'page.state', ...args])
+          const revoked = yield* notre(['page', 'call', 'page.state', ...args])
           assert.isFalse(revoked.success)
           assert.include(revoked.output, 'revoked')
           yield* recordOutput({
             name: 'page-cli',
-            command: 'mao page tools --remote --pairing <pairing>',
+            command: 'notre page tools --remote --pairing <pairing>',
             text: listed.stdout,
             replace: [[dev.url, '<browser-origin>']],
           })
           yield* recordOutput({
             name: 'page-cli-revoked',
-            command: 'mao page call page.state --remote --pairing <pairing> (after Revoke WebMCP)',
+            command: 'notre page call page.state --remote --pairing <pairing> (after Revoke WebMCP)',
             text: revoked.output,
             replace: [
               [pairing, '<pairing>'],

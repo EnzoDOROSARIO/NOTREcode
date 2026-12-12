@@ -82,7 +82,7 @@ describe('project trust', () => {
         use: Effect.gen(function* () {
           const kernel = yield* Kernel
           const info = yield* kernel.invoke(runtimeInfo, {})
-          assert.deepInclude(info.trust, { status: 'untrusted', source: 'none', hint: 'Run `mao trust` to load .notrecode/ from this project.' })
+          assert.deepInclude(info.trust, { status: 'untrusted', source: 'none', hint: 'Run `notre trust` to load .notrecode/ from this project.' })
           assert.notInclude(yield* operationIds, 'hello.say')
           assert.notInclude(info.plugins.builtin, 'tracing', 'project config is skipped, not merged')
           assert.notInclude(
@@ -151,7 +151,7 @@ describe('project trust', () => {
           const kernel = yield* Kernel
           const info = yield* kernel.invoke(runtimeInfo, {})
           assert.strictEqual(info.trust?.status, 'changed')
-          assert.include(info.trust?.hint ?? '', 'mao trust')
+          assert.include(info.trust?.hint ?? '', 'notre trust')
           assert.notInclude(yield* operationIds, 'hello.say', 'a changed project does not load until it is trusted again')
           const regranted = yield* kernel.invoke(trustGrant, { confirm: true })
           assert.strictEqual(regranted.status, 'trusted')
@@ -186,7 +186,7 @@ describe('project trust', () => {
           assert.notInclude(yield* operationIds, 'hello.say')
         }),
       })
-      // A one-shot `mao trust` is another boot on the same home: it only writes <home>/trust.json.
+      // A one-shot `notre trust` is another boot on the same home: it only writes <home>/trust.json.
       yield* session({ home: dirs.home, profile, use: Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(trustGrant, { confirm: true })) })
       // The next boot reads that grant from disk, with no watch and no grant call in this process.
       yield* session({
@@ -274,9 +274,9 @@ describe('project trust', () => {
     }).pipe(Effect.provide(platform)),
   )
 
-  // `mao` run in `$HOME`: `~/.notrecode` is the installation home, with its database, caches and CLI profiles, and is not a
+  // `notre` run in `$HOME`: `~/.notrecode` is the installation home, with its database, caches and CLI profiles, and is not a
   // project. Reading all of it to fingerprint it exhausted the heap (6 symlinks to a 240 MB codex binary, 2026-11-26);
-  // and on 2026-12-02 `ssh cachyos '~/fleet/bin/mao-live web login --remote-url …'` ran from `~` and died on the
+  // and on 2026-12-02 `ssh cachyos '~/fleet/bin/notre-live web login --remote-url …'` ran from `~` and died on the
   // 513-file trust limit, for a command that needs no project at all. Discovery stops at the installation home.
   it.live('a .notrecode/ that is the installation home is never the project, so a command run from HOME has none', () =>
     Effect.gen(function* () {
@@ -314,7 +314,7 @@ describe('project trust', () => {
     }).pipe(Effect.provide(platform)),
   )
 
-  // QA 2026-12-11 codex-b row F: with a scratch NOTRECODE_HOME, `mao accounts quota` run from `~` fingerprinted the default
+  // QA 2026-12-11 codex-b row F: with a scratch NOTRECODE_HOME, `notre accounts quota` run from `~` fingerprinted the default
   // installation `~/.notrecode` as a project and died on the 513-file trust limit.
   it.live('HOME is never the project, even when NOTRECODE_HOME names another installation', () =>
     Effect.gen(function* () {

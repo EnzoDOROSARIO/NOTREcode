@@ -11,7 +11,7 @@ describe('plugin binary requirements', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-requires-kind-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-requires-kind-' })
         yield* fs.makeDirectory(path.join(directory, 'tool-xyz'))
         const requires = { binaries: [{ name: 'tool-xyz', why: 'it renders' }] }
 
@@ -30,10 +30,10 @@ describe('plugin binary requirements', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const folderOnly = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-requires-kind-' })
-        const withFile = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-requires-kind-' })
-        const withLink = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-requires-kind-' })
-        const real = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-requires-kind-' })
+        const folderOnly = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-requires-kind-' })
+        const withFile = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-requires-kind-' })
+        const withLink = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-requires-kind-' })
+        const real = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-requires-kind-' })
         yield* fs.makeDirectory(path.join(folderOnly, 'tool-xyz'))
         yield* fs.writeFileString(path.join(withFile, 'tool-xyz'), '#!/bin/sh\n')
         const realFile = path.join(real, 'tool-xyz-real')

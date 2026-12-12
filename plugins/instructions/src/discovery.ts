@@ -63,7 +63,7 @@ const refusals = {
   untrusted: {
     problem: 'imports a file outside the workspace, in a project the runtime does not trust',
     recovery:
-      "run `mao trust` in the project, then `mao trust grant`; or move the file into the workspace, or set the plugin option externalImports: 'allow' to lose the trust check",
+      "run `notre trust` in the project, then `notre trust grant`; or move the file into the workspace, or set the plugin option externalImports: 'allow' to lose the trust check",
   },
 } as const
 

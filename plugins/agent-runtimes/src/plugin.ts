@@ -403,8 +403,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const kernel = yield* Kernel
           const agents = yield* kernel.invoke(agentsList, {}).pipe(Effect.orElseSucceed(() => []))
           const elsewhere = agents.some(agent => agent.id === namespace)
-            ? ` That id names the ${namespace} runtime: mao ops run agent.run '{"threadId":"${input.threadId}","agent":"${namespace}","model":"${input.model}","wait":true}' (or leave the agent out, and the model picks it).`
-            : ` Pick a ${definition.id} model instead (mao models list shows the ones this installation can reach).`
+            ? ` That id names the ${namespace} runtime: notre ops run agent.run '{"threadId":"${input.threadId}","agent":"${namespace}","model":"${input.model}","wait":true}' (or leave the agent out, and the model picks it).`
+            : ` Pick a ${definition.id} model instead (notre models list shows the ones this installation can reach).`
           return Verdict.deny(`${definition.id} cannot run ${input.model}: it is another provider's model id, so no turn was started.${elsewhere}`)
         })
       // Probed at most once a minute: a CLI installed while maocode runs shows up without a restart.
@@ -547,7 +547,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                     Effect.fail(
                       new AgentLoopFailure({
                         message: `the agent profile ${input.profile} could not be read, so its brief cannot ride on this turn`,
-                        hint: "Pick the agent again in the composer's agent select (`mao agents list` names them), then send again.",
+                        hint: "Pick the agent again in the composer's agent select (`notre agents list` names them), then send again.",
                       }),
                     ),
                   ),
@@ -845,7 +845,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                     error =>
                       new AgentLoopFailure({
                         message: `the message could not be stored for the next turn: ${error._tag}`,
-                        hint: 'Send it again once the turn ends, or check the agent-loop plugin with mao plugins list.',
+                        hint: 'Send it again once the turn ends, or check the agent-loop plugin with notre plugins list.',
                       }),
                   ),
                 )
@@ -894,7 +894,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                       message: `the turn's CLI never started, and starting it again as a new run failed: ${error.message !== '' ? error.message : error._tag === 'NothingToRun' ? 'no message on the thread is waiting for an answer' : error._tag}`,
                       hint:
                         error.hint ??
-                        `Start it yourself: mao ops run agent.run '{"threadId":"${turn.value.threadId}","agent":"${definition.id}","wait":true}'.`,
+                        `Start it yourself: notre ops run agent.run '{"threadId":"${turn.value.threadId}","agent":"${definition.id}","wait":true}'.`,
                     }),
                 ),
               )

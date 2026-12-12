@@ -1,6 +1,6 @@
 #!/bin/sh
 # Starts the fleet worker inside a Firecracker microVM made by the maocode `microvm` provider. Bake it into the rootfs
-# (rootfsImage) as /sbin/init, or run it from your own init, with `mao` (or a `mao` wrapper around Node and the bundled
+# (rootfsImage) as /sbin/init, or run it from your own init, with `notre` (or a `notre` wrapper around Node and the bundled
 # worker) on PATH. Works on a busybox-only rootfs: as PID 1 it mounts what it needs and installs busybox's applets.
 #
 # The host PUTs one MMDS document per boot: {"maocode":{"machineId","coordinatorUrl","slots","tools","labels","network",
@@ -116,7 +116,7 @@ watch_document | while IFS= read -r document; do
     ip route add 169.254.169.254 dev eth0 2>/dev/null || true
   fi
   # shellcheck disable=SC2086 # labels is one comma-separated word or empty.
-  mao worker join "$coordinator_url" --id "$machine_id" --home /tmp/maocode-worker \
+  notre worker join "$coordinator_url" --id "$machine_id" --home /tmp/maocode-worker \
     --slots "$slots" --tools "$tools" ${labels:+--labels "$labels"} &
   worker=$!
   unset NOTRECODE_ENROLLMENT_TOKEN

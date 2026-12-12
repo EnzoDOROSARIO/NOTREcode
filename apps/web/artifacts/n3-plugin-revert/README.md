@@ -12,7 +12,7 @@ which ones (`apps/web/src/web/views/plugin-manager-component.ts`, `revertScope`)
 ## The fixture
 
 One scratch home (`node verification/src/scratch/main.ts up`, the scripted model, no tokens; its `home` copied to
-`/tmp/n19-home` so the CLI and one `mao serve` own the same history), a plugin directory written twice:
+`/tmp/n19-home` so the CLI and one `notre serve` own the same history), a plugin directory written twice:
 
 1. `greeter.plugin.ts` 1.0.0 and `other.plugin.ts` 1.0.0 — history entry `2`, which is the revert target;
 2. `greeter.plugin.ts` 1.1.0, `other.plugin.ts` 1.1.0 and a new `extra.plugin.ts` 1.0.0 — entry `3`, the serving one.
@@ -33,7 +33,7 @@ NOTRECODE_SECRET_WEB_DEV_TOKEN=<token> node verification/src/scratch/main.ts sho
   --viewport phone
 ```
 
-The entries are the scratch history's own ids (`mao plugins history`: `2` good, `3` active), so the numbers in the
+The entries are the scratch history's own ids (`notre plugins history`: `2` good, `3` active), so the numbers in the
 capture are not ones the page invents. Nothing was reverted: the capture is the second click's _offer_, before it.
 
 Proof of behaviour is `apps/web/test/plugin-revert.effect.test.ts` (scene, no mocks) — the same two clicks, both the

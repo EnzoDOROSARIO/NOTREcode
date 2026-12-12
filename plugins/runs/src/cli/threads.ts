@@ -39,12 +39,12 @@ const digest = (thread: string) =>
   })
 
 /**
- * `mao threads digest` reads a thread's newest run beside its messages, and `@maocode/runs` is the package that already
+ * `notre threads digest` reads a thread's newest run beside its messages, and `@maocode/runs` is the package that already
  * depends on `@maocode/threads` (the reverse edge would be a workspace cycle), so this command is declared here.
  */
 export const digestThreadCommand = defineCliCommand({
-  args: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id (default: $MAO_THREAD_ID).' }) }),
+  args: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id (default: $NOTRE_THREAD_ID).' }) }),
   flags: Schema.Struct({}),
-  env: { thread: 'MAO_THREAD_ID' },
+  env: { thread: 'NOTRE_THREAD_ID' },
   run: ({ args }) => digest(args.thread),
 })

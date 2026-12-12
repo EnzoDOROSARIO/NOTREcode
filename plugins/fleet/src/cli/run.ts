@@ -48,16 +48,16 @@ const inputOf = (options: {
 }
 
 /**
- * `mao fleet run <command…>`: one shell command through the coordinator, which places it on an eligible worker or here.
+ * `notre fleet run <command…>`: one shell command through the coordinator, which places it on an eligible worker or here.
  * The command's own output stays byte for byte (stdout on stdout, stderr on stderr) and the status lines beside it say
  * where it ran and why; a non-zero exit is this command's failure, so a script reads the exit code it already knows.
  */
 export const fleetRunCommand = defineCliCommand({
   args: Schema.Struct({
-    // Optional so a bare `mao fleet run` says what it lacks in words, instead of effect/cli's "Missing required argument".
+    // Optional so a bare `notre fleet run` says what it lacks in words, instead of effect/cli's "Missing required argument".
     command: Schema.optionalKey(
       Schema.Array(Schema.String).annotate({
-        description: 'The shell command, word by word (`mao fleet run -- pnpm test`); it runs through /bin/sh on the target.',
+        description: 'The shell command, word by word (`notre fleet run -- pnpm test`); it runs through /bin/sh on the target.',
       }),
     ),
   }),
@@ -88,9 +88,10 @@ export const fleetRunCommand = defineCliCommand({
       const server = yield* Server
       const out = yield* Output
       const command = args.command ?? []
-      if (command.length === 0) return yield* failure('mao fleet run needs a command', 'Run `mao fleet run -- <command>`, e.g. `mao fleet run -- pnpm test`.')
+      if (command.length === 0)
+        return yield* failure('notre fleet run needs a command', 'Run `notre fleet run -- <command>`, e.g. `notre fleet run -- pnpm test`.')
       // Inside a turn the host that runs it shows the turn's thread: the call itself reaches the coordinator with none.
-      const thread = yield* Config.option(Config.String('MAO_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+      const thread = yield* Config.option(Config.String('NOTRE_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
       const answer = yield* onFleet(
         server.invoke(
           fleetRun,
@@ -122,9 +123,9 @@ export const fleetRunCommand = defineCliCommand({
       if (result.status === 'timedOut')
         return yield* failure(
           `the command timed out on ${result.ranOn}`,
-          'Its output is above; give it longer with `mao fleet run --timeout <ms> -- <command>`, or fix what hangs.',
+          'Its output is above; give it longer with `notre fleet run --timeout <ms> -- <command>`, or fix what hangs.',
         )
       if (result.exitCode === 0) return
-      return yield* failure(`the command exited ${code} on ${result.ranOn}`, 'Its output is above; fix it and run mao fleet run again.')
+      return yield* failure(`the command exited ${code} on ${result.ranOn}`, 'Its output is above; fix it and run notre fleet run again.')
     }),
 })

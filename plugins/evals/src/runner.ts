@@ -14,7 +14,7 @@ import { promptMicros, recordedCost, type TurnPrice, type TurnStop, watchTurn } 
 
 type Plan = typeof evalsEstimate.input.Type
 
-/** What a run reads of `mao -p`'s result line and `usage.report`: the settled state, its thread, and the thread's spend. */
+/** What a run reads of `notre -p`'s result line and `usage.report`: the settled state, its thread, and the thread's spend. */
 const RunSummary = Schema.Struct({ type: Schema.Literal('result'), threadId: Schema.String, state: Schema.String, reason: Schema.NullOr(Schema.String) })
 const UsageGroups = Schema.Struct({
   groups: Schema.Array(
@@ -29,7 +29,7 @@ const UsageGroups = Schema.Struct({
 })
 const decodeSummary = Schema.decodeUnknownOption(Schema.fromJsonString(RunSummary))
 
-/** The turn's settled state: the `result` line `mao -p` prints last, which a stopped turn never reached. */
+/** The turn's settled state: the `result` line `notre -p` prints last, which a stopped turn never reached. */
 const summaryOf = (lines: ReadonlyArray<string>) => {
   for (const line of lines.toReversed()) {
     const summary = decodeSummary(line)
@@ -57,7 +57,7 @@ const judgesOf = (task: EvalTask) => task.scorers.filter(scorer => scorer.type =
 const noJudge: Judge = () => Effect.succeed({ score: 0, reason: 'not judged: the eval has no judge model' })
 
 /**
- * What a refused or crashed `mao` said: its JSON envelope's message, else its last line. A failed turn prints progress
+ * What a refused or crashed `notre` said: its JSON envelope's message, else its last line. A failed turn prints progress
  * lines before the envelope, so the envelope is the last line, not the whole stream.
  */
 const Envelope = Schema.fromJsonString(Schema.Struct({ error: Schema.Struct({ message: Schema.String }) }))
@@ -80,7 +80,7 @@ class SetupRefused extends Data.TaggedError('SetupRefused')<{ readonly message: 
 interface RunOutcome {
   readonly turn: { readonly stopped: TurnStop | null; readonly outputMicros: number; readonly stderr: string }
   readonly state: string | undefined
-  /** Why the run ended the way it did (`mao -p`'s `reason`): a provider error, a cancellation. */
+  /** Why the run ended the way it did (`notre -p`'s `reason`): a provider error, a cancellation. */
   readonly reason: string | null
   readonly missed: ReadonlyArray<string>
   readonly budgetMicros: number
@@ -110,7 +110,7 @@ const missedOf = (options: RunOutcome) => {
   return [ended, ...options.missed].join('; ')
 }
 
-/** Where one run's `mao` runs: its workspace, its home, and the scripted model's script on a dry run. */
+/** Where one run's `notre` runs: its workspace, its home, and the scripted model's script on a dry run. */
 interface Place {
   readonly cwd: string
   readonly home: string
@@ -155,7 +155,7 @@ const priced = (guess: EvalTask['tokenGuess'], price: { readonly inputPerMillion
 
 /**
  * Plans, gates and runs evals. A run is one task under one configuration: a fresh scratch directory holds its home and
- * workspace, `mao` runs in it (a budget first, then one turn, then its usage), the files it left are compared with the
+ * workspace, `notre` runs in it (a budget first, then one turn, then its usage), the files it left are compared with the
  * task's, and the directory is removed whatever happened.
  */
 interface RunnerServices {
@@ -170,7 +170,7 @@ export const makeRunner = (services: RunnerServices) => {
   const options = services.options
   const fs = services.fs
   const path = services.path
-  const cli = options.cli ?? { command: 'mao', args: [] }
+  const cli = options.cli ?? { command: 'notre', args: [] }
 
   const sha256 = (text: string) =>
     Effect.gen(function* () {
@@ -201,7 +201,7 @@ export const makeRunner = (services: RunnerServices) => {
     if (projectEvals === null || at.trusted || !(yield* fs.exists(projectEvals).pipe(Effect.orElseSucceed(() => false)))) return loaded
     return {
       ...loaded,
-      skipped: [...loaded.skipped, { file: projectEvals, reason: 'the project is not trusted, so its tasks do not load: `mao trust` loads them' }],
+      skipped: [...loaded.skipped, { file: projectEvals, reason: 'the project is not trusted, so its tasks do not load: `notre trust` loads them' }],
     }
   })
 
@@ -211,7 +211,7 @@ export const makeRunner = (services: RunnerServices) => {
     if (place === 'project' && at.project === null)
       return yield* new EvalRefused({
         message: 'no project is open, so there is no .notrecode/evals to write to',
-        hint: 'Run it inside the project, or write it to the installation: `mao evals new <name> --where installation`.',
+        hint: 'Run it inside the project, or write it to the installation: `notre evals new <name> --where installation`.',
       })
     const root = place === 'project' ? at.project : at.home
     if (root === null)
@@ -237,7 +237,7 @@ export const makeRunner = (services: RunnerServices) => {
     if (missing.length > 0)
       return yield* new EvalRefused({
         message: `no eval task is called ${missing.join(', ')}`,
-        hint: `Use one of ${tasks.map(task => task.id).join(', ')} (\`mao evals tasks\`).`,
+        hint: `Use one of ${tasks.map(task => task.id).join(', ')} (\`notre evals tasks\`).`,
       })
     const dry = input.dry === true
     // A dry run still prices its judge: the judge is a real model call whatever the runs replay.
@@ -272,7 +272,7 @@ export const makeRunner = (services: RunnerServices) => {
     )
     const skills = new Map(skillReads.flatMap(read => Option.toArray(read)))
     for (const name of skillNames)
-      if (!skills.has(name)) refusals.push(`no skill is called ${name}: \`mao skills list\` lists them (the skills plugin must be on)`)
+      if (!skills.has(name)) refusals.push(`no skill is called ${name}: \`notre skills list\` lists them (the skills plugin must be on)`)
     const cells = chosen.flatMap(task =>
       task === undefined
         ? []
@@ -301,7 +301,7 @@ export const makeRunner = (services: RunnerServices) => {
     const roles = new Set([...input.configs.flatMap(config => config.template ?? []), ...chosen.flatMap(task => task?.role ?? [])])
     for (const role of roles)
       if (!templates.some(template => template.id === role))
-        refusals.push(`no role template is called ${role}: \`mao agents templates\` lists them (the agents plugin must be on)`)
+        refusals.push(`no role template is called ${role}: \`notre agents templates\` lists them (the agents plugin must be on)`)
     if (dry)
       for (const task of chosen)
         if (task !== undefined && task.script === undefined)
@@ -320,7 +320,7 @@ export const makeRunner = (services: RunnerServices) => {
       if (config.model === undefined) refusals.push(`configuration ${config.label} names no model: a real run needs one (or run it dry)`)
       else if (cells.some(cell => cell.config === config && cell.estimateMicros === null))
         refusals.push(
-          `${config.model} has no known price, so its runs cannot be gated: give the configuration a \`price\`, or the model one with \`mao config set models.prices\`, or run it dry`,
+          `${config.model} has no known price, so its runs cannot be gated: give the configuration a \`price\`, or the model one with \`notre config set models.prices\`, or run it dry`,
         )
     }
     const over = cells.filter(cell => (cell.estimateMicros ?? 0) > input.budgetMicros)
@@ -339,8 +339,8 @@ export const makeRunner = (services: RunnerServices) => {
       refusals: planned.refusals,
     }))
 
-  /** `mao <args>` in one scratch home, alive until the caller's scope closes (a termination signal, then a kill). */
-  const spawnMao = (args: ReadonlyArray<string>, place: Place, forceKillAfter: Duration.Input) =>
+  /** `notre <args>` in one scratch home, alive until the caller's scope closes (a termination signal, then a kill). */
+  const spawnNotre = (args: ReadonlyArray<string>, place: Place, forceKillAfter: Duration.Input) =>
     services.spawner.spawn(
       ChildProcess.make(cli.command, [...cli.args, ...args], {
         cwd: place.cwd,
@@ -355,24 +355,24 @@ export const makeRunner = (services: RunnerServices) => {
   const startFailure = (error: { readonly message: string }) =>
     new EvalFailure({
       message: `could not start ${cli.command}: ${error.message}`,
-      hint: 'Install maocode so `mao` is on PATH, or point the plugin at it: `mao config set evals.cli \'{"command":"/path/to/mao","args":[]}\'`.',
+      hint: 'Install maocode so `notre` is on PATH, or point the plugin at it: `notre config set evals.cli \'{"command":"/path/to/notre","args":[]}\'`.',
     })
 
-  /** `mao <args>` on one scratch home, its two streams and exit code collected. */
-  const mao = (args: ReadonlyArray<string>, place: Place) =>
+  /** `notre <args>` on one scratch home, its two streams and exit code collected. */
+  const notre = (args: ReadonlyArray<string>, place: Place) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const handle = yield* spawnMao(args, place, '1 second')
+        const handle = yield* spawnNotre(args, place, '1 second')
         const [stdout, stderr, exitCode] = yield* Effect.all(
           [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
           { concurrency: 'unbounded' },
         )
         return { stdout, stderr, exitCode }
       }),
-    ).pipe(Effect.mapError(startFailure), Effect.withSpan('eval mao run', { attributes: { command: args[0] ?? '' } }))
+    ).pipe(Effect.mapError(startFailure), Effect.withSpan('eval notre run', { attributes: { command: args[0] ?? '' } }))
 
   /**
-   * One turn as `mao -p --output-format stream-json`, read line by line: past the run's budget (its streamed output at
+   * One turn as `notre -p --output-format stream-json`, read line by line: past the run's budget (its streamed output at
    * the configuration's price, plus the prompt) or its time limit, the read stops and the scope closing stops the
    * process, which gets a few seconds to cancel its own CLI agent before it is killed.
    */
@@ -386,7 +386,7 @@ export const makeRunner = (services: RunnerServices) => {
   }) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const handle = yield* spawnMao(options.args, options.place, '5 seconds')
+        const handle = yield* spawnNotre(options.args, options.place, '5 seconds')
         const stderr = yield* Effect.forkScoped(Stream.mkString(Stream.decodeText(handle.stderr)))
         const spentMicros = options.price === null ? 0 : promptMicros(options.prompt, options.price)
         const watched = yield* watchTurn({
@@ -432,17 +432,17 @@ export const makeRunner = (services: RunnerServices) => {
 
   /** One setup command of a run: a refusal stops the run with the command's own message rather than scoring a turn. */
   const setup = (args: ReadonlyArray<string>, place: Place) =>
-    Effect.flatMap(mao(args, place), result =>
+    Effect.flatMap(notre(args, place), result =>
       result.exitCode === 0
         ? Effect.void
-        : Effect.fail(new SetupRefused({ message: `mao ${args.slice(0, 3).join(' ')} failed: ${failureLine(result.stderr)}` })),
+        : Effect.fail(new SetupRefused({ message: `notre ${args.slice(0, 3).join(' ')} failed: ${failureLine(result.stderr)}` })),
     )
 
   const scorers = makeScorers({ fs, path, spawner: services.spawner })
 
   /** The agent's final reply on a run's thread: the text of its last message that has any. */
   const replyOf = (threadId: string, place: Place) =>
-    mao(['ops', 'run', 'threads.export', '--input', JSON.stringify({ threadId }), '--json'], place).pipe(
+    notre(['ops', 'run', 'threads.export', '--input', JSON.stringify({ threadId }), '--json'], place).pipe(
       Effect.flatMap(read => decodeExport(read.stdout)),
       Effect.map(
         exported =>
@@ -480,10 +480,10 @@ export const makeRunner = (services: RunnerServices) => {
         const place = { cwd: workspace, home, script }
         // Runs before the scratch directory is removed: the home's process supervisor, and what the agent started under
         // it, outlive the turn and kept writing into the home and workspace while they were removed (ENOTEMPTY). A run
-        // that never started one has no registration file, and skips the extra `mao` start.
+        // that never started one has no registration file, and skips the extra `notre` start.
         yield* Effect.addFinalizer(() =>
           fs.exists(path.join(home, 'processes', 'supervisor.json')).pipe(
-            Effect.flatMap(started => (started ? mao(['processes', 'shutdown', '--yes', '--json'], place) : Effect.succeed(null))),
+            Effect.flatMap(started => (started ? notre(['processes', 'shutdown', '--yes', '--json'], place) : Effect.succeed(null))),
             Effect.tap(result =>
               result === null || result.exitCode === 0
                 ? Effect.void
@@ -544,7 +544,7 @@ export const makeRunner = (services: RunnerServices) => {
         const usage =
           refused !== null
             ? { costMicros: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, reasoningTokens: 0, subagents: 0 }
-            : yield* mao(['ops', 'run', 'usage.report', '--input', JSON.stringify({ groupBy: 'thread' }), '--json'], place).pipe(
+            : yield* notre(['ops', 'run', 'usage.report', '--input', JSON.stringify({ groupBy: 'thread' }), '--json'], place).pipe(
                 Effect.flatMap(read => decodeUsage(read.stdout)),
                 Effect.map(report => ({
                   costMicros: report.groups.reduce((sum, group) => sum + group.costMicros, 0),
@@ -613,7 +613,7 @@ export const makeRunner = (services: RunnerServices) => {
         Effect.fail(
           new EvalFailure({
             message: `a scratch directory failed: ${error.message}`,
-            hint: 'Check the scratch root is writable (`mao config set evals.scratchRoot <dir>`), then retry.',
+            hint: 'Check the scratch root is writable (`notre config set evals.scratchRoot <dir>`), then retry.',
           }),
         ),
       ),
@@ -645,7 +645,7 @@ export const makeRunner = (services: RunnerServices) => {
     if (planned.refusals.length > 0)
       return yield* new EvalRefused({
         message: `the eval was not started: ${planned.refusals.join('; ')}`,
-        hint: 'Check the plan and its cost with evals.estimate (`mao evals estimate`) first.',
+        hint: 'Check the plan and its cost with evals.estimate (`notre evals estimate`) first.',
       })
     if (planned.totalMicros > input.acceptTotalMicros)
       return yield* new EvalRefused({

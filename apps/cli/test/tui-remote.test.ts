@@ -11,9 +11,9 @@ const pairedToken = 'paired-session-token'
 const alias = 'SERVER_VPS'
 
 /**
- * `mao tui --url` against a server `mao servers add` paired (QA remote #2): the pairing's own token is used, so no
+ * `notre tui --url` against a server `notre servers add` paired (QA remote #2): the pairing's own token is used, so no
  * `NOTRECODE_TOKEN` is needed, and a refused credential or an absent server reads as the command's own words instead of a
- * stack trace. The pairing lives in `web-app.servers` (the one `mao servers add` writes) and its token in the secret
+ * stack trace. The pairing lives in `web-app.servers` (the one `notre servers add` writes) and its token in the secret
  * store, exactly as that command leaves them.
  */
 const pairedHome = (options: { readonly url: string; readonly token: string }) =>
@@ -36,7 +36,7 @@ const pairedHome = (options: { readonly url: string; readonly token: string }) =
     return { ...dirs, env: { [`NOTRECODE_SECRET_${alias}`]: options.token } }
   })
 
-describe('mao tui drives a paired server without an exported token', () => {
+describe('notre tui drives a paired server without an exported token', () => {
   live(
     'a paired --url uses the stored token, and a server that does not answer says so in its own words',
     () =>
@@ -53,7 +53,7 @@ describe('mao tui drives a paired server without an exported token', () => {
         assert.notInclude(result.failure?.message ?? '', pairedToken, 'the credential never appears')
         assert.notInclude(result.failure?.hint ?? '', pairedToken)
       }),
-    // One in-process `mao` command: the pairing read, then a connection attempt the OS refuses at once.
+    // One in-process `notre` command: the pairing read, then a connection attempt the OS refuses at once.
     30_000,
   )
 
@@ -67,11 +67,11 @@ describe('mao tui drives a paired server without an exported token', () => {
         assert.isFalse(result.success)
         assert.include(result.failure?.message ?? '', 'needs a token')
         assert.include(result.failure?.message ?? '', unpaired)
-        assert.include(result.failure?.hint ?? '', 'mao servers add')
-        assert.include(result.failure?.hint ?? '', 'mao web login')
+        assert.include(result.failure?.hint ?? '', 'notre servers add')
+        assert.include(result.failure?.hint ?? '', 'notre web login')
         assert.strictEqual(result.failure?.code, 'invalid_value')
       }),
-    // One in-process `mao` command, booted to read the pairing (there is none).
+    // One in-process `notre` command, booted to read the pairing (there is none).
     30_000,
   )
 
@@ -88,11 +88,11 @@ describe('mao tui drives a paired server without an exported token', () => {
         const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['tui', '--url', url], env: dirs.env })
         assert.isFalse(result.success)
         assert.include(result.failure?.message ?? '', 'refused the token this command sent')
-        assert.include(result.failure?.hint ?? '', 'mao servers add')
+        assert.include(result.failure?.hint ?? '', 'notre servers add')
         assert.notInclude(result.output, 'a-token-this-server-never-minted', 'the credential never appears')
         assert.notInclude(result.output, 'unexpected: a defect', 'a refusal is not a defect')
       }),
-    // One `mao serve`-sized boot, then one `mao tui` the server refuses before any frame is drawn.
+    // One `notre serve`-sized boot, then one `notre tui` the server refuses before any frame is drawn.
     180_000,
   )
 })

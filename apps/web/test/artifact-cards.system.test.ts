@@ -48,7 +48,7 @@ const agentTurns = [
 
 const cli = `${import.meta.dirname}/../../cli/src/main.ts`
 
-/** `mao chat new` on this session's home: the agent turn whose two tool rows hold the cards. Answers its thread id. */
+/** `notre chat new` on this session's home: the agent turn whose two tool rows hold the cards. Answers its thread id. */
 const storeBothCards = (options: { readonly home: string; readonly project: string; readonly script: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -164,7 +164,7 @@ describe('web: HTML and Mermaid artifact cards', () => {
             yield* Effect.promise(() => full.waitFor({ timeout: 10_000 }))
             const fullFrame = full.locator('iframe')
             assert.strictEqual(yield* Effect.promise(() => fullFrame.getAttribute('sandbox')), 'allow-scripts')
-            assert.include(yield* Effect.promise(() => fullFrame.getAttribute('srcdoc') ?? ''), '--mao-color-bg:', 'the expanded page keeps the theme tokens')
+            assert.include(yield* Effect.promise(() => fullFrame.getAttribute('srcdoc') ?? ''), '--notre-color-bg:', 'the expanded page keeps the theme tokens')
             const expanded = yield* frameOf(fullFrame)
             assert.isNotNull(expanded)
             assert.strictEqual(yield* Effect.promise(() => expanded.locator('h1').innerText()), 'Release plan')

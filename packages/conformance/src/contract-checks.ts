@@ -10,7 +10,7 @@ const asObject = (value: unknown): JsonObject | undefined => Option.getOrUndefin
 const JsonText = Schema.fromJsonString(Schema.Json)
 const asList = (value: unknown): ReadonlyArray<unknown> => Option.getOrElse(Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))(value), () => [])
 
-/** The document `mao ops describe` and `tools.list` publish: JSON Schema 2020-12 with shared definitions under `$defs`. */
+/** The document `notre ops describe` and `tools.list` publish: JSON Schema 2020-12 with shared definitions under `$defs`. */
 const jsonSchemaOf = (codec: Schema.Top): JsonObject => {
   const document = Schema.toJsonSchemaDocument(codec)
   const definitions = Object.keys(document.definitions).length === 0 ? {} : { $defs: document.definitions }
@@ -109,7 +109,7 @@ const checkContractsSerialize = (operations: ReadonlyArray<AnyOperation>): Check
           ),
         ]),
     ...((operation.description ?? '').trim() === ''
-      ? [error(operation.id, 'it has no description', 'Describe what it does: agents, `mao --help`, MCP and the docs all show it.')]
+      ? [error(operation.id, 'it has no description', 'Describe what it does: agents, `notre --help`, MCP and the docs all show it.')]
       : []),
   ])
   return Results.of('contracts-serialize', [...findings, ...malformed])
@@ -158,7 +158,7 @@ const checkDestructiveConfirm = (operations: ReadonlyArray<AnyOperation>, exposu
           error(
             operation.id,
             'it is marked destructive but takes no opt-in',
-            'Add `confirm: Schema.Literal(true)` (required, no default) to its input; `mao` sets it with --yes.',
+            'Add `confirm: Schema.Literal(true)` (required, no default) to its input; `notre` sets it with --yes.',
           ),
         ]
       : [
@@ -220,7 +220,7 @@ const checkErrorsHint = (operations: ReadonlyArray<AnyOperation>): CheckResult =
 }
 
 /**
- * Every operation is classified: offered as a tool (agent tool, MCP tool, `mao` command and palette action from one
+ * Every operation is classified: offered as a tool (agent tool, MCP tool, `notre` command and palette action from one
  * entry), served as a resource, or kept internal with a reason (golden rule 3).
  */
 const checkExposureClassified = (operations: ReadonlyArray<AnyOperation>, exposures: ReadonlyArray<Exposure>, note?: string): CheckResult => {

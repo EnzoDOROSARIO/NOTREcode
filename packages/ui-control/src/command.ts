@@ -127,7 +127,7 @@ export const decodeUiInput = <Input>(command: UiCommand<Input>, input: Schema.Js
           command: command.id,
           caller,
           message: `\`${command.id}\` refused the input: ${issue.message}`,
-          hint: `Send the input \`${command.id}\` declares. Its Schema is the contract every driver shares; \`mao ops describe\` prints the shape of the operation behind it.`,
+          hint: `Send the input \`${command.id}\` declares. Its Schema is the contract every driver shares; \`notre ops describe\` prints the shape of the operation behind it.`,
         }),
     ),
   )

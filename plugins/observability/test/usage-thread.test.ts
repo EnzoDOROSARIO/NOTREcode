@@ -18,7 +18,7 @@ import {
 import { asBuilder } from './fixtures.ts'
 
 /**
- * `usage.thread`: the meter line's figures as one read, so the web, `mao usage thread` and an agent get the same
+ * `usage.thread`: the meter line's figures as one read, so the web, `notre usage thread` and an agent get the same
  * numbers. Turns are counted from the runs plugin's journal; steps, tokens, cache hit and cost from the usage store.
  */
 

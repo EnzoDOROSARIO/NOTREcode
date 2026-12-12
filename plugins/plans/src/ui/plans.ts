@@ -696,7 +696,7 @@ const emptyView = PlansDef.fragment((h, model: PlansModel) =>
               .on('click', () => PlansMessage.ClickedNew())
               .children('Start from todos'),
           ),
-      h.p.class(panelClasses.emptyText).children(h.code.class(panelClasses.code).children('mao plans start --steps-from todos')),
+      h.p.class(panelClasses.emptyText).children(h.code.class(panelClasses.code).children('notre plans start --steps-from todos')),
     ),
 )
 

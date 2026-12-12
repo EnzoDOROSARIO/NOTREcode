@@ -217,7 +217,7 @@ const gigabytes = (bytes: number) => (bytes / 1024 ** 3).toFixed(1)
 const diskFloorRefusal = (worker: WorkerInfo, floorBytes: number) =>
   new PlacementFailed({
     message: `${worker.id} has ${gigabytes(worker.reading?.freeDiskBytes ?? 0)} GB free disk, under the ${gigabytes(floorBytes)} GB floor (fleet.minFreeDiskMb)`,
-    hint: `Free space on ${worker.id} (mao leftovers list shows worker run directories), or lower fleet.minFreeDiskMb.`,
+    hint: `Free space on ${worker.id} (notre leftovers list shows worker run directories), or lower fleet.minFreeDiskMb.`,
   })
 
 /** A placement that already holds its slot, or a local run that needs none: decided before any workspace is hashed. */
@@ -258,18 +258,18 @@ const admissionError = (
   if (refusal._tag === 'paused')
     return new PlacementFailed({
       message: `worker ${refusal.worker.id} is paused, so it takes no new work${suffix}`,
-      hint: `Omit workerId to pick another, or resume it: \`mao fleet host-set ${refusal.worker.id} --resume\` (the Fleet panel's Resume does the same).`,
+      hint: `Omit workerId to pick another, or resume it: \`notre fleet host-set ${refusal.worker.id} --resume\` (the Fleet panel's Resume does the same).`,
     })
   if (refusal._tag === 'full')
     return new PlacementFailed({
       message: `worker ${refusal.worker.id} is at its slot cap (${refusal.worker.outstanding}/${refusal.worker.capabilities.slots} in flight)${suffix}`,
-      hint: 'Wait for one to finish (`mao fleet workers` shows busy), join another worker, or start this worker with more --slots.',
+      hint: 'Wait for one to finish (`notre fleet workers` shows busy), join another worker, or start this worker with more --slots.',
     })
   if (refusal._tag === 'disk') return diskFloorRefusal(refusal.worker, input.floorBytes)
   if (refusal._tag === 'arch')
     return new PlacementFailed({
       message: `worker ${refusal.worker.id} runs ${refusal.worker.capabilities.arch ?? 'an unattested architecture'}, and this call needs ${refusal.arch}${suffix}`,
-      hint: `Join a ${refusal.arch} machine (\`mao worker join <url> --token <token>\` on it), or drop arch to run on any architecture.`,
+      hint: `Join a ${refusal.arch} machine (\`notre worker join <url> --token <token>\` on it), or drop arch to run on any architecture.`,
     })
   if (refusal._tag === 'tool')
     return new PlacementFailed({
@@ -284,7 +284,7 @@ const admissionError = (
   if (refusal.reason === 'arch')
     return new PlacementFailed({
       message: `no connected worker advertising ${input.wanted} runs ${refusal.arch ?? 'the required architecture'}${suffix}`,
-      hint: `Join a machine of that architecture (\`mao worker join <url> --token <token>\` on it), or drop arch to run on any architecture.`,
+      hint: `Join a machine of that architecture (\`notre worker join <url> --token <token>\` on it), or drop arch to run on any architecture.`,
     })
   if (refusal.reason === 'disk') {
     const short = refusal.blocked.find(worker => worker.reading !== undefined && worker.reading.freeDiskBytes < input.floorBytes)
@@ -297,13 +297,13 @@ const admissionError = (
       .join(', ')
     return new PlacementFailed({
       message: `every worker advertising ${input.wanted} is at its slot cap (${full})${suffix}`,
-      hint: 'Wait for one to finish (`mao fleet workers` shows busy), join another worker, or start this worker with more --slots.',
+      hint: 'Wait for one to finish (`notre fleet workers` shows busy), join another worker, or start this worker with more --slots.',
     })
   }
   if (refusal.reason === 'paused')
     return new PlacementFailed({
       message: `every worker advertising ${input.wanted} is paused${suffix}`,
-      hint: 'Resume one (`mao fleet hosts` lists them, `mao fleet host-set <host> --resume`) or join another worker.',
+      hint: 'Resume one (`notre fleet hosts` lists them, `notre fleet host-set <host> --resume`) or join another worker.',
     })
   if (refusal.reason === 'draining')
     return new PlacementFailed({
@@ -312,7 +312,7 @@ const admissionError = (
     })
   return new PlacementFailed({
     message: `no connected worker advertises ${input.wanted}${suffix}`,
-    hint: 'Join a worker with those labels (`mao worker join <url> --token <token> --labels …`), turn on on-demand provisioning (fleet.compute.onDemand.enabled), or drop the labels.',
+    hint: 'Join a worker with those labels (`notre worker join <url> --token <token> --labels …`), turn on on-demand provisioning (fleet.compute.onDemand.enabled), or drop the labels.',
   })
 }
 
@@ -329,7 +329,7 @@ const localSummary = (refusal: AdmissionRefusal, wanted: string): string => {
 }
 
 /**
- * Every channel: agent tool, MCP tool, `mao` command and palette action, each with a text rendering. The await/drain/
+ * Every channel: agent tool, MCP tool, `notre` command and palette action, each with a text rendering. The await/drain/
  * acquire seams stay internal: they exist for plugins (compute) that manage worker lifetimes.
  */
 const fleetExposures: ReadonlyArray<Exposure> = [
@@ -345,13 +345,13 @@ const fleetExposures: ReadonlyArray<Exposure> = [
         { label: 'labels', value: '{labels|join:,|default:-}' },
         { label: 'busy', value: '{outstanding}/{slots}{draining|yes: draining}' },
       ],
-      empty: 'no workers connected; `mao fleet enroll` prints the join command for another machine',
+      empty: 'no workers connected; `notre fleet enroll` prints the join command for another machine',
     },
   },
   {
     _tag: 'Tool',
     operation: fleetEnroll.id,
-    render: { _tag: 'Text', lines: ['mao worker join {url} --token {token}', { status: 'valid for {expiresInMs} ms' }] },
+    render: { _tag: 'Text', lines: ['notre worker join {url} --token {token}', { status: 'valid for {expiresInMs} ms' }] },
   },
   {
     _tag: 'Tool',
@@ -375,7 +375,7 @@ const fleetExposures: ReadonlyArray<Exposure> = [
         {
           each: 'hosts',
           lines: ['{id}[[ ({name})]] · {status} · {platform} {arch} · {outstanding}/{slots} busy · ×{weight}[[ · {note}]]'],
-          empty: 'no hosts yet; `mao fleet enroll` prints the join command for another machine',
+          empty: 'no hosts yet; `notre fleet enroll` prints the join command for another machine',
         },
       ],
     },
@@ -403,7 +403,7 @@ const fleetExposures: ReadonlyArray<Exposure> = [
         {
           each: 'candidates',
           lines: ['{name} · {os} · {address} · {source}'],
-          empty: 'no machine to suggest; enable the tailscale plugin to list this tailnet, or run `mao fleet enroll` and join one by hand',
+          empty: 'no machine to suggest; enable the tailscale plugin to list this tailnet, or run `notre fleet enroll` and join one by hand',
         },
         { each: 'notes', lines: [{ status: '{source}: {message}' }] },
       ],
@@ -604,8 +604,8 @@ export const fleetPlugin = (options: FleetOptions) =>
                 : `no connected worker advertises ${requiredTool} and attests ${input.arch}`,
             hint:
               input.arch === undefined
-                ? 'Enroll one with fleet.enroll, then run `mao worker join <url> --token <token>` on the other machine; or ask for local placement.'
-                : `Join a ${input.arch} machine (\`mao worker join <url> --token <token>\` on it), or drop arch to run on any architecture.`,
+                ? 'Enroll one with fleet.enroll, then run `notre worker join <url> --token <token>` on the other machine; or ask for local placement.'
+                : `Join a ${input.arch} machine (\`notre worker join <url> --token <token>\` on it), or drop arch to run on any architecture.`,
           })
 
         const snapshot = yield* snapshotOf(yield* rootOf(input))
@@ -730,8 +730,8 @@ export const fleetPlugin = (options: FleetOptions) =>
             message,
             hint:
               runId === undefined
-                ? 'Check that the runs plugin is enabled and its database writable (mao plugins list), then retry.'
-                : `\`mao runs timeline ${runId}\` shows the failing step; \`mao runs retry ${runId}\` resumes it without rerunning finished shards.`,
+                ? 'Check that the runs plugin is enabled and its database writable (notre plugins list), then retry.'
+                : `\`notre runs timeline ${runId}\` shows the failing step; \`notre runs retry ${runId}\` resumes it without rerunning finished shards.`,
           })
         const encoded = yield* Effect.orDie(encodeTestsInput(input))
         const summary = yield* kernel
@@ -1030,13 +1030,13 @@ export const fleetPlugin = (options: FleetOptions) =>
               if (host === undefined)
                 return yield* new FleetFailure({
                   message: `the fleet knows no host ${input.host}`,
-                  hint: '`mao fleet hosts` lists the hosts it knows, by id.',
+                  hint: '`notre fleet hosts` lists the hosts it knows, by id.',
                 })
               const label = host.name === '' ? host.id : `${host.name} (${host.id})`
               if (coordinator.isLive(host.id))
                 return yield* new FleetFailure({
                   message: `${label} is connected, so forgetting it would drop the record of a machine still serving work`,
-                  hint: `Drain it first: \`mao fleet drain ${host.id} --confirm\`, then forget it.`,
+                  hint: `Drain it first: \`notre fleet drain ${host.id} --confirm\`, then forget it.`,
                 })
               const tokens = coordinator.boundTokens(host.id)
               const kept = [
@@ -1051,7 +1051,7 @@ export const fleetPlugin = (options: FleetOptions) =>
                   host,
                   forgotten: false,
                   tokens,
-                  summary: `would forget ${what}; it could rejoin only with a fresh \`mao fleet enroll\` token`,
+                  summary: `would forget ${what}; it could rejoin only with a fresh \`notre fleet enroll\` token`,
                 }
               yield* coordinator.forget(host.id)
               return { host, forgotten: true, tokens, summary: `forgot ${what}` }

@@ -86,7 +86,7 @@ _after_ this run's snapshot, naming a home its own run just deleted, looks exact
 ## What this does not show, and what is missing
 
 - No trace of a slow hop: no run failed on time, so there was no slow hop to trace, and the test's two homes are
-  `makeTempDirectoryScoped` directories that the test removes when its scope closes — `mao traces list` has no
+  `makeTempDirectoryScoped` directories that the test removes when its scope closes — `notre traces list` has no
   home left to read. Capturing a trace after a failed run needs the harness to keep its home (a `TMPDIR` the test
   keeps, or a home the test names), which is a change to the test, not to this artifact.
 - The run did not try to reproduce Failure 1 deliberately; two of fifty runs drew the unlucky DIDs on their own.

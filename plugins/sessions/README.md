@@ -8,7 +8,7 @@ authoritative, index rebuildable, interactive queries ahead of bulk work. Local 
 
 A maocode thread is in the archive the moment it is created: its title is searchable at once, and its conversation
 arrives with the next `sessions.index` (the row it leaves behind says no pass computed it, so that pass reads the thread
-in rather than skipping it). An empty `mao sessions search` names that command.
+in rather than skipping it). An empty `notre sessions search` names that command.
 
 ## Operations (`@maocode/sessions/contracts`)
 
@@ -26,7 +26,7 @@ Ids are `<source>:<the tool's own id>` (`claude:81e6…`, `codex:01a1…`, `open
 Errors: `SessionNotFound`, `SessionImportUnsupported` (a maocode thread is already a thread; a DSH session is an outline), `SessionsStorageFailure`;
 each carries a `hint`.
 
-CLI: `mao sessions sources | enable <source> [--off] | index [--source s] [--rebuild] | search <words> | show <id> | import <id>`
+CLI: `notre sessions sources | enable <source> [--off] | index [--source s] [--rebuild] | search <words> | show <id> | import <id>`
 ([apps/cli/artifacts/sessions-\*.txt](../../apps/cli/artifacts)). The CLI loads it as the `sessions` capability, with an
 optional onboarding step (`session-sources`) that enables a source.
 
@@ -129,7 +129,7 @@ unchanged: its `lastIndexedAt` is when the schedule last brought that source up 
    observer on `sessions.index` (`scheduled-index.test.ts`, `TestClock`); nothing runs without it, and a source enabled
    in config stays enabled across the runs.
 
-`apps/cli/test/sessions.test.ts` drives the same flow through `mao sessions …` and records the samples.
+`apps/cli/test/sessions.test.ts` drives the same flow through `notre sessions …` and records the samples.
 
 ## Open
 
@@ -153,7 +153,7 @@ operations, which answer `DshLiveDisabled` with the command that turns it on.
 | Opening one    | The thread id is `dsh:<session id>`. `threads.get`, `messages.list` and `messages.watch` are wrapped (`around`, band `transport`) and answer such ids from DSH's files; every other id goes on untouched.                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Timeline       | Each DSH step becomes an agent message stamped `agent.step { runId: dsh-turn-<n>, step }`, so the timeline folds a DSH turn as its own ("Worked for …"); reasoning is `agent.reasoning`, calls and results are typed parts with their call ids, a compaction is `agent.compaction`. A person's prompt is the reader's own message (as an import does); a relayed agent message is `agent:dsh-relay`. Injected context (time, instructions, skill catalog, job notices) is left out. Every part is redacted and tool output clipped at 32 000 characters (`redact-part.ts`, shared with `sessions.import`). |
 | Read only      | `thread.composer` item `sessions.dsh-read-only` replaces the composer card on `dsh:` threads (`when: [{ param: threadId, prefix: dsh: }]`): "Read-only DSH session · Open in DSH", linking to `<sessions.dshGuiUrl>/?thread=<id>` (default `http://127.0.0.1:3080`). `thread.composer.meter` item `sessions.dsh-meter` shows DSH's own turns and steps in place of maocode's meter. While DSH works on the thread the line starts with "DSH is working" (`sessions.dshWatch` with `thread`); the context card `sessions-dsh.dsh-session` names the harness and the folder.                                 |
-| CLI and agents | `mao sessions dsh-list`, `mao sessions dsh-get dsh:<id>` (@admin, like `sessions.show`); `sessions.dshWatch` is the list subscription.                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| CLI and agents | `notre sessions dsh-list`, `notre sessions dsh-get dsh:<id>` (@admin, like `sessions.show`); `sessions.dshWatch` is the list subscription.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 Storage read (format version 4, studied read-only on 2026-12-07):
 
@@ -207,9 +207,9 @@ loaded). Names are `<source>: <native rule> → <operation>` for a rule that map
 `sessions.settings.apply` recomputes the preview first — a client's items are never trusted — then runs one operation per
 selected item and reports `{ ok, error: "<_tag>: <hint>" }` per failure, so one refused write never aborts the batch.
 By default only `new` items apply; `differs` and `loosens` items apply only when named in `items`, and `confirm: true` is
-required. Each item's `secrets` list is what to set first (`mao secrets set <ALIAS>`), and the preview prints it.
+required. Each item's `secrets` list is what to set first (`notre secrets set <ALIAS>`), and the preview prints it.
 
-CLI: `mao sessions settings preview --source claude` and `mao sessions settings apply --source claude --yes`
+CLI: `notre sessions settings preview --source claude` and `notre sessions settings apply --source claude --yes`
 (generated from the exposures, with the preview shown before `--yes`). Tests: `plugins/sessions/test/settings.test.ts`
 (fake home and project, `test/settings-fixtures.ts`, invented values such as `secret-value-123` that must never appear in
 a preview, a log or a stored item).

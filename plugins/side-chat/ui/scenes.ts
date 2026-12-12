@@ -40,7 +40,7 @@ const messages = [
   message({
     id: 'msg-answer',
     seq: 2,
-    author: 'mao',
+    author: 'notre',
     text: 'Two triggers share one dedup key.\nGive each its own key so one event wakes one thread.',
   }),
 ]

@@ -125,7 +125,7 @@ const styles = {
     fontWeight: 'inherit',
     lineHeight: 'tight',
     // `web.fontSize`, set on the thread panel: the draft reads at the size of the conversation it joins.
-    $raw: { fontSize: 'var(--mao-conversation-text, 14px)' },
+    $raw: { fontSize: 'var(--notre-conversation-text, 14px)' },
     '& [data-image-reference]': { color: 'accent', cursor: 'zoom-in', whiteSpace: 'nowrap' },
   }),
   // Slack's and iMessage's reply-in-place chip: who the field answers, quiet, and its × to write a normal message instead.

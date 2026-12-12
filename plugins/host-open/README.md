@@ -1,7 +1,7 @@
 # @maocode/host-open
 
 Open a thread's workspace folder in an editor installed on the machine maocode runs on: the top bar's split button
-(Open · ⌄), the palette rows `Open in Zed`/`Open in VS Code`, the CLI (`mao host editors`, `mao host open <thread>
+(Open · ⌄), the palette rows `Open in Zed`/`Open in VS Code`, the CLI (`notre host editors`, `notre host open <thread>
 <editor>`), MCP tools and the web palette all reach the same two operations.
 
 Ported from t3code's `OpenInPicker.tsx`, `editor.ts` and `externalLauncher.ts` (MIT): the editor table as data, the three

@@ -325,8 +325,8 @@ const main = Effect.gen(function* () {
     Effect.gen(function* () {
       pluginId = frame.id
       // `node --permission <runner>` names nothing in a process list: the plugin it runs does, and its id is the one the
-      // host registered (`mao plugins list`).
-      titleProcess(`mao plugin ${frame.id}`)
+      // host registered (`notre plugins list`).
+      titleProcess(`notre plugin ${frame.id}`)
       // `unknown` from a rejected import is all a person gets: name the error and its message, the file, and the node flags
       // the host chose, because a denied read and a missing package read the same through `Effect.tryPromise`.
       const module: { readonly default?: unknown; readonly contracts?: unknown } = yield* Effect.tryPromise({

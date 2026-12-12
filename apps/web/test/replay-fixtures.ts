@@ -5,7 +5,7 @@ import { Effect, Schema } from 'effect'
 /**
  * The synthetic recordings the web replay pilot is tested with (`replay-player.test.ts`, `replay-transport.test.ts`).
  *
- * Each fixture is a real `.maoreplay` v1 archive, written by the same `startCapture` a browsing session would use, and
+ * Each fixture is a real `.notrereplay` v1 archive, written by the same `startCapture` a browsing session would use, and
  * checked in under `fixtures/replay/`: the tests read those bytes, so the format, the canonical NDJSON and the digest are
  * exercised instead of a hand-built object. `test/replay-fixtures.test.ts` fails when a checked-in file no longer matches
  * the session described here, which is the drift guard for a fixture nobody should hand-edit.
@@ -176,8 +176,8 @@ const archiveOf = (records: ReadonlyArray<ReplayRecord>): Effect.Effect<string, 
     return outcome.bytes
   })
 
-/** The checked-in `fixtures/replay/thread-turn.maoreplay`: a whole turn, both streams delivering. */
+/** The checked-in `fixtures/replay/thread-turn.notrereplay`: a whole turn, both streams delivering. */
 export const threadTurnArchive = archiveOf([...opening(), ...turn()])
 
-/** The checked-in `fixtures/replay/thread-error.maoreplay`: the turn's `agent.run` fails with its own error. */
+/** The checked-in `fixtures/replay/thread-error.notrereplay`: the turn's `agent.run` fails with its own error. */
 export const threadErrorArchive = archiveOf(failure())

@@ -173,7 +173,7 @@ describe('the drops screen', () => {
         yield* term.press('return')
         const shownFile = yield* frameMatching(frames, seen => shows(seen, 'drop.open', 'deploy.sh'), 'the opened file')
         yield* snapshot('drops-file', shownFile)
-        assert.include(shownFile.text, 'mao drop open drp_0123456789abcdeg --save <dir>', 'a terminal writes no file itself, so the frame names the command')
+        assert.include(shownFile.text, 'notre drop open drp_0123456789abcdeg --save <dir>', 'a terminal writes no file itself, so the frame names the command')
         assert.include(shownFile.text, 'this type never opens by itself', 'the risky-file warning is the web panel’s own')
 
         yield* term.press('escape')

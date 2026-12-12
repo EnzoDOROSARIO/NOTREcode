@@ -37,7 +37,7 @@ it reads builtins with `process.getBuiltinModule`.
 ## The record a qualification keeps
 
 The test asserts each field, so a green run is the record. On a real host, take the same six values by hand from the run
-detail (`runs.get`, or `mao runs get <runId>`) and keep them next to the worker's entry:
+detail (`runs.get`, or `notre runs get <runId>`) and keep them next to the worker's entry:
 
 | field         | where it comes from                                                                                     | what a green run shows                                      |
 | ------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |

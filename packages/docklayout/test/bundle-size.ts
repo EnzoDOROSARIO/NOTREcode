@@ -318,7 +318,7 @@ export const measureLayout = Effect.fn('layout bundle measure')(function* (optio
       logLevel: 'silent',
       // The shell's build folds every css() call into its stylesheet; without the extractor the preset would ship.
       plugins: [yumcssExtractVite(css)],
-      // As the shell's build defines it outside `mao serve --hot`: the swap-time model carry is dropped.
+      // As the shell's build defines it outside `notre serve --hot`: the swap-time model carry is dropped.
       define: { 'import.meta.env.NOTRECODE_HOT': 'false' },
       build: {
         write: false,

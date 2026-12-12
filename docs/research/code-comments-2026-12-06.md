@@ -42,7 +42,7 @@ own table and part kind: it is migrated onto annotations in the following revisi
 | Batch         | GitHub, Graphite | foot bar: "2 comments · 2 files", destination picker (This thread, New thread, recent threads by name), Send        |
 | After Send    | —                | "Comments sent to Upload fixes" in the bar; the agent's turn starts there                                           |
 | Message       | Cursor           | quote parts with `path`, `startLine`, `endLine`; the model reads `Annotation 1 on src/upload.ts:4-5:` + fenced code |
-| Every channel | —                | `annotations.send` (agent tool, MCP, `mao annotations send <thread> --to <id                                        | new>`), `page.annotations.send` |
+| Every channel | —                | `annotations.send` (agent tool, MCP, `notre annotations send <thread> --to <id                                      | new>`), `page.annotations.send` |
 
 Proof: `plugins/annotations/test/annotations.test.ts` (send to another thread and to a new one, model prompt holds
 `src/upload.ts:4-5` and the code; red before), `plugins/tools-core/test/files-panel.effect.test.ts` (range, box, draft,

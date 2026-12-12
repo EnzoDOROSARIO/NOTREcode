@@ -56,7 +56,7 @@ const buildPage = `<!doctype html>
 <h1>The web UI is not built</h1>
 <p>This checkout serves the UI from <code>apps/web/dist</code>, and that directory is missing.</p>
 <p>Build it: <code>${buildCommand}</code></p>
-<p>A binary carries the UI already: rebuild it with <code>node apps/cli/build.ts</code> if this server is a compiled <code>mao</code>.</p>
+<p>A binary carries the UI already: rebuild it with <code>node apps/cli/build.ts</code> if this server is a compiled <code>notre</code>.</p>
 </body></html>`
 
 const contentTypes = new Map<string, string>([

@@ -1,8 +1,8 @@
-# Scratch server memory, attributed to one `mao serve`
+# Scratch server memory, attributed to one `notre serve`
 
 [measure-scratch-memory.ts](measure-scratch-memory.ts) answers one question with numbers: how much memory does **one**
-scratch `mao serve` cost, and how much does one scripted turn add? It exists because the alternatives lie. A large
-`MainThread` row in a process viewer belongs to some other process; the sum of every `mao` on the machine mixes this
+scratch `notre serve` cost, and how much does one scripted turn add? It exists because the alternatives lie. A large
+`MainThread` row in a process viewer belongs to some other process; the sum of every `notre` on the machine mixes this
 install's service, a live terminal daemon and an agent's own CLI; and summing recorded RSS across a tree counts every
 shared page once per process.
 
@@ -77,7 +77,7 @@ holds), PSS is expected to come back unknown for every pid while RSS from `statu
   second thread are not measured here; this is a diagnostic, not a benchmark, so nothing in it asserts a budget.
 - **This host, this build, this kernel.** A different kernel's `smaps_rollup` rounding or a different Node build moves
   the ready reading by tens of MiB. That is why the host, kernel, toolchain and three runs are named above.
-- **Only a process the harness spawned.** A `mao serve` someone else started — including the live service on this host —
+- **Only a process the harness spawned.** A `notre serve` someone else started — including the live service on this host —
   is not in the tree, not sampled, and never signalled.
 
 ## Tests
@@ -94,6 +94,6 @@ holds), PSS is expected to come back unknown for every pid while RSS from `statu
 
 Red-first evidence: with the module absent the suite failed to load (`Cannot find module '../measure-scratch-memory.ts'`).
 The regression the order asked for is a **name-only** selection: replacing the identity test with
-`rows.find(row => row.name === 'mao serve')` turns three selection tests red — `expected [ 4240, 4241, 4300 ] to strictly
+`rows.find(row => row.name === 'notre serve')` turns three selection tests red — `expected [ 4240, 4241, 4300 ] to strictly
 equal [ 4231, 4240, 4241 ]`, the outsider `4300` counted as this service, and a vanished daemon still selecting a tree.
 Restoring the pid-and-start-time identity makes all ten tests pass.

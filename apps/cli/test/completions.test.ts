@@ -17,14 +17,14 @@ const complete = (dirs: { readonly home: string; readonly project: string }, wor
 
 describe.concurrent('completions', () => {
   live(
-    'scripts for bash, zsh and fish delegate to `mao __complete`',
+    'scripts for bash, zsh and fish delegate to `notre __complete`',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         for (const shell of ['bash', 'zsh', 'fish']) {
           const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['completions', shell] })
           assert.isTrue(result.success, shell)
-          assert.include(result.stdout, 'mao __complete --', shell)
+          assert.include(result.stdout, 'notre __complete --', shell)
         }
         const unknown = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['completions', 'powershell'] })
         assert.strictEqual(unknown.exitCode, 2)

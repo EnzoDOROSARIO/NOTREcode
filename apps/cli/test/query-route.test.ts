@@ -13,7 +13,7 @@ import { scratch } from './harness.ts'
 const environment = (options: { readonly home: string; readonly project: string }) =>
   ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_PROJECT: options.project } }))
 
-/** A daemon of this build, home and secret set that published its slot, as `mao server start` leaves it: no process behind it. */
+/** A daemon of this build, home and secret set that published its slot, as `notre server start` leaves it: no process behind it. */
 const publishSlot = (home: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -57,7 +57,7 @@ describe('where a one-shot query runs', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it.effect('records the last route under the home, where `mao doctor` reads it', () =>
+  it.effect('records the last route under the home, where `notre doctor` reads it', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       const fs = yield* FileSystem.FileSystem

@@ -83,7 +83,7 @@ const exposures = exposeTools({
       backlogSync,
       backlogSources,
     ].map(operation => ({ _tag: 'Tool' as const, operation: operation.id })),
-    // `backlog.reconcile` printed its whole report as JSON, so `mao backlog reconcile` answered a first-time user with
+    // `backlog.reconcile` printed its whole report as JSON, so `notre backlog reconcile` answered a first-time user with
     // `{"runs":[],"expired":[],"sources":[]}` and no next step (dogfood B29, golden rule 11). One line per thing it
     // settled: an attempt that needs a person, a claim it released, a tracker it synced.
     {
@@ -99,7 +99,7 @@ const exposures = exposeTools({
             lines: ['{source}\timported {imported|count} · updated {updated|count} · pushed {pushed|count} · flagged {flagged|count}[[ · error: {error}]]'],
             empty: 'no tracker configured; add one under plugins.builtin.backlog.config.sources.',
           },
-          '`mao backlog` shows the board; `mao backlog get <id>` opens one item.',
+          '`notre backlog` shows the board; `notre backlog get <id>` opens one item.',
         ],
       },
     },

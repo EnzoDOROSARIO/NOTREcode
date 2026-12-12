@@ -109,7 +109,7 @@ export const cloneContributions = (deps: CloneDependencies) => {
               new CloneFailed({
                 source: input.source,
                 message: `the clone did not finish within ${Math.round(deps.timeoutMs / 60_000)} minutes`,
-                hint: 'Clone it in a terminal on that machine, then add the folder as a project (`mao projects add <dir>`, Browse folders… in the picker).',
+                hint: 'Clone it in a terminal on that machine, then add the folder as a project (`notre projects add <dir>`, Browse folders… in the picker).',
               }),
             ),
           onSome: Effect.succeed,
@@ -148,7 +148,7 @@ export const cloneContributions = (deps: CloneDependencies) => {
         return yield* new CloneFailed({
           source: input.source,
           message: `${destination} already exists`,
-          hint: `Pick a folder name that does not exist yet, or add the existing one as a project: \`mao projects add ${destination}\` (Browse folders… in the picker).`,
+          hint: `Pick a folder name that does not exist yet, or add the existing one as a project: \`notre projects add ${destination}\` (Browse folders… in the picker).`,
         })
       if (running.has(input.destination))
         return yield* new CloneFailed({ source: input.source, message: `a clone into ${destination} is already running`, hint: 'Wait for it to finish.' })

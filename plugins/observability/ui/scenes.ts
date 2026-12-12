@@ -50,7 +50,7 @@ const inbox = failure({
   key: 'inbox.observer|the observer threw',
   source: 'inbox.observer',
   problem: 'the observer threw',
-  hint: 'Run `mao doctor` for the check that failed, then retry the delivery from Settings › Health.',
+  hint: 'Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.',
   state: 'recovered',
   count: 1,
   notifiedAt: null,
@@ -62,7 +62,7 @@ const doctor = {
   worst: 'warn',
   findings: [
     { check: 'home', status: 'ok', summary: 'the home directory is writable', hint: null },
-    { check: 'database', status: 'warn', summary: 'the database is 1 800 MB', hint: 'Run `mao installation backup`, then prune settled runs.' },
+    { check: 'database', status: 'warn', summary: 'the database is 1 800 MB', hint: 'Run `notre installation backup`, then prune settled runs.' },
     { check: 'trust', status: 'skipped', summary: 'the project is not trusted', hint: null },
   ],
 }

@@ -7,7 +7,7 @@
 │ │ Handed off by local from default to default. Source thread               │ │
 │ │ `<id>`: 2 message(s) through seq 2.      │ │
 │ │ The full history stays there: read it with `messages.list { thread:      │ │
-│ │ "<id>" }` (`mao threads messages         │ │
+│ │ "<id>" }` (`notre threads messages         │ │
 │ │ <id>`).                                  │ │
 │ │                                                                          │ │
 │ │ ## Original request                                                      │ │

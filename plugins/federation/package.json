@@ -61,7 +61,7 @@
         "capabilities": [],
         "json": "{participant: {id, kind}, federation: {enabled, did, url}, project, trust: TrustInfo|null}",
         "remote": {
-          "localOnly": "who this machine's own calls run as; `mao status --remote` shows the server's runtime"
+          "localOnly": "who this machine's own calls run as; `notre status --remote` shows the server's runtime"
         }
       },
       {

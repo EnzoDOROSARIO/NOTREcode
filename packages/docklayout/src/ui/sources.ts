@@ -219,9 +219,9 @@ const importModuleBody = async (options: {
 /** The page's one `<style>` per prebuilt island stylesheet, replaced when a new build of the island loads. */
 const adoptIslandStyle = (name: string, sheet: string) => {
   if (typeof document === 'undefined') return
-  const found = Array.from(document.head.querySelectorAll('style[data-mao-island-style]')).find(node => node.getAttribute('data-mao-island-style') === name)
+  const found = Array.from(document.head.querySelectorAll('style[data-notre-island-style]')).find(node => node.getAttribute('data-notre-island-style') === name)
   const node = found ?? document.head.appendChild(document.createElement('style'))
-  node.setAttribute('data-mao-island-style', name)
+  node.setAttribute('data-notre-island-style', name)
   if (node.textContent !== sheet) node.textContent = sheet
 }
 
@@ -258,13 +258,13 @@ const grantTable = (plugins: ReadonlyArray<{ readonly id: string; readonly expos
 
 let tokenNames: ReadonlyArray<string> | undefined
 
-/** Every `--mao-*` custom property the page's stylesheets declare (the plugin styling contract), read once. */
+/** Every `--notre-*` custom property the page's stylesheets declare (the plugin styling contract), read once. */
 const declaredTokens = (): ReadonlyArray<string> => {
   if (tokenNames !== undefined) return tokenNames
   const names = new Set<string>()
   const walk = (rules: CSSRuleList) => {
     for (const rule of Array.from(rules)) {
-      if (rule instanceof CSSStyleRule) for (const name of Array.from(rule.style)) if (name.startsWith('--mao-')) names.add(name)
+      if (rule instanceof CSSStyleRule) for (const name of Array.from(rule.style)) if (name.startsWith('--notre-')) names.add(name)
       if (rule instanceof CSSGroupingRule) walk(rule.cssRules)
     }
   }
@@ -281,8 +281,8 @@ const declaredTokens = (): ReadonlyArray<string> => {
 
 /**
  * The page's design tokens as they resolve now, in the shape `FrameTheme` describes: the scheme and theme are the page's
- * own when it picked them (`data-scheme`, `data-theme` on `<html>`), else the system's. Sent with `mao.init` and again as
- * `mao.theme` whenever either changes.
+ * own when it picked them (`data-scheme`, `data-theme` on `<html>`), else the system's. Sent with `notre.init` and again as
+ * `notre.theme` whenever either changes.
  */
 const pageTheme = (): FrameTheme => {
   const root = document.documentElement
@@ -328,7 +328,7 @@ type FrameUrlDeclaration = Readonly<Record<string, readonly [string, ...Array<st
 
 /**
  * A frame's declared view state as the page keeps it: the panel's `PanelUrl` under the frame's plugin, and the Schema a
- * `mao.url` request's values must pass (only declared fields, only their words; any other field refuses the request).
+ * `notre.url` request's values must pass (only declared fields, only their words; any other field refuses the request).
  */
 const frameUrl = (plugin: string, declared: FrameUrlDeclaration) => {
   const words = Object.entries(declared)
@@ -353,10 +353,10 @@ const frameUrl = (plugin: string, declared: FrameUrlDeclaration) => {
 const sandboxOrigin = 'null'
 
 /**
- * A sandboxed iframe as a body. The frame gets `{ type: 'mao.init', input, theme }` once loaded (its input is the
- * panel's params or the slot's input) and answers its own `mao.invoke` requests with `mao.result`; a call outside its
+ * A sandboxed iframe as a body. The frame gets `{ type: 'notre.init', input, theme }` once loaded (its input is the
+ * panel's params or the slot's input) and answers its own `notre.invoke` requests with `notre.result`; a call outside its
  * grants is refused in the page, before any network. A source declaring `url` gets that panel's view values with
- * `mao.init` (and again on Back or Forward, as `mao.url`), and its `mao.url` requests keep them in the address bar.
+ * `notre.init` (and again on Back or Forward, as `notre.url`), and its `notre.url` requests keep them in the address bar.
  */
 const frameBody = (options: {
   readonly src: string
@@ -383,13 +383,13 @@ const frameBody = (options: {
         // What a reload or a link left for this panel, read (and claimed from a panel-less link) as it opens.
         let values: Readonly<Record<string, string>> | undefined = kept === undefined ? undefined : yield* kept.url.open
         const init = (): FrameReply =>
-          values === undefined ? { type: 'mao.init', input, theme: pageTheme() } : { type: 'mao.init', input, theme: pageTheme(), url: values }
+          values === undefined ? { type: 'notre.init', input, theme: pageTheme() } : { type: 'notre.init', input, theme: pageTheme(), url: values }
         if (kept !== undefined)
           yield* kept.url.changes.pipe(
             Stream.runForEach(next =>
               Effect.sync(() => {
                 values = next
-                reply({ type: 'mao.url', values: next })
+                reply({ type: 'notre.url', values: next })
               }),
             ),
             Effect.forkScoped,
@@ -407,14 +407,14 @@ const frameBody = (options: {
           const message = decodeFrameRequest(event.data)
           if (Option.isNone(message)) return
           // A frame that loaded before this listener asks for its input instead of waiting for a load event.
-          if (message.value.type === 'mao.ready') {
+          if (message.value.type === 'notre.ready') {
             reply(init())
             return shown()
           }
-          if (message.value.type === 'mao.url') {
+          if (message.value.type === 'notre.url') {
             const asked = kept === undefined || event.origin !== sandboxOrigin ? Option.none() : kept.decode(message.value.values)
             if (kept === undefined || Option.isNone(asked)) return
-            // The values a later `mao.ready` hands back are the address bar's, read after the write.
+            // The values a later `notre.ready` hands back are the address bar's, read after the write.
             Effect.runForkWith(services)(
               kept.url.write(asked.value, 'push').pipe(
                 Effect.andThen(kept.url.read),
@@ -426,20 +426,20 @@ const frameBody = (options: {
             return
           }
           // A question needs no operation grant: it runs nothing, and the answer is a person's (or the host's refusal).
-          if (message.value.type === 'mao.ask') {
+          if (message.value.type === 'notre.ask') {
             const { id, request } = message.value
             const { plugin: _named, ...question } = request
             Effect.runForkWith(services)(
               dialog.ask(question).pipe(
                 Effect.match({
-                  onSuccess: decision => reply({ type: 'mao.answer', id, decision }),
-                  onFailure: error => reply({ type: 'mao.answer', id, error: { _tag: error._tag, message: error.message, hint: error.hint } }),
+                  onSuccess: decision => reply({ type: 'notre.answer', id, decision }),
+                  onFailure: error => reply({ type: 'notre.answer', id, error: { _tag: error._tag, message: error.message, hint: error.hint } }),
                 }),
               ),
             )
             return
           }
-          if (message.value.type === 'mao.open') {
+          if (message.value.type === 'notre.open') {
             const { type: _type, ...request } = message.value
             Queue.offerUnsafe(queue, FrameMessage.AskedOpen(request))
             return
@@ -447,7 +447,7 @@ const frameBody = (options: {
           const { id, operation } = message.value
           if (!granted(options.allowed, operation)) {
             reply({
-              type: 'mao.result',
+              type: 'notre.result',
               id,
               ok: false,
               error: {
@@ -461,8 +461,8 @@ const frameBody = (options: {
           Effect.runForkWith(services)(
             call(operation, message.value.input).pipe(
               Effect.match({
-                onSuccess: output => reply({ type: 'mao.result', id, ok: true, output }),
-                onFailure: error => reply({ type: 'mao.result', id, ok: false, error: { message: describe(error) } }),
+                onSuccess: output => reply({ type: 'notre.result', id, ok: true, output }),
+                onFailure: error => reply({ type: 'notre.result', id, ok: false, error: { message: describe(error) } }),
               }),
             ),
           )
@@ -472,7 +472,7 @@ const frameBody = (options: {
           shown()
         }
         const scheme = globalThis.matchMedia('(prefers-color-scheme: dark)')
-        const onScheme = () => reply({ type: 'mao.theme', theme: pageTheme() })
+        const onScheme = () => reply({ type: 'notre.theme', theme: pageTheme() })
         // The shell repaints by setting `data-scheme` / `data-theme`: the frame follows once the page has.
         const painted = new MutationObserver(onScheme)
         yield* Effect.acquireRelease(
@@ -492,7 +492,7 @@ const frameBody = (options: {
             }),
         )
         // A frame can finish loading before the mount runs: send the input now too (a frame still loading drops it), and
-        // show it after a second all the same, since neither its load nor its `mao.ready` reached this listener then.
+        // show it after a second all the same, since neither its load nor its `notre.ready` reached this listener then.
         reply(init())
         yield* Effect.sleep('1 second').pipe(Effect.andThen(Effect.sync(ready)), Effect.forkScoped)
         return yield* Effect.never
@@ -552,7 +552,7 @@ const registerContributions = <R>(options: {
   readonly toast?: (input: PluginToastInput) => void
   /** The page's address bar query, for the URL parameters an island declares. Default `location.search`. */
   readonly search?: () => string
-  /** The page dialog plugin modules and frames ask through (`api.dialog`, `mao.ask`); absent refuses `DialogUnavailable`. */
+  /** The page dialog plugin modules and frames ask through (`api.dialog`, `notre.ask`); absent refuses `DialogUnavailable`. */
   readonly dialogs?: DialogHost
 }): (() => void) => {
   const search = options.search ?? pageSearch

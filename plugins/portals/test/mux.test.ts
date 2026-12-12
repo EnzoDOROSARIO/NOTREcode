@@ -270,7 +270,7 @@ describe('portal mux', () => {
           method: 'GET',
           path: '/echo-headers',
           headers: {
-            cookie: 'mao_portal_ptl_abc=s3cret; theme=dark',
+            cookie: 'notre_portal_ptl_abc=s3cret; theme=dark',
             authorization: 'Bearer token',
             host: 'ptl_abc.portal.localhost:7100',
             accept: 'text/html',
@@ -283,7 +283,7 @@ describe('portal mux', () => {
         assert.strictEqual(received['accept-encoding'], 'identity', 'no gzip, so the body needs no decoding before framing')
         assert.strictEqual(received['x-forwarded-host'], 'ptl_abc.portal.localhost:7100')
         assert.strictEqual(received['x-forwarded-proto'], 'http')
-        assert.strictEqual(received['x-mao-portal-viewer'], 'human')
+        assert.strictEqual(received['x-notre-portal-viewer'], 'human')
         assert.strictEqual(received.accept, 'text/html')
 
         // A form or JSON POST keeps its body and its content-type all the way to the local app.

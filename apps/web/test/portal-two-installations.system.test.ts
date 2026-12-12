@@ -21,7 +21,7 @@ import { writeScreenshotReported } from './screenshot-write.ts'
 
 /**
  * A portal through two installations, in a real browser: the owner installation opens a portal on a dev server's port,
- * the viewer installation — a paired device with the thread's read grant — attaches the `mao-portal:` link and serves it
+ * the viewer installation — a paired device with the thread's read grant — attaches the `notre-portal:` link and serves it
  * on its own loopback listener, and Chromium opens that listener. The page arrives through the relay, its hot-reload
  * WebSocket connects through the relay and the greeting the dev server sends on connect reaches the page unmangled.
  * Closing the portal on the owner ends the open socket in the viewer's browser with the portal's own close message, and
@@ -169,11 +169,11 @@ const pairInstallation = (options: { readonly owner: Installation; readonly peer
     return status.installation
   })
 
-/** What one `mao portals attach` answered: the listener it serves, or the refusal that ended its stream first. */
+/** What one `notre portals attach` answered: the listener it serves, or the refusal that ended its stream first. */
 type AttachOutcome = { readonly _tag: 'Served'; readonly event: PortalAttachEvent } | { readonly _tag: 'Refused'; readonly reason: string }
 
 /**
- * `mao portals attach`, read to its first outcome: the local origin the browser opens, or the owner's refusal — never a
+ * `notre portals attach`, read to its first outcome: the local origin the browser opens, or the owner's refusal — never a
  * wait on a stream that will not print one. The fiber keeps serving after a `Served`, which is what the portal does.
  */
 const attachOutcome = (viewer: Installation, link: string) =>

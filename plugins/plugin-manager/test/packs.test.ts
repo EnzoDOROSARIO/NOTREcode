@@ -256,7 +256,7 @@ describe('packs schema 2', () => {
               ],
             )
             // PreToolUse has no trigger equivalent: it runs unmodified through external-hooks once a person approves it.
-            assert.isTrue(plan.warnings.some(warning => warning.includes('external-hooks plugin') && warning.includes('mao hooks approve')))
+            assert.isTrue(plan.warnings.some(warning => warning.includes('external-hooks plugin') && warning.includes('notre hooks approve')))
             assert.include(plan.unmapped.find(each => each.part.endsWith('API_KEY'))?.reason ?? '', 'literal credential')
             assert.isTrue(plan.warnings.some(warning => warning.includes('disabled triggers')))
 

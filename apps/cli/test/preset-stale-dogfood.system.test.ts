@@ -73,7 +73,7 @@ describe('a preset is applied from the preview it was read on, not a stale one',
   it.live(
     'refuses a stale preview with nothing written, then applies the fresh plan and keeps the edit made since',
     () => {
-      const mao = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+      const notre = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
       return Effect.gen(function* () {
         const dirs = yield* scratch
         const fs = yield* FileSystem.FileSystem
@@ -82,14 +82,14 @@ describe('a preset is applied from the preview it was read on, not a stale one',
         const record = path.join(dirs.home, 'packs', 'installed', 'quiet-desk.json')
 
         // (1) The catalog names it as the person's own recipe, and the preview lists both plugins it names.
-        const catalog = yield* mao(dirs, ['presets', 'catalog', '--json'])
+        const catalog = yield* notre(dirs, ['presets', 'catalog', '--json'])
         assert.isTrue(catalog.success, catalog.output)
         const listed = catalogOf(catalog).find(entry => entry.name === 'quiet-desk')
         assert.isDefined(listed, `the catalog names the scratch recipe: ${catalog.output}`)
         assert.strictEqual(listed.source, 'installation', 'the scratch file is the layer it is declared in')
         assert.strictEqual(listed.applied, false)
 
-        const preview = yield* mao(dirs, ['presets', 'preview', '--name', 'quiet-desk'])
+        const preview = yield* notre(dirs, ['presets', 'preview', '--name', 'quiet-desk'])
         assert.isTrue(preview.success, preview.output)
         assert.deepStrictEqual(
           pluginsOf(planItemsOf(preview)),
@@ -98,25 +98,25 @@ describe('a preset is applied from the preview it was read on, not a stale one',
         )
 
         // The plan an apply holds: the token comes with it, which is why this is the preview a person applies.
-        const plan = yield* mao(dirs, ['presets', 'install-preview', '--name', 'quiet-desk'])
+        const plan = yield* notre(dirs, ['presets', 'install-preview', '--name', 'quiet-desk'])
         assert.isTrue(plan.success, plan.output)
         const token = previewedOf(plan).preset.token
 
         // (2) One mentioned plugin is changed independently after that preview: its config, not its switch.
-        const configured = yield* mao(dirs, ['plugins', 'configure', 'web-tools', edit])
+        const configured = yield* notre(dirs, ['plugins', 'configure', 'web-tools', edit])
         assert.isTrue(configured.success, configured.output)
-        const edited = yield* mao(dirs, ['plugins', 'info', 'web-tools'])
+        const edited = yield* notre(dirs, ['plugins', 'info', 'web-tools'])
         assert.deepStrictEqual(stateOf(edited), { status: 'enabled', config: edit })
 
         // The stale apply: refused, and the refusal names the next step.
-        const stale = yield* mao(dirs, ['presets', 'apply', '--name', 'quiet-desk', '--token', token, '--yes'])
+        const stale = yield* notre(dirs, ['presets', 'apply', '--name', 'quiet-desk', '--token', token, '--yes'])
         assert.isFalse(stale.success, 'a plan read on another state is never applied')
         assert.include(stale.failure?.message ?? '', 'quiet-desk changed since the preview')
         assert.include(stale.failure?.hint ?? '', 'Nothing was written')
         assert.include(stale.failure?.hint ?? '', 'presets.installPreview', 'the hint names a caller that previews again')
 
         // No side effects: the switch the preset would make, the config the person edited and the record all as they were.
-        const afterStale = yield* mao(dirs, ['plugins', 'info', 'web-tools'])
+        const afterStale = yield* notre(dirs, ['plugins', 'info', 'web-tools'])
         assert.deepStrictEqual(
           stateOf(afterStale),
           { status: 'enabled', config: edit },
@@ -125,15 +125,15 @@ describe('a preset is applied from the preview it was read on, not a stale one',
         assert.isFalse(yield* fs.exists(record), 'a refused apply records no installation')
 
         // (3) The fresh plan, as the refusal asks for, then the apply: exactly the change it previewed.
-        const fresh = yield* mao(dirs, ['presets', 'install-preview', '--name', 'quiet-desk'])
+        const fresh = yield* notre(dirs, ['presets', 'install-preview', '--name', 'quiet-desk'])
         assert.isTrue(fresh.success, fresh.output)
         const freshToken = previewedOf(fresh).preset.token
         assert.notStrictEqual(freshToken, token, 'the state that moved since makes a new token')
 
-        const applied = yield* mao(dirs, ['presets', 'apply', '--name', 'quiet-desk', '--token', freshToken, '--yes'])
+        const applied = yield* notre(dirs, ['presets', 'apply', '--name', 'quiet-desk', '--token', freshToken, '--yes'])
         assert.isTrue(applied.success, applied.output)
         assert.deepStrictEqual(pluginsOf(planItemsOf(applied)), ['agent-loop unchanged', 'web-tools change'])
-        const afterApply = yield* mao(dirs, ['plugins', 'info', 'web-tools'])
+        const afterApply = yield* notre(dirs, ['plugins', 'info', 'web-tools'])
         assert.deepStrictEqual(
           stateOf(afterApply),
           { status: 'disabled', config: edit },
@@ -144,15 +144,15 @@ describe('a preset is applied from the preview it was read on, not a stale one',
         // The transcript the artifact holds: the same commands, in the order a person ran them.
         const text = normalize(
           transcript([
-            line('mao presets catalog --json   # <scratch>/presets.json holds quiet-desk: agent-loop on, web-tools off', catalog),
-            line('mao presets preview --name quiet-desk', preview),
-            line('mao presets install-preview --name quiet-desk   # the plan an apply takes: it carries the token', plan),
-            line(`mao plugins configure web-tools '${edit}'   # one mentioned plugin, changed independently`, configured),
-            line('mao presets apply --name quiet-desk --token <token> --yes   # the preview above is stale now', stale),
-            line('mao plugins info web-tools   # nothing was written: the switch and the config are as they were', edited),
-            line('mao presets install-preview --name quiet-desk   # the fresh plan, as the refusal asks', fresh),
-            line('mao presets apply --name quiet-desk --token <token> --yes', applied),
-            line('mao plugins info web-tools   # the fresh plan applied, and the edit made since stayed', afterApply),
+            line('notre presets catalog --json   # <scratch>/presets.json holds quiet-desk: agent-loop on, web-tools off', catalog),
+            line('notre presets preview --name quiet-desk', preview),
+            line('notre presets install-preview --name quiet-desk   # the plan an apply takes: it carries the token', plan),
+            line(`notre plugins configure web-tools '${edit}'   # one mentioned plugin, changed independently`, configured),
+            line('notre presets apply --name quiet-desk --token <token> --yes   # the preview above is stale now', stale),
+            line('notre plugins info web-tools   # nothing was written: the switch and the config are as they were', edited),
+            line('notre presets install-preview --name quiet-desk   # the fresh plan, as the refusal asks', fresh),
+            line('notre presets apply --name quiet-desk --token <token> --yes', applied),
+            line('notre plugins info web-tools   # the fresh plan applied, and the edit made since stayed', afterApply),
           ]),
           [
             [dirs.home, '<scratch>'],

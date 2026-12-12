@@ -12,19 +12,19 @@ const snapshot = [
 ].join('\n')
 
 /**
- * One recorded teardown shape. The run created the mkdtemp directory `/tmp/mao-test-abcd` and removed it; a daemon it left
+ * One recorded teardown shape. The run created the mkdtemp directory `/tmp/notre-test-abcd` and removed it; a daemon it left
  * names that directory's `home` child. Beside it sit a directory whose name only starts with the temporary root's
  * (`/tmp-old`), an existing installation in the user's home directory, and a pid that names no home at all.
  */
 const recordedRun = {
   snapshot: [
-    '  601 node /repo/plugins/processes/src/supervisor/daemon.ts --home /tmp/mao-test-abcd/home',
-    '  602 node /repo/plugins/processes/src/supervisor/daemon.ts --home /tmp-old/mao-test-abcd/home',
+    '  601 node /repo/plugins/processes/src/supervisor/daemon.ts --home /tmp/notre-test-abcd/home',
+    '  602 node /repo/plugins/processes/src/supervisor/daemon.ts --home /tmp-old/notre-test-abcd/home',
     '  603 node /repo/plugins/processes/src/supervisor/daemon.ts --home /Users/someone/.notrecode',
     '  604 node /repo/node_modules/.bin/vitest run tooling/test-leaks',
   ].join('\n'),
-  created: new Set(['/tmp/mao-test-abcd']),
-  prefixes: ['mao-test-'],
+  created: new Set(['/tmp/notre-test-abcd']),
+  prefixes: ['notre-test-'],
 }
 
 describe('test-leak scan', () => {
@@ -46,8 +46,8 @@ describe('test-leak scan', () => {
 
   it('keeps the literal start of a temp prefix, so a template still matches a mkdtemp directory', () => {
     assert.deepStrictEqual(
-      TestLeaks.tempPrefixesNamed("fs.makeTempDirectoryScoped({ prefix: 'maocode-cli-' })\nfs.makeTempDirectory({ prefix: `mao-share-${name}-` })"),
-      ['maocode-cli-', 'mao-share-'],
+      TestLeaks.tempPrefixesNamed("fs.makeTempDirectoryScoped({ prefix: 'maocode-cli-' })\nfs.makeTempDirectory({ prefix: `notre-share-${name}-` })"),
+      ['maocode-cli-', 'notre-share-'],
     )
     assert.deepStrictEqual(TestLeaks.tempPrefixesNamed("makeTempDirectory({ prefix: 'verify-periodic-' })"), ['verify-periodic-'])
   })
@@ -80,15 +80,15 @@ describe('test-leak scan', () => {
   })
 
   it('matches a temporary root on a whole path segment, never on a string prefix', () => {
-    const prefixes = ['mao-test-']
+    const prefixes = ['notre-test-']
     // `/tmp-old` merely starts with the characters of `/tmp`: a directory beside the temporary root is not below it.
-    assert.isFalse(TestLeaks.isTestTemporaryHome({ home: '/tmp-old/mao-test-abcd/home', roots, prefixes }))
-    assert.isFalse(TestLeaks.isTestTemporaryHome({ home: '/tmp-old/mao-test-abcd', roots, prefixes }))
-    assert.isTrue(TestLeaks.isTestTemporaryHome({ home: '/tmp/mao-test-abcd/home', roots, prefixes }))
+    assert.isFalse(TestLeaks.isTestTemporaryHome({ home: '/tmp-old/notre-test-abcd/home', roots, prefixes }))
+    assert.isFalse(TestLeaks.isTestTemporaryHome({ home: '/tmp-old/notre-test-abcd', roots, prefixes }))
+    assert.isTrue(TestLeaks.isTestTemporaryHome({ home: '/tmp/notre-test-abcd/home', roots, prefixes }))
     // The same boundary where the separator is a backslash, and where the root and the home spell it differently.
-    assert.isFalse(TestLeaks.isTestTemporaryHome({ home: 'C:\\tmp-old\\mao-test-abcd', roots: ['C:\\tmp'], prefixes }))
-    assert.isTrue(TestLeaks.isTestTemporaryHome({ home: 'C:\\tmp\\mao-test-abcd\\home', roots: ['C:\\tmp'], prefixes }))
-    assert.isTrue(TestLeaks.isTestTemporaryHome({ home: 'C:/tmp/mao-test-abcd/home', roots: ['C:\\tmp'], prefixes }))
+    assert.isFalse(TestLeaks.isTestTemporaryHome({ home: 'C:\\tmp-old\\notre-test-abcd', roots: ['C:\\tmp'], prefixes }))
+    assert.isTrue(TestLeaks.isTestTemporaryHome({ home: 'C:\\tmp\\notre-test-abcd\\home', roots: ['C:\\tmp'], prefixes }))
+    assert.isTrue(TestLeaks.isTestTemporaryHome({ home: 'C:/tmp/notre-test-abcd/home', roots: ['C:\\tmp'], prefixes }))
   })
 
   it('blames a pid naming a home inside a directory this run created, not only the directory itself', () => {
@@ -101,7 +101,7 @@ describe('test-leak scan', () => {
     })
     assert.deepStrictEqual(
       leaked.map(named => [named.pid, named.home]),
-      [[601, '/tmp/mao-test-abcd/home']],
+      [[601, '/tmp/notre-test-abcd/home']],
     )
   })
 
@@ -121,7 +121,7 @@ describe('test-leak scan', () => {
     )
     const report = TestLeaks.leakReport(leaked)
     assert.include(report, '601')
-    assert.include(report, '/tmp/mao-test-abcd/home')
+    assert.include(report, '/tmp/notre-test-abcd/home')
     assert.notInclude(report, '602', 'a directory whose name starts with the temporary root is not below it')
     assert.notInclude(report, '603', 'an existing installation in the user home directory is not a test home')
     assert.notInclude(report, '604', 'a pid that names no home is not a leak')

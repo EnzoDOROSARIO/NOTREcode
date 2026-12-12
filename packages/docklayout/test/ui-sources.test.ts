@@ -558,9 +558,9 @@ describe('a plugin frame on the Effect UI registry', () => {
           return Effect.sync(() => frameWindow.removeEventListener('message', onAnswer))
         })
 
-      expect(yield* ask({ type: 'mao.ready' }, 'mao.init')).toMatchObject({ type: 'mao.init', input: { topic: 'roadmap' }, theme: { name: 'default' } })
-      expect(yield* ask({ type: 'mao.invoke', id: 'r1', operation: 'threads.create', input: {} }, 'mao.result')).toEqual({
-        type: 'mao.result',
+      expect(yield* ask({ type: 'notre.ready' }, 'notre.init')).toMatchObject({ type: 'notre.init', input: { topic: 'roadmap' }, theme: { name: 'default' } })
+      expect(yield* ask({ type: 'notre.invoke', id: 'r1', operation: 'threads.create', input: {} }, 'notre.result')).toEqual({
+        type: 'notre.result',
         id: 'r1',
         ok: false,
         error: {
@@ -568,8 +568,8 @@ describe('a plugin frame on the Effect UI registry', () => {
           hint: 'Grant the operation to the plugin in its settings, or ask the plugin author to request it.',
         },
       })
-      expect(yield* ask({ type: 'mao.invoke', id: 'r2', operation: 'docklayout.presets.list', input: {} }, 'mao.result')).toEqual({
-        type: 'mao.result',
+      expect(yield* ask({ type: 'notre.invoke', id: 'r2', operation: 'docklayout.presets.list', input: {} }, 'notre.result')).toEqual({
+        type: 'notre.result',
         id: 'r2',
         ok: true,
         output: { presets: [] },
@@ -577,8 +577,8 @@ describe('a plugin frame on the Effect UI registry', () => {
 
       // A frame may open another panel (a plugin's page), as an island's `OpenPanel` does; a page command (one that may
       // act for a person) is not something a sandboxed page can send, so the page drops it unread.
-      window.dispatchEvent(new MessageEvent('message', { data: { type: 'mao.command', command: 'approval.approve', input: {} }, source: frameWindow }))
-      window.dispatchEvent(new MessageEvent('message', { data: { type: 'mao.open', kind: 'plugin', params: { plugin: 'graph' } }, source: frameWindow }))
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'notre.command', command: 'approval.approve', input: {} }, source: frameWindow }))
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'notre.open', kind: 'plugin', params: { plugin: 'graph' } }, source: frameWindow }))
       expect(yield* Deferred.await(emitted)).toEqual({ _tag: 'OpenPanel', kind: 'plugin', params: { plugin: 'graph' } })
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
@@ -631,8 +631,8 @@ describe('a plugin frame on the Effect UI registry', () => {
           return Effect.sync(() => frameWindow.removeEventListener('message', onAnswer))
         })
 
-      const asked = hear('mao.init', () => window.dispatchEvent(new MessageEvent('message', { data: { type: 'mao.ready' }, source: frameWindow })))
-      expect(yield* asked).toMatchObject({ type: 'mao.init', theme: { scheme: 'light', name: 'default' } })
+      const asked = hear('notre.init', () => window.dispatchEvent(new MessageEvent('message', { data: { type: 'notre.ready' }, source: frameWindow })))
+      expect(yield* asked).toMatchObject({ type: 'notre.init', theme: { scheme: 'light', name: 'default' } })
 
       // The shell repaints by setting the attribute; the page keeps the page's own `<html>` clean for the next case.
       yield* Effect.addFinalizer(() =>
@@ -641,20 +641,20 @@ describe('a plugin frame on the Effect UI registry', () => {
           delete document.documentElement.dataset['theme']
         }),
       )
-      const repainted = hear('mao.theme', () => {
+      const repainted = hear('notre.theme', () => {
         document.documentElement.dataset['scheme'] = 'dark'
       })
-      expect(yield* repainted).toMatchObject({ type: 'mao.theme', theme: { scheme: 'dark' } })
+      expect(yield* repainted).toMatchObject({ type: 'notre.theme', theme: { scheme: 'dark' } })
 
-      const themed = hear('mao.theme', () => {
+      const themed = hear('notre.theme', () => {
         document.documentElement.dataset['theme'] = 'nord'
       })
-      expect(yield* themed).toMatchObject({ type: 'mao.theme', theme: { scheme: 'dark', name: 'nord' } })
+      expect(yield* themed).toMatchObject({ type: 'notre.theme', theme: { scheme: 'dark', name: 'nord' } })
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
 
   // Owner round 35 #14: opening Tasks flashed the pane black. A frame page follows the system scheme (`color-scheme:
-  // light dark`, `Canvas`) until `mao.init` hands it the page's theme, so a light page on a dark Mac drew a black frame
+  // light dark`, `Canvas`) until `notre.init` hands it the page's theme, so a light page on a dark Mac drew a black frame
   // for a moment. The frame stays hidden, showing the pane's own background, until it loaded and was handed its theme.
   it.effect('keeps a frame hidden until it loaded and was handed the page theme, so it never paints the system scheme first', () =>
     Effect.gen(function* () {
@@ -743,21 +743,21 @@ describe('a plugin frame on the Effect UI registry', () => {
       const initOf = (frameWindow: Window) =>
         Effect.callback<unknown>(resume => {
           const onAnswer = (event: MessageEvent) => {
-            if (typeof event.data !== 'object' || event.data === null || event.data.type !== 'mao.init') return
+            if (typeof event.data !== 'object' || event.data === null || event.data.type !== 'notre.init') return
             frameWindow.removeEventListener('message', onAnswer)
             resume(Effect.succeed(event.data))
           }
           frameWindow.addEventListener('message', onAnswer)
-          window.dispatchEvent(new MessageEvent('message', { data: { type: 'mao.ready' }, source: frameWindow }))
+          window.dispatchEvent(new MessageEvent('message', { data: { type: 'notre.ready' }, source: frameWindow }))
           return Effect.sync(() => frameWindow.removeEventListener('message', onAnswer))
         })
       const keep = (frameWindow: Window, values: Schema.Json, origin = 'null') =>
-        window.dispatchEvent(new MessageEvent('message', { data: { type: 'mao.url', values }, source: frameWindow, origin }))
+        window.dispatchEvent(new MessageEvent('message', { data: { type: 'notre.url', values }, source: frameWindow, origin }))
       const viewOf = (panel: string | undefined) => new URLSearchParams(globalThis.location.search).get(`p.graph.${panel}.view`)
 
       const [a, b] = yield* draw
       if (a === undefined || b === undefined) return expect.fail('two Ops frames')
-      expect(yield* initOf(a)).toMatchObject({ type: 'mao.init', url: { view: 'table' } })
+      expect(yield* initOf(a)).toMatchObject({ type: 'notre.init', url: { view: 'table' } })
       keep(a, { view: 'sideways' })
       keep(a, { view: 'graph', extra: 'x' })
       keep(b, { view: 'graph' }, 'https://elsewhere.example')

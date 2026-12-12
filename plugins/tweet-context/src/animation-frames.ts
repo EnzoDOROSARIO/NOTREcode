@@ -54,7 +54,7 @@ const problems = {
   }),
   'images-unavailable': () => ({
     message: 'the key frames could not be stored',
-    hint: 'Turn the artifacts plugin on with `mao plugins enable artifacts`, then retry.',
+    hint: 'Turn the artifacts plugin on with `notre plugins enable artifacts`, then retry.',
   }),
 } satisfies { readonly [Reason in AnimationProblem]: (path: string) => ProblemText }
 

@@ -36,7 +36,7 @@ const row = (
 /** Distinct `at` values across two kinds, so "newest first" is a real merge and not a concatenation. */
 const fixtures = {
   'fix-a': [
-    row('fix-a', 'a-newest', 5_000_000, 'info', 'a newest', { thread: 'thread-1', inspect: 'mao runs inspect fix-a' }),
+    row('fix-a', 'a-newest', 5_000_000, 'info', 'a newest', { thread: 'thread-1', inspect: 'notre runs inspect fix-a' }),
     row('fix-a', 'a-error', 4_000_000, 'error', 'a error', { detail: 'the fixture owner said why', project: '/repo/a' }),
     row('fix-a', 'a-old', 1_000, 'info', 'a old'),
   ],
@@ -77,7 +77,7 @@ const fixturePlugin = (scans: Ref.Ref<ReadonlyArray<string>>) =>
             run: () =>
               Effect.andThen(
                 Ref.update(scans, previous => [...previous, 'fix-boom']),
-                Effect.fail(new ActivityFailure({ message: 'the fix-boom owner could not read its state', hint: 'Run mao health list.' })),
+                Effect.fail(new ActivityFailure({ message: 'the fix-boom owner could not read its state', hint: 'Run notre health list.' })),
               ),
           }),
         ),
@@ -111,7 +111,7 @@ describe('activity.list', () => {
         detail: null,
         thread: 'thread-1',
         project: null,
-        inspect: 'mao runs inspect fix-a',
+        inspect: 'notre runs inspect fix-a',
       })
     }).pipe(Effect.scoped),
   )

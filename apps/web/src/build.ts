@@ -88,11 +88,11 @@ export const buildWeb = Effect.fn('web build')(function* (options: {
 })
 
 /**
- * `--watch` (`mao serve --hot`): the same production build, rebuilt on every source save into `outDir`. Old chunks stay
+ * `--watch` (`notre serve --hot`): the same production build, rebuilt on every source save into `outDir`. Old chunks stay
  * (`emptyOutDir: false`), so a page still drawing the previous build loads its lazy chunks until it swaps; the server
  * serves the new build once a line says it is complete. One line per build on stdout: `web build ready <ms>`, or
  * `web build failed: <reason>` (the previous build stays served). Runs while its stdin stays open (a terminal, or the
- * pipe `mao serve --hot` holds), so it never outlives the server that started it.
+ * pipe `notre serve --hot` holds), so it never outlives the server that started it.
  */
 /** Where a build error points, when Rolldown says: its module and position. An aggregate ("Build failed with 1 error")
  * carries the real ones in `errors`. */
@@ -132,7 +132,7 @@ const watchWeb = (options: { readonly outDir: string }) =>
       }),
     )
     if (!('on' in watcher))
-      return yield* new WebWatchUnavailable({ hint: 'vite build returned no watcher for build.watch: check the Vite version, then restart mao serve --hot' })
+      return yield* new WebWatchUnavailable({ hint: 'vite build returned no watcher for build.watch: check the Vite version, then restart notre serve --hot' })
     let started = Date.now()
     // Rolldown ends a failed run with END too: only a run without an ERROR is a build the server may serve.
     let failed = false
@@ -150,7 +150,7 @@ const watchWeb = (options: { readonly outDir: string }) =>
       }
     })
     yield* Effect.addFinalizer(() => Effect.promise(() => watcher.close()))
-    // `mao serve --hot` holds this process's stdin open: when it closes, the server is gone and so is the reason to watch.
+    // `notre serve --hot` holds this process's stdin open: when it closes, the server is gone and so is the reason to watch.
     return yield* Effect.callback<void>(resume => {
       const stdin = globalThis.process.stdin
       stdin.on('end', () => resume(Effect.void))

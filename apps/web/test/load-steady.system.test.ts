@@ -7,7 +7,7 @@ import { mintOwnerLink, servedBundle, startServe } from './served-app.ts'
 
 /**
  * A page refresh paints the app once, in its final theme, and nothing moves after (owner 2026-12-04: "ensure there's no
- * FOUC/layout shift on page refresh"). Measured on the real `mao serve` build, where the stylesheet is the built one: a
+ * FOUC/layout shift on page refresh"). Measured on the real `notre serve` build, where the stylesheet is the built one: a
  * Vite dev page injects its CSS from JavaScript and would prove nothing about what ships.
  *
  * Every reload records, from before the document's first byte (an init script): the `layout-shift` entries the browser
@@ -34,7 +34,7 @@ interface LoadRecord {
 
 declare global {
   interface Window {
-    __maoLoad?: LoadRecord
+    __notreLoad?: LoadRecord
   }
 }
 
@@ -48,7 +48,7 @@ interface ShiftSource {
 /** Runs in every document before its own scripts: the recorder the reload's verdict reads. */
 const recorder = () => {
   const record: LoadRecord = { shifts: [], frames: [], stop: false }
-  window.__maoLoad = record
+  window.__notreLoad = record
   const nameOf = (node: Node | null) => {
     if (!(node instanceof Element)) return node?.nodeName ?? 'gone'
     const marked = node.closest('[id], [data-part], [data-wb-tab], [data-wb-rail], [data-wb-body], [data-wb-group]') ?? node
@@ -87,7 +87,7 @@ const settledRecord = (page: Page) =>
   Effect.promise(() =>
     page.evaluate(async () => {
       for (let index = 0; index < 30; index += 1) await new Promise(resolve => requestAnimationFrame(resolve))
-      const record = window.__maoLoad ?? { shifts: [], frames: [], stop: true }
+      const record = window.__notreLoad ?? { shifts: [], frames: [], stop: true }
       record.stop = true
       return { shifts: record.shifts, frames: record.frames, settled: getComputedStyle(document.body).backgroundColor }
     }),
@@ -112,7 +112,7 @@ const verdict = (record: Pick<LoadRecord, 'shifts' | 'frames'> & { readonly sett
   return problems
 }
 
-const spawnMao = (options: { readonly bundle: string; readonly home: string; readonly args: ReadonlyArray<string> }) =>
+const spawnNotre = (options: { readonly bundle: string; readonly home: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     return yield* Effect.scoped(
@@ -131,7 +131,7 @@ const spawnMao = (options: { readonly bundle: string; readonly home: string; rea
           [child.stdout.pipe(Stream.decodeText, Stream.mkString), child.stderr.pipe(Stream.decodeText, Stream.mkString), child.exitCode],
           { concurrency: 'unbounded' },
         )
-        if (Number(exit) !== 0) return yield* Effect.die(new Error(`mao ${options.args.join(' ')} exited ${exit}: ${stderr}`))
+        if (Number(exit) !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${exit}: ${stderr}`))
         return stdout
       }),
     )
@@ -220,14 +220,14 @@ describe('web: a refresh paints once and holds still', () => {
           const home = path.join(scratch, 'home')
           const outside = path.join(scratch, 'outside')
           for (const directory of [home, outside]) yield* fs.makeDirectory(directory, { recursive: true })
-          const bundle = path.join(yield* servedBundle, 'mao.mjs')
+          const bundle = path.join(yield* servedBundle, 'notre.mjs')
           const serve = yield* Effect.acquireRelease(startServe({ bundle, home, cwd: outside, env: {} }), ({ child }) => child.kill().pipe(Effect.ignore))
           // Settings opens as a tab here, the default a person gets: a tab is part of the restored layout.
-          yield* spawnMao({ bundle, home, args: ['config', 'set', 'web.settingsOpensIn', 'tab'] })
+          yield* spawnNotre({ bundle, home, args: ['config', 'set', 'web.settingsOpensIn', 'tab'] })
           const title = 'A thread to reload'
-          const created = yield* spawnMao({ bundle, home, args: ['threads', 'new', title] })
+          const created = yield* spawnNotre({ bundle, home, args: ['threads', 'new', title] })
           const threadId = created.split('\n')[0]?.trim() ?? ''
-          yield* spawnMao({ bundle, home, args: ['threads', 'send', threadId, 'Plan the release.'] })
+          yield* spawnNotre({ bundle, home, args: ['threads', 'send', threadId, 'Plan the release.'] })
 
           const browser = yield* Effect.acquireRelease(
             Effect.promise(() => chromium.launch()),
@@ -271,7 +271,7 @@ describe('web: a refresh paints once and holds still', () => {
           }
           assert.deepStrictEqual(problems, [], 'every refresh paints once, styled, in its final theme, and holds still')
         }).pipe(Effect.scoped),
-      // Justified: one served bundle (shared per run), a `mao serve`, three CLI commands and eight recorded reloads.
+      // Justified: one served bundle (shared per run), a `notre serve`, three CLI commands and eight recorded reloads.
       240_000,
     )
   })

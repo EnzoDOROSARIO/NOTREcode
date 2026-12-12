@@ -15,7 +15,7 @@ import { openSession, platform, seeAttached, seeVisible, type Viewport } from '.
  * What the browser proves, at 1280 and 390 px, light and dark:
  * - the summary and one row per check, with the failing check already open — its per-file result, the expected/actual
  *   diff and the trimmed output, at the column's own width, never scrolling the thread sideways;
- * - the one command a person can run for that failure (`mao checks run --checks test --thread <id>`);
+ * - the one command a person can run for that failure (`notre checks run --checks test --thread <id>`);
  * - Run again asks before it runs anything: the first press opens a confirm naming what it would run, and Cancel
  *   closes it with nothing run;
  * - a phone reaches every row at 44 px.
@@ -74,8 +74,13 @@ const agentTurns = [
 
 const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
 
-/** One `mao` command on this session's home, as a person would run it. */
-const mao = (options: { readonly home: string; readonly cwd: string; readonly args: ReadonlyArray<string>; readonly env?: Readonly<Record<string, string>> }) =>
+/** One `notre` command on this session's home, as a person would run it. */
+const notre = (options: {
+  readonly home: string
+  readonly cwd: string
+  readonly args: ReadonlyArray<string>
+  readonly env?: Readonly<Record<string, string>>
+}) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     return yield* Effect.scoped(
@@ -104,7 +109,7 @@ const runChecks = (options: { readonly home: string; readonly project: string; r
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     yield* fs.writeFileString(options.script, JSON.stringify(agentTurns))
-    const result = yield* mao({
+    const result = yield* notre({
       home: options.home,
       cwd: options.project,
       args: ['chat', 'new', 'Run the project’s checks', '--yes', '--json'],
@@ -160,8 +165,8 @@ describe('web: the checks card', () => {
             // `agent-loop.agents` names operations; the model's tool name is the same id with dots for underscores.
             ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['checks.run'] }])],
           ]) {
-            const done = yield* mao({ home, cwd: project, args })
-            if (done.code !== 0) return yield* Effect.die(new Error(`mao ${args.join(' ')} exited ${String(done.code)}: ${done.stderr}`))
+            const done = yield* notre({ home, cwd: project, args })
+            if (done.code !== 0) return yield* Effect.die(new Error(`notre ${args.join(' ')} exited ${String(done.code)}: ${done.stderr}`))
           }
 
           // One turn, one receipt: the four pages below read the same thread.
@@ -217,7 +222,7 @@ describe('web: the checks card', () => {
                 .innerText()
                 .then(text => text.replace(/\s+/gu, ' ').trim()),
             )
-            assert.strictEqual(recovery, `Run it again from a terminal: mao checks run --checks test --thread ${thread}`)
+            assert.strictEqual(recovery, `Run it again from a terminal: notre checks run --checks test --thread ${thread}`)
             assert.isAtMost(yield* sideways(page), 1, `${viewport.name}: the card stays inside the column`)
             // The thread scrolls inside its own column: the card is brought to the top of it, so the picture is the card.
             yield* Effect.promise(() =>

@@ -107,7 +107,7 @@ describe('a guard that belongs to a person refuses a chat speaker', () => {
           const error = yield* kernel.invoke(budgetsOverride, { id: 'chat.x' }).pipe(withInvocation(chatTurn(guestAtDirect().participant)), Effect.flip)
           assert.strictEqual(error._tag, 'BudgetsRefused')
           assert.strictEqual(error.message, `only a person can override a budget; ${guestSubject} is a bot`)
-          assert.include(error.hint, 'mao budgets', 'the refusal tells the person what to run instead')
+          assert.include(error.hint, 'notre budgets', 'the refusal tells the person what to run instead')
         }),
       ),
     20_000,

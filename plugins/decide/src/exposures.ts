@@ -12,7 +12,7 @@ export const decideExposures: ReadonlyArray<Exposure> = [
     operation: decideAsk.id,
     reason: 'a seam a plan step’s Judge condition calls; a plugin replaces its implementation instead of calling it by hand',
   },
-  // Who asks the judge: a read every channel gets (`mao decide callers`), and what Settings › Decide lists.
+  // Who asks the judge: a read every channel gets (`notre decide callers`), and what Settings › Decide lists.
   {
     _tag: 'Tool',
     operation: decisionCallersId,

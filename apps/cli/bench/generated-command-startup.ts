@@ -1,6 +1,6 @@
 /* oxlint-disable antislop/no-export-bag -- bench/ is evidence, not product code: these are the cells, the argv reader and the runner one report is reproduced from, and a namespace class would only add a level between the test and the matrix it asserts. */
 /**
- * What the generated command table costs a *shipped* `mao`: two prebuilt artifacts per runtime, one normal and one with
+ * What the generated command table costs a *shipped* `notre`: two prebuilt artifacts per runtime, one normal and one with
  * the generated rows removed for this measurement only, run alternately so the machine's load lands on both sides.
  * `apps/cli/bench/generated-table.ts` times the same work in process, from sources; this times the delivered commands.
  *
@@ -12,12 +12,12 @@
  *     # never committed.
  *     node apps/cli/build.ts --no-web --out-dir /tmp/gcs/none
  *
- * Both builds carry `mao.mjs` (the Node bundle) and `mao-bun-bytecode` (the Bun binary). Then, on a home whose manifest
- * is current (one `mao health list --json` there, with either artifact):
+ * Both builds carry `notre.mjs` (the Node bundle) and `notre-bun-bytecode` (the Bun binary). Then, on a home whose manifest
+ * is current (one `notre health list --json` there, with either artifact):
  *
  *     NOTRECODE_HOME=<home> node apps/cli/bench/generated-command-startup.ts \
- *       --node-a /tmp/gcs/normal/mao.mjs --node-b /tmp/gcs/none/mao.mjs \
- *       --bun-a /tmp/gcs/normal/mao-bun-bytecode --bun-b /tmp/gcs/none/mao-bun-bytecode --runs 15
+ *       --node-a /tmp/gcs/normal/notre.mjs --node-b /tmp/gcs/none/notre.mjs \
+ *       --bun-a /tmp/gcs/normal/notre-bun-bytecode --bun-b /tmp/gcs/none/notre-bun-bytecode --runs 15
  *
  * The three workloads are the ones a shell pays between keystrokes and a lost user pays on `--help`: the root `--help`
  * (lists the table), `ops --help` (a hand-written group's help), and `completions zsh` (a static script). Every cell runs
@@ -43,7 +43,7 @@ export const workloads: ReadonlyArray<Workload> = [
   { name: 'completions zsh', argv: ['completions', 'zsh'] },
 ]
 
-/** The artifact A is the tree's own build; `node` runs `mao.mjs`, `bun` a bytecode binary spawned directly. */
+/** The artifact A is the tree's own build; `node` runs `notre.mjs`, `bun` a bytecode binary spawned directly. */
 export const runtimes = ['node', 'bun'] as const
 export type Runtime = (typeof runtimes)[number]
 
@@ -87,7 +87,7 @@ class BenchRefusal extends Schema.TaggedError<BenchRefusal>()('BenchRefusal', {
 export type Refusal = BenchRefusal
 
 const usage =
-  'node apps/cli/bench/generated-command-startup.ts --node-a <mao.mjs> --node-b <mao.mjs> --bun-a <mao-bun> --bun-b <mao-bun> [--runs <pairs>] [--boot-trace]'
+  'node apps/cli/bench/generated-command-startup.ts --node-a <notre.mjs> --node-b <notre.mjs> --bun-a <notre-bun> --bun-b <notre-bun> [--runs <pairs>] [--boot-trace]'
 
 const refused = (message: string) =>
   new BenchRefusal({
@@ -171,7 +171,7 @@ export interface Measurement {
 const encoder = new TextEncoder()
 
 /**
- * One invocation must exit zero and print something. Either failure is a refusal: a `mao` that dies early, or one whose
+ * One invocation must exit zero and print something. Either failure is a refusal: a `notre` that dies early, or one whose
  * output went missing, is faster than the command it was supposed to run and would tilt the column it lands in.
  */
 const runOnce = (options: {
@@ -211,7 +211,7 @@ const runOnce = (options: {
       side: options.side,
       millis: Number(finished - started) / 1_000_000,
       bytes,
-      bootTrace: run.stderr.includes('mao boot phases'),
+      bootTrace: run.stderr.includes('notre boot phases'),
     }
   }).pipe(
     Effect.mapError(error =>

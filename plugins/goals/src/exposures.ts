@@ -16,7 +16,7 @@ import {
 
 const goalLine = '{id|head:8}\t{phase}\t{rounds}/{maxRounds}\t{objective|firstLine|head:60}[[\t({reason.code}: {reason.message|head:80})]]'
 
-/** One goal in full (at `at`, a dotted path ending in `.`, or the output): what `mao goals show`, the TUI and the palette print. */
+/** One goal in full (at `at`, a dotted path ending in `.`, or the output): what `notre goals show`, the TUI and the palette print. */
 const detail = (at = '') => [
   `goal {${at}id} · {${at}phase} · round {${at}rounds}/{${at}maxRounds}[[ · idle {${at}idleRounds|unless:0}]][[ · block reports {${at}blockReports|unless:0}]]`,
   `thread {${at}threadId} · trigger {${at}triggerId}[[ · budget {${at}budgetId}]]`,
@@ -26,10 +26,10 @@ const detail = (at = '') => [
 ]
 const goalDetail = detail()
 
-const threadArgument = [{ field: 'threadId', env: 'MAO_THREAD_ID' }]
+const threadArgument = [{ field: 'threadId', env: 'NOTRE_THREAD_ID' }]
 
 /**
- * Every goal operation offered as a tool (agents, MCP, `mao goals …`, the web palette) with how it prints. A run that
+ * Every goal operation offered as a tool (agents, MCP, `notre goals …`, the web palette) with how it prints. A run that
  * changes the goal prints the goal; `goals.get` adds the history. Starting a round boots the agent loop, so the commands
  * that may start one keep the full profile; the reads boot the core one.
  */
@@ -41,7 +41,7 @@ export const goalExposures: ReadonlyArray<Exposure> = [
     render: {
       _tag: 'Text',
       lines: [
-        { when: '{goal|missing:none}', lines: ['no goal on this thread; `mao goals create <thread> --objective "…"` starts one.'] },
+        { when: '{goal|missing:none}', lines: ['no goal on this thread; `notre goals create <thread> --objective "…"` starts one.'] },
         { when: '{goal.id}', lines: detail('goal.') },
         { when: '{events|count|unless:0}', lines: ['', { each: 'events', lines: ['{at|time}\t{kind}\t{by}\t{detail|firstLine|head:100}'] }] },
       ],
@@ -58,7 +58,7 @@ export const goalExposures: ReadonlyArray<Exposure> = [
           each: '',
           lines: [goalLine],
           // An empty scope is where a person learns what starts a goal on the thread they filtered to: the route takes it.
-          empty: 'no goals yet; `mao goals create {@input.threadId|default:<thread>} --objective "…"` starts one.',
+          empty: 'no goals yet; `notre goals create {@input.threadId|default:<thread>} --objective "…"` starts one.',
         },
       ],
     },
@@ -75,7 +75,7 @@ export const goalExposures: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: goalsPause.id,
     cli: { positional: ['id'], capabilities: [] },
-    render: { _tag: 'Text', lines: [...goalDetail, { status: 'next: `mao goals resume {id}` continues it' }] },
+    render: { _tag: 'Text', lines: [...goalDetail, { status: 'next: `notre goals resume {id}` continues it' }] },
   },
   { _tag: 'Tool', operation: goalsResume.id, cli: { positional: ['id'] }, render: { _tag: 'Text', lines: goalDetail } },
   { _tag: 'Tool', operation: goalsComplete.id, cli: { positional: ['id'], capabilities: [] }, render: { _tag: 'Text', lines: goalDetail } },

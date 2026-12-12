@@ -1,6 +1,6 @@
 # Delegation limits eval set
 
-Six small tasks where subagents could help, and one where they should not, run with `mao evals` under the delegation
+Six small tasks where subagents could help, and one where they should not, run with `notre evals` under the delegation
 and workflow settings, to set their defaults from measurements. Results and the recommendation:
 [docs/research/delegation-limits-evals-2026-12-06.md](../../docs/research/delegation-limits-evals-2026-12-06.md).
 
@@ -44,6 +44,6 @@ evals/delegation-limits/run.sh evals/delegation-limits/plans/core.json --dry
 ```
 
 `run.sh` makes a scratch home (kept when `EVAL_HOME` names one), links the tasks into it, enables the evals plugin
-with this checkout's `mao` and the OpenCode Go account, prints `mao evals estimate`, then writes `mao evals run`'s JSON to
+with this checkout's `notre` and the OpenCode Go account, prints `notre evals estimate`, then writes `notre evals run`'s JSON to
 `results/<plan>-<time>.json`. Each run has its own scratch home and workspace (the evals plugin), one at a time. Run it
 on a test host, not on a working machine: a delegating run starts several agent turns at once.

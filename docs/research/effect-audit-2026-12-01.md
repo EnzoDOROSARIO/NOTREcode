@@ -100,7 +100,7 @@ Scope: packages/{kernel,runtime,runtime-contracts,transport,host,plugin-host,lan
 - Evidence: packages/transport/src/server.ts:844 — `Effect.catchCause(cause => … respond(500, { _tag: 'InternalError', message: Cause.pretty(cause) }))` on `POST /invoke`
 - Evidence: packages/transport/src/stream-hub.ts:167 — `new OperationFailed({ …, error: { message: …, cause: Cause.pretty(cause) } })` fanned out to every stream subscriber
 - Why it matters: stack traces, file paths and defect messages (which can embed inputs) leak to any authenticated remote/guest caller; the wire shape is an untyped ad-hoc object, not a WireError.
-- Fix: log the cause once (`Effect.logError('http invoke defect', cause)` with correlationId), answer a typed `InternalError` Schema.TaggedError carrying only `correlationId` + hint (`mao traces get <id>`); same in stream-hub `errorOf`.
+- Fix: log the cause once (`Effect.logError('http invoke defect', cause)` with correlationId), answer a typed `InternalError` Schema.TaggedError carrying only `correlationId` + hint (`notre traces get <id>`); same in stream-hub `errorOf`.
 - Own: packages/transport/src/server.ts, packages/transport/src/stream-hub.ts, packages/transport/src/protocol.ts (InternalError schema), packages/transport/test/
 - Failing-first: transport test — operation impl `Effect.die(new Error('at /secret/path'))` via HTTP `/invoke` and via a shared stream; assert response/frame body contains neither `/secret/path` nor `   at`.
 
@@ -154,7 +154,7 @@ Scope: packages/{kernel,runtime,runtime-contracts,transport,host,plugin-host,lan
 - Evidence: packages/runtime/src/secrets-catalog.ts:252-253; packages/runtime/src/builtins.ts:576-577; packages/runtime/src/server.ts:255
 - Evidence: packages/runtime/src/plugin-api.ts:58 — `Effect.promise(registered)`: host-supplied loader, already has `PluginApiShimFailed` to map to
 - Why it matters: ~25 sites; a missing/broken optional package becomes an untyped defect with no recovery hint (golden rule 11), and can crash boot instead of disabling one built-in.
-- Fix: one helper `loadPluginEffect(name)` in plugin-loaders using `Effect.tryPromise` → `PluginPackageMissing` Schema.TaggedError `{ package, hint: 'Reinstall maocode or run mao doctor' }`; plugin-api.ts:58 maps to `PluginApiShimFailed`.
+- Fix: one helper `loadPluginEffect(name)` in plugin-loaders using `Effect.tryPromise` → `PluginPackageMissing` Schema.TaggedError `{ package, hint: 'Reinstall maocode or run notre doctor' }`; plugin-api.ts:58 maps to `PluginApiShimFailed`.
 - Own: packages/runtime/src/plugin-loaders.gen.ts (its generator), packages/runtime/src/compute-hosted.ts, packages/runtime/src/profiles.ts, packages/runtime/src/secrets-catalog.ts, packages/runtime/src/builtins.ts, packages/runtime/src/server.ts, packages/runtime/src/plugin-api.ts
 - Failing-first: `preparePluginApiSource` with `registerPluginApiModules(() => Promise.reject(new Error('x')))` → expect `Exit.fail(PluginApiShimFailed)`; today `Exit.die`.
 
@@ -201,7 +201,7 @@ Scope: packages/{kernel,runtime,runtime-contracts,transport,host,plugin-host,lan
 
 - Evidence: packages/plugin-host/src/requires-install.ts:425-463 — `runStep` spawns the package manager via `Effect.fnUntraced`, no span; 9 `fnUntraced` in this file (216,236,247,281,290,298,345,426,469)
 - Evidence: span coverage: plugin-host src 73 `Effect.gen` / 6 spans; replay, ui-control, sdk, cli-plugin src 0 spans
-- Why it matters: AGENTS "one span per unit" for spawn/long jobs; a hung `pnpm install` step is invisible in `mao traces`.
+- Why it matters: AGENTS "one span per unit" for spawn/long jobs; a hung `pnpm install` step is invisible in `notre traces`.
 - Fix: `Effect.fn('plugin-requirements step')` with attributes `{ step: name, binary }` on runStep; `Effect.fn('plugin-requirements install')` on runPlan.
 - Own: packages/plugin-host/src/requires-install.ts
 - Failing-first: requires-install test with an in-memory tracer asserting a span named `plugin-requirements step` per step.
@@ -292,7 +292,7 @@ Scope: `plugins/[a-l]*/src`, tests and generated files excluded. The documented 
 - Evidence: `federation/src/sharing.ts:586,893` — a `hostRecord` failure is read as "not moved"; `:888` — an `issued` failure is read as "no grants"
 - Evidence: `agent-runtimes/src/protocol-codex-app-server.ts:302,320,328,335,349` — `catchCause(() => Effect.void)` on the stdout reader also hides decode defects and interruptions
 - Evidence: `compute/src/plugin.ts:269,271,312` — drain and cancel during release are ignored; `agent-mail/src/plugin.ts:196,454`
-- Why it matters: audit-trail gaps on an authorization path, and lost runtime failures that `mao traces` never shows.
+- Why it matters: audit-trail gaps on an authorization path, and lost runtime failures that `notre traces` never shows.
 - Fix: audit writes either fail the guard or use `Effect.ignore({ log: 'Warn', message: 'federation audit write failed' })`. Use `Effect.ignore({ log: true })` for best-effort cleanups. Replace `catchCause(() => void)` with `catchCause(cause => Cause.hasInterruptsOnly(cause) ? void : logWarning)`.
 - Own: `federation/src/sharing.ts`, `agent-runtimes/src/protocol-codex-app-server.ts`, `compute/src/plugin.ts`, `agent-mail/src/plugin.ts`
 - Failing-first: with a store whose `audit` fails, call a federated op and assert a warning log (`TestLogger`) or a failed guard. Today the test records nothing.
@@ -307,7 +307,7 @@ Scope: `plugins/[a-l]*/src`, tests and generated files excluded. The documented 
 - Why it matters: a corrupt input or a missing optional dependency becomes a defect with no recovery hint.
 - Fix: `Effect.tryPromise({ try, catch: → IrohUnavailable | ConfigImportInvalid | PushDeviceFailure })`. Hashes go through `Digest.Digest` (see PAL-1).
 - Own: `carrier-iroh/src/carrier.ts`, `carrier-iroh/src/endpoint.ts`, `config/src/portable.ts`, `inbox/src/ui/push.ts`, `dsh-compat/src/package.ts`, `ai-accounts/src/release-trust.ts`
-- Failing-first: run `config.import` on `mao1.<valid base64url of non-gzip bytes>` and assert a `ConfigImportInvalid` failure (today it is a Die). Give the iroh carrier `load: () => Promise.reject(...)` and assert `available` is `false` or the error is `IrohUnavailable`.
+- Failing-first: run `config.import` on `notre1.<valid base64url of non-gzip bytes>` and assert a `ConfigImportInvalid` failure (today it is a Die). Give the iroh carrier `load: () => Promise.reject(...)` and assert `available` is `false` or the error is `IrohUnavailable`.
 
 ##### PAL-8. Unknown error channels on internal seams (impact: low; category: Error/TypeHole)
 
@@ -505,7 +505,7 @@ Clean: no `as any`/`as unknown as`/explicit `any`; the 4 real `as` casts (portal
 - Evidence: apps/tui/src/main.ts:44 — `Effect.promise(() => … sdk.localConnection(…))`
 - Evidence: apps/tui/src/lazy-connection.ts:8 — `load: Effect.Effect<Connection>` (E=never)
 - Contrast: apps/cli/src/shared-server/thin-tui.ts:91-98 does the same connect with `tryPromise` → `server_unreachable` + hint.
-- Why it matters: bad token / unreachable `--url` / boot failure in standalone `mao-tui` is a defect (stack, no recovery hint), breaking golden rule 11.
+- Why it matters: bad token / unreachable `--url` / boot failure in standalone `notre-tui` is a defect (stack, no recovery hint), breaking golden rule 11.
 - Fix: `Effect.tryPromise` → `Schema.TaggedError` `TuiConnectFailed { message, hint }`; type `lazyConnection.load` as `Effect<Connection, TuiConnectFailed>` and map it into the Connection error channel (wire error with hint).
 - Own: apps/tui/src/main.ts, apps/tui/src/lazy-connection.ts
 - Failing-first: `lazyConnection({ load: <failing connect> }).invokeEncoded('x', {})` → expect a typed failure with hint; today `Exit` is a Die.
@@ -517,7 +517,7 @@ Clean: no `as any`/`as unknown as`/explicit `any`; the 4 real `as` casts (portal
 - Evidence: apps/cli/src/turn.ts:401 — follow-run follower, same
 - Evidence: apps/cli/src/turn.ts:336, :415 — then waits `turnFinished`/`flushed` with `timeoutOption('5 seconds')` and continues
 - Why it matters: a transport/decode failure or defect mid-turn silently drops the rest of the transcript, stalls 5 s, and reports success; defects hidden.
-- Fix: replace with `Effect.catchCause(cause => Cause.hasInterruptsOnly(cause) ? Effect.void : <record cause>)` and fail the turn (CliFailure with hint "follow it with mao threads tail <id>") when a follower died before `turn_finish`.
+- Fix: replace with `Effect.catchCause(cause => Cause.hasInterruptsOnly(cause) ? Effect.void : <record cause>)` and fail the turn (CliFailure with hint "follow it with notre threads tail <id>") when a follower died before `turn_finish`.
 - Own: apps/cli/src/turn.ts
 - Failing-first: drive `turn` with a `calls.stream` that fails after one event → expect a CliFailure; today success with partial output.
 
@@ -655,7 +655,7 @@ Clean: no `node:*` imports in slice source; no `as any` / `as unknown as` / expl
 - Why it matters: in-process path skips exposure/kind checks (`query` for a write), module bodies are trusted after a structural sniff, and frame messages can drift from the frame-side SDK.
 - Fix: require `invokeById` (transport `invokeById`, which the server checks) and delete the stand-in `defineOperation` branch; define `FrameReply` as `Schema.Union` next to `FrameRequest` and `Schema.encode` before `postMessage`; replace plain `Error`s with `UiModuleUnavailable` (message+hint).
 - Own: packages/docklayout/src/ui/sources.ts, packages/docklayout/src/contracts.ts, apps/web/src/web/shell/plugin-contributions.ts
-- Failing-first: test: a Module body calling a mutation op through `api.invoke` on an in-process kernel must be refused as unexposed/mismatched kind (today it runs as `query`); type-level: `reply({ type: 'mao.result', id, ok: true })` without `output` rejected by the Schema type.
+- Failing-first: test: a Module body calling a mutation op through `api.invoke` on an in-process kernel must be refused as unexposed/mismatched kind (today it runs as `query`); type-level: `reply({ type: 'notre.result', id, ok: true })` without `output` rejected by the Schema type.
 
 ##### web-4. Module-level mutable singletons hold page services/state (impact: medium; category: R)
 
@@ -813,7 +813,7 @@ Scope: 397 .ts files. bench/* are measurement entry points (runPromise/runMain, 
 
 - Evidence: 264 `=> Effect.gen(` arrows vs 57 `Effect.fn(` and 11 `withSpan` in tooling/ + verification/
 - Top: tooling/land/jj.ts (20), tooling/gate-cache/cache.ts (10), tooling/land/main.ts (9), tooling/land/gates.ts (9), tooling/fleet-lead/main.ts (9)
-- Why it matters: `mao traces`/traces-first can't attribute slow land/gate runs to a unit; AGENTS rule 3 (one span per spawn/fetch).
+- Why it matters: `notre traces`/traces-first can't attribute slow land/gate runs to a unit; AGENTS rule 3 (one span per spawn/fetch).
 - Fix: convert the spawn/fs units (jj.ts runners, gate runner, gate-cache fingerprint) to `Effect.fn('<subject> <verb>')`; leave tiny pure helpers.
 - Own: tooling/land/jj.ts, tooling/land/gates.ts, tooling/land/main.ts, tooling/gate-cache/cache.ts, tooling/fleet-lead/main.ts
 - Failing-first: type-level/lint: antislop rule "Effect.gen arrow returning from exported const" ratchet count drops; or test capturing spans via a Tracer layer asserts a `jj run` span exists.

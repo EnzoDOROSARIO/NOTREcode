@@ -2,13 +2,13 @@
 
 Web access for agents and people (gap H16): `web.fetch` turns a URL into readable markdown, `web.search` asks a search
 provider. Both are read-only queries that spend no model tokens, and both are exposed on every channel from one
-declaration: agent tool, MCP tool, `mao web fetch|search|providers`, and a web palette action.
+declaration: agent tool, MCP tool, `notre web fetch|search|providers`, and a web palette action.
 
 ```sh
-mao web fetch https://example.com/docs            # markdown, title and the untrusted marker on stderr
-mao web fetch https://example.com --format text --json
-mao web search "effect typescript layers" --limit 5
-mao web providers                                  # which providers exist, which are configured, how to set one up
+notre web fetch https://example.com/docs            # markdown, title and the untrusted marker on stderr
+notre web fetch https://example.com --format text --json
+notre web search "effect typescript layers" --limit 5
+notre web providers                                  # which providers exist, which are configured, how to set one up
 ```
 
 Recorded output: [web-fetch](../../apps/cli/artifacts/web-fetch.txt),

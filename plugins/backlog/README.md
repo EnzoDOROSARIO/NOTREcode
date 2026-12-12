@@ -3,7 +3,7 @@
 A board of work items shared by people and agents: items on configurable columns, claims so two agents never take the
 same item, **item → thread + JJ workspace + agent run → review gate → done**, `b:<id>` references, receipts of what each
 attempt spent, and two-way sync with GitHub issues (through `gh`) and Linear. Every behavior is a `backlog.*` operation,
-so the web board, agents (tools), MCP clients and `mao` call the same thing.
+so the web board, agents (tools), MCP clients and `notre` call the same thing.
 
 ![Board with an item in review (desktop)](../../apps/web/artifacts/backlog-desktop-03-in-review.png)
 
@@ -76,7 +76,7 @@ todo ──backlog.start──▶ doing ──run stops──▶ review ──ac
 
 1. `backlog.start { id, agent?, model?, project?, instructions?, wait? }` claims the item for the agent (one winner under
    concurrency), creates a thread titled `b:<id> <title>`, a JJ workspace when workspace-jj is loaded and there is a
-   project (`project`, else the caller's project scope, which the board and `mao` carry), posts the prompt, runs
+   project (`project`, else the caller's project scope, which the board and `notre` carry), posts the prompt, runs
    `agent.run`, links thread/workspace/run as attempts and moves the item to doing. A workspace that workspace-jj's
    `autoWorkspace` already made for the new thread is the attempt's (linked, not created twice). Every tool call of the
    attempt, and the AGENTS.md its prompt reads, resolve inside that workspace (`workspace.root` per thread).
@@ -132,7 +132,7 @@ with an open child is not ready.
    revision was not inspected; a whole-board render asks nothing, and every verdict is cached per item revision so an
    edit re-asks and nothing else does.
 
-The done rule has one **attributed branch**, `backlog.done` (internal: not a tool, an MCP tool, a `mao` command or a
+The done rule has one **attributed branch**, `backlog.done` (internal: not a tool, an MCP tool, a `notre` command or a
 palette action): a plugin that verified the work moves the item to a done column **for the person accountable for it**.
 The activity entry keeps the real actor, that person as `onBehalfOf`, and the reason
 (`verified task b:<id>`), and reads `todo → done on behalf of alice: verified task b:k3f9` on a board. The "only a person
@@ -216,8 +216,8 @@ out of the board until they fire:
 | `parentWhenChildrenDone` | `review`                                  | What a parent does once every child is closed and one is done: `review`, `done`, or `off`.                                                       |
 | `readinessAdvice`        | `off`                                     | `decide` asks `decide.ask` whether an item already ready is specified enough; an `underspecified` verdict adds an `advisor:` line to its prompt. |
 
-The built-in is **off by default** (its setup migrates SQLite tables), like the prompt library: `mao plugins enable
-backlog`, `mao config set backlog.enabled true`, the board's "Turn on" button, or a `sources` entry turns it on.
+The built-in is **off by default** (its setup migrates SQLite tables), like the prompt library: `notre plugins enable
+backlog`, `notre config set backlog.enabled true`, the board's "Turn on" button, or a `sources` entry turns it on.
 
 ## Channels
 

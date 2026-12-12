@@ -15,19 +15,19 @@ output.
 
 ## Decision test
 
-| #   | Question                                                                                   | Look at                                                                                      |
-| --- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| D1  | Replaceable without touching consumers?                                                    | impl `strength`, consumers importing implementation files                                    |
-| D2  | Extensible without forking? Which phase would a plugin use, and does it see what it needs? | `observe`/`around` coverage (streams, admit denials), `contributeEach`                       |
-| D3  | Same contract on every channel (agent tool, MCP, `mao`, palette)?                          | `exposeTools`, `packages/runtime/src/exposure.ts`, `mao ops run` only vs a generated command |
-| D4  | Works locally without infrastructure?                                                      | setup requirements, network on boot                                                          |
-| D5  | Can take part in distributed/federated execution?                                          | Schema contracts, JSON-encodable inputs, no closures over process state                      |
-| D6  | Recovers from interruption?                                                                | journals, idempotency keys, restart tests                                                    |
-| D7  | Selectively shared and permissioned?                                                       | admit guards, participant filters                                                            |
-| D8  | Inspectable, tested, debuggable, with proof?                                               | tests that can fail, `explain`, spans, recorded CLI output / screenshots                     |
-| D9  | Costs nothing when unused; fast path intact?                                               | wrappers on every call, eager work in `setup`, bench numbers                                 |
-| D10 | Complexity solves a real problem?                                                          | unused options and abstractions                                                              |
-| D11 | Avoidable architectural debt?                                                              | duplication, vendored code, one-channel wiring                                               |
+| #   | Question                                                                                   | Look at                                                                                        |
+| --- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| D1  | Replaceable without touching consumers?                                                    | impl `strength`, consumers importing implementation files                                      |
+| D2  | Extensible without forking? Which phase would a plugin use, and does it see what it needs? | `observe`/`around` coverage (streams, admit denials), `contributeEach`                         |
+| D3  | Same contract on every channel (agent tool, MCP, `notre`, palette)?                        | `exposeTools`, `packages/runtime/src/exposure.ts`, `notre ops run` only vs a generated command |
+| D4  | Works locally without infrastructure?                                                      | setup requirements, network on boot                                                            |
+| D5  | Can take part in distributed/federated execution?                                          | Schema contracts, JSON-encodable inputs, no closures over process state                        |
+| D6  | Recovers from interruption?                                                                | journals, idempotency keys, restart tests                                                      |
+| D7  | Selectively shared and permissioned?                                                       | admit guards, participant filters                                                              |
+| D8  | Inspectable, tested, debuggable, with proof?                                               | tests that can fail, `explain`, spans, recorded CLI output / screenshots                       |
+| D9  | Costs nothing when unused; fast path intact?                                               | wrappers on every call, eager work in `setup`, bench numbers                                   |
+| D10 | Complexity solves a real problem?                                                          | unused options and abstractions                                                                |
+| D11 | Avoidable architectural debt?                                                              | duplication, vendored code, one-channel wiring                                                 |
 
 ## Golden rules ([AGENTS.md](../../../../AGENTS.md))
 

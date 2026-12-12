@@ -40,8 +40,8 @@ export interface HostMonitorOptions {
   readonly processScope?: ProcessScope | undefined
 }
 
-/** `mao://<key>/host/<name>`: a paired installation's host resource, the one a grant covers. */
-const hostResource = /^mao:\/\/z[1-9A-HJ-NP-Za-km-z]+\/host\/[A-Za-z0-9._-]+$/u
+/** `notre://<key>/host/<name>`: a paired installation's host resource, the one a grant covers. */
+const hostResource = /^notre:\/\/z[1-9A-HJ-NP-Za-km-z]+\/host\/[A-Za-z0-9._-]+$/u
 
 const ProcessRecord = Schema.Struct({ name: Schema.String, pid: Schema.NullOr(Schema.Int), thread: Schema.NullOr(Schema.String), status: Schema.String })
 const decodeRecords = Schema.decodeUnknownOption(Schema.Array(ProcessRecord))
@@ -94,7 +94,7 @@ const decodeTitle = Schema.decodeUnknownOption(ThreadTitle)
 const invalidHost = (host: string) =>
   new HostMonitorFailure({
     message: `${host} is not a paired host`,
-    hint: 'Name a paired installation as `mao://<its key>/host/<name>`; `mao peers list` shows the ones this installation knows.',
+    hint: 'Name a paired installation as `notre://<its key>/host/<name>`; `notre peers list` shows the ones this installation knows.',
   })
 
 export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
@@ -157,7 +157,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
               error =>
                 new HostMonitorFailure({
                   message: `${target} did not answer: ${error._tag}`,
-                  hint: 'Check that the host is paired and online (`mao peers list`) and that it shares its host readings with this installation.',
+                  hint: 'Check that the host is paired and online (`notre peers list`) and that it shares its host readings with this installation.',
                 }),
             ),
           )
@@ -218,7 +218,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
             freeDiskBytes: host.freeDiskBytes,
             freeMemoryBytes: host.freeMemoryBytes,
             reason: 'a fleet worker runs work but boots no maocode, so nothing there answers CPU, load or process readings',
-            hint: `Pair it to read it here: run \`mao pair\` on this machine and \`mao join <link>\` on ${host.id}.`,
+            hint: `Pair it to read it here: run \`notre pair\` on this machine and \`notre join <link>\` on ${host.id}.`,
           }))
         return { targets: [{ _tag: 'Local', name: 'This machine' } satisfies HostTarget, ...paired, ...workers] }
       })
@@ -255,14 +255,14 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
                   input.pid,
                   'not-a-person',
                   `${caller.kind} ${caller.id} may not end processes`,
-                  'Ask the person at this machine to end it from the Host panel or `mao host kill`.',
+                  'Ask the person at this machine to end it from the Host panel or `notre host kill`.',
                 )
               if (input.host !== undefined)
                 return yield* refuse(
                   input.pid,
                   'remote',
                   'ending a process on a paired host is not offered',
-                  'End it on that machine, from its own Host panel or `mao host kill`.',
+                  'End it on that machine, from its own Host panel or `notre host kill`.',
                 )
               const reading = yield* sampler.fresh
               const row = processRows(reading).find(candidate => candidate.pid === input.pid)
@@ -271,7 +271,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
                   input.pid,
                   'not-found',
                   `no process ${input.pid} runs on this machine`,
-                  'It may have ended already; `mao host processes` lists the ones that run.',
+                  'It may have ended already; `notre host processes` lists the ones that run.',
                 )
               if (row.owner === null)
                 return yield* refuse(
@@ -285,7 +285,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
                   input.pid,
                   'protected',
                   `${row.owner.label} (${input.pid}) runs maocode itself`,
-                  'Stop maocode with `mao server stop`, or the supervisor with `mao processes shutdown --confirm`.',
+                  'Stop maocode with `notre server stop`, or the supervisor with `notre processes shutdown --confirm`.',
                 )
               const owner = row.owner
               yield* spawner.spawn(ChildProcess.make('kill', ['-s', 'TERM', String(input.pid)], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })).pipe(

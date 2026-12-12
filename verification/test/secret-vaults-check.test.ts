@@ -19,7 +19,7 @@ const expectation = {
   label: 'Bitwarden',
   item: 'NOTRECODE_VERIFY_BW_ITEM (maocode-verify-vault)',
   sha256: digest,
-  unlock: 'Run `export BW_SESSION=$(bw unlock --raw)` in the shell that starts `mao serve`, then retry.',
+  unlock: 'Run `export BW_SESSION=$(bw unlock --raw)` in the shell that starts `notre serve`, then retry.',
 }
 
 const judge = (reading: { exitCode: number | null; stdout: string; stderr: string }) => SecretVaultChecks.judge(reading, expectation)

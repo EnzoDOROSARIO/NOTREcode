@@ -3,13 +3,13 @@ import { Effect, Path } from 'effect'
 
 declare global {
   /**
-   * Injected by `apps/cli/build.ts` through rolldown's `transform.define`, which replaces `globalThis.MAO_BUILD_ID` with a
+   * Injected by `apps/cli/build.ts` through rolldown's `transform.define`, which replaces `globalThis.NOTRE_BUILD_ID` with a
    * literal: `<builtAtMs base36>-<8 hex>`. Left undeclared by `node apps/cli/src/main.ts`, which runs from sources.
    */
-  var MAO_BUILD_ID: string | undefined
+  var NOTRE_BUILD_ID: string | undefined
 }
 
-const injected = (): string | undefined => globalThis.MAO_BUILD_ID
+const injected = (): string | undefined => globalThis.NOTRE_BUILD_ID
 
 /**
  * When this build was made, from its id; `undefined` for a source checkout. Slots compare it to drain an older build
@@ -31,7 +31,7 @@ export const builtAtOf = (id: string): number | undefined => {
 export type BuildRelation = 'same' | 'newer' | 'older' | 'different'
 
 /**
- * Two build ids, ordered when both carry their build time (`mao serve` deciding to take a home over). One source checkout
+ * Two build ids, ordered when both carry their build time (`notre serve` deciding to take a home over). One source checkout
  * keeps one id across commits, so two source runs of it are the same build only at the same commit, when both are known.
  */
 export const relationOf = (options: {

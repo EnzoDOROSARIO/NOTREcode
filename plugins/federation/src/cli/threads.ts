@@ -30,7 +30,7 @@ const remoteList = () =>
             presentation.emptyState({
               subject: 'no remote threads',
               scope: 'shared with this installation',
-              next: { command: '`mao accept <invitation>`', why: 'an invitation from the installation that owns the thread' },
+              next: { command: '`notre accept <invitation>`', why: 'an invitation from the installation that owns the thread' },
             }),
             line => out.line(line),
             { discard: true },

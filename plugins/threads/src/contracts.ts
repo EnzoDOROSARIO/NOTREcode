@@ -150,7 +150,7 @@ export const ReadError = Schema.Union([ThreadNotFound, ThreadsStorageFailure])
 const WriteError = Schema.Union([ThreadNotFound, ThreadArchived, ThreadsStorageFailure])
 
 const ThreadId = Schema.Struct({
-  thread: Schema.String.annotate({ description: 'Thread id, as `mao threads list` prints it; omitted reads $MAO_THREAD_ID.' }),
+  thread: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it; omitted reads $NOTRE_THREAD_ID.' }),
 })
 
 export const threadsCreate = defineOperation({
@@ -407,7 +407,7 @@ export const threadsModel = defineOperation({
   kind: 'query',
   description:
     "The model a thread runs on (model, provider, reasoning effort) and its history: every change with old → new, why (initial, selected, effort, failover, restored), who chose it and when. Works for every thread kind: a delegated subagent, a side chat, a best-of attempt, a handoff, and a shared thread on another installation (by its resource id). For a child thread, also the parent's model and whether the child inherited or overrode it. Read-only.",
-  input: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id, as `mao threads list` prints it, or a shared thread’s resource id.' }) }),
+  input: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it, or a shared thread’s resource id.' }) }),
   output: ThreadModel,
   error: ReadError,
 })
@@ -467,7 +467,7 @@ export const threadsSetProject = defineOperation({
   description:
     'Give a thread that has no folder yet (a plain chat) the folder its tools and workspace work in, without starting over: an absolute path on the machine that records the thread, checked as `threads.create` checks it. A thread that already works in a folder never moves. Runs only when the user asked.',
   input: Schema.Struct({
-    thread: Schema.String.annotate({ description: 'Thread id, as `mao threads list` prints it.' }),
+    thread: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
     project: Schema.Trimmed.check(Schema.isNonEmpty()).annotate({ description: 'Absolute path of the folder on the machine that records the thread.' }),
   }),
   output: Thread,

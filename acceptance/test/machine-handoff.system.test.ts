@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Duration, Effect, FileSystem, Path, Schema } from 'effect'
-import { buildCli, freePort, installation, jjRepository, json, mao, maoOk, platform, serve } from './support/installation.ts'
+import { buildCli, freePort, installation, jjRepository, json, notre, notreOk, platform, serve } from './support/installation.ts'
 import { type LongRunning, run, spawnLongRunning, succeeded } from './support/processes.ts'
 
 /**
@@ -15,10 +15,10 @@ import { type LongRunning, run, spawnLongRunning, succeeded } from './support/pr
  * case-sensitivity and path semantics a real Mac ↔ Linux move has to survive, which is what this gate exists for.
  *
  * The product surface is the owner's six commands and nothing else — the ones the plan names — so a disagreement about a
- * payload is one list of field names here, not a rewrite: `mao fleet drain <worker> --json` (the preview),
- * `mao fleet busy <worker> --busy <bool>` (the owner, from a second device), `mao fleet drain <worker> --to <worker>
- * --confirm --request-id <id> --json` (the move), `mao fleet drain status [--json]`, `mao fleet workers` and the
- * finish-only `mao fleet drain <worker> --confirm`. Everything else — jj change ids, file digests, live processes — is
+ * payload is one list of field names here, not a rewrite: `notre fleet drain <worker> --json` (the preview),
+ * `notre fleet busy <worker> --busy <bool>` (the owner, from a second device), `notre fleet drain <worker> --to <worker>
+ * --confirm --request-id <id> --json` (the move), `notre fleet drain status [--json]`, `notre fleet workers` and the
+ * finish-only `notre fleet drain <worker> --confirm`. Everything else — jj change ids, file digests, live processes — is
  * read over the shell of whichever machine holds the thing, so a failure is a fact about the machines.
  */
 
@@ -177,12 +177,12 @@ const factsOf = (answer: Json, platforms: { readonly source: string; readonly ta
   pendingCleanup: strings(optionalField(answer, ['pendingCleanup', 'cleanup'])),
 })
 
-/** The `mao worker join <url> --token <t>` line `mao fleet enroll` prints. */
+/** The `notre worker join <url> --token <t>` line `notre fleet enroll` prints. */
 const joinCommandOf = (stdout: string) => {
   const line = stdout
     .trim()
     .split('\n')
-    .find(candidate => candidate.startsWith('mao worker join '))
+    .find(candidate => candidate.startsWith('notre worker join '))
   assert.isDefined(line, `fleet enroll printed a join command:\n${stdout}`)
   const [, , , url, , enrollmentToken] = (line ?? '').split(' ')
   assert.isDefined(url)
@@ -317,7 +317,7 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
           fleet: { enabled: true, listen: { host: '0.0.0.0', port: 0 }, leaseTtlMs: 4_000, heartbeatMs: 250 },
         })
         const served = yield* serve(cli, home)
-        const enrolled = yield* maoOk(cli, home, ['fleet', 'enroll', '--remote-url', served.url], secret)
+        const enrolled = yield* notreOk(cli, home, ['fleet', 'enroll', '--remote-url', served.url], secret)
         const join = joinCommandOf(enrolled.stdout)
         // A worker dials out, so the join line names the address the coordinator bound: a wildcard here is the one to replace.
         const joinUrl = settings.callbackHost === '' ? join.url : join.url.replace(/0\.0\.0\.0|127\.0\.0\.1/u, settings.callbackHost)
@@ -333,7 +333,7 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
 
         yield* sshSucceeded(host, `mkdir -p ${remoteRoot}`, home.root, 'prepare the target directory')
         yield* succeeded(
-          yield* run('scp', ['-4', '-q', '-o', 'BatchMode=yes', cli, `${host.target}:${remoteRoot}/mao.mjs`], { cwd: home.root }),
+          yield* run('scp', ['-4', '-q', '-o', 'BatchMode=yes', cli, `${host.target}:${remoteRoot}/notre.mjs`], { cwd: home.root }),
           'copy the CLI bundle to the target',
         )
         const remote: LongRunning = yield* spawnLongRunning(
@@ -345,13 +345,13 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
             '-o',
             'ConnectTimeout=8',
             host.target,
-            `${settings.node} ${remoteRoot}/mao.mjs worker join ${joinUrl} --token ${join.token} --id ${targetId} --slots 1 --home ${remoteRoot}/home`,
+            `${settings.node} ${remoteRoot}/notre.mjs worker join ${joinUrl} --token ${join.token} --id ${targetId} --slots 1 --home ${remoteRoot}/home`,
           ],
           { cwd: home.root },
         )
         yield* remote.waitFor(/^joined /)
 
-        const listed = yield* maoOk(cli, home, ['fleet', 'workers', '--remote-url', served.url], secret)
+        const listed = yield* notreOk(cli, home, ['fleet', 'workers', '--remote-url', served.url], secret)
         assert.include(listed.stdout, sourceId)
         assert.include(listed.stdout, targetId)
         assert.isTrue(yield* fs.exists(path.join(home.home, 'data', 'notrecode.sqlite')), 'the home holds the store')
@@ -370,20 +370,25 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
         const dirtyHash = yield* hashOn('here', 'src/game.ts', workspace)
 
         // The preview names the target, and the owner is not busy there yet.
-        const preview = yield* maoOk(cli, home, ['fleet', 'drain', sourceId, '--json'], secret)
+        const preview = yield* notreOk(cli, home, ['fleet', 'drain', sourceId, '--json'], secret)
         assert.include(preview.stdout, targetId, `the preview names a target: ${preview.stdout}`)
 
         // Busy, set from a second device (its own home, the same owner token): the target is ineligible until it is cleared.
         const deviceHome = path.join(home.root, 'device')
         yield* fs.makeDirectory(path.join(deviceHome, 'plugins'), { recursive: true })
         const device = { ...home, home: deviceHome, env: { NOTRECODE_HOME: deviceHome, NOTRECODE_PROJECT: workspace } }
-        yield* maoOk(cli, device, ['fleet', 'busy', targetId, '--busy', 'true', '--url', served.url], secret)
-        const busyPreview = yield* maoOk(cli, home, ['fleet', 'drain', sourceId, '--json'], secret)
+        yield* notreOk(cli, device, ['fleet', 'busy', targetId, '--busy', 'true', '--url', served.url], secret)
+        const busyPreview = yield* notreOk(cli, home, ['fleet', 'drain', sourceId, '--json'], secret)
         assert.notInclude(busyPreview.stdout, `"to": "${targetId}"`, `a busy target is not offered as the target: ${busyPreview.stdout}`)
-        yield* maoOk(cli, device, ['fleet', 'busy', targetId, '--busy', 'false', '--url', served.url], secret)
+        yield* notreOk(cli, device, ['fleet', 'busy', targetId, '--busy', 'false', '--url', served.url], secret)
 
         // Case-sensitive source, case-insensitive target: the move refuses before the cutover and the source keeps both names.
-        const collided = yield* mao(cli, home, ['fleet', 'drain', sourceId, '--to', targetId, '--confirm', '--request-id', 'hh14-collision', '--json'], secret)
+        const collided = yield* notre(
+          cli,
+          home,
+          ['fleet', 'drain', sourceId, '--to', targetId, '--confirm', '--request-id', 'hh14-collision', '--json'],
+          secret,
+        )
         const collisionAnswer = collided.exitCode === 0 ? objectOf(yield* json(collided.stdout), 'the collision drain') : undefined
         const collisionText = collisionAnswer === undefined ? `${collided.stdout}\n${collided.stderr}` : JSON.stringify(collisionAnswer)
         assert.notInclude(collisionText, '"phase":"moved"', 'a case collision may never be reported as moved')
@@ -401,7 +406,7 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
         const move = (name: 'forward' | 'reverse', from: string, to: string, fromPlatform: string, toPlatform: string) =>
           Effect.gen(function* () {
             const [took, ran] = yield* Effect.timed(
-              maoOk(cli, home, ['fleet', 'drain', from, '--to', to, '--confirm', '--request-id', `hh14-${name}`, '--json'], secret),
+              notreOk(cli, home, ['fleet', 'drain', from, '--to', to, '--confirm', '--request-id', `hh14-${name}`, '--json'], secret),
             )
             const answer = objectOf(yield* json(ran.stdout), `the ${name} drain`)
             const facts = factsOf(answer, { source: fromPlatform, target: toPlatform })
@@ -409,8 +414,8 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
             assert.strictEqual(verdict.state, 'moved', `the ${name} move did not commit: ${verdict.reasons.join(' ')}`)
 
             // The same facts on both channels: the owner's lines and the JSON say the same phase, and the status agrees.
-            const statusJson = objectOf(yield* json((yield* maoOk(cli, home, ['fleet', 'drain', 'status', '--json'], secret)).stdout), 'the drain status')
-            const statusLines = (yield* maoOk(cli, home, ['fleet', 'drain', 'status'], secret)).stdout
+            const statusJson = objectOf(yield* json((yield* notreOk(cli, home, ['fleet', 'drain', 'status', '--json'], secret)).stdout), 'the drain status')
+            const statusLines = (yield* notreOk(cli, home, ['fleet', 'drain', 'status'], secret)).stdout
             const statusPhase = textOf(statusJson, ['phase', 'state'], 'the drain status')
             assert.strictEqual(statusPhase, facts.phase, `the status says ${statusPhase}, the move said ${facts.phase}`)
             assert.include(statusLines, statusPhase, `the status lines name the phase: ${statusLines}`)
@@ -445,7 +450,7 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
         assert.strictEqual(yield* changeIdOn('here', workspace, workspace), changeId, 'the change came home with the same id')
 
         // Safe to stop: a finish-only drain ends with nothing outstanding and leaves no live process behind it.
-        const finished = yield* maoOk(cli, home, ['fleet', 'drain', targetId, '--confirm', '--request-id', 'hh14-finish', '--json'], secret)
+        const finished = yield* notreOk(cli, home, ['fleet', 'drain', targetId, '--confirm', '--request-id', 'hh14-finish', '--json'], secret)
         assert.match(
           finished.stdout,
           /"(outstanding|pending|cleanup)"\s*:\s*(0|\[\])/u,

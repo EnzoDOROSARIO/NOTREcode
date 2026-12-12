@@ -117,7 +117,7 @@ export const warmNoOrphansScript = 'plugins/agent-runtimes/test/warm-no-orphans.
 
 /**
  * plans/work/runtime-hardening.md R9 and invariant A: a warm Claude Code session (`agent-runtimes.claudeSessions`) on a
- * scratch `mao serve` answers one haiku turn, its keeper ends it after `claudeIdleMs`, and no process naming the scratch
+ * scratch `notre serve` answers one haiku turn, its keeper ends it after `claudeIdleMs`, and no process naming the scratch
  * home runs 30 s after the server stopped.
  */
 export const warmNoOrphans: Check = {

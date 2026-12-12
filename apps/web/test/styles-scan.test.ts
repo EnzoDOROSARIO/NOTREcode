@@ -29,8 +29,8 @@ describe('web styles: the source scan', () => {
         )
         assert.deepStrictEqual(unfolded, [], 'a class the extractor did not fold ships no CSS: keep the css.class call literal')
         // What a view cannot get anywhere else: the inverse fill on tokens, its hover blend, and the phone floor.
-        assert.include(sheet, 'background-color:var(--mao-color-fg)')
-        assert.include(sheet, 'color-mix(in oklab, var(--mao-color-fg) 85%')
+        assert.include(sheet, 'background-color:var(--notre-color-fg)')
+        assert.include(sheet, 'color-mix(in oklab, var(--notre-color-fg) 85%')
         assert.match(sheet, /@media \(max-width: 767px\)\{[^@]*min-height:44px/u)
       },
       // CPU-bound, no timer to wait on: one single-threaded scan of every UI source. Linux x86-64, 2026-12-06: 8.1 s alone on

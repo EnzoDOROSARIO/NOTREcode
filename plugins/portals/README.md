@@ -4,12 +4,12 @@ A portal is one local port of a thread owner's machine, reachable by every parti
 expiry, a revoke and an audit trail. Amp Portals parity without a central server: the target is always `127.0.0.1`, a
 caller names a port and never a host, and the plugin composes with `members` and `processes` instead of assuming them.
 
-Off by default: a portal exposes a local server, so the built-in wiring is opt-in (`mao plugins enable portals`). Nothing
+Off by default: a portal exposes a local server, so the built-in wiring is opt-in (`notre plugins enable portals`). Nothing
 is opened, forwarded or exposed unless someone asks, and a public link is one more ask: `portals.publish` runs a tunnel
 command you configured (`portals.publish.command`, unset by default).
 
-The operations, the SQLite store, the settings, the audit and the two carriers live here: the `mao serve` browser gateway
-and `mao portals attach` over the relay's `portal` channel. The web panel and the TUI slash command are a later chunk; the
+The operations, the SQLite store, the settings, the audit and the two carriers live here: the `notre serve` browser gateway
+and `notre portals attach` over the relay's `portal` channel. The web panel and the TUI slash command are a later chunk; the
 contracts already name what they call (`portals.connect` is the single access check).
 
 ## What a portal is
@@ -40,7 +40,7 @@ leave a live portal behind.
    refused with `reason: 'reserved'` before any probe runs.
 4. **Processes.** Without a port, `portals.open { process, portName? }` resolves through `processes.list`
    (`ports[portName]`, the first exported port when `portName` is omitted). Processes not loaded or no such process →
-   `PortalRefused` with `reason: 'invalid'` and the exact recovery (`mao plugins enable processes`, or `--port`).
+   `PortalRefused` with `reason: 'invalid'` and the exact recovery (`notre plugins enable processes`, or `--port`).
 
 ## Rights
 
@@ -48,18 +48,18 @@ Every operation checks the members guard's decision for the caller on the portal
 `threads.access` as that caller. Because the members policy follows `onBehalfOf`, an agent acting for a manager holds the
 manager's rights and none other; a guest on a browser holds the invitation's grant.
 
-| Operation           | Right on the thread  | Exposed as                                                       |
-| ------------------- | -------------------- | ---------------------------------------------------------------- |
-| `portals.open`      | `manage`             | tool, CLI `mao portals open`, palette (runs only when asked)     |
-| `portals.close`     | `manage`             | tool, CLI `mao portals close --confirm`, destructive             |
-| `portals.extend`    | `manage`             | tool, CLI `mao portals extend`                                   |
-| `portals.publish`   | `manage`             | tool, CLI `mao portals publish --confirm`, destructive           |
-| `portals.unpublish` | `manage`             | tool, CLI `mao portals unpublish --confirm`, destructive         |
-| `portals.audit`     | `manage`             | tool, CLI `mao portals audit`                                    |
-| `portals.list`      | `read`               | tool, CLI `mao portals list`; `port`/`process` only for managers |
-| `portals.ticket`    | `read`               | tool, CLI `mao portals ticket` (browser gateway)                 |
-| `portals.link`      | `read`               | tool, CLI `mao portals link` (`mao-portal:<id>`)                 |
-| `portals.connect`   | `read` as the viewer | internal: every carrier calls it, never offered as a tool        |
+| Operation           | Right on the thread  | Exposed as                                                         |
+| ------------------- | -------------------- | ------------------------------------------------------------------ |
+| `portals.open`      | `manage`             | tool, CLI `notre portals open`, palette (runs only when asked)     |
+| `portals.close`     | `manage`             | tool, CLI `notre portals close --confirm`, destructive             |
+| `portals.extend`    | `manage`             | tool, CLI `notre portals extend`                                   |
+| `portals.publish`   | `manage`             | tool, CLI `notre portals publish --confirm`, destructive           |
+| `portals.unpublish` | `manage`             | tool, CLI `notre portals unpublish --confirm`, destructive         |
+| `portals.audit`     | `manage`             | tool, CLI `notre portals audit`                                    |
+| `portals.list`      | `read`               | tool, CLI `notre portals list`; `port`/`process` only for managers |
+| `portals.ticket`    | `read`               | tool, CLI `notre portals ticket` (browser gateway)                 |
+| `portals.link`      | `read`               | tool, CLI `notre portals link` (`notre-portal:<id>`)               |
+| `portals.connect`   | `read` as the viewer | internal: every carrier calls it, never offered as a tool          |
 
 1. **`portals.connect` is the single access check.** Carriers invoke it as the viewer participant (a device's did, a
    guest's `guest:<invite>:<n>`, a federated participant), so the members guard decides `read` on the portal's thread.
@@ -69,7 +69,7 @@ manager's rights and none other; a guest on a browser holds the invitation's gra
    never leaks to a viewer.
 3. **Membership off.** When the members plugin is not loaded, only the installation owner participant (or an agent
    acting for it) may open, list, connect or extend; everyone else gets `PortalRefused { reason: 'members-off' }`.
-   Turning membership on (`mao orgs create <id>`) delegates the decision back to the members guard.
+   Turning membership on (`notre orgs create <id>`) delegates the decision back to the members guard.
 
 Every refusal is a `PortalRefused` with `reason`, `message` and `hint`, or a `PortalNotFound` with a `hint`; storage and
 row-decode failures are `PortalStorageFailure` so a domain refusal never masquerades as a database error.
@@ -103,14 +103,14 @@ portals.attach   { link, port? }                                             →
 
 ## Carriers
 
-1. **Browser gateway (`mao serve`).** `portals.ticket` mints a single-use, 60-second ticket and returns an absolute
-   `/__mao_portal/enter?t=<ticket>` URL on a listener that portal owns (one listener per open portal, a distinct origin
-   from the served UI). The exchange sets `mao_portal_<id>` (`HttpOnly`, `SameSite=Lax`, `Path=/`) and every later request
+1. **Browser gateway (`notre serve`).** `portals.ticket` mints a single-use, 60-second ticket and returns an absolute
+   `/__notre_portal/enter?t=<ticket>` URL on a listener that portal owns (one listener per open portal, a distinct origin
+   from the served UI). The exchange sets `notre_portal_<id>` (`HttpOnly`, `SameSite=Lax`, `Path=/`) and every later request
    is forwarded to `127.0.0.1:<port>` as the cookie's participant, re-checking `portals.connect` each time the members
    guard could have changed. Tickets are SHA-256 hashes in process memory: the listener and the mint are one generation,
    so a table would add a round trip without adding a caller. `portals.ticket` refuses outside the server profile,
    because a CLI process would mint a URL for a listener that dies with the command.
-2. **Paired installation (`mao portals attach`).** `portals.link` carries the owner's `relays://…/<did>` peer URL (from
+2. **Paired installation (`notre portals attach`).** `portals.link` carries the owner's `relays://…/<did>` peer URL (from
    `relay.status`), so the viewer needs no team record. The link also lists the owner's direct reaches (`relay.status`'s
    `direct`: `{ kind: 'lan', addresses }` when `carrier-lan` is on), and attach races them before the relay with the
    carriers its own installation registered, so two installations on one network forward the page over the LAN while
@@ -120,8 +120,8 @@ portals.attach   { link, port? }                                             →
    in its setup: `admit` runs `portals.connect` as the paired device and records the carrier it arrived on, and an open
    channel ends when the portal closes or its expiry passes.
 3. **Isolation, both carriers.** `src/forward.ts` rewrites `Host` to `127.0.0.1:<port>`, drops hop-by-hop headers and
-   every `mao_*` cookie and `authorization`, asks upstream for `accept-encoding: identity`, rewrites absolute
-   `Location` back to the portal origin, and adds `X-Forwarded-*` plus `X-Mao-Portal-Viewer` (the kind, never the id).
+   every `notre_*` cookie and `authorization`, asks upstream for `accept-encoding: identity`, rewrites absolute
+   `Location` back to the portal origin, and adds `X-Forwarded-*` plus `X-Notre-Portal-Viewer` (the kind, never the id).
 
 ## Public links
 
@@ -136,7 +136,7 @@ never echoed in output, so a tunnel credential passed through it stays out of th
    on `watchEnd` handles the expiry, the same signal every carrier watches. A closed portal forgets its URL, so the list
    never offers a dead link.
 2. **Never outlives its process.** Every child is a child of the plugin generation's scope, and a one-shot command
-   process refuses to publish at all (its tunnel would die with it): publish from `mao serve` or an agent there.
+   process refuses to publish at all (its tunnel would die with it): publish from `notre serve` or an agent there.
 3. **Fails loud.** A command with no `{url}`, one that prints no URL within 30 s, or one that exits first refuses with
    the recovery path instead of a `publicUrl` nothing serves.
 

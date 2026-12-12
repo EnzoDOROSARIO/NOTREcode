@@ -91,7 +91,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
 const resumeText = (output: Schema.Json): string => {
   const result = ScreenSpecs.decode(ResumeOutput, output)
   if (result.resumed.length + result.released.length + result.failed.length === 0)
-    return 'no runs were held by this budget: raise its limit with `mao budgets set`, or let one call through with `mao budgets override`.'
+    return 'no runs were held by this budget: raise its limit with `notre budgets set`, or let one call through with `notre budgets override`.'
   return [
     `${result.resumed.length} resumed · ${result.released.length} released · ${result.failed.length} failed`,
     ...result.resumed.map(runId => `resumed ${runId}`),

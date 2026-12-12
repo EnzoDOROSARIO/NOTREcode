@@ -49,7 +49,7 @@ const byId = <A extends { readonly id: string }>(entries: ReadonlyArray<A>, id: 
 
 describe('activity.list over triggers', () => {
   it.effect(
-    'one entry per fire: an error when it was rejected, info when it fired, and `mao triggers history --id` as the way in',
+    'one entry per fire: an error when it was rejected, info when it fired, and `notre triggers history --id` as the way in',
     () =>
       Effect.gen(function* () {
         const kernel = yield* makeKernel(plugins)
@@ -96,12 +96,12 @@ describe('activity.list over triggers', () => {
           kind: 'trigger',
           level: 'info',
           title: 'deploy hook fired',
-          inspect: `mao triggers history --id ${trigger.id}`,
+          inspect: `notre triggers history --id ${trigger.id}`,
           thread: null,
           project: null,
         })
         const loud = byId(listed.entries, rejectedId)
-        assert.deepInclude(loud, { level: 'error', title: 'deploy hook rejected', inspect: `mao triggers history --id ${trigger.id}` })
+        assert.deepInclude(loud, { level: 'error', title: 'deploy hook rejected', inspect: `notre triggers history --id ${trigger.id}` })
         assert.isString(loud?.detail, 'the reason a fire did not happen is the detail')
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database))),
     // It boots a SQLite trigger store and verifies real HMAC signatures.

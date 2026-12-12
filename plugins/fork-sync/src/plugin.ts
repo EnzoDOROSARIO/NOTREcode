@@ -14,7 +14,7 @@ const peopleOnly = Effect.gen(function* () {
   if (invocation.participant.kind === 'human') return
   return yield* new ForkSyncFailed({
     message: `only a person can sync the maocode fork; ${invocation.participant.id} is a ${invocation.participant.kind}`,
-    hint: 'Ask the user to run `mao fork sync --yes` or press Sync in Settings › Fork.',
+    hint: 'Ask the user to run `notre fork sync --yes` or press Sync in Settings › Fork.',
   })
 })
 

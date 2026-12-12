@@ -66,7 +66,7 @@ const devConnection = () => {
   const token = meta('maocode-token')
   if (url === '' || token === '')
     throw new Error(
-      'this browser is not paired and the page has no maocode-ws/maocode-token meta tags: open a pairing link from `mao pair`, or run the dev server with `pnpm run dev`.',
+      'this browser is not paired and the page has no maocode-ws/maocode-token meta tags: open a pairing link from `notre pair`, or run the dev server with `pnpm run dev`.',
     )
   return kernelClientLayer({ url, token }).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor), Layer.orDie)
 }
@@ -175,14 +175,14 @@ const servedConnection = async () => {
   if (problem === 'expired') {
     LoginSession.clear()
     if (await enterLocal()) return
-    return showLogin({ mode: 'expired', error: 'the server no longer accepts this session', hint: 'Run `mao web login` for a fresh link.' })
+    return showLogin({ mode: 'expired', error: 'the server no longer accepts this session', hint: 'Run `notre web login` for a fresh link.' })
   }
   if (problem === 'exposure') return showLogin(await Effect.runPromise(LoginSession.unservedUi(session.value.token)))
   if (problem === 'unreachable')
     return showLogin({
       mode: 'signin',
       error: 'could not reach this server',
-      hint: 'Check that the `mao serve` process is still running, then reload the page.',
+      hint: 'Check that the `notre serve` process is still running, then reload the page.',
     })
   if (problem === 'broken')
     return showLogin({

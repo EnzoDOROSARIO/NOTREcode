@@ -51,7 +51,7 @@ const start = (
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: `mao-share-${name}-` })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: `notre-share-${name}-` })
     const databasePath = path.join(directory, `${name}.sqlite`)
     const installation = yield* startInstallation({ databasePath, federation: options.federation, plugins: options.plugins })
     return { ...installation, directory }
@@ -262,7 +262,7 @@ describe('federation sharing: agents and workers across installations, discovery
     () =>
       Effect.gen(function* () {
         const owner = yield* start('prefix')
-        const resource = `mao://${owner.did.replace(/^did:key:/u, '')}/worker/seeded`
+        const resource = `notre://${owner.did.replace(/^did:key:/u, '')}/worker/seeded`
         const at = Date.now()
         const firstId = 'aaaaaaaa-1111-4111-8111-111111111111'
         const secondId = 'aaaaaaaa-2222-4222-8222-222222222222'

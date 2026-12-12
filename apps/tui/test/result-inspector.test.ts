@@ -73,7 +73,7 @@ const process = (name: string): Process => ({
   status: 'running',
 })
 
-/** `installation.doctor`'s answer: one warning with the way out, the shape `mao doctor` prints. */
+/** `installation.doctor`'s answer: one warning with the way out, the shape `notre doctor` prints. */
 const doctorReport: typeof installationDoctor.output.Type = {
   worst: 'warn',
   findings: [

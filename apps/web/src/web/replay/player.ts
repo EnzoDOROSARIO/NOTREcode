@@ -15,7 +15,7 @@ import { Recording, ThreadViewMessage, type ThreadViewModel, ThreadViewPart, typ
 import { replayKernel, replayParticipant, replayTransport } from './transport.ts'
 
 /**
- * Plays a `.maoreplay` through the real thread view: its dispatch (`ThreadViewPart.update`), its Commands and its
+ * Plays a `.notrereplay` through the real thread view: its dispatch (`ThreadViewPart.update`), its Commands and its
  * Subscriptions, with `@maocode/replay`'s strict connection answering every call. The archive's `ui-input` records are
  * what the page dispatched, so playback is a fold of recorded inputs through the same update the browser runs;
  * `witness` records name the Messages those inputs generated, and the player checks the view produced them once — it
@@ -58,7 +58,7 @@ export interface ReplayRun {
 }
 
 export interface ReplayThreadOptions {
-  /** The exported NDJSON of a `.maoreplay` v1 archive. */
+  /** The exported NDJSON of a `.notrereplay` v1 archive. */
   readonly archive: string
   /** The operation contracts this build has, for the recorded calls to be decoded through. */
   readonly operations: ReadonlyArray<AnyOperation>

@@ -6,7 +6,7 @@ Sets a Windows machine up for maocode from one short line, with nothing to paste
 .DESCRIPTION
 `irm <release>/cli/windows.ps1 | iex` runs this script. It checks Windows, asks to be elevated, enables WSL 2 with an
 Ubuntu distro, installs the OpenSSH server so a Mac or another machine can reach this one, writes the authorised key
-(the one-line `-Key` gets a full public key or a short code), installs `mao` inside WSL with the same `install.sh` a Mac
+(the one-line `-Key` gets a full public key or a short code), installs `notre` inside WSL with the same `install.sh` a Mac
 or a Linux box uses, and says what is left (a reboot, one command).
 
 `-DryRun` prints every step and changes nothing. It runs on any machine, which is what `deploy/test/windows-install.test.ts`
@@ -26,7 +26,7 @@ param(
     # code looked up at `<ReleaseBaseUrl>/windows/keys/<code>.pub`.
     [string] $Key = '',
 
-    # The WSL distribution to install and to run `mao` in.
+    # The WSL distribution to install and to run `notre` in.
     [string] $Distro = 'Ubuntu',
 
     # Where the release is served: the same bucket `cli/install.sh` comes from. `NOTRECODE_RELEASE_BASE_URL` wins.
@@ -38,12 +38,12 @@ param(
     # Do not install the OpenSSH server (and its key): a machine reached only from its own keyboard.
     [switch] $NoSshd,
 
-    # Do not install `mao` inside WSL: a machine that only needs WSL and the SSH server.
+    # Do not install `notre` inside WSL: a machine that only needs WSL and the SSH server.
     [switch] $NoMaocode
 )
 
 $ErrorActionPreference = 'Stop'
-$program = 'mao windows setup'
+$program = 'notre windows setup'
 
 if (-not [string]::IsNullOrWhiteSpace($env:NOTRECODE_RELEASE_BASE_URL)) {
     $ReleaseBaseUrl = $env:NOTRECODE_RELEASE_BASE_URL
@@ -68,7 +68,7 @@ function Write-Problem {
 
 if ($Help) {
     Write-Line @"
-Sets a Windows machine up for maocode: WSL, an Ubuntu distro, the OpenSSH server, an authorised key, mao inside WSL.
+Sets a Windows machine up for maocode: WSL, an Ubuntu distro, the OpenSSH server, an authorised key, notre inside WSL.
 
   irm <release>/cli/windows.ps1 | iex                    # the setup, in an elevated PowerShell
   `$s = irm <release>/cli/windows.ps1; & ([scriptblock]::Create(`$s)) -DryRun   # print every step, change nothing
@@ -81,7 +81,7 @@ Options:
   -ReleaseBaseUrl <url> where the release is served (default $base, NOTRECODE_RELEASE_BASE_URL wins)
   -SourceUrl <url>      where this script is served, for the elevated relaunch (default $SourceUrl)
   -NoSshd               skip the OpenSSH server and its key
-  -NoMaocode            skip installing mao inside WSL
+  -NoMaocode            skip installing notre inside WSL
   -Help                 this message
 
 Re-running is the repair path: a step whose result is already there is skipped.
@@ -127,7 +127,7 @@ function Get-WslDistros {
 
 function Test-MaocodeInsideWsl {
     try {
-        $null = & wsl.exe -d $Distro -- sh -lc 'test -x "$HOME/.local/bin/mao"'
+        $null = & wsl.exe -d $Distro -- sh -lc 'test -x "$HOME/.local/bin/notre"'
         return $LASTEXITCODE -eq 0
     }
     catch {
@@ -269,11 +269,11 @@ if (-not $NoSshd) {
 
 if (-not $NoMaocode) {
     Add-Step 'maocode' `
-        -Detail "inside WSL: wsl -d $Distro -- sh -lc 'curl -fsSL $installUrl | MAO_NO_SETUP=1 sh', then wsl -d $Distro -- ~/.local/bin/mao setup --web" `
+        -Detail "inside WSL: wsl -d $Distro -- sh -lc 'curl -fsSL $installUrl | NOTRE_NO_SETUP=1 sh', then wsl -d $Distro -- ~/.local/bin/notre setup --web" `
         -Check { Test-MaocodeInsideWsl } `
         -Action {
-            $null = & wsl.exe -d $Distro -- sh -lc "curl -fsSL '$installUrl' | MAO_NO_SETUP=1 sh"
-            Write-Line "  inside WSL, next: wsl -d $Distro -- ~/.local/bin/mao setup --web"
+            $null = & wsl.exe -d $Distro -- sh -lc "curl -fsSL '$installUrl' | NOTRE_NO_SETUP=1 sh"
+            Write-Line "  inside WSL, next: wsl -d $Distro -- ~/.local/bin/notre setup --web"
         }
 }
 

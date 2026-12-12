@@ -157,7 +157,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
       const load = (reviewId: string) =>
         Effect.flatMap(store.find(reviewId), found =>
           Option.match(found, {
-            onNone: () => Effect.fail(new ReviewNotFound({ reviewId, hint: 'List reviews with reviews.list (`mao review list`).' })),
+            onNone: () => Effect.fail(new ReviewNotFound({ reviewId, hint: 'List reviews with reviews.list (`notre review list`).' })),
             onSome: Effect.succeed,
           }),
         )
@@ -178,13 +178,13 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const updated = yield* store.update(reviewId, review => Effect.flatMap(requireOpen(review), change))
-          if (Option.isNone(updated)) return yield* new ReviewNotFound({ reviewId, hint: 'List reviews with reviews.list (`mao review list`).' })
+          if (Option.isNone(updated)) return yield* new ReviewNotFound({ reviewId, hint: 'List reviews with reviews.list (`notre review list`).' })
           yield* kernel.invoke(runsSignal, { event: reviewEvent(reviewId), runId: updated.value.runId }).pipe(
             Effect.mapError(
               error =>
                 new ReviewsFailure({
                   message: `the decision was recorded but the held run was not woken: ${error._tag}`,
-                  hint: `Resume it with \`mao runs resume ${updated.value.runId}\`; it reads the recorded decision.`,
+                  hint: `Resume it with \`notre runs resume ${updated.value.runId}\`; it reads the recorded decision.`,
                 }),
             ),
           )
@@ -242,7 +242,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
               baseAdvanced: false,
               upToDate: false,
               conflicts: 0,
-              note: `integration failed (${result.failure._tag}); run \`mao workspaces integrate ${review.threadId}\` after fixing it.`,
+              note: `integration failed (${result.failure._tag}); run \`notre workspaces integrate ${review.threadId}\` after fixing it.`,
             }
           const perRepo = result.success.repos
           const integration: IntegrationFields = {
@@ -379,7 +379,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           if (draft.mode === 'human') return yield* startedBy.kind === 'human' ? notify(draft, startedBy) : Effect.void
         }).pipe(
           Effect.catchCause(cause =>
-            Effect.logWarning(`review ${draft.id}: announcing it failed; reviews.list still shows it, and \`mao review\` decides it`, cause),
+            Effect.logWarning(`review ${draft.id}: announcing it failed; reviews.list still shows it, and \`notre review\` decides it`, cause),
           ),
           Effect.withSpan('review announce', { attributes: { reviewId: draft.id } }),
         )
@@ -402,7 +402,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           Effect.timeout('1 hour'),
           Effect.catchCause(cause =>
             Effect.logWarning(
-              `review ${draft.id}: starting the reviewer failed; decide it with \`mao review\` (reviews.accept / requestChanges / reject)`,
+              `review ${draft.id}: starting the reviewer failed; decide it with \`notre review\` (reviews.accept / requestChanges / reject)`,
               cause,
             ),
           ),
@@ -452,7 +452,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
                 ? error
                 : new ReviewsFailure({
                     message: `opening the review failed: ${error._tag}`,
-                    hint: 'Check the threads and runs plugins, then resume the run (`mao runs resume`).',
+                    hint: 'Check the threads and runs plugins, then resume the run (`notre runs resume`).',
                   }),
             ),
           ),
@@ -527,7 +527,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             }),
           )
           if (Option.isNone(updated))
-            return yield* new ReviewNotFound({ reviewId: input.reviewId, hint: 'List reviews with reviews.list (`mao review list`).' })
+            return yield* new ReviewNotFound({ reviewId: input.reviewId, hint: 'List reviews with reviews.list (`notre review list`).' })
           return added
         })
 
@@ -689,7 +689,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             RunChanges.diff({ ...input, maxBytes: maxPatchBytes }).pipe(
               Effect.catch(error =>
                 Effect.fail(
-                  new ReviewsFailure({ message: `reading the changes failed: ${error._tag}`, hint: 'Check the thread workspace (`mao workspaces status`).' }),
+                  new ReviewsFailure({ message: `reading the changes failed: ${error._tag}`, hint: 'Check the thread workspace (`notre workspaces status`).' }),
                 ),
               ),
             ),

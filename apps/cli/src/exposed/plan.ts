@@ -17,13 +17,13 @@ import { type FieldSpec, fieldsOf } from '@maocode/runtime-contracts/schema-fiel
 /** One positional argument of a generated command. */
 interface PositionalSpec {
   readonly field: FieldSpec
-  /** Read when the argument is omitted (`MAO_THREAD_ID`). */
+  /** Read when the argument is omitted (`NOTRE_THREAD_ID`). */
   readonly env: string | undefined
   /** An array field: every remaining argument (`<file…>`). */
   readonly variadic: boolean
 }
 
-/** One `mao <group> <verb>` generated from an exposed operation. */
+/** One `notre <group> <verb>` generated from an exposed operation. */
 export interface GeneratedCommand {
   /** `reviews.requestChanges` → `['reviews', 'request-changes']`, or the exposure's `cli.path`. */
   readonly path: ReadonlyArray<string>
@@ -34,7 +34,7 @@ export interface GeneratedCommand {
   readonly fields: ReadonlyArray<FieldSpec>
   /** Flag name → the other spellings it accepts (`cli.flags`). */
   readonly flagAliases: Readonly<Record<string, ReadonlyArray<string>>>
-  /** The arguments, in order (`cli.positional`, else the id the command acts on: `mao reviews get <reviewId>`). */
+  /** The arguments, in order (`cli.positional`, else the id the command acts on: `notre reviews get <reviewId>`). */
   readonly positionals: ReadonlyArray<PositionalSpec>
   /** The first argument, which completion offers candidates for. */
   readonly positional: FieldSpec | undefined
@@ -68,7 +68,7 @@ export interface GeneratedCommand {
    */
   readonly declared: ReadonlyArray<{ readonly letter: string; readonly at: ReadonlyArray<string> }>
   /**
-   * The action its group runs when called bare (`cli.default`): `mao inbox` is `mao inbox list` with its flags, and the
+   * The action its group runs when called bare (`cli.default`): `notre inbox` is `notre inbox list` with its flags, and the
    * group's help still lists the verbs below the word. False everywhere else, where a bare group prints its help.
    */
   readonly default: boolean
@@ -77,7 +77,7 @@ export interface GeneratedCommand {
 /** Global and generated flags a field must not shadow; a field that would is spelled `--<name>-value`. */
 const reserved = new Set(['json', 'quiet', 'q', 'no-color', 'help', 'h', 'version', 'input', 'yes', 'remote', 'remote-url', 'server'])
 
-/** An input field that names the one thing a command acts on, also readable as a positional (`mao accounts quota <account>`). */
+/** An input field that names the one thing a command acts on, also readable as a positional (`notre accounts quota <account>`). */
 const idField = /^(?:id|thread|account|[a-z][A-Za-z]*Id)$/u
 
 /**
@@ -119,7 +119,7 @@ interface DroppedCommand {
   /** The plugin that serves it, when the manifest knows (`plugins.list`). */
   readonly plugin: string | null
   readonly reason: string
-  /** What still runs it: `mao tool <id>`, or the command's own path when only an alias was dropped. */
+  /** What still runs it: `notre tool <id>`, or the command's own path when only an alias was dropped. */
   readonly fallback: string
 }
 
@@ -147,7 +147,7 @@ const namedFields = (operation: ExposedOperation, fields: ReadonlyArray<FieldSpe
   }
 }
 
-/** `cli.positional` in order; without it, the required id-like string the command acts on (`mao notes get <id>`). */
+/** `cli.positional` in order; without it, the required id-like string the command acts on (`notre notes get <id>`). */
 const positionalsOf = (operation: ExposedOperation, fields: ReadonlyArray<FieldSpec>): ReadonlyArray<PositionalSpec> => {
   const declared = operation.cli?.positional
   if (declared === undefined) {
@@ -156,7 +156,7 @@ const positionalsOf = (operation: ExposedOperation, fields: ReadonlyArray<FieldS
   }
   return declared.flatMap(entry => {
     const name = typeof entry === 'string' ? entry : entry.field
-    // A nested field is named by its dotted path (`to.agent` for `mao threads handoff <thread> <agent>`).
+    // A nested field is named by its dotted path (`to.agent` for `notre threads handoff <thread> <agent>`).
     const field = fields.find(each => each.key.join('.') === name && each.type !== 'json' && each.type !== 'boolean')
     return field === undefined ? [] : [{ field, env: typeof entry === 'string' ? undefined : entry.env, variadic: field.repeated }]
   })
@@ -224,12 +224,12 @@ const commandOf = (options: {
 
 /**
  * The generated command table and what it leaves out, decided in this one place so `--help`, completion, the REPL,
- * `mao ops exposed` and `mao plugins info` agree (they all read the cached manifest through it):
+ * `notre ops exposed` and `notre plugins info` agree (they all read the cached manifest through it):
  *
  * 1. a hand-written command at the same path, or one that lists the operation in `replaces`, overrides it (not a drop);
  * 2. a primary path beats an alias: an alias another command's path (or a hand-written one) holds is dropped, and two
  *    aliases on one path are both dropped;
- * 3. two primaries on one path: neither gets it; both stay reachable with `mao tool <id>`;
+ * 3. two primaries on one path: neither gets it; both stay reachable with `notre tool <id>`;
  * 4. a third-party plugin (installed or hot) generates commands only under its own group, the first segment of its
  *    operation id, and never under a built-in group or a reserved word (`reservedRoots`).
  *
@@ -248,7 +248,7 @@ const aliasReason = (options: {
   readonly rivals: ReadonlyArray<string>
   readonly claimed: ReadonlyArray<string>
 }): string | undefined => {
-  const there = `under mao ${options.prefix.join(' ')}`
+  const there = `under notre ${options.prefix.join(' ')}`
   if (options.letter === '') return 'its word has no letter'
   if (options.rivals.length > 0) return `its first letter "${options.letter}" is also the first letter of ${options.rivals.join(', ')}`
   if (options.siblings.has(options.letter)) return `"${options.letter}" is a command of its own ${there}`
@@ -274,7 +274,7 @@ const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOper
       alias: fallback !== undefined,
       plugin: operation.origin?.plugin ?? null,
       reason,
-      fallback: fallback ?? `mao tool ${operation.operation}`,
+      fallback: fallback ?? `notre tool ${operation.operation}`,
     })
 
   const candidates = options.operations.flatMap(operation => {
@@ -298,7 +298,7 @@ const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOper
     if (!thirdParty(operation)) return undefined
     const own = kebab(operation.operation.split('.')[0] ?? '')
     if (builtInRoots.has(own)) return `\`${own}\` is a built-in command name; a plugin's commands live under a group of its own`
-    if (path[0] !== own) return `a plugin's commands stay under its own group \`mao ${own}\``
+    if (path[0] !== own) return `a plugin's commands stay under its own group \`notre ${own}\``
     return undefined
   }
   const allowed = candidates.filter(each => {
@@ -313,7 +313,7 @@ const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOper
     const sharing = byPath.get(each.path.join(' ')) ?? []
     if (sharing.length < 2) return true
     const others = sharing.filter(other => other !== each.operation).map(other => other.operation)
-    drop(each.operation, each.path, `\`mao ${each.path.join(' ')}\` is also ${others.join(', ')}: neither gets the path`)
+    drop(each.operation, each.path, `\`notre ${each.path.join(' ')}\` is also ${others.join(', ')}: neither gets the path`)
     return false
   })
 
@@ -323,7 +323,7 @@ const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOper
     ...each,
     aliases: pathAliasesOf(each.operation).filter(alias => {
       const refused = outsideOwnGroup(each.operation, alias)
-      if (refused !== undefined) drop(each.operation, alias, refused, `mao ${each.path.join(' ')}`)
+      if (refused !== undefined) drop(each.operation, alias, refused, `notre ${each.path.join(' ')}`)
       return refused === undefined
     }),
   }))
@@ -331,9 +331,9 @@ const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOper
   for (const each of ownAliases) for (const alias of each.aliases) aliasCount.set(alias.join(' '), (aliasCount.get(alias.join(' ')) ?? 0) + 1)
   /** Why an alias cannot be exposed, checked in the order the refusal is worded for the user. */
   const aliasRefusal = (spelled: string): string | undefined => {
-    if (written.paths.has(spelled)) return `\`mao ${spelled}\` is a hand-written command`
-    if (primaries.has(spelled)) return `\`mao ${spelled}\` is another command's path`
-    if ((aliasCount.get(spelled) ?? 0) > 1) return `\`mao ${spelled}\` is an alias of more than one command`
+    if (written.paths.has(spelled)) return `\`notre ${spelled}\` is a hand-written command`
+    if (primaries.has(spelled)) return `\`notre ${spelled}\` is another command's path`
+    if ((aliasCount.get(spelled) ?? 0) > 1) return `\`notre ${spelled}\` is an alias of more than one command`
     return undefined
   }
   const placed = ownAliases.map(each => ({
@@ -341,13 +341,13 @@ const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOper
     aliases: each.aliases.filter(alias => {
       const spelled = alias.join(' ')
       const reason = aliasRefusal(spelled)
-      if (reason !== undefined) drop(each.operation, alias, reason, `mao ${each.path.join(' ')}`)
+      if (reason !== undefined) drop(each.operation, alias, reason, `notre ${each.path.join(' ')}`)
       return reason === undefined
     }),
   }))
   /**
    * A verb's own one-letter alias: its word's first letter, kept only where that letter is unique among the words of its
-   * level (`threads list` → `l`: nothing else under `mao threads` starts with `l`) and no declared alias there spells it.
+   * level (`threads list` → `l`: nothing else under `notre threads` starts with `l`) and no declared alias there spells it.
    * This is the whole of the derivation — no reader guesses a letter from a typed word — and a verb that cannot have one
    * is reported in `dropped` with the letter it would have taken, never given a different one.
    */
@@ -384,7 +384,7 @@ const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOper
   const claimsOf = (): ResolvedClaims => {
     const wanted = placed.flatMap(each => {
       const at = aliasWordPath({ path: each.path, default: each.operation.cli?.default === true })
-      const fallback = `mao ${each.path.join(' ')}`
+      const fallback = `notre ${each.path.join(' ')}`
       return declaredAliasLetters(each.operation.cli).flatMap(letter => {
         if (!isAliasLetter(letter)) {
           drop(each.operation, at, `\`${letter}\` is not one lower-case letter`, fallback)
@@ -394,7 +394,7 @@ const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOper
         const word = at[at.length - 1] ?? ''
         const siblings = levels.get(prefix.join(' ')) ?? new Set<string>()
         if (letter !== word && siblings.has(letter)) {
-          drop(each.operation, at, `\`mao ${letter}\` is a command of its own there: a letter never shadows one`, fallback)
+          drop(each.operation, at, `\`notre ${letter}\` is a command of its own there: a letter never shadows one`, fallback)
           return []
         }
         return [{ at, letter, operation: each.operation.operation, plugin: pluginOf(each.operation), path: each.path }]
@@ -410,7 +410,7 @@ const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOper
               {
                 at: [...(level === '' ? [] : level.split(' ')), child.word],
                 letter: child.alias,
-                operation: `mao ${`${level} ${child.word}`.trim()}`,
+                operation: `notre ${`${level} ${child.word}`.trim()}`,
                 plugin: null,
               },
             ],
@@ -422,7 +422,7 @@ const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOper
         { operation: droppedClaim.operation, origin: { plugin: droppedClaim.plugin ?? '', kind: 'installed' } },
         droppedClaim.at,
         droppedClaim.reason,
-        `mao ${droppedClaim.at.join(' ')}`,
+        `notre ${droppedClaim.at.join(' ')}`,
       )
     const keptClaims = resolved.kept.filter((claim): claim is AliasClaim & { readonly path: ReadonlyArray<string> } => 'path' in claim)
     // A letter declared on an exposure whose command a hand-written row serves has nothing to attach to: say so instead
@@ -437,7 +437,7 @@ const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOper
           operation,
           aliasWordPath({ path, default: operation.cli?.default === true }),
           `its command is hand-written, so declare "${letter}" on that command's own row`,
-          `mao ${path.join(' ')}`,
+          `notre ${path.join(' ')}`,
         )
     }
     return { kept: keptClaims, clashes: resolved.clashes }
@@ -478,7 +478,7 @@ const commandAliasesOf = (options: { readonly operations: ReadonlyArray<ExposedO
     ...each.declared.map(claim => ({ path: claim.at.join(' '), alias: claim.letter })),
   ])
 
-/** The letters two plugins claimed with no one to settle them: help and `mao ops exposed` name each with its fix. */
+/** The letters two plugins claimed with no one to settle them: help and `notre ops exposed` name each with its fix. */
 const aliasClashes = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) => placeCommands(options).clashes
 
 /** Operation id → the word a letter configured for it answers at (`{"i": "inbox.list"}` → `i` under the root). */
@@ -511,7 +511,7 @@ const asCommands = (placed: ReturnType<typeof placeCommands>['placed']): Readonl
   }))
 
 /**
- * The placed commands without compiling a single flag: `mao --help` lists a path, its aliases and its summary, and
+ * The placed commands without compiling a single flag: `notre --help` lists a path, its aliases and its summary, and
  * `fieldsOf` over every operation was 166 ms of a 480 ms root help. Only a screen that never prints a flag may read
  * this plan (`helpTiers.render`): the parser needs the real one, field by field.
  */
@@ -523,7 +523,7 @@ const placedCommands = (options: {
 /**
  * Everything argv expansion, `--help` and a configured letter need, from **one** plan: the paths a word can name, the
  * letters the placed verbs derive and the exposures claim, the word a configured operation id answers at, and the
- * clashes. A `mao` start reads all four before it parses, so deriving them once keeps that read cheap.
+ * clashes. A `notre` start reads all four before it parses, so deriving them once keeps that read cheap.
  */
 const declarations = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) => {
   const plan = placeCommands(options)
@@ -550,8 +550,8 @@ const planCommands = (options: { readonly operations: ReadonlyArray<ExposedOpera
 
 /**
  * The command one operation's words parse against: its generated command, or, where a hand-written command serves the
- * operation (`mao checkpoints rewind`), the one the generator would have built at its id's path. A plugin's `/` command
- * reads its flags and arguments with it, so typed words follow the operation's own `mao` grammar either way.
+ * operation (`notre checkpoints rewind`), the one the generator would have built at its id's path. A plugin's `/` command
+ * reads its flags and arguments with it, so typed words follow the operation's own `notre` grammar either way.
  */
 const forOperation = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly operation: string }): GeneratedCommand | undefined => {
   const placed = planCommands({ operations: options.operations }).find(command => command.exposed.operation === options.operation)
@@ -570,12 +570,12 @@ const droppedCommands = (options: { readonly operations: ReadonlyArray<ExposedOp
 const withheldAliases = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) =>
   placeCommands(options).withheld
 
-/** Table rows for the generated commands, so `mao guide commands`, completion and the REPL read them like the rest. */
+/** Table rows for the generated commands, so `notre guide commands`, completion and the REPL read them like the rest. */
 const generatedEntries = (commands: ReadonlyArray<GeneratedCommand>): ReadonlyArray<CommandEntry> =>
   commands.flatMap(command => {
     const own = command.path.join(' ')
-    // A declared default (`cli.default`) is also the group word a bare call runs it from (`mao inbox` IS `mao inbox list`),
-    // so the table names both paths: a page that tells someone to run `mao inbox` is telling them a command it lists.
+    // A declared default (`cli.default`) is also the group word a bare call runs it from (`notre inbox` IS `notre inbox list`),
+    // so the table names both paths: a page that tells someone to run `notre inbox` is telling them a command it lists.
     const bare = command.default && command.path.length > 1 ? [command.path.slice(0, -1).join(' ')] : []
     return [own, ...bare].map(spelled => {
       const row: CommandEntry = {

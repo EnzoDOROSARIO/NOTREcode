@@ -31,7 +31,7 @@ export interface VaultDefinition {
   readonly read: ReadonlyArray<string>
   /** `pass` prints metadata after the value: keep its first line. */
   readonly firstLine?: boolean
-  /** What to run when the vault reports locked: this exact command, then start `mao serve` from that shell. */
+  /** What to run when the vault reports locked: this exact command, then start `notre serve` from that shell. */
   readonly unlock: string
   /** The exact install command per platform, or the recovery path when the vendor ships no build there. */
   readonly install: Readonly<Record<string, string>>
@@ -44,7 +44,7 @@ export interface VaultDefinition {
 /**
  * The built-in rows, all at order 20: after the OS keyring, before the plain file, and tied rows follow by id. Each
  * `unlock` ends with the same warning: a server started from a shell without the vault's session (`BW_SESSION`, the
- * 1Password app integration, gpg-agent) sees it locked, so `mao serve` must start from the shell where it was unlocked.
+ * 1Password app integration, gpg-agent) sees it locked, so `notre serve` must start from the shell where it was unlocked.
  */
 export const vaults: ReadonlyArray<VaultDefinition> = [
   {
@@ -56,11 +56,11 @@ export const vaults: ReadonlyArray<VaultDefinition> = [
     versionArgs: ['--version'],
     ready: { binary: 'secret', args: ['status', '--check'] },
     read: ['get', '{name}'],
-    unlock: 'Run `secret unlock` in the shell that starts `mao serve`, then retry.',
+    unlock: 'Run `secret unlock` in the shell that starts `notre serve`, then retry.',
     install: {
       darwin: 'Restore the `secret` CLI in your Nix profile (`nixapply`), then retry.',
       linux: 'Restore the `secret` CLI in your Nix profile (`nixapply`), then retry.',
-      win32: 'The `secret` CLI has no Windows build: use `op`, `bw` or `doppler`, or let `mao secrets set` write the 0600 file.',
+      win32: 'The `secret` CLI has no Windows build: use `op`, `bw` or `doppler`, or let `notre secrets set` write the 0600 file.',
     },
     location: 'the `secret` CLI',
   },
@@ -73,7 +73,7 @@ export const vaults: ReadonlyArray<VaultDefinition> = [
     versionArgs: ['--version'],
     ready: { binary: 'op', args: ['whoami'] },
     read: ['read', '{name}'],
-    unlock: 'Run `eval $(op signin)` in the shell that starts `mao serve` (or enable the 1Password app integration), then retry.',
+    unlock: 'Run `eval $(op signin)` in the shell that starts `notre serve` (or enable the 1Password app integration), then retry.',
     install: {
       darwin: 'Install the 1Password CLI: `brew install 1password-cli`, then retry.',
       linux: 'Install the 1Password CLI for Linux from 1password.com/downloads/linux (then `sudo apt install 1password-cli`), then retry.',
@@ -91,7 +91,7 @@ export const vaults: ReadonlyArray<VaultDefinition> = [
     ready: { binary: 'bw', args: ['status'] },
     readyExpects: 'bw-status',
     read: ['get', 'password', '{name}'],
-    unlock: 'Run `export BW_SESSION=$(bw unlock --raw)` in the shell that starts `mao serve`, then retry.',
+    unlock: 'Run `export BW_SESSION=$(bw unlock --raw)` in the shell that starts `notre serve`, then retry.',
     install: {
       darwin: 'Install the Bitwarden CLI: `brew install bitwarden-cli`, then retry.',
       linux: 'Install the Bitwarden CLI: `npm install -g @bitwarden/cli`, then retry.',
@@ -109,13 +109,13 @@ export const vaults: ReadonlyArray<VaultDefinition> = [
     ready: { binary: 'gpg-connect-agent', args: ['/bye'] },
     read: ['show', '{name}'],
     firstLine: true,
-    unlock: 'Unlock your GPG key with `gpg --card-status` (or start gpg-agent) in the shell that starts `mao serve`, then retry.',
+    unlock: 'Unlock your GPG key with `gpg --card-status` (or start gpg-agent) in the shell that starts `notre serve`, then retry.',
     install: {
       darwin: 'Install pass and GnuPG: `brew install pass gnupg`, then retry.',
       linux: 'Install pass and GnuPG: `sudo apt install pass gnupg`, then retry.',
-      win32: 'pass has no Windows build: use `op`, `bw` or `doppler`, or let `mao secrets set` write the 0600 file.',
+      win32: 'pass has no Windows build: use `op`, `bw` or `doppler`, or let `notre secrets set` write the 0600 file.',
     },
-    unsupported: 'pass has no Windows build: use `op`, `bw` or `doppler`, or let `mao secrets set` write the 0600 file.',
+    unsupported: 'pass has no Windows build: use `op`, `bw` or `doppler`, or let `notre secrets set` write the 0600 file.',
     location: 'the pass store',
   },
   {
@@ -127,7 +127,7 @@ export const vaults: ReadonlyArray<VaultDefinition> = [
     versionArgs: ['--version'],
     ready: { binary: 'doppler', args: ['me'] },
     read: ['secrets', 'get', '{name}', '--plain'],
-    unlock: 'Run `doppler login` in the shell that starts `mao serve`, then retry.',
+    unlock: 'Run `doppler login` in the shell that starts `notre serve`, then retry.',
     install: {
       darwin: 'Install the Doppler CLI: `brew install dopplerhq/cli/doppler`, then retry.',
       linux: 'Install the Doppler CLI: `(curl -Ls https://cli.doppler.com/install.sh || wget -qO- https://cli.doppler.com/install.sh) | sudo sh`, then retry.',

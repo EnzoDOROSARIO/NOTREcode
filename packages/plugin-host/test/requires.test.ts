@@ -12,7 +12,7 @@ describe('plugin requirements', () => {
     Effect.scoped(
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-requires-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-requires-' })
         const requires = { binaries: [{ name: 'nope-xyz', version: '^2.1', why: 'it transcodes audio' }] }
 
         const missing = yield* unmetRequires({ plugin: 'demo', requires, directories: [directory] })
@@ -40,8 +40,8 @@ describe('plugin requirements', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-requires-' })
-        const elsewhere = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-requires-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-requires-' })
+        const elsewhere = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-requires-' })
         yield* fs.writeFileString(path.join(directory, 'present-xyz'), '#!/bin/sh\n')
         const absolute = path.join(elsewhere, 'absolute-xyz')
         yield* fs.writeFileString(absolute, '#!/bin/sh\n')
@@ -64,7 +64,7 @@ describe('plugin requirements', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-requires-root-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-requires-root-' })
         yield* fs.makeDirectory(path.join(root, 'node_modules', 'sharp'), { recursive: true })
         yield* fs.writeFileString(path.join(root, 'node_modules', 'sharp', 'package.json'), '{"name":"sharp","version":"0.33.5"}')
         const requires = {

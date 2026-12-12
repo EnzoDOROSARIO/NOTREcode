@@ -1,7 +1,17 @@
 import { contribute, definePlugin, type KernelShape, whenLoaded } from '@maocode/kernel'
 import { captureProcess } from '@maocode/kernel/bounded-output'
 import { Host, testOwnerLoss, titleProcess } from '@maocode/host'
-import { ConfigStores, LocalSignIn, OwnerTokens, maoCommandFor, ownerAuthorityOf, Runtime, type RuntimeShape, runtimePaths, uiExposure } from '@maocode/runtime'
+import {
+  ConfigStores,
+  LocalSignIn,
+  OwnerTokens,
+  notreCommandFor,
+  ownerAuthorityOf,
+  Runtime,
+  type RuntimeShape,
+  runtimePaths,
+  uiExposure,
+} from '@maocode/runtime'
 import { webLogin, webRequestAccess } from '@maocode/web-auth/contracts'
 import { Array as Arr, Config, Deferred, Effect, Exit, Option, Path, PubSub, Ref, Schedule, Schema, Stdio, Stream } from 'effect'
 import { browserOpen, type BrowserOpener } from '../browser-open.ts'
@@ -22,9 +32,9 @@ export interface ServeOptions {
   readonly port: number | undefined
   /** `--host`: bind this address instead of `server.host`. */
   readonly host: string | undefined
-  /** `setup` (from `mao setup --web`): announce the setup page (`?setup`) instead of the app, and open it from a terminal. */
+  /** `setup` (from `notre setup --web`): announce the setup page (`?setup`) instead of the app, and open it from a terminal. */
   readonly page?: 'setup'
-  /** `--restart`: replace the `mao serve` this home runs even when it is this build (a wedged server). */
+  /** `--restart`: replace the `notre serve` this home runs even when it is this build (a wedged server). */
   readonly restart?: boolean
   /** The hidden `--successor`: this process is the server a takeover started, so it takes the port over itself (`../serve-handoff.ts`). */
   readonly successor?: boolean
@@ -55,23 +65,23 @@ const InstallationHints = Schema.Struct({
 })
 
 /** The `@ui` exposure the served page needs; this is the plugin's own wording, said here when no link is minted. */
-const uiExposureHint = 'the served page needs "@ui" in server.expose: mao config set server.expose \'["@default","@ui"]\''
+const uiExposureHint = 'the served page needs "@ui" in server.expose: notre config set server.expose \'["@default","@ui"]\''
 
 /**
  * Whether the link this command is about to print reaches the page's operations: `@ui` named in `server.expose`, or the
- * owner credential `mao serve` minted on a loopback or tailnet bind (its sessions carry the owner's groups).
+ * owner credential `notre serve` minted on a loopback or tailnet bind (its sessions carry the owner's groups).
  */
 const uiServed = (runtime: RuntimeShape) =>
   runtime.config.server.expose.includes(uiExposure) || ownerAuthorityOf(runtime.config)?.participantId === runtime.config.participant.id
 
-/** `mao serve :7340` for a bound server: the port is what tells two of them apart in a process list. */
+/** `notre serve :7340` for a bound server: the port is what tells two of them apart in a process list. */
 const serveTitle = (url: string) => {
   const port = new URL(url).port
-  return port === '' ? 'mao serve' : `mao serve :${port}`
+  return port === '' ? 'notre serve' : `notre serve :${port}`
 }
 
 /**
- * The one-use login link, minted on demand (`mao web login`). A terminal, and a loopback bind without one (a launcher, an
+ * The one-use login link, minted on demand (`notre web login`). A terminal, and a loopback bind without one (a launcher, an
  * editor task), get the link itself: the owner token was minted here anyway. Any other pipe or log gets the address and
  * the command instead: a code printed into a file is a credential in a file, and the page's own sign-in screen says so.
  */
@@ -110,7 +120,7 @@ const announceEndpoints = (options: { readonly out: OutputShape; readonly url: s
     yield* options.out.line(`ws      ${options.wsUrl}`)
   })
 
-/** The setup page's link, printed and opened from a terminal, in place of the app's: what `mao setup --web` serves. */
+/** The setup page's link, printed and opened from a terminal, in place of the app's: what `notre setup --web` serves. */
 const announceSetup = Effect.fn('serve setup announce')(function* (options: {
   readonly out: OutputShape
   readonly link: string
@@ -123,7 +133,7 @@ const announceSetup = Effect.fn('serve setup announce')(function* (options: {
   for (const line of rest) yield* options.out.status(line)
 })
 
-/** One-use link line (and its QR in a terminal), the way `mao web login` renders it. */
+/** One-use link line (and its QR in a terminal), the way `notre web login` renders it. */
 const printLink = Effect.fn('serve link print')(function* (options: { readonly out: OutputShape; readonly link: LoginLink; readonly qr: boolean }) {
   if (options.qr) yield* options.out.line(options.link.qr)
   yield* options.out.line(loginLinkLine(options.link))
@@ -155,12 +165,12 @@ const announce = (options: {
     // A machine stream carries data, not a credential: no link, no QR, and the command that mints one as a diagnostic.
     // `--open` is a person asking for the browser, so it mints and opens one without printing it into the stream.
     if (settings.json && !options.open) {
-      yield* options.out.status(`web UI: ${shown} — sign in with: mao web login`)
+      yield* options.out.status(`web UI: ${shown} — sign in with: notre web login`)
       if (!servedUi) yield* options.out.status(uiExposureHint)
       return
     }
     if (!settings.json && !terminal && !loopbackUrl(options.url) && !options.open) {
-      yield* options.out.line(`web UI: ${shown} — sign in with: mao web login`)
+      yield* options.out.line(`web UI: ${shown} — sign in with: notre web login`)
       if (!servedUi) yield* options.out.status(uiExposureHint)
       return
     }
@@ -184,7 +194,7 @@ const announce = (options: {
  * line names the match code and the exact command, with NOTRECODE_HOME for a non-default home (the page itself never shows
  * the path). Never the browser's request id, which is that browser's secret.
  */
-const accessRequestAnnouncer = (options: { readonly out: OutputShape; readonly maoCommand: string }) =>
+const accessRequestAnnouncer = (options: { readonly out: OutputShape; readonly notreCommand: string }) =>
   definePlugin({
     id: 'serve-access-announcer',
     version: '0.1.0',
@@ -195,7 +205,7 @@ const accessRequestAnnouncer = (options: { readonly out: OutputShape; readonly m
           tap: event =>
             event._tag === 'Succeeded'
               ? options.out.line(
-                  `sign-in request from ${event.input.name ?? 'a visitor'} at ${event.input.address ?? 'an unknown address'}, match ${event.output.matchCode} (expires ${clockOf(event.output.expiresAt)}): approve with \`${options.maoCommand} approve ${event.output.matchCode}\``,
+                  `sign-in request from ${event.input.name ?? 'a visitor'} at ${event.input.address ?? 'an unknown address'}, match ${event.output.matchCode} (expires ${clockOf(event.output.expiresAt)}): approve with \`${options.notreCommand} approve ${event.output.matchCode}\``,
                 )
               : Effect.void,
         }),
@@ -204,21 +214,21 @@ const accessRequestAnnouncer = (options: { readonly out: OutputShape; readonly m
   })
 
 /**
- * The way out of a refused bind, in the order a person runs it: loopback and `mao setup` first (they need no decision),
+ * The way out of a refused bind, in the order a person runs it: loopback and `notre setup` first (they need no decision),
  * then the explicit credential path for someone who does mean to serve the LAN address — a `secret:` reference, so the
  * token never lands in config — and last the less privileged route, where a fleet worker is enrolled by the coordinator
  * and this machine keeps binding loopback. The README heading holds the same commands with the caveat a hint line is too
  * short for: a bearer token over `http://` on an untrusted network is readable there.
  */
 const refusedPublicBind = (host: string) =>
-  'Run `mao serve --host 127.0.0.1` to mint an owner token and serve this machine only, or `mao setup` for the guided setup. ' +
-  `To bind ${host} on purpose: \`mao secrets set LAN_SERVE_TOKEN\`, then \`mao config set server.tokens\` with one entry naming ` +
-  '`secret:LAN_SERVE_TOKEN` (an empty list only), then `mao serve --host <LAN-address>`. ' +
-  'Enrolling a fleet worker needs none of that: keep `mao serve --host 127.0.0.1`, point `fleet.listen` at this address, then `mao fleet enroll`. ' +
+  'Run `notre serve --host 127.0.0.1` to mint an owner token and serve this machine only, or `notre setup` for the guided setup. ' +
+  `To bind ${host} on purpose: \`notre secrets set LAN_SERVE_TOKEN\`, then \`notre config set server.tokens\` with one entry naming ` +
+  '`secret:LAN_SERVE_TOKEN` (an empty list only), then `notre serve --host <LAN-address>`. ' +
+  'Enrolling a fleet worker needs none of that: keep `notre serve --host 127.0.0.1`, point `fleet.listen` at this address, then `notre fleet enroll`. ' +
   'The same steps, and what the token then travels over: apps/cli/README.md#serving-on-a-lan-or-a-tailnet.'
 
 /**
- * Before any runtime boots: `mao serve` on loopback or the tailnet with no `server.tokens` mints the owner token itself
+ * Before any runtime boots: `notre serve` on loopback or the tailnet with no `server.tokens` mints the owner token itself
  * (stored as a secret in the home, never printed), so the command works from instinct. A public bind with no tokens still
  * refuses, and names the copyable credential path instead of asking anyone to hand-edit JSON. Returns the address to bind.
  */
@@ -249,7 +259,7 @@ export const prepareServe = (options: ServeOptions): Effect.Effect<{ readonly ho
   }).pipe(Effect.mapError(cliErrors.renderError))
 
 /**
- * The variable a bundle proof sets on the `mao serve` it launches: the private stdin pipe that launcher keeps is the
+ * The variable a bundle proof sets on the `notre serve` it launches: the private stdin pipe that launcher keeps is the
  * server's owner, and EOF on it is the end of the server (`apps/web/test/served-app.ts`). Internal and opt-in; no
  * installation, profile or shared server sets it.
  */
@@ -259,10 +269,10 @@ const ownerPipeVariable = 'NOTRECODE_TEST_OWNER_PIPE'
 const explicitHome = Config.option(Config.String('NOTRECODE_HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
 
 /**
- * The owner loss a launched scratch server waits for, or `None` for every ordinary `mao serve`.
+ * The owner loss a launched scratch server waits for, or `None` for every ordinary `notre serve`.
  *
  * A test that dies must take its server with it. `ignore`d stdin left nothing in the server to notice that, so an
- * orphaned child kept its port and its home's claim until something swept `mao serve :<port>` by title and age — a guess
+ * orphaned child kept its port and its home's claim until something swept `notre serve :<port>` by title and age — a guess
  * at ownership, and the wrong one when the pid it guesses belongs to someone else. With `NOTRECODE_TEST_OWNER_PIPE=1` the
  * launcher hands the server a private stdin pipe and keeps the writer: closing it, or dying, is EOF, and EOF completes
  * this effect. The caller races it against the whole boot-and-serve scope, so the listener closes and the claim is
@@ -302,7 +312,7 @@ const ownerPipeLoss: Effect.Effect<Option.Option<Effect.Effect<void>>, CliFailur
  * cannot read it (a jj workspace with no git HEAD), which then compares as the same build.
  */
 const checkoutCommit = Effect.gen(function* () {
-  const stamped = globalThis.MAO_SOURCE_COMMIT
+  const stamped = globalThis.NOTRE_SOURCE_COMMIT
   if (stamped !== undefined) return stamped
   const path = yield* Path.Path
   const root = yield* path.fromFileUrl(new URL('../../../..', import.meta.url))
@@ -311,7 +321,7 @@ const checkoutCommit = Effect.gen(function* () {
   return run.exitCode === 0 && /^[\da-f]{40,64}$/u.test(commit) ? commit : undefined
 }).pipe(Effect.orElseSucceed(() => undefined))
 
-/** `--port`/`--host` a second `mao serve` was given while one serves: one server per home, so they took no effect. */
+/** `--port`/`--host` a second `notre serve` was given while one serves: one server per home, so they took no effect. */
 const ignoredFlags = (options: { readonly live: LiveServer; readonly port: number | undefined; readonly host: string | undefined }) => {
   const address = new URL(options.live.url)
   const sameHost = address.hostname.replace(/^\[|\]$/gu, '').toLowerCase()
@@ -322,8 +332,8 @@ const ignoredFlags = (options: { readonly live: LiveServer; readonly port: numbe
 }
 
 /**
- * A second `mao serve` on a home that already serves: its address, why this CLI is not the one serving it, and the way in
- * (`mao web login`'s one-use link, minted by the running server). No kernel boots: two runtimes on one home would run its
+ * A second `notre serve` on a home that already serves: its address, why this CLI is not the one serving it, and the way in
+ * (`notre web login`'s one-use link, minted by the running server). No kernel boots: two runtimes on one home would run its
  * triggers and schedules twice, and the running server already holds the store the code belongs in.
  */
 const announceRunning = Effect.fn('serve already running')(function* (options: {
@@ -343,7 +353,7 @@ const announceRunning = Effect.fn('serve already running')(function* (options: {
   } else {
     yield* out.line(`already running at ${options.live.url}${flags}`)
     if (Option.isSome(link)) yield* printLink({ out, link: link.value, qr: yield* (yield* Stdio.Stdio).stdoutIsTerminal })
-    else yield* out.line(`web UI: ${options.live.url} — sign in with: mao web login`)
+    else yield* out.line(`web UI: ${options.live.url} — sign in with: notre web login`)
   }
   if (options.open)
     yield* options.opener({ url: Option.match(link, { onNone: () => options.live.url, onSome: each => each.link }), asked: true }).pipe(Effect.asVoid)
@@ -354,9 +364,9 @@ const announceRunning = Effect.fn('serve already running')(function* (options: {
  * `--port` through the profile's `server` override, so the exposure list and token resolution have one owner.
  *
  * A terminal also gets a one-use login link for the web UI (QR code included): the person serving from their laptop should
- * not have to mint a second one. `mao web login` mints another at any time.
+ * not have to mint a second one. `notre web login` mints another at any time.
  *
- * When this home already runs a `mao serve`, this command never holds the terminal: the same build prints its address and
+ * When this home already runs a `notre serve`, this command never holds the terminal: the same build prints its address and
  * a one-use link and exits 0, and any other build (or any build with `--restart`) is replaced by a successor on this CLI's
  * build that takes the port over while the old one finishes its turns, then the version change and a link are printed.
  */
@@ -394,8 +404,8 @@ export const runServe = (options: ServeOptions) =>
       const prepared = yield* prepareServe(options)
       // One server per home: a second one would run its triggers and schedules twice, so it refuses before booting. A
       // takeover claims it from the live holder instead, and binds that server's port once its own kernel is up.
-      const maoCommand = yield* maoCommandFor({ home: prepared.home })
-      const previous = yield* served.claim({ home: prepared.home, maoCommand, takeover })
+      const notreCommand = yield* notreCommandFor({ home: prepared.home })
+      const previous = yield* served.claim({ home: prepared.home, notreCommand, takeover })
       const previousRecord = Option.isSome(previous) ? yield* served.recorded(prepared.home) : Option.none<ServedAddress>()
       const port =
         options.port ??
@@ -405,7 +415,7 @@ export const runServe = (options: ServeOptions) =>
             record => Number(new URL(record.url).port),
           ),
         )
-      const announcer = accessRequestAnnouncer({ out: yield* Output, maoCommand })
+      const announcer = accessRequestAnnouncer({ out: yield* Output, notreCommand })
       const address = yield* Deferred.make<string>()
       // Whether this process bound the port: a takeover that failed before that puts the home's claim back on the server
       // it displaced, which never stopped serving. After the bind the old server drains, so the claim is this one's.
@@ -425,7 +435,7 @@ export const runServe = (options: ServeOptions) =>
       return yield* withCliRuntime(
         ({ kernel }) =>
           Effect.gen(function* () {
-            // Each hot reload rewrites the generated-command manifest, so the next `mao --help` shows what changed.
+            // Each hot reload rewrites the generated-command manifest, so the next `notre --help` shows what changed.
             yield* Effect.forkChild(exposedManifest.follow(kernel))
             // Under --hot the web UI is rebuilt on save, by the server holding the address only: a handed-off one stops its
             // watcher, so two builds never write the served directory at once.
@@ -442,7 +452,7 @@ export const runServe = (options: ServeOptions) =>
             if (running === null)
               return yield* cliErrors.failure(
                 'the server profile did not bind an address',
-                'Set server.port with `mao config set server.port <n>`, or pass --port to bind another port.',
+                'Set server.port with `notre config set server.port <n>`, or pass --port to bind another port.',
               )
             yield* Deferred.succeed(address, running.url)
             yield* Ref.set(bound, true)
@@ -470,18 +480,18 @@ export const runServe = (options: ServeOptions) =>
               yield* Effect.forkChild(serveHandoff.recoverWhenGone({ kernel, previous: previous.value }))
               yield* Effect.forkChild(serveHandoff.startBackgroundWhenTrusted({ runtime, previous: previous.value }))
             }
-            // Record the address before announcing: `mao web login` in another terminal, a launcher or a test that reacts to
+            // Record the address before announcing: `notre web login` in another terminal, a launcher or a test that reacts to
             // the printed URL must find where the page answers.
             const servedVersion = Option.getOrUndefined(yield* served.versionOf(kernel.invokeEncoded('installation.version', {})))
             yield* served.record({ home: runtime.config.home, url: running.url, hot: options.hot === true, version: servedVersion })
             yield* announceEndpoints({ out, url: running.url, wsUrl: running.wsUrl })
-            // The address is known now: `mao serve :7340` is what a system monitor should show, not `mao serve`.
+            // The address is known now: `notre serve :7340` is what a system monitor should show, not `notre serve`.
             titleProcess(serveTitle(running.url))
             // A daemon another command started keeps serving this home after this pid dies: name it, and the one command that
-            // stops it, so "kill the pid mao serve printed" is not the advice somebody follows into a second runtime.
+            // stops it, so "kill the pid notre serve printed" is not the advice somebody follows into a second runtime.
             for (const other of yield* served.otherServers(runtime.config.home))
               yield* out.status(
-                `a shared server (pid ${String(other.pid)}) also serves this home at ${other.url}: it keeps running after this pid stops, and \`mao server stop --yes\` stops it`,
+                `a shared server (pid ${String(other.pid)}) also serves this home at ${other.url}: it keeps running after this pid stops, and \`notre server stop --yes\` stops it`,
               )
             yield* announce({ kernel, runtime, url: running.url, out, page: options.page ?? 'app', open: options.open === true, opener })
             return yield* Effect.raceFirst(

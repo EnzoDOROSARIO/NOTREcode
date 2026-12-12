@@ -26,7 +26,7 @@ Installation config (`<home>/config.json`, installation-only), section `events`:
 
 | Field                                     | Default     | Meaning                                                                                                                                                                                         |
 | ----------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `backend`                                 | `sqlite`    | Every process on this home sees every change (a CLI sees what `mao serve` publishes); `in-process` keeps them local. A `:memory:` home is always `in-process`                                   |
+| `backend`                                 | `sqlite`    | Every process on this home sees every change (a CLI sees what `notre serve` publishes); `in-process` keeps them local. A `:memory:` home is always `in-process`                                 |
 | `capacity`                                | 1024        | Events each topic keeps in memory for slow subscribers before they get `Lagged`                                                                                                                 |
 | `notification`                            | `probe`     | `sqlite`: how another process's rows are noticed. `probe`: ask for the newest offset (one index lookup, no row read) and read only when it moved; `poll`: read the table every `pollIntervalMs` |
 | `probeIntervalMs`                         | 25          | `sqlite`: `probe`: how long to wait between two looks at the newest offset while nothing arrives                                                                                                |
@@ -102,7 +102,7 @@ offset; the log-plus-cursor shape follows Kafka consumer groups and tokio's `bro
 
 `apps/cli/test/chat.test.ts`, `w2.test.ts` and `headless.test.ts` run under the runtime's `sqlite` default; three of
 them fail with the bus before the fast path (deltas and approvals arrive after the run-status lines).
-`apps/cli/test/events-cross-process.system.test.ts` runs `mao serve`, `mao threads send` and `mao threads tail` as
+`apps/cli/test/events-cross-process.system.test.ts` runs `notre serve`, `notre threads send` and `notre threads tail` as
 separate OS processes on one home: each side's post reaches the other's watch live (times out with `in-process`).
 
 ## Benchmark
@@ -130,7 +130,7 @@ encoded value, which is what a transport that crosses a process boundary has to 
 ### Where the text is stored
 
 One `messages.send` stores the same message text three times in the home database (measured with a marker string, a
-`mao`-shaped kernel over one SQLite file):
+`notre`-shaped kernel over one SQLite file):
 
 | Column                       | Bytes for a 187 B marker | What it is                                        |
 | ---------------------------- | -----------------------: | ------------------------------------------------- |

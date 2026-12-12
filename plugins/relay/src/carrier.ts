@@ -46,7 +46,7 @@ export class CarrierMalformed extends Schema.TaggedError<CarrierMalformed>()('Ca
 /** A record the carrier could not hand to its peer. */
 export class CarrierWriteFailed extends Schema.TaggedError<CarrierWriteFailed>()('CarrierWriteFailed', {
   message: Schema.String,
-  hint: hint('Retry the call; `mao relay status` shows the path in use, and the ladder falls back to the relay on the next connection.'),
+  hint: hint('Retry the call; `notre relay status` shows the path in use, and the ladder falls back to the relay on the next connection.'),
 }) {}
 
 /**

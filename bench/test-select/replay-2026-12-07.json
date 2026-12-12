@@ -96,7 +96,7 @@
         "M apps/tui/src/replay/frames.ts",
         "M apps/tui/src/replay/recorder.ts",
         "M apps/tui/test/__replay__/tui-session.frames.txt",
-        "M apps/tui/test/__replay__/tui-session.maoreplay",
+        "M apps/tui/test/__replay__/tui-session.notrereplay",
         "M apps/tui/test/__screens__/flow-activity-80x24.txt",
         "M apps/tui/test/__screens__/flow-agents-80x24.txt",
         "M apps/tui/test/__screens__/flow-agents-marked-80x24.txt",
@@ -236,7 +236,7 @@
         "M plugins/threads/src/cli/message-text.ts",
         "M plugins/ui-kit/src/ui/kit.ts"
       ],
-      "answer": "Full unrecorded-input apps/tui/test/__replay__/tui-session.frames.txt,apps/tui/test/__replay__/tui-session.maoreplay",
+      "answer": "Full unrecorded-input apps/tui/test/__replay__/tui-session.frames.txt,apps/tui/test/__replay__/tui-session.notrereplay",
       "gate": null
     },
     {

@@ -96,7 +96,7 @@ Desktop 1280 and phone 390, scratch home, scripted model.
    window would end above 100 %" or a configurable threshold?
 5. The ask uses the composer's error line (danger colour); a dedicated caution notice in the warning colour would be
    calmer — should the core composer grow a notice kind for it?
-6. The CLI surface (`mao usage quote`) and MCP tool come from the exposure declaration but were not recorded for an
+6. The CLI surface (`notre usage quote`) and MCP tool come from the exposure declaration but were not recorded for an
    off-by-default plugin.
 
 ## Recommendation

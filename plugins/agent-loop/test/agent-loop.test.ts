@@ -370,7 +370,7 @@ describe('agent loop', () => {
           assert.strictEqual(run.state, 'completed')
           const answer = (yield* messagesOf(threadId)).at(-1)?.parts.find(part => part._tag === 'Text')
           assert.strictEqual(answer?._tag === 'Text' ? answer.text : '', offlineReply)
-          assert.include(offlineReply, 'Run `mao setup`')
+          assert.include(offlineReply, 'Run `notre setup`')
         }),
       )
     }),
@@ -406,7 +406,7 @@ describe('agent loop', () => {
           const unknown = yield* Effect.flip(kernel.invoke(agentRun, { threadId, agent: 'nobody' }))
           assert.deepInclude(unknown, { _tag: 'AgentNotFound', known: ['default', 'reviewer'] })
           // A Claude Code or Codex agent is not an agent-loop setting: the recovery path names the plugin that adds it.
-          assert.match(unknown.hint ?? '', /mao plugins enable agent-runtimes/)
+          assert.match(unknown.hint ?? '', /notre plugins enable agent-runtimes/)
           const context = yield* kernel.invoke(agentContext, { threadId, agent: 'reviewer' })
           assert.deepStrictEqual(
             context.tools.map(tool => tool.name),

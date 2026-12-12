@@ -182,7 +182,7 @@ export const installStepOf = (
     case 'binary':
       return {
         kind,
-        hint: `This install lives in the CLI's standalone layout, which maocode does not download: run that CLI's own installer again${options.releasePage === undefined ? ' (its step is in the `mao harness versions --json` owner evidence)' : `, whose release page is ${options.releasePage}`}, then re-read.`,
+        hint: `This install lives in the CLI's standalone layout, which maocode does not download: run that CLI's own installer again${options.releasePage === undefined ? ' (its step is in the `notre harness versions --json` owner evidence)' : `, whose release page is ${options.releasePage}`}, then re-read.`,
       }
     default:
       // npm and an install nobody proved: the plan owns the npm step, and an unproven install keeps its owner evidence.

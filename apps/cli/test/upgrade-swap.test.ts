@@ -8,7 +8,7 @@ import { capture } from '../src/lkg/process.ts'
 import { ReleaseSwap } from '../src/lkg/swap.ts'
 
 /**
- * `mao upgrade` on a released binary: a local release fixture (the GitHub releases shape, over loopback) stands in for
+ * `notre upgrade` on a released binary: a local release fixture (the GitHub releases shape, over loopback) stands in for
  * the repository, so what is proven is the swap itself — the newest `cli-v*` release is picked, its bytes are verified
  * against `SHA256SUMS`, they replace the running binary only after they boot, the bytes it replaced stay as the last
  * known good binary, and `--rollback` puts them back. A digest that does not match leaves the binary alone.
@@ -23,7 +23,7 @@ const hostAsset = Option.getOrThrowWith(
 )
 
 /** A shell script standing in for a release binary: it prints the version it was built for, so the boot check is real. */
-const stub = (version: string) => `#!/bin/sh\nprintf 'mao ${version}\\n'\n`
+const stub = (version: string) => `#!/bin/sh\nprintf 'notre ${version}\\n'\n`
 
 const encode = (text: string) => new TextEncoder().encode(text)
 
@@ -52,7 +52,7 @@ const releaseServer = (options: { readonly sums?: string }) =>
     const newer = encode(stub('0.0.2'))
     const older = encode(stub('0.0.1'))
     const digest = yield* sha256(newer)
-    const sums = options.sums ?? `${digest}  mao-${hostAsset}`
+    const sums = options.sums ?? `${digest}  notre-${hostAsset}`
     const context = yield* Layer.build(NodeHttpServer.layerTest)
     const baseUrl = yield* Effect.gen(function* () {
       yield* HttpServer.serveEffect(
@@ -62,8 +62,8 @@ const releaseServer = (options: { readonly sums?: string }) =>
           yield* Ref.update(requests, seen => [...seen, url])
           if (url.endsWith('/releases')) return HttpServerResponse.text(yield* Ref.get(listings))
           if (url.endsWith('/cli-v0.0.2/SHA256SUMS')) return HttpServerResponse.text(`${sums}\n`)
-          if (url.endsWith(`/cli-v0.0.2/mao-${hostAsset}`)) return HttpServerResponse.uint8Array(newer)
-          if (url.endsWith(`/cli-v0.0.1/mao-${hostAsset}`)) return HttpServerResponse.uint8Array(older)
+          if (url.endsWith(`/cli-v0.0.2/notre-${hostAsset}`)) return HttpServerResponse.uint8Array(newer)
+          if (url.endsWith(`/cli-v0.0.1/notre-${hostAsset}`)) return HttpServerResponse.uint8Array(older)
           return HttpServerResponse.text('not found', { status: 404 })
         }),
       )
@@ -73,7 +73,7 @@ const releaseServer = (options: { readonly sums?: string }) =>
         draft: false,
         prerelease: false,
         assets: [
-          { name: `mao-${hostAsset}`, browser_download_url: `${address}/cli-v${version}/mao-${hostAsset}` },
+          { name: `notre-${hostAsset}`, browser_download_url: `${address}/cli-v${version}/notre-${hostAsset}` },
           { name: 'SHA256SUMS', browser_download_url: `${address}/cli-v${version}/SHA256SUMS` },
         ],
       })
@@ -84,20 +84,20 @@ const releaseServer = (options: { readonly sums?: string }) =>
     return { baseUrl, apiUrl: `${baseUrl}/releases`, requests } satisfies Fixture
   })
 
-/** An installation of `mao 0.0.1`: the binary a swap replaces, and the LKG store beside it. */
+/** An installation of `notre 0.0.1`: the binary a swap replaces, and the LKG store beside it. */
 const installation = () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-upgrade-swap-' })
-    const target = path.join(scratch, 'bin', 'mao')
+    const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-upgrade-swap-' })
+    const target = path.join(scratch, 'bin', 'notre')
     yield* fs.makeDirectory(path.dirname(target), { recursive: true })
     yield* fs.writeFileString(target, stub('0.0.1'))
     yield* fs.chmod(target, 0o755)
     return { scratch, target, store: path.join(scratch, 'lkg') }
   })
 
-describe('mao upgrade: the release binary', () => {
+describe('notre upgrade: the release binary', () => {
   it.effect('installs the newest cli-v release over the running binary, keeps it as LKG, and --rollback restores it', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -122,18 +122,18 @@ describe('mao upgrade: the release binary', () => {
 
       // An executable swap: the binary that is now at `target` runs and reports the release's version.
       const ran = yield* capture({ command: installed.target, args: ['--version'], cwd: installed.scratch, timeout: '30 seconds' })
-      expect(ran.stdout.trim()).toBe('mao 0.0.2')
+      expect(ran.stdout.trim()).toBe('notre 0.0.2')
       expect(ran.exitCode).toBe(0)
 
       // Nothing half-written is left beside the binary.
-      expect((yield* fs.readDirectory(path.dirname(installed.target))).sort()).toEqual(['mao', 'mao.previous'])
+      expect((yield* fs.readDirectory(path.dirname(installed.target))).sort()).toEqual(['notre', 'notre.previous'])
 
       const back = yield* ReleaseSwap.rollback({ store: installed.store })
       expect(back.version).toBe('0.0.1')
       expect(back.previous?.version).toBe('0.0.2')
       expect(yield* fs.readFileString(installed.target)).toBe(stub('0.0.1'))
       const restored = yield* capture({ command: installed.target, args: ['--version'], cwd: installed.scratch, timeout: '30 seconds' })
-      expect(restored.stdout.trim()).toBe('mao 0.0.1')
+      expect(restored.stdout.trim()).toBe('notre 0.0.1')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
@@ -159,7 +159,7 @@ describe('mao upgrade: the release binary', () => {
       expect(current.applied).toBe(false)
       expect(current.version).toBe('0.0.2')
       expect(yield* fs.readFileString(installed.target)).toBe(stub('0.0.1'))
-      expect((yield* fs.readDirectory(path.dirname(installed.target))).sort()).toEqual(['mao'])
+      expect((yield* fs.readDirectory(path.dirname(installed.target))).sort()).toEqual(['notre'])
       expect(yield* fs.exists(path.join(installed.store, 'release.json'))).toBe(false)
 
       // A build newer than the newest release (a dev build) is not silently downgraded: the `--from` path refuses that
@@ -188,7 +188,7 @@ describe('mao upgrade: the release binary', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const installed = yield* installation()
-      const release = yield* releaseServer({ sums: `${'b'.repeat(64)}  mao-${hostAsset}` })
+      const release = yield* releaseServer({ sums: `${'b'.repeat(64)}  notre-${hostAsset}` })
 
       const refused = yield* Effect.flip(
         ReleaseSwap.swap({ target: installed.target, store: installed.store, platform, arch, apiUrl: release.apiUrl, apply: true }),
@@ -196,7 +196,7 @@ describe('mao upgrade: the release binary', () => {
 
       expect(refused.message).toContain('SHA256SUMS')
       expect(yield* fs.readFileString(installed.target)).toBe(stub('0.0.1'))
-      expect((yield* fs.readDirectory(path.dirname(installed.target))).sort()).toEqual(['mao'])
+      expect((yield* fs.readDirectory(path.dirname(installed.target))).sort()).toEqual(['notre'])
       // A refused release records nothing, so `--rollback` still has nothing to offer.
       expect(yield* fs.exists(path.join(installed.store, 'release.json'))).toBe(false)
       const rollback = yield* Effect.flip(ReleaseSwap.rollback({ store: installed.store }))

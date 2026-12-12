@@ -11,7 +11,7 @@ const PrStewardConfig = Schema.Struct({
 
 /**
  * The PR steward (`prSteward.*`). Off by default: it wakes agents (model tokens) and runs `gh` on its own. Enable it with
- * `mao plugins enable pr-steward`; it needs the triggers plugin to watch, and threads plus the agent loop to wake.
+ * `notre plugins enable pr-steward`; it needs the triggers plugin to watch, and threads plus the agent loop to wake.
  */
 export const prStewardBuiltin = (): BuiltinPlugin =>
   builtin({

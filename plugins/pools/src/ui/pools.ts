@@ -41,7 +41,7 @@ import { TextKit } from '@maocode/runtime-contracts/text'
  *    the owner's installation, so a row says the provider and the model and nothing more. Neither a `secret:` reference
  *    nor a signature is drawn.
  * 2. **The ledger's numbers are the pool's, not the panel's.** Given, taken and balance are drawn as `pools.ledger`
- *    recorded them, so a reader sees the same figure here as in `mao pools ledger`.
+ *    recorded them, so a reader sees the same figure here as in `notre pools ledger`.
  * 3. **Withdraw asks first.** `pools.withdraw` takes `confirm: true`, so the first press states what leaves the pool
  *    (its offer, its price) and runs nothing; only the second press invokes it, once. Joining, inviting and creating stay
  *    commands, and the empty state names them.
@@ -332,7 +332,7 @@ const offersSection = PoolsDef.fragment((h, model: PoolsModel) =>
     .children(
       h.h3.class(styles.heading).children('Offers'),
       model.offers.length === 0
-        ? h.p.attr('data-offers-empty', '').class(styles.note).children('No offer yet: a machine contributes capacity from a terminal with mao pools offer.')
+        ? h.p.attr('data-offers-empty', '').class(styles.note).children('No offer yet: a machine contributes capacity from a terminal with notre pools offer.')
         : h.ul
             .attr('data-offers-list', '')
             .class(panelClasses.list)
@@ -377,7 +377,7 @@ const leasesSection = PoolsDef.fragment((h, model: PoolsModel) =>
     .children(
       h.h3.class(styles.heading).children('Leases'),
       model.leases.length === 0
-        ? h.p.attr('data-leases-empty', '').class(styles.note).children('No lease yet: take one from a terminal with mao pools lease.')
+        ? h.p.attr('data-leases-empty', '').class(styles.note).children('No lease yet: take one from a terminal with notre pools lease.')
         : h.ul
             .attr('data-leases-list', '')
             .class(panelClasses.list)
@@ -452,8 +452,8 @@ const emptyView = PoolsDef.fragment(h =>
       icon: panelIcons.users,
       title: 'You are in no pool',
       text:
-        'Create one with `mao pools create <id>` on the installation that keeps it, invite a peer with ' +
-        '`mao pools invite <pool> <did:key>`, and join there with `mao pools join <resource>`.',
+        'Create one with `notre pools create <id>` on the installation that keeps it, invite a peer with ' +
+        '`notre pools invite <pool> <did:key>`, and join there with `notre pools join <resource>`.',
     }),
   ),
 )

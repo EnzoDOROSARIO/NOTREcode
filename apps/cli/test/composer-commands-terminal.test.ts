@@ -11,7 +11,7 @@ import { runCliIn, scratch } from './harness.ts'
 /**
  * The REPL's `/fork`, `/handoff`, `/rewind`, `/inbox` and `/usage` are no longer the shell's: each is its plugin's
  * `ComposerCommand` (ownership-round-2 S3). Read from a real installation's `ui.contributions`, each one runs an operation
- * in a terminal, moves to the thread its answer names where it should, and takes the words its operation's `mao` command
+ * in a terminal, moves to the thread its answer names where it should, and takes the words its operation's `notre` command
  * takes: the short form (one positional its declared input leaves open) and the flag spell the same input.
  */
 
@@ -39,7 +39,7 @@ const expected = {
 
 describe('the plugin commands a terminal runs', () => {
   it.effect(
-    'each of /fork /handoff /rewind /inbox /usage is its plugin’s, runs an operation, and parses its words with that operation’s mao grammar',
+    'each of /fork /handoff /rewind /inbox /usage is its plugin’s, runs an operation, and parses its words with that operation’s notre grammar',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -52,7 +52,7 @@ describe('the plugin commands a terminal runs', () => {
           if (command === undefined) continue
           assert.deepStrictEqual([command.plugin, command.operation, command.opens], [want.plugin, want.operation, want.opens], `/${slash}`)
           const generated = exposedPlan.forOperation({ operations: builtinOperations, operation: command.operation })
-          assert.isDefined(generated, `${command.operation} has a mao grammar`)
+          assert.isDefined(generated, `${command.operation} has a notre grammar`)
           if (generated === undefined) continue
           const positional = generated.positionals.map(each => each.field.key.join('.'))
           assert.strictEqual(ComposerCommands.usage(command, positional), want.usage, 'help shows the short form')
@@ -69,7 +69,7 @@ describe('the plugin commands a terminal runs', () => {
             assert.deepStrictEqual(yield* read(want.short), long, `/${slash} ${want.short.join(' ')} is /${slash} ${want.long.join(' ')}`)
         }
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots a scratch installation through `mao ui contributions`.
+    // Boots a scratch installation through `notre ui contributions`.
     30_000,
   )
 })

@@ -46,7 +46,7 @@ export const planFromTodos = () =>
           return yield* refused('plans.fromTodos needs a thread', 'Pass threadId, or call it from an agent turn of the thread whose todos you want.')
         const thread = yield* kernel
           .invoke(threadsGet, { thread: threadId })
-          .pipe(Effect.mapError(() => refused(`thread ${threadId} cannot take a plan`, 'Check the thread id with mao threads list.')))
+          .pipe(Effect.mapError(() => refused(`thread ${threadId} cannot take a plan`, 'Check the thread id with notre threads list.')))
         const plan = yield* kernel
           .invoke(todosGet, { threadId })
           .pipe(

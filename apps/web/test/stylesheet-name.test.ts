@@ -50,8 +50,8 @@ describe('web build: the atomic stylesheet', () => {
           .map(match => match[0])
           .filter(declaration => tokenNames.has(declaration.slice(declaration.indexOf(':') + 1)))
         assert.deepStrictEqual([...new Set(bareTokens)], [], 'a colour property the preset does not map: add it to packages/design/src/preset.ts')
-        assert.include(sheet, 'border-inline-start-color:var(--mao-color-border)')
-        assert.include(sheet, 'border-inline-color:var(--mao-color-border)')
+        assert.include(sheet, 'border-inline-start-color:var(--notre-color-border)')
+        assert.include(sheet, 'border-inline-color:var(--notre-color-border)')
       }),
     buildTimeout,
   )

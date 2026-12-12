@@ -26,7 +26,7 @@ A memory clean-up never acts on a click. `memory.clean` (no model: replaced note
 duplicates → merge, overlong notes → their first sentences) and any agent pass (`memory.propose`, the purify and distill
 passes of `plans/work/memory-hygiene.md`) store a **proposal**: items `archive`, `rewrite`, `shorten` or `merge`, each with
 the text its notes had when proposed and a reason. Settings › Memory › Review shows each item as a removed and an added
-line (GitHub's suggested changes), with Apply and Skip per item and Apply all / Skip all per proposal; `mao memory apply
+line (GitHub's suggested changes), with Apply and Skip per item and Apply all / Skip all per proposal; `notre memory apply
 <proposal> --yes` (all) or `--items <id>` does the same from the CLI.
 
 - **Only a person applies.** `memory.apply` refuses a principal that is not human; agents propose.
@@ -100,7 +100,7 @@ three judge calls per saved note, so the advice has to earn them.
 A note is immutable, but a fact is not: `memory.note` takes `replaces`, the ids of older notes the new one corrects.
 
 ```bash
-mao memory note "Deploys go through the VPS now, not Fly." --replaces 6f1c2a44-...
+notre memory note "Deploys go through the VPS now, not Fly." --replaces 6f1c2a44-...
 ```
 
 - **What moves.** The older notes leave `memory.digest` and the default `memory.search`, and each records
@@ -113,7 +113,7 @@ mao memory note "Deploys go through the VPS now, not Fly." --replaces 6f1c2a44-.
   the search. The way back is another `memory.note` carrying the old text, which replaces the new note in turn; the
   superseded row then points at the latest note, and the older text is in `memory.list` to copy.
 
-`mao memory note … --replaces <ids>` splits on commas and prints a second line naming what it replaced. The Memory
+`notre memory note … --replaces <ids>` splits on commas and prints a second line naming what it replaced. The Memory
 screen shows `superseded by n:<id8>` on a note whose place in the digest was taken.
 
 ```ts

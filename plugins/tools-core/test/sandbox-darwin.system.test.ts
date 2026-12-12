@@ -143,7 +143,7 @@ describe.skipIf(globalThis.process.platform !== 'darwin')('shell.run inside the 
         if (error._tag !== 'ShellFailure') return
         assert.include(error.message, 'did not run')
         assert.include(error.message, 'macOS')
-        assert.include(error.hint, `mao config set tools.sandbox '{"mode":"enforce"}'`)
+        assert.include(error.hint, `notre config set tools.sandbox '{"mode":"enforce"}'`)
         assert.isFalse(yield* context.fs.exists(marker), 'the command never ran uncapped')
       }).pipe(Effect.provide(NodeServices.layer)),
     spawns(1),

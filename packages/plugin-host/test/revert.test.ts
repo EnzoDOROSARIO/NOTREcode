@@ -123,7 +123,7 @@ describe.concurrent('plugins.revert', () => {
         const refused = yield* Effect.flip(kernel.invoke(pluginsRevert, { to: first.entry, restoreFiles }))
         if (refused._tag !== 'RevertUnavailable') return assert.fail(`expected RevertUnavailable, got ${refused._tag}`)
         assert.include(refused.reason, 'project/born.plugin.ts')
-        assert.include(refused.hint, 'mao plugins history')
+        assert.include(refused.hint, 'notre plugins history')
         assert.strictEqual(yield* ws.read('project', 'born.plugin.ts'), bytes)
         assert.strictEqual(yield* kernel.invoke(born, {}), output)
         assert.deepStrictEqual(yield* kernel.invoke(pluginsHistory, {}), entries)
@@ -149,7 +149,7 @@ describe.concurrent('plugins.revert', () => {
       const refused = yield* Effect.flip(kernel.invoke(pluginsRevert, { to: bootstrap.id, restoreFiles: true }))
       if (refused._tag !== 'RevertUnavailable') return assert.fail(`expected RevertUnavailable, got ${refused._tag}`)
       assert.include(refused.reason, 'no plugin file')
-      assert.include(refused.hint, 'mao plugins remove')
+      assert.include(refused.hint, 'notre plugins remove')
       assert.include(yield* ws.read('installation', 'greeter.plugin.ts'), "version: 'hi'", 'the plugin file is still there')
       assert.strictEqual(yield* kernel.invoke(greet, { name: 'a' }), 'hi a', 'the plugin still serves')
     }).pipe(Effect.provide(platform)),

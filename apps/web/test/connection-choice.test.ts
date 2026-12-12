@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { artifactBaseOf, connectionOf } from '../src/web/connection-choice.ts'
 
 /**
- * Which transport a page opens. The verification suite drives a remote `mao serve` by serving the repo's app locally with
+ * Which transport a page opens. The verification suite drives a remote `notre serve` by serving the repo's app locally with
  * `maocode-ws`/`maocode-token` injected (`verification/src/scratch/remote.ts`); the page used to send those to the relay
  * path instead, because a Vite page carries no `maocode-served` marker, and landed on the sign-in screen.
  */

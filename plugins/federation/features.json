@@ -4,7 +4,7 @@
     {
       "id": "identities",
       "title": "Every installation and participant has its own key",
-      "summary": "An installation keeps its own Ed25519 key in its own SQLite file and publishes the URL peers reach it at; identities.ensure creates or loads a participant's did:key and installation.info names this installation. A thread is addressed as mao://<owner key>/thread/<id>, so its id never depends on who currently hosts it: resources.announce stores an owner-signed host record and resources.resolve answers Local or Remote from the newest one.",
+      "summary": "An installation keeps its own Ed25519 key in its own SQLite file and publishes the URL peers reach it at; identities.ensure creates or loads a participant's did:key and installation.info names this installation. A thread is addressed as notre://<owner key>/thread/<id>, so its id never depends on who currently hosts it: resources.announce stores an owner-signed host record and resources.resolve answers Local or Remote from the newest one.",
       "surfaces": ["cli", "agent", "server"],
       "operations": ["identities.ensure", "installation.info", "resources.announce", "resources.resolve"],
       "settings": ["federation.enabled", "federation.publicUrl"],

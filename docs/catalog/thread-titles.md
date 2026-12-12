@@ -2,7 +2,7 @@
 readme: plugins/thread-titles/README.md
 ---
 
-Names each new thread in a few words after its first answer, so a long list of parallel threads reads as what each one is about instead of the first line someone typed. The cheapest model the installation can call writes the title; a title a person typed is never replaced. Off by default, because each title spends a model call: `mao plugins enable thread-titles`.
+Names each new thread in a few words after its first answer, so a long list of parallel threads reads as what each one is about instead of the first line someone typed. The cheapest model the installation can call writes the title; a title a person typed is never replaced. Off by default, because each title spends a model call: `notre plugins enable thread-titles`.
 
 ## Use cases
 

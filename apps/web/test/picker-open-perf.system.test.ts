@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { maoCli, openSession, platform, seeAttached, seeGone, type Viewport } from './dev-session.ts'
+import { notreCli, openSession, platform, seeAttached, seeGone, type Viewport } from './dev-session.ts'
 
 /**
  * Opening the composer's model picker never freezes the page (owner round 13, r13-img4). A Playwright trace of the
@@ -45,10 +45,10 @@ describe('web: opening the model picker', () => {
           const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
           // A Copilot profile whose configured catalog lists 300 ids: no CLI runs, the rows come from the setting.
           const models = Array.from({ length: 300 }, (_, index) => `model-${String(index).padStart(3, '0')}`)
-          yield* maoCli(home, ['config', 'set', 'ai-accounts.enabled', 'true'])
-          yield* maoCli(home, ['config', 'set', 'agent-runtimes.enabled', 'true'])
-          yield* maoCli(home, ['config', 'set', 'ai-accounts.cli', JSON.stringify({ copilot: { binary: '/nonexistent/copilot', models } })])
-          yield* maoCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'copilot-1', kind: 'copilot' })])
+          yield* notreCli(home, ['config', 'set', 'ai-accounts.enabled', 'true'])
+          yield* notreCli(home, ['config', 'set', 'agent-runtimes.enabled', 'true'])
+          yield* notreCli(home, ['config', 'set', 'ai-accounts.cli', JSON.stringify({ copilot: { binary: '/nonexistent/copilot', models } })])
+          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'copilot-1', kind: 'copilot' })])
           const page = yield* open(desktop)
           yield* watchLongTasks(page)
 

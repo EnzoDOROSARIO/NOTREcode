@@ -8,7 +8,7 @@ import { openSession, platform, type Viewport } from './dev-session.ts'
  *
  * One online load, then Chromium is put offline and the page reloaded. What this proves, at 1280 and 390 px, light and
  * dark:
- * - the page still draws: the cached shell with the offline notice, and the one next step (`mao serve`, then a reload);
+ * - the page still draws: the cached shell with the offline notice, and the one next step (`notre serve`, then a reload);
  * - the cache holds exactly the shell, the manifest and the icons the page declares — a response the server answers with
  *   HTML is never stored, and its single-page fallback answers a missing `/assets/*` chunk with `index.html`, token meta
  *   and all, which is the leak this pins;
@@ -136,7 +136,7 @@ describe('offline shell', () => {
             yield* Effect.promise(() => page.reload().catch(() => undefined))
             yield* Effect.promise(() => page.locator(offlineShell).waitFor({ timeout: 0 }))
             const offline = yield* Effect.promise(() => page.locator(offlineShell).innerText())
-            assert.include(offline, 'mao serve', `the offline shell names the one next step to copy: ${offline}`)
+            assert.include(offline, 'notre serve', `the offline shell names the one next step to copy: ${offline}`)
             assert.include(offline.toLowerCase(), 'reload', `the offline shell says the page comes back with a reload: ${offline}`)
             assert.isNotNull(yield* Effect.promise(() => page.locator('#app').boundingBox()), 'the offline shell occupies the page')
             const claimed = yield* Effect.promise(() => page.locator('#connection[data-status="connected"]').count())

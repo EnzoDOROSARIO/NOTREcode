@@ -1,6 +1,6 @@
 ┌─ threads 1 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ drop.accept failed ─────────────────────────────────────────────────────┐ │
-│ │ OperationFailed → Use `mao drop open <id>` for a text or a file.         │ │
+│ │ OperationFailed → Use `notre drop open <id>` for a text or a file.         │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

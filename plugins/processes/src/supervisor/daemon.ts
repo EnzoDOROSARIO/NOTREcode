@@ -73,7 +73,7 @@ const decodeInput = <A>(schema: Schema.Codec<A, unknown, never, never>, input: s
       error =>
         new ProcessRequestInvalid({
           message: `a request this supervisor does not understand: ${error.message}`,
-          hint: 'The plugin and the running supervisor are different versions. Run `mao processes shutdown`, then retry: the next call starts a supervisor from the current plugin.',
+          hint: 'The plugin and the running supervisor are different versions. Run `notre processes shutdown`, then retry: the next call starts a supervisor from the current plugin.',
         }),
     ),
   )
@@ -109,7 +109,7 @@ const terminateGroup = (name: string, pid: number, timeoutMs: number): Effect.Ef
                     name,
                     pid,
                     message: error.message,
-                    hint: 'The process group may belong to another user, or it exited while being signalled. `mao processes list` shows the record; a process whose group is gone is cleaned up when the supervisor next starts.',
+                    hint: 'The process group may belong to another user, or it exited while being signalled. `notre processes list` shows the record; a process whose group is gone is cleaned up when the supervisor next starts.',
                   }),
                 )
               : Effect.void,
@@ -329,7 +329,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
               name: request.name,
               command: request.command,
               message: `${request.name} already runs for another thread`,
-              hint: 'Give this thread’s process its own name; `mao processes list` shows what each thread already runs.',
+              hint: 'Give this thread’s process its own name; `notre processes list` shows what each thread already runs.',
             })
           return existing
         }
@@ -349,7 +349,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
         if (record === undefined)
           return yield* new ProcessStorageFailure({
             message: `the record for ${request.name} disappeared while starting it`,
-            hint: 'Retry `mao processes start`; `mao processes list` shows what the supervisor holds.',
+            hint: 'Retry `notre processes start`; `notre processes list` shows what the supervisor holds.',
           })
         const gate = yield* Deferred.make<StartOutcome>()
         const fiber = yield* supervision(request, logFile, gate).pipe(Effect.forkScoped)
@@ -381,7 +381,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
         if (record === undefined)
           return yield* new ProcessNotFound({
             name,
-            hint: '`mao processes list` shows the processes this installation knows; `mao processes start` starts one.',
+            hint: '`notre processes list` shows the processes this installation knows; `notre processes start` starts one.',
           })
         const fiber = sessions.get(name)
         if (fiber !== undefined) {
@@ -403,7 +403,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
         ? Effect.fail(
             new ProcessNotFound({
               name,
-              hint: 'No terminal of that name runs: `mao processes list` shows each process and whether it is a terminal; open a new terminal to type into.',
+              hint: 'No terminal of that name runs: `notre processes list` shows each process and whether it is a terminal; open a new terminal to type into.',
             }),
           )
         : Effect.succeed(pty)
@@ -431,7 +431,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
             Effect.flatMap(input =>
               Effect.flatMap(registry.find(input.name), record =>
                 record === undefined
-                  ? Effect.fail(new ProcessNotFound({ name: input.name, hint: '`mao processes list` shows the processes this installation knows.' }))
+                  ? Effect.fail(new ProcessNotFound({ name: input.name, hint: '`notre processes list` shows the processes this installation knows.' }))
                   : Effect.succeed(record),
               ),
             ),
@@ -502,7 +502,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
           return Effect.fail(
             new ProcessRequestInvalid({
               message: `unknown supervisor operation ${request.op}`,
-              hint: 'The plugin and the running supervisor are different versions. Run `mao processes shutdown`, then retry.',
+              hint: 'The plugin and the running supervisor are different versions. Run `notre processes shutdown`, then retry.',
             }),
           )
       }
@@ -527,7 +527,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
     const undecodable = (id: string) =>
       new ProcessRequestInvalid({
         message: `the control request ${id} is not one this supervisor can read`,
-        hint: 'The plugin and the running supervisor are different versions, or something else wrote into the control directory. Run `mao processes shutdown`, then retry: the next call starts a supervisor from the current plugin.',
+        hint: 'The plugin and the running supervisor are different versions, or something else wrote into the control directory. Run `notre processes shutdown`, then retry: the next call starts a supervisor from the current plugin.',
       })
 
     /**
@@ -632,9 +632,9 @@ const program = Effect.gen(function* () {
     )
   const fs = Context.get(base, FileSystem.FileSystem)
   const path = Context.get(base, Path.Path)
-  // A supervisor per home: `mao supervisor <home>` says which one in `ps`, `top` and a desktop monitor, where the raw
+  // A supervisor per home: `notre supervisor <home>` says which one in `ps`, `top` and a desktop monitor, where the raw
   // `__supervisor --home` argv names nothing a person reads.
-  titleProcess(`mao supervisor ${path.basename(home)}`)
+  titleProcess(`notre supervisor ${path.basename(home)}`)
   const paths = processPaths(path, home)
   yield* makeDirs(fs, paths)
   const control = supervisorControl(fs, paths)
@@ -650,13 +650,13 @@ const program = Effect.gen(function* () {
 
 /**
  * The supervisor for `--home <NOTRECODE_HOME>`, run to completion. The direct entry below starts it from a source checkout;
- * `mao __supervisor` starts the same Effect from inside a compiled binary, which cannot spawn the `.ts` entry.
+ * `notre __supervisor` starts the same Effect from inside a compiled binary, which cannot spawn the `.ts` entry.
  */
 export const runSupervisor = (): void => NodeRuntime.runMain({})(Effect.scoped(program))
 
 // `node …/supervisor/daemon.ts --home <home>`. A compiled binary's argv[1] is its `$bunfs` entry, never this file, so the
-// import that `mao __supervisor` does stays side-effect free. Started this way the file is the entry, so it claims the
-// process's name before `program` titles it; `mao __supervisor` claimed already, in `main.ts`.
+// import that `notre __supervisor` does stays side-effect free. Started this way the file is the entry, so it claims the
+// process's name before `program` titles it; `notre __supervisor` claimed already, in `main.ts`.
 if (globalThis.process?.argv[1]?.endsWith('daemon.ts') === true) {
   claimProcessName()
   runSupervisor()

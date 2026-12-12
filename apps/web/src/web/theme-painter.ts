@@ -25,7 +25,7 @@ type DecorationsTable = () => Promise<{ readonly themeDecorations: Readonly<Reco
 
 const generatedDecorations: DecorationsTable = () => import('./theme-decorations.gen.ts')
 
-const hostId = 'mao-theme-decoration'
+const hostId = 'notre-theme-decoration'
 let shown: Shown | undefined
 
 const host = () => {

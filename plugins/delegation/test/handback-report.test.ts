@@ -171,7 +171,7 @@ describe('the report of a resumed child', () => {
           },
           Effect.gen(function* () {
             const kernel = yield* Kernel
-            // The local profile supervises triggers while someone streams triggers.run (mao serve does it for a served one).
+            // The local profile supervises triggers while someone streams triggers.run (notre serve does it for a served one).
             yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
             const thread = yield* kernel.invoke(threadsCreate, { title: 'fruit inventory' })
             yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Count the apples.' }] })

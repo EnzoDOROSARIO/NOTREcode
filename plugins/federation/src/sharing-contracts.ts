@@ -7,7 +7,7 @@ const TtlMillis = Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 9
 const LocalName = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(100), Schema.isPattern(/^[A-Za-z0-9_:.-]+$/))
 /**
  * The share id cannot name one grant: shorter than the prefix `shares.list` prints, or a prefix several grants share.
- * `shares.revoke` accepts the first 8+ characters `mao shares list` prints.
+ * `shares.revoke` accepts the first 8+ characters `notre shares list` prints.
  */
 export class CapabilityIdInvalid extends Schema.TaggedError<CapabilityIdInvalid>()('CapabilityIdInvalid', {
   /** What the caller passed, trimmed. */
@@ -47,7 +47,7 @@ export const agentsShare = defineOperation({
   id: 'agents.share',
   kind: 'mutation',
   description:
-    'Shares one configured agent with a participant of another installation: signs a capability over `mao://<this installation>/agent/<agent>`. `invoke` lets the peer run it (the loop, budgets and approvals stay here) and watch its events; `observe` only describe and watch. Revoke with shares.revoke. Runs only when the user asked.',
+    'Shares one configured agent with a participant of another installation: signs a capability over `notre://<this installation>/agent/<agent>`. `invoke` lets the peer run it (the loop, budgets and approvals stay here) and watch its events; `observe` only describe and watch. Revoke with shares.revoke. Runs only when the user asked.',
   input: Schema.Struct({ agent: LocalName, with: Did, scope: ShareScope, ttlMs: Schema.optionalKey(TtlMillis) }),
   output: Schema.Struct({ ...ShareInvitation.fields, agentDid: Did }),
   error: SharingError,
@@ -57,7 +57,7 @@ export const workersShare = defineOperation({
   id: 'workers.share',
   kind: 'mutation',
   description:
-    'Shares one fleet worker connected to this coordinator with a participant of another installation: signs a capability over `mao://<this installation>/worker/<worker>`. `invoke` lets the peer dispatch commands to it (shipped files, run here through fleet.run); `observe` only describe it. Revoke with shares.revoke. Runs only when the user asked.',
+    'Shares one fleet worker connected to this coordinator with a participant of another installation: signs a capability over `notre://<this installation>/worker/<worker>`. `invoke` lets the peer dispatch commands to it (shipped files, run here through fleet.run); `observe` only describe it. Revoke with shares.revoke. Runs only when the user asked.',
   input: Schema.Struct({ worker: LocalName, with: Did, scope: ShareScope, ttlMs: Schema.optionalKey(TtlMillis) }),
   output: ShareInvitation,
   error: SharingError,
@@ -93,7 +93,7 @@ export const sharesRevoke = defineOperation({
     'Revokes one grant from shares.list; the host refuses its next call (an in-flight remote run finishes). Share again to reverse. Runs only when the user asked.',
   input: Schema.Struct({
     capabilityId: Schema.NonEmptyString.annotate({
-      description: 'The full capability id, or any unique prefix of at least 8 characters that `mao shares list` prints.',
+      description: 'The full capability id, or any unique prefix of at least 8 characters that `notre shares list` prints.',
     }),
   }),
   output: IssuedShare,
@@ -154,7 +154,7 @@ export const agentsRemoteRun = defineOperation({
   id: 'agents.remote.run',
   kind: 'mutation',
   description:
-    "Runs a shared agent on the installation that owns it. With `text` only, the owner opens a thread for it; with `thread` (one of the caller's own `mao://` threads), the agent loop runs on the owner's machine with its tools in the owner's workspace while the thread and its messages stay with the caller, which grants the agent the thread for this turn. Budgets and approvals apply on the owner. Spends the owner's model tokens: runs only when the user asked.",
+    "Runs a shared agent on the installation that owns it. With `text` only, the owner opens a thread for it; with `thread` (one of the caller's own `notre://` threads), the agent loop runs on the owner's machine with its tools in the owner's workspace while the thread and its messages stay with the caller, which grants the agent the thread for this turn. Budgets and approvals apply on the owner. Spends the owner's model tokens: runs only when the user asked.",
   input: Schema.Struct({
     agent: ResourceId,
     text: Schema.optionalKey(Schema.NonEmptyString),
@@ -269,7 +269,7 @@ export const SpreadInput = Schema.Struct({
   workspace: Schema.NonEmptyString,
   edits: Schema.Array(ShippedFile),
   command: Schema.NonEmptyString,
-  /** Shared workers (`mao://…/worker/…`) of other installations; each runs the command on the edited workspace. */
+  /** Shared workers (`notre://…/worker/…`) of other installations; each runs the command on the edited workspace. */
   workers: Schema.NonEmptyArray(ResourceId).check(Schema.isMaxLength(32)),
   timeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 30 * 60 * 1_000 }))),
 })

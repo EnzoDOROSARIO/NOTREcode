@@ -4,7 +4,7 @@
     {
       "id": "one-liner",
       "title": "Help someone from a one-liner",
-      "summary": "mao assist prints one shell line for the person being helped: curl the mao asset for their uname, check it against the SHA-256 embedded in the line, run get-help with a temporary home, then remove the directory. No install, no sudo, a tampered download refused, and the host delivers its own pairing back through assist.deliver.",
+      "summary": "notre assist prints one shell line for the person being helped: curl the notre asset for their uname, check it against the SHA-256 embedded in the line, run get-help with a temporary home, then remove the directory. No install, no sudo, a tampered download refused, and the host delivers its own pairing back through assist.deliver.",
       "surfaces": ["cli", "agent"],
       "operations": ["assist.deliver"],
       "proof": [
@@ -34,7 +34,7 @@
     {
       "id": "consent-and-scopes",
       "title": "The host sees what it hands over",
-      "summary": "Before anything dials, mao get-help prints the scope in verbs, the lifetime, the approval mode and the audit path; a piped run without --yes starts nothing, so EOF is never consent. Scopes nest read into files into shell, every query and subscription counts as a read whatever its family, and process logs need shell because they can print tokens.",
+      "summary": "Before anything dials, notre get-help prints the scope in verbs, the lifetime, the approval mode and the audit path; a piped run without --yes starts nothing, so EOF is never consent. Scopes nest read into files into shell, every query and subscription counts as a read whatever its family, and process logs need shell because they can print tokens.",
       "surfaces": ["cli", "server", "agent"],
       "operations": [],
       "proof": [
@@ -181,14 +181,14 @@
     {
       "id": "session-mcp",
       "title": "The granted tools as an MCP server",
-      "summary": "mao assist mcp <session> serves exactly the tool list the host granted on stdin/stdout, each call over the session device credentials; an operation the host did not grant is not listed, and the host refusal reaches the MCP client as an error. What the helper keeps is one 0600 file per session, listed without its secrets and pruned once it expired.",
+      "summary": "notre assist mcp <session> serves exactly the tool list the host granted on stdin/stdout, each call over the session device credentials; an operation the host did not grant is not listed, and the host refusal reaches the MCP client as an error. What the helper keeps is one 0600 file per session, listed without its secrets and pruned once it expired.",
       "surfaces": ["cli", "agent"],
       "operations": [],
       "proof": [
         {
           "kind": "system",
           "file": "apps/cli/test/assist.system.test.ts",
-          "test": "mao assist mcp lists exactly the granted operations, runs a read on the host, and turns the host’s refusal into an MCP error"
+          "test": "notre assist mcp lists exactly the granted operations, runs a read on the host, and turns the host’s refusal into an MCP error"
         },
         {
           "kind": "unit",

@@ -41,7 +41,7 @@ const startFailed = (request: { readonly name: string; readonly command: string 
     name: request.name,
     command: request.command,
     message,
-    hint: "Pass `cwd` as an existing directory, or omit it to use the calling thread's workspace root. `mao processes list` shows what already runs.",
+    hint: "Pass `cwd` as an existing directory, or omit it to use the calling thread's workspace root. `notre processes list` shows what already runs.",
   })
 
 export interface ProcessDependencies {
@@ -266,7 +266,7 @@ export const processContributions = ({ client, followPollMs, attention, scratchD
         strength: 'default',
         run: input =>
           Effect.gen(function* () {
-            // A build that cannot start the supervisor (a compiled `mao` has no `daemon.ts` beside its bundle) owns no
+            // A build that cannot start the supervisor (a compiled `notre` has no `daemon.ts` beside its bundle) owns no
             // processes: the read answers the empty table instead of failing. A supervisor another process started for
             // this home (a source checkout, `plugins/processes` README Open 1) is still read.
             if (!client.spawnable && !(yield* client.attach)) return []

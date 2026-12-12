@@ -56,8 +56,8 @@ externalizes native packages through `tooling/build-externals.ts`. The variant t
 `runtime` row therefore cannot be regenerated until `external` in this directory's `build.ts` names the
 `@number0/iroh*` platform packages (one line, same place `bun:sqlite` is named).
 
-What did run, on the shipped Node bundle (`dist/cli-bundle-only/mao.mjs`) and the Bun bytecode binary
-(`dist/cli/mao-bun-bytecode`), with the same recipe `measure.ts` uses for its `cli` entry: `hyperfine -N --warmup 3
+What did run, on the shipped Node bundle (`dist/cli-bundle-only/notre.mjs`) and the Bun bytecode binary
+(`dist/cli/notre-bun-bytecode`), with the same recipe `measure.ts` uses for its `cli` entry: `hyperfine -N --warmup 3
 --runs 20`, `/usr/bin/env` per variant, one home holding one thread, Apple M4 (10 cores), 16 GB, macOS 26.5.1, Node
 v24.21.0, Bun 1.4.2, hyperfine 2.0.0, load average 70 → 92 during the run (other agents), so wall is an upper bound and
 instructions are the claim.
@@ -103,8 +103,8 @@ upper bounds.
 
 The fix is the one line the section above names — `external` in this directory's `build.ts` listing the `@number0/iroh*`
 platform packages beside `bun:sqlite` — and it belonged to another work order, so this run measured what builds:
-`sources`, `sources` + `NODE_COMPILE_CACHE`, `dist/cli-bundle-only/mao.mjs` (the shipped Node bundle), the same with the
-cache, and `dist/cli/mao-bun-bytecode`. Same recipe as `measure.ts`'s `cli` entry: `hyperfine -N --warmup 3 --runs 20` per
+`sources`, `sources` + `NODE_COMPILE_CACHE`, `dist/cli-bundle-only/notre.mjs` (the shipped Node bundle), the same with the
+cache, and `dist/cli/notre-bun-bytecode`. Same recipe as `measure.ts`'s `cli` entry: `hyperfine -N --warmup 3 --runs 20` per
 command, `/usr/bin/env` per variant, one home holding one thread, 20 runs per row. The rows are
 [`results-2026-11-30.jsonl`](results-2026-11-30.jsonl).
 

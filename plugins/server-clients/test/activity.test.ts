@@ -19,7 +19,7 @@ const seedSession = (sql: SqlClient.SqlClient, fields: { readonly id: string; re
   sql`INSERT INTO server_client_sessions
     (id, transport, participant, participant_kind, installation, via, client_kind, client_name, client_version, host, os_user,
       remote_address, remote, opened_at, last_seen_at, closed_at, calls)
-    VALUES (${fields.id}, 'websocket', 'alice', 'human', NULL, 'token', 'cli', 'mao', '0.1.0', NULL, NULL,
+    VALUES (${fields.id}, 'websocket', 'alice', 'human', NULL, 'token', 'cli', 'notre', '0.1.0', NULL, NULL,
       '192.168.1.20', 1, ${fields.openedAt}, ${fields.openedAt}, NULL, 3)`
 
 const seeded = Effect.gen(function* () {
@@ -42,8 +42,8 @@ describe('server-clients activity kind', () => {
       assert.deepStrictEqual(
         listed.entries.map(entry => [entry.id, entry.at, entry.level, entry.title, entry.detail, entry.inspect]),
         [
-          ['session:s-new', 2_000, 'info', 'alice connected via websocket', 'via token · mao · 192.168.1.20 · 3 calls', 'mao server history'],
-          ['session:s-old', 1_000, 'info', 'alice connected via websocket', 'via token · mao · 192.168.1.20 · 3 calls', 'mao server history'],
+          ['session:s-new', 2_000, 'info', 'alice connected via websocket', 'via token · notre · 192.168.1.20 · 3 calls', 'notre server history'],
+          ['session:s-old', 1_000, 'info', 'alice connected via websocket', 'via token · notre · 192.168.1.20 · 3 calls', 'notre server history'],
         ],
       )
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer))),

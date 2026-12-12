@@ -9,7 +9,7 @@ import { ProjectScriptsOptions } from './settings.ts'
  */
 export const projectScriptsBuiltin = {
   id: 'project-scripts',
-  description: "A project's run actions (Dev, Test, Storybook): one press, palette row or `mao scripts run dev` starts it under the process supervisor.",
+  description: "A project's run actions (Dev, Test, Storybook): one press, palette row or `notre scripts run dev` starts it under the process supervisor.",
   enabledByDefault: true,
   config: ProjectScriptsOptions,
   manifest: {

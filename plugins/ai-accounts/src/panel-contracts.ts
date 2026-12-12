@@ -14,7 +14,7 @@ export const accountsUpdate = defineOperation({
   description:
     "Renames an account (`displayName`) or changes whether routing may bill the provider's extra usage once its plan is spent (`allowExtraUsage`). Reverse by calling it again with the old value. Runs only when the user asked.",
   input: Schema.Struct({
-    account: AccountId.annotate({ description: 'The account id, as `mao accounts list` prints it.' }),
+    account: AccountId.annotate({ description: 'The account id, as `notre accounts list` prints it.' }),
     displayName: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120))).annotate({
       description: 'The name the account shows under.',
     }),

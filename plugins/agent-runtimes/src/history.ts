@@ -261,7 +261,7 @@ export class ExternalThreadHistory {
       readonly threadId: string
       readonly cause: string
       /**
-       * How the session can read the rest: maocode's tools (its MCP gateway), the `mao` CLI on this machine, or neither (a
+       * How the session can read the rest: maocode's tools (its MCP gateway), the `notre` CLI on this machine, or neither (a
        * worker, whose home holds no copy of the thread).
        */
       readonly reach: 'tools' | 'cli' | 'none'
@@ -315,7 +315,7 @@ export class ExternalThreadHistory {
       input.reach === 'tools'
         ? `Read older messages with the maocode \`messages_list\` tool, e.g. { "thread": "${input.threadId}", "order": "desc", "cursor": ${String(oldestShown)}, "limit": 100, "view": "text" } for the 100 before this brief, or search with \`threads_search\`.`
         : input.reach === 'cli'
-          ? `Read older messages with \`mao threads messages ${input.threadId}\`.`
+          ? `Read older messages with \`notre threads messages ${input.threadId}\`.`
           : 'Older messages stay on the machine that serves maocode, out of reach of this session: ask the person for anything this block leaves out.'
     return [
       '<conversation-context source="maocode">',

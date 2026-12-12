@@ -76,7 +76,7 @@ describe('tweets.context', () => {
       assert.strictEqual(result.post.videos.length, 0)
       const [warning] = result.post.warnings
       assert.include(warning, 'Video unavailable: ffmpeg could not be started')
-      assert.include(warning, 'mao config set tweet-context.ffmpeg')
+      assert.include(warning, 'notre config set tweet-context.ffmpeg')
       assert.deepStrictEqual(hosts.received, [
         `/api.fxtwitter.com/2/thread/${recordedId}`,
         '/video.twimg.com/amplify_video/2111694052462858240/vid/avc1/720x762/6InczuFf6d7rnhJx.mp4',

@@ -14,7 +14,7 @@
   --sl-color-gray-6: #1c1c1e;
   --sl-color-black: #141415;
   --sl-content-width: 54rem;
-  --mao-radius: 8px;
+  --notre-radius: 8px;
 }
 
 :root[data-theme='light'] {
@@ -33,33 +33,33 @@
 }
 
 /* Catalog screenshots: desktop shots full width, phone shots side by side. */
-.mao-shots {
+.notre-shots {
   display: flex;
   flex-wrap: wrap;
   gap: 1rem;
   align-items: flex-start;
 }
-.mao-shots figure {
+.notre-shots figure {
   margin: 0;
   border: 1px solid var(--sl-color-gray-5);
-  border-radius: var(--mao-radius);
+  border-radius: var(--notre-radius);
   overflow: hidden;
   background: var(--sl-color-gray-6);
 }
-.mao-shots figure.desktop {
+.notre-shots figure.desktop {
   flex: 1 1 100%;
 }
-.mao-shots figure.phone {
+.notre-shots figure.phone {
   flex: 0 1 12rem;
 }
-.mao-shots img {
+.notre-shots img {
   display: block;
   width: 100%;
   max-height: 32rem;
   object-fit: cover;
   object-position: top;
 }
-.mao-shots figcaption {
+.notre-shots figcaption {
   font-size: var(--sl-text-xs);
   padding: 0.25rem 0.5rem;
   color: var(--sl-color-gray-3);

@@ -17,7 +17,7 @@ const viewRoots = ['apps/web/src/web', 'packages/web-plugin/src', 'packages/dock
 const exempt: ReadonlyArray<{ readonly file: string; readonly reason: string }> = []
 
 const tokenRadii = new Set(['none', 'px', 'xs', 'sm', 'md', 'lg', 'xl', '0'])
-const roundValues = /^(?:full|round|50%|9{3,}px|var\(--mao-radius-full[^)]*\))$/u
+const roundValues = /^(?:full|round|50%|9{3,}px|var\(--notre-radius-full[^)]*\))$/u
 
 /** The properties of the object literal around `offset`, nested objects left out. */
 const ownProperties = (text: string, offset: number) => {
@@ -71,7 +71,7 @@ const offendersIn = (file: string, text: string): Array<string> => {
     const value = match[1] ?? ''
     const offset = match.index ?? 0
     if (tokenRadii.has(value)) continue
-    const raw = /^(?:var\(--mao-radius-[a-z]+,\s*)?(\d+(?:\.\d+)?)px\)?$/u.exec(value)
+    const raw = /^(?:var\(--notre-radius-[a-z]+,\s*)?(\d+(?:\.\d+)?)px\)?$/u.exec(value)
     if (raw !== null && !roundValues.test(value) && Number(raw[1]) <= 6) continue
     if (roundValues.test(value) && roundIsFine(ownProperties(text, offset))) continue
     found.push(`${file}:${line(offset)}: borderRadius '${value}'`)

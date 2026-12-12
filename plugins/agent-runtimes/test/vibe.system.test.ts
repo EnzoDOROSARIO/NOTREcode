@@ -228,7 +228,7 @@ describe.concurrent('vibe -p --output streaming', () => {
               const reason = (yield* detailOf(started.runId)).reason ?? ''
               assert.include(reason, 'Missing MISTRAL_API_KEY environment variable for mistral provider')
               // The way out names the setting, not a sign-in the login does not need.
-              assert.include(reason, 'mao config set agent-runtimes.auth cli')
+              assert.include(reason, 'notre config set agent-runtimes.auth cli')
             }),
           { auth: 'oidc', account: apiKeyLogin },
         )

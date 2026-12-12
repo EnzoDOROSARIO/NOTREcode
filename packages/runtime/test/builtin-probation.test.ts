@@ -67,7 +67,7 @@ describe('a built-in switched on while running is on probation', () => {
             const note = summary?.diagnostics.find(line => line.includes('was turned off again'))
             assert.isDefined(note, 'the reason names the plugin')
             assert.include(note, mode === 'stall' ? 'threads.list did not answer' : 'threw a defect')
-            assert.include(note, 'mao plugins enable fixture-wedge')
+            assert.include(note, 'notre plugins enable fixture-wedge')
             const fs = yield* FileSystem.FileSystem
             const written = Schema.decodeUnknownSync(Schema.fromJsonString(WrittenConfig))(yield* fs.readFileString(dirs.installationFile))
             assert.strictEqual(written.plugins.builtin['fixture-wedge']?.enabled, false, 'the config file says it is off')

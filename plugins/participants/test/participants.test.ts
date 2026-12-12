@@ -329,7 +329,7 @@ describe('participant exposures and settings', () => {
       const tools = own.flatMap(entry => (entry._tag === 'Tool' ? [entry] : []))
       assert.lengthOf(tools, 7)
       for (const tool of tools) {
-        assert.isDefined(tool.cli, `${tool.operation} generates a mao command`)
+        assert.isDefined(tool.cli, `${tool.operation} generates a notre command`)
         assert.isDefined(tool.render, `${tool.operation} renders text`)
       }
       assert.strictEqual(own.find(entry => entry.operation === 'participants.announce')?._tag, 'Internal')

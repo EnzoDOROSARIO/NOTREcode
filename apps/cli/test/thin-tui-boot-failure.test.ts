@@ -20,7 +20,7 @@ describe('a thin TUI whose boot failed', () => {
       Effect.gen(function* () {
         const bootFailure = cliErrors.failure(
           'the kernel did not boot: the project store is locked',
-          'Close the other `mao` using this project, then run `mao tui` again.',
+          'Close the other `notre` using this project, then run `notre tui` again.',
           'operation_failed',
         )
         const booted = yield* Deferred.make<Connection, CliFailure>()

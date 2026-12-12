@@ -7,7 +7,7 @@ import { makeTailscalePlugin, tailscaleServeStart, tailscaleServeStatus, tailsca
 import { fakeTailscale } from './fake-tailscale.ts'
 
 /**
- * `tailscale serve` for `mao serve` only: the status every channel reads, start that refuses a port somebody else uses,
+ * `tailscale serve` for `notre serve` only: the status every channel reads, start that refuses a port somebody else uses,
  * and stop that removes nothing but our own entry. The fake binary records every argv, so the "never funnel" rule is
  * checked against what really ran. Fixtures are synthetic (`box-a.tail0000.ts.net`, `100.64.0.x`).
  */
@@ -19,7 +19,7 @@ const fixture = (name: string) =>
     return yield* fs.readFileString(yield* path.fromFileUrl(new URL(`./fixtures/${name}`, import.meta.url)))
   })
 
-/** `config.resolve`, answered by a fixture: `server.port` is the port this installation's `mao serve` listens on. */
+/** `config.resolve`, answered by a fixture: `server.port` is the port this installation's `notre serve` listens on. */
 const configFixture = (serverPort: number | undefined) =>
   definePlugin({
     id: 'config-fixture',
@@ -78,7 +78,7 @@ const kernelOf = (options: { readonly binary: string; readonly serverPort: numbe
 const invoked = (calls: ReadonlyArray<ReadonlyArray<string>>) => calls.map(call => call.join(' '))
 
 describe('tailscale serve', () => {
-  it.live('reports every HTTPS entry and marks the one that proxies this maoserve port', () =>
+  it.live('reports every HTTPS entry and marks the one that proxies this notreserve port', () =>
     Effect.scoped(
       Effect.gen(function* () {
         const fake = yield* fakeTailscale({ serveStatus: yield* fixture('serve-status.json') })
@@ -178,14 +178,14 @@ describe('tailscale serve', () => {
     ).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it.live('start with no `mao serve` port answers ServeNotServing instead of publishing the wrong thing', () =>
+  it.live('start with no `notre serve` port answers ServeNotServing instead of publishing the wrong thing', () =>
     Effect.scoped(
       Effect.gen(function* () {
         const fake = yield* fakeTailscale({ status: yield* fixture('status.json'), serveStatus: yield* fixture('serve-status.json') })
         const kernel = yield* kernelOf({ binary: fake.binary, serverPort: undefined })
         const failure = yield* refusalOf(kernel.invoke(tailscaleServeStart, {}))
         assert.strictEqual(failure._tag, 'ServeNotServing')
-        assert.include(failure.hint, 'mao serve')
+        assert.include(failure.hint, 'notre serve')
         assert.deepStrictEqual(yield* fake.calls, [], 'nothing ran, and nothing was published')
       }),
     ).pipe(Effect.provide(NodeServices.layer)),

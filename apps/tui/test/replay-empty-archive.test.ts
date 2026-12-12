@@ -49,7 +49,7 @@ describe('a replay archive with nothing to draw', () => {
     it.effect('opening it fails with ReplayMalformed, not a defect', () =>
       Effect.gen(function* () {
         const terminal = yield* endedTerminal
-        const exit = yield* openTuiReplay({ archive: emptyArchive, name: 'empty.maoreplay', color: '256' }).pipe(
+        const exit = yield* openTuiReplay({ archive: emptyArchive, name: 'empty.notrereplay', color: '256' }).pipe(
           Effect.provideService(Terminal.Terminal, terminal),
           Effect.exit,
         )

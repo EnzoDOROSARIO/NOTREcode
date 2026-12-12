@@ -5,13 +5,13 @@ Claude Code and Codex hooks run unmodified in maocode (plan 01 §External hooks,
 Recorded CLI sessions: [`hooks-list-pending.txt`](../../apps/cli/artifacts/hooks-list-pending.txt), [`hooks-approve.txt`](../../apps/cli/artifacts/hooks-approve.txt), [`hooks-blocked.txt`](../../apps/cli/artifacts/hooks-blocked.txt).
 
 ```console
-$ mao hooks list
+$ notre hooks list
 h-08601cfa  pending     PreToolUse Bash → shell.run (admit+prepare)
     /bin/sh <project>/guard.sh
     from <project>/.claude/settings.json
-    runs a command: a person approves it with mao hooks approve h-08601cfa
-$ mao hooks approve h-08601cfa --yes
-$ mao ops run shell.run '{"command":"echo DROP TABLE users"}'
+    runs a command: a person approves it with notre hooks approve h-08601cfa
+$ notre hooks approve h-08601cfa --yes
+$ notre ops run shell.run '{"command":"echo DROP TABLE users"}'
 error: shell.run was refused by external-hooks/h-08601cfa-pre: DROP statements are blocked by the team hook
 ```
 
@@ -31,29 +31,29 @@ Others (`PermissionRequest`, `Notification`, `SubagentStop`, `PreCompact`) and `
 
 **Matchers** are Claude Code's: a regular expression over the tool name, `*` or empty for every tool. Tool names map to operations through `toolEquivalents` (`Bash` → `shell.run`, `Read` → `fs.read`, `Write` → `fs.write`, `Edit`/`MultiEdit` → `fs.edit`, `Glob`/`LS` → `fs.glob`, `Grep` → `fs.grep`, `WebFetch` → `web.fetch`, `WebSearch` → `web.search`, `TodoWrite` → `todos.write`, `AskUserQuestion` → `questions.ask`, `mcp__<server>__<tool>` → `mcp.<server>.<tool>`); a maocode operation id also matches itself. `*` selects tool operations only. Hooks see the Claude Code tool name and input fields (`command`, `file_path`, `content`, `old_string`/`new_string`), and `updatedInput` maps back.
 
-**stdin**: `session_id` (the thread, else the correlation id), `transcript_path: ""`, `cwd` (the project), `hook_event_name`, `permission_mode: "default"`, `agent_type` (the calling agent), `tool_name`, `tool_input`, `tool_response`, `tool_use_id` (the correlation id). The command runs as `/bin/sh -c` in the project with `CLAUDE_PROJECT_DIR` and `NOTRECODE_HOOK=1`, killed after its `timeout` (default 60 s). A hook that fails to start, times out or exits with another code does not block (Claude Code's non-blocking error); `hooks.history` and a warning say so. A `PreToolUse` or `UserPromptSubmit` handler (or an `external-hooks/command` block) with `"onFailure": "block"` fails closed instead (Codex 0.173): the call is refused with a reason that names the hook, its source, the failure and the way out (fix the command, set `onFailure` to `continue`, or `mao hooks revoke <id>`); `hooks.list` shows each handler's `onFailure`.
+**stdin**: `session_id` (the thread, else the correlation id), `transcript_path: ""`, `cwd` (the project), `hook_event_name`, `permission_mode: "default"`, `agent_type` (the calling agent), `tool_name`, `tool_input`, `tool_response`, `tool_use_id` (the correlation id). The command runs as `/bin/sh -c` in the project with `CLAUDE_PROJECT_DIR` and `NOTRECODE_HOOK=1`, killed after its `timeout` (default 60 s). A hook that fails to start, times out or exits with another code does not block (Claude Code's non-blocking error); `hooks.history` and a warning say so. A `PreToolUse` or `UserPromptSubmit` handler (or an `external-hooks/command` block) with `"onFailure": "block"` fails closed instead (Codex 0.173): the call is refused with a reason that names the hook, its source, the failure and the way out (fix the command, set `onFailure` to `continue`, or `notre hooks revoke <id>`); `hooks.list` shows each handler's `onFailure`.
 
 ## Sources and approval
 
 | Source                                                               | Read when                         | Runs                                 |
 | -------------------------------------------------------------------- | --------------------------------- | ------------------------------------ |
 | `<home>/hooks.json`                                                  | `sources` has `maocode` (default) | at once: the installation's own file |
-| `<home>/hooks/*.json`, `plugins.builtin.external-hooks.config.hooks` | `maocode`; the setting always     | after `mao hooks approve <id>`       |
+| `<home>/hooks/*.json`, `plugins.builtin.external-hooks.config.hooks` | `maocode`; the setting always     | after `notre hooks approve <id>`     |
 | `<project>/.notrecode/hooks.json`                                    | `maocode`, project trusted        | after approval                       |
 | `<project>/.claude/settings.json`, `.claude/settings.local.json`     | `claude`, project trusted         | after approval                       |
 | `<project>/.codex/hooks.json`                                        | `codex`, project trusted          | after approval                       |
 
 A project whose `.claude/settings*.json` or `.codex/hooks.json` declares hooks needs project trust (`trust.status` lists them under `loads.hooks` and pins them in the fingerprint, so an edited hook asks again), on top of each hook's approval. An id is a hash of the source, event, matcher, command and timeout, so an approval (SQLite `external_hook_approvals`) survives restarts and an edited command needs approving again. `hooks.approve` is `Deny` for anyone but a person; `hooks.revoke` stops a hook at once (one refresh).
 
-By default hooks attach to **agents'** calls only (`match.participant: agent`), as Claude Code runs them on the model's tool calls; `participants: "all"` makes a person's `mao ops run` a tool call too (the recorded session uses it).
+By default hooks attach to **agents'** calls only (`match.participant: agent`), as Claude Code runs them on the model's tool calls; `participants: "all"` makes a person's `notre ops run` a tool call too (the recorded session uses it).
 
 ## Operations
 
-`hooks.list { status? }` (query), `hooks.approve { ids, confirm: true }`, `hooks.revoke { ids }`, `hooks.history { limit? }` (query; the last 200 runs in this process). All exposed: agent tool, MCP tool, `mao hooks <verb>`, palette.
+`hooks.list { status? }` (query), `hooks.approve { ids, confirm: true }`, `hooks.revoke { ids }`, `hooks.history { limit? }` (query; the last 200 runs in this process). All exposed: agent tool, MCP tool, `notre hooks <verb>`, palette.
 
 ## Settings (`plugins.builtin.external-hooks.config`)
 
-`sources` (`maocode` / `claude` / `codex`, default `["maocode"]`), `participants` (`agents` / `all`), `timeoutSeconds` (default 60), `hooks` (inline handlers in Claude Code's `hooks` shape). Off by default (each handler spawns a process per matching call); setting `sources` or `hooks`, or `mao plugins enable external-hooks`, turns it on.
+`sources` (`maocode` / `claude` / `codex`, default `["maocode"]`), `participants` (`agents` / `all`), `timeoutSeconds` (default 60), `hooks` (inline handlers in Claude Code's `hooks` shape). Off by default (each handler spawns a process per matching call); setting `sources` or `hooks`, or `notre plugins enable external-hooks`, turns it on.
 
 ## Packs
 
@@ -77,4 +77,4 @@ The Claude Code import (`plugins/plugin-manager/src/claude-code.ts`) keeps `Stop
 ## Open
 
 1. **HTTP and MCP handlers** (plan 01 mentions them) are not run; only `command`.
-2. **History is per process** (`mao hooks history` in a one-shot command shows that command's runs).
+2. **History is per process** (`notre hooks history` in a one-shot command shows that command's runs).

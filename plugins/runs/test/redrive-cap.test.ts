@@ -60,10 +60,10 @@ describe('bounded redrive of a stranded run', () => {
         const report = yield* recover(third.kernel)
         assert.deepStrictEqual(report.resumed, [])
         assert.strictEqual(report.failed.length, 1)
-        assert.include(report.failed[0]?.error ?? '', 'mao runs retry')
+        assert.include(report.failed[0]?.error ?? '', 'notre runs retry')
         const exhausted = yield* third.kernel.invoke(runsGet, { runId: 'run-1' })
         assert.strictEqual(exhausted.state, 'failed')
-        assert.include(exhausted.reason ?? '', 'mao runs retry')
+        assert.include(exhausted.reason ?? '', 'notre runs retry')
         assert.include(exhausted.reason ?? '', 'maxRedrives')
         // The count is the record: one restart redrove it, the second one found it past the cap and failed it.
         assert.strictEqual(redriven.redrives, 1)

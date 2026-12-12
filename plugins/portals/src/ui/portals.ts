@@ -33,7 +33,7 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 /**
  * The Portals panel (`plans/portals.md` §2.9): one thread's local ports, each reachable by everyone who may read the
  * thread until it expires. Open one on a port or on a process this installation runs (`processes.list`), extend it,
- * close it behind a confirmation, open it in a browser tab through `portals.ticket`, or copy the `mao-portal:` link a
+ * close it behind a confirmation, open it in a browser tab through `portals.ticket`, or copy the `notre-portal:` link a
  * teammate attaches. Its Audit tab reads the trail behind `portals.audit`: who opened, connected to, extended and closed
  * each portal, and when. An Effect UI island (`effect-ui/island.ts`) whose `threadId` is a panel param (`IslandParams`):
  * two panels of two threads read their own portals. A subscription re-reads `portals.list` while the panel is open, so
@@ -349,7 +349,7 @@ export class MintTicket extends Command.Service<MintTicket>()('portals-island/Mi
   )
 }
 
-/** `portals.link`: the `mao-portal:` link another installation attaches with `mao portals attach`. */
+/** `portals.link`: the `notre-portal:` link another installation attaches with `notre portals attach`. */
 export class CopyLink extends Command.Service<CopyLink>()('portals-island/CopyLink', {
   args: { id: Schema.String },
   success: PortalsMessage,
@@ -752,7 +752,7 @@ const extendConfirmView = PortalsDef.fragment((h, model: PortalsModel, row: Port
             .attr('data-portal-limit', String(preset.seconds))
             .class(panelClasses.note)
             .children(
-              `${preset.label} is past portals.maxTtlSeconds (${durationLabel(model.maxTtlSeconds)}): raise it with \`mao config set ${maxTtlKey} <seconds>\` to extend that far.`,
+              `${preset.label} is past portals.maxTtlSeconds (${durationLabel(model.maxTtlSeconds)}): raise it with \`notre config set ${maxTtlKey} <seconds>\` to extend that far.`,
             ),
         ),
     ),

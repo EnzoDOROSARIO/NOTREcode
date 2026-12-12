@@ -46,10 +46,10 @@ const everything = (result: CliResult) =>
   `${result.output}\n${result.stdout}\n${result.stderr}\n${result.failure?.message ?? ''}\n${result.failure?.hint ?? ''}`
 
 /**
- * `mao secrets`: a pasted key goes to this machine's store from a terminal prompt or stdin, never from a flag, and the
+ * `notre secrets`: a pasted key goes to this machine's store from a terminal prompt or stdin, never from a flag, and the
  * command says which backend took it and where that backend keeps it. The value is a sentinel no output may contain.
  */
-describe('mao secrets', () => {
+describe('notre secrets', () => {
   live(
     'stores a piped value in the file backend, says where, and prints it nowhere',
     () =>
@@ -144,7 +144,7 @@ describe('mao secrets', () => {
       // Nothing references a secret yet: two lines, the subject and the command, not a sentence about resolution.
       const empty = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['secrets'] })
       assert.isTrue(empty.success, everything(empty))
-      assert.strictEqual(empty.stdout.trimEnd(), 'no secret references\nnext: mao config set <key> secret:ALIAS')
+      assert.strictEqual(empty.stdout.trimEnd(), 'no secret references\nnext: notre config set <key> secret:ALIAS')
       assert.notInclude(empty.stdout, '\t')
 
       // The stores in one column each, the ones that take a write, where they keep values, and the paste target.

@@ -15,7 +15,7 @@ import type {
 } from './config.ts'
 
 /**
- * Named user profiles (`mao --profile alex`): a shareable set of config values and plugin switches layered between the
+ * Named user profiles (`notre --profile alex`): a shareable set of config values and plugin switches layered between the
  * installation and the project (defaults → installation → profile → project → thread). A profile committed in a project
  * is the shared base; a same-named profile in the home lays the person's own settings (accounts included) over it, never
  * the other way around. Not the runtime's deployment profiles (`local`, `server`, `worker` in `profiles.ts`), which
@@ -84,7 +84,7 @@ const minimal: UserProfileFile = {
  * Every first-party built-in that is safe to turn on for one person on one machine. Left out on purpose: plugins that
  * open the installation to others or the network (relay, members, discovery, pools, drafts), run foreign code
  * (external-hooks, dsh-compat), watch remote services on their own (pr-steward, watchtower), read other tools' files
- * (sessions), and the capability built-ins each `mao` command already turns on when it needs them (models, tools, agent-loop…).
+ * (sessions), and the capability built-ins each `notre` command already turns on when it needs them (models, tools, agent-loop…).
  */
 const fullBuiltins = ['tracing', 'budgets', 'backlog', 'task-collab', 'prompt-stash', 'policies', 'references', 'agent-plan'] as const
 
@@ -442,8 +442,8 @@ const resolve = <E, R>(options: {
                   available: [...names],
                   message: `${input.document.document.name} composes ${parsed.name}, which does not exist${qualified ? ' in it' : ''}`,
                   hint: qualified
-                    ? `${parsed.name} is a snapshot of another installation's profile, and ${input.document.file ?? input.document.document.name} embeds nothing under that key: take \`mao profiles export --resolved ${parsed.name.slice(parsed.name.indexOf('/') + 1)}\` there and re-create this profile with \`--imports ${parsed.name.slice(0, parsed.name.indexOf('/'))}=<that share>\`.`
-                    : `Create it (\`mao profiles create ${parsed.name}\`), or use one of ${names.join(', ')} (\`mao profiles list\`).`,
+                    ? `${parsed.name} is a snapshot of another installation's profile, and ${input.document.file ?? input.document.document.name} embeds nothing under that key: take \`notre profiles export --resolved ${parsed.name.slice(parsed.name.indexOf('/') + 1)}\` there and re-create this profile with \`--imports ${parsed.name.slice(0, parsed.name.indexOf('/'))}=<that share>\`.`
+                    : `Create it (\`notre profiles create ${parsed.name}\`), or use one of ${names.join(', ')} (\`notre profiles list\`).`,
                 })
               }
               // A narrowed entry narrows what it composes too: taking `plugins` from a profile takes only `plugins`
@@ -485,7 +485,7 @@ const resolve = <E, R>(options: {
         return yield* new UserProfileProblem({
           profile: options.name,
           message: `no profile is named ${options.name}`,
-          hint: `Use one of ${names.join(', ')} (\`mao profiles list\`), or create it: \`mao profiles create ${options.name}\`.`,
+          hint: `Use one of ${names.join(', ')} (\`notre profiles list\`), or create it: \`notre profiles create ${options.name}\`.`,
         })
       const missing: ResolvedProfile = {
         active: { name: options.name, selectedBy: options.selectedBy, source: 'missing', file: null, chain: [], builtinIds: [] },

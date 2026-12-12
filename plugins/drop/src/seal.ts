@@ -108,7 +108,7 @@ export const openEnvelope = (options: {
     if (privateRaw === undefined || privateRaw.length !== 32)
       return yield* invalid(
         'the installation drop key is not base64url X25519',
-        'Run `mao doctor`, or clear `DROP_KEY` with `mao secrets remove DROP_KEY` so the next call generates one.',
+        'Run `notre doctor`, or clear `DROP_KEY` with `notre secrets remove DROP_KEY` so the next call generates one.',
       )
     const headerBytes = bytesOf(options.envelope.header)
     if (headerBytes === undefined) return yield* invalid('the envelope header is not base64url', 'Ask the sender to send the secret again.')
@@ -132,14 +132,14 @@ export const openEnvelope = (options: {
     const aead = yield* Aead.Aead
     const privateKey = yield* KeyAgreement.privateKey(KeyAgreement.x25519, privateRaw).pipe(
       Effect.mapError(() =>
-        invalid('the installation drop key is not a valid X25519 private key', 'Clear it with `mao secrets remove DROP_KEY` so the next call generates one.'),
+        invalid('the installation drop key is not a valid X25519 private key', 'Clear it with `notre secrets remove DROP_KEY` so the next call generates one.'),
       ),
     )
     const publicKey = yield* agreement
       .publicKeyOf(privateKey)
       .pipe(
         Effect.mapError(() =>
-          invalid('the installation drop key has no public key', 'Clear it with `mao secrets remove DROP_KEY` so the next call generates one.'),
+          invalid('the installation drop key has no public key', 'Clear it with `notre secrets remove DROP_KEY` so the next call generates one.'),
         ),
       )
     const ownPublic = Base64Url.encode(yield* KeyAgreement.toBytes(publicKey).pipe(Effect.orDie))

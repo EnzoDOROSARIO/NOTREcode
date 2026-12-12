@@ -41,10 +41,10 @@ const COLUMNS = 80
 
 /** The hint that made the rule necessary: longer than the terminal, with the command it names inside it. */
 const LONG_HINT =
-  'The cheapest available model is offered first; with no account there is nothing to pick until you add one, which `mao accounts add --kind api --provider anthropic` does.'
+  'The cheapest available model is offered first; with no account there is nothing to pick until you add one, which `notre accounts add --kind api --provider anthropic` does.'
 
 /** A command longer than the terminal: it belongs on a line of its own, whole, never cut. */
-const LONG_COMMAND = `mao plugins configure models '{"accounts":[{"id":"anthropic","provider":"anthropic","apiKey":"secret:ANTHROPIC_KEY"}]}'`
+const LONG_COMMAND = `notre plugins configure models '{"accounts":[{"id":"anthropic","provider":"anthropic","apiKey":"secret:ANTHROPIC_KEY"}]}'`
 
 interface Fixture {
   readonly plugin: string
@@ -87,7 +87,7 @@ const modelStep: Fixture = {
   id: 'default-model',
   title: 'Pick a default model',
   hint: LONG_HINT,
-  command: 'mao config set agent-loop.defaultModel anthropic/claude-haiku-4',
+  command: 'notre config set agent-loop.defaultModel anthropic/claude-haiku-4',
   label: 'Use this model',
   prompts: [{ key: 'model', label: 'Model', default: 'anthropic/claude-haiku-4', choices: ['anthropic/claude-haiku-4'] }],
 }
@@ -99,7 +99,7 @@ const sourceStep: Fixture = {
   title: 'Choose which agent sessions to search',
   optional: true,
   hint: 'Enable a source.',
-  command: 'mao sessions enable claude',
+  command: 'notre sessions enable claude',
 }
 
 /** The logins step of a machine where every detected login already has an account. */
@@ -109,12 +109,12 @@ const adoptStep: Fixture = {
   title: 'Use the CLI logins already on this machine',
   optional: true,
   hint: 'Adopt a Claude Code, Codex or OpenCode login as an account.',
-  command: 'mao accounts adopt',
+  command: 'notre accounts adopt',
   label: 'Adopt logins',
 }
 
 /**
- * Drives `mao setup`'s walk against scripted status reports and step actions, on a terminal of `COLUMNS` that types the
+ * Drives `notre setup`'s walk against scripted status reports and step actions, on a terminal of `COLUMNS` that types the
  * given keys and keeps every frame it draws: `reports[0]` is what the first status read answers, `reports[1]` what the
  * read after the first action answers, and so on.
  */
@@ -165,10 +165,10 @@ const walk = (options: {
 
 const lines = (text: string) => text.split('\n').filter(line => line !== '')
 
-describe('mao setup: what a step prints on the terminal it is on', () => {
+describe('notre setup: what a step prints on the terminal it is on', () => {
   /**
    * QA 2026-12-01, finding 4: on an 80-column terminal the pty broke the hint wherever the column ended, so a sentence
-   * lost its words and `mao accounts add --kind api --provider anthropic` was split across two lines a reader could not
+   * lost its words and `notre accounts add --kind api --provider anthropic` was split across two lines a reader could not
    * copy. The walk wraps the prose itself now: it knows the columns, and it keeps a backticked command whole.
    */
   live('wraps a hint and its command inside the terminal, and keeps a backticked command whole', () =>
@@ -187,13 +187,13 @@ describe('mao setup: what a step prints on the terminal it is on', () => {
       for (const line of hint.slice(1)) assert.isTrue(line.startsWith('  ') && !line.startsWith('   '), `not a hanging indent: ${line}`)
       // The backticked command is one token: it is on one line as it is meant to be typed, never split.
       assert.isTrue(
-        hint.some(line => presentation.cellWidth(line) < COLUMNS && line.includes('`mao accounts add --kind api --provider anthropic`')),
+        hint.some(line => presentation.cellWidth(line) < COLUMNS && line.includes('`notre accounts add --kind api --provider anthropic`')),
         `the command is whole on one line: ${walked.text}`,
       )
       // The step's own command keeps its `or:` prefix, and fits.
       assert.isAtMost(presentation.cellWidth(printed[commandAt] ?? ''), COLUMNS, printed[commandAt] ?? '')
-      assert.strictEqual(printed[commandAt], '  or: mao config set agent-loop.defaultModel anthropic/claude-haiku-4')
-      yield* recordOutput({ name: 'setup-presentation', command: 'mao setup  # on an 80-column terminal', text: walked.text, replace: [] })
+      assert.strictEqual(printed[commandAt], '  or: notre config set agent-loop.defaultModel anthropic/claude-haiku-4')
+      yield* recordOutput({ name: 'setup-presentation', command: 'notre setup  # on an 80-column terminal', text: walked.text, replace: [] })
     }),
   )
 
@@ -241,7 +241,7 @@ describe('mao setup: what a step prints on the terminal it is on', () => {
 
   /**
    * QA 2026-12-01, finding 3: adopting with no new login answered
-   * `Adopt logins: no new login: did not take effect (accounts.detect adopted is 0) → mao accounts adopt` — an internal
+   * `Adopt logins: no new login: did not take effect (accounts.detect adopted is 0) → notre accounts adopt` — an internal
    * verdict, a JSON path read as two facts, and a step that then asked again. The walk now says what the state is and
    * what to do about it, and leaves the step pending instead of reporting it as run. An empty adoption also means every
    * detected login already has an account, so it does not claim that nothing is signed in.
@@ -249,7 +249,7 @@ describe('mao setup: what a step prints on the terminal it is on', () => {
   live('an empty adoption leaves the step pending, and says what to do about it', () =>
     Effect.gen(function* () {
       const walked = yield* walk({ reports: [{ complete: false, steps: [adoptStep] }], actions: [adoptStep], keys: choose(0) })
-      assert.include(walked.text, '· Adopt logins: No new CLI login to adopt — if none is signed in, sign in, then run mao setup again')
+      assert.include(walked.text, '· Adopt logins: No new CLI login to adopt — if none is signed in, sign in, then run notre setup again')
       // No diagnostic: the sentence is the answer, and it names the one action.
       assert.notInclude(walked.text, 'still answers')
       assert.notInclude(walked.text, 'did not take effect')
@@ -261,7 +261,7 @@ describe('mao setup: what a step prints on the terminal it is on', () => {
   )
 
   /**
-   * QA 2026-12-01, finding 6: a terminal run ended with `setup complete; 7 recommended steps left (\`mao setup\` on a
+   * QA 2026-12-01, finding 6: a terminal run ended with `setup complete; 7 recommended steps left (\`notre setup\` on a
    * terminal offers them)` — advice given to the terminal the person was already using. The line reads the surface it is
    * printed on; a pipe (and `--yes`, which is a script's run) keeps naming the terminal it is not.
    */
@@ -275,7 +275,7 @@ describe('mao setup: what a step prints on the terminal it is on', () => {
         actions: [modelStep],
         keys: runWithDefaults,
       })
-      assert.strictEqual(lines(walked.text).at(-1), 'setup complete; 1 recommended step left (`mao setup` offers them again)')
+      assert.strictEqual(lines(walked.text).at(-1), 'setup complete; 1 recommended step left (`notre setup` offers them again)')
       assert.notInclude(walked.text, 'on a terminal', 'the walk does not tell a terminal to find one')
     }),
   )

@@ -143,9 +143,9 @@ describe('Settings › Signed-in browsers', () => {
       s.expectHas(SignOutThisDevice.make({ id: current }))
       s.resolve(
         SignOutThisDevice,
-        SessionsMessage.Failed({ message: 'this page may not end browser sessions; sign in as the owner, or end it with `mao web revoke <id>`.' }),
+        SessionsMessage.Failed({ message: 'this page may not end browser sessions; sign in as the owner, or end it with `notre web revoke <id>`.' }),
       )
-      s.expect(HtmlLocator.role('alert')).toHaveText('this page may not end browser sessions; sign in as the owner, or end it with `mao web revoke <id>`.')
+      s.expect(HtmlLocator.role('alert')).toHaveText('this page may not end browser sessions; sign in as the owner, or end it with `notre web revoke <id>`.')
       s.expect(action('sign-out')).toExist()
     }),
   )

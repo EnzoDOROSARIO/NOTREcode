@@ -158,10 +158,10 @@ describe('a paired device answering its own parked approval', () => {
           assert.isFalse((yield* client.invoke(devicesSelf, {})).approve)
           yield* startParked(client, 'run-self')
           const refused = yield* Effect.flip(client.invoke(runsApprove, { runId: 'run-self' }))
-          // The kernel refusal names the recovery path: the owner pairs the device with `mao pair --approve`.
+          // The kernel refusal names the recovery path: the owner pairs the device with `notre pair --approve`.
           assert.strictEqual(refused._tag, 'OperationDenied')
-          assert.include(refused._tag === 'OperationDenied' ? refused.reason : '', 'mao pair --approve')
-          assert.include(refused._tag === 'OperationDenied' ? refused.reason : '', 'mao runs approve')
+          assert.include(refused._tag === 'OperationDenied' ? refused.reason : '', 'notre pair --approve')
+          assert.include(refused._tag === 'OperationDenied' ? refused.reason : '', 'notre runs approve')
           // The side effect never ran, and the run still waits for a person.
           assert.isTrue(Option.isNone(yield* Queue.poll(approved)))
           assert.strictEqual((yield* client.invoke(runsGet, { runId: 'run-self' })).state, 'waitingApproval')
@@ -185,7 +185,7 @@ describe('a paired device answering its own parked approval', () => {
           const client = yield* clientOf(credentials)
           const refused = yield* Effect.flip(client.invoke(reviewsAccept, { reviewId: 'review-self' }))
           assert.strictEqual(refused._tag, 'OperationDenied', 'accepting a review decides a parked gate, like approving a run')
-          assert.include(refused._tag === 'OperationDenied' ? refused.reason : '', 'mao pair --approve')
+          assert.include(refused._tag === 'OperationDenied' ? refused.reason : '', 'notre pair --approve')
         }),
       ),
     10_000,

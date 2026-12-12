@@ -13,12 +13,12 @@ const launchedId = Effect.map(
 const describeError = (error: unknown) => (error instanceof Error ? (error.stack ?? error.message) : String(error))
 
 /**
- * `mao` crashed before it dispatched a command (a module that fails to load or evaluate, a broken entry layer). Says so,
+ * `notre` crashed before it dispatched a command (a module that fails to load or evaluate, a broken entry layer). Says so,
  * names the last known good build with the exact command to run it, and with `autoFallback` runs it with the same
  * arguments. Nothing was dispatched yet, so running the command again cannot repeat a side effect. Returns the exit code.
  */
 export const recoverFromBootFailure = Effect.fn('lkg boot fallback')(function* (error: unknown) {
-  yield* Console.error(`error: mao failed to start before running a command: ${describeError(error)}`)
+  yield* Console.error(`error: notre failed to start before running a command: ${describeError(error)}`)
   const paths = yield* LkgStore.paths()
   const args = yield* (yield* Stdio.Stdio).args
   const launched = yield* launchedId
@@ -32,18 +32,18 @@ export const recoverFromBootFailure = Effect.fn('lkg boot fallback')(function* (
   const manifest = Option.isSome(current) ? yield* LkgStore.readManifest({ paths, id: current.value }) : Option.none()
   if (Option.isNone(manifest)) {
     yield* Console.error(
-      'hint: there is no last known good build to fall back on yet. Fix the build (or run it from sources: node apps/cli/src/main.ts …), then pin it with `mao lkg promote` so the next failure has one.',
+      'hint: there is no last known good build to fall back on yet. Fix the build (or run it from sources: node apps/cli/src/main.ts …), then pin it with `notre lkg promote` so the next failure has one.',
     )
     return 1
   }
   const settings = yield* LkgStore.readSettings(paths)
   if (!settings.autoFallback) {
     yield* Console.error(
-      `hint: run last known good ${manifest.value.id} (mao ${manifest.value.version}) with: mao-lkg ${shellQuote(args)}  (or ${paths.shim}; \`mao-lkg lkg config --auto-fallback on\` does this automatically)`,
+      `hint: run last known good ${manifest.value.id} (notre ${manifest.value.version}) with: notre-lkg ${shellQuote(args)}  (or ${paths.shim}; \`notre-lkg lkg config --auto-fallback on\` does this automatically)`,
     )
     return 1
   }
-  yield* Console.error(`mao: falling back to last known good ${manifest.value.id} (mao ${manifest.value.version}, lkg autoFallback)`)
+  yield* Console.error(`notre: falling back to last known good ${manifest.value.id} (notre ${manifest.value.version}, lkg autoFallback)`)
   const launch = yield* LkgStore.launchCommand({ paths, manifest: manifest.value })
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const exitCode = yield* spawner.exitCode(

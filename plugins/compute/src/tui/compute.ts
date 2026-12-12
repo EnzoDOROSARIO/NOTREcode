@@ -9,7 +9,7 @@ const MachineRef = Schema.Struct({ machineId: Schema.String })
 const machineIdOf = (row: ScreenRow) => {
   const data = row.data
   if (typeof data !== 'object' || data === null || !('machineId' in data))
-    throw new Error('a provider has no machine to read: pick a machine row and press d, or run `mao compute show <id>`')
+    throw new Error('a provider has no machine to read: pick a machine row and press d, or run `notre compute show <id>`')
   return { machineId: ScreenSpecs.decode(MachineRef, data).machineId }
 }
 
@@ -56,7 +56,7 @@ const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow>
   ...(also === undefined ? [] : providerRows(ScreenSpecs.decode(Schema.Array(ProviderInfoSchema), also))),
 ]
 
-/** One machine's state, worker, provisioning run, spec, parent, isolation, cost and idle TTL: what `mao compute show` prints, as lines. */
+/** One machine's state, worker, provisioning run, spec, parent, isolation, cost and idle TTL: what `notre compute show` prints, as lines. */
 const detailText = (output: Schema.Json): string => {
   const machine = ScreenSpecs.decode(MachineSchema, output)
   const spec = [
@@ -72,7 +72,7 @@ const detailText = (output: Schema.Json): string => {
     `worker ${machine.workerId ?? 'none'} · run ${machine.runId ?? 'none'}`,
     ...(spec.length === 0 ? [] : [`spec ${spec.join(' · ')}`]),
     // The machine's ancestry and how its adapter really isolated it: a fork of a machine, and a weaker isolation than the
-    // spec asked for, are things the state and the provider name cannot tell (`mao compute show` prints the same three).
+    // spec asked for, are things the state and the provider name cannot tell (`notre compute show` prints the same three).
     ...(machine.forkedFrom === undefined ? [] : [`forked from ${machine.forkedFrom}`]),
     ...(isolation === undefined ? [] : [`isolation ${isolation.kind} (${isolation.via})`]),
     ...(isolation?.warning === null || isolation?.warning === undefined ? [] : [`warning ${isolation.warning}`]),
@@ -83,7 +83,7 @@ const detailText = (output: Schema.Json): string => {
 
 /**
  * The machines this installation provisioned and the providers it can provision with (`plans/work/ui-parity.md`, rank 8).
- * Read-only: provisioning and releasing spend money or machine time and stay on `mao compute provision|release`, so the
+ * Read-only: provisioning and releasing spend money or machine time and stay on `notre compute provision|release`, so the
  * screen offers no key for them. `d` reads one machine.
  */
 const computeScreen: ScreenSpec = {

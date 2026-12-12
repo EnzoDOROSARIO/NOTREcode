@@ -8,7 +8,7 @@ import { EditorId } from './editors.ts'
 export const HostOpenOptions = Schema.Struct({
   editor: Schema.optionalKey(EditorId).annotate({
     description:
-      'The editor the header’s Open button uses, by its id (`mao host editors` lists them). Without it, the last editor opened is the preferred one.',
+      'The editor the header’s Open button uses, by its id (`notre host editors` lists them). Without it, the last editor opened is the preferred one.',
   }),
   /** Where macOS app bundles live, for a server whose PATH holds none. Default `/Applications` and `~/Applications`. */
   applicationsDirs: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({

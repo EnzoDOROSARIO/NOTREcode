@@ -52,7 +52,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
       {
         key: 'empty',
         label: 'No saved prompt yet',
-        detail: 'press s to write one, or run `mao tool prompts.save text="…"`',
+        detail: 'press s to write one, or run `notre tool prompts.save text="…"`',
         section: '',
         data: { id: '', revision: '' },
       },

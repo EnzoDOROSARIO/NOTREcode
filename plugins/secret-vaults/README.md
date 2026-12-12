@@ -3,13 +3,13 @@
 Read `secret:ALIAS` from the vault CLIs this machine already has: the user's `secret` CLI, 1Password (`op`), Bitwarden
 (`bw`), pass and Doppler. **Off by default, and read-only in v1**: the plugin detects each CLI, checks that it is
 unlocked or signed in, and reads only the aliases you map to a vault item. It never writes or deletes a vault item, so
-`mao secrets set` still stores a pasted key in the OS keyring or the plain 0600 file (`secret-stores`).
+`notre secrets set` still stores a pasted key in the OS keyring or the plain 0600 file (`secret-stores`).
 
 Enable it, then map one alias per vault item:
 
 ```sh
-mao plugins enable secret-vaults
-mao config set secret-vaults.op '{"items":{"ANTHROPIC_API_KEY":"op://maocode/anthropic/api-key"}}'
+notre plugins enable secret-vaults
+notre config set secret-vaults.op '{"items":{"ANTHROPIC_API_KEY":"op://maocode/anthropic/api-key"}}'
 ```
 
 The resolution chain is still environment first: `NOTRECODE_SECRET_ANTHROPIC_API_KEY` wins over the vault, a locked
@@ -31,7 +31,7 @@ OS keyring (10) and the plain file (90).
 
 ## Locked, missing, unsupported
 
-Every row in `mao secrets backends` answers with the one command that fixes it, for this OS:
+Every row in `notre secrets backends` answers with the one command that fixes it, for this OS:
 
 | Backend      | Unlock / sign in                                       | Install: macOS / Linux / Windows                                                                           |
 | ------------ | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
@@ -42,7 +42,7 @@ Every row in `mao secrets backends` answers with the one command that fixes it, 
 | `doppler`    | `doppler login`                                        | `brew install dopplerhq/cli/doppler` / Doppler install script / `winget install doppler.doppler`           |
 
 A server that starts from a shell without the vault's session sees it **locked**, even when your interactive shell is
-unlocked: start `mao serve` from the shell where the unlock command ran (`BW_SESSION` exported, `op signin` evaluated,
+unlocked: start `notre serve` from the shell where the unlock command ran (`BW_SESSION` exported, `op signin` evaluated,
 gpg-agent available). That is what the `next` command on each row says.
 
 ## Settings

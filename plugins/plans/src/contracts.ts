@@ -227,7 +227,7 @@ export type PlansError = typeof PlansError.Type
 
 const Target = {
   id: Schema.optionalKey(Schema.NonEmptyString).annotate({
-    description: 'The full id, or any unique prefix of at least 8 characters that `mao plans list` prints.',
+    description: 'The full id, or any unique prefix of at least 8 characters that `notre plans list` prints.',
   }),
   threadId: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'Defaults to the calling thread.' }),
 }

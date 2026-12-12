@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { maoCli, openSession, openThreads, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { notreCli, openSession, openThreads, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
 import { writeScreenshotReported } from './screenshot-write.ts'
 
 /**
@@ -38,9 +38,9 @@ describe('web: the phone tab switcher’s long-press menu', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const { open, pageErrors, home } = yield* openSession('[]')
-          const created = yield* maoCli(home, ['threads', 'new', 'Release notes'])
+          const created = yield* notreCli(home, ['threads', 'new', 'Release notes'])
           // A thread with a message is listed (an empty one folds under Empty drafts).
-          yield* maoCli(home, ['threads', 'send', created.split('\n')[0]?.trim() ?? '', 'Draft the notes.'])
+          yield* notreCli(home, ['threads', 'send', created.split('\n')[0]?.trim() ?? '', 'Draft the notes.'])
           const page = yield* open(phone)
           const shot = (name: string) =>
             Effect.gen(function* () {

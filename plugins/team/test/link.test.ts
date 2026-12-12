@@ -101,7 +101,7 @@ describe('joining a team by link', () => {
         const refused = yield* Effect.exit(b.kernel.invoke(teamJoin, { link: linked.link }).pipe(as(bob)))
         assert.isTrue(Exit.isFailure(refused))
         assert.include(JSON.stringify(refused), 'forbidden')
-        assert.include(JSON.stringify(refused), 'mao team invite', 'the refusal carries the command that unblocks it')
+        assert.include(JSON.stringify(refused), 'notre team invite', 'the refusal carries the command that unblocks it')
         assert.lengthOf(yield* b.kernel.invoke(teamList, {}).pipe(as(bob)), 0, 'the joiner stored no roster')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
@@ -121,10 +121,10 @@ describe('joining a team by link', () => {
         assert.isTrue(Exit.isFailure(notATeam))
         assert.include(JSON.stringify(notATeam), 'invalid')
 
-        const noUrl = yield* Effect.exit(a.kernel.invoke(teamJoin, { link: 'mao://did:key:z6MkFakey/team/abc' }).pipe(as(alice)))
+        const noUrl = yield* Effect.exit(a.kernel.invoke(teamJoin, { link: 'notre://did:key:z6MkFakey/team/abc' }).pipe(as(alice)))
         assert.isTrue(Exit.isFailure(noUrl), 'a link with no owner url reaches nobody, so it is refused before the call')
 
-        const both = yield* Effect.exit(a.kernel.invoke(teamJoin, { url: a.url, code: 'mt_x', link: 'mao://did:key:z6MkFakey/team/abc' }).pipe(as(alice)))
+        const both = yield* Effect.exit(a.kernel.invoke(teamJoin, { url: a.url, code: 'mt_x', link: 'notre://did:key:z6MkFakey/team/abc' }).pipe(as(alice)))
         assert.isTrue(Exit.isFailure(both), 'exactly one of a link or a url with a code')
 
         const neither = yield* Effect.exit(a.kernel.invoke(teamJoin, {}).pipe(as(alice)))
@@ -135,7 +135,7 @@ describe('joining a team by link', () => {
 })
 
 describe('a team link', () => {
-  const team = 'mao://z6MkFooBar/team/2a3b4c'
+  const team = 'notre://z6MkFooBar/team/2a3b4c'
   const url = 'http://127.0.0.1:7341'
 
   it('round-trips the team and the address it reaches, and refuses the shapes that name one of them only', () => {
@@ -145,7 +145,7 @@ describe('a team link', () => {
 
     // Whitespace from a copy-paste is not a broken link; a missing half is.
     assert.strictEqual(Result.getOrThrow(TeamLink.parse(`  ${team}?at=${url}  `)).team, team)
-    for (const broken of [team, `${team}?at=`, `${team}?at=not a url`, `mao://z6MkFooBar/thread/2a3b4c?at=${url}`, 'https://example.com/team/2a3b4c']) {
+    for (const broken of [team, `${team}?at=`, `${team}?at=not a url`, `notre://z6MkFooBar/thread/2a3b4c?at=${url}`, 'https://example.com/team/2a3b4c']) {
       const refused = TeamLink.parse(broken)
       assert.isTrue(Result.isFailure(refused), broken)
       assert.strictEqual(Result.getOrThrow(Result.flip(refused)).reason, 'invalid', broken)

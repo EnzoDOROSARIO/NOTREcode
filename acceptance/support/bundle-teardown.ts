@@ -3,7 +3,7 @@ import { Config, Effect, FileSystem, Option, Path } from 'effect'
 import { buildRunBundle } from '../test/support/bundle.ts'
 
 /**
- * The acceptance run's one `mao` bundle is built here, before any test file starts, and removed when the run ends.
+ * The acceptance run's one `notre` bundle is built here, before any test file starts, and removed when the run ends.
  *
  * Both halves need `NOTRECODE_ACCEPTANCE_RUN`, which `vitest.config.ts` puts on this process's env as well as on every
  * worker's: `vitest.config.ts`'s `test.env` reaches the workers only, so a teardown that read it alone found nothing and

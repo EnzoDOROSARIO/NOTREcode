@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { maoCli, openSession, platform, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
+import { notreCli, openSession, platform, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
 import { pairedTools } from './paired-page.ts'
 
 /**
@@ -131,10 +131,10 @@ describe('web: a long thread', () => {
         Effect.gen(function* () {
           const { paths, open, pageErrors, home } = yield* openSession('[]')
           const imported = yield* Schema.decodeEffect(Imported)(
-            yield* maoCli(home, ['ops', 'run', 'threads.import', JSON.stringify({ document: exported(postedUntil), asNew: true }), '--json']),
+            yield* notreCli(home, ['ops', 'run', 'threads.import', JSON.stringify({ document: exported(postedUntil), asNew: true }), '--json']),
           )
           const listed = yield* Schema.decodeEffect(Listed)(
-            yield* maoCli(home, ['ops', 'run', 'messages.list', JSON.stringify({ thread: imported.id, order: 'asc', limit: 3 }), '--json']),
+            yield* notreCli(home, ['ops', 'run', 'messages.list', JSON.stringify({ thread: imported.id, order: 'asc', limit: 3 }), '--json']),
           )
           for (const viewport of viewports) {
             const page = yield* open(viewport)

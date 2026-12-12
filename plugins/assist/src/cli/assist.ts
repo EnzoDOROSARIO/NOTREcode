@@ -35,13 +35,13 @@ import {
 import type { AssistSessionSummary } from '../sessions.ts'
 
 /**
- * `mao assist`: the helper's side of a help session someone else hosts.
+ * `notre assist`: the helper's side of a help session someone else hosts.
  *
  * The helper runs it on their own machine when the person who needs help has nothing installed: `assist` mints a peer
  * pairing, prints one self-verifying line the host pastes into a terminal, waits for the host to deliver its pairing
  * link, then becomes a device of that host for the session. It keeps what it needs for the session — the device
  * credentials and the granted tool list — in one 0600 file under the helper's home (never printed, never in config), so
- * `mao assist list` shows it and `mao assist mcp <session>` serves its tools to any agent. Both go away when it ends.
+ * `notre assist list` shows it and `notre assist mcp <session>` serves its tools to any agent. Both go away when it ends.
  */
 
 export interface AssistInviteOptions {
@@ -70,7 +70,7 @@ const requireRelay = (caller: CallerShape) =>
     if ((yield* settingOf(caller, 'relay.enabled')) !== true)
       return yield* failure(
         'the relay is not enabled in this installation',
-        'A helper mints its invite on its own relay: enable it (`mao plugins enable relay`) and set relay.url (`mao config set relay.url wss://…`), then run mao assist again.',
+        'A helper mints its invite on its own relay: enable it (`notre plugins enable relay`) and set relay.url (`notre config set relay.url wss://…`), then run notre assist again.',
       )
     const settings = yield* relayOptionsOf(caller)
     const url = Option.getOrUndefined(Option.flatMap(settings, values => Option.fromUndefinedOr(values.url)))
@@ -78,7 +78,7 @@ const requireRelay = (caller: CallerShape) =>
     if (url === undefined || appUrl === undefined)
       return yield* failure(
         'relay.url and relay.appUrl are not set',
-        'Set them with `mao config set relay.url wss://…` and `mao config set relay.appUrl https://…`, or deploy the relay (deploy/README.md).',
+        'Set them with `notre config set relay.url wss://…` and `notre config set relay.appUrl https://…`, or deploy the relay (deploy/README.md).',
       )
     return { url, appUrl }
   })
@@ -91,7 +91,7 @@ const releaseSums = (releaseUrl: string) =>
       Effect.mapError(() =>
         failure(
           `could not read SHA256SUMS from ${base}`,
-          'The one-liner embeds the hashes, so `mao assist` reads them once: check that this machine is online, or set assist.releaseBaseUrl / pass --release-url.',
+          'The one-liner embeds the hashes, so `notre assist` reads them once: check that this machine is online, or set assist.releaseBaseUrl / pass --release-url.',
         ),
       ),
     )
@@ -109,7 +109,7 @@ const releaseSums = (releaseUrl: string) =>
         Effect.fail(
           failure(
             `${base}/SHA256SUMS does not list the four release binaries`,
-            'Point --release-url at a `mao` release with darwin-arm64, darwin-x64, linux-x64 and linux-arm64 assets and their SHA256SUMS.',
+            'Point --release-url at a `notre` release with darwin-arm64, darwin-x64, linux-x64 and linux-arm64 assets and their SHA256SUMS.',
           ),
         ),
       onSome: Effect.succeed,
@@ -197,7 +197,7 @@ const assistInvite = (options: AssistInviteOptions, deliveries: Queue.Queue<Assi
         Deferred.await(serveFailed).pipe(
           Effect.flatMap(message =>
             Effect.fail(
-              failure(`the relay host stopped: ${message}`, 'Check that the relay is reachable from here (`mao relay status`), then run mao assist again.'),
+              failure(`the relay host stopped: ${message}`, 'Check that the relay is reachable from here (`notre relay status`), then run notre assist again.'),
             ),
           ),
         ),
@@ -235,7 +235,7 @@ const assistInvite = (options: AssistInviteOptions, deliveries: Queue.Queue<Assi
       `session live on ${paired.installation} (${delivery.scope}, ${delivery.minutes} min). Their screen should show code ${paired.sas}: compare it, then answer on their machine. Every call this session makes is logged there; their changes ask them first.`,
     )
     yield* out.status(
-      `\`mao assist mcp ${sessionId}\` serves exactly the ${delivery.tools.length} operations they granted to an MCP client; \`mao assist list\` shows this session; q then Enter ends it here.`,
+      `\`notre assist mcp ${sessionId}\` serves exactly the ${delivery.tools.length} operations they granted to an MCP client; \`notre assist list\` shows this session; q then Enter ends it here.`,
     )
     yield* waitForStop
   })
@@ -258,7 +258,7 @@ const remaining = (session: AssistSessionSummary, now: number) =>
 /** Whether the host still admits it: a session with no expiry runs until either side stops it. */
 const liveness = (session: AssistSessionSummary, now: number) => (session.expiresAt === null || session.expiresAt > now ? 'live' : 'expired')
 
-/** `mao assist list`: the live sessions, from the files their own sessions keep. */
+/** `notre assist list`: the live sessions, from the files their own sessions keep. */
 const assistList = () =>
   Effect.gen(function* () {
     const out = yield* Output
@@ -271,7 +271,7 @@ const assistList = () =>
         ? Effect.forEach(
             presentation.emptyState({
               subject: 'no live help sessions',
-              next: { command: 'mao assist', why: 'starts one; it removes its credentials when it ends' },
+              next: { command: 'notre assist', why: 'starts one; it removes its credentials when it ends' },
             }),
             line => out.line(line),
             { discard: true },
@@ -284,7 +284,7 @@ const assistList = () =>
               ...sessions.map(session => [session.name, session.scope, remaining(session, now), liveness(session, now), session.sessionId]),
             ]))
               yield* out.line(line)
-            yield* out.status('next: mao assist mcp <session> — serves exactly the operations its host granted to an MCP client')
+            yield* out.status('next: notre assist mcp <session> — serves exactly the operations its host granted to an MCP client')
           }),
     )
   })
@@ -298,7 +298,7 @@ const closedStdin = (cause: Cause.Cause<unknown>) =>
   Cause.hasInterruptsOnly(cause) && cause.reasons.every(reason => Context.getOrUndefined(Cause.reasonAnnotations(reason), Runtime.InterruptExitCode) === 0)
 
 /**
- * `mao assist mcp <session>`: the host's granted operations as an MCP server on stdin/stdout. The session file is the
+ * `notre assist mcp <session>`: the host's granted operations as an MCP server on stdin/stdout. The session file is the
  * only source of tool names and of the device credential, so a name the host did not grant is not listed, and the host's
  * refusal of one call is an MCP error result, never a silent success.
  */
@@ -309,7 +309,7 @@ const assistMcp = (options: { readonly session: string }) =>
     if (Option.isNone(record))
       return yield* failure(
         `no live help session ${options.session}`,
-        'Run `mao assist list`; a session removes its credentials when it ends, so start a new one with `mao assist` if the list is empty.',
+        'Run `notre assist list`; a session removes its credentials when it ends, so start a new one with `notre assist` if the list is empty.',
       )
     const session = record.value
     // The transport interrupts the fiber that built it (the one reading stdin), so the server gets its own fiber: its EOF
@@ -329,7 +329,7 @@ const assistMcp = (options: { readonly session: string }) =>
 const noFields = Schema.Struct({})
 
 /**
- * What `mao assist` needs booted before it can mint anything: the plugin that delivers the host's pairing into this
+ * What `notre assist` needs booted before it can mint anything: the plugin that delivers the host's pairing into this
  * session, and the queue the host's delivery lands in. Neither exists in a profile this command does not boot.
  */
 const prepareInvite = (): Effect.Effect<CliPreparation<Queue.Queue<AssistDelivery>>, never, PrepareServices> =>
@@ -339,7 +339,7 @@ const prepareInvite = (): Effect.Effect<CliPreparation<Queue.Queue<AssistDeliver
   })
 
 /**
- * `mao assist`: a contribution of `@maocode/assist`, so help, completion and the typo guard read it from the manifest and
+ * `notre assist`: a contribution of `@maocode/assist`, so help, completion and the typo guard read it from the manifest and
  * the module loads only when someone runs it. `list` and `mcp` are its subcommands, the two ways to use a live session.
  */
 export const assistCommand = defineCliCommand({
@@ -357,7 +357,7 @@ export const assistCommand = defineCliCommand({
     releaseUrl: Schema.optionalKey(
       Schema.String.annotate({
         description:
-          'Where the one-liner downloads `mao` and where this command reads SHA256SUMS: `assist.releaseBaseUrl` when set, else this version’s public mirror; this flag wins over both.',
+          'Where the one-liner downloads `notre` and where this command reads SHA256SUMS: `assist.releaseBaseUrl` when set, else this version’s public mirror; this flag wins over both.',
       }),
     ),
   }),
@@ -374,14 +374,14 @@ export const assistCommand = defineCliCommand({
     ),
 })
 
-/** `mao assist list`: a local read of the session files, so it declares no operations and no profile. */
+/** `notre assist list`: a local read of the session files, so it declares no operations and no profile. */
 export const assistListCommand = defineCliCommand({ args: noFields, flags: noFields, run: () => assistList() })
 
-/** `mao assist mcp <session>`: a stdio transport this process owns, not a kernel call. */
+/** `notre assist mcp <session>`: a stdio transport this process owns, not a kernel call. */
 export const assistMcpCommand = defineCliCommand({
   args: Schema.Struct({
     session: Schema.String.annotate({
-      description: 'The session id `mao assist` printed and `mao assist list` shows, e.g. sess_…',
+      description: 'The session id `notre assist` printed and `notre assist list` shows, e.g. sess_…',
     }),
   }),
   flags: noFields,

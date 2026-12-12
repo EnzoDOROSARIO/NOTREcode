@@ -178,7 +178,7 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
               Effect.mapError(error =>
                 failed(
                   `plugins.install refused the generated plugin: ${error.message}`,
-                  'Read the message: grant what it asks (--grant), or enable the plugin-manager built-in (mao plugins enable plugin-manager).',
+                  'Read the message: grant what it asks (--grant), or enable the plugin-manager built-in (notre plugins enable plugin-manager).',
                 ),
               ),
             )
@@ -191,7 +191,7 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
       const convertPolicies = (input: { readonly profile: string; readonly apply?: boolean | undefined; readonly confirm?: boolean | undefined }) =>
         Effect.gen(function* () {
           if (input.apply === true && input.confirm !== true)
-            return yield* failed('saving converted policies needs confirm: true', 'Preview first (`mao dsh policies <profile>`), then add --apply --confirm.')
+            return yield* failed('saving converted policies needs confirm: true', 'Preview first (`notre dsh policies <profile>`), then add --apply --confirm.')
           const row = yield* DshProfile.rowFor({ profile: input.profile, packageName: '@dshfiles/policies' })
           const converted = DshPolicies.convert(Option.match(row, { onNone: () => ({}), onSome: each => each.config }))
           const enabled = Option.match(row, { onNone: () => true, onSome: each => each.enabled })
@@ -206,7 +206,7 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
                   Effect.mapError(error =>
                     failed(
                       `policies.save refused "${rule.name}": ${error.message}`,
-                      'Enable the native plugin first (`mao plugins enable policies`); only a person may save policies.',
+                      'Enable the native plugin first (`notre plugins enable policies`); only a person may save policies.',
                     ),
                   ),
                 )
@@ -224,8 +224,8 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
               count === 0
                 ? `The profile configures no @dshfiles/policies rules${Option.isNone(row) ? ' (it has no row for the package)' : ''}: nothing to convert.`
                 : input.apply === true
-                  ? `Saved ${saved.length} native rule(s): \`mao policies list\` shows them, \`mao policies check <tool>\` tries one.`
-                  : `${count} rule(s) would become native policies. Nothing was saved: re-run with --apply --confirm (\`mao plugins enable policies\` first).`,
+                  ? `Saved ${saved.length} native rule(s): \`notre policies list\` shows them, \`notre policies check <tool>\` tries one.`
+                  : `${count} rule(s) would become native policies. Nothing was saved: re-run with --apply --confirm (\`notre plugins enable policies\` first).`,
           }
           return result
         }).pipe(Effect.withSpan('dsh policies convert'))
@@ -238,7 +238,7 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
           const policies = plugin === 'policies' && profile !== undefined ? yield* convertPolicies({ profile }) : null
           return {
             plugin,
-            hint: `maocode has a native ${plugin} plugin (\`mao plugins enable ${plugin}\`); this import keeps the DSH version running isolated.${policies === null ? '' : ` ${policies.hint.replace('re-run with --apply --confirm', `run \`mao dsh policies ${profile ?? ''} --apply --confirm\``)}`}`,
+            hint: `maocode has a native ${plugin} plugin (\`notre plugins enable ${plugin}\`); this import keeps the DSH version running isolated.${policies === null ? '' : ` ${policies.hint.replace('re-run with --apply --confirm', `run \`notre dsh policies ${profile ?? ''} --apply --confirm\``)}`}`,
             policies,
           }
         })
@@ -262,7 +262,7 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
           const directory = yield* generate({ pkg: inspected.pkg, spec: inspected.spec.value, record })
           if (input.dryRun === true) return { report: inspected.report, installed: null, ...port }
           const installed = yield* install({ directory, grant, enable: inspected.enabled })
-          const hint = `Imported as ${installed.id}: its operations are ${installed.id}.* on every channel (mao ${installed.id} --help); mao plugins disable ${installed.id} turns it off, mao dsh sync re-imports it after an upstream change.`
+          const hint = `Imported as ${installed.id}: its operations are ${installed.id}.* on every channel (notre ${installed.id} --help); notre plugins disable ${installed.id} turns it off, notre dsh sync re-imports it after an upstream change.`
           return { report: { ...inspected.report, hint }, installed: { id: installed.id, version: installed.version, directory }, ...port }
         }).pipe(Effect.withSpan('dsh plugin import'))
 
@@ -378,7 +378,7 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
                         { label: 'added', value: '{added|join:, }' },
                         { label: 'removed', value: '{removed|join:, }' },
                       ],
-                      empty: 'No DSH plugin is imported yet: mao dsh import <path>.',
+                      empty: 'No DSH plugin is imported yet: notre dsh import <path>.',
                     },
                   },
                   {

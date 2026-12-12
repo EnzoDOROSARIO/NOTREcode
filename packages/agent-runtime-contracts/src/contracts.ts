@@ -327,7 +327,7 @@ export class ExternalAgentFailure extends Schema.TaggedError<ExternalAgentFailur
 }) {}
 
 /**
- * The MCP server a wrapped CLI is handed for one turn: maocode itself, as `mao mcp serve` on stdio, so a turn on a
+ * The MCP server a wrapped CLI is handed for one turn: maocode itself, as `notre mcp serve` on stdio, so a turn on a
  * subscription route sees the same operations and configured MCP servers a native agent does (t3code's MCP gateway).
  * Each protocol writes it in its CLI's own config form.
  */
@@ -378,7 +378,7 @@ export interface ExternalProtocolArgs {
   readonly directories?: ReadonlyArray<string> | undefined
   /**
    * maocode's own MCP server for this turn; absent or null when the gateway is off or the turn runs on a worker, where
-   * `mao mcp serve` would reach another installation. A protocol whose CLI takes no MCP config ignores it.
+   * `notre mcp serve` would reach another installation. A protocol whose CLI takes no MCP config ignores it.
    */
   readonly mcpGateway?: McpGatewayServer | null
   /** The pictures the pending messages carry, for a protocol that sets `images`; absent or empty otherwise. */
@@ -454,7 +454,7 @@ export interface ExternalProtocol {
   readonly binary: string
   /**
    * The CLI versions whose output this protocol was recorded against (the captures its tests replay), oldest to newest:
-   * `harness.versions` and `mao doctor` say when the installed CLI is outside them. Absent: nothing was recorded.
+   * `harness.versions` and `notre doctor` say when the installed CLI is outside them. Absent: nothing was recorded.
    */
   readonly testedVersions?: ReadonlyArray<string>
   /** The complete argument list for one turn, including the prompt when the CLI takes it as an argument. */

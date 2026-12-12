@@ -7,7 +7,7 @@ import { mintOwnerLink, servedBundle, startServe } from './served-app.ts'
 
 /**
  * A file reference's card offers Show in Finder (owner 2026-12-04: "for now just show in finder"), on the owner's own
- * `mao serve` page at a loopback address: a click on the reference pins its card and puts the keyboard on the button.
+ * `notre serve` page at a loopback address: a click on the reference pins its card and puts the keyboard on the button.
  * The button is not pressed here, since it opens a real file manager window; `fs.reveal`'s refusals are proven in
  * `plugins/tools-core/test/reveal.test.ts`. `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/load-r13/<viewport>-05-file-card.png`.
  */
@@ -17,7 +17,7 @@ const viewports = [
   { name: 'phone', width: 390, height: 844, touch: true },
 ] as const
 
-const spawnMao = (options: { readonly bundle: string; readonly home: string; readonly cwd: string; readonly args: ReadonlyArray<string> }) =>
+const spawnNotre = (options: { readonly bundle: string; readonly home: string; readonly cwd: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     return yield* Effect.scoped(
@@ -36,7 +36,7 @@ const spawnMao = (options: { readonly bundle: string; readonly home: string; rea
           [child.stdout.pipe(Stream.decodeText, Stream.mkString), child.stderr.pipe(Stream.decodeText, Stream.mkString), child.exitCode],
           { concurrency: 'unbounded' },
         )
-        if (Number(exit) !== 0) return yield* Effect.die(new Error(`mao ${options.args.join(' ')} exited ${exit}: ${stderr}`))
+        if (Number(exit) !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${exit}: ${stderr}`))
         return stdout
       }),
     )
@@ -67,11 +67,11 @@ describe('web: a file reference shows its file in Finder', () => {
           const project = path.join(scratch, 'project')
           for (const directory of [home, path.join(project, 'docs')]) yield* fs.makeDirectory(directory, { recursive: true })
           yield* fs.writeFileString(path.join(project, 'docs', 'notes.md'), '# Notes\n')
-          const bundle = path.join(yield* servedBundle, 'mao.mjs')
+          const bundle = path.join(yield* servedBundle, 'notre.mjs')
           const serve = yield* Effect.acquireRelease(startServe({ bundle, home, cwd: project, env: {} }), ({ child }) => child.kill().pipe(Effect.ignore))
-          const created = yield* spawnMao({ bundle, home, cwd: project, args: ['threads', 'new', 'Notes'] })
+          const created = yield* spawnNotre({ bundle, home, cwd: project, args: ['threads', 'new', 'Notes'] })
           const threadId = created.split('\n')[0]?.trim() ?? ''
-          yield* spawnMao({ bundle, home, cwd: project, args: ['threads', 'send', threadId, 'Tidy @file:docs/notes.md please.'] })
+          yield* spawnNotre({ bundle, home, cwd: project, args: ['threads', 'send', threadId, 'Tidy @file:docs/notes.md please.'] })
 
           const browser = yield* Effect.acquireRelease(
             Effect.promise(() => chromium.launch()),
@@ -108,7 +108,7 @@ describe('web: a file reference shows its file in Finder', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      // Justified: one served bundle (shared per run), a `mao serve`, two CLI commands and two pages.
+      // Justified: one served bundle (shared per run), a `notre serve`, two CLI commands and two pages.
       180_000,
     )
   })

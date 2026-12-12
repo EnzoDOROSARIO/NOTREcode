@@ -28,7 +28,7 @@ export const ActivityEntry = Schema.Struct({
   detail: Schema.NullOr(Schema.String),
   thread: Schema.NullOr(Schema.String),
   project: Schema.NullOr(Schema.String),
-  /** The command that digs in (`mao runs show <id>`), or null when the owner has no deeper read. */
+  /** The command that digs in (`notre runs show <id>`), or null when the owner has no deeper read. */
   inspect: Schema.NullOr(Schema.String),
 })
 export type ActivityEntry = typeof ActivityEntry.Type

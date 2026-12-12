@@ -98,7 +98,7 @@ describe('goal rules', () => {
 
   it('renders goals for the CLI, the TUI and the palette', () => {
     assert.deepStrictEqual(renderOf('goals.get', { goal: null, events: [] }), [
-      'no goal on this thread; `mao goals create <thread> --objective "…"` starts one.',
+      'no goal on this thread; `notre goals create <thread> --objective "…"` starts one.',
     ])
     assert.deepStrictEqual(renderOf('goals.get', { goal, events: [{ seq: 1, at: 0, kind: 'created', by: 'alice', detail: 'Ship the release notes.' }] }), [
       `goal ${goal.id} · paused · round 4/20 · idle 3`,

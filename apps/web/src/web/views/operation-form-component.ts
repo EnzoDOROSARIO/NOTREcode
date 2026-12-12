@@ -59,7 +59,7 @@ export class LoadTool extends Command.Service<LoadTool>()('operation-form/LoadTo
           Effect.map(tools => {
             const tool = tools[0]
             return tool === undefined
-              ? OperationFormMessage.Failed({ message: `${operation} is not an operation of this installation: run \`mao ops list\` to see them.` })
+              ? OperationFormMessage.Failed({ message: `${operation} is not an operation of this installation: run \`notre ops list\` to see them.` })
               : OperationFormMessage.Loaded({ tool })
           }),
           Effect.catch(error => Effect.succeed(OperationFormMessage.Failed({ message: describeError(error) }))),

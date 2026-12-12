@@ -38,7 +38,7 @@ const asTeamFailure = (operation: string, error: PeerError | InvokeError | Opera
         failure(
           'unreachable',
           `${operation} is not served there: ${JSON.stringify(error.error).slice(0, 300)}`,
-          'That installation must load membership (@maocode/members) and answer join requests, or ask an admin of the organization to add you (mao members add).',
+          'That installation must load membership (@maocode/members) and answer join requests, or ask an admin of the organization to add you (notre members add).',
         ),
       onSome: refused => refused,
     })
@@ -51,7 +51,7 @@ const asTeamFailure = (operation: string, error: PeerError | InvokeError | Opera
       return failure(
         'forbidden',
         `${operation} was refused: ${error.reason}`,
-        error.hint ?? 'Only an owner or admin of the organization answers a join request; ask one to run `mao members requests <org>` there.',
+        error.hint ?? 'Only an owner or admin of the organization answers a join request; ask one to run `notre members requests <org>` there.',
       )
     case 'InvalidInput':
       return failure('invalid', error.message, error.hint ?? 'Check the organization id and the owner url, then retry.')

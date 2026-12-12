@@ -49,7 +49,7 @@ const closed = (reason: string) =>
   new PortalChannelClosed({
     reason,
     message: reason,
-    hint: 'Reconnect the portal: open it again from the thread, or run `mao portals attach` with its link.',
+    hint: 'Reconnect the portal: open it again from the thread, or run `notre portals attach` with its link.',
   })
 
 const refused = (reason: string) =>

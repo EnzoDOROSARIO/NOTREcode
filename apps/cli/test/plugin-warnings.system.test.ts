@@ -42,7 +42,7 @@ describe('a plugin file that throws on import', () => {
           yield* fs.makeDirectory(work)
           yield* fs.writeFileString(path.join(home, 'plugins', 'broken.plugin.ts'), brokenPlugin)
           // The source entry, not a bundle: this pins where the process writes each stream, not how it was built.
-          const mao = (args: ReadonlyArray<string>) =>
+          const notre = (args: ReadonlyArray<string>) =>
             runChild({
               command: globalThis.process.execPath,
               args: [path.join(project, 'apps/cli/src/main.ts'), ...args],
@@ -51,7 +51,7 @@ describe('a plugin file that throws on import', () => {
             })
 
           // A read that boots no plugin host: no command may answer with a log line in front of its JSON.
-          const listed = yield* mao(['ops', 'list', '--json'])
+          const listed = yield* notre(['ops', 'list', '--json'])
           assert.strictEqual(listed.exitCode, 0, listed.stderr)
           assert.includeMembers(
             decoded(readOperations, listed).map(operation => operation.id),
@@ -61,7 +61,7 @@ describe('a plugin file that throws on import', () => {
 
           // A command that does boot the plugin host, so the broken file is read: its result is JSON, and the warning
           // lands on stderr carrying what the file did and the recovery.
-          const booted = yield* mao(['op', 'run', 'threads.list', '--json'])
+          const booted = yield* notre(['op', 'run', 'threads.list', '--json'])
           assert.strictEqual(booted.exitCode, 0, booted.stderr)
           decoded(readThreads, booted)
           assert.notInclude(booted.stdout, warningLine, 'the plugin-load warning reached stdout')
@@ -70,7 +70,7 @@ describe('a plugin file that throws on import', () => {
           assert.include(booted.stderr, 'Fix the plugin file', 'the warning carries no recovery')
 
           // `--quiet` drops human success output, never a diagnostic: stdout stays data, stderr keeps the warning.
-          const quiet = yield* mao(['op', 'run', 'threads.list', '--json', '--quiet'])
+          const quiet = yield* notre(['op', 'run', 'threads.list', '--json', '--quiet'])
           assert.strictEqual(quiet.exitCode, 0, quiet.stderr)
           decoded(readThreads, quiet)
           assert.include(quiet.stderr, warningLine, '--quiet swallowed the warning')

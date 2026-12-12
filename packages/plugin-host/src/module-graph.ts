@@ -40,7 +40,7 @@ export interface ModuleGraphOptions {
   readonly cacheDir: string
   /**
    * Runs every bare import (`@maocode/kernel`, `effect`, another workspace package) through Node's own loader, so the graph
-   * re-reads only the files under `root` and shares every other module with the process. `mao serve --hot` sets it: a
+   * re-reads only the files under `root` and shares every other module with the process. `notre serve --hot` sets it: a
    * built-in package must reach the same kernel and Effect instances the server runs, and Vite would otherwise inline a
    * linked workspace package into a second copy.
    */

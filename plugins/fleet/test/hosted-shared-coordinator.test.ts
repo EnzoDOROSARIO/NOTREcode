@@ -27,7 +27,7 @@ describe('a hosted coordinator shared across plugin values', () => {
     () =>
       live(
         Effect.gen(function* () {
-          // What `mao config set fleet.listen '<the port it already holds>'` does: a new plugin value, same listener.
+          // What `notre config set fleet.listen '<the port it already holds>'` does: a new plugin value, same listener.
           const options = { listen: { host: '127.0.0.1', port: 0 }, leaseTtlMs: 10_000, heartbeatMs: 1_000 }
           const kernel = yield* makeKernel([hostedTestFleetPlugin(options)])
           const enrollment = yield* kernel.invoke(fleetEnroll, {})

@@ -148,7 +148,7 @@ export const ForgeSelection = {
       return Effect.fail(
         refused(
           `The origin host ${remote.host} is not a forge this installation publishes to.`,
-          `Name that host GitLab API in the setting (\`mao config set workspace.pullRequests.apiBase https://${remote.host}/api/v4\`), then retry: GitHub and gitlab.com need no setting.`,
+          `Name that host GitLab API in the setting (\`notre config set workspace.pullRequests.apiBase https://${remote.host}/api/v4\`), then retry: GitHub and gitlab.com need no setting.`,
         ),
       )
     }),
@@ -173,16 +173,16 @@ export const pullRequestContributions = (deps: PullRequestDependencies): Readonl
 
   const off = refused(
     'Pull request publishing is off: this installation configures no forge token reference.',
-    'Turn it on with `mao config set workspace.pullRequests.secret secret:GITHUB` (the alias, never the token itself), then retry.',
+    'Turn it on with `notre config set workspace.pullRequests.secret secret:GITHUB` (the alias, never the token itself), then retry.',
   )
 
   /** A workspace read failure as a refusal naming one next step. */
   const refusalOf = (thread: string) => (error: ForgeError) =>
     error._tag === 'WorkspaceNotFound'
-      ? refused(`Thread ${thread} has no workspace to publish.`, 'Create one (`mao workspaces create <project>`), then retry.')
+      ? refused(`Thread ${thread} has no workspace to publish.`, 'Create one (`notre workspaces create <project>`), then retry.')
       : error._tag === 'WorkspaceMissingDirectory'
-        ? refused(`The workspace directory of thread ${thread} is gone.`, 'Recreate it (`mao workspaces create <project>`), then retry.')
-        : refused('The workspace could not be read.', 'Run `mao workspaces status` in the thread to see why, then retry.')
+        ? refused(`The workspace directory of thread ${thread} is gone.`, 'Recreate it (`notre workspaces create <project>`), then retry.')
+        : refused('The workspace could not be read.', 'Run `notre workspaces status` in the thread to see why, then retry.')
 
   /** The workspace inspection, with its own errors turned into refusals that name one next step. */
   const inspectOf = (thread: string, workspace: Workspace) =>
@@ -220,7 +220,7 @@ export const pullRequestContributions = (deps: PullRequestDependencies): Readonl
       if ((multi && member === undefined) || (!multi && repository !== undefined)) {
         const members = workspace.repos.map(repo => repo.name).join(', ')
         const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
-        const retry = `mao workspaces pr open ${quote(thread)} --repository ${quote(workspace.repos[0]?.name ?? '<member>')} --title ${quote(title ?? '<title>')} --confirm`
+        const retry = `notre workspaces pr open ${quote(thread)} --repository ${quote(workspace.repos[0]?.name ?? '<member>')} --title ${quote(title ?? '<title>')} --confirm`
         return yield* Effect.fail(
           refused(
             multi ? `This thread workspace spans several repositories: ${members}.` : 'This workspace has no member repositories.',
@@ -266,7 +266,7 @@ export const pullRequestContributions = (deps: PullRequestDependencies): Readonl
             return yield* Effect.fail(
               refused(
                 'The workspace has uncommitted changes.',
-                'Snapshot them first (`mao workspaces snapshot --message <text>`), then retry: a pull request publishes committed work only.',
+                'Snapshot them first (`notre workspaces snapshot --message <text>`), then retry: a pull request publishes committed work only.',
               ),
             )
           const head = input.head ?? inspection.branch

@@ -7,10 +7,10 @@ export const SshHost = Schema.Struct({
   region: Schema.optionalKey(Schema.String),
   /**
    * The worker command on the host, as shell words; `{url}` becomes the coordinator URL. Default
-   * `["mao", "worker", "join", "{url}"]`; the adapter appends `--id`, `--home`, `--slots`, `--tools`, `--labels`.
+   * `["notre", "worker", "join", "{url}"]`; the adapter appends `--id`, `--home`, `--slots`, `--tools`, `--labels`.
    */
   workerCommand: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
-  /** A shell line run once per machine before the worker starts (installing `mao`, warming a cache). */
+  /** A shell line run once per machine before the worker starts (installing `notre`, warming a cache). */
   installCommand: Schema.optionalKey(Schema.String),
   /** Where machine directories go on the host. Default `.maocode-compute` under the login directory. */
   homeRoot: Schema.optionalKey(Schema.String),

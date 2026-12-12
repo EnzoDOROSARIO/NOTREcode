@@ -50,7 +50,7 @@ export const hostOpen = defineOperation({
     thread: Schema.String.annotate({ description: 'The thread whose workspace folder opens (its JJ workspace, else its project).' }),
     editor: Schema.optionalKey(
       EditorId.annotate({
-        description: 'The editor to open it in, one `mao host editors` lists (vscode, cursor, zed, idea, file-manager…); default: the preferred one.',
+        description: 'The editor to open it in, one `notre host editors` lists (vscode, cursor, zed, idea, file-manager…); default: the preferred one.',
       }),
     ),
     path: Schema.optionalKey(Schema.String.annotate({ description: 'A file or folder inside the workspace, relative to its root; defaults to the root.' })),
@@ -69,7 +69,7 @@ export const hostWhere = defineOperation({
   kind: 'query',
   description:
     "Where a thread works: the machine maocode runs on (its name as the OS reports it, null when unknown), the thread's folder (its JJ workspace, else its project) with the name a person reads it by (\"<project> own workspace\" for a thread's own workspace, else its last segment), and the editor Open in editor would use. What the context column's Where card shows. Read-only: it starts nothing.",
-  input: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id, as `mao threads list` prints it.' }) }),
+  input: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it.' }) }),
   output: Schema.Struct({
     machine: Schema.NullOr(Schema.String),
     /** The absolute folder every file and shell tool of the thread resolves against. */

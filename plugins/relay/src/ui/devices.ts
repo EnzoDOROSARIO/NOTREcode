@@ -94,7 +94,7 @@ const loadWith = (client: Context.Service.Shape<typeof KernelClient>) =>
       onSuccess: message => message,
       onFailure: error =>
         DevicesMessage.Failed({
-          message: `${describeError(error)} Paired devices are listed for this installation's owner or an admin; \`mao devices list\` reads them from a terminal.`,
+          message: `${describeError(error)} Paired devices are listed for this installation's owner or an admin; \`notre devices list\` reads them from a terminal.`,
         }),
     }),
   )
@@ -343,7 +343,7 @@ const styles = {
   }),
 }
 
-/** The pairing preset a grant entry stands for, named as a standing: `mao pair --scope` offers view, drive, ui and admin. */
+/** The pairing preset a grant entry stands for, named as a standing: `notre pair --scope` offers view, drive, ui and admin. */
 const grantNames = new Map([
   ['@default', 'drive access'],
   ['@ui', 'ui access'],
@@ -414,10 +414,10 @@ const deviceRow = DevicesDef.fragment((h, model: Model, device: Device) => {
             h.code
               .class(styles.code)
               .attr('data-command', 'confirm')
-              .children(`mao devices confirm ${device.id} --code ${device.sas ?? ''}`),
+              .children(`notre devices confirm ${device.id} --code ${device.sas ?? ''}`),
             Button(h, {
               props: { type: 'button', disabled: model.busy },
-              onPress: DevicesMessage.CopyText({ key: device.id, text: `mao devices confirm ${device.id} --code ${device.sas ?? ''}` }),
+              onPress: DevicesMessage.CopyText({ key: device.id, text: `notre devices confirm ${device.id} --code ${device.sas ?? ''}` }),
             })
               .attr('data-device-action', 'copy-confirm')
               .attr('aria-label', 'Copy confirm command')
@@ -454,8 +454,8 @@ export const DevicesNoDeps = DevicesDef.make({
           h.p.class(settingsNote).children('No device is paired yet.'),
           h.p.class(settingsNote).children('Keep this installation reachable first:'),
           h.div.class(styles.commandRow).children(
-            h.code.class(styles.code).children('mao serve'),
-            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DevicesMessage.CopyText({ key: 'serve', text: 'mao serve' }) })
+            h.code.class(styles.code).children('notre serve'),
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DevicesMessage.CopyText({ key: 'serve', text: 'notre serve' }) })
               .attr('data-device-action', 'copy-serve')
               .attr('aria-label', 'Copy serve command')
               .class(classes(buttonClasses.secondarySm, styles.phoneButton))
@@ -463,8 +463,8 @@ export const DevicesNoDeps = DevicesDef.make({
           ),
           h.p.class(settingsNote).children('Then pair one from this machine and scan the QR code with your phone:'),
           h.div.class(styles.commandRow).children(
-            h.code.class(styles.code).children('mao pair'),
-            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DevicesMessage.CopyText({ key: 'pair', text: 'mao pair' }) })
+            h.code.class(styles.code).children('notre pair'),
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DevicesMessage.CopyText({ key: 'pair', text: 'notre pair' }) })
               .attr('data-device-action', 'copy-pair')
               .attr('aria-label', 'Copy pair command')
               .class(classes(buttonClasses.secondarySm, styles.phoneButton))

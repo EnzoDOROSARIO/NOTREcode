@@ -33,7 +33,7 @@ export const ImportRow = Schema.Struct({
   action: Schema.Literals(['home', 'secret', 'skipped', 'conflict']),
   /** The account kind it becomes, or null when it stays behind. */
   kind: Schema.NullOr(Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe', 'api'])),
-  /** The account id (`mao accounts list` shows it): the source id itself, so a route naming it names the same account. */
+  /** The account id (`notre accounts list` shows it): the source id itself, so a route naming it names the same account. */
   account: Schema.NullOr(Schema.String),
   /** The absolute official CLI home it attaches, or the `secret:ALIAS` it binds. */
   target: Schema.NullOr(Schema.String),

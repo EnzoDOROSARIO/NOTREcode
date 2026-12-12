@@ -6,7 +6,7 @@ import { Socket } from 'effect/socket'
 import { runCliIn, scratch, startCli, type Scratch } from './harness.ts'
 
 /**
- * `mao fleet workers` prints the architecture each worker advertised, in its platform cell: `linux arm64` for a worker
+ * `notre fleet workers` prints the architecture each worker advertised, in its platform cell: `linux arm64` for a worker
  * that sent one, `linux —` for a worker from before the field, which reports `unknown` and must not be guessed at from
  * its name or its platform. The `--json` result is the operation's own shape, so the same value is readable there.
  *
@@ -91,7 +91,7 @@ const assertFitsColumns = (text: string, dirs: Scratch) => {
   for (const line of text.split('\n')) assert.isAtMost(line.length, 80, `${line} is ${line.length} cells wide, and the table is laid out for 80 (${dirs.root})`)
 }
 
-describe('mao fleet workers architecture', () => {
+describe('notre fleet workers architecture', () => {
   live(
     'distinguishes arm64, x64 and unknown',
     () =>
@@ -109,10 +109,10 @@ describe('mao fleet workers architecture', () => {
         const server = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], env })
         const url = yield* server.nextLine
         yield* Effect.addFinalizer(() => server.stop)
-        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
+        const notre = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
 
         // `--port 0` picks a port, so every command names the server it is not configured with.
-        const enrolled = yield* mao(['fleet', 'enroll', '--json', '--remote-url', url])
+        const enrolled = yield* notre(['fleet', 'enroll', '--json', '--remote-url', url])
         assert.isTrue(enrolled.success, `${enrolled.failure?.message ?? ''}\n${enrolled.output}`)
         const { url: workerUrl, token } = decodeEnrollment(enrolled.stdout)
 
@@ -121,7 +121,7 @@ describe('mao fleet workers architecture', () => {
         yield* join({ url: workerUrl, hello: hello({ token, id: 'intel-1', arch: 'x64' }) })
         yield* join({ url: workerUrl, hello: hello({ token, id: 'arm-1', arch: 'arm64' }) })
 
-        const text = yield* mao(['fleet', 'workers', '--remote-url', url])
+        const text = yield* notre(['fleet', 'workers', '--remote-url', url])
         assert.isTrue(text.success, `${text.failure?.message ?? ''}\n${text.output}`)
         // The platform cell carries the architecture the worker reported: it is not in the worker's name, so a table that
         // omits it leaves the column saying `linux` for an arm64 machine just as for an x64 one, and a worker that never
@@ -131,7 +131,7 @@ describe('mao fleet workers architecture', () => {
         assert.match(text.stdout, /^arm-1 +1 +1 +node +linux arm64 +- +0 blobs$/mu)
         assertFitsColumns(text.stdout, dirs)
 
-        const rows = decodeRows((yield* mao(['fleet', 'workers', '--json', '--remote-url', url])).stdout)
+        const rows = decodeRows((yield* notre(['fleet', 'workers', '--json', '--remote-url', url])).stdout)
         assert.deepStrictEqual(
           rows.map(row => [row.id, row.arch]),
           [

@@ -7,10 +7,10 @@ import { scratch, session } from './harness.ts'
 
 /**
  * Golden rule 11: a first-run step names the one next step, and that step is a command a person can type. A command
- * carrying a JSON payload (`mao plugins configure models '{"accounts":[…]'`) is not one: it is cut off in the card, it
+ * carrying a JSON payload (`notre plugins configure models '{"accounts":[…]'`) is not one: it is cut off in the card, it
  * needs quoting the shell eats, and nobody types it from memory. Every step that offers a command offers a runnable one:
  * flags or a shell word, never a JSON literal, and the API-key step names the account command whose flags the CLI
- * prints (`mao help accounts add`).
+ * prints (`notre help accounts add`).
  */
 
 /** The opening of a JSON payload in a command: `{"…` or `["…`. */
@@ -49,7 +49,7 @@ describe('onboarding commands', () => {
   )
 
   it.live(
-    'the API-key account step prints the accounts command with the flags `mao help accounts add` lists, its provider and secret from the prompts',
+    'the API-key account step prints the accounts command with the flags `notre help accounts add` lists, its provider and secret from the prompts',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -62,7 +62,7 @@ describe('onboarding commands', () => {
             const account = report.steps.find(step => step.plugin === 'harness' && step.id === 'model-account')
             assert.isDefined(account, 'the API-key step is in the report')
             // The prompt defaults resolved: provider `anthropic`, the secret alias `ANTHROPIC_KEY`.
-            assert.strictEqual(account?.command, 'mao accounts add --kind api --provider anthropic --secret secret:ANTHROPIC_KEY')
+            assert.strictEqual(account?.command, 'notre accounts add --kind api --provider anthropic --secret secret:ANTHROPIC_KEY')
             // The action is unchanged: the step still configures the models plugin, and the command is its terminal twin.
             assert.strictEqual(account?.action?.operation, 'plugins.configure')
             assert.deepStrictEqual(account?.action?.input, {

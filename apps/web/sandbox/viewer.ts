@@ -23,7 +23,7 @@ import { styles } from './styles.ts'
  * so a scene is drawn where the viewer says it is even when the atomic stylesheet has not loaded yet.
  */
 const layout = `<style>
-  #viewer { display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 100dvh; background: var(--mao-color-bg, #fafafa); color: var(--mao-color-fg, #171717); }
+  #viewer { display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 100dvh; background: var(--notre-color-bg, #fafafa); color: var(--notre-color-fg, #171717); }
   @media (max-width: 767px) { #viewer { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); } }
   /* A plugin page's features: one row per declared feature, its proofs under it (plans/sandbox.md §5B). */
   /* The rows a filter writes into, in their own box: a keystroke replaces what it holds and never the input above it. */
@@ -56,8 +56,8 @@ const layout = `<style>
        The pill carries its own box here rather than a styles.ts class: the atomic stylesheet is scanned from the app's
        sources, not from this viewer, so only the viewer's own style element is a rule this page can count on. */
     #viewer[data-viewport="390"]:has(#scene-frame) #scene-nav { display: block; position: fixed; inset-block-end: 0.75rem; inset-inline-start: 0.75rem; z-index: 60; }
-    #viewer[data-viewport="390"]:has(#scene-frame) #scene-back { box-sizing: border-box; min-block-size: 44px; padding-block: 0.5rem; padding-inline: 0.875rem; border: 1px solid var(--mao-color-border, #e5e5e5); border-radius: 999px; background: var(--mao-color-bg-raised, #ffffff); color: var(--mao-color-fg, #171717); font-family: inherit; font-size: 0.8125rem; cursor: pointer; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16); }
-    #viewer[data-viewport="390"]:has(#scene-frame) #scene-back:hover { background: var(--mao-color-bg-hover, #f0f0f0); }
+    #viewer[data-viewport="390"]:has(#scene-frame) #scene-back { box-sizing: border-box; min-block-size: 44px; padding-block: 0.5rem; padding-inline: 0.875rem; border: 1px solid var(--notre-color-border, #e5e5e5); border-radius: 999px; background: var(--notre-color-bg-raised, #ffffff); color: var(--notre-color-fg, #171717); font-family: inherit; font-size: 0.8125rem; cursor: pointer; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16); }
+    #viewer[data-viewport="390"]:has(#scene-frame) #scene-back:hover { background: var(--notre-color-bg-hover, #f0f0f0); }
     #viewer[data-viewport="390"]:has(#scene-frame)[data-listing="true"] #scene-nav { display: none; }
     /* The list is the page while it is open: the crop's scene steps aside, and the deep link is untouched behind it. */
     #viewer[data-viewport="390"]:has(#scene-frame)[data-listing="true"] > #viewer-list { display: flex; block-size: 100dvh; max-block-size: none; }

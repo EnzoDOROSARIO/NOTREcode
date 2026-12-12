@@ -21,7 +21,7 @@ limit.**
    returns its environment, for Codex exactly `{ CODEX_HOME: profileDir }` (`plugins/ai-accounts/src/drivers.ts`).
    maocode never reads, copies or rewrites the CLI's tokens; it points the official CLI at the home that already holds
    its login.
-3. Existing DSH homes can be attached instead of re-signed-in: `mao accounts import-from dsh` reads only
+3. Existing DSH homes can be attached instead of re-signed-in: `notre accounts import-from dsh` reads only
    `<DSH_HOME>/plugins/ai-accounts/accounts.json` (bounded), and for a Codex row points the account at its effective
    home — here the shadow home `~/.codex-dshx/primary` whose `sessions` symlink is `~/.codex/sessions`.
    Rejected in code: any credential materializer, copy or read (`plugins/ai-accounts/src/import-dsh.ts`).
@@ -32,7 +32,7 @@ limit.**
 Scratch instance used here: `NOTRECODE_HOME=.tmp/terra-home` (plus scratch XDG dirs), no `~/.notrecode`, no server.
 maocode itself writes nothing into the profile; only the Codex CLI writes its own session/state files there (the
 shadow home's `sessions` symlink lands them in `~/.codex/sessions`). Account:
-`mao accounts import-from dsh --apply --only codex-emialex` → `codex-emialex`, profile `~/.codex-dshx/primary`,
+`notre accounts import-from dsh --apply --only codex-emialex` → `codex-emialex`, profile `~/.codex-dshx/primary`,
 `accounts status` = authenticated (chatgpt). No credential was copied anywhere.
 
 ## 2. What actually failed on the DSH side (today, ~12:23)
@@ -72,7 +72,7 @@ inside the model's own streamed text (`assistant/message.stream` → `text-chunk
 ## 3. The same model and account through maocode (Codex CLI)
 
 Setup: `NOTRECODE_HOME=.tmp/terra-home`, account `codex-emialex` imported as above, `agent-runtimes` enabled, thread
-effort `agent-loop.reasoningEffort=medium`, `mao chat --agent codex --model gpt-6.1-terra`.
+effort `agent-loop.reasoningEffort=medium`, `notre chat --agent codex --model gpt-6.1-terra`.
 
 Task 1 — the 6-file read (`packages/kernel/src/kernel.ts`, `plugins/threads/src/store.ts`,
 `packages/agent-runtime-contracts/src/contracts.ts`, `plugins/budgets/src/ui/budgets.ts`,
@@ -94,8 +94,8 @@ not for context.
 Evidence: `~/.codex/sessions/2026/12/08/rollout-2026-12-08T12-41-42-…jsonl` and
 `rollout-2026-12-08T12-43-12-…jsonl` (`turn_context.model = gpt-6.1-terra`, `effort = medium`,
 `model_context_window = 475000`, a `token_usage_record` per response, `task_complete.error = null`), plus
-`mao usage report --by thread/account`: account `codex-emialex`, 3 usage records, 881,485 input tokens, 770,048 cached.
-`mao traces list` is unavailable here because the tracing plugin is built in and disabled; no trace evidence exists for
+`notre usage report --by thread/account`: account `codex-emialex`, 3 usage records, 881,485 input tokens, 770,048 cached.
+`notre traces list` is unavailable here because the tracing plugin is built in and disabled; no trace evidence exists for
 these runs.
 
 ## 4. Ruled out, and the cause left standing
@@ -157,5 +157,5 @@ DSH side: decompress `~/.dsh/sessions/<workspace>/<session>/session.v4.jsonl.zst
    with a different prompt shape.
 4. The DSH runs the owner placed at ~12:20 are the two sessions created at 12:22:57 local; no DSH terra session exists
    for exactly 12:20 (the previous one is 11:22:30, a different task and model).
-5. `mao traces`/`runs.inspect` evidence does not exist for these runs: the tracing plugin is disabled by default and
+5. `notre traces`/`runs.inspect` evidence does not exist for these runs: the tracing plugin is disabled by default and
    was left off; the Codex session JSONL and usage records are the evidence used instead.

@@ -4,7 +4,7 @@
     {
       "id": "editor-sessions",
       "title": "An editor opens maocode as an ACP agent",
-      "summary": "`mao acp` serves maocode over JSON-RPC 2.0 on the process stdio, one JSON object per line: `initialize` answers protocol version 1 with session loading, `session/new` creates a thread in the served project and refuses a foreign cwd, `session/load` replays the stored messages before its response, and `session/list` pages the project's threads with their titles. Diagnostics go to stderr; stdout carries only JSON-RPC lines.",
+      "summary": "`notre acp` serves maocode over JSON-RPC 2.0 on the process stdio, one JSON object per line: `initialize` answers protocol version 1 with session loading, `session/new` creates a thread in the served project and refuses a foreign cwd, `session/load` replays the stored messages before its response, and `session/list` pages the project's threads with their titles. Diagnostics go to stderr; stdout carries only JSON-RPC lines.",
       "surfaces": ["server"],
       "operations": ["threads.create", "threads.get", "threads.list", "messages.list"],
       "proof": [

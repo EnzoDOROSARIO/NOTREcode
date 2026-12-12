@@ -75,7 +75,7 @@ describe('budgets across two kernels on one SQLite file', () => {
     20_000,
   )
 
-  // R13-J: `mao budgets set --no-resume` beside a running server, then Resume in the page within the definitions cache
+  // R13-J: `notre budgets set --no-resume` beside a running server, then Resume in the page within the definitions cache
   // window, retried the run against the limit the server had cached and refused it again.
   it.live(
     'a resume re-reads the budgets, so a limit another process raised lets the held call through',

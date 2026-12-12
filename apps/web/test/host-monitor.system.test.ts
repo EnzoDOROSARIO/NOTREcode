@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, maoCli, openSession, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**
  * The Host panel on the real app (owner round 28 item 6): opened from the palette, it reads this machine through
@@ -74,9 +74,9 @@ describe('web: Host panel', () => {
           yield* Effect.promise(() => first.waitForURL(url => (url.searchParams.get('thread') ?? '') !== '', { timeout: 10_000 }))
           const thread = new URL(first.url()).searchParams.get('thread') ?? ''
           yield* Effect.promise(() => first.close())
-          yield* maoCli(home, ['processes', 'start', '--name', 'web-dev', '--command', 'sleep 600', '--thread', thread])
+          yield* notreCli(home, ['processes', 'start', '--name', 'web-dev', '--command', 'sleep 600', '--thread', thread])
           // A terminal records no thread: its name carries it, and the row reads as the Processes panel names it.
-          yield* maoCli(home, ['processes', 'start', '--name', `terminal:${thread}:p247`, '--command', 'sleep 600'])
+          yield* notreCli(home, ['processes', 'start', '--name', `terminal:${thread}:p247`, '--command', 'sleep 600'])
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)

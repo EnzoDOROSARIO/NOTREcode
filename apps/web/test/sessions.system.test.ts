@@ -71,7 +71,7 @@ const meta = (page: Page, name: string) =>
 
 const MintedLink = Schema.fromJsonString(Schema.Struct({ link: Schema.String }))
 
-/** `web.login` over the process's own transport: the one-use link a person runs `mao web login` for, minted as its owner. */
+/** `web.login` over the process's own transport: the one-use link a person runs `notre web login` for, minted as its owner. */
 const mintLink = (options: { readonly server: string; readonly token: string }) =>
   Effect.gen(function* () {
     const response = yield* Effect.tryPromise(() =>

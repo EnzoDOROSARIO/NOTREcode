@@ -210,7 +210,7 @@ export class LoadGateLog extends Command.Service<LoadGateLog>()('queue-island/Lo
               .join('\n\n')
             return QueueMessage.LogSeen({ id, text: text === '' ? 'The receipt holds no output.' : text })
           }),
-          Effect.catch(error => Effect.succeed(QueueMessage.LogSeen({ id, text: `${describeError(error)} — read it with mao checks get ${runId}` }))),
+          Effect.catch(error => Effect.succeed(QueueMessage.LogSeen({ id, text: `${describeError(error)} — read it with notre checks get ${runId}` }))),
         )
     }),
   )
@@ -340,7 +340,7 @@ const batchOf = (entries: ReadonlyArray<QueueEntry>, target: string): number =>
 const titleOf = (titles: Readonly<Record<string, string>>, entry: QueueEntry): string =>
   titles[entry.thread] ?? entry.description ?? `thread ${entry.thread.slice(0, 8)}`
 
-/** `/home/me/fleet/mao-live-proj` + `main` → `mao-live-proj › main`: the full target stays in the chip's tip. */
+/** `/home/me/fleet/notre-live-proj` + `main` → `notre-live-proj › main`: the full target stays in the chip's tip. */
 const targetLabel = (entry: QueueEntry): string => `${entry.project.split('/').findLast(part => part !== '') ?? entry.project} › ${entry.base}`
 
 /** `12s`, `4m 05s`, `1h 02m`: how long a step took. */
@@ -654,7 +654,7 @@ export const QueueNoDeps = QueueDef.make({
                     PanelParts.empty(h, {
                       icon: panelIcons.branch,
                       title: 'Nothing queued',
-                      text: 'The command palette’s “Integrations: Enqueue” adds a thread once its workspace is snapshotted (“Workspaces: Snapshot”); from a terminal, mao integrations enqueue does the same.',
+                      text: 'The command palette’s “Integrations: Enqueue” adds a thread once its workspace is snapshotted (“Workspaces: Snapshot”); from a terminal, notre integrations enqueue does the same.',
                     }),
                   )
               : h.p.attr('id', 'queue-reading').attr('role', 'status').class(panelClasses.note).children('Reading the landing queue…')

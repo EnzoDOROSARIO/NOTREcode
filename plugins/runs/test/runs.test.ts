@@ -657,7 +657,7 @@ describe.concurrent('runs operations', () => {
 describe('a driving process keeps its lease through a failed heartbeat', () => {
   /**
    * x1-subagents: a CLI turn failed "never started" because a second process drove it while the first was still about to
-   * launch. Another `mao` process writing to the same home holds SQLite's write lock past the 5 s busy timeout, one
+   * launch. Another `notre` process writing to the same home holds SQLite's write lock past the 5 s busy timeout, one
    * heartbeat fails, and the heartbeat fiber ended for good: the lease lapsed and the next recovery took a live run.
    * Five seconds of busy wait, so its own ceiling.
    */
@@ -739,7 +739,7 @@ describe('a run id read accepts the prefix a list prints', () => {
 
             const unnamed = yield* Effect.flip(session.kernel.invoke(runsApprove, {}))
             assert.strictEqual(unnamed._tag, 'RunStateConflict')
-            assert.include(unnamed.hint, 'mao runs approve')
+            assert.include(unnamed.hint, 'notre runs approve')
 
             const answered = yield* session.kernel.invoke(runsApprove, { runId: first.slice(0, 10) })
             assert.strictEqual(answered.run.runId, first)

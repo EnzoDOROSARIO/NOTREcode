@@ -166,7 +166,7 @@ describe('Compositions on Effect UI', () => {
         .toBeAbsent()
         // Never a dead end: the note names the one command that decides it.
         .expect(Locator.attr('data-decide-note', 'pr_1'))
-        .toHaveText(/Only a person may decide this.*mao compositions approve pr_1 --yes/)
+        .toHaveText(/Only a person may decide this.*notre compositions approve pr_1 --yes/)
     }),
   )
 

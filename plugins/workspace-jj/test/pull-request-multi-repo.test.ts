@@ -35,7 +35,7 @@ describe('multi-repository pull requests', () => {
         const refusal = yield* Effect.result(kernel.invoke(threadPullRequestOpen, { thread: 'pr', title: 'Work', confirm: true }))
         if (refusal._tag !== 'Failure') assert.fail('missing repository must refuse')
         assert.include(refusal.failure.message, 'repo-a, repo-b')
-        assert.include(refusal.failure.hint, "mao workspaces pr open 'pr' --repository 'repo-a' --title 'Work' --confirm")
+        assert.include(refusal.failure.hint, "notre workspaces pr open 'pr' --repository 'repo-a' --title 'Work' --confirm")
         const input = { thread: 'pr', repository: 'repo-b', title: 'Work', confirm: true as const }
         const result = yield* Effect.result(kernel.invoke(threadPullRequestOpen, input))
         assert.strictEqual(result._tag, 'Success')

@@ -1,4 +1,4 @@
-# mao cli-v0.0.3
+# notre cli-v0.0.3
 
 Window: from cli-v0.0.2 (2026-11-28) to main on 2026-12-05.
 
@@ -6,19 +6,19 @@ Window: from cli-v0.0.2 (2026-11-28) to main on 2026-12-05.
 
 A week of polish across every surface. The web app now reads and feels like DSH: a new composer, a thread list with
 sections, a command palette with nested pages, and a Version control panel. The terminal UI gained a screen for almost
-every feature, and the CLI prints one consistent, readable vocabulary. Releases are now signed, and `mao upgrade`
+every feature, and the CLI prints one consistent, readable vocabulary. Releases are now signed, and `notre upgrade`
 installs only a release the maocode key signed.
 
 ### CLI
 
-- `mao upgrade` swaps in the newest release and refuses one whose checksums the maocode release key did not sign.
-- `mao --help` lists the everyday commands first and names the groups below them; one-letter aliases are available.
-- `mao status` and `mao doctor` lead with a verdict, then what needs you, then the record.
+- `notre upgrade` swaps in the newest release and refuses one whose checksums the maocode release key did not sign.
+- `notre --help` lists the everyday commands first and names the groups below them; one-letter aliases are available.
+- `notre status` and `notre doctor` lead with a verdict, then what needs you, then the record.
 - Tables fit the terminal's width, and every command uses the same layout for facts, counts and next steps.
-- `mao chat --follow` attaches to a running turn; `--detach` sends a one-shot turn to the shared server.
-- `mao chat new --title` and `--workspace` name a thread and create its workspace on a remote server.
+- `notre chat --follow` attaches to a running turn; `--detach` sends a one-shot turn to the shared server.
+- `notre chat new --title` and `--workspace` name a thread and create its workspace on a remote server.
 - A bare prompt is refused as an unknown command, with the forms that do start a turn.
-- `mao serve` names the addresses it binds; `mao serve install --profile` writes the profile into the service.
+- `notre serve` names the addresses it binds; `notre serve install --profile` writes the profile into the service.
 - After an update, the managed service drains, then restarts on the new binary.
 - The REPL completes threads and agents after `@` and prints notices above the line you are typing.
 - The CLI starts faster: it loads only the built-ins a command needs.
@@ -90,4 +90,4 @@ New on main, with a fix in progress:
 - God plugin ranking: reviews every plugin past the threshold; lists the plan's rows with the measured verdicts
 - The agent loop serves its timeline views from its ui/ folder with a web shell loaded
 - `toolkit.describe` lists the tools a thread's agent is offered
-- `mao chat --remote-url`: a new thread and a follow-up turn run on the server
+- `notre chat --remote-url`: a new thread and a follow-up turn run on the server

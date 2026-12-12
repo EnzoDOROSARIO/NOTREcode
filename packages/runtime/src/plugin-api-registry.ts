@@ -1,6 +1,6 @@
 /**
  * Which plugin API modules this process hands a plugin file, registered by the host entry (`apps/cli/src/start.ts`,
- * `packages/sdk/src/local.ts`) before anything boots. Import-free on purpose: every `mao` invocation registers here, and
+ * `packages/sdk/src/local.ts`) before anything boots. Import-free on purpose: every `notre` invocation registers here, and
  * reaching `plugin-api.ts` for it loaded the plugin host in front of every command's dispatch.
  */
 export type PluginApiModules = () => Promise<ReadonlyArray<import('@maocode/plugin-host').PluginApiModule>>

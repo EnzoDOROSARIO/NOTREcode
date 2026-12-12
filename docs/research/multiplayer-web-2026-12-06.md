@@ -5,7 +5,7 @@ rephrased, replicate, debate with council." This doc records the capture of toda
 (ask-rephrased), the council and the slices built. The design itself is in
 [plans/work/multiplayer.md](../../plans/work/multiplayer.md) §8–§10.
 
-## 1. Today's web, captured (scratch `mao serve`, owner + two guests)
+## 1. Today's web, captured (scratch `notre serve`, owner + two guests)
 
 A scratch instance with the owner at 1280 px, a member guest "Bea" at 1280 px and a viewer guest "Cy" at 390 px on one
 thread (the `apps/web/test/multiplayer.system.test.ts` fixture, extended for the capture):

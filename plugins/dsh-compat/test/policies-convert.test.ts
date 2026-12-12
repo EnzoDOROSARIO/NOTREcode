@@ -10,7 +10,7 @@ import { dshPolicies, PolicyConversion } from '../src/contracts.ts'
 import { dshCompatPlugin } from '../src/plugin.ts'
 
 /**
- * UP5: `mao dsh policies` against a rule set in the shape a DSH profile really has — the profile's own
+ * UP5: `notre dsh policies` against a rule set in the shape a DSH profile really has — the profile's own
  * `cordis.patch.yml` layer over its `cordis.yml` base, the row `@dshfiles/policies` inserts for itself, comments, a
  * `!!js` expression, path-scoped patterns and a rule switched off. Read from the DSH docs (`config-catalog.md`,
  * `packages/interaction/policies`) and from `~/dev/dshfiles/plugins/@dshfiles/policies` (read-only; no user's own file
@@ -19,7 +19,7 @@ import { dshCompatPlugin } from '../src/plugin.ts'
  *
  * What this pins: every rule of the fixture either becomes a native `policies` rule — with its pattern verbatim, so the
  * path scope survives — or is listed as unconverted with the reason and the next step, and the output round-trips
- * through the `policies` Schema so the converted set is exactly what `mao policies save` accepts.
+ * through the `policies` Schema so the converted set is exactly what `notre policies save` accepts.
  */
 
 const fixture = Effect.flatMap(Path.Path, path => path.fromFileUrl(new URL('./fixtures/dsh-policies', import.meta.url)))
@@ -59,7 +59,7 @@ describe('DSH policies → native policies on a real profile layer', () => {
         ],
       )
       assert.include(converted.unconverted[0]?.reason, 'no maocode operation is known for the DSH tool read_image')
-      assert.include(converted.unconverted[0]?.reason, 'mao policies save')
+      assert.include(converted.unconverted[0]?.reason, 'notre policies save')
       assert.include(converted.unconverted[1]?.reason, 'not a valid regular expression')
       assert.lengthOf(converted.rules, 6)
       assert.lengthOf(converted.unconverted, 2)
@@ -68,7 +68,7 @@ describe('DSH policies → native policies on a real profile layer', () => {
       assert.include(converted.rules[0]?.reason, 'rewrites shared history — open a pull request instead')
       assert.strictEqual(converted.rules[0]?.note, 'DSH tool bash is shell.run here')
 
-      // `mao dsh policies <profile> --json` prints exactly this object; it decodes back to itself.
+      // `notre dsh policies <profile> --json` prints exactly this object; it decodes back to itself.
       assert.deepStrictEqual(Schema.decodeUnknownSync(Schema.fromJsonString(PolicyConversion))(JSON.stringify(converted)), converted)
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )

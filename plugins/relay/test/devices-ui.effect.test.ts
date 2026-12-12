@@ -121,11 +121,11 @@ describe('Settings › Devices', () => {
       s.expect(Locator.text('Waiting for its match code')).toExist()
       s.expect(action('make-mine')).toBeAbsent()
       s.expect(Locator.text('Pair one from this machine, then scan the QR code with your phone:')).toBeAbsent()
-      s.expect(Locator.text('mao devices confirm dev_phone --code ABCD-EFGH')).toExist()
+      s.expect(Locator.text('notre devices confirm dev_phone --code ABCD-EFGH')).toExist()
 
       // The visible command carries a placeholder id; Copy command carries the real one.
       s.click(action('copy-confirm'))
-      s.expectExact(CopyTextCommand.make({ key: phone.id, text: 'mao devices confirm dev_phone --code ABCD-EFGH' }))
+      s.expectExact(CopyTextCommand.make({ key: phone.id, text: 'notre devices confirm dev_phone --code ABCD-EFGH' }))
       s.resolve(CopyTextCommand, DevicesMessage.Copied({ key: phone.id }))
       s.expect(Locator.text('Copied')).toExist()
     }),
@@ -137,17 +137,17 @@ describe('Settings › Devices', () => {
       s.resolve(LoadDevices, DevicesMessage.Loaded({ devices: [], owner: true, self: '' }))
       s.expect(Locator.text('No device is paired yet.')).toExist()
       s.expect(Locator.text('Keep this installation reachable first:')).toExist()
-      s.expect(Locator.text('mao serve')).toExist()
+      s.expect(Locator.text('notre serve')).toExist()
       s.expect(Locator.text('Then pair one from this machine and scan the QR code with your phone:')).toExist()
-      s.expect(Locator.text('mao pair')).toExist()
+      s.expect(Locator.text('notre pair')).toExist()
 
       // Each command carries its own Copy, so neither is ambiguous.
       s.click(action('copy-pair'))
-      s.expectExact(CopyTextCommand.make({ key: 'pair', text: 'mao pair' }))
+      s.expectExact(CopyTextCommand.make({ key: 'pair', text: 'notre pair' }))
       s.resolve(CopyTextCommand, DevicesMessage.Copied({ key: 'pair' }))
       s.expect(Locator.text('Copied')).toExist()
       s.click(action('copy-serve'))
-      s.expectExact(CopyTextCommand.make({ key: 'serve', text: 'mao serve' }))
+      s.expectExact(CopyTextCommand.make({ key: 'serve', text: 'notre serve' }))
       s.resolve(CopyTextCommand, DevicesMessage.Copied({ key: 'serve' }))
       s.expect(Locator.text('Copied')).toExist()
     }),

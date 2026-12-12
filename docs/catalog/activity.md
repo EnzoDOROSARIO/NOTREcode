@@ -7,7 +7,7 @@ What happened recently, as one timeline: runs, guard decisions, traces, backgrou
 
 ## Use cases
 
-1. **Answer "what happened in the last hour?"**: `mao activity --since 2h` lists the recent rows of every kind, each with the command that digs in (`mao runs inspect <id>`, `mao plugins history`).
+1. **Answer "what happened in the last hour?"**: `notre activity --since 2h` lists the recent rows of every kind, each with the command that digs in (`notre runs inspect <id>`, `notre plugins history`).
 2. **See why a kind is missing**: a kind whose plugin is off reports `unavailable` with the plugin to enable, and one the caller may not read reports `withheld` with the read to ask for; neither hides the other kinds.
 3. **Watch a phone client without widening its reach**: `activity.list` is one `@default` read, and each kind re-checks the caller's grant, so a paired device never sees another participant's sessions through it.
 

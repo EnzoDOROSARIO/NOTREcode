@@ -9,7 +9,7 @@ import { exposedPlan } from '../src/exposed/plan.ts'
 import { runCliIn, scratch, type Scratch } from './harness.ts'
 
 /**
- * jj-style shorthands: `mao t l` is `mao threads list`. Every alias is declared beside its command (the table for a
+ * jj-style shorthands: `notre t l` is `notre threads list`. Every alias is declared beside its command (the table for a
  * hand-written one, the manifest row for a plugin's, the group's own declaration for a generated command's verb) and the
  * table refuses a contradiction instead of picking a winner, so adding a sibling can never repoint an existing letter.
  */
@@ -53,10 +53,10 @@ const claimed = (options: {
   return { ...operation, cli, origin: { plugin: options.plugin, kind: options.kind ?? 'installed' } }
 }
 
-const mao = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+const notre = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
 const complete = (dirs: Scratch, words: ReadonlyArray<string>) =>
-  Effect.map(mao(dirs, ['__complete', '--', ...words]), result => result.stdout.split('\n').filter(line => line.length > 0))
+  Effect.map(notre(dirs, ['__complete', '--', ...words]), result => result.stdout.split('\n').filter(line => line.length > 0))
 
 describe('one alias table, built from declarations', () => {
   it('a letter two words at one level claim fails the build', () => {
@@ -70,7 +70,7 @@ describe('one alias table, built from declarations', () => {
           ],
           derived: [],
         }),
-      /mao t would mean both mao (threads|triggers) and mao (threads|triggers)/u,
+      /notre t would mean both notre (threads|triggers) and notre (threads|triggers)/u,
     )
   })
 
@@ -123,7 +123,7 @@ describe('one alias table, built from declarations', () => {
     assert.strictEqual(table.shorthand('threads remote list'), undefined)
     assert.deepStrictEqual(table.expand(['t', 'l']), ['threads', 'list'])
     assert.deepStrictEqual(table.expand(['t', 'l', '--limit', '3']), ['threads', 'list', '--limit', '3'])
-    // A group word its default command's exposure claims (`inbox.list` declares `i`): `mao i` is `mao inbox`, which the
+    // A group word its default command's exposure claims (`inbox.list` declares `i`): `notre i` is `notre inbox`, which the
     // bare word already runs, and the claim rides with the manifest like any other letter.
     assert.strictEqual(table.of('inbox'), 'i')
     assert.deepStrictEqual(table.expand(['i']), ['inbox'])
@@ -176,12 +176,12 @@ describe('the alias levels are written at build time, read at boot', () => {
 
 describe('the shorthand a person types', () => {
   live(
-    'mao t --help is mao threads --help, and shows the letter',
+    'notre t --help is notre threads --help, and shows the letter',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const aliased = yield* mao(dirs, ['t', '--help'])
-        const spelled = yield* mao(dirs, ['threads', '--help'])
+        const aliased = yield* notre(dirs, ['t', '--help'])
+        const spelled = yield* notre(dirs, ['threads', '--help'])
         assert.isTrue(aliased.success, aliased.output)
         assert.strictEqual(aliased.stdout, spelled.stdout)
         assert.include(aliased.stdout, 'list, l')
@@ -192,15 +192,15 @@ describe('the shorthand a person types', () => {
   )
 
   live(
-    'mao --help names each group’s letter beside its name',
+    'notre --help names each group’s letter beside its name',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const help = yield* mao(dirs, ['--help'])
+        const help = yield* notre(dirs, ['--help'])
         assert.isTrue(help.success, help.output)
         assert.include(help.stdout, 'threads (t)')
         assert.include(help.stdout, 'plugins (p)')
-        assert.include(help.stdout, 'mao t l')
+        assert.include(help.stdout, 'notre t l')
       }),
     bootsRuntime,
   )
@@ -221,19 +221,19 @@ describe('the shorthand a person types', () => {
   )
 
   live(
-    'mao t l runs mao threads list',
+    'notre t l runs notre threads list',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const created = yield* mao(dirs, ['threads', 'new', 'aliased thread', '--json'])
+        const created = yield* notre(dirs, ['threads', 'new', 'aliased thread', '--json'])
         assert.isTrue(created.success, created.output)
-        const listed = yield* mao(dirs, ['t', 'l', '--json'])
+        const listed = yield* notre(dirs, ['t', 'l', '--json'])
         assert.isTrue(listed.success, listed.output)
         assert.include(listed.stdout, 'aliased thread')
-        const spelled = yield* mao(dirs, ['threads', 'list', '--json'])
+        const spelled = yield* notre(dirs, ['threads', 'list', '--json'])
         assert.strictEqual(listed.stdout, spelled.stdout)
-        // A declared row's letter too: `mao t n` creates a thread, `mao t s` shows it.
-        const another = yield* mao(dirs, ['t', 'n', 'second', '--json'])
+        // A declared row's letter too: `notre t n` creates a thread, `notre t s` shows it.
+        const another = yield* notre(dirs, ['t', 'n', 'second', '--json'])
         assert.isTrue(another.success, another.output)
         assert.include(another.stdout, 'second')
       }),
@@ -241,7 +241,7 @@ describe('the shorthand a person types', () => {
   )
 })
 
-/** `<home>/config.json` with just a `cli` section: what an installation writes by hand or with `mao config set`. */
+/** `<home>/config.json` with just a `cli` section: what an installation writes by hand or with `notre config set`. */
 const withCli = (dirs: Scratch, cli: { readonly aliases?: Readonly<Record<string, string | null | number>> }) =>
   Effect.gen(function* () {
     const { FileSystem, Path } = yield* Effect.promise(() => import('effect'))
@@ -260,7 +260,7 @@ describe('cli.aliases: this installation’s own letters', () => {
     assert.deepStrictEqual(table.expand(['s']), ['inbox'])
     assert.strictEqual(table.of('status'), undefined)
     assert.deepStrictEqual(table.expand(['z']), ['usage'])
-    // A scoped key answers only inside its group: `mao t z`, never `mao z`.
+    // A scoped key answers only inside its group: `notre t z`, never `notre z`.
     assert.deepStrictEqual(table.expand(['t', 'z']), ['threads', 'new'])
     assert.deepStrictEqual(table.refused, [])
   })
@@ -290,11 +290,11 @@ describe('cli.aliases: this installation’s own letters', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         yield* withCli(dirs, { aliases: { s: 'inbox' } })
-        // `mao s` now reads the inbox…
-        const repointed = yield* mao(dirs, ['s'])
+        // `notre s` now reads the inbox…
+        const repointed = yield* notre(dirs, ['s'])
         assert.include(repointed.stdout, 'unread')
-        // …while `mao --help` still names the real commands, and says which letter now spells what.
-        const help = yield* mao(dirs, ['--help'])
+        // …while `notre --help` still names the real commands, and says which letter now spells what.
+        const help = yield* notre(dirs, ['--help'])
         assert.include(help.stdout, 'status')
         assert.include(help.stdout, 'threads (t)')
         assert.include(help.stdout, 'inbox (s)')
@@ -308,12 +308,12 @@ describe('cli.aliases: this installation’s own letters', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         yield* withCli(dirs, { aliases: { ops: 'status' } })
-        const result = yield* mao(dirs, ['status'])
+        const result = yield* notre(dirs, ['status'])
         assert.isTrue(result.success, result.output)
         assert.include(result.stderr, 'the alias "ops" is ignored')
-        const hinted = /Fix it with `mao ([^`]+)`/u.exec(result.stderr)?.[1]
+        const hinted = /Fix it with `notre ([^`]+)`/u.exec(result.stderr)?.[1]
         if (hinted === undefined) return assert.fail(`the warning names a command: ${result.stderr}`)
-        const fixed = yield* mao(dirs, hinted.split(' '))
+        const fixed = yield* notre(dirs, hinted.split(' '))
         assert.isTrue(fixed.success, `the hinted command runs: ${fixed.output}`)
       }),
     bootsRuntime,
@@ -327,7 +327,7 @@ describe('cli.aliases: this installation’s own letters', () => {
         yield* withCli(dirs, { aliases: { 'threads.z': 'threads new' } })
         assert.include(yield* complete(dirs, ['t', '']), 'z')
         assert.include(yield* complete(dirs, ['t', '']), 'list')
-        const guide = yield* mao(dirs, ['guide', 'commands', 'threads', '--json'])
+        const guide = yield* notre(dirs, ['guide', 'commands', 'threads', '--json'])
         assert.include(guide.stdout, '"shorthand": "t z"')
       }),
     bootsRuntime,
@@ -340,14 +340,14 @@ describe('cli.aliases: this installation’s own letters', () => {
         const dirs = yield* scratch
         // The table owns the rule (one letter, or a group and one), so a key that breaks it is refused by the table, in
         // the words that fix it. Refusing it here would give the same table two rules, and every command decodes this
-        // section at boot: one typo in a key would stop `mao` from running at all.
-        const written = yield* mao(dirs, ['config', 'set', 'cli.aliases', '{"tlxyz":"inbox"}'])
+        // section at boot: one typo in a key would stop `notre` from running at all.
+        const written = yield* notre(dirs, ['config', 'set', 'cli.aliases', '{"tlxyz":"inbox"}'])
         assert.isTrue(written.success, written.output)
-        const read = yield* mao(dirs, ['config', 'get', 'cli.aliases'])
+        const read = yield* notre(dirs, ['config', 'get', 'cli.aliases'])
         assert.isTrue(read.success, read.output)
         assert.include(read.stdout, 'tlxyz')
         // The key that fits is written as it always was: a group and one letter.
-        const scoped = yield* mao(dirs, ['config', 'set', 'cli.aliases', '{"threads.z":"threads new"}'])
+        const scoped = yield* notre(dirs, ['config', 'set', 'cli.aliases', '{"threads.z":"threads new"}'])
         assert.isTrue(scoped.success, scoped.output)
       }),
     bootsRuntime,
@@ -361,15 +361,15 @@ describe('cli.aliases: this installation’s own letters', () => {
         yield* withCli(dirs, { aliases: { tlxyz: 'inbox', s: 'usage' } })
         // Read before any runtime boots (`--help`, completion, argv expansion): the letter that fits still works, and the
         // one the table cannot apply is named with its fix instead of being dropped without a word.
-        const help = yield* mao(dirs, ['--help'])
+        const help = yield* notre(dirs, ['--help'])
         assert.isTrue(help.success, help.output)
         assert.include(help.stdout, 'usage (s)')
         assert.include(help.stderr, 'the alias "tlxyz" is ignored')
         assert.notInclude(help.stderr, 'not a table')
         // Completion reads the same table, so the letter that fits is offered beside the real name.
         assert.include(yield* complete(dirs, ['']), 's')
-        // And a command that boots the runtime runs: a key the table refuses is a warning, never a config that stops `mao`.
-        const ran = yield* mao(dirs, ['s'])
+        // And a command that boots the runtime runs: a key the table refuses is a warning, never a config that stops `notre`.
+        const ran = yield* notre(dirs, ['s'])
         assert.isTrue(ran.success, ran.output)
         assert.include(ran.stdout, 'no usage recorded yet')
         assert.include(ran.stderr, 'the alias "tlxyz" is ignored')
@@ -383,7 +383,7 @@ describe('cli.aliases: this installation’s own letters', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         yield* withCli(dirs, { aliases: { s: 5 } })
-        const result = yield* mao(dirs, ['--help'])
+        const result = yield* notre(dirs, ['--help'])
         assert.isTrue(result.success, result.output)
         assert.include(result.stderr, 'has a cli setting of the wrong shape')
         assert.include(result.stdout, 'threads (t)')
@@ -398,19 +398,19 @@ describe('a plugin declares the letters its commands answer to', () => {
   const nectar = claimed({ operation: 'nectar.list', path: ['nectar', 'list'], letters: ['n'], default: true, plugin: 'nectar' })
   const clashing = [notes, nectar]
 
-  it('`mao i` runs inbox.list: the letter is declared on the exposure, not guessed from its word', () => {
+  it('`notre i` runs inbox.list: the letter is declared on the exposure, not guessed from its word', () => {
     const inbox = claimed({ operation: 'inbox.list', path: ['inbox', 'list'], letters: ['i'], default: true, plugin: 'inbox', kind: 'builtin' })
     const [command] = exposedPlan.commands({ operations: [inbox] })
     assert.deepStrictEqual(command?.declared, [{ letter: 'i', at: ['inbox'] }])
     const table = commandAliases.build({ derived: exposedPlan.aliases({ operations: [inbox] }), paths: exposedPlan.paths([inbox]) })
     assert.strictEqual(table.of('inbox'), 'i')
     assert.deepStrictEqual(table.expand(['i', '--status', 'all']), ['inbox', '--status', 'all'])
-    // The verb keeps the letter its own word derives too: `mao inbox l` is still `mao inbox list`.
+    // The verb keeps the letter its own word derives too: `notre inbox l` is still `notre inbox list`.
     assert.strictEqual(command?.alias, 'l')
   })
 
   it('a plugin alias never shadows a built-in command', () => {
-    // `s` is `mao status`: the built-in keeps it and the plugin's claim is reported, in the words of the fix.
+    // `s` is `notre status`: the built-in keeps it and the plugin's claim is reported, in the words of the fix.
     const shadowing = claimed({ operation: 'notes.list', path: ['notes', 'list'], letters: ['s'], default: true, plugin: 'notes' })
     const [command] = exposedPlan.commands({ operations: [shadowing] })
     assert.deepStrictEqual(command?.declared, [])
@@ -459,7 +459,7 @@ describe('a plugin declares the letters its commands answer to', () => {
     })
     assert.include(rendered, 'ALIASES')
     assert.include(rendered, '"n" is claimed by notes.list and nectar.list: neither runs it.')
-    assert.include(rendered, `mao config set cli.aliases '{"n":"notes.list"}'`)
+    assert.include(rendered, `notre config set cli.aliases '{"n":"notes.list"}'`)
   })
 
   it('an unknown operation in `cli.aliases` is refused in the words of the fix, not applied', () => {
@@ -474,16 +474,16 @@ describe('a plugin declares the letters its commands answer to', () => {
   })
 
   live(
-    'mao i is mao inbox on a real installation, and the help names the letter',
+    'notre i is notre inbox on a real installation, and the help names the letter',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const shortcut = yield* mao(dirs, ['i', '--json'])
+        const shortcut = yield* notre(dirs, ['i', '--json'])
         assert.isTrue(shortcut.success, shortcut.output)
-        const spelled = yield* mao(dirs, ['inbox', '--json'])
+        const spelled = yield* notre(dirs, ['inbox', '--json'])
         assert.isTrue(spelled.success, spelled.output)
         assert.strictEqual(shortcut.stdout, spelled.stdout)
-        const help = yield* mao(dirs, ['--help'])
+        const help = yield* notre(dirs, ['--help'])
         assert.isTrue(help.success, help.output)
         assert.include(help.stdout, 'inbox (i)')
       }),
@@ -491,14 +491,14 @@ describe('a plugin declares the letters its commands answer to', () => {
   )
 
   live(
-    'a configured letter may name an operation: cli.aliases {"q": "inbox.list"} makes mao q the inbox',
+    'a configured letter may name an operation: cli.aliases {"q": "inbox.list"} makes notre q the inbox',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         yield* withCli(dirs, { aliases: { q: 'inbox.list' } })
-        const configured = yield* mao(dirs, ['q', '--json'])
+        const configured = yield* notre(dirs, ['q', '--json'])
         assert.isTrue(configured.success, configured.output)
-        const spelled = yield* mao(dirs, ['inbox', '--json'])
+        const spelled = yield* notre(dirs, ['inbox', '--json'])
         assert.isTrue(spelled.success, spelled.output)
         assert.strictEqual(configured.stdout, spelled.stdout)
       }),

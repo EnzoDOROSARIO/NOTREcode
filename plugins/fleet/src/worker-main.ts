@@ -49,7 +49,7 @@ export interface JoinWorkerInput {
  * `<maocode home>/workers/<workerId>`, where the maocode home is `NOTRECODE_HOME`, else `$HOME/.notrecode` — the same
  * resolution a snapshot refuses to carry (`snapshot.ts` `maocodeHomeOf`). A cache under the installation home sits
  * beside the runs that filled it, so an operator finds it where they look for what this machine costs and
- * `mao worker cache clear` empties it in place; the 2026-11-30 dogfood found 126 MB left in `$TMPDIR` long after the
+ * `notre worker cache clear` empties it in place; the 2026-11-30 dogfood found 126 MB left in `$TMPDIR` long after the
  * worker that made it drained (G26). `$TMPDIR/maocode-worker-<workerId>` is the fallback for a machine with neither
  * variable set, which has no installation to belong to.
  *
@@ -70,7 +70,7 @@ export const homeFor = (workerId: string) =>
     return path.join(temporaryRoot, `maocode-worker-${workerId}`)
   })
 
-/** The pid a joined daemon records in the home it serves, which is what `mao worker cache clear` reads. */
+/** The pid a joined daemon records in the home it serves, which is what `notre worker cache clear` reads. */
 export const workerPidFile = (path: Path.Path, home: string) => path.join(home, 'worker.pid')
 
 /**
@@ -89,7 +89,7 @@ const reportLine = (report: CleanupReport) =>
       )
 
 /**
- * The worker daemon behind `mao worker join`: dial out, enroll, serve until the connection ends, then come back with the
+ * The worker daemon behind `notre worker join`: dial out, enroll, serve until the connection ends, then come back with the
  * rejoin token the `Welcome` handed out — a worker whose coordinator restarted, whose lease expired or whose generation
  * was swapped must not need a person to issue another enrollment token. The first attempt is the exception: a wrong URL
  * or a stale token is one fast error, not a loop.
@@ -100,7 +100,7 @@ const reportLine = (report: CleanupReport) =>
  *
  * Between the two, the credential outlives the process: `<home>/join-credential.json` holds the rejoin token this home
  * was last handed, bound to this coordinator's origin and this worker id, so a machine that loses every byte of memory —
- * a power cut, a reboot, a `kill -9` — comes back with `mao worker join <url> --id <id>` and no token at all. It is
+ * a power cut, a reboot, a `kill -9` — comes back with `notre worker join <url> --id <id>` and no token at all. It is
  * dropped only when the coordinator says the credential is spent (a completed drain, or a token it no longer knows), and
  * kept when the connection is merely gone.
  */
@@ -170,7 +170,7 @@ const serve = (input: JoinWorkerInput, options: JoinWorkerOptions, home: string)
         )
       })
     const lost = `fleet worker ${input.workerId}: lost the coordinator at ${input.url}; reconnecting`
-    const drained = `fleet worker ${input.workerId}: drained at ${input.url}, so it stays down; to use this machine again, ask for a fresh enrollment token (mao fleet enroll --worker-id ${input.workerId}), then run mao worker join ${input.url} --token <token> --id ${input.workerId}`
+    const drained = `fleet worker ${input.workerId}: drained at ${input.url}, so it stays down; to use this machine again, ask for a fresh enrollment token (notre fleet enroll --worker-id ${input.workerId}), then run notre worker join ${input.url} --token <token> --id ${input.workerId}`
     /** Completes when a session ended drained: the rejoin loop races on it, so one drained session ends the daemon. */
     const stopped = yield* Deferred.make<void>()
     const forget = WorkerJoinCredential.forget({ homeDirectory: home, url: input.url, workerId: input.workerId })
@@ -227,7 +227,7 @@ const serve = (input: JoinWorkerInput, options: JoinWorkerOptions, home: string)
   })
 
 /**
- * Run the daemon and record the pid serving `home` while it runs, so `mao worker cache clear` refuses a home a live
+ * Run the daemon and record the pid serving `home` while it runs, so `notre worker cache clear` refuses a home a live
  * worker is reading blobs from instead of deleting them under a running shard. The file leaves with the daemon, however
  * the daemon ends: a drain, a lost coordinator or Ctrl-C.
  *
@@ -357,7 +357,7 @@ const join = Command.make(
   config => joinWorker(joinInputOf({ ...config, token: Option.getOrUndefined(config.token) })),
 )
 
-/** Parse `mao worker join` flags and serve: the single entry point a CLI command calls. */
+/** Parse `notre worker join` flags and serve: the single entry point a CLI command calls. */
 export const workerMain = (argv: ReadonlyArray<string>) => Command.runWith(join, { version: '0.0.0' })(argv)
 
 /** Node's layers, provided once. A CLI that embeds `workerMain` provides its own instead. */

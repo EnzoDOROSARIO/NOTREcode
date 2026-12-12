@@ -43,9 +43,9 @@ Every error is a `Schema.TaggedError` with a recovery `hint`: `JjCommandFailed`,
 
 Publishing is off until the installation names a token reference:
 
-1. `mao secrets set GITHUB` (or export the variable the alias maps to) stores the token server-side. The configuration
+1. `notre secrets set GITHUB` (or export the variable the alias maps to) stores the token server-side. The configuration
    only ever holds `secret:GITHUB`.
-2. `mao config set workspace.pullRequests.secret secret:GITHUB` turns `thread.pullRequest.open` and
+2. `notre config set workspace.pullRequests.secret secret:GITHUB` turns `thread.pullRequest.open` and
    `thread.pullRequest.list` on. `workspace.pullRequests.apiBase` overrides `https://api.github.com` (a proxy, a test).
 3. Without it the operations refuse with that config command, and nothing builds a transport: an installation that never
    publishes pays nothing.
@@ -61,21 +61,21 @@ The forge seam is `makeGitHubForge({ owner, repo, secret, client, apiBase? })` i
 
 Every refusal names one next step:
 
-| Situation                        | Next step                                                    |
-| -------------------------------- | ------------------------------------------------------------ |
-| Publishing off (no secret)       | `mao config set workspace.pullRequests.secret secret:GITHUB` |
-| No workspace, or its folder gone | `mao workspaces create <project>`                            |
-| Multi-repository workspace       | publish from a single-repository workspace                   |
-| No GitHub origin                 | `git remote add origin git@github.com:<owner>/<repo>.git`    |
-| Uncommitted changes              | `mao workspaces snapshot --message <text>`                   |
-| No single current bookmark       | `jj bookmark create <name>`                                  |
-| Branch already has an open PR    | open it, or push more commits to it                          |
-| Branch not pushed (GitHub 422)   | `jj git push --bookmark <branch>`                            |
-| Rate limit (429, or 403 with 0)  | wait for the reset (at most an hour), then retry             |
-| Missing token                    | `mao secrets set GITHUB`                                     |
-| No secret store loaded           | `mao plugins enable secrets`                                 |
-| Token refused (401/403)          | `mao secrets set <alias>` with repository access             |
-| Unreachable or unreadable answer | retry; check the machine reaches api.github.com              |
+| Situation                        | Next step                                                      |
+| -------------------------------- | -------------------------------------------------------------- |
+| Publishing off (no secret)       | `notre config set workspace.pullRequests.secret secret:GITHUB` |
+| No workspace, or its folder gone | `notre workspaces create <project>`                            |
+| Multi-repository workspace       | publish from a single-repository workspace                     |
+| No GitHub origin                 | `git remote add origin git@github.com:<owner>/<repo>.git`      |
+| Uncommitted changes              | `notre workspaces snapshot --message <text>`                   |
+| No single current bookmark       | `jj bookmark create <name>`                                    |
+| Branch already has an open PR    | open it, or push more commits to it                            |
+| Branch not pushed (GitHub 422)   | `jj git push --bookmark <branch>`                              |
+| Rate limit (429, or 403 with 0)  | wait for the reset (at most an hour), then retry               |
+| Missing token                    | `notre secrets set GITHUB`                                     |
+| No secret store loaded           | `notre plugins enable secrets`                                 |
+| Token refused (401/403)          | `notre secrets set <alias>` with repository access             |
+| Unreachable or unreadable answer | retry; check the machine reaches api.github.com                |
 
 Proof: `test/github-forge.test.ts` (a recorded fixture replayed in process), `test/pull-request-contracts.test.ts`
 (`confirm` has no default) and `test/pull-requests.system.test.ts` (a real jj workspace and kernel). Follow-ups: the
@@ -84,13 +84,13 @@ needs it (`pr-steward` already watches), and a pre-flight "is the branch pushed"
 
 ## Commit trailers in a shell
 
-`plugins/team` stamps `Maocode-Thread: mao://<installation key>/thread/<id>` on the commit a `workspaces.snapshot` or
+`plugins/team` stamps `Maocode-Thread: notre://<installation key>/thread/<id>` on the commit a `workspaces.snapshot` or
 `workspaces.integrate` writes, by passing it as a `trailers` input; this plugin applies it with `trailers.ts`. A commit an
 agent makes itself — `shell.run "jj commit -m …"` in its thread workspace — passes through neither, so the trailer would be
-missing and `mao thread-of` could not resolve it.
+missing and `notre thread-of` could not resolve it.
 
 So a shell in a thread workspace starts with an environment that makes jj stamp the same trailer itself: `JJ_CONFIG` gains
-one file holding `templates.commit_trailers = '"Maocode-Thread: mao://…/thread/<id>"'`, which jj 0.46 appends on every
+one file holding `templates.commit_trailers = '"Maocode-Thread: notre://…/thread/<id>"'`, which jj 0.46 appends on every
 `jj commit`/`jj describe`. The seam is `shell.environment`, not `shell.run`'s `prepare` (prepare rewrites a call's input,
 which carries the command and not the environment), so no command text changes: a pipeline, a wrapper script or a `sudo`
 inside one keep working. The decoration is inert — the environment comes back unchanged — unless the caller is a thread
@@ -293,7 +293,7 @@ reported before JJ runs. The setup timeout is 10 minutes per command (`setupTime
 runtime trusts the project: the recipe asks the runtime's `trust.status` through the kernel, and a project that is
 `untrusted`, `changed` since it was granted, or whose verdict cannot be read keeps its `copy` and `ports` but not its
 commands. The workspace is still created, its `setup` reads empty in `workspaces.recipe`, and a warning row says what
-was withheld and names `mao trust grant`, the one command that loads it. A kernel that registers no `trust.status` (an
+was withheld and names `notre trust grant`, the one command that loads it. A kernel that registers no `trust.status` (an
 embedding, this plugin's own tests) has no trust model and applies the recipe as written.
 
 ## Plugin, options, layers
@@ -439,7 +439,7 @@ program.pipe(
   the `allowSecrets` opt-in read from the file, copy matching that skips tracked files and generated directories and
   withholds secrets (a `.env` template is not one), and copying with parent creation.
 - `test/recipe-trust.test.ts` (in-process, a kernel serving `trust.status`): an untrusted project keeps its copy rules
-  and ports but not its `setup` or `env`, with a refusal row naming `mao trust grant`; a `changed` project and an
+  and ports but not its `setup` or `env`, with a refusal row naming `notre trust grant`; a `changed` project and an
   unreadable verdict withhold them too; a trusted project and a kernel with no trust operation keep them.
 - `test/recipe.system.test.ts` (real `jj` and real shell commands): create carries only the ignored files its copy rules
   select and never `.env` or a key file, exports the slot and ports to setup commands, and a second workspace gets the
@@ -464,7 +464,7 @@ program.pipe(
 - `apps/cli/test/workspace.system.test.ts` composes this plugin with threads, runs, tools-core, models (scripted) and
   the agent loop: `threads.create` with `autoWorkspace` leaves a real workspace beside the project, the agent's turn
   writes inside it and not in the project root, and the default agent lists `workspaces.integrate`; and a folder of
-  repositories through the real CLI: `mao workspaces project` lists both, `create` branches both, `diff` reports both,
+  repositories through the real CLI: `notre workspaces project` lists both, `create` branches both, `diff` reports both,
   `integrate` lands both. Recorded CLI session:
   [apps/cli/artifacts/workspaces-multirepo.txt](../../apps/cli/artifacts/workspaces-multirepo.txt) (refreshed by that
   test with `NOTRECODE_SCREENSHOTS=1`).

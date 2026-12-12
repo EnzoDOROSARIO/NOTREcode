@@ -67,7 +67,7 @@ const followTurn = (options: ChatOptions, calls: ReplCalls) =>
     if (running === undefined)
       return yield* cliErrors.failure(
         `no turn has started on thread ${threadId}`,
-        `Start one with \`mao chat ${threadId} "<text>"\`, or list what it did with \`mao runs list --thread ${threadId}\`.`,
+        `Start one with \`notre chat ${threadId} "<text>"\`, or list what it did with \`notre runs list --thread ${threadId}\`.`,
         'not_found',
       )
     yield* out.status(`following turn ${running.runId} (${running.state}) from cursor ${options.after ?? 'now'}`)
@@ -94,7 +94,7 @@ const chatTurn = (options: ChatOptions, calls: ReplCalls, project: string, threa
     if (options.message === undefined)
       return yield* cliErrors.failure(
         'a message is required unless --follow is given',
-        'Run `mao chat <thread> "<text>"`, or `mao chat <thread> --follow` to attach to the turn already running there.',
+        'Run `notre chat <thread> "<text>"`, or `notre chat <thread> --follow` to attach to the turn already running there.',
         'invalid_value',
       )
     // Read before anything is created, so a bad path leaves no empty thread behind.
@@ -130,7 +130,7 @@ const chatTurn = (options: ChatOptions, calls: ReplCalls, project: string, threa
         Effect.catch(() =>
           cliErrors.failure(
             `thread ${threadId} was created without a JJ workspace`,
-            `Enable the workspace built-in (plugins.builtin.workspace) or create one with \`mao workspaces create ${threadId}\`. The thread itself exists and is usable.`,
+            `Enable the workspace built-in (plugins.builtin.workspace) or create one with \`notre workspaces create ${threadId}\`. The thread itself exists and is usable.`,
           ),
         ),
       )
@@ -152,7 +152,7 @@ const chatTurn = (options: ChatOptions, calls: ReplCalls, project: string, threa
     const discardCreated =
       options.thread === 'new'
         ? Effect.andThen(calls.invoke(threadsArchive, { thread: threadId }), calls.invoke(threadsPurge, { threads: [threadId], confirm: true })).pipe(
-            Effect.catch(() => out.status(`thread ${threadId} was left behind; \`mao threads archive ${threadId}\` hides it`)),
+            Effect.catch(() => out.status(`thread ${threadId} was left behind; \`notre threads archive ${threadId}\` hides it`)),
           )
         : Effect.void
     const outcome = yield* turnRender
@@ -177,11 +177,13 @@ const chatTurn = (options: ChatOptions, calls: ReplCalls, project: string, threa
     yield* out.status(`run ${run.runId}: ${run.state}${run.reason === null ? '' : ` — ${run.reason}`}`)
     // `runs.pause` records no reason, and a budget at its pause threshold is the usual cause.
     if (run.state === 'paused')
-      yield* out.status(`held: \`mao budgets status\` shows a budget that paused it; \`mao runs resume ${run.runId}\` continues it once the hold is lifted.`)
+      yield* out.status(
+        `held: \`notre budgets status\` shows a budget that paused it; \`notre runs resume ${run.runId}\` continues it once the hold is lifted.`,
+      )
     if (run.state === 'failed')
       return yield* cliErrors.failure(
         `the turn failed: ${run.reason ?? 'no reason recorded'}`,
-        `Inspect it with \`mao runs show ${run.runId}\`: the reason above names the way out. A new message starts a new turn.`,
+        `Inspect it with \`notre runs show ${run.runId}\`: the reason above names the way out. A new message starts a new turn.`,
       )
     yield* render(run, Effect.void)
   })
@@ -220,7 +222,7 @@ export const runChat = (options: ChatOptions) => {
     return Effect.fail(
       cliErrors.failure(
         '--title names a new thread',
-        `Run \`mao chat new "<text>" --title "<title>"${there}\`, or rename this thread with \`mao threads rename ${options.thread} "<title>"${there}\`.`,
+        `Run \`notre chat new "<text>" --title "<title>"${there}\`, or rename this thread with \`notre threads rename ${options.thread} "<title>"${there}\`.`,
         'invalid_value',
       ),
     )
@@ -229,7 +231,7 @@ export const runChat = (options: ChatOptions) => {
     return Effect.fail(
       cliErrors.failure(
         '--workspace creates a workspace together with a new thread',
-        `Run \`mao chat new "<text>" --workspace${there}\`, or create the workspace explicitly with \`mao workspaces create ${options.thread}${there}\` from another shell.`,
+        `Run \`notre chat new "<text>" --workspace${there}\`, or create the workspace explicitly with \`notre workspaces create ${options.thread}${there}\` from another shell.`,
         'invalid_value',
       ),
     )
@@ -237,7 +239,7 @@ export const runChat = (options: ChatOptions) => {
   if (options.target._tag === 'Remote') return remoteChat({ ...options, target: options.target })
   return withCliRuntime(
     ({ kernel, project }) => chatTurn(options, callerOf(kernel), project, project),
-    // Every capability (the full profile): `mao runs approve` resumes the turn on the same plugin set it pinned.
+    // Every capability (the full profile): `notre runs approve` resumes the turn on the same plugin set it pinned.
     // `--follow` is a reader: it boots without boot recovery, so watching a turn never takes it over.
     { autoWorkspace: options.workspace, recoverRuns: options.follow ? false : undefined },
   )

@@ -79,7 +79,7 @@ const MintedLink = Schema.fromJsonString(Schema.Struct({ link: Schema.String }))
 const Stored = Schema.fromJsonString(Schema.Struct({ expiresAt: Schema.optionalKey(Schema.Int) }))
 
 /**
- * `web.login` over the process's own transport: the one-use link a person runs `mao web login --days 1` for. One day, so
+ * `web.login` over the process's own transport: the one-use link a person runs `notre web login --days 1` for. One day, so
  * the extension has somewhere to move the expiry to.
  */
 const mintLink = (options: { readonly server: string; readonly token: string }) =>

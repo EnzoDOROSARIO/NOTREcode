@@ -64,7 +64,7 @@ const dataOf = (row: ScreenRow) => ScreenSpecs.decode(RowData, row.data)
 
 const spaceOf = (row: ScreenRow): string => {
   const { space } = dataOf(row)
-  if (space === undefined) throw new Error('there is no space yet: mao spaces create --title "…" --scope team writes the first one')
+  if (space === undefined) throw new Error('there is no space yet: notre spaces create --title "…" --scope team writes the first one')
   return space
 }
 
@@ -93,7 +93,7 @@ const order = (left: Schema.Schema.Type<typeof Space>, right: Schema.Schema.Type
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const { spaces } = ScreenSpecs.decode(SpaceList, output)
   // No space at all: one row names the command that writes the first one, instead of an empty list whose keys do nothing.
-  if (spaces.length === 0) return [{ key: 'empty', label: 'No space yet', detail: 'mao spaces create --title "…" --scope team', section: '', data: {} }]
+  if (spaces.length === 0) return [{ key: 'empty', label: 'No space yet', detail: 'notre spaces create --title "…" --scope team', section: '', data: {} }]
   return spaces.toSorted(order).map(space => ({
     key: space.id,
     label: `▭ ${space.title}`,
@@ -144,7 +144,7 @@ const treeRows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
       {
         key: 'empty',
         label: 'No page in this space',
-        detail: `mao spaces page create --space ${space.slug} --title "…"`,
+        detail: `notre spaces page create --space ${space.slug} --title "…"`,
         section: 'pages',
         data: { space: space.slug },
       },
@@ -162,7 +162,7 @@ const treeRows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
 const treeText = (output: Schema.Json): string => {
   const { space, pages } = ScreenSpecs.decode(SpaceTree, output)
   const head = `${space.title} · ${space.slug} · ${scopeText(space.scope)}`
-  if (pages.length === 0) return [head, '', `no page yet: mao spaces page create --space ${space.slug} --title "…"`].join('\n')
+  if (pages.length === 0) return [head, '', `no page yet: notre spaces page create --space ${space.slug} --title "…"`].join('\n')
   return [head, '', pagesText(pages.length), '', ...treeOf(pages).map(entry => `${'  '.repeat(entry.depth)}▪ ${entry.page.title}  ${entry.page.path}`)].join(
     '\n',
   )
@@ -198,7 +198,7 @@ const historyText = (output: Schema.Json): string => {
     '',
     ...history.revisions.map(revision => `rev ${revision.rev} · ${revision.kind} · ${revision.author} · ${revision.text.length} characters`),
     '',
-    'mao spaces page restore --rev N rewinds it',
+    'notre spaces page restore --rev N rewinds it',
   ].join('\n')
 }
 

@@ -8,7 +8,7 @@ import { queryAnswers } from './query-answers.ts'
 
 /**
  * A plugin's `StatusItem` on the web status bar: its text from its query's answers (`StatusItems.text`, the TUI's and
- * `mao status`'s too), nothing while that text is empty, and a press running its page command. The page builds one per
+ * `notre status`'s too), nothing while that text is empty, and a press running its page command. The page builds one per
  * declared item (`docklayout` registers it in `statusbar.items`), so the item ships no code.
  */
 

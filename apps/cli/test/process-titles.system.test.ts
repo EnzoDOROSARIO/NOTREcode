@@ -31,7 +31,7 @@ const eventually = <A, E, R>(read: Effect.Effect<A | undefined, E, R>, message: 
 
 describe('process names', () => {
   it.live(
-    'the shared daemon shows up as `mao daemon <home>` in comm and args',
+    'the shared daemon shows up as `notre daemon <home>` in comm and args',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -47,9 +47,9 @@ describe('process names', () => {
         yield* Effect.addFinalizer(() => daemon.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore))
         const pid = Number(daemon.pid)
         // `server run` imports the whole CLI before it titles itself, so this waits on the name rather than on a clock.
-        const expected = `mao daemon ${path.basename(dirs.home)}`
+        const expected = `notre daemon ${path.basename(dirs.home)}`
         const comm = yield* eventually(
-          psField({ field: 'comm', pid }).pipe(Effect.map(text => (text.startsWith('mao daemon') ? text : undefined))),
+          psField({ field: 'comm', pid }).pipe(Effect.map(text => (text.startsWith('notre daemon') ? text : undefined))),
           'ps -o comm= names the daemon',
         )
         // The kernel keeps 15 bytes on Linux, so the home is only part of the name there; the command line carries all of it.
@@ -65,8 +65,8 @@ describe('process names', () => {
       const path = yield* Path.Path
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const runner = path.join(import.meta.dirname, '..', '..', '..', 'packages', 'host', 'src', 'process-name.ts')
-      // `mao plugin <id>` is what the isolate child sets; a title under 16 bytes is the one both kernels keep whole.
-      const title = 'mao plugin demo'
+      // `notre plugin <id>` is what the isolate child sets; a title under 16 bytes is the one both kernels keep whole.
+      const title = 'notre plugin demo'
       const child = yield* spawner.spawn(
         ChildProcess.make(
           globalThis.process?.execPath ?? 'node',
@@ -81,7 +81,7 @@ describe('process names', () => {
       yield* Effect.addFinalizer(() => child.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore))
       const pid = Number(child.pid)
       const comm = yield* eventually(
-        psField({ field: 'comm', pid }).pipe(Effect.map(text => (text.startsWith('mao plugin') ? text : undefined))),
+        psField({ field: 'comm', pid }).pipe(Effect.map(text => (text.startsWith('notre plugin') ? text : undefined))),
         'ps -o comm= names a process that titled itself',
       )
       assert.strictEqual(comm, title)
@@ -90,7 +90,7 @@ describe('process names', () => {
 
   /**
    * On macOS the entry names a command only once it outlives a brief run (`titleProcess` with `afterMs`): the setter costs about
-   * 10 ms there. A command that names itself before the delay (`mao serve <url>`, the daemon) must keep that name, and
+   * 10 ms there. A command that names itself before the delay (`notre serve <url>`, the daemon) must keep that name, and
    * one that never does still gets the deferred one.
    */
   it.live('a deferred first name yields to one the command set itself, and names a command that set none', () =>
@@ -121,8 +121,8 @@ describe('process names', () => {
           )
           assert.strictEqual(yield* psField({ field: 'comm', pid: Number(child.pid) }), expected)
         })
-      yield* named(`titleProcess('mao early', { afterMs: 0 }); titleProcess('mao refined')`, 'mao refined')
-      yield* named(`titleProcess('mao later', { afterMs: 0 })`, 'mao later')
+      yield* named(`titleProcess('notre early', { afterMs: 0 }); titleProcess('notre refined')`, 'notre refined')
+      yield* named(`titleProcess('notre later', { afterMs: 0 })`, 'notre later')
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })

@@ -380,7 +380,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const file = path.join(root, 'maocode.pack.json')
       const decoded = upgrade(
         yield* Schema.decodeUnknownEffect(AnyPackJson)(yield* fs.readFileString(file)).pipe(
-          Effect.mapError(error => failed(`${file} is not a valid pack: ${error.message}`, 'Fix it: `mao packs export <name>` prints a valid document.')),
+          Effect.mapError(error => failed(`${file} is not a valid pack: ${error.message}`, 'Fix it: `notre packs export <name>` prints a valid document.')),
         ),
       )
       // A pack directory may keep its skills as folders and its README as a file instead of inline.
@@ -433,7 +433,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       if (isFile && path.basename(local) !== 'marketplace.json') {
         const pack = upgrade(
           yield* Schema.decodeUnknownEffect(AnyPackJson)(yield* fs.readFileString(local)).pipe(
-            Effect.mapError(error => failed(`${local} is not a pack: ${error.message}`, 'Export one with `mao packs export <name>` to see the format.')),
+            Effect.mapError(error => failed(`${local} is not a pack: ${error.message}`, 'Export one with `notre packs export <name>` to see the format.')),
           ),
         )
         return { document: pack, origin: 'maocode', unmapped: [], warnings: [], source: local, selector, folder: null } satisfies Resolved
@@ -475,11 +475,11 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         if (entry === undefined)
           return yield* failed(
             options.plugin === undefined ? `${marketplace.name} lists ${names.length} plugins` : `${marketplace.name} has no plugin named ${options.plugin}`,
-            `Pick one with plugin: ${names.join(', ')} (mao packs install ${options.source} --plugin <name>).`,
+            `Pick one with plugin: ${names.join(', ')} (notre packs install ${options.source} --plugin <name>).`,
           )
         const located = ClaudeCode.entrySource({ marketplace, entry, root, join: (...parts) => path.join(...parts) })
         if (Option.isNone(located))
-          return yield* failed(`${entry.name} has a source this harness cannot fetch`, 'Install the plugin folder directly: mao packs install <folder>.')
+          return yield* failed(`${entry.name} has a source this harness cannot fetch`, 'Install the plugin folder directly: notre packs install <folder>.')
         if (located.value.kind === 'folder') return yield* readPlugin(located.value.folder, `${marketplace.name}/${entry.name}`, entry.version)
         const remote = yield* fetchRoot(located.value.source, located.value.path)
         return yield* readPlugin(remote.root, `${marketplace.name}/${entry.name} (${remote.describe})`, entry.version)
@@ -524,7 +524,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       if (found === undefined)
         return yield* failed(
           `no pack named ${input.name ?? '(none given)'}`,
-          '`mao packs list` shows the packs; pass a name, a pack document, or a source (a pack directory, a Claude Code plugin folder, a git URL).',
+          '`notre packs list` shows the packs; pass a name, a pack document, or a source (a pack directory, a Claude Code plugin folder, a git URL).',
         )
       return {
         document: found.document,
@@ -591,7 +591,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
     if (view.registered.has(provider.operation)) return null
     const enabledByPack = contents.plugins.some(plugin => plugin.id === provider.plugin && plugin.enabled !== false)
     if (enabledByPack) return null
-    return `the ${provider.plugin} plugin is not enabled; enable it (mao plugins enable ${provider.plugin}) or add { "id": "${provider.plugin}" } to the pack's plugins`
+    return `the ${provider.plugin} plugin is not enabled; enable it (notre plugins enable ${provider.plugin}) or add { "id": "${provider.plugin}" } to the pack's plugins`
   }
 
   const skip = (kind: PlanItem['kind'], id: string, detail: string, reason: string): PlanItem => ({ kind, id, action: 'skip', detail, operation: null, reason })
@@ -660,7 +660,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         if (known === undefined && plugin.source === undefined && plugin.lock === undefined)
           return yield* failed(
             `${name} needs ${plugin.id}, which this runtime does not have and the pack gives no source for`,
-            'Add a "source" for it to the pack, install it first (mao plugins install), or use a runtime that ships it (the mao CLI has every capability built in).',
+            'Add a "source" for it to the pack, install it first (notre plugins install), or use a runtime that ships it (the notre CLI has every capability built in).',
           )
         if (known?.kind === 'hot') {
           items.push(skip('plugin', plugin.id, `plugin ${plugin.id}`, 'a plugin file in a plugin directory: packs do not change it'))
@@ -890,7 +890,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
             if (saved.kind !== 'applied')
               return yield* failed(
                 `the prompt library refused "${prompt.title}" (${saved.kind})`,
-                'Remove some saved prompts (mao prompts list) or raise prompt-stash maxPrompts, then retry.',
+                'Remove some saved prompts (notre prompts list) or raise prompt-stash maxPrompts, then retry.',
               )
             const added = saved.prompts.find(each => !before.has(each.id))
             if (added === undefined) return null
@@ -949,7 +949,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const current = (yield* call(promptsList, {})).prompts.find(each => each.id === applied.value.id)
       if (current === undefined) return { outcome: 'kept' as const, reason: 'already removed' }
       if (current.revision !== applied.value.revision)
-        return { outcome: 'kept' as const, reason: 'edited since the pack saved it; remove it by hand (mao prompts) if it should go' }
+        return { outcome: 'kept' as const, reason: 'edited since the pack saved it; remove it by hand (notre prompts) if it should go' }
       yield* call(promptsRemove, { id: applied.value.id, expectedRevision: current.revision, confirm: true })
       return { outcome: 'removed' as const, reason: null }
     })
@@ -963,7 +963,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       if (provider !== undefined && !view.registered.has(provider.operation))
         return {
           outcome: 'kept' as const,
-          reason: `the ${provider.plugin} plugin is not enabled; enable it (mao plugins enable ${provider.plugin}) and remove the pack again`,
+          reason: `the ${provider.plugin} plugin is not enabled; enable it (notre plugins enable ${provider.plugin}) and remove the pack again`,
         }
       switch (item.kind) {
         case 'files': {
@@ -993,7 +993,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
             return { outcome: 'removed' as const, reason: null }
           }
           const server = yield* Schema.decodeUnknownEffect(mcpServersAdd.input)({ server: item.previous, replace: true }).pipe(
-            Effect.mapError(error => failed(`the previous MCP server ${item.id} cannot be restored: ${error.message}`, 'Add it again with mao mcp add.')),
+            Effect.mapError(error => failed(`the previous MCP server ${item.id} cannot be restored: ${error.message}`, 'Add it again with notre mcp add.')),
           )
           yield* call(mcpServersAdd, server)
           return { outcome: 'restored' as const, reason: null }
@@ -1004,7 +1004,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
             return { outcome: 'removed' as const, reason: null }
           }
           const previous = yield* Schema.decodeUnknownEffect(triggersCreate.input)(item.previous).pipe(
-            Effect.mapError(error => failed(`the previous trigger ${item.id} cannot be restored: ${error.message}`, 'Recreate it with mao triggers create.')),
+            Effect.mapError(error => failed(`the previous trigger ${item.id} cannot be restored: ${error.message}`, 'Recreate it with notre triggers create.')),
           )
           yield* applyTrigger(item.id, previous, true)
           return { outcome: 'restored' as const, reason: null }
@@ -1096,7 +1096,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           outcomes.set(`plugin:${item.id}`, 'kept')
           reasons.set(
             `plugin:${item.id}`,
-            'left on: a preset undo never disables a plugin, and the record says it was off (mao plugins disable to turn it off)',
+            'left on: a preset undo never disables a plugin, and the record says it was off (notre plugins disable to turn it off)',
           )
         } else if (writesEnabled) outcomes.set(`plugin:${item.id}`, enabledStrategy === 'restored' ? 'restored' : 'patched')
         else if (writesConfig) outcomes.set(`plugin:${item.id}`, configStrategy === 'restored' ? 'restored' : 'patched')
@@ -1292,7 +1292,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
               // Packs install plugins with the permissions the pack (and the caller) grant, checked as plugins.install checks them.
               const granted = Grants.merge(plugin.lock?.grant, plugin.grant, grant)
               if (plugin.enabled !== false)
-                yield* deps.checkGrant({ id: plugin.id, manifest: result.manifest, granted, retry: `mao packs install ${resolved.document.name}` })
+                yield* deps.checkGrant({ id: plugin.id, manifest: result.manifest, granted, retry: `notre packs install ${resolved.document.name}` })
               return { id: plugin.id, entry: { ...result.entry, grant: granted } }
             }),
           { concurrency: 4 },
@@ -1411,7 +1411,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       if (Option.isNone(record))
         return yield* failed(
           `no installation of a pack named ${input.name} is recorded`,
-          '`mao packs list` shows installed packs (with an installation date); packs installed before records existed are undone by hand.',
+          '`notre packs list` shows installed packs (with an installation date); packs installed before records existed are undone by hand.',
         )
       const result = yield* revertAll(record.value.items, record.value.scope, { strategy: input.restore ?? 'restored', choices: input.choices ?? [] })
       const file = recordFile(path, input.name)
@@ -1425,7 +1425,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
     Effect.gen(function* () {
       const record = yield* readRecord(input.name)
       if (Option.isNone(record))
-        return yield* failed(`no installation of a pack named ${input.name} is recorded`, `Install it first: mao packs install ${input.name}.`)
+        return yield* failed(`no installation of a pack named ${input.name} is recorded`, `Install it first: notre packs install ${input.name}.`)
       const selector: Selection =
         input.pack !== undefined || input.source !== undefined
           ? { pack: input.pack, source: input.source, plugin: input.plugin, path: input.path }
@@ -1436,7 +1436,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           if (resolved.document.name !== input.name)
             return yield* failed(
               `the source now holds the pack ${resolved.document.name}, not ${input.name}`,
-              `Install it as a new pack (mao packs install), or remove ${input.name} first.`,
+              `Install it as a new pack (notre packs install), or remove ${input.name} first.`,
             )
           yield* expectState({ resolved, scope: record.value.scope, expect: input.expect })
           return yield* apply(resolved, record.value.scope, input.grant)

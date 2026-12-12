@@ -28,7 +28,7 @@ const requestRows = (requests: ReadonlyArray<PairingRequest>): ReadonlyArray<Scr
         {
           key: 'none',
           label: 'No pairing request is waiting',
-          detail: 'mao pairing offer code',
+          detail: 'notre pairing offer code',
           section: 'waiting for you',
           data: { request: '', method: '' },
         },

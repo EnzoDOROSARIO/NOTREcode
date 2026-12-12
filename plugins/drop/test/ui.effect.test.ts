@@ -399,7 +399,7 @@ describe('Drops on Effect UI', () => {
         .resolve(ReadSendFile, DropMessage.SendFileReady({ name: 'a.txt', size: 1, mediaType: 'text/plain', base64: 'eA' }))
         .resolve(LoadTargets, DropMessage.TargetsLoaded({ targets: [] }))
         .expect(Locator.attr('data-drop-no-targets', ''))
-        .toHaveText(/mao pair/)
+        .toHaveText(/notre pair/)
         .click(Locator.attr('data-drop-action', 'cancel-send'))
         .expect(Locator.attr('data-drop-send', 'a.txt'))
         .toBeAbsent()

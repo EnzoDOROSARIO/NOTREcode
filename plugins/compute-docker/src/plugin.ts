@@ -7,7 +7,7 @@ import type { DockerComputeOptions } from './options.ts'
 import type { ChildProcessSpawner } from 'effect/process'
 
 const configHint =
-  'Set fleet.compute.docker: { "enabled": true, "dockerPath": "/usr/local/bin/docker", "image": "<image with mao>" } (mao config edit), then retry.'
+  'Set fleet.compute.docker: { "enabled": true, "dockerPath": "/usr/local/bin/docker", "image": "<image with notre>" } (notre config edit), then retry.'
 
 const describeInfo = (options: DockerComputeOptions, configured: boolean, hint: string | null): ProviderInfo => ({
   provider: 'docker',
@@ -54,7 +54,7 @@ const runArguments = (input: {
     memoryMb: input.spec.memoryMb,
     extra: [...(alias === null || url === input.url ? [] : ['--add-host', `${alias}:host-gateway`]), ...(input.options.runArgs ?? [])],
     image: input.image,
-    command: Shell.withUrl(input.options.command ?? ['mao', 'worker', 'join', '{url}'], url),
+    command: Shell.withUrl(input.options.command ?? ['notre', 'worker', 'join', '{url}'], url),
     flags: Shell.workerFlags({
       machineId: input.machineId,
       home: input.options.workerHome ?? '/tmp/maocode-worker',

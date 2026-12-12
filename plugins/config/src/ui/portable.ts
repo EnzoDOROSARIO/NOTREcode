@@ -148,7 +148,7 @@ export class ExportSetup extends Command.Service<ExportSetup>()('portable-island
 
 const payloadOf = (text: string): Option.Option<{ readonly share: string } | { readonly document: Schema.Json }> => {
   const trimmed = text.trim()
-  if (trimmed.startsWith('mao1.')) return Option.some({ share: trimmed })
+  if (trimmed.startsWith('notre1.')) return Option.some({ share: trimmed })
   return Option.map(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(trimmed), document => ({ document }))
 }
 
@@ -163,7 +163,7 @@ export class ImportSetup extends Command.Service<ImportSetup>()('portable-island
       return (input: { readonly text: string; readonly apply: boolean; readonly sections: ReadonlyArray<Section> | null }) =>
         Option.match(payloadOf(input.text), {
           onNone: () =>
-            Effect.succeed(PortableMessage.Failed({ message: 'This is not an export: drop the .json file an export saved, or paste its mao1. string.' })),
+            Effect.succeed(PortableMessage.Failed({ message: 'This is not an export: drop the .json file an export saved, or paste its notre1. string.' })),
           onSome: payload => {
             const scoped = input.sections === null ? payload : { ...payload, sections: [...input.sections] }
             return client.invokeById('config.import', input.apply ? { ...scoped, apply: true, confirm: true } : scoped).pipe(
@@ -445,7 +445,7 @@ const importView = PortableDef.fragment((h, model: PortableModel) =>
       h.textarea
         .attr('id', 'portable-import-text')
         .attr('aria-label', 'Export to import')
-        .attr('placeholder', 'or paste the JSON or mao1. share string')
+        .attr('placeholder', 'or paste the JSON or notre1. share string')
         .attr('rows', '3')
         .class(styles.text)
         .value(model.importText)

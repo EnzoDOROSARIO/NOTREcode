@@ -49,7 +49,7 @@ const visionKernel = (options: { readonly vision?: boolean; readonly seer?: bool
     const fs = yield* FileSystem.FileSystem
     const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vision-' })
     const prompts: Seen = { blind: [], seer: [], tools: [], efforts: [] }
-    const context = yield* Layer.build(services(`${dir}/mao.db`, options.models ?? {}))
+    const context = yield* Layer.build(services(`${dir}/notre.db`, options.models ?? {}))
     const plugins: Array<Plugin<Services>> = [
       threadsPlugin,
       usagePlugin,

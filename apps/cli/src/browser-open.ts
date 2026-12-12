@@ -3,7 +3,7 @@ import { Config, Effect, Option, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * Opening a URL in the person's own browser: `mao serve --open` and the web UI's setup page (`mao setup --web`) both do
+ * Opening a URL in the person's own browser: `notre serve --open` and the web UI's setup page (`notre setup --web`) both do
  * it from this one seam. A command is a script, so the rule stays "open a tab from a terminal, never from a script"
  * (`NOTRECODE_OPEN=0|1` decides) — except for a flag the person typed (`asked`), which is the request itself.
  */
@@ -42,7 +42,7 @@ const open = Effect.fn('browser open')(function* (options: { readonly url: strin
   return Option.isSome(code) && code.value === 0
 })
 
-/** What opens a URL, injected so a test never opens the machine's browser (`mao serve --open`). */
+/** What opens a URL, injected so a test never opens the machine's browser (`notre serve --open`). */
 export type BrowserOpener = typeof open
 
 export const browserOpen = { command, open, wanted }

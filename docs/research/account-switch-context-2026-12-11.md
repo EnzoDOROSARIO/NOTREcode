@@ -68,7 +68,7 @@ Declined, with the reason:
 
 Read-only seats on the stack (`stack.diff` and the checkout), 2026-12-11. Round 2 (after the folds below): Claude Opus
 8/10, asking that a runtime which never resumes get no brief, that a person's `freshSession` get its own cause line, and
-a cursor fallback when no text is shown; DeepSeek Flash 8/10, asking that a session on a worker not be sent to a `mao` command its home cannot answer. All folded in; Flash's claim that a warm session got the brief twice was checked and is wrong (the keeper sends the message lines instead of the prompt, `process.ts` `launch`). GPT Sol could not sit: its Codex account was at
+a cursor fallback when no text is shown; DeepSeek Flash 8/10, asking that a session on a worker not be sent to a `notre` command its home cannot answer. All folded in; Flash's claim that a warm session got the brief twice was checked and is wrong (the keeper sends the message lines instead of the prompt, `process.ts` `launch`). GPT Sol could not sit: its Codex account was at
 its usage limit until 22:27, so the round has two providers.
 
 | Seat           | Round 1 | Folded in                                                                                                                                 |

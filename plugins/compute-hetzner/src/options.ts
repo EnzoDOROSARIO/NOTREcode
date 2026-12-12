@@ -28,7 +28,7 @@ export const HetznerComputeOptions = Schema.Struct({
   /** Shell lines run as root by cloud-init before the worker starts. Default: install Node 24 from nodejs.org. */
   installCommand: Schema.optionalKey(Schema.String),
   /**
-   * The worker command, as shell words; `{url}` becomes the coordinator URL. Default `["mao", "worker", "join", "{url}"]`;
+   * The worker command, as shell words; `{url}` becomes the coordinator URL. Default `["notre", "worker", "join", "{url}"]`;
    * the adapter appends `--id`, `--home`, `--slots`, `--tools`, `--labels`.
    */
   workerCommand: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),

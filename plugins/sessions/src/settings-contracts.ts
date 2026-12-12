@@ -33,7 +33,7 @@ export const ImportItem = Schema.Struct({
   operation: Schema.NullOr(Schema.String),
   /** That operation's input, with every environment or header value a `secret:ALIAS` reference. */
   input: Schema.NullOr(Schema.Json),
-  /** Secret aliases the user has to set (`mao secrets set <alias>`) before the imported items connect. */
+  /** Secret aliases the user has to set (`notre secrets set <alias>`) before the imported items connect. */
   secrets: Schema.Array(Schema.String),
   /** Why the status is not `new`: a difference, a looser mode, an unsupported native rule, a missing plugin. */
   reason: Schema.NullOr(Schema.String),

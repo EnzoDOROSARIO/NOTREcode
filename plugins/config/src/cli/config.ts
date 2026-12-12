@@ -123,14 +123,18 @@ const settingsTable = (settings: ReadonlyArray<EffectiveSetting>, width: number)
 
 /**
  * A mistyped key: the operation ranks the keys it probably meant, and the CLI turns the nearest one into the command that
- * answers — `mao config search <key>` prints it with its value and where that comes from. One suggestion, and nothing to
+ * answers — `notre config search <key>` prints it with its value and where that comes from. One suggestion, and nothing to
  * fill in by hand.
  */
 const nearestKey = (error: ConfigKeyUnknown) => {
   const nearest = error.suggestions[0]
   return nearest === undefined
     ? failure(error.message, error.hint, 'operation_failed')
-    : failure(error.message, `Did you mean ${nearest}? \`mao config search ${nearest}\` shows it with its value and where that comes from.`, 'operation_failed')
+    : failure(
+        error.message,
+        `Did you mean ${nearest}? \`notre config search ${nearest}\` shows it with its value and where that comes from.`,
+        'operation_failed',
+      )
 }
 
 /** The same recovery line for `set` and `unset`, which fail on a mistyped key the same way `get` does. */
@@ -142,7 +146,7 @@ const showListing = (settings: ReadonlyArray<EffectiveSetting>, width: number) =
     const out = yield* Output
     const listing = settingsTable(settings, width)
     for (const line of listing.lines) yield* out.line(line)
-    if (listing.cut) yield* out.status('a value wider than its column ends in `…`: `mao config get <key>` prints it whole, and `--json` has every value.')
+    if (listing.cut) yield* out.status('a value wider than its column ends in `…`: `notre config get <key>` prints it whole, and `--json` has every value.')
   })
 
 const appliesText = {
@@ -200,7 +204,7 @@ const showSettings = (options: { readonly key?: string | undefined; readonly plu
   })
 
 /**
- * How a running `mao serve` or web app takes the change: it watches the config, so this is said even from a one-shot
+ * How a running `notre serve` or web app takes the change: it watches the config, so this is said even from a one-shot
  * command. The one-shot command cannot see whether the running process applied the edit, so it says what the watcher does
  * and where a failure shows instead of claiming the change is live: a bundled plugin that failed to load made "applies
  * now" a lie while the previous plugin set kept serving.
@@ -208,9 +212,9 @@ const showSettings = (options: { readonly key?: string | undefined; readonly plu
 const restartLine = (result: SetResult) => {
   if (result.scope === 'thread') return ' Applies to this thread from its next call.'
   if (result.restartRequired)
-    return ' A running `mao serve` or web app applies it at its next start (`runtime.info` lists it under pendingRestart); one-shot commands see it now.'
-  if (result.apply === 'reconnect') return ' A running `mao serve` rebinds to it now; connected clients reconnect.'
-  return ' A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.'
+    return ' A running `notre serve` or web app applies it at its next start (`runtime.info` lists it under pendingRestart); one-shot commands see it now.'
+  if (result.apply === 'reconnect') return ' A running `notre serve` rebinds to it now; connected clients reconnect.'
+  return ' A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.'
 }
 
 const writeSetting = (options: WriteWhere & { readonly key: string; readonly value: string }) =>
@@ -286,7 +290,7 @@ const showDiff = (options: { readonly plugins: ReadonlyArray<string>; readonly t
         ? Effect.gen(function* () {
             const state = presentation.emptyState({
               subject: 'no setting differs from its default',
-              next: { command: 'mao config get', why: 'lists every setting with the value in effect' },
+              next: { command: 'notre config get', why: 'lists every setting with the value in effect' },
             })
             for (const line of state) yield* out.line(line)
           })
@@ -298,7 +302,7 @@ const showDiff = (options: { readonly plugins: ReadonlyArray<string>; readonly t
                 for (const setting of group.settings) {
                   const unloaded = setting.layers
                     .filter(layer => !layer.active)
-                    .map(layer => `${layer.source} sets ${show(layer.value)}, not loaded until \`mao trust\``)
+                    .map(layer => `${layer.source} sets ${show(layer.value)}, not loaded until \`notre trust\``)
                   for (const line of diffRow({ setting, unloaded, width })) yield* out.line(line)
                 }
               }),
@@ -330,11 +334,11 @@ const findSettings = (options: { readonly words: ReadonlyArray<string>; readonly
             options.words.length === 0
               ? presentation.emptyState({
                   subject: 'no setting is changed from its default',
-                  next: { command: 'mao config get', why: 'lists every setting with the value in effect' },
+                  next: { command: 'notre config get', why: 'lists every setting with the value in effect' },
                 })
               : presentation.emptyState({
                   subject: `no setting matches "${options.words.join(' ')}"`,
-                  next: { command: 'mao config schema', why: 'lists every setting and what it takes' },
+                  next: { command: 'notre config schema', why: 'lists every setting and what it takes' },
                 })
           return yield* Effect.forEach(state, line => out.line(line), { discard: true })
         }
@@ -391,7 +395,7 @@ const showSchema = (options: { readonly plugin?: string | undefined; readonly ke
             for (const setting of plugin.settings) {
               const type = typeof setting.jsonSchema['type'] === 'string' ? setting.jsonSchema['type'] : 'json'
               // What the schema declares, so the row stays one line: a plugin that computes its own default declares none
-              // here, and `mao config get <key>` says what the value in effect is.
+              // here, and `notre config get <key>` says what the value in effect is.
               const declared = setting.hasDefault ? `default ${show(setting.default)}` : 'no default'
               const takes = `${type}${setting.secret ? ', secret refs' : ''}, ${setting.scopes.join('/')}, ${setting.apply}, ${declared}`
               for (const line of presentation.keyValues([{ key: setting.key, value: takes }], { width, indent: '  ', column })) yield* out.line(line)
@@ -436,7 +440,7 @@ const exportDocument = (options: {
     if (options.share && result.share === null)
       return yield* failure(
         `the export is ${result.bytes} characters, more than config.shareMaxBytes`,
-        'Export fewer plugins (--plugin), share the JSON file (--out), or raise it: `mao config set config.shareMaxBytes <n>`.',
+        'Export fewer plugins (--plugin), share the JSON file (--out), or raise it: `notre config set config.shareMaxBytes <n>`.',
       )
     const text = options.share ? (result.share ?? '') : JSON.stringify(result.document, null, 2)
     if (options.out === undefined) yield* out.line(text)
@@ -509,7 +513,7 @@ const describeImport = (result: ImportResult, options: { readonly hint: boolean 
     if (options.hint) yield* out.status(result.hint)
   })
 
-/** A file or `-` holding the JSON document or the `mao1.` share string. */
+/** A file or `-` holding the JSON document or the `notre1.` share string. */
 const importDocument = (options: {
   readonly source: string
   readonly apply: boolean
@@ -526,22 +530,26 @@ const importDocument = (options: {
     const text = (
       options.source === '-'
         ? yield* readInput('-')
-        : options.source.startsWith('mao1.')
+        : options.source.startsWith('notre1.')
           ? options.source
           : yield* fs
               .readFileString(options.source)
               .pipe(
                 Effect.mapError(() =>
-                  failure(`${options.source} cannot be read`, 'Pass the file `mao config export --out` wrote, a mao1. string, or - for stdin.', 'not_found'),
+                  failure(
+                    `${options.source} cannot be read`,
+                    'Pass the file `notre config export --out` wrote, a notre1. string, or - for stdin.',
+                    'not_found',
+                  ),
                 ),
               )
     ).trim()
-    const payload = text.startsWith('mao1.')
+    const payload = text.startsWith('notre1.')
       ? { share: text }
       : {
           document: yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(text).pipe(
             Effect.mapError(() =>
-              failure(`${options.source} is neither JSON nor a mao1. share string`, 'Pass what `mao config export` printed.', 'invalid_value'),
+              failure(`${options.source} is neither JSON nor a notre1. share string`, 'Pass what `notre config export` printed.', 'invalid_value'),
             ),
           ),
         }
@@ -574,7 +582,7 @@ const importDocument = (options: {
   })
 
 /**
- * `mao config edit`: the scope's document in `$VISUAL`/`$EDITOR` (default `vi`), validated by `config.write` before it
+ * `notre config edit`: the scope's document in `$VISUAL`/`$EDITOR` (default `vi`), validated by `config.write` before it
  * replaces the file. An invalid edit is never written: a terminal may reopen it; otherwise it stays in the temporary file.
  */
 const editScope = (options: Where) =>
@@ -597,15 +605,15 @@ const editScope = (options: Where) =>
     )
     const where = whereOf(options)
     const current = yield* caller.invoke(configLocation, where)
-    const directory = yield* fs.makeTempDirectory({ prefix: 'mao-config-' }).pipe(Effect.mapError(error => failure(error.message, 'Check TMPDIR.')))
+    const directory = yield* fs.makeTempDirectory({ prefix: 'notre-config-' }).pipe(Effect.mapError(error => failure(error.message, 'Check TMPDIR.')))
     const file = path.join(directory, 'config.json')
     yield* fs.writeFileString(file, `${JSON.stringify(current.document, null, 2)}\n`).pipe(Effect.mapError(error => failure(error.message, 'Check TMPDIR.')))
     const invalid = (message: string) =>
-      failure(message, `Your edit is kept in ${file}: fix it and copy it to ${current.location}, or run \`mao config edit\` again.`)
+      failure(message, `Your edit is kept in ${file}: fix it and copy it to ${current.location}, or run \`notre config edit\` again.`)
     for (;;) {
       const exit = yield* spawner
         .exitCode(
-          ChildProcess.make('/bin/sh', ['-c', `${command} "$1"`, 'mao-config-edit', file], {
+          ChildProcess.make('/bin/sh', ['-c', `${command} "$1"`, 'notre-config-edit', file], {
             stdin: 'inherit',
             stdout: 'inherit',
             stderr: 'inherit',
@@ -641,8 +649,8 @@ const editScope = (options: Where) =>
           for (const change of written.changes) yield* out.line(actionLine(change))
           yield* out.status(
             written.restartRequired
-              ? 'A running `mao serve` or web app applies the rest now; the restart-only settings at its next start.'
-              : 'A running `mao serve` or web app re-reads the config and applies these without a restart; its log names any plugin in the new set that fails to load.',
+              ? 'A running `notre serve` or web app applies the rest now; the restart-only settings at its next start.'
+              : 'A running `notre serve` or web app re-reads the config and applies these without a restart; its log names any plugin in the new set that fails to load.',
           )
         }),
       )
@@ -667,7 +675,7 @@ const thread = Schema.optionalKey(
     description: 'Thread id: `set`/`unset` write that thread only (approvals.mode, agent-loop.defaultModel, …); `get` shows its layer.',
   }),
 )
-const pluginIds = Schema.optionalKey(Schema.String.annotate({ description: 'Comma-separated plugin ids (`mao config schema` lists them).' }))
+const pluginIds = Schema.optionalKey(Schema.String.annotate({ description: 'Comma-separated plugin ids (`notre config schema` lists them).' }))
 const toggle = (description: string) => Schema.optionalKey(Schema.Boolean.annotate({ description }))
 /** Comma lists are what the flags have always taken: `--plugin a,b` is two plugins, and a message names the operation. */
 const commaList = (text: string | undefined) =>
@@ -689,7 +697,7 @@ export const get = defineCliCommand({
 
 export const set = defineCliCommand({
   args: Schema.Struct({
-    key: Schema.String.annotate({ description: 'Setting key, e.g. server.port or runs.pollIntervalMillis (`mao config search`).' }),
+    key: Schema.String.annotate({ description: 'Setting key, e.g. server.port or runs.pollIntervalMillis (`notre config search`).' }),
     value: Schema.String.annotate({ description: 'JSON (8080, true, ["a"], {"id":"me"}) or a plain string; - reads stdin.' }),
   }),
   flags: Schema.Struct({ scope: writeScope, thread }),
@@ -698,7 +706,7 @@ export const set = defineCliCommand({
 
 export const unset = defineCliCommand({
   args: Schema.Struct({
-    key: Schema.String.annotate({ description: 'Setting key, e.g. server.port or runs.pollIntervalMillis (`mao config search`).' }),
+    key: Schema.String.annotate({ description: 'Setting key, e.g. server.port or runs.pollIntervalMillis (`notre config search`).' }),
   }),
   flags: Schema.Struct({ scope: writeScope, thread }),
   run: ({ args, flags }) => removeSetting({ key: args.key, scope: flags.scope, thread: flags.thread }),
@@ -763,7 +771,7 @@ export const exportConfig = defineCliCommand({
     plugin: pluginIds,
     key: Schema.optionalKey(Schema.String.annotate({ description: 'Comma-separated setting keys.' })),
     out: Schema.optionalKey(Schema.String.annotate({ description: 'Write the document to this file instead of stdout.' })),
-    share: toggle('Print the short mao1. share string instead of JSON.'),
+    share: toggle('Print the short notre1. share string instead of JSON.'),
     noPlugins: toggle('Leave out the built-in switches and installed plugin list.'),
     full: toggle('List every built-in switch and plugin row, not only what differs from the defaults.'),
     section: Schema.optionalKey(
@@ -785,7 +793,7 @@ export const exportConfig = defineCliCommand({
 
 export const importConfig = defineCliCommand({
   args: Schema.Struct({
-    source: Schema.String.annotate({ description: 'An export file, a mao1. share string, or - for stdin.' }),
+    source: Schema.String.annotate({ description: 'An export file, a notre1. share string, or - for stdin.' }),
   }),
   flags: Schema.Struct({
     apply: toggle('Write the changes (default: preview only).'),

@@ -457,14 +457,14 @@ describe('models.recommend', () => {
       const kernel = yield* modelsKernel([offlineModels(), anthropicProvider()])
       const pick = yield* kernel.invoke(modelsRecommend, {})
       assert.deepInclude(pick, { recommended: 'offline/default', fallback: true, usable: false, choices: ['offline/default'] })
-      assert.include(pick.reason, 'mao setup')
+      assert.include(pick.reason, 'notre setup')
       // The reply is what a first-time user reads: it must name the two commands that recover, and not enumerate
-      // providers the machine may not have (`mao models recommend` answers which ones are there).
+      // providers the machine may not have (`notre models recommend` answers which ones are there).
       for (const _ of [1, 2]) {
         const reply = textOf(yield* collect(kernel, ask('offline/default', 'hi')))
         assert.include(reply, 'offline fallback answering')
-        assert.include(reply, '`mao setup`')
-        assert.include(reply, '`mao models recommend`')
+        assert.include(reply, '`notre setup`')
+        assert.include(reply, '`notre models recommend`')
         assert.notInclude(reply, 'OpenCode')
       }
     }),

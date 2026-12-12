@@ -14,7 +14,7 @@ const catalog: CatalogData = {
       version: null,
       enabledByDefault: false,
       permissions: ['net'],
-      operations: [{ id: 'backlog.list', kind: 'query', description: 'Items | all.', destructive: false, readOnly: true, commands: ['mao backlog list'] }],
+      operations: [{ id: 'backlog.list', kind: 'query', description: 'Items | all.', destructive: false, readOnly: true, commands: ['notre backlog list'] }],
       settings: [
         {
           key: 'backlog.enabled',
@@ -114,7 +114,7 @@ describe('catalog entries', () => {
     const backlog = entry('backlog', '---\nreadme: r\n---\n\nBoard.\n\n## Key settings\n\n1. `backlog.nope`: x\n')
     if (backlog instanceof CatalogInvalid) return assert.fail(backlog.message)
     assert.deepStrictEqual(Catalog.validate({ catalog, entries: [goals, backlog], exists: () => true }), [
-      'docs/catalog/backlog.md: key setting backlog.nope is not a backlog setting (mao config schema --plugin backlog)',
+      'docs/catalog/backlog.md: key setting backlog.nope is not a backlog setting (notre config schema --plugin backlog)',
       'docs/catalog/backlog.md has no "## Use cases" section',
     ])
   })
@@ -126,11 +126,11 @@ describe('catalog entries', () => {
     const page = Catalog.page({
       plugin: backlog,
       entry: { ...goals, id: 'backlog' },
-      recordings: [['apps/cli/artifacts/x.txt', '$ mao backlog list\n```\nok\n']],
+      recordings: [['apps/cli/artifacts/x.txt', '$ notre backlog list\n```\nok\n']],
     })
-    assert.include(page, 'off by default · turn on: `mao config set backlog.enabled true`')
-    assert.include(page, '````ansi frame="terminal" title="x.txt"\n$ mao backlog list\n```\nok\n````', 'the fence outgrows backticks in the recording')
-    assert.include(page, '| `backlog.list` | query | `mao backlog list` | Items \\| all. |')
+    assert.include(page, 'off by default · turn on: `notre config set backlog.enabled true`')
+    assert.include(page, '````ansi frame="terminal" title="x.txt"\n$ notre backlog list\n```\nok\n````', 'the fence outgrows backticks in the recording')
+    assert.include(page, '| `backlog.list` | query | `notre backlog list` | Items \\| all. |')
     assert.include(page, '| `backlog.reviewMode` |  | installation, project | live | Review. |')
     assert.include(page, '<img src="../../a.png"')
   })
@@ -158,7 +158,7 @@ describe('profile builder', () => {
     assert.deepStrictEqual(changes(catalog, emptyState), [])
   })
 
-  it('writes the config export document mao config import reads, and the set commands', () => {
+  it('writes the config export document notre config import reads, and the set commands', () => {
     const document = exportDocument({ catalog, state, exportedAt: '2026-11-25T00:00:00.000Z' })
     assert.deepStrictEqual(document.settings, [
       { key: 'backlog.enabled', scope: 'installation', value: true },
@@ -170,9 +170,9 @@ describe('profile builder', () => {
       { id: 'goals', enabled: false, enabledByDefault: true },
     ])
     assert.deepStrictEqual(setCommands(catalog, state), [
-      'mao config set backlog.enabled true',
-      `mao config set backlog.reviewMode '"human"'`,
-      'mao config set goals.enabled false',
+      'notre config set backlog.enabled true',
+      `notre config set backlog.reviewMode '"human"'`,
+      'notre config set goals.enabled false',
     ])
   })
 
@@ -186,15 +186,15 @@ describe('profile builder', () => {
     }),
   )
 
-  it.effect('share strings are mao1./maoprofile1. + base64url(gzip(json)) of the document', () =>
+  it.effect('share strings are notre1./notreprofile1. + base64url(gzip(json)) of the document', () =>
     Effect.gen(function* () {
       const document = exportDocument({ catalog, state, exportedAt: 'x' })
-      const share = yield* Effect.promise(() => shareString('mao1.', document))
-      assert.match(share, /^mao1\.[A-Za-z0-9_-]+$/u)
-      const bytes = Uint8Array.from(atob(share.slice('mao1.'.length).replace(/-/gu, '+').replace(/_/gu, '/')), character => character.charCodeAt(0))
+      const share = yield* Effect.promise(() => shareString('notre1.', document))
+      assert.match(share, /^notre1\.[A-Za-z0-9_-]+$/u)
+      const bytes = Uint8Array.from(atob(share.slice('notre1.'.length).replace(/-/gu, '+').replace(/_/gu, '/')), character => character.charCodeAt(0))
       const text = yield* Effect.promise(() => new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text())
       assert.deepStrictEqual(JSON.parse(text), document)
-      assert.match(yield* Effect.promise(() => shareString('maoprofile1.', {})), /^maoprofile1\./u)
+      assert.match(yield* Effect.promise(() => shareString('notreprofile1.', {})), /^notreprofile1\./u)
     }),
   )
 

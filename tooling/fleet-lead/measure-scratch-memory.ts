@@ -8,8 +8,8 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Host, testOwnerEnv } from '@maocode/host'
 
 /**
- * Memory this harness attributes to one scratch `mao serve` and the processes it started, read from `/proc` before and
- * after one scripted turn. It exists because a large unrelated `MainThread` row, or the sum of every `mao` on the
+ * Memory this harness attributes to one scratch `notre serve` and the processes it started, read from `/proc` before and
+ * after one scripted turn. It exists because a large unrelated `MainThread` row, or the sum of every `notre` on the
  * machine, says nothing about this service: only a process the harness spawned, identified by pid *and* start time, and
  * the descendants reachable from it count.
  *
@@ -146,7 +146,7 @@ export const parseSmapsRollup = (text: string): SmapsRollup => {
 
 /**
  * The processes to attribute: the one whose pid *and* start time the harness recorded, then every row whose parent is
- * already in the set and which started after that parent. Names are never consulted — a second `mao serve` on the
+ * already in the set and which started after that parent. Names are never consulted — a second `notre serve` on the
  * machine is not this service — and a row that started before the process now holding its parent's pid is a child of the
  * pid's previous owner, not of this one.
  */

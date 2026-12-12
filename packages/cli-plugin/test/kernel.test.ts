@@ -9,7 +9,7 @@ import { cliKernel } from '../src/kernel.ts'
 
 /**
  * The one profile fact a command cannot ask an operation for: the kernel it runs in. A command that serves another
- * program over its own stdio (`mao acp`, `mao mcp serve`) posts its calls from that program's loop, so it needs this
+ * program over its own stdio (`notre acp`, `notre mcp serve`) posts its calls from that program's loop, so it needs this
  * process's kernel, this process's project and this process's participant — not a caller, which may point at a server.
  *
  * `CliKernel` is that seam, and `runContribution` is the one place that can know whether it booted a profile here: the
@@ -119,7 +119,7 @@ describe('the kernel a contribution runs in', () => {
       const seen = yield* Ref.make<Seen | undefined>(undefined)
       yield* runContribution({
         command: fixture(seen),
-        input: { args: {}, flags: {}, usage: 'mao fixture' },
+        input: { args: {}, flags: {}, usage: 'notre fixture' },
         target: { _tag: 'Local' },
         entry: { plugin: 'fixture', capabilities: [] },
       })
@@ -139,7 +139,7 @@ describe('the kernel a contribution runs in', () => {
       const held = yield* Effect.result(
         runContribution({
           command: fixture(seen),
-          input: { args: {}, flags: {}, usage: 'mao fixture' },
+          input: { args: {}, flags: {}, usage: 'notre fixture' },
           target: { _tag: 'Remote', url: 'http://127.0.0.1:9' },
           entry: { plugin: 'fixture', capabilities: [] },
         }),

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { buildCli, type Installation, installation, json, maoOk, platform } from './support/installation.ts'
+import { buildCli, type Installation, installation, json, notreOk, platform } from './support/installation.ts'
 import { repoRoot } from './support/processes.ts'
 
 /**
@@ -85,12 +85,12 @@ describe('criterion 14: a plan runs as steps, each gated by its own win conditio
         const file = path.join(root, 'plugins/plans/examples/dependency-upgrade.json')
         // The example is a document a person copies: it decodes, and its first step is a check the engine must run.
         const plan = yield* json(yield* fs.readFileString(file))
-        const thread = (yield* maoOk(cli, where, ['threads', 'new', 'upgrade effect'])).stdout.trim().split('\n')[0] ?? ''
+        const thread = (yield* notreOk(cli, where, ['threads', 'new', 'upgrade effect'])).stdout.trim().split('\n')[0] ?? ''
         const started = yield* Schema.decodeUnknownEffect(Started)(
-          yield* json((yield* maoOk(cli, where, ['op', 'run', 'plans.start', JSON.stringify({ threadId: thread, plan })], env)).stdout),
+          yield* json((yield* notreOk(cli, where, ['op', 'run', 'plans.start', JSON.stringify({ threadId: thread, plan })], env)).stdout),
         )
         const state = yield* Schema.decodeUnknownEffect(PlanState)(
-          yield* json((yield* maoOk(cli, where, ['op', 'run', 'plans.get', JSON.stringify({ id: started.id })], env)).stdout),
+          yield* json((yield* notreOk(cli, where, ['op', 'run', 'plans.get', JSON.stringify({ id: started.id })], env)).stdout),
         )
         assert.strictEqual(state.phase, 'waiting')
         assert.deepStrictEqual(
@@ -116,7 +116,7 @@ describe('criterion 14: a plan runs as steps, each gated by its own win conditio
           plugins: { builtin: { 'project-checks': { enabled: true, config: { checks: [{ id: 'green', command: 'echo', args: ['ok'] }] } } } },
         })
         const env = yield* model(path, where, [{ text: ['Fixed the duplicate charge and kept the test.'] }])
-        const thread = (yield* maoOk(cli, where, ['threads', 'new', 'a fix the checks prove'])).stdout.trim().split('\n')[0] ?? ''
+        const thread = (yield* notreOk(cli, where, ['threads', 'new', 'a fix the checks prove'])).stdout.trim().split('\n')[0] ?? ''
         const plan = {
           title: 'Ship the fix the checks prove',
           steps: [
@@ -129,10 +129,10 @@ describe('criterion 14: a plan runs as steps, each gated by its own win conditio
           ],
         }
         const started = yield* Schema.decodeUnknownEffect(Started)(
-          yield* json((yield* maoOk(cli, where, ['op', 'run', 'plans.start', JSON.stringify({ threadId: thread, plan })], env)).stdout),
+          yield* json((yield* notreOk(cli, where, ['op', 'run', 'plans.start', JSON.stringify({ threadId: thread, plan })], env)).stdout),
         )
         const state = yield* Schema.decodeUnknownEffect(PlanState)(
-          yield* json((yield* maoOk(cli, where, ['op', 'run', 'plans.get', JSON.stringify({ id: started.id })], env)).stdout),
+          yield* json((yield* notreOk(cli, where, ['op', 'run', 'plans.get', JSON.stringify({ id: started.id })], env)).stdout),
         )
         assert.strictEqual(state.phase, 'complete', 'the receipt the step ran is what made it done')
         assert.deepStrictEqual(
@@ -140,7 +140,7 @@ describe('criterion 14: a plan runs as steps, each gated by its own win conditio
           [['fix', 'done', 'checks']],
         )
         // The receipt is real: the project's own check ran on the plan's thread, and the plan's step names it.
-        const receipts = yield* maoOk(cli, where, ['checks', 'runs', '--thread', thread], env)
+        const receipts = yield* notreOk(cli, where, ['checks', 'runs', '--thread', thread], env)
         assert.match(receipts.stdout, /passed/u)
       }).pipe(Effect.scoped, Effect.provide(platform)),
     60_000,
@@ -154,23 +154,28 @@ describe('criterion 14: a plan runs as steps, each gated by its own win conditio
         const cli = yield* buildCli
         const where = yield* installation()
         const env = yield* model(path, where, [{ text: ['Waiting on CI and the release owner.'] }])
-        const thread = (yield* maoOk(cli, where, ['threads', 'new', 'upgrade effect'])).stdout.trim().split('\n')[0] ?? ''
+        const thread = (yield* notreOk(cli, where, ['threads', 'new', 'upgrade effect'])).stdout.trim().split('\n')[0] ?? ''
         const started = yield* Schema.decodeUnknownEffect(Started)(
-          yield* json((yield* maoOk(cli, where, ['op', 'run', 'plans.start', JSON.stringify({ threadId: thread, plan: upgradePlan })], env)).stdout),
+          yield* json((yield* notreOk(cli, where, ['op', 'run', 'plans.start', JSON.stringify({ threadId: thread, plan: upgradePlan })], env)).stdout),
         )
         const state = () =>
-          Effect.flatMap(maoOk(cli, where, ['op', 'run', 'plans.get', JSON.stringify({ id: started.id })], env), ran =>
+          Effect.flatMap(notreOk(cli, where, ['op', 'run', 'plans.get', JSON.stringify({ id: started.id })], env), ran =>
             Effect.flatMap(json(ran.stdout), parsed => Schema.decodeUnknownEffect(PlanState)(parsed)),
           )
 
         assert.strictEqual((yield* state()).steps[0]?.state, 'waiting')
-        yield* maoOk(cli, where, ['op', 'run', 'runs.signal', JSON.stringify({ runId: started.runId, event: 'plan.ci', data: { conclusion: 'success' } })], env)
+        yield* notreOk(
+          cli,
+          where,
+          ['op', 'run', 'runs.signal', JSON.stringify({ runId: started.runId, event: 'plan.ci', data: { conclusion: 'success' } })],
+          env,
+        )
         const afterCi = yield* state()
         assert.strictEqual(afterCi.steps[0]?.state, 'done')
         // A person answers the gate, never the agent whose work is reviewed.
-        yield* maoOk(cli, where, ['op', 'run', 'plans.approve', JSON.stringify({ id: started.id, key: 'approve' })], env)
+        yield* notreOk(cli, where, ['op', 'run', 'plans.approve', JSON.stringify({ id: started.id, key: 'approve' })], env)
         assert.strictEqual((yield* state()).steps[1]?.state, 'done')
-        yield* maoOk(cli, where, ['op', 'run', 'runs.signal', JSON.stringify({ runId: started.runId, event: 'plan.land', data: { status: 'landed' } })], env)
+        yield* notreOk(cli, where, ['op', 'run', 'runs.signal', JSON.stringify({ runId: started.runId, event: 'plan.land', data: { status: 'landed' } })], env)
         const complete = yield* state()
         assert.strictEqual(complete.phase, 'complete')
         assert.deepStrictEqual(
@@ -189,18 +194,23 @@ describe('criterion 14: a plan runs as steps, each gated by its own win conditio
         const cli = yield* buildCli
         const where = yield* installation()
         const env = yield* model(path, where, [{ text: ['Waiting on CI and the release owner.'] }])
-        const thread = (yield* maoOk(cli, where, ['threads', 'new', 'upgrade effect'])).stdout.trim().split('\n')[0] ?? ''
+        const thread = (yield* notreOk(cli, where, ['threads', 'new', 'upgrade effect'])).stdout.trim().split('\n')[0] ?? ''
         const started = yield* Schema.decodeUnknownEffect(Started)(
-          yield* json((yield* maoOk(cli, where, ['op', 'run', 'plans.start', JSON.stringify({ threadId: thread, plan: upgradePlan })], env)).stdout),
+          yield* json((yield* notreOk(cli, where, ['op', 'run', 'plans.start', JSON.stringify({ threadId: thread, plan: upgradePlan })], env)).stdout),
         )
-        yield* maoOk(cli, where, ['op', 'run', 'runs.signal', JSON.stringify({ runId: started.runId, event: 'plan.ci', data: { conclusion: 'success' } })], env)
-        yield* maoOk(cli, where, ['op', 'run', 'plans.reject', JSON.stringify({ id: started.id, key: 'approve', reason: 'wrong version' })], env)
+        yield* notreOk(
+          cli,
+          where,
+          ['op', 'run', 'runs.signal', JSON.stringify({ runId: started.runId, event: 'plan.ci', data: { conclusion: 'success' } })],
+          env,
+        )
+        yield* notreOk(cli, where, ['op', 'run', 'plans.reject', JSON.stringify({ id: started.id, key: 'approve', reason: 'wrong version' })], env)
         const parked = yield* Schema.decodeUnknownEffect(PlanState)(
-          yield* json((yield* maoOk(cli, where, ['op', 'run', 'plans.get', JSON.stringify({ id: started.id })], env)).stdout),
+          yield* json((yield* notreOk(cli, where, ['op', 'run', 'plans.get', JSON.stringify({ id: started.id })], env)).stdout),
         )
         assert.strictEqual(parked.phase, 'waiting')
         assert.strictEqual(parked.steps[1]?.state, 'rejected')
-        const cancelled = yield* maoOk(cli, where, ['op', 'run', 'plans.cancel', JSON.stringify({ id: started.id, reason: 'not this week' })], env)
+        const cancelled = yield* notreOk(cli, where, ['op', 'run', 'plans.cancel', JSON.stringify({ id: started.id, reason: 'not this week' })], env)
         assert.match(cancelled.stdout, /cancelled/u)
       }).pipe(Effect.scoped, Effect.provide(platform)),
     60_000,
@@ -216,7 +226,7 @@ describe('criterion 14: a plan runs as steps, each gated by its own win conditio
 
         // The seam works on this installation before a plan leans on it: one JSON answer is one verdict.
         const seam = yield* model(path, where, [{ text: [passVerdict] }])
-        const verdict = yield* maoOk(
+        const verdict = yield* notreOk(
           cli,
           where,
           ['op', 'run', 'decide.ask', JSON.stringify({ question: 'Is the release note written?', criteria: 'It names the version it ships.' })],
@@ -227,12 +237,12 @@ describe('criterion 14: a plan runs as steps, each gated by its own win conditio
         // A judge that says pass is what completes a Judge step. The scripted turns are one conversation's model calls
         // in order: the step's agent round first, then the verdict.
         const happy = yield* model(path, where, [{ text: ['Wrote the note for 4.1.1.'] }, { text: [passVerdict] }])
-        const thread = (yield* maoOk(cli, where, ['threads', 'new', 'release note'])).stdout.trim().split('\n')[0] ?? ''
+        const thread = (yield* notreOk(cli, where, ['threads', 'new', 'release note'])).stdout.trim().split('\n')[0] ?? ''
         const started = yield* Schema.decodeUnknownEffect(Started)(
-          yield* json((yield* maoOk(cli, where, ['op', 'run', 'plans.start', JSON.stringify({ threadId: thread, plan: judgedPlan })], happy)).stdout),
+          yield* json((yield* notreOk(cli, where, ['op', 'run', 'plans.start', JSON.stringify({ threadId: thread, plan: judgedPlan })], happy)).stdout),
         )
         const passed = yield* Schema.decodeUnknownEffect(PlanState)(
-          yield* json((yield* maoOk(cli, where, ['op', 'run', 'plans.get', JSON.stringify({ id: started.id })], happy)).stdout),
+          yield* json((yield* notreOk(cli, where, ['op', 'run', 'plans.get', JSON.stringify({ id: started.id })], happy)).stdout),
         )
         assert.strictEqual(passed.phase, 'complete')
         assert.deepStrictEqual(
@@ -248,14 +258,14 @@ describe('criterion 14: a plan runs as steps, each gated by its own win conditio
           { text: ['Rewrote the note with the version in it.'] },
           { text: [failVerdict] },
         ])
-        const stubbornThread = (yield* maoOk(cli, where, ['threads', 'new', 'a note nobody accepts'])).stdout.trim().split('\n')[0] ?? ''
+        const stubbornThread = (yield* notreOk(cli, where, ['threads', 'new', 'a note nobody accepts'])).stdout.trim().split('\n')[0] ?? ''
         const parked = yield* Schema.decodeUnknownEffect(Started)(
           yield* json(
-            (yield* maoOk(cli, where, ['op', 'run', 'plans.start', JSON.stringify({ threadId: stubbornThread, plan: judgedPlan })], stubborn)).stdout,
+            (yield* notreOk(cli, where, ['op', 'run', 'plans.start', JSON.stringify({ threadId: stubbornThread, plan: judgedPlan })], stubborn)).stdout,
           ),
         )
         const state = yield* Schema.decodeUnknownEffect(PlanState)(
-          yield* json((yield* maoOk(cli, where, ['op', 'run', 'plans.get', JSON.stringify({ id: parked.id })], stubborn)).stdout),
+          yield* json((yield* notreOk(cli, where, ['op', 'run', 'plans.get', JSON.stringify({ id: parked.id })], stubborn)).stdout),
         )
         assert.strictEqual(state.phase, 'waiting', 'a step out of rounds parks for a person, it does not fail the plan')
         assert.deepStrictEqual(

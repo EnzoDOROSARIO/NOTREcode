@@ -24,7 +24,7 @@ const embeddedSource = (plugin: string, path: string): string | undefined => emb
 
 /**
  * Reads `ui/**` files of a plugin folder: only `.js`, `.mjs`, `.css`, `.html` under `<root>/ui/`, symlinks resolved and
- * refused when they leave it. The embedded map answers first, so a compiled `mao` serves the plugin UI files it carries
+ * refused when they leave it. The embedded map answers first, so a compiled `notre` serves the plugin UI files it carries
  * instead of failing on a plugin root that points inside its own bundle. The services are captured once, so the reader
  * runs inside any contribution.
  */

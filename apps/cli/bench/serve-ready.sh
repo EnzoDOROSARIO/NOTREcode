@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# serve-ready.sh <mao binary> <home>: start `mao serve --port 0 --json` on <home>, return once it printed its endpoints,
+# serve-ready.sh <notre binary> <home>: start `notre serve --port 0 --json` on <home>, return once it printed its endpoints,
 # then stop the process group it started (and only that one). hyperfine times this as "serve to ready"
 # (apps/cli/bench/binary-size.md, startup section).
 set -euo pipefail
-bin="${1:?mao binary}"
+bin="${1:?notre binary}"
 home="${2:?scratch NOTRECODE_HOME}"
 coproc SERVE { NOTRECODE_HOME="$home" exec setsid "$bin" serve --port 0 --json 2>/dev/null; }
 pid=$SERVE_PID

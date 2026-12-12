@@ -50,16 +50,16 @@ participants second because every shared thread, presence chip and live cursor s
 
 ## Built 1: the Plans panel
 
-| Element                 | Best reference                         | Before              | Verdict                                                                                               |
-| ----------------------- | -------------------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------- |
-| List of jobs            | Our Goals panel, Linear lists          | none                | Copy Goals: title, `step X · N steps`, a state chip (Needs approval, Waiting, Running, Done), the age |
-| Opening a job           | GitHub Actions jobs → steps            | none                | Adapt: the row expands in place under a hairline; no second box inside the list's box                 |
-| Steps                   | GitHub Actions step list               | CLI table           | Copy: number, status glyph first (✓ ● ◐ ○ ✕), the condition in words, rounds at the end               |
-| A gate a person answers | GitHub "Review deployments"            | `mao plans approve` | Copy: what to read, Approve, Reject with a comment                                                    |
-| A parked step           | GitHub re-run, `plans.extend`          | CLI only            | Adapt: why it parked, Give more rounds (1–32) with the justification the operation requires           |
-| Pause, resume, cancel   | GitHub cancel workflow                 | CLI only            | Copy, with a second ask on Cancel                                                                     |
-| Start                   | Linear "convert to project" _(recall)_ | CLI only            | Adapt: pick a thread, preview the steps its todos make (`plans.fromTodos`), then Start plan           |
-| Live                    | Inngest run timeline                   | —                   | `plans.watch`; each run event reads the plan again                                                    |
+| Element                 | Best reference                         | Before                | Verdict                                                                                               |
+| ----------------------- | -------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------- |
+| List of jobs            | Our Goals panel, Linear lists          | none                  | Copy Goals: title, `step X · N steps`, a state chip (Needs approval, Waiting, Running, Done), the age |
+| Opening a job           | GitHub Actions jobs → steps            | none                  | Adapt: the row expands in place under a hairline; no second box inside the list's box                 |
+| Steps                   | GitHub Actions step list               | CLI table             | Copy: number, status glyph first (✓ ● ◐ ○ ✕), the condition in words, rounds at the end               |
+| A gate a person answers | GitHub "Review deployments"            | `notre plans approve` | Copy: what to read, Approve, Reject with a comment                                                    |
+| A parked step           | GitHub re-run, `plans.extend`          | CLI only              | Adapt: why it parked, Give more rounds (1–32) with the justification the operation requires           |
+| Pause, resume, cancel   | GitHub cancel workflow                 | CLI only              | Copy, with a second ask on Cancel                                                                     |
+| Start                   | Linear "convert to project" _(recall)_ | CLI only              | Adapt: pick a thread, preview the steps its todos make (`plans.fromTodos`), then Start plan           |
+| Live                    | Inngest run timeline                   | —                     | `plans.watch`; each run event reads the plan again                                                    |
 
 Captures: `apps/web/artifacts/scene-plans-populated-1280-dark.png`, `scene-plans-parked-1280-dark.png`,
 `scene-plans-phone-390-dark.png`. Gaps left: no per-step log or diff (GitHub expands a step into its log; a plan's

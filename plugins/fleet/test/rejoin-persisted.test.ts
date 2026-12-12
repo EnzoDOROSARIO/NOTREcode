@@ -66,7 +66,7 @@ describe('fleet rejoin tokens survive a coordinator restart', () => {
           assert.notInclude(kept, token, 'the file never holds a token in clear')
           yield* Scope.close(scope, Exit.void)
 
-          // Same data directory, same port, empty process state: what `mao serve` restarting looks like to this worker.
+          // Same data directory, same port, empty process state: what `notre serve` restarting looks like to this worker.
           yield* makeTestCoordinator({ port, leaseTtlMs: 10_000, heartbeatMs: 1_000, rejoinFile })
           yield* Deferred.await(rejoined).pipe(Effect.timeout('10 seconds'))
           assert.strictEqual(yield* Ref.get(joins), 2, 'the worker rejoined the coordinator that replaced the one it lost')
@@ -87,7 +87,7 @@ describe('fleet rejoin tokens survive a coordinator restart', () => {
   )
 
   /*
-   * The Fleet panel on mao-live showed a join command, the server restarted on a new build before the owner pasted it,
+   * The Fleet panel on notre-live showed a join command, the server restarted on a new build before the owner pasted it,
    * and the new process answered `enrollment token unknown or expired`: enrollment tokens lived only in memory.
    */
   it.live(

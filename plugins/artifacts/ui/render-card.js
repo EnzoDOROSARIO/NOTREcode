@@ -20,25 +20,25 @@ const escape = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').rep
 
 /** The page's tokens an HTML card inherits, with the system colours that stand in when the page cannot be read. */
 const themeFallbacks = {
-  '--mao-color-bg': 'Canvas',
-  '--mao-color-bg-raised': 'Canvas',
-  '--mao-color-bg-muted': 'Canvas',
-  '--mao-color-fg': 'CanvasText',
-  '--mao-color-fg-muted': 'GrayText',
-  '--mao-color-border': 'ButtonBorder',
-  '--mao-color-border-strong': 'ButtonBorder',
-  '--mao-color-accent': 'Highlight',
-  '--mao-color-accent-subtle': 'Canvas',
-  '--mao-color-success': 'CanvasText',
-  '--mao-color-warning': 'CanvasText',
-  '--mao-color-danger': 'CanvasText',
-  '--mao-font-sans': 'system-ui, sans-serif',
-  '--mao-font-mono': 'ui-monospace, monospace',
+  '--notre-color-bg': 'Canvas',
+  '--notre-color-bg-raised': 'Canvas',
+  '--notre-color-bg-muted': 'Canvas',
+  '--notre-color-fg': 'CanvasText',
+  '--notre-color-fg-muted': 'GrayText',
+  '--notre-color-border': 'ButtonBorder',
+  '--notre-color-border-strong': 'ButtonBorder',
+  '--notre-color-accent': 'Highlight',
+  '--notre-color-accent-subtle': 'Canvas',
+  '--notre-color-success': 'CanvasText',
+  '--notre-color-warning': 'CanvasText',
+  '--notre-color-danger': 'CanvasText',
+  '--notre-font-sans': 'system-ui, sans-serif',
+  '--notre-font-mono': 'ui-monospace, monospace',
 }
 
 /**
  * The tokens the page painted, read once when the card draws. A frame is its own document, so it gets them as values
- * (the page's `--mao-*` custom properties do not cross the boundary); under `:where(body)` its own CSS still wins.
+ * (the page's `--notre-*` custom properties do not cross the boundary); under `:where(body)` its own CSS still wins.
  */
 const themeDocument = () => {
   const root = globalThis.document?.documentElement
@@ -49,7 +49,7 @@ const themeDocument = () => {
   const scheme = root?.dataset['scheme'] ?? 'light dark'
   return (
     `<style>:root{${declarations}}html{color-scheme:${scheme}}` +
-    `:where(body){margin:0;background:var(--mao-color-bg);color:var(--mao-color-fg);font:14px var(--mao-font-sans)}</style>`
+    `:where(body){margin:0;background:var(--notre-color-bg);color:var(--notre-color-fg);font:14px var(--notre-font-sans)}</style>`
   )
 }
 
@@ -61,10 +61,10 @@ const mermaidDocument = source =>
   `<pre class="mermaid">${escape(source)}</pre>` +
   `<script type="module">import m from '${mermaidModule}';m.initialize({startOnLoad:false,securityLevel:'strict'});await m.run({querySelector:'.mermaid'})</script>`
 
-const figureStyle = { margin: '4px 0 8px', border: '1px solid var(--mao-color-border)', borderRadius: 'var(--mao-radius-lg, 6px)', overflow: 'hidden' }
+const figureStyle = { margin: '4px 0 8px', border: '1px solid var(--notre-color-border)', borderRadius: 'var(--notre-radius-lg, 6px)', overflow: 'hidden' }
 const headerStyle = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '4px 8px' }
-const frameStyle = kind => ({ display: 'block', width: '100%', height: kind === 'html' ? '360px' : '320px', border: 'none', background: 'var(--mao-color-bg)' })
-const captionStyle = { padding: '0', fontSize: '12px', color: 'var(--mao-color-fg-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+const frameStyle = kind => ({ display: 'block', width: '100%', height: kind === 'html' ? '360px' : '320px', border: 'none', background: 'var(--notre-color-bg)' })
+const captionStyle = { padding: '0', fontSize: '12px', color: 'var(--notre-color-fg-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
 const controlStyle = {
   flex: 'none',
   minHeight: '44px',
@@ -74,8 +74,8 @@ const controlStyle = {
   fontSize: '12px',
   color: 'inherit',
   cursor: 'pointer',
-  borderRadius: 'var(--mao-radius-md, 4px)',
-  border: '1px solid var(--mao-color-border)',
+  borderRadius: 'var(--notre-radius-md, 4px)',
+  border: '1px solid var(--notre-color-border)',
   background: 'transparent',
 }
 /** The expanded card covers the page, and the frame fills it below the same header row. */
@@ -87,16 +87,16 @@ const overlayStyle = {
   flexDirection: 'column',
   gap: '8px',
   padding: '8px',
-  background: 'var(--mao-color-bg)',
-  color: 'var(--mao-color-fg)',
+  background: 'var(--notre-color-bg)',
+  color: 'var(--notre-color-fg)',
 }
 const fullFrameStyle = kind => ({
   ...frameStyle(kind),
   flex: '1 1 auto',
   height: 'auto',
   minHeight: '0',
-  border: '1px solid var(--mao-color-border)',
-  borderRadius: 'var(--mao-radius-md, 4px)',
+  border: '1px solid var(--notre-color-border)',
+  borderRadius: 'var(--notre-radius-md, 4px)',
 })
 const caption = card => `${card.title}${card.truncated ? ' (shortened to 200 000 characters)' : ''}`
 

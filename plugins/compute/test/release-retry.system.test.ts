@@ -77,7 +77,7 @@ describe('compute release, retried after a failed teardown', () => {
 
           const refused = yield* Effect.flip(kernel.invoke(computeRelease, { machineId: 'r1', confirm: true }))
           assert.strictEqual(refused._tag, 'ComputeFailure')
-          assert.include(refused._tag === 'ComputeFailure' ? refused.hint : '', 'mao compute release r1 --confirm')
+          assert.include(refused._tag === 'ComputeFailure' ? refused.hint : '', 'notre compute release r1 --confirm')
 
           const stuck = yield* kernel.invoke(computeGet, { machineId: 'r1' })
           assert.strictEqual(stuck.state, 'draining')

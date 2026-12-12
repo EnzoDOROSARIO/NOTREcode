@@ -22,14 +22,14 @@ export interface ElsewhereProbeBudgets {
   readonly scan?: Duration.Input
 }
 
-const refusedHint = 'the peer refused this installation’s grant on this thread: `mao sharing list` names what it still holds'
-const unreachableHint = 'the peer did not answer: check it is running `mao serve` and reachable from here'
+const refusedHint = 'the peer refused this installation’s grant on this thread: `notre sharing list` names what it still holds'
+const unreachableHint = 'the peer did not answer: check it is running `notre serve` and reachable from here'
 /** What a row says when the scan stopped before its own check could answer: a cut-off check is never `idle`. */
 const pendingHint = 'the check stopped before this place answered: run Check now again'
 /** A listing that is not the answer this check's own query asked for: a settled state, or one nothing here has. */
 const unexpectedHint = 'the peer listed a run state this check did not ask for: update it, then run Check now again'
 const unsignableHint =
-  'this installation cannot sign a peer call: the federation plugin is not loaded here, so shares it cached cannot be checked (`mao plugins list`)'
+  'this installation cannot sign a peer call: the federation plugin is not loaded here, so shares it cached cannot be checked (`notre plugins list`)'
 
 /** The place id a held share answers under, the same one `elsewherePlaces` builds. */
 const placeId = (row: ElsewhereCacheRow) => `shared:${row.owner}:${row.resource}`

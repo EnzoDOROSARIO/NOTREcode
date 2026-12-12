@@ -3,7 +3,7 @@ import { Effect } from 'effect'
 import type { Page } from '@playwright/test'
 import {
   fill,
-  maoCli,
+  notreCli,
   openSession,
   openSettings,
   pickOption,
@@ -39,9 +39,9 @@ describe('web: budgets', () => {
         Effect.gen(function* () {
           const { paths, open, pageErrors, home } = yield* openSession(script)
           // Settings opens as a tab by default; this walk is the dialog's (`settingsTab` reads the dialog's tabs).
-          yield* maoCli(home, ['config', 'set', 'web.settingsOpensIn', 'overlay'])
+          yield* notreCli(home, ['config', 'set', 'web.settingsOpensIn', 'overlay'])
           // Settings › Budgets is listed only while the plugin is on (N1): Settings › Plugins or the CLI turns it on.
-          yield* maoCli(home, ['plugins', 'enable', 'budgets'])
+          yield* notreCli(home, ['plugins', 'enable', 'budgets'])
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `budgets-${viewport.name}-${name}.png`)
@@ -107,13 +107,13 @@ describe('web: budgets', () => {
         Effect.gen(function* () {
           const { paths, open, pageErrors, home } = yield* openSession(JSON.stringify([{ text: ['Resumed.'], usage: { inputTokens: 10, outputTokens: 2 } }]))
           // Ten tokens a day: the turn's first model call is refused before the provider runs, and the run is held.
-          yield* maoCli(home, ['budgets', 'set', 'tiny', '--scope', 'installation', '--metric', 'tokens', '--window', 'day', '--limit', '10'])
+          yield* notreCli(home, ['budgets', 'set', 'tiny', '--scope', 'installation', '--metric', 'tokens', '--window', 'day', '--limit', '10'])
           const desktop = yield* open(desktopView)
           yield* fill(desktop, '#message-draft', 'Spend over the budget')
           yield* press(desktop, '#message-draft', 'Enter')
           yield* seeText(desktop, '#run-reason', 'tiny')
           // Raised without resuming: what continues the run is the palette row.
-          yield* maoCli(home, ['budgets', 'set', 'tiny', '--limit', '100000000', '--no-resume'])
+          yield* notreCli(home, ['budgets', 'set', 'tiny', '--limit', '100000000', '--no-resume'])
           const row = '#palette-list [role="option"][data-value=\'action:budgets.resume:row:{"budgetId":"tiny"}\']'
           const palette = (viewport: Viewport, page: Page) =>
             Effect.gen(function* () {
@@ -145,8 +145,8 @@ describe('web: budgets', () => {
             { text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'note' } }], usage: { inputTokens: 40_000, outputTokens: 2_000 } },
           ]
           const { paths, open, pageErrors, home } = yield* openSession(JSON.stringify(parked))
-          yield* maoCli(home, ['plugins', 'enable', 'budgets'])
-          yield* maoCli(home, ['budgets', 'set', 'web-tokens', '--scope', 'installation', '--metric', 'tokens', '--window', 'day', '--limit', '100000'])
+          yield* notreCli(home, ['plugins', 'enable', 'budgets'])
+          yield* notreCli(home, ['budgets', 'set', 'web-tokens', '--scope', 'installation', '--metric', 'tokens', '--window', 'day', '--limit', '100000'])
           const page = yield* open(phoneView)
           yield* fill(page, '#message-draft', 'Write a note and wait for my answer')
           yield* press(page, '#message-draft', 'Enter')

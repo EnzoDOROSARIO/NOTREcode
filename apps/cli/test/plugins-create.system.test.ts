@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { recordOutput, runCliIn } from './harness.ts'
 
-describe('mao plugins create', () => {
+describe('notre plugins create', () => {
   it.live(
     'scaffolds, tests and activates a plugin; the next command runs its operation',
     () =>
@@ -32,8 +32,8 @@ describe('mao plugins create', () => {
         assert.include(answered.stdout, 'Hello, Ada!')
         yield* recordOutput({
           name: 'plugins-create',
-          command: 'mao plugins create notes-demo --description "Demo notes." --activate --grant trusted',
-          text: `${created.output}\n$ mao ops run notes-demo.hello '{"name":"Ada"}'\n${answered.output}`.replaceAll(/generation \d+/gu, 'generation <n>'),
+          command: 'notre plugins create notes-demo --description "Demo notes." --activate --grant trusted',
+          text: `${created.output}\n$ notre ops run notes-demo.hello '{"name":"Ada"}'\n${answered.output}`.replaceAll(/generation \d+/gu, 'generation <n>'),
           replace: [[root, '<tmp>']],
         })
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

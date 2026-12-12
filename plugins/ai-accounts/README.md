@@ -26,7 +26,7 @@ reference, resolved server-side.
 | -------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `accounts.list`                                          | query            | Accounts with their last recorded auth status and quota. Runs no CLI.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `accounts.detect`                                        | query            | The official CLI logins already on this machine: each CLI's default profile directory that exists (`CLAUDE_CONFIG_DIR` or `~/.claude`, `CODEX_HOME` or `~/.codex`, `$XDG_DATA_HOME/opencode`, `COPILOT_HOME` or `~/.copilot`, `VIBE_HOME` or `~/.vibe`), and the account using it. Only existence is checked: no file is opened. The `gh copilot` extension is reported, not adoptable.                                                                                                                                                                                                                                                                                                                                             |
-| `accounts.adopt`                                         | mutation         | One account (`<kind>-default`, label `adopted`) per detected login nobody uses yet, on the CLI's own profile; never owned, so `accounts.remove` never deletes it. The `ai-accounts/adopt-logins` step of `mao setup` and the first-run checklist.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `accounts.adopt`                                         | mutation         | One account (`<kind>-default`, label `adopted`) per detected login nobody uses yet, on the CLI's own profile; never owned, so `accounts.remove` never deletes it. The `ai-accounts/adopt-logins` step of `notre setup` and the first-run checklist.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `accounts.declare`                                       | mutation         | Creates the accounts the active user profile declares (`accounts` in its home profile), once per process on the first `accounts.list`/`accounts.detect`. A declaration matching an unused official CLI login adopts it; one without gets its own profile directory to sign in to. Never reads a token. A declaration only a person can finish (an API key needs its models provider) comes back with the exact command.                                                                                                                                                                                                                                                                                                             |
 | `accounts.add`                                           | mutation         | Adds an account. Subscription kinds get `<profilesRoot>/<kind>/<id>` created with mode 0700, or adopt an existing `profileDir`; remote hosts create it through `fleet.run`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `accounts.login`                                         | mutation         | `instructions` (default): the official command, its environment and one copyable shell line. `interactive`: runs it on this terminal, then checks the status.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -63,7 +63,7 @@ threads" from `accounts.working`. The cards popover's head and the bar's total w
 
 ## Importing the accounts DSH already signed in
 
-DSH keeps each subscription's login in that CLI's own home (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `VIBE_HOME`, the OpenCode XDG dirs, `COPILOT_HOME`) and records only identity and layout in `<DSH_HOME>/plugins/ai-accounts/accounts.json`. maocode does the same, so the homes DSH already holds are attached rather than signed in twice: `mao accounts import-from dsh` (or **Import from DSH** in Settings › AI accounts) previews, `--apply` (the dialog's **Import**) creates the accounts. It is `accounts.importFrom { source: 'dsh' }`, built into ai-accounts so it works with dsh-compat off.
+DSH keeps each subscription's login in that CLI's own home (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `VIBE_HOME`, the OpenCode XDG dirs, `COPILOT_HOME`) and records only identity and layout in `<DSH_HOME>/plugins/ai-accounts/accounts.json`. maocode does the same, so the homes DSH already holds are attached rather than signed in twice: `notre accounts import-from dsh` (or **Import from DSH** in Settings › AI accounts) previews, `--apply` (the dialog's **Import**) creates the accounts. It is `accounts.importFrom { source: 'dsh' }`, built into ai-accounts so it works with dsh-compat off.
 
 | DSH row                                 | What it maps to                                                                                                                                                                                                  | What it needs                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -74,13 +74,13 @@ DSH keeps each subscription's login in that CLI's own home (`CODEX_HOME`, `CLAUD
 | `github-copilot`                        | a `copilot` account with its own private profile, signed in with `secret:DSH_<ROW>` (the GitHub token DSH's own Copilot sign-in holds), which the CLI starts with as `COPILOT_GITHUB_TOKEN`                      | the `dsh` backend finds that grant; `--homes` attaches an existing `COPILOT_HOME` instead                                                                                                                                                                                                                                                                                                                                                                                                   |
 | anything else                           | nothing                                                                                                                                                                                                          | reported with the reason and the command to add or sign in a profile of its own                                                                                                                                                                                                                                                                                                                                                                                                             |
 
-A home DSH wrote as `~/.claude` is read as `$HOME/.claude`, as DSH expands it. The account id is the default slug, `<provider>-<label slug>` from the row's name (`Claude A` → `claude-a`, `OpenCode Go Mathias` → `opencode-go-mathias`; two rows that would share one get `-1`, `-2`), so an import names accounts for what they are instead of for the route they came from, is stable across runs and a second `--apply` changes nothing. An id a different existing account already holds is **reserved and reported, never overwritten**; removing an imported account with `accounts.remove --delete-profile` keeps the home, because the import adopted it. Rows without a reusable home get copyable steps (`mao accounts add --id … --kind …`, then `mao accounts login …`) instead of a guess; nothing is signed in here. One boot after the upgrade renames the ids the old derivation made (`claude_work_<32 hex>`) and follows them into stored references and config files (`src/account-id-sweep.ts`). The store names homes on this machine, so the operation refuses an agent, a remote caller or a project config before it opens the file.
+A home DSH wrote as `~/.claude` is read as `$HOME/.claude`, as DSH expands it. The account id is the default slug, `<provider>-<label slug>` from the row's name (`Claude A` → `claude-a`, `OpenCode Go Mathias` → `opencode-go-mathias`; two rows that would share one get `-1`, `-2`), so an import names accounts for what they are instead of for the route they came from, is stable across runs and a second `--apply` changes nothing. An id a different existing account already holds is **reserved and reported, never overwritten**; removing an imported account with `accounts.remove --delete-profile` keeps the home, because the import adopted it. Rows without a reusable home get copyable steps (`notre accounts add --id … --kind …`, then `notre accounts login …`) instead of a guess; nothing is signed in here. One boot after the upgrade renames the ids the old derivation made (`claude_work_<32 hex>`) and follows them into stored references and config files (`src/account-id-sweep.ts`). The store names homes on this machine, so the operation refuses an agent, a remote caller or a project config before it opens the file.
 
 `src/import-dsh.ts` adapts the stored account-row fields and Codex effective-home rules of dshfiles `4ffaf167750e` `plugins/@dshfiles/ai-accounts/src/{account-home-policy,account-store,account-config}.ts` (MIT); its credential materializer and runtime account API are not carried over, and no dshfiles source is copied.
 
 ## Accounts a profile declares
 
-A home profile (`<home>/profiles/<name>.json`, made active with `mao profiles use <name>`) may list the accounts a person
+A home profile (`<home>/profiles/<name>.json`, made active with `notre profiles use <name>`) may list the accounts a person
 expects:
 
 ```json
@@ -100,9 +100,9 @@ The block is references only: a provider (`claude`, `codex`, `opencode`, `copilo
 API key its `secret:ALIAS`. ai-accounts reconciles it on the first `accounts.list`/`accounts.detect` of a process
 (`accounts.declare`, also a command): the first declaration of a provider with an unused detected login adopts that login
 on the CLI's own profile, and a declaration with none gets its own profile directory (0700) to sign in to, so
-`mao accounts list` shows the ids the profile names. Nothing is read from a CLI's token files, and `mao doctor` warns
+`notre accounts list` shows the ids the profile names. Nothing is read from a CLI's token files, and `notre doctor` warns
 about a declared account nobody created, with the command that finishes it. `provider: "api"` is reported with its exact
-`mao accounts add …` line: an API key needs the models provider it pays for, which a profile does not carry.
+`notre accounts add …` line: an API key needs the models provider it pays for, which a profile does not carry.
 
 ## A second account of the same provider
 
@@ -113,14 +113,14 @@ its own CLI profile directory, an API key is a reference resolved server-side.
    directory under `<home>/ai-accounts/profiles/<kind>/<id>`, so two logins coexist:
 
 ```sh
-mao accounts add --kind opencode --id opencode-go_mathias
-mao accounts login --account opencode-go_mathias          # prints the four XDG_* variables + opencode auth login --standalone
-mao accounts status --account opencode-go_mathias         # "unauthenticated: …" until the sign-in finishes
-mao accounts list                                         # both accounts, each with its own auth state
+notre accounts add --kind opencode --id opencode-go_mathias
+notre accounts login --account opencode-go_mathias          # prints the four XDG_* variables + opencode auth login --standalone
+notre accounts status --account opencode-go_mathias         # "unauthenticated: …" until the sign-in finishes
+notre accounts list                                         # both accounts, each with its own auth state
 ```
 
-`mao accounts login` also takes `--mode interactive` to run the CLI in this terminal. An account already signed in on
-the CLI's default profile is adopted rather than duplicated: `mao accounts adopt` (or `accounts.detect`, which marks
+`notre accounts login` also takes `--mode interactive` to run the CLI in this terminal. An account already signed in on
+the CLI's default profile is adopted rather than duplicated: `notre accounts adopt` (or `accounts.detect`, which marks
 the ones nobody uses).
 
 2. **An API key** (what a model route uses, e.g. `opencode-go/deepseek-v4.1-flash`). The key stays an environment
@@ -128,11 +128,11 @@ the ones nobody uses).
 
 ```sh
 export NOTRECODE_SECRET_OPENCODE_GO_MATHIAS_API_KEY=…      # resolves secret:OPENCODE_GO_MATHIAS_API_KEY
-mao accounts add --kind api --id opencode-go_mathias --provider opencode-go --secret secret:OPENCODE_GO_MATHIAS_API_KEY
-mao accounts status --account opencode-go_mathias         # "secret:… resolves" once the variable is in the server's env
+notre accounts add --kind api --id opencode-go_mathias --provider opencode-go --secret secret:OPENCODE_GO_MATHIAS_API_KEY
+notre accounts status --account opencode-go_mathias         # "secret:… resolves" once the variable is in the server's env
 ```
 
-`provider` is the models provider prefix (`opencode-go`, `anthropic`, `openai`, `deepseek`…), so `mao models list`
+`provider` is the models provider prefix (`opencode-go`, `anthropic`, `openai`, `deepseek`…), so `notre models list`
 marks its models ready. Routing between the accounts follows `accounts.rank` (default `priority`: `--priority -1` runs
 one first).
 
@@ -158,21 +158,21 @@ OpenCode Go has two sanctioned paths, and they do not overlap:
    turns (`opencode` runtime in `@maocode/agent-runtimes`) and for OpenCode Go quota readings:
 
    ```sh
-   mao accounts add --kind opencode --id opencode-go-alex
-   mao accounts login --account opencode-go-alex     # or mode interactive
-   mao accounts add --kind opencode --id opencode-go-mathias
-   mao accounts login --account opencode-go-mathias
-   mao accounts status --account opencode-go-alex
-   mao accounts quota --account opencode-go-alex    # rolling 5 h, weekly, monthly
-   mao accounts models --account opencode-go-alex   # that profile's opencode-go/* and free model ids
+   notre accounts add --kind opencode --id opencode-go-alex
+   notre accounts login --account opencode-go-alex     # or mode interactive
+   notre accounts add --kind opencode --id opencode-go-mathias
+   notre accounts login --account opencode-go-mathias
+   notre accounts status --account opencode-go-alex
+   notre accounts quota --account opencode-go-alex    # rolling 5 h, weekly, monthly
+   notre accounts models --account opencode-go-alex   # that profile's opencode-go/* and free model ids
    ```
 
    Each account gets its own `$XDG_{CONFIG,DATA,STATE,CACHE}_HOME` under
    `<profilesRoot>/opencode/<id>` (`opencode.db` holds that profile's credentials; maocode never reads it), so two
-   subscriptions run side by side and routing picks one per turn. `mao accounts detect` / `mao accounts adopt` find an
+   subscriptions run side by side and routing picks one per turn. `notre accounts detect` / `notre accounts adopt` find an
    existing default login (`$XDG_DATA_HOME/opencode`). Quota needs **opencode 2.2.0 or newer** (the usage-limits endpoint
    landed on 2026-10-27; 2.0.20 answers HTTP 404 and the reading stays `unknown` with a hint naming that version).
-   `mao accounts models` lists what that one profile may run, through `opencode models --standalone` in its own XDG
+   `notre accounts models` lists what that one profile may run, through `opencode models --standalone` in its own XDG
    home: two signed-in profiles answer differently, and a binary too old for `models` is a refusal naming the command,
    never an empty catalogue. OpenCode's free ids (`opencode/*-free`) are the CLI's own free tier, not DSH's Free Model
    offering.
@@ -181,7 +181,7 @@ OpenCode Go has two sanctioned paths, and they do not overlap:
    through `opencode-go/*` providers, no CLI profile and no subscription:
 
    ```sh
-   mao accounts add --kind api --provider opencode-go --secret secret:OPENCODE_GO_API_KEY
+   notre accounts add --kind api --provider opencode-go --secret secret:OPENCODE_GO_API_KEY
    ```
 
    The key is resolved server-side from that environment variable; its quota is not a plan window, so `accounts.quota`
@@ -192,7 +192,7 @@ OpenCode CLI, and a `--kind opencode` account never bills the API.
 
 ## Subscriptions as the default route (`models.recommend`)
 
-A subscription is not a model route: its turns run through the official CLI as an external agent (`claude-code`, `codex`, from `@maocode/agent-runtimes`). A `finalize` on `models.recommend` (`src/subscription-route.ts`) names the agents of enabled subscriptions their CLI reports signed in (a login never checked, such as one just adopted, is checked once with its own status command): `agents` when the runtime is loaded and the agent is not the default yet, `runtimesMissing` when it is not loaded, and why in `reason` (a subscription costs nothing per call, so it is the cheapest usable route). `mao setup` then turns the runtimes on (`ai-accounts/agent-runtimes`, `mao plugins enable agent-runtimes`) and makes the agent the default (`harness/subscription-agent`, `agent-loop.defaultAgent`). OpenCode and Copilot have no runtime, so they are never named. Dogfooding F7 ([plans/21-dogfood.md](../../plans/21-dogfood.md)).
+A subscription is not a model route: its turns run through the official CLI as an external agent (`claude-code`, `codex`, from `@maocode/agent-runtimes`). A `finalize` on `models.recommend` (`src/subscription-route.ts`) names the agents of enabled subscriptions their CLI reports signed in (a login never checked, such as one just adopted, is checked once with its own status command): `agents` when the runtime is loaded and the agent is not the default yet, `runtimesMissing` when it is not loaded, and why in `reason` (a subscription costs nothing per call, so it is the cheapest usable route). `notre setup` then turns the runtimes on (`ai-accounts/agent-runtimes`, `notre plugins enable agent-runtimes`) and makes the agent the default (`harness/subscription-agent`, `agent-loop.defaultAgent`). OpenCode and Copilot have no runtime, so they are never named. Dogfooding F7 ([plans/21-dogfood.md](../../plans/21-dogfood.md)).
 
 ## How routing works
 
@@ -332,8 +332,8 @@ enrolled) and then refuses `transport`, so nothing leaves the machine and the ap
     removes inherited `MISTRAL_API_KEY` and never reads the CLI's credentials. For a dedicated subscription profile:
 
     ```sh
-    mao accounts add --kind vibe --id vibe-work
-    mao accounts login --account vibe-work
+    notre accounts add --kind vibe --id vibe-work
+    notre accounts login --account vibe-work
     ```
 
     Run the printed `vibe --setup` command and choose browser sign-in. An adopted profile can be signed in the same way;

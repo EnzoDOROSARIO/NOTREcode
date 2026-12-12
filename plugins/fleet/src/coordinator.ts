@@ -317,14 +317,14 @@ export const streamsUnsupported = (workerId: string, capabilities: WorkerCapabil
     : new WorkerUnavailable({
         workerId,
         message: `worker ${workerId} runs a maocode without streamed commands`,
-        hint: 'Upgrade maocode on that machine (mao upgrade), then rejoin it with mao worker join.',
+        hint: 'Upgrade maocode on that machine (notre upgrade), then rejoin it with notre worker join.',
       })
 
 /**
  * What a worker whose wire versions do not overlap this coordinator's reads: the enrollment is refused before any session
  * exists, and the next step is an upgrade on one side, not a second attempt with the same pair.
  */
-const noCommonWireVersion = `${noCommonWireVersionPrefix}; upgrade maocode on the worker or coordinator, then run mao worker join again.`
+const noCommonWireVersion = `${noCommonWireVersionPrefix}; upgrade maocode on the worker or coordinator, then run notre worker join again.`
 
 /**
  * How long the rejoin token in each `Welcome` stays valid: a day, so a worker whose coordinator restarted, whose lease
@@ -839,7 +839,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       return yield* new WorkerUnavailable({
         workerId: input.workerId,
         message: `${input.workerId} runs ${attested === undefined ? 'an unattested architecture' : attested}, and this shard needs ${input.arch}`,
-        hint: 'Send the shard to a worker attesting that architecture (`mao fleet workers` shows each one), or omit arch to run it anywhere.',
+        hint: 'Send the shard to a worker attesting that architecture (`notre fleet workers` shows each one), or omit arch to run it anywhere.',
       })
     }
     publish({ _tag: 'ShardDispatched', workerId: input.workerId, shard: input.shard, attempt: input.attempt })
@@ -877,7 +877,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       return yield* new WorkerUnavailable({
         workerId: input.workerId,
         message: `${input.workerId} runs ${attested === undefined ? 'an unattested architecture' : attested}, and this command needs ${input.arch}`,
-        hint: 'Send the command to a worker attesting that architecture (`mao fleet workers` shows each one), or omit arch to run it anywhere.',
+        hint: 'Send the command to a worker attesting that architecture (`notre fleet workers` shows each one), or omit arch to run it anywhere.',
       })
     }
     const done = yield* request(

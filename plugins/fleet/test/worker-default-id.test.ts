@@ -5,9 +5,9 @@ import { defaultWorkerId } from '../src/cli/worker.ts'
 
 /**
  * A worker joined without `--id` used to get `worker-05d91aef`, and the owner's refused join then told him to run
- * `mao fleet enroll --worker-id worker-05d91aef`: an id no person recognises. The default is the machine's name.
+ * `notre fleet enroll --worker-id worker-05d91aef`: an id no person recognises. The default is the machine's name.
  */
-describe('mao worker join default id', () => {
+describe('notre worker join default id', () => {
   it('is the first label of the hostname, lower-cased and kept to id characters', () => {
     assert.strictEqual(defaultWorkerId('m1-perso.local'), 'm1-perso')
     assert.strictEqual(defaultWorkerId('cachyos-x8664-alex'), 'cachyos-x8664-alex')

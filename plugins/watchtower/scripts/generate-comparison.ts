@@ -1,6 +1,6 @@
 /**
  * Regenerates COMPARISON.md at the repository root from the local reference checkouts and CLIs, offline (no clone, no
- * fetch, no model). Until the runtime registers watchtower, maocode's registry comes from `mao ops --json`, mirrored as
+ * fetch, no model). Until the runtime registers watchtower, maocode's registry comes from `notre ops --json`, mirrored as
  * contract-only operations so the `ours` column reads the same ids a live kernel would.
  *
  *   node plugins/watchtower/scripts/generate-comparison.ts [--online]
@@ -35,7 +35,7 @@ const registrySnapshot = (repo: string) =>
         Effect.mapError(
           () =>
             new Error(
-              `\`mao ops --json\` printed no operation list (${output.trim().split('\n')[0]?.slice(0, 160) || 'empty output'}); run \`node apps/cli/src/main.ts ops --json\`, fix the CLI, then rerun this script`,
+              `\`notre ops --json\` printed no operation list (${output.trim().split('\n')[0]?.slice(0, 160) || 'empty output'}); run \`node apps/cli/src/main.ts ops --json\`, fix the CLI, then rerun this script`,
             ),
         ),
       )

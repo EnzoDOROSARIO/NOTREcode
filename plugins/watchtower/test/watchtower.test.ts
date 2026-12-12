@@ -214,7 +214,7 @@ describe('watchtower', () => {
       assert.strictEqual(failure._tag, 'WatchtowerStorageFailure')
       assert.match(failure.message, /no such table/)
       assert.match(failure.message, /watchtower_snapshots/)
-      assert.match(failure.hint ?? '', /mao doctor/)
+      assert.match(failure.hint ?? '', /notre doctor/)
     }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 

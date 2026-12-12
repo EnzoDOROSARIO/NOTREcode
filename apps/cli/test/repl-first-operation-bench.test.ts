@@ -21,13 +21,13 @@ import { platform } from './shared-server.ts'
  * person waited for. So these cases pin the three milestones against recorded frames first — a prompt with an echoed
  * command and no answer is an incomplete sample, not a fast one, and the echo of a command that itself carries the
  * marker is never the result — then run the real harness once per mode against the CLI from sources, which boots exactly
- * what an installed `mao` boots (`test/shared-server.ts`).
+ * what an installed `notre` boots (`test/shared-server.ts`).
  */
 
 const frame = (atMs: number, text: string): Frame => ({ atMs, text })
 
 /** The line editor's redraw: `\r`, erase the line, then the prompt and whatever has been typed so far. */
-const redraw = (buffer: string) => `\r\u001b[2Kmao › ${buffer}`
+const redraw = (buffer: string) => `\r\u001b[2Knotre › ${buffer}`
 
 describe('the first-usable-REPL bench', () => {
   /**
@@ -37,7 +37,7 @@ describe('the first-usable-REPL bench', () => {
    */
   it('leaves a session with a prompt and an echo incomplete, and only an answer on a printed line finishes it', () => {
     const workload = workloadOf('j25-marker-a')
-    const unfinished = [frame(150, 'mao › '), frame(230, redraw('/threads')), frame(240, '\n')]
+    const unfinished = [frame(150, 'notre › '), frame(230, redraw('/threads')), frame(240, '\n')]
     assert.deepStrictEqual(milestonesOf(unfinished, workload), { promptMs: 150, echoMs: 240, resultMs: null })
     assert.isNull(milestonesOf([], workload).resultMs, 'a session with no frames at all reached nothing')
 
@@ -51,7 +51,7 @@ describe('the first-usable-REPL bench', () => {
 
     // A marker printed before the command was even echoed answers nothing: it belongs to an earlier session line.
     assert.isNull(
-      milestonesOf([frame(80, ' 407d\tj25-marker-a\n'), frame(150, 'mao › '), frame(230, redraw('/threads'))], workload).resultMs,
+      milestonesOf([frame(80, ' 407d\tj25-marker-a\n'), frame(150, 'notre › '), frame(230, redraw('/threads'))], workload).resultMs,
       'a marker row from before the echo is not the answer to the queued read',
     )
   })
@@ -60,7 +60,7 @@ describe('the first-usable-REPL bench', () => {
   it('never reads the echo of a command carrying the marker as that command’s answer', () => {
     const typed = '/new j25-marker-b'
     const workload = { ...workloadOf('j25-marker-b'), typed }
-    const echoed = [frame(160, 'mao › '), frame(240, redraw(typed)), frame(250, '\n')]
+    const echoed = [frame(160, 'notre › '), frame(240, redraw(typed)), frame(250, '\n')]
     assert.deepStrictEqual(milestonesOf(echoed, workload), { promptMs: 160, echoMs: 250, resultMs: null })
 
     const created = [...echoed, frame(610, '[thread 6f1c: j25-marker-b]\n')]
@@ -70,19 +70,19 @@ describe('the first-usable-REPL bench', () => {
   /** A redraw the pty split in two is not a line yet: the echo is the moment the whole command is on the screen. */
   it('waits for the whole echoed line before it reads the echo', () => {
     const workload = workloadOf('j25-marker-c')
-    const split = [frame(100, 'mao › '), frame(200, redraw('/thr')), frame(300, 'eads')]
+    const split = [frame(100, 'notre › '), frame(200, redraw('/thr')), frame(300, 'eads')]
     assert.deepStrictEqual(milestonesOf(split, workload), { promptMs: 100, echoMs: 300, resultMs: null })
     assert.deepStrictEqual(
       linesOf(split).map(line => [line.atMs, line.text]),
       [
         // The line carrying the prompt ends when the next redraw's `\r` arrives, which is why the prompt milestone
         // (the frame the bytes reached, 100 ms) is read from the frames and not from the lines.
-        [200, 'mao › '],
-        [300, 'mao › /threads'],
+        [200, 'notre › '],
+        [300, 'notre › /threads'],
       ],
       'a half-drawn redraw joins the next chunk instead of becoming a line of its own',
     )
-    assert.strictEqual(plain('\u001b[2Kmao › /threads'), 'mao › /threads', 'the cursor controls the editor writes are not text')
+    assert.strictEqual(plain('\u001b[2Knotre › /threads'), 'notre › /threads', 'the cursor controls the editor writes are not text')
   })
 
   /** Both cells, and neither is optional: a report with one mode cannot say what attaching to a ready daemon buys. */
@@ -92,16 +92,16 @@ describe('the first-usable-REPL bench', () => {
 
   it('turns one argv into the plan a report is reproducible from, and refuses an argv that would measure another thing', () => {
     const plan = Result.getOrThrow(
-      parsePlan(['--mao', 'dist/mao.mjs', '--project', 'scratch/project', '--runs', '7', '--modes', 'ready', '--marker', 'j25'], '/usr/bin/node'),
+      parsePlan(['--notre', 'dist/notre.mjs', '--project', 'scratch/project', '--runs', '7', '--modes', 'ready', '--marker', 'j25'], '/usr/bin/node'),
     )
-    assert.strictEqual(plan.mao, 'dist/mao.mjs')
+    assert.strictEqual(plan.notre, 'dist/notre.mjs')
     assert.strictEqual(plan.project, 'scratch/project')
     assert.strictEqual(plan.runs, 7)
     assert.deepStrictEqual([...plan.modes], ['ready'])
     assert.strictEqual(plan.marker, 'j25')
     assert.strictEqual(plan.node, '/usr/bin/node', 'the runtime that starts the artifact')
 
-    const defaults = Result.getOrThrow(parsePlan(['--mao', 'dist/mao.mjs', '--project', 'p'], '/usr/bin/node'))
+    const defaults = Result.getOrThrow(parsePlan(['--notre', 'dist/notre.mjs', '--project', 'p'], '/usr/bin/node'))
     assert.strictEqual(defaults.runs, 5)
     assert.deepStrictEqual([...defaults.modes], [...modes], 'a plain run measures both cells')
     assert.include(defaults.marker, 'j25-marker-', 'the default marker names the work order that seeded it')
@@ -113,14 +113,14 @@ describe('the first-usable-REPL bench', () => {
           throw new Error(`${argv.join(' ')} was accepted instead of refused`)
         },
       })
-    assert.include(refused([]).message, '--mao is required')
-    assert.include(refused(['--mao', 'a', '--mao', 'b', '--project', 'p']).message, '--mao was passed 2 times')
-    assert.include(refused(['--mao', 'a', '--project', 'p', '--fast']).message, '--fast is not a flag of this bench')
-    assert.include(refused(['--mao', 'a', '--project', 'p', '--runs', '0']).message, '--runs must be a whole number')
-    assert.include(refused(['--mao', 'a', '--project', 'p', '--runs', '1.5']).message, '--runs must be a whole number')
-    assert.include(refused(['--mao', 'a', '--project', 'p', '--modes', 'local,fast']).message, 'not a mode of this bench')
-    for (const refusal of [refused([]), refused(['--mao', 'a', '--project', 'p', '--modes', 'fast'])])
-      assert.include(refusal.hint, '--mao', 'a refusal names the next step, not only the mistake')
+    assert.include(refused([]).message, '--notre is required')
+    assert.include(refused(['--notre', 'a', '--notre', 'b', '--project', 'p']).message, '--notre was passed 2 times')
+    assert.include(refused(['--notre', 'a', '--project', 'p', '--fast']).message, '--fast is not a flag of this bench')
+    assert.include(refused(['--notre', 'a', '--project', 'p', '--runs', '0']).message, '--runs must be a whole number')
+    assert.include(refused(['--notre', 'a', '--project', 'p', '--runs', '1.5']).message, '--runs must be a whole number')
+    assert.include(refused(['--notre', 'a', '--project', 'p', '--modes', 'local,fast']).message, 'not a mode of this bench')
+    for (const refusal of [refused([]), refused(['--notre', 'a', '--project', 'p', '--modes', 'fast'])])
+      assert.include(refusal.hint, '--notre', 'a refusal names the next step, not only the mistake')
   })
 
   it('keeps the painted prompt and the prompt→result column apart, a row per mode', () => {
@@ -163,8 +163,8 @@ describe('the first-usable-REPL bench', () => {
         const path = yield* Path.Path
         const project = yield* fs.realPath(dirs.project)
         const plan: BenchPlan = {
-          // What an installed `mao` boots, without a build: `main.ts` is the entry `test/shared-server.ts` spawns too.
-          mao: `${import.meta.dirname}/../src/main.ts`,
+          // What an installed `notre` boots, without a build: `main.ts` is the entry `test/shared-server.ts` spawns too.
+          notre: `${import.meta.dirname}/../src/main.ts`,
           node: globalThis.process?.execPath ?? 'node',
           project,
           runs: 1,

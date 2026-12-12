@@ -42,27 +42,27 @@ makeKernel([
 ```
 
 ```sh
-mao op run watchtower.scan                                   # all sources; '{"offline":true}' skips git fetches
-mao op run watchtower.report '{"writeTo":"COMPARISON.md"}'
-mao op run watchtower.diff
-mao watchtower runs --limit 5                                # the schedule's receipts: started, finished, sources, new items, error
+notre op run watchtower.scan                                   # all sources; '{"offline":true}' skips git fetches
+notre op run watchtower.report '{"writeTo":"COMPARISON.md"}'
+notre op run watchtower.diff
+notre watchtower runs --limit 5                                # the schedule's receipts: started, finished, sources, new items, error
 node plugins/watchtower/scripts/generate-comparison.ts       # offline regeneration before the runtime registers the plugin
 ```
 
-**Schedule.** With `watchtowerWeeklyPlugin(weekly, { enabled: true, cadence: '1 day' })` the weekly plugin owns the recurring job: once the generation is live it registers one trigger through the triggers plugin, under a fixed id (`watchtower-weekly`), so a restart or a cadence change updates that trigger instead of adding another, and turning the setting off disables it again. The trigger is a plain `timer` whose action is `StartRun watchtower.weekly`, so the supervisor of whatever process runs the triggers plugin (`mao serve`) is what fires it; nothing is registered while the setting is off, and it is off by default because a scan fetches. Without a triggers plugin, cron or launchd still works, and the run is due when any watched source was never scanned or was scanned longer ago than `intervalDays` (default 7), so one source read by hand never defers the rest and a daily trigger is cheap; an empty catalog skips, and `{"force":true}` scans anyway.
+**Schedule.** With `watchtowerWeeklyPlugin(weekly, { enabled: true, cadence: '1 day' })` the weekly plugin owns the recurring job: once the generation is live it registers one trigger through the triggers plugin, under a fixed id (`watchtower-weekly`), so a restart or a cadence change updates that trigger instead of adding another, and turning the setting off disables it again. The trigger is a plain `timer` whose action is `StartRun watchtower.weekly`, so the supervisor of whatever process runs the triggers plugin (`notre serve`) is what fires it; nothing is registered while the setting is off, and it is off by default because a scan fetches. Without a triggers plugin, cron or launchd still works, and the run is due when any watched source was never scanned or was scanned longer ago than `intervalDays` (default 7), so one source read by hand never defers the rest and a daily trigger is cheap; an empty catalog skips, and `{"force":true}` scans anyway.
 
-**Receipts.** Every run inserts its receipt before it starts and closes it when it ends, in `watchtower_runs`: `startedAt`, `finishedAt`, `sourcesScanned`, `newItems` (new commits + the newest changelog entries + features detected now), `reportPath` and `error`. A run that crashes leaves its open receipt behind, which is how a reader tells "never ran" from "never finished"; `watchtower.runs` lists them newest first (`mao watchtower runs`).
+**Receipts.** Every run inserts its receipt before it starts and closes it when it ends, in `watchtower_runs`: `startedAt`, `finishedAt`, `sourcesScanned`, `newItems` (new commits + the newest changelog entries + features detected now), `reportPath` and `error`. A run that crashes leaves its open receipt behind, which is how a reader tells "never ran" from "never finished"; `watchtower.runs` lists them newest first (`notre watchtower runs`).
 
-A schedule is only worth installing where the database it writes is the one you read: the recurring job belongs to a persistent runtime's home (`mao serve` on the installation, `NOTRECODE_HOME` unchanged), not to a scratch home. `node plugins/watchtower/scripts/generate-comparison.ts` is the other path and is deliberately different: it renders one report from a disposable SQLite database, so it records no receipts (nothing counts as a scheduled run) and never counts as coverage. Two checks say which happened, without starting a run:
+A schedule is only worth installing where the database it writes is the one you read: the recurring job belongs to a persistent runtime's home (`notre serve` on the installation, `NOTRECODE_HOME` unchanged), not to a scratch home. `node plugins/watchtower/scripts/generate-comparison.ts` is the other path and is deliberately different: it renders one report from a disposable SQLite database, so it records no receipts (nothing counts as a scheduled run) and never counts as coverage. Two checks say which happened, without starting a run:
 
 ```sh
-mao watchtower sources --json   # per source: lastScanAt and lastHead; null means never scanned in this home
-mao watchtower diff --json      # since the last recorded report: commits and feature-map status changes
+notre watchtower sources --json   # per source: lastScanAt and lastHead; null means never scanned in this home
+notre watchtower diff --json      # since the last recorded report: commits and feature-map status changes
 ```
 
 ```cron
 # crontab -e: every Monday 08:00
-0 8 * * 1  cd ~/dev/maocode && mao op run runs.start '{"kind":"watchtower.weekly","input":{}}'
+0 8 * * 1  cd ~/dev/maocode && notre op run runs.start '{"kind":"watchtower.weekly","input":{}}'
 ```
 
 ```xml
@@ -70,7 +70,7 @@ mao watchtower diff --json      # since the last recorded report: commits and fe
 <plist version="1.0"><dict>
   <key>Label</key><string>dev.maocode.watchtower</string>
   <key>ProgramArguments</key><array><string>/bin/sh</string><string>-lc</string>
-    <string>cd ~/dev/maocode &amp;&amp; mao op run runs.start '{"kind":"watchtower.weekly","input":{}}'</string></array>
+    <string>cd ~/dev/maocode &amp;&amp; notre op run runs.start '{"kind":"watchtower.weekly","input":{}}'</string></array>
   <key>StartCalendarInterval</key><dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>8</integer></dict>
 </dict></plist>
 ```
@@ -104,11 +104,11 @@ mao watchtower diff --json      # since the last recorded report: commits and fe
 
 ## Open
 
-1. The CLI registers `watchtowerPlugin` (`mao op run watchtower.*` works); the script still mirrors `mao ops --json` for the `ours` column, minus the `watchtower.*` operations it loads itself.
+1. The CLI registers `watchtowerPlugin` (`notre op run watchtower.*` works); the script still mirrors `notre ops --json` for the `ours` column, minus the `watchtower.*` operations it loads itself.
 2. The schedule is registered from the plugin's own setup through `triggers.create`/`update` by id; a config field for it still has to be threaded through `capability-builtins` (`weekly` today carries only `WeeklyOptions`), so the CLI/TUI path reaches it by passing the second argument.
 3. Docs-only sources (Conductor, Cursor, Zed, Amp, Delta, Factory) still show only their curated cells until an online scan through the runtime; a feed is read only for sources that list one.
 4. DSH's default `localPath` is the versioned pnpm store path of this machine; it breaks on a DSH upgrade (the scan then warns). It is a package store with no git history, so DSH's changes come from its GitHub releases feed; the runtime knows the install path and could pass it for the docs and package signals.
 5. Extra catalog features come from code (`catalog.ts`); configuration can override statuses but not add features yet.
 6. Detection is regex-based and English-only; the model summary is the place for nuance, and it is off until measured. Broad patterns (`terminal`, `import`, `review`) produced false hits on the 2026-11-24 cohort scan and were narrowed; a feature with no curated cell for a project shows only extractor evidence.
 7. The `~/.references` checkouts are shared by every workspace on the machine; a scan that refreshes one moves it for all of them, which is what they are for, but a reader mid-scan in another workspace can see the tree change.
-8. `advisory: 'decide'` is exported and tested (`Extractors.advise`, `Extractors.kernelJudge`) but `watchtowerPlugin` and `buildFeatureMap` do not call it yet, and the feature map has no place to render `Detection.advice`: wiring both is what makes the option observable from `mao`.
+8. `advisory: 'decide'` is exported and tested (`Extractors.advise`, `Extractors.kernelJudge`) but `watchtowerPlugin` and `buildFeatureMap` do not call it yet, and the feature map has no place to render `Detection.advice`: wiring both is what makes the option observable from `notre`.

@@ -5,7 +5,7 @@ const CliFlagName = Schema.Union([Schema.NonEmptyString, Schema.Struct({ name: S
 
 /**
  * One positional argument: the input field it sets (dotted for a nested one, `to.agent`), and the environment variable
- * read when it is omitted (`MAO_THREAD_ID` inside an agent turn). An array field takes every remaining argument
+ * read when it is omitted (`NOTRE_THREAD_ID` inside an agent turn). An array field takes every remaining argument
  * (`<file…>`); it comes last. A plugin's `/` command whose declared input already sets a positional skips it, so
  * `/fork 12` fills `atSeq` after the open thread.
  */
@@ -31,12 +31,12 @@ export type CliVerdict = typeof CliVerdict.Type
 const CliAlias = Schema.Union([Schema.NonEmptyString, Schema.NonEmptyArray(Schema.NonEmptyString)])
 
 /**
- * How the generated `mao` command is spelled, when the operation id is not the name people know: `reviews.get` is
- * `mao review show` (`path`), also reachable as `mao review get` (`aliases` with a path, unlisted in help and
+ * How the generated `notre` command is spelled, when the operation id is not the name people know: `reviews.get` is
+ * `notre review show` (`path`), also reachable as `notre review get` (`aliases` with a path, unlisted in help and
  * completion); `includeRevoked` is `--all` (`flags`, keyed by the dotted input field); `code.diagnostics` takes its files
  * as arguments (`positional`). A one-letter `aliases` entry (`inbox.list` declares `i`) is a shortcut the plugin claims:
- * it spells the group's word when the command is its group's `default` (`mao i` is `mao inbox`), else the command's own
- * word where it sits (`mao notes archive` answers to `a` under `notes`). The CLI resolves a claimed letter against every
+ * it spells the group's word when the command is its group's `default` (`notre i` is `notre inbox`), else the command's own
+ * word where it sits (`notre notes archive` answers to `a` under `notes`). The CLI resolves a claimed letter against every
  * other claim, so a built-in command always keeps its letter and two plugins claiming one letter both lose it
  * (`packages/runtime-contracts/src/cli-aliases.ts`). Every spelling calls the same operation with the same input;
  * `capabilities` only narrows what the one-shot command boots; `verdict` makes a failing result exit non-zero;
@@ -49,20 +49,20 @@ export const CliNaming = Schema.Struct({
   positional: Schema.optionalKey(Schema.Array(CliPositional)),
   /**
    * The CLI's built-in capabilities the command boots (`[]`: the core profile of threads, runs, inbox, reviews…);
-   * omitted boots every one. A one-shot `mao threads list` should not start the agent loop, code intel and the rest.
+   * omitted boots every one. A one-shot `notre threads list` should not start the agent loop, code intel and the rest.
    */
   capabilities: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
-  /** The output field a failing result shows, and the values that fail it: `mao doctor` exits 1 on `worst: fail`. */
+  /** The output field a failing result shows, and the values that fail it: `notre doctor` exits 1 on `worst: fail`. */
   verdict: Schema.optionalKey(CliVerdict),
   /**
-   * One of the everyday commands `mao --help` lists: the exposing plugin says so here, where it declares the command,
-   * so core holds no list of them. The command's group becomes an everyday entry too (`mao accounts list` → `accounts`);
+   * One of the everyday commands `notre --help` lists: the exposing plugin says so here, where it declares the command,
+   * so core holds no list of them. The command's group becomes an everyday entry too (`notre accounts list` → `accounts`);
    * everything else is one name in the help's GROUPS block.
    */
   featured: Schema.optionalKey(Schema.Boolean),
   /**
-   * The action a bare group runs: with `inbox.list` marked so, `mao inbox` is `mao inbox list` with its own flags
-   * (`--status all`), not the group's help, and `mao inbox --help` still lists every verb below the word. A group's bare
+   * The action a bare group runs: with `inbox.list` marked so, `notre inbox` is `notre inbox list` with its own flags
+   * (`--status all`), not the group's help, and `notre inbox --help` still lists every verb below the word. A group's bare
    * form prints its help unless a verb declares itself the default, so the choice is made where the command is declared.
    */
   default: Schema.optionalKey(Schema.Boolean),

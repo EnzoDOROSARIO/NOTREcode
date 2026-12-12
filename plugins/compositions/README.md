@@ -5,7 +5,7 @@ Configuring how operations compose is itself an operation (plan 01 §Product con
 Recorded CLI sessions: [`compositions-configure.txt`](../../apps/cli/artifacts/compositions-configure.txt), [`compositions-configure-invalid.txt`](../../apps/cli/artifacts/compositions-configure-invalid.txt), [`compositions-history.txt`](../../apps/cli/artifacts/compositions-history.txt), [`compositions-diff.txt`](../../apps/cli/artifacts/compositions-diff.txt), [`compositions-resolve.txt`](../../apps/cli/artifacts/compositions-resolve.txt), [`compositions-proposals.txt`](../../apps/cli/artifacts/compositions-proposals.txt), [`compositions-approve.txt`](../../apps/cli/artifacts/compositions-approve.txt), [`compositions-rollback.txt`](../../apps/cli/artifacts/compositions-rollback.txt).
 
 ```console
-$ mao operations configure --changes '[{"contribution":"reviews/review-comments","band":"policy"},{"contribution":"inbox/mentions","enabled":false,"reason":"quiet week"}]'
+$ notre operations configure --changes '[{"contribution":"reviews/review-comments","band":"policy"},{"contribution":"inbox/mentions","enabled":false,"reason":"quiet week"}]'
 composition v1 · generation 3
   contributions.inbox/mentions@*.enabled: null → false
   contributions.reviews/review-comments@*.band: null → "policy"
@@ -20,7 +20,7 @@ messages.send
 
 1. **Kernel seam.** `arrangeContributions(spec)` (`@maocode/kernel`) lets a plugin named in `KernelOptions.arrangers` rearrange the generation being built. The runtime names only `compositions` (`contributionArrangers`). Each generation build runs this plugin's setup, which reads every layer and hands the kernel one arrangement; the kernel applies it after every setup ran, validates the result like any generation (a cycle, a dangling constraint or an impl conflict rejects it and the previous generation keeps serving), puts the arrangement's identity into the pin identity, and reports it in `explain` (`placedBy: ["arranged:composition store v3", …]`, disabled contributions in `skipped` with the reason).
 2. **A change is a refresh.** `operations.configure` validates the changes against the registry, previews each touched operation's plan with the next arrangement (`kernel.explain(op, …, { arrangement })`, nothing swaps), appends a version, then `kernel.refresh({ strict: true })`: make-before-break. A rejected generation drops the version again and fails with why.
-3. **Layers and provenance.** In order, later wins per field: the stored version (`store vN`), installation files `<home>/compositions/*.{json,yaml,yml}`, then the trusted project's `.notrecode/compositions/*` (untrusted: listed with `mao trust grant`, not loaded). `compositions.resolve` lists every layer (loaded or why not) and every resolved value with the layer that set it; `operations.options` returns an operation's options the same way.
+3. **Layers and provenance.** In order, later wins per field: the stored version (`store vN`), installation files `<home>/compositions/*.{json,yaml,yml}`, then the trusted project's `.notrecode/compositions/*` (untrusted: listed with `notre trust grant`, not loaded). `compositions.resolve` lists every layer (loaded or why not) and every resolved value with the layer that set it; `operations.options` returns an operation's options the same way.
 
 ## Format (`maocode.composition`, version 1)
 
@@ -41,7 +41,7 @@ contributions:
 operations:
   models.invoke:
     options: { maxRetries: 2 } # read by contributions through operations.options
-use: # building blocks other plugins offer (mao compositions blocks)
+use: # building blocks other plugins offer (notre compositions blocks)
   - block: external-hooks/command
     name: no-drop
     operation: shell.run
@@ -65,7 +65,7 @@ A `use` entry becomes the contribution `compositions/<name>`, so it is ordered, 
 | `compositions.approve { id, confirm: true }`, `compositions.reject { id, reason? }`              | mutation | a person only (`Deny` for any other participant) |
 | `compositions.blocks`                                                                            | query    | anyone                                           |
 
-Every one is exposed (`exposeTools`, applied only when the mcp plugin's `tools.exposed` is loaded): an agent tool, an MCP tool, a generated `mao operations configure` / `mao compositions <verb>` command with text rendering, and a web palette action.
+Every one is exposed (`exposeTools`, applied only when the mcp plugin's `tools.exposed` is loaded): an agent tool, an MCP tool, a generated `notre operations configure` / `notre compositions <verb>` command with text rendering, and a web palette action.
 
 ## Design decisions
 
@@ -99,4 +99,4 @@ horizontal overflow at 390.
 
 1. **Option Schemas.** `operations.options` values are JSON checked as an object; an operation cannot declare a Schema for them yet.
 2. **No web view.** The palette runs every operation; a dedicated Settings › Compositions view (before/after plans side by side) is not built.
-3. **Another process's change** applies there at its next generation build (`mao serve` rebuilds on a config apply or refresh), not live.
+3. **Another process's change** applies there at its next generation build (`notre serve` rebuilds on a config apply or refresh), not live.

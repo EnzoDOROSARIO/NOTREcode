@@ -33,7 +33,7 @@ const upToDate: UpdateStatus = {
   fetchedAt: null,
   canApply: false,
   blocked: null,
-  commands: ['cd /home/pat/maocode', 'git fetch origin main', 'git merge --ff-only origin/main', 'pnpm install', 'mao serve'],
+  commands: ['cd /home/pat/maocode', 'git fetch origin main', 'git merge --ff-only origin/main', 'pnpm install', 'notre serve'],
   unavailable: null,
 }
 

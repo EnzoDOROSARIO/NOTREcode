@@ -31,7 +31,7 @@ const failure = (reason: TeamFailure['reason'], message: string, hint: string) =
 export class Comments {
   /**
    * Normalises a thread reference to the resource id comments are keyed by. A local id (`t-123`) becomes
-   * `mao://<this installation>/thread/t-123`; a `mao://` link keeps its owner, and names another installation when the
+   * `notre://<this installation>/thread/t-123`; a `notre://` link keeps its owner, and names another installation when the
    * link is not this one's.
    */
   static readonly targetOf = (options: { readonly thread: string; readonly self: string }): CommentTarget => {
@@ -45,7 +45,7 @@ export class Comments {
     failure(
       'invalid',
       `${thread} is not a thread id or a maocode thread link`,
-      'Pass the thread id (`mao threads list`) or the `mao://<owner>/thread/<id>` link a commit trailer carries.',
+      'Pass the thread id (`notre threads list`) or the `notre://<owner>/thread/<id>` link a commit trailer carries.',
     )
 
   /** One stored row, in the contract's shape. */

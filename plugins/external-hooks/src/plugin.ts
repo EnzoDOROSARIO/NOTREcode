@@ -179,7 +179,7 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
         const file = entry.file
         if (entry.state === 'missing') continue
         if (entry.state === 'untrusted') {
-          sources.push({ path: file.path, loaded: false, why: 'the project is not trusted: mao trust grant loads its hooks' })
+          sources.push({ path: file.path, loaded: false, why: 'the project is not trusted: notre trust grant loads its hooks' })
           continue
         }
         if (entry.state === 'invalid') {
@@ -224,7 +224,7 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
               listed.push(
                 approved
                   ? { ...base, status: 'active' }
-                  : { ...base, status: 'pending', why: `runs a command: a person approves it with mao hooks approve ${id}` },
+                  : { ...base, status: 'pending', why: `runs a command: a person approves it with notre hooks approve ${id}` },
               )
             }
           }
@@ -290,7 +290,7 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
           Effect.mapError(error =>
             failure(
               `the hooks were saved but the new generation was rejected: ${error.errors.map(each => each.message).join('; ')}`,
-              'mao hooks list shows each hook; revoke the one that conflicts.',
+              'notre hooks list shows each hook; revoke the one that conflicts.',
             ),
           ),
         ),
@@ -306,7 +306,9 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
             Effect.map(Effect.service(CurrentInvocation), invocation =>
               invocation.participant.kind === 'human'
                 ? Verdict.allow
-                : Verdict.deny('only a person may approve a hook: it runs a shell command on every matching call. Ask the user to run mao hooks approve <id>.'),
+                : Verdict.deny(
+                    'only a person may approve a hook: it runs a shell command on every matching call. Ask the user to run notre hooks approve <id>.',
+                  ),
             ),
         }),
         contribute(hooksList).impl({
@@ -344,7 +346,7 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
             Effect.gen(function* () {
               const unknown = input.ids.filter(id => !listed.some(each => each.id === id && each.status === 'pending'))
               if (unknown.length > 0)
-                return yield* failure(`no pending hook ${unknown.join(', ')}`, 'mao hooks list --status pending lists the hooks waiting for approval.')
+                return yield* failure(`no pending hook ${unknown.join(', ')}`, 'notre hooks list --status pending lists the hooks waiting for approval.')
               const invocation = yield* CurrentInvocation
               const at = yield* Clock.currentTimeMillis
               const by = `${invocation.participant.kind}:${invocation.participant.id}`

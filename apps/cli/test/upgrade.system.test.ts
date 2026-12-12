@@ -36,7 +36,7 @@ const Check = Schema.fromJsonString(
   }),
 )
 
-describe('mao upgrade (built bundle)', () => {
+describe('notre upgrade (built bundle)', () => {
   it.live(
     'previews the migrations a build applies, promotes it through the LKG gate, and refuses a build older than the data',
     () =>
@@ -52,8 +52,8 @@ describe('mao upgrade (built bundle)', () => {
           const dist = path.join(tmp, 'dist')
           const built = yield* build({ project, dist })
           assert.strictEqual(built.exitCode, 0, built.stderr)
-          const mao = (...args: ReadonlyArray<string>) => runCliIn({ home, project: elsewhere, args, env: { NOTRECODE_LKG_ROOT: '', NOTRECODE_LKG_ID: '' } })
-          assert.isTrue((yield* mao('threads', 'new', 'kept across the upgrade')).success)
+          const notre = (...args: ReadonlyArray<string>) => runCliIn({ home, project: elsewhere, args, env: { NOTRECODE_LKG_ROOT: '', NOTRECODE_LKG_ID: '' } })
+          assert.isTrue((yield* notre('threads', 'new', 'kept across the upgrade')).success)
           const sql = <A>(use: (client: SqlClient.SqlClient) => Effect.Effect<A, unknown>) =>
             Effect.flatMap(Effect.service(SqlClient.SqlClient), use).pipe(
               Effect.provide(SqlitePlatform.node({ filename: path.join(home, 'data', 'notrecode.sqlite') })),
@@ -65,7 +65,7 @@ describe('mao upgrade (built bundle)', () => {
           )
           assert.isDefined(last)
           yield* sql(client => client`DELETE FROM _migrations WHERE plugin = ${last?.plugin ?? ''} AND id = ${last?.id ?? ''}`)
-          const check = yield* mao('upgrade', '--check', '--from', dist)
+          const check = yield* notre('upgrade', '--check', '--from', dist)
           assert.isTrue(check.success, `${check.output}${check.failure?.message ?? ''}`)
           assert.include(check.stdout, 'installed  source')
           assert.match(check.stdout, /^migrations \d+ pending \(each applied when its plugin first runs\): .*threads\//mu, check.output)
@@ -79,35 +79,35 @@ describe('mao upgrade (built bundle)', () => {
           yield* sql(client => client`INSERT INTO _migrations (plugin, id, applied_at) VALUES (${last?.plugin ?? ''}, ${last?.id ?? ''}, 0)`)
 
           // 2. Without --check the build goes through the LKG gate and becomes current.
-          const applied = yield* mao('upgrade', '--from', dist)
+          const applied = yield* notre('upgrade', '--from', dist)
           assert.isTrue(applied.success, `${applied.output}${applied.failure?.message ?? ''}`)
           assert.match(
             applied.stdout,
-            new RegExp(`^promoted ${cliVersion}-[0-9a-f]{12} \\(mao ${cliVersion}\\) · boots ✓ {2}ops ✓ {2}storage ✓ {2}serve ✓ {2}migrations ✓$`, 'mu'),
+            new RegExp(`^promoted ${cliVersion}-[0-9a-f]{12} \\(notre ${cliVersion}\\) · boots ✓ {2}ops ✓ {2}storage ✓ {2}serve ✓ {2}migrations ✓$`, 'mu'),
           )
           assert.notInclude(applied.stderr, `threads/${last?.id}`, 'the migration is applied again, so it is no longer pending')
 
           // 3. Data from a newer build: the check says the upgrade would refuse, and the upgrade refuses.
           yield* sql(client => client`INSERT INTO _migrations (plugin, id, applied_at) VALUES ('threads', '9999-from-a-newer-build', 0)`)
-          const older = yield* mao('upgrade', '--check', '--from', dist)
+          const older = yield* notre('upgrade', '--check', '--from', dist)
           assert.isTrue(older.success)
           assert.include(older.stdout, 'downgrade  the data has migrations this build does not know: threads/9999-from-a-newer-build')
-          const refused = yield* mao('upgrade', '--from', dist)
+          const refused = yield* notre('upgrade', '--from', dist)
           assert.isFalse(refused.success)
           assert.include(refused.failure?.message ?? '', 'refusing a build older than the data: threads/9999-from-a-newer-build')
-          assert.include(refused.failure?.hint ?? '', 'mao lkg rollback')
+          assert.include(refused.failure?.hint ?? '', 'notre lkg rollback')
 
           const show = (label: string, ran: typeof check) =>
             `$ ${label}\n${ran.output}${ran.failure === undefined ? '' : `error: ${ran.failure.message}\nhint: ${ran.failure.hint}\n`}[exit ${ran.exitCode}]\n`
           yield* recordOutput({
             name: 'upgrade',
-            command: 'mao upgrade … (one session: check with a pending migration, promote through the LKG gate, refuse a build older than the data)',
+            command: 'notre upgrade … (one session: check with a pending migration, promote through the LKG gate, refuse a build older than the data)',
             text: [
               '',
-              show('mao upgrade --check --from <tmp>/dist   # the data misses one migration', check),
-              show('mao upgrade --from <tmp>/dist', applied),
-              show('mao upgrade --check --from <tmp>/dist   # the data has a migration from a newer build', older),
-              show('mao upgrade --from <tmp>/dist', refused),
+              show('notre upgrade --check --from <tmp>/dist   # the data misses one migration', check),
+              show('notre upgrade --from <tmp>/dist', applied),
+              show('notre upgrade --check --from <tmp>/dist   # the data has a migration from a newer build', older),
+              show('notre upgrade --from <tmp>/dist', refused),
             ]
               .join('\n')
               .replaceAll(new RegExp(`${cliVersion}-[0-9a-f]{12}`, 'gu'), `${cliVersion}-<build>`)

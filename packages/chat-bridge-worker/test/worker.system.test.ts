@@ -15,7 +15,7 @@ import { unstable_startWorker } from 'wrangler'
  * The deployable Worker (`src/worker.ts`, bundled by wrangler from the package's own config shape) in local workerd,
  * against Discord's REST API on a loopback socket: the alarm reads a watched thread's history, the outbox reaches the
  * server by HTTP pull and by the hibernatable socket, and a signed interaction is acknowledged, relayed and answered.
- * The server side is chat-discord's own adapter with `relay` set, as `mao serve` runs it with
+ * The server side is chat-discord's own adapter with `relay` set, as `notre serve` runs it with
  * `chat-bridge.transport: relay`, holding the same single-listener lock as the Gateway listener.
  */
 
@@ -50,7 +50,7 @@ const fakeDiscord = Effect.gen(function* () {
         const url = new URL(request.url, 'http://fixture')
         const body = Option.getOrUndefined(yield* Effect.option(request.json))
         const content = typeof body === 'object' && body !== null && 'content' in body ? String(body.content) : ''
-        if (url.pathname === '/users/@me') return HttpServerResponse.jsonUnsafe({ id: 'bot-1', username: 'mao' })
+        if (url.pathname === '/users/@me') return HttpServerResponse.jsonUnsafe({ id: 'bot-1', username: 'notre' })
         if (url.pathname === '/oauth2/applications/@me') return HttpServerResponse.jsonUnsafe({ id: applicationId, owner: { id: 'person-1' }, team: null })
         if (url.pathname.startsWith(`/applications/${applicationId}/guilds/`)) return HttpServerResponse.jsonUnsafe([])
         const own = /^\/channels\/([^/]+)\/messages\/([^/]+)$/u.exec(url.pathname)
@@ -69,7 +69,7 @@ const fakeDiscord = Effect.gen(function* () {
         const history = /^\/channels\/([^/]+)\/messages$/u.exec(url.pathname)
         if (history !== null && request.method === 'POST') {
           ids.next += 1
-          const message = { id: String(ids.next), channel_id: history[1] ?? '', type: 0, content, author: { id: 'bot-1', username: 'mao', bot: true } }
+          const message = { id: String(ids.next), channel_id: history[1] ?? '', type: 0, content, author: { id: 'bot-1', username: 'notre', bot: true } }
           messages.push(message)
           return HttpServerResponse.jsonUnsafe(message)
         }
@@ -223,7 +223,7 @@ describe('chat-bridge Worker in workerd', () => {
             Effect.timeout('10 seconds'),
           )
           discord.post({ id: '101', content: 'hello from discord', author: { id: 'person-1', username: 'ada' } })
-          discord.post({ id: '102', content: 'bot echo', author: { id: 'bot-1', username: 'mao', bot: true } })
+          discord.post({ id: '102', content: 'bot echo', author: { id: 'bot-1', username: 'notre', bot: true } })
           const polled = yield* eventsUntil(worker, list => list.length > 0)
           assert.strictEqual(polled.length, 1)
           const first = polled[0]
@@ -287,7 +287,7 @@ describe('chat-bridge Worker in workerd', () => {
             guild_id: 'guild-1',
             channel_id: 'thread-1',
             member: { user: { id: 'person-1' } },
-            data: { custom_id: 'mao:run:run-1:approve', component_type: 2 },
+            data: { custom_id: 'notre:run:run-1:approve', component_type: 2 },
           })
           const clickSigned = Hex.encode(yield* signature.sign(keys.privateKey, utf8.encode(`${at}${click}`)))
           const clicked = yield* call(worker, 'POST', '/discord/interactions', { body: click, headers: { ...headers, 'x-signature-ed25519': clickSigned } })
@@ -297,12 +297,12 @@ describe('chat-bridge Worker in workerd', () => {
           assert.strictEqual(updated.path, `/webhooks/${applicationId}/click-token/messages/@original`)
           assert.deepStrictEqual(updated.body, { content: '✅ Approved by <@person-1>', components: [], allowed_mentions: { parse: [] } })
 
-          // mao serve with `transport: relay`: it takes the lock, dials the socket, gets the unacked command, then a message
+          // notre serve with `transport: relay`: it takes the lock, dials the socket, gets the unacked command, then a message
           // the next alarm reads, pushed live, and acks both after handling them.
           const origin = (yield* Effect.promise(() => worker.url)).toString().replace(/\/$/u, '')
           const holder = yield* relayServer({ api: discord.baseUrl, relay: origin, home: '/scratch/a' })
           assert.strictEqual(yield* Queue.take(holder.received).pipe(Effect.timeout('10 seconds')), 'command:model:opus')
-          assert.strictEqual(yield* Queue.take(holder.received).pipe(Effect.timeout('10 seconds')), 'press:mao:run:run-1:approve:person-1')
+          assert.strictEqual(yield* Queue.take(holder.received).pipe(Effect.timeout('10 seconds')), 'press:notre:run:run-1:approve:person-1')
           discord.post({ id: '103', content: 'live over the socket', author: { id: 'person-2', username: 'grace' } })
           assert.strictEqual(yield* Queue.take(holder.received).pipe(Effect.timeout('10 seconds')), 'message:103:live over the socket')
           yield* eventsUntil(worker, list => list.length === 0)
@@ -331,7 +331,7 @@ describe('chat-bridge Worker in workerd', () => {
           const blocked = yield* Socket.makeWebSocket('ws://127.0.0.1:9/relay/socket').pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
           const server = yield* relayServer({ api: discord.baseUrl, relay: origin, home: '/scratch/a', socket: blocked })
           const ready = yield* server.reaches(connection => connection.state === 'ready')
-          assert.strictEqual(ready.bot, 'mao')
+          assert.strictEqual(ready.bot, 'notre')
           assert.deepStrictEqual(
             (yield* status(worker)).places.map(each => each.place).toSorted(),
             ['channel-1', 'thread-1'],

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { maoCli, openSession, platform, seeVisible, type Viewport } from './dev-session.ts'
+import { notreCli, openSession, platform, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * The thread header's breadcrumb on a sub-thread, in the real app at 1280 and 390 px (owner 2026-12-12): the family list
@@ -27,7 +27,7 @@ describe('web: the thread breadcrumb', () => {
           const shots = path.resolve(import.meta.dirname, '..', 'artifacts', 'thread-breadcrumb')
           yield* fs.makeDirectory(shots, { recursive: true })
           const { open, home } = yield* openSession(JSON.stringify([]))
-          const run = (operation: string, json: string) => maoCli(home, ['ops', 'run', operation, json])
+          const run = (operation: string, json: string) => notreCli(home, ['ops', 'run', operation, json])
           const parent = idOf(yield* run('threads.create', JSON.stringify({ title: 'Port the settings page' })))
           yield* run('messages.send', JSON.stringify({ thread: parent, parts: [{ _tag: 'Text', text: 'Split this into three parts.' }] }))
           const children = yield* Effect.forEach(['Read the old page', 'Write the new one', 'Check the phone layout'], title =>

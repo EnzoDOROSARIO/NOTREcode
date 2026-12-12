@@ -149,7 +149,7 @@ describe('Settings › Plugins on Effect UI', () => {
         .expect(Locator.attr('id', 'plugin-toggle-web-app'))
         .toBeDisabled()
         .expect(Locator.attr('id', 'plugin-toggle-web-app'))
-        .toHaveAttribute('data-tip', 'Web app serves this page: turn it off from a terminal with mao plugins disable web-app')
+        .toHaveAttribute('data-tip', 'Web app serves this page: turn it off from a terminal with notre plugins disable web-app')
         .expect(Locator.attr('id', 'plugin-toggle-inbox'))
         .toBeDisabled(false)
     }),
@@ -409,12 +409,12 @@ describe('Settings › Plugins on Effect UI', () => {
             notice: 'Disabled members',
             open: '',
             undo: ['members', 'invites'],
-            followUps: [{ plugin: 'processes', message: 'invites keeps a link server running', next: 'mao processes stop invites' }],
+            followUps: [{ plugin: 'processes', message: 'invites keeps a link server running', next: 'notre processes stop invites' }],
           }),
         )
         .resolve(LoadPlugins, loaded([summary({ id: 'members', status: 'disabled' }), summary({ id: 'invites', status: 'disabled' })]))
         .expect(Locator.attr('data-follow-up', 'processes'))
-        .toHaveText('invites keeps a link server runningmao processes stop invites')
+        .toHaveText('invites keeps a link server runningnotre processes stop invites')
         .click(Locator.attr('id', 'plugin-undo'))
         .expectExact(EnablePlugins.make({ ids: ['members', 'invites'], scope: null }))
         .resolve(EnablePlugins, PluginManagerMessage.Changed({ notice: 'Turned back on members, invites', open: '' }))

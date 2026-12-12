@@ -238,7 +238,7 @@ const blockedBecause = (
 ) => {
   if (result.blocked === 'capacity') return 'no eligible host has both capacity and sufficient reported disk space'
   if (result.blocked === 'quota-unknown') {
-    return `no fresh account reading on route "${route}": project --quota-file again from \`mao accounts list\``
+    return `no fresh account reading on route "${route}": project --quota-file again from \`notre accounts list\``
   }
   const when =
     result.accountReadyAt === null
@@ -258,7 +258,7 @@ const readQuotaEvidence = Effect.fn('fleet.quotaRead')(function* (file: string) 
         Effect.fail(
           usageError(
             `No quota readings at ${file}: ${cause.message}`,
-            'Write the projection from authorized `mao accounts list` output, one row per host and account, or drop --quota-file to place on capacity alone.',
+            'Write the projection from authorized `notre accounts list` output, one row per host and account, or drop --quota-file to place on capacity alone.',
           ),
         ),
       ),

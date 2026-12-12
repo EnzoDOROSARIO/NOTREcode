@@ -54,7 +54,7 @@ describe('the first frame', () => {
     )
 
     /**
-     * The bug this pins: every start wrote the one cache file, so a terminal that had once run `mao tui --url <server>`
+     * The bug this pins: every start wrote the one cache file, so a terminal that had once run `notre tui --url <server>`
      * painted that server's thread titles as its own at the next local start.
      */
     it.effect(

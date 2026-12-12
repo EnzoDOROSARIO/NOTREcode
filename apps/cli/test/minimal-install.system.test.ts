@@ -66,16 +66,16 @@ describe('a minimal install: the bundle in an empty directory with no tools', ()
           // The test-only offline demo answers the one chat below without an account or a network.
           NOTRECODE_OFFLINE_MODEL: '1',
         }
-        const mao = (args: ReadonlyArray<string>, extra: Record<string, string> = {}) =>
+        const notre = (args: ReadonlyArray<string>, extra: Record<string, string> = {}) =>
           Effect.map(
-            runChild({ command: process.execPath, args: [path.join(dist, 'mao.mjs'), ...args], cwd: work, env: { ...base, ...extra } }),
+            runChild({ command: process.execPath, args: [path.join(dist, 'notre.mjs'), ...args], cwd: work, env: { ...base, ...extra } }),
             (ran): Ran => ({ args: args.join(' '), stdout: ran.stdout, stderr: ran.stderr, exitCode: Number(ran.exitCode) }),
           )
 
         /** The commands a person runs first, and the simplest chat there is. */
         const answers = (ran: Ran) => {
-          assert.strictEqual(ran.exitCode, 0, `mao ${ran.args} exited ${ran.exitCode}: ${ran.stderr}`)
-          assert.notMatch(ran.stderr, shownWarning, `mao ${ran.args} warned about a tool this machine lacks`)
+          assert.strictEqual(ran.exitCode, 0, `notre ${ran.args} exited ${ran.exitCode}: ${ran.stderr}`)
+          assert.notMatch(ran.stderr, shownWarning, `notre ${ran.args} warned about a tool this machine lacks`)
           return ran
         }
 
@@ -88,15 +88,15 @@ describe('a minimal install: the bundle in an empty directory with no tools', ()
         assert.strictEqual(yield* probe('git'), undefined, 'git is not on PATH')
         assert.strictEqual(yield* probe('jj'), undefined, 'jj is not on PATH')
 
-        const help = answers(yield* mao(['--help']))
+        const help = answers(yield* notre(['--help']))
         assert.include(help.stdout, 'doctor')
-        const doctor = answers(yield* mao(['doctor']))
+        const doctor = answers(yield* notre(['doctor']))
         assert.match(doctor.stdout, /^✓ \d+ checks? ok · --json has the detail$/mu)
-        const hello = answers(yield* mao(['-p', 'hello', '--model', 'offline/default']))
+        const hello = answers(yield* notre(['-p', 'hello', '--model', 'offline/default']))
         assert.include(hello.stdout, 'offline fallback')
 
         // Every plugin the installation lists as optional (off by default) goes off again by name, in one profile.
-        const listed = yield* mao(['plugins', 'list', '--json'])
+        const listed = yield* notre(['plugins', 'list', '--json'])
         const rows = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(PluginRow)))(listed.stdout)
         const optional = rows.filter(row => row.kind === 'builtin' && row.status === 'disabled').map(row => row.id)
         assert.isAbove(optional.length, 0, 'the installation lists no optional builtin; pick another way to find them')
@@ -117,12 +117,12 @@ describe('a minimal install: the bundle in an empty directory with no tools', ()
           )}\n`,
         )
         const profile = ['--profile', 'optional-off']
-        answers(yield* mao([...profile, '--help']))
-        answers(yield* mao([...profile, 'doctor']))
-        answers(yield* mao([...profile, '-p', 'hello', '--model', 'offline/default']))
+        answers(yield* notre([...profile, '--help']))
+        answers(yield* notre([...profile, 'doctor']))
+        answers(yield* notre([...profile, '-p', 'hello', '--model', 'offline/default']))
 
         // The profile really applied: each optional builtin answers `disabled` under it, and none of them came back.
-        const profiled = yield* mao([...profile, 'plugins', 'list', '--json'])
+        const profiled = yield* notre([...profile, 'plugins', 'list', '--json'])
         const under = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(PluginRow)))(profiled.stdout)
         assert.deepStrictEqual(
           optional.filter(id => under.find(row => row.id === id)?.status !== 'disabled'),

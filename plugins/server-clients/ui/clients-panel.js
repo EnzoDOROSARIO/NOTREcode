@@ -11,7 +11,7 @@ const pollMillis = 5_000
 const historyLimit = 200
 /** Sessions an expanded device lists, newest first. */
 const sessionsShown = 50
-const denied = 'Add "@admin" to server.expose for this token, or run mao server clients on the server.'
+const denied = 'Add "@admin" to server.expose for this token, or run notre server clients on the server.'
 
 /** The answer's shapes, the two calls, and what each message does: `{ state, run }`, `run` the calls to start. */
 const sessionsOf = api => {
@@ -93,7 +93,7 @@ const sessionsOf = api => {
   const failureOf = error => {
     if (typeof error === 'object' && error !== null && '_tag' in error && error._tag === 'OperationDenied') return denied
     const message = typeof error === 'object' && error !== null && 'message' in error ? String(error.message) : String(error)
-    return `${message}. Try again, or run mao server clients in a terminal on the server.`
+    return `${message}. Try again, or run notre server clients in a terminal on the server.`
   }
 
   /** One ask of server.clients, shared by the first load and each poll: the answer, or the sentence to show. */
@@ -153,7 +153,7 @@ const sessionsOf = api => {
     Effect.match(api.invoke('clients.revoke', self ? { session, confirm: true, self: true } : { session, confirm: true }), {
       onSuccess: answer =>
         answer?.kind === 'login'
-          ? { notice: 'Login revoked. Sign in again with a link from mao web login.' }
+          ? { notice: 'Login revoked. Sign in again with a link from notre web login.' }
           : { notice: 'Device revoked. Pair it again to let it back in.' },
       onFailure: error => ({ notice: reasonOf(error) }),
     })
@@ -342,7 +342,7 @@ const actionsOf = device => {
 /** The words of a device row: a friendly name first, then who, where and how as the quiet line. */
 const deviceText = (device, sessions) => {
   const session = device.sample
-  // A client that never said what it is (a script over HTTP, an old `mao`) is named by how it connects.
+  // A client that never said what it is (a script over HTTP, an old `notre`) is named by how it connects.
   const client = session.client?.name ?? session.client?.kind ?? `${session.transport === 'http' ? 'HTTP' : session.transport} client`
   const platform = platformName(session.client?.platform)
   const host = session.client?.host
@@ -376,29 +376,29 @@ const rootStyle = {
   minWidth: '0',
   margin: '0 auto',
   padding: '24px',
-  color: 'var(--mao-color-fg)',
+  color: 'var(--notre-color-fg)',
   font: 'inherit',
 }
 const headerStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px' }
 const headingStyle = { display: 'flex', flexDirection: 'column', gap: '4px', minWidth: '0', flex: '1 1 320px' }
-const titleStyle = { margin: '0', fontSize: '20px', fontWeight: '600', lineHeight: '1.3', color: 'var(--mao-color-fg)' }
-const subtitleStyle = { margin: '0', color: 'var(--mao-color-fg-muted)', fontSize: '13px' }
+const titleStyle = { margin: '0', fontSize: '20px', fontWeight: '600', lineHeight: '1.3', color: 'var(--notre-color-fg)' }
+const subtitleStyle = { margin: '0', color: 'var(--notre-color-fg-muted)', fontSize: '13px' }
 // An inline style has no media rule: 44 px under a 600 px wide viewport (a finger), the desktop height above it.
 const touchHeight = desktop => `clamp(${desktop}px, calc(44px - (100vw - 599px) * 1000), 44px)`
 const refreshStyle = {
   minHeight: touchHeight(32),
   padding: '0 12px',
-  border: '1px solid var(--mao-color-border-strong)',
-  borderRadius: 'var(--mao-radius-md, 4px)',
-  background: 'var(--mao-color-bg-raised)',
-  color: 'var(--mao-color-fg)',
+  border: '1px solid var(--notre-color-border-strong)',
+  borderRadius: 'var(--notre-radius-md, 4px)',
+  background: 'var(--notre-color-bg-raised)',
+  color: 'var(--notre-color-fg)',
   font: 'inherit',
   fontSize: '13px',
   fontWeight: '500',
   cursor: 'pointer',
 }
 const sectionStyle = { display: 'flex', flexDirection: 'column', gap: '8px', minWidth: '0' }
-const sectionHeadStyle = { margin: '0', color: 'var(--mao-color-fg-muted)', fontSize: '12px', fontWeight: '600' }
+const sectionHeadStyle = { margin: '0', color: 'var(--notre-color-fg-muted)', fontSize: '12px', fontWeight: '600' }
 const listStyle = {
   display: 'flex',
   flexDirection: 'column',
@@ -406,9 +406,9 @@ const listStyle = {
   padding: '0',
   listStyle: 'none',
   minWidth: '0',
-  border: '1px solid var(--mao-color-border)',
-  borderRadius: 'var(--mao-radius-lg, 6px)',
-  background: 'var(--mao-color-bg-raised)',
+  border: '1px solid var(--notre-color-border)',
+  borderRadius: 'var(--notre-radius-lg, 6px)',
+  background: 'var(--notre-color-bg-raised)',
   overflow: 'hidden',
 }
 // Tailscale's Machines row: a status dot, the name over one quiet line, the time on the right.
@@ -419,7 +419,7 @@ const rowStyle = first => ({
   rowGap: '2px',
   alignItems: 'baseline',
   padding: '10px 16px',
-  borderTop: first ? '0' : '1px solid var(--mao-color-border)',
+  borderTop: first ? '0' : '1px solid var(--notre-color-border)',
   minWidth: '0',
 })
 const dotStyle = live => ({
@@ -427,22 +427,22 @@ const dotStyle = live => ({
   height: '8px',
   borderRadius: '50%',
   alignSelf: 'center',
-  background: live ? 'var(--mao-color-success, var(--mao-color-accent))' : 'transparent',
-  boxShadow: live ? 'none' : 'inset 0 0 0 1px var(--mao-color-fg-subtle)',
+  background: live ? 'var(--notre-color-success, var(--notre-color-accent))' : 'transparent',
+  boxShadow: live ? 'none' : 'inset 0 0 0 1px var(--notre-color-fg-subtle)',
 })
 const nameStyle = { display: 'flex', alignItems: 'center', gap: '6px', minWidth: '0', fontWeight: '500', overflowWrap: 'anywhere' }
 const badgeStyle = {
   flex: 'none',
   padding: '0 6px',
-  borderRadius: 'var(--mao-radius-sm, 3px)',
-  background: 'var(--mao-color-bg-active)',
-  color: 'var(--mao-color-fg-muted)',
+  borderRadius: 'var(--notre-radius-sm, 3px)',
+  background: 'var(--notre-color-bg-active)',
+  color: 'var(--notre-color-fg-muted)',
   fontSize: '11px',
   fontWeight: '500',
 }
-const whenStyle = { color: 'var(--mao-color-fg-subtle)', fontSize: '12px', whiteSpace: 'nowrap' }
-const metaStyle = { gridColumn: '2 / 4', color: 'var(--mao-color-fg-muted)', fontSize: '12px', overflowWrap: 'anywhere' }
-const warnStyle = { color: 'var(--mao-color-warning-ink, var(--mao-color-warning))' }
+const whenStyle = { color: 'var(--notre-color-fg-subtle)', fontSize: '12px', whiteSpace: 'nowrap' }
+const metaStyle = { gridColumn: '2 / 4', color: 'var(--notre-color-fg-muted)', fontSize: '12px', overflowWrap: 'anywhere' }
+const warnStyle = { color: 'var(--notre-color-warning-ink, var(--notre-color-warning))' }
 const wideStyle = { gridColumn: '2 / 4', minWidth: '0' }
 const threadsStyle = { display: 'flex', flexDirection: 'column', margin: '2px 0 0', padding: '0', listStyle: 'none', minWidth: '0' }
 const threadStyle = { display: 'flex', alignItems: 'center', gap: '8px', minWidth: '0', fontSize: '12px', minHeight: '20px' }
@@ -451,26 +451,26 @@ const threadDotStyle = running => ({
   width: '6px',
   height: '6px',
   borderRadius: '50%',
-  background: running ? 'var(--mao-color-accent)' : 'var(--mao-color-fg-subtle)',
+  background: running ? 'var(--notre-color-accent)' : 'var(--notre-color-fg-subtle)',
 })
 const threadTitleStyle = { flex: '1 1 auto', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
-const threadStateStyle = { flex: 'none', color: 'var(--mao-color-fg-subtle)' }
+const threadStateStyle = { flex: 'none', color: 'var(--notre-color-fg-subtle)' }
 const toggleStyle = {
   justifySelf: 'start',
   minHeight: touchHeight(28),
   margin: '0 -6px',
   padding: '0 6px',
   border: '0',
-  borderRadius: 'var(--mao-radius-sm, 3px)',
+  borderRadius: 'var(--notre-radius-sm, 3px)',
   background: 'transparent',
-  color: 'var(--mao-color-fg-muted)',
+  color: 'var(--notre-color-fg-muted)',
   font: 'inherit',
   fontSize: '12px',
   cursor: 'pointer',
 }
 const actionsStyle = { gridColumn: '2 / 4', display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '4px' }
 const actionStyle = { ...refreshStyle, minHeight: touchHeight(28), padding: '0 10px', fontSize: '12px' }
-const dangerActionStyle = { ...actionStyle, color: 'var(--mao-color-danger-ink)' }
+const dangerActionStyle = { ...actionStyle, color: 'var(--notre-color-danger-ink)' }
 // Host's End process confirm: one quiet danger strip under the row, its words on the left, Cancel and the act on the right.
 const confirmStyle = {
   gridColumn: '1 / 4',
@@ -481,17 +481,17 @@ const confirmStyle = {
   gap: '8px',
   margin: '8px -16px -10px',
   padding: '8px 16px',
-  borderTop: '1px solid var(--mao-color-border)',
-  background: 'var(--mao-color-danger-subtle)',
-  color: 'var(--mao-color-danger-ink)',
+  borderTop: '1px solid var(--notre-color-border)',
+  background: 'var(--notre-color-danger-subtle)',
+  color: 'var(--notre-color-danger-ink)',
   fontSize: '13px',
 }
 const confirmTextStyle = { marginRight: 'auto', minWidth: '0', overflowWrap: 'anywhere' }
 const confirmButtonStyle = {
   ...actionStyle,
-  border: '1px solid var(--mao-color-danger, var(--mao-color-danger-ink))',
-  background: 'var(--mao-color-danger, var(--mao-color-danger-ink))',
-  color: 'var(--mao-color-bg)',
+  border: '1px solid var(--notre-color-danger, var(--notre-color-danger-ink))',
+  background: 'var(--notre-color-danger, var(--notre-color-danger-ink))',
+  color: 'var(--notre-color-bg)',
 }
 const sessionsStyle = {
   display: 'flex',
@@ -499,24 +499,24 @@ const sessionsStyle = {
   margin: '4px 0 0',
   padding: '0 0 0 10px',
   listStyle: 'none',
-  borderLeft: '1px solid var(--mao-color-border)',
+  borderLeft: '1px solid var(--notre-color-border)',
 }
-const sessionStyle = { display: 'flex', flexWrap: 'wrap', gap: '0 8px', color: 'var(--mao-color-fg-muted)', fontSize: '12px', lineHeight: '20px' }
+const sessionStyle = { display: 'flex', flexWrap: 'wrap', gap: '0 8px', color: 'var(--notre-color-fg-muted)', fontSize: '12px', lineHeight: '20px' }
 const noticeStyle = {
   margin: '0',
   padding: '32px 24px',
-  border: '1px dashed var(--mao-color-border-strong)',
-  borderRadius: 'var(--mao-radius-lg, 6px)',
-  color: 'var(--mao-color-fg-muted)',
+  border: '1px dashed var(--notre-color-border-strong)',
+  borderRadius: 'var(--notre-radius-lg, 6px)',
+  color: 'var(--notre-color-fg-muted)',
   textAlign: 'center',
   overflowWrap: 'anywhere',
 }
 const errorStyle = {
   margin: '0',
   padding: '10px 12px',
-  borderRadius: 'var(--mao-radius-md, 4px)',
-  background: 'var(--mao-color-danger-subtle)',
-  color: 'var(--mao-color-danger-ink)',
+  borderRadius: 'var(--notre-radius-md, 4px)',
+  background: 'var(--notre-color-danger-subtle)',
+  color: 'var(--notre-color-danger-ink)',
   overflowWrap: 'anywhere',
 }
 
@@ -611,7 +611,7 @@ const effectUi = api => {
         ? { ask: `Revoke ${name} (${revoke.target})? Its token stops working and its sessions close; pair it again to restore access.`, act: 'Revoke device' }
         : revoke.self
           ? { ask: `${name} is the browser you are using: revoking its login signs it out here.`, act: 'Sign out this browser' }
-          : { ask: `Revoke the login of ${name}? It signs it out and closes its sessions; a new link from mao web login lets it back in.`, act: 'Revoke login' }
+          : { ask: `Revoke the login of ${name}? It signs it out and closes its sessions; a new link from notre web login lets it back in.`, act: 'Revoke login' }
     return [
       buttons,
       h.div
@@ -680,7 +680,7 @@ const effectUi = api => {
                       ? []
                       : [
                           h.li
-                            .style({ ...threadStyle, color: 'var(--mao-color-fg-subtle)' })
+                            .style({ ...threadStyle, color: 'var(--notre-color-fg-subtle)' })
                             .children(sessions.plural(activity.others, 'live update', 'live updates')),
                         ]),
                   ),
@@ -704,7 +704,7 @@ const effectUi = api => {
                         .children(
                           ...shown.map(session => sessionLine(h, session)),
                           ...(device.sessions.length > shown.length
-                            ? [h.li.style(sessionStyle).children(`${device.sessions.length - shown.length} older · mao server history`)]
+                            ? [h.li.style(sessionStyle).children(`${device.sessions.length - shown.length} older · notre server history`)]
                             : []),
                         ),
                     ]

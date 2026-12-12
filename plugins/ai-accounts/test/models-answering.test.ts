@@ -84,14 +84,14 @@ describe('a subscription that answers is a route, not a missing account (QA 2026
     Effect.gen(function* () {
       const kernel = yield* kernelWith({ accounts: [view('codex-default', 'codex', 'authenticated')] })
       const recommended = yield* kernel.invoke(modelsRecommend, {})
-      // No API model: `recommended` stays null, so a screen reading only it said "nothing answers yet" while `mao -p` did.
+      // No API model: `recommended` stays null, so a screen reading only it said "nothing answers yet" while `notre -p` did.
       assert.isNull(recommended.recommended)
       assert.isTrue(recommended.usable)
       assert.deepStrictEqual(recommended.answering, ['codex-default (codex) answers via the Codex CLI'])
     }),
   )
 
-  it.effect('mao models list names the subscription instead of prefixing every row `no account`', () =>
+  it.effect('notre models list names the subscription instead of prefixing every row `no account`', () =>
     Effect.gen(function* () {
       const kernel = yield* kernelWith({ accounts: [view('codex-default', 'codex', 'authenticated')] })
       const uncallableRows = yield* kernel.invoke(modelsListRender, { operation: 'models.list', input: {}, output: [uncallable] })

@@ -25,7 +25,7 @@ export interface SupervisorClient {
   readonly paths: ProcessPaths
   /**
    * Whether this build can start the supervisor at all: a source checkout runs `daemon.ts`, and the Node bundle or a
-   * compiled `mao` re-enters its own entry as `__supervisor`. A build that is neither can talk to a supervisor another
+   * compiled `notre` re-enters its own entry as `__supervisor`. A build that is neither can talk to a supervisor another
    * process started but never create one.
    */
   readonly spawnable: boolean
@@ -77,8 +77,8 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
     const daemonFile = yield* path
       .fromFileUrl(new URL('./daemon.ts', import.meta.url))
       .pipe(Effect.mapError(error => unresponsive(paths, `could not locate the supervisor entry: ${error.message}`)))
-    // Dogfooding F17: a bundled `mao` has no `daemon.ts` next to its chunks, so it re-enters its own entry
-    // (`node dist/mao.mjs __supervisor`), the same way a compiled binary (its script lives in `$bunfs`) runs its own.
+    // Dogfooding F17: a bundled `notre` has no `daemon.ts` next to its chunks, so it re-enters its own entry
+    // (`node dist/notre.mjs __supervisor`), the same way a compiled binary (its script lives in `$bunfs`) runs its own.
     // An installation that passes `command` runs that instead. Anything else cannot start a supervisor: a read answers
     // the empty state and a start refuses (see `spawnDaemon`).
     const entry =
@@ -110,13 +110,13 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
       yield* Effect.forEach([paths.root, paths.control, paths.logs], directory => fs.makeDirectory(directory, { recursive: true }), { discard: true }).pipe(
         Effect.mapError(error => unresponsive(paths, `could not create ${paths.root}: ${error.message}`)),
       )
-      // Dogfooding F17: an entry this build cannot run made `mao ps` wait 15 s for a process that could never start, then
+      // Dogfooding F17: an entry this build cannot run made `notre ps` wait 15 s for a process that could never start, then
       // pointed at a `supervisor.log` nobody wrote. Refuse at once, and say what does work.
       if (entry === undefined)
         return yield* new SupervisorUnavailable({
           home: paths.home,
           message: `this build has no supervisor entry (${daemonFile} does not exist, and this process runs no .mjs script to re-enter)`,
-          hint: 'Run `mao processes start` from a source checkout (`node apps/cli/src/main.ts processes start …`), from the Node bundle (`node dist/mao.mjs processes start …`), or pass `processesPlugin({ command })` pointing at a built supervisor entry. `processes list` answers the empty table here.',
+          hint: 'Run `notre processes start` from a source checkout (`node apps/cli/src/main.ts processes start …`), from the Node bundle (`node dist/notre.mjs processes start …`), or pass `processesPlugin({ command })` pointing at a built supervisor entry. `processes list` answers the empty table here.',
         })
       const started = yield* Effect.exit(
         Effect.scoped(
@@ -200,7 +200,7 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
         return yield* new SupervisorUnavailable({
           home: paths.home,
           message: `a supervisor from an older maocode build ${what} for this home (pid ${registration.pid}, ${which})`,
-          hint: 'Restart the supervisor: `mao processes shutdown --yes` stops it and what it runs, and the next terminal, preview or process call starts a current one.',
+          hint: 'Restart the supervisor: `notre processes shutdown --yes` stops it and what it runs, and the next terminal, preview or process call starts a current one.',
           outdated: { pid: registration.pid, protocol: registration.protocol, build: registration.build ?? null, running: running ?? null },
         })
       })
@@ -236,7 +236,7 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
             new ProcessControlFailure({
               operation,
               message: `could not decode the supervisor failure: ${error.message}`,
-              hint: 'The plugin and the running supervisor are different versions. Run `mao processes shutdown`, then retry.',
+              hint: 'The plugin and the running supervisor are different versions. Run `notre processes shutdown`, then retry.',
             }),
         ),
         Effect.flatMap(error => Effect.fail(error)),
@@ -260,7 +260,7 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
               new ProcessControlFailure({
                 operation: request.op,
                 message: `could not decode the supervisor answer: ${error.message}`,
-                hint: 'The plugin and the running supervisor are different versions. Run `mao processes shutdown`, then retry.',
+                hint: 'The plugin and the running supervisor are different versions. Run `notre processes shutdown`, then retry.',
               }),
           ),
         )
@@ -307,7 +307,7 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
         return yield* new ProcessControlFailure({
           operation: 'shutdown',
           message: `the supervisor answered shutdown but was still running after ${requestTimeoutMs} ms`,
-          hint: 'Check `supervisor.log` under NOTRECODE_HOME/processes for a finalizer that does not finish; `mao processes list` reattaches to it, or starts a fresh supervisor.',
+          hint: 'Check `supervisor.log` under NOTRECODE_HOME/processes for a finalizer that does not finish; `notre processes list` reattaches to it, or starts a fresh supervisor.',
         })
       })
 

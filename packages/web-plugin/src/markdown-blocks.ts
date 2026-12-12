@@ -340,7 +340,7 @@ export const tableFrame = css.class({
     bottom: 0,
     width: '20px',
     pointerEvents: 'none',
-    $raw: { backgroundImage: 'linear-gradient(to right, transparent, var(--mao-color-bg))' },
+    $raw: { backgroundImage: 'linear-gradient(to right, transparent, var(--notre-color-bg))' },
   },
 })
 

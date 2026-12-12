@@ -4,7 +4,7 @@ import { Deferred, Effect, FileSystem, Path, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * A caller in another language reaches maocode operations over HTTP (VISION 2.20). `mao serve` binds the real product
+ * A caller in another language reaches maocode operations over HTTP (VISION 2.20). `notre serve` binds the real product
  * on a scratch installation; a Python fixture (`fixtures/foreign/client.py`, standard library only, run as
  * `python3 -I`) reads the describe document over HTTP, rebuilds each contract fingerprint from the served JSON Schemas,
  * calls a read-only operation, is refused a write with no token, and refuses a call whose contract drifted before it
@@ -136,7 +136,7 @@ describe.skipIf(python === undefined)('a caller in another language over HTTP', 
         }
         assert.strictEqual(report.contracts['threads.list'].kind, 'query')
 
-        // The describe document `mao ops describe` prints, over HTTP: the fields the caller needs to build an input.
+        // The describe document `notre ops describe` prints, over HTTP: the fields the caller needs to build an input.
         assert.strictEqual(report.described.id, 'threads.list')
         for (const property of ['cursor', 'includeArchived', 'limit', 'project']) {
           assert.include(report.described.properties, property)

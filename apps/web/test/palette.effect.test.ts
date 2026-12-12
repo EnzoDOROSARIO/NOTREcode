@@ -439,7 +439,7 @@ describe("the palette's generated forms", () => {
       // The answer hands the focus back to Run, which was disabled while it ran.
       s.resolve(HtmlCommand.Focus, { found: true })
       s.expect(HtmlLocator.role('alert')).toHaveText(
-        "notes.add — this browser session may not run it. Run `mao tool notes.add '<json>'` on the host, supplying the tool input.",
+        "notes.add — this browser session may not run it. Run `notre tool notes.add '<json>'` on the host, supplying the tool input.",
       )
       s.expect(Locator.attr('id', 'palette-error')).toHaveText('')
     }),

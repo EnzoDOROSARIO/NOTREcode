@@ -199,7 +199,7 @@ export const CheckRun = Schema.Struct({
   status: Schema.Literals(['passed', 'failed']),
   /**
    * The checks this run did not run because none of their `paths` was in the changed set. Recorded on the receipt, so a
-   * skip is visible (`mao checks get`) instead of indistinguishable from a check that never existed.
+   * skip is visible (`notre checks get`) instead of indistinguishable from a check that never existed.
    */
   skipped: Schema.Array(Schema.Struct({ checkId: Schema.String, reason: Schema.Literal('path') })).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed<ReadonlyArray<{ readonly checkId: string; readonly reason: 'path' }>>([])),
@@ -214,7 +214,7 @@ export class NoChecksDeclared extends Schema.TaggedError<NoChecksDeclared>()('No
 export class CheckRunNotFound extends Schema.TaggedError<CheckRunNotFound>()('CheckRunNotFound', { message: Schema.String, hint: Schema.String }) {}
 
 /**
- * The receipt id cannot name one receipt: shorter than the prefix `mao checks runs` prints, or a prefix several
+ * The receipt id cannot name one receipt: shorter than the prefix `notre checks runs` prints, or a prefix several
  * receipts share. Every command that takes a receipt id accepts the first 8+ characters of it.
  */
 export class CheckRunIdInvalid extends Schema.TaggedError<CheckRunIdInvalid>()('CheckRunIdInvalid', {
@@ -402,7 +402,7 @@ export const checksGet = defineOperation({
     'One check receipt in full, by `runId`, or the receipt a `checks.run` tool call of a thread produced (`threadId` + `callId`, as the timeline card asks). Read-only.',
   input: Schema.Struct({
     runId: Schema.optionalKey(
-      Schema.String.annotate({ description: 'The full receipt id, or any unique prefix of at least 8 characters that `mao checks runs` prints.' }),
+      Schema.String.annotate({ description: 'The full receipt id, or any unique prefix of at least 8 characters that `notre checks runs` prints.' }),
     ),
     threadId: ThreadId,
     callId: Schema.optionalKey(Schema.String),

@@ -3,10 +3,10 @@ import { Effect, Option, Schema } from 'effect'
 import { builtinPlugins } from '../src/builtins.ts'
 
 /**
- * A setting a plugin reads is settable only once its built-in entry declares it: a profile boot and `mao config set` both
+ * A setting a plugin reads is settable only once its built-in entry declares it: a profile boot and `notre config set` both
  * decode `plugins.builtin.<id>.config` with `onExcessProperty: 'error'` (`src/builtin.ts`), so a key the plugin honours
  * but the entry's Schema omits is refused as an excess property and the documented command cannot work. The advisor's
- * README promised `mao config set plugins.builtin.advisor.config.autoConsult repeated-failure`, and a delegation error
+ * README promised `notre config set plugins.builtin.advisor.config.autoConsult repeated-failure`, and a delegation error
  * hint said `disable delegation.handbackAdvice`: neither key existed.
  */
 
@@ -18,7 +18,7 @@ const configSchemaOf = (id: string) => {
   return entry?.configSchema ?? Schema.Struct({})
 }
 
-/** What a profile boot and `mao config set` do: an unknown key is an error, never silently dropped. */
+/** What a profile boot and `notre config set` do: an unknown key is an error, never silently dropped. */
 const decode = (id: string, config: unknown) => Schema.decodeUnknownEffect(configSchemaOf(id))(config, { onExcessProperty: 'error', errors: 'all' })
 
 /** The decoded config, read through a local Shape so the fields the plugins honour can be asserted one by one. */

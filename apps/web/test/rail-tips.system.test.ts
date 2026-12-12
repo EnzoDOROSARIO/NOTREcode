@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { expect, type Page } from '@playwright/test'
-import { maoCli, openMenu, openSession, platform, seeAttached, seeGone, seeVisible, type Viewport } from './dev-session.ts'
+import { notreCli, openMenu, openSession, platform, seeAttached, seeGone, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * DSH's rail foot (owner round 4, r4-img3/4): 30 px icon controls, each named by a dark tip beside the rail on hover and
@@ -93,14 +93,14 @@ describe('web: the rail foot tips', () => {
         Effect.gen(function* () {
           const { open, home, paths, pageErrors } = yield* openSession('[]')
           // Off: the backlog is off on a fresh home, and the inbox is turned off here. Neither contributes a button.
-          yield* maoCli(home, ['plugins', 'disable', 'inbox'])
+          yield* notreCli(home, ['plugins', 'disable', 'inbox'])
           const off = yield* open(desktop)
           yield* seeAttached(off, '[data-plugins="loaded"] [data-rail-foot] #open-settings')
           assert.strictEqual(yield* Effect.promise(() => off.locator('#open-board, #open-notifications').count()), 0, 'no launcher while its plugin is off')
           yield* Effect.promise(() => off.close())
 
-          yield* maoCli(home, ['plugins', 'enable', 'backlog'])
-          yield* maoCli(home, ['plugins', 'enable', 'inbox'])
+          yield* notreCli(home, ['plugins', 'enable', 'backlog'])
+          yield* notreCli(home, ['plugins', 'enable', 'inbox'])
           const page = yield* open(desktop)
           yield* seeAttached(page, '[data-rail-foot] #open-board')
           yield* seeAttached(page, '[data-rail-foot] #open-notifications')

@@ -8,7 +8,7 @@ Compute provider `ssh` for [@maocode/compute](../compute/README.md): a machine i
 2. The one-time token is written to **ssh's stdin** and read by the remote shell (`read -r`) into the worker's
    environment: it is on neither command line (`SshScripts.start`).
 3. `spec.region` picks a host with that region; `installCommand` runs once per machine; `workerCommand` defaults to
-   `mao worker join {url}`. Destroy kills the worker by pid file and removes the directory (`SshScripts.stop`).
+   `notre worker join {url}`. Destroy kills the worker by pid file and removes the directory (`SshScripts.stop`).
 4. Cost: the host's `costMicrosPerHour`.
 
 Config: `fleet.compute.ssh` (`enabled`, `sshPath`, `hosts[]`, `connectTimeoutSeconds`, `tools`; schema in

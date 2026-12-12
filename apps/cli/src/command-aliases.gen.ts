@@ -2,7 +2,7 @@
 import type { AliasLevel } from './command-aliases.ts'
 
 /**
- * The alias levels every `mao` start reads: each command prefix, then the words a person can type there with the letter
+ * The alias levels every `notre` start reads: each command prefix, then the words a person can type there with the letter
  * each also answers to. The command table declares them (`command-aliases.ts`); `node --run regen` resolves them once,
  * so a boot reads this table instead of walking the paths behind it.
  */

@@ -168,7 +168,7 @@ const attachInput = (handle: ChildProcessSpawner.ChildProcessHandle) =>
 
 const typeLine = (input: Queue.Queue<Uint8Array>, line: string) => Queue.offer(input, encode(line))
 
-/** `mao --version` / `mao threads list --json`: the peak footprint from `/usr/bin/time -l`, one sample per run. */
+/** `notre --version` / `notre threads list --json`: the peak footprint from `/usr/bin/time -l`, one sample per run. */
 const oneShot =
   (args: ReadonlyArray<string>): Scenario['measure'] =>
   context =>
@@ -218,7 +218,7 @@ const repl =
         yield* watch({
           stream: handle.all,
           markers: [
-            { needle: 'mao ›', deferred: ready },
+            { needle: 'notre ›', deferred: ready },
             { needle: 'token0', deferred: started },
           ],
         })
@@ -310,7 +310,7 @@ const awaitRun = (options: {
   })
 
 /**
- * `mao serve`, the server profile: its idle footprint, N concurrent turns mid-stream, and the footprint after the turns
+ * `notre serve`, the server profile: its idle footprint, N concurrent turns mid-stream, and the footprint after the turns
  * ended (the mock's stream plus the run's bookkeeping released). One server, N threads: the number that matters for the
  * thin-client option in `plans/mem-compare.md` §3.
  */
@@ -359,14 +359,14 @@ const runtimeVariants = (dist: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const node = (yield* Host).execPath
-    const bundle = path.join(dist, 'mao.mjs')
+    const bundle = path.join(dist, 'notre.mjs')
     if (!(yield* fs.exists(bundle))) return yield* Effect.die(new Error(`${bundle} is missing: build it with \`node apps/cli/build.ts --out-dir ${dist}\``))
     const shebang = (yield* fs.readFileString(bundle)).split('\n')[0] ?? ''
     const words = shebang.replace(/^#!\s*/u, '').split(/\s+/u)
     const start = words.findIndex(word => word === 'node' || word.endsWith('/node'))
     const flags = start === -1 ? [] : words.slice(start + 1).filter(word => word.startsWith('-'))
     const variants: Array<RuntimeVariant> = [{ name: 'node', command: [node, ...flags, bundle] }]
-    const binary = path.join(dist, 'mao-bun-bytecode')
+    const binary = path.join(dist, 'notre-bun-bytecode')
     if (yield* fs.exists(binary)) variants.push({ name: 'bun-binary', command: [binary] })
     return variants
   })

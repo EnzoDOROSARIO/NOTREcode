@@ -20,7 +20,7 @@ export interface ConnectOptions extends TransportConnectOptions {
 const webSocketUrl = (url: string) => url.replace(/^http(s?):\/\//u, 'ws$1://')
 
 /**
- * Connects to a maocode server (`mao serve`) with a token from its `server.tokens`. Resolves once the server accepted
+ * Connects to a maocode server (`notre serve`) with a token from its `server.tokens`. Resolves once the server accepted
  * the token; rejects with `Unauthenticated` (token refused) or `Disconnected` (unreachable). Browser-safe.
  */
 export const connect = (url: string, options: ConnectOptions): Promise<MaocodeClient> =>

@@ -33,22 +33,22 @@ describe('the opt-in boot phase table', () => {
           const work = path.join(scratch, 'project')
           yield* fs.makeDirectory(home)
           yield* fs.makeDirectory(work)
-          const mao = (args: ReadonlyArray<string>, extra: Record<string, string> = {}) =>
+          const notre = (args: ReadonlyArray<string>, extra: Record<string, string> = {}) =>
             runChild({
               command: 'node',
-              args: [path.join(dist, 'mao.mjs'), ...args],
+              args: [path.join(dist, 'notre.mjs'), ...args],
               cwd: work,
               env: { NOTRECODE_HOME: home, NOTRECODE_PROJECT: work, NOTRECODE_SHARED_SERVER: 'off', ...extra },
             })
 
-          const quiet = yield* mao(['status'])
+          const quiet = yield* notre(['status'])
           assert.strictEqual(quiet.exitCode, 0, quiet.stderr)
-          assert.notInclude(quiet.stderr, 'mao boot phases', 'without the variable, a boot writes no table')
-          assert.notInclude(quiet.stdout, 'mao boot phases', 'the table never reaches stdout')
+          assert.notInclude(quiet.stderr, 'notre boot phases', 'without the variable, a boot writes no table')
+          assert.notInclude(quiet.stdout, 'notre boot phases', 'the table never reaches stdout')
 
-          const traced = yield* mao(['status'], { NOTRECODE_BOOT_TRACE: '1' })
+          const traced = yield* notre(['status'], { NOTRECODE_BOOT_TRACE: '1' })
           assert.strictEqual(traced.exitCode, 0, traced.stderr)
-          assert.include(traced.stderr, 'mao boot phases (ms) · NOTRECODE_BOOT_TRACE=1')
+          assert.include(traced.stderr, 'notre boot phases (ms) · NOTRECODE_BOOT_TRACE=1')
           for (const phase of [
             'pre-runtime',
             'cli boot',
@@ -65,7 +65,7 @@ describe('the opt-in boot phase table', () => {
           // So is each built-in entry's resolve (config decode and import), named by the entry.
           assert.match(traced.stderr, / {2}plugin resolve +\d+\.\d {2}threads\b/u)
 
-          const help = yield* mao(['--help'], { NOTRECODE_BOOT_TRACE: '1' })
+          const help = yield* notre(['--help'], { NOTRECODE_BOOT_TRACE: '1' })
           assert.strictEqual(help.exitCode, 0, help.stderr)
           assert.include(help.stderr, 'pre-runtime')
           assert.notInclude(help.stderr, 'plugin setup', 'help boots no runtime, so no plugin set up')

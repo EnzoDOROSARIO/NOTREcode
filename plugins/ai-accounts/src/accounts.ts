@@ -436,7 +436,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       if (kind === null) {
         manual.push({
           account: id,
-          command: `mao accounts add --id ${id} --kind <kind>`,
+          command: `notre accounts add --id ${id} --kind <kind>`,
           reason: `the profile declares provider "${declaration.provider}", which is not one of ${accountKinds.join(', ')}`,
         })
         continue
@@ -444,7 +444,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       if (!Schema.is(AccountId)(id)) {
         manual.push({
           account: id,
-          command: `mao accounts add --id <account-id> --kind ${kind}`,
+          command: `notre accounts add --id <account-id> --kind ${kind}`,
           reason: 'an account id is lower-case letters, digits, "-" and "_", at most 63: rename it in the profile',
         })
         continue
@@ -452,7 +452,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       if (kind === 'api') {
         manual.push({
           account: id,
-          command: `mao accounts add --id ${id} --kind api --provider <models provider> --secret ${declaration.secret ?? 'secret:ALIAS'}`,
+          command: `notre accounts add --id ${id} --kind api --provider <models provider> --secret ${declaration.secret ?? 'secret:ALIAS'}`,
           reason: 'an API-key account needs the models provider its key pays for (anthropic, openai, deepseek…), which a profile does not carry',
         })
         continue
@@ -471,7 +471,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       if (added._tag === 'Failure') {
         manual.push({
           account: id,
-          command: `mao accounts add --id ${id} --kind ${kind}`,
+          command: `notre accounts add --id ${id} --kind ${kind}`,
           reason: added.failure.message,
         })
         continue
@@ -608,7 +608,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     if (account.secret === null || Option.isNone(deps.secrets)) return unknownQuota(account, unreadMistral('no API key is configured for this account'), now)
     if (Option.isNone(deps.http)) return unknownQuota(account, unreadMistral('no HTTP client is available'), now)
     const key = yield* Effect.result(deps.secrets.value.resolve(account.secret))
-    if (key._tag === 'Failure') return unknownQuota(account, unreadMistral('the configured secret could not be resolved; check `mao secrets list`'), now)
+    if (key._tag === 'Failure') return unknownQuota(account, unreadMistral('the configured secret could not be resolved; check `notre secrets list`'), now)
     const reading = yield* readMistralBilling({ client: deps.http.value, key: key.success, timeout: deps.settings.probeTimeout })
     if (reading.windows.length === 0) return unknownQuota(account, reading.reason ?? unreadMistral('billing returned no windows'), now)
     const value = quotaFrom(account, reading, now, deps.settings.exhaustedCooldownMs)
@@ -696,7 +696,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
             reading.state === 'unknown'
               ? `could not confirm the sign-in of ${input.account}: ${reading.detail}`
               : `${input.account} is not signed in: ${reading.detail}`,
-          hint: `Sign in with \`mao accounts login --account ${input.account}\`, then verify again.`,
+          hint: `Sign in with \`notre accounts login --account ${input.account}\`, then verify again.`,
         })
     }
     return yield* setEnabled(true)(input.account)
@@ -746,7 +746,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
             state: 'signed-out',
             until: null,
             reason: view.auth.detail,
-            hint: `Sign it in with \`mao accounts login --account ${account.id}\`, then check it with accounts.status.`,
+            hint: `Sign it in with \`notre accounts login --account ${account.id}\`, then check it with accounts.status.`,
           },
         ]
       if (view.quota?.exhausted === true)

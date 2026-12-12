@@ -136,9 +136,9 @@ describe('Pending reviews on Effect UI', () => {
   it.effect('scene: a failed read shows why as an alert, and no empty state claims nothing is waiting', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PendingReviewsNoDeps, {})
-      s.resolve(LoadPendingReviews, PendingReviewsMessage.Failed({ message: 'ReviewsFailure: reading the reviews failed — check `mao doctor`.' }))
+      s.resolve(LoadPendingReviews, PendingReviewsMessage.Failed({ message: 'ReviewsFailure: reading the reviews failed — check `notre doctor`.' }))
         .expect(HtmlLocator.role('alert'))
-        .toHaveText('ReviewsFailure: reading the reviews failed — check `mao doctor`.')
+        .toHaveText('ReviewsFailure: reading the reviews failed — check `notre doctor`.')
         .expect(Locator.attr('data-review-empty'))
         .toBeAbsent()
         .expect(Locator.attr('data-panel-count'))

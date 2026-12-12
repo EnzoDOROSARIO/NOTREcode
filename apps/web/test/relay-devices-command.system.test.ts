@@ -52,7 +52,7 @@ describe('web: the Settings › Devices command chip on a phone', () => {
         assert.strictEqual(layout.overflowX, 'auto', 'a command wider than the chip scrolls in place')
         assert.isAbove(layout.scrollWidth, layout.clientWidth, 'at 390 px the command is wider than the chip, so it scrolls')
         const text = yield* Effect.promise(() => chip.textContent())
-        assert.strictEqual(text, 'mao devices confirm dev_tablet --code ABCD-EFGH', 'the chip carries the exact command Copy copies')
+        assert.strictEqual(text, 'notre devices confirm dev_tablet --code ABCD-EFGH', 'the chip carries the exact command Copy copies')
         const shown = yield* Effect.promise(() => chip.innerText())
         assert.notInclude(shown, '\n', 'the rendered command is one line: no break inside a token')
       }),

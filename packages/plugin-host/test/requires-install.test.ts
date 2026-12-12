@@ -87,7 +87,7 @@ interface FixtureRequires {
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-requires-install-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-requires-install-' })
   const bin = path.join(root, 'bin')
   const plugin = path.join(root, 'plugins', 'fixture')
   yield* fs.makeDirectory(bin, { recursive: true })

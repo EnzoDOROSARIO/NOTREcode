@@ -1223,7 +1223,7 @@ const filterColumn = (h: Html.H<DiscoverMessage>, model: DiscoverModel, place: {
 
 /**
  * The index's line above the grid: said only when it did not answer, with the fetch again. One that never answered is
- * a quiet line, since the built-in plugins below are all there is to lose; `mao plugins discover` still names its
+ * a quiet line, since the built-in plugins below are all there is to lose; `notre plugins discover` still names its
  * address and setting.
  */
 const indexNote = (h: Html.H<DiscoverMessage>, index: MarketIndexStatus | null) => {
@@ -1475,7 +1475,7 @@ const addsView = (h: Html.H<DiscoverMessage>, anatomy: PluginAnatomy) => {
   const groups = [
     { label: 'Panels and views', items: anatomy.ui.filter(each => each.kind === 'panel' || each.kind === 'settings').map(each => each.title) },
     { label: 'Commands', items: anatomy.ui.filter(each => each.kind === 'page-command' || each.kind === 'composer-command').map(each => each.title) },
-    { label: 'CLI', items: anatomy.cli.map(each => `mao ${each.command}`) },
+    { label: 'CLI', items: anatomy.cli.map(each => `notre ${each.command}`) },
     {
       label: 'Agent tools',
       items: anatomy.operations.length === 0 ? [] : [`${anatomy.operations.length} ${anatomy.operations.length === 1 ? 'operation' : 'operations'}`],
@@ -1762,7 +1762,7 @@ const bodyView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
     return PanelParts.error(h, {
       id: 'discover-error',
       message: model.error,
-      recovery: 'Check that the plugin manager is on: mao plugins list',
+      recovery: 'Check that the plugin manager is on: notre plugins list',
       action: { label: 'Retry', onPress: DiscoverMessage.Retried() },
     })
   if (!model.loaded) return PanelParts.loading(h, { label: 'Reading the plugins', marker: 'data-discover-loading' })

@@ -7,7 +7,7 @@ import { recordOutput, runCliIn, scratch } from './harness.ts'
 const skillMd = '---\nname: checklist\ndescription: Keep a checklist per change.\n---\n\nTick every box.\n'
 
 it.live(
-  'mao config export --all: one document with every section, its size and what was left out; it imports section by section',
+  'notre config export --all: one document with every section, its size and what was left out; it imports section by section',
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -38,7 +38,7 @@ it.live(
 
       yield* recordOutput({
         name: 'config-export-all',
-        command: 'mao config export --all --out <tmp>/setup.json && mao config import <tmp>/setup.json',
+        command: 'notre config export --all --out <tmp>/setup.json && notre config import <tmp>/setup.json',
         text: `${exported.output}${preview.output}`,
         replace: [[source.root, '<tmp>']],
       })

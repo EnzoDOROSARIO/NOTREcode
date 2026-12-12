@@ -4,7 +4,7 @@ import { landingExposureEntries } from './landing-exposures.ts'
 
 const entryLine = '{id|head:8}\t{status}\t{thread}\t{target}[[\t{note|firstLine|head:80}]]'
 
-/** Every operation on every channel: agent tool, MCP tool, the generated `mao integrations …` and `mao landing …` commands, palette action. */
+/** Every operation on every channel: agent tool, MCP tool, the generated `notre integrations …` and `notre landing …` commands, palette action. */
 export const exposures = exposeTools({
   name: 'integration-queue',
   entries: [
@@ -37,7 +37,7 @@ export const exposures = exposeTools({
       operation: integrationsList.id,
       render: {
         _tag: 'Text',
-        lines: [{ each: '', lines: [entryLine], empty: 'queue empty; mao integrations enqueue <thread>' }],
+        lines: [{ each: '', lines: [entryLine], empty: 'queue empty; notre integrations enqueue <thread>' }],
       },
     },
     {

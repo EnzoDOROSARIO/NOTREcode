@@ -3,7 +3,7 @@ import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
- * `secrets.set` / `secrets.remove` / `secrets.backends` (`mao secrets set`, Settings › Secrets): a pasted key stored on
+ * `secrets.set` / `secrets.remove` / `secrets.backends` (`notre secrets set`, Settings › Secrets): a pasted key stored on
  * this machine behind one backend contract, resolved after the environment. On by default: the plain 0600 file ships
  * here, and the OS keyring and vault backends register themselves when their plugins load; `doctor` names the store a
  * new key lands in, and says so when that is a plain file.

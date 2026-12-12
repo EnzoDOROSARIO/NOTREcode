@@ -5,7 +5,7 @@ import { TestLeaks } from '../../../tooling/test-leaks/leaks.ts'
 
 declare module 'vitest' {
   interface ProvidedContext {
-    /** The run's directory for the one `mao` bundle the served web proofs share (`servedBundle` in `served-app.ts`). */
+    /** The run's directory for the one `notre` bundle the served web proofs share (`servedBundle` in `served-app.ts`). */
     readonly servedBundleRun: string
   }
 }
@@ -51,7 +51,7 @@ export class ServedBundleRuns {
 }
 
 /**
- * Gives the system run one empty directory, outside the checkout, for the served web proofs' shared `mao` bundle, and
+ * Gives the system run one empty directory, outside the checkout, for the served web proofs' shared `notre` bundle, and
  * removes it when the run ends; first it removes what interrupted runs left. The build itself stays lazy: the first file
  * that needs the bundle builds it, so a run with no served proof pays nothing.
  */

@@ -1,7 +1,7 @@
 import { ScriptedScript, type ScriptedStep, ScriptFile, SerializedTurn } from '@maocode/models'
 import { Config, Effect, FileSystem, Option, Schema } from 'effect'
 
-/** The environment variable that points at a JSON script of model turns, as `mao` uses it. */
+/** The environment variable that points at a JSON script of model turns, as `notre` uses it. */
 const scriptedModelVariable = 'NOTRECODE_SCRIPTED_MODEL'
 
 class ScriptedScriptInvalid extends Schema.TaggedError<ScriptedScriptInvalid>()('ScriptedScriptInvalid', {
@@ -13,7 +13,7 @@ class ScriptedScriptInvalid extends Schema.TaggedError<ScriptedScriptInvalid>()(
 /**
  * Loads the scripted model turns when `NOTRECODE_SCRIPTED_MODEL` is set. The provider is a real provider
  * (same decoding, usage and spans), so the dev server exercises the production model path without a key. The turns play
- * exactly as `mao` plays them (`ScriptedScript.steps`): with a `match`, each conversation gets its own, so a scratch instance's
+ * exactly as `notre` plays them (`ScriptedScript.steps`): with a `match`, each conversation gets its own, so a scratch instance's
  * second thread, or a retry, never takes the turn another thread was scripted to get.
  */
 export const loadScriptedTurns = Effect.gen(function* () {

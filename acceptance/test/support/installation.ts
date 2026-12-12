@@ -76,13 +76,13 @@ export const buildCli: Effect.Effect<string, unknown, FileSystem.FileSystem | Pa
   bundle => bundle.cli,
 )
 
-/** One `mao` command, as a user runs it in a shell: a new Node process on the installation's home and project. */
-export const mao = (cli: string, where: Installation, args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) =>
+/** One `notre` command, as a user runs it in a shell: a new Node process on the installation's home and project. */
+export const notre = (cli: string, where: Installation, args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) =>
   run('node', [cli, ...args], { cwd: where.project, env: { ...where.env, ...env } })
 
-/** `mao` that must succeed; the failure carries the transcript. */
-export const maoOk = (cli: string, where: Installation, args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) =>
-  Effect.flatMap(mao(cli, where, args, env), ran => succeeded(ran, `mao ${args.join(' ').slice(0, 80)}`))
+/** `notre` that must succeed; the failure carries the transcript. */
+export const notreOk = (cli: string, where: Installation, args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) =>
+  Effect.flatMap(notre(cli, where, args, env), ran => succeeded(ran, `notre ${args.join(' ').slice(0, 80)}`))
 
 /** Parses JSON a command printed on stdout. */
 export const json = (text: string) => Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(text.trim())
@@ -93,7 +93,7 @@ interface Served {
   readonly process: LongRunning
 }
 
-/** `mao serve --port 0`: waits for the two address lines it prints when the transport is bound. */
+/** `notre serve --port 0`: waits for the two address lines it prints when the transport is bound. */
 export const serve = (cli: string, where: Installation, env: Readonly<Record<string, string>> = {}) =>
   Effect.gen(function* () {
     const server = yield* spawnLongRunning('node', [cli, 'serve', '--port', '0'], { cwd: where.project, env: { ...where.env, ...env } })

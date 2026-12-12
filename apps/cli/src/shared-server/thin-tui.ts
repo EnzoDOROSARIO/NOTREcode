@@ -14,7 +14,7 @@ import { serverSession } from './server-plugin.ts'
 import { asksOtherBoot, readSharedServerSetting } from './setting.ts'
 
 /**
- * `mao tui` as a thin client (plans/03-harness.md "Shared kernel for terminal sessions", §2.11, chunk D3): connect to the
+ * `notre tui` as a thin client (plans/03-harness.md "Shared kernel for terminal sessions", §2.11, chunk D3): connect to the
  * shared server for this project's runtime, hold a session for the terminal's environment, and drive the full-screen UI
  * over that connection. No `@maocode/runtime` and no `../runtime.ts` import, not even a dynamic one: the in-process
  * fallback is the caller's (`runLocalTui`'s `inProcess`), because a dynamic import here would put the modules it shares
@@ -53,7 +53,7 @@ interface TuiTarget {
   readonly url: string
   readonly token: string
   readonly project: string
-  /** The daemon's build, when it answered; `undefined` for a plain `mao serve`. */
+  /** The daemon's build, when it answered; `undefined` for a plain `notre serve`. */
   readonly build: string | undefined
 }
 
@@ -76,11 +76,11 @@ const attach = (options: {
     const connection = `${chosen.url.replace(/\/$/u, '')}?project=${encodeURIComponent(chosen.project)}`
     const attached = yield* Deferred.make<void>()
     const client = yield* Effect.tryPromise({
-      try: () => connect(connection, { token: chosen.token, client: { kind: 'tui', name: 'mao tui' } }),
+      try: () => connect(connection, { token: chosen.token, client: { kind: 'tui', name: 'notre tui' } }),
       catch: error =>
         cliErrors.failure(
           `could not open the shared server connection: ${String(error)}`,
-          `Read ${chosen.url} in \`mao server status\`, or set cli.sharedServer off to run in-process.`,
+          `Read ${chosen.url} in \`notre server status\`, or set cli.sharedServer off to run in-process.`,
           'server_unreachable',
         ),
     })
@@ -123,13 +123,13 @@ const tuiSettings = (options: ThinTuiOptions) =>
   })
 
 /**
- * `mao tui --url <server>` against a shared server. Answers `false` when that address is a plain `mao serve` (or the flags
+ * `notre tui --url <server>` against a shared server. Answers `false` when that address is a plain `notre serve` (or the flags
  * draw no TUI), which is the caller's cue to run the `--url` client; anything that means "attached but broken" fails
  * with a hint instead of pretending it ran.
  */
 export const runThinTui = (options: ThinTuiOptions & { readonly url: string }): Effect.Effect<boolean, CliFailure, CliRequirements> =>
   Effect.gen(function* () {
-    titleProcess('mao tui')
+    titleProcess('notre tui')
     const settings = yield* tuiSettings(options)
     if (Option.isNone(settings)) return false
     const target = yield* explicitTarget({ url: options.url, token: settings.value.options.token })
@@ -172,7 +172,7 @@ const localConnection = (booted: Deferred.Deferred<Connection, CliFailure>): Con
 export const localLoop = { connection: localConnection }
 
 /**
- * `mao tui` on this installation: the loop starts at once, on a connection that resolves later, so the terminal draws and
+ * `notre tui` on this installation: the loop starts at once, on a connection that resolves later, so the terminal draws and
  * takes keys while the shared server starts or the kernel boots in this process. Behind it, the slot this project may
  * attach to (`cli.sharedServer`), else an in-process runtime — both in this command's scope, so leaving the loop stops
  * them. A boot that fails leaves the loop and fails the command with its own hint. What either path prints or logs while
@@ -191,7 +191,7 @@ export const runLocalTui = (
 ): Effect.Effect<boolean, CliFailure, CliRequirements> =>
   Effect.scoped(
     Effect.gen(function* () {
-      titleProcess('mao tui')
+      titleProcess('notre tui')
       const settings = yield* tuiSettings({ ...options, url: undefined })
       if (Option.isNone(settings)) return false
       const out = yield* Output
@@ -259,7 +259,7 @@ const slotTarget = (env: Readonly<Record<string, string | undefined>>) =>
 
 /**
  * An explicit `--url`: never gated on the build. A shared server answers `server.info` at its own address; a plain
- * `mao serve` does not, and the caller then runs today's in-process/`--url` path. A different build warns and continues
+ * `notre serve` does not, and the caller then runs today's in-process/`--url` path. A different build warns and continues
  * (a person who pasted a URL meant that server).
  */
 const explicitTarget = (options: { readonly url: string; readonly token: string | undefined }) =>

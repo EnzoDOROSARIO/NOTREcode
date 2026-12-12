@@ -217,7 +217,7 @@ describe('the people screen', () => {
         assert.include(opened.text, 'People · 1', 'the empty screen is one row, not an empty list whose keys do nothing')
         // No profile at all: one row names the command that stores one, instead of a blank list.
         assert.include(said(opened), 'no profile', 'the empty screen says nobody has a profile yet')
-        assert.include(said(opened), 'mao participants set --name <you>', 'and names the command and flag that store the first one')
+        assert.include(said(opened), 'notre participants set --name <you>', 'and names the command and flag that store the first one')
         yield* snapshot('people-empty', opened)
 
         yield* term.press('escape', 'ctrl+q')

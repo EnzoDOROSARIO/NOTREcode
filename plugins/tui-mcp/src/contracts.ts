@@ -2,7 +2,7 @@ import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
 
 /**
- * The terminal channel: a running `mao tui` pairs itself over its own authenticated connection, and the calls that
+ * The terminal channel: a running `notre tui` pairs itself over its own authenticated connection, and the calls that
  * follow reach the terminal's own actions — the ones `apps/tui/src/app/actions.ts` declares for the palette, the keys
  * and now an agent alike. `@maocode/webmcp` does the same for a web page. Schema-only, so the terminal, the CLI and an
  * agent read it without loading the plugin.
@@ -54,7 +54,7 @@ const Answer = Schema.Union([
 export type TuiAnswer = typeof Answer.Type
 
 /**
- * The private control plane of one `mao tui`: it opens a lease on the connection that runs it, polls that lease for what
+ * The private control plane of one `notre tui`: it opens a lease on the connection that runs it, polls that lease for what
  * an agent asked, claims one request at a time and answers it. Only that exact connection may do any of it, and the lease
  * ends with the connection, a revocation, the expiry or a new plugin generation. Never contributed to the tool or CLI
  * catalog: pairing is how a terminal becomes reachable, not a command a person runs.
@@ -114,7 +114,7 @@ export const tuiCallOp = defineOperation({
 export const TuiMcpOptions = Schema.Struct({
   pairing: Schema.optionalKey(
     Schema.Boolean.annotate({
-      description: 'Let a running `mao tui` pair itself, so an agent can inspect and drive its screens, threads, composer and palette actions. Default true.',
+      description: 'Let a running `notre tui` pair itself, so an agent can inspect and drive its screens, threads, composer and palette actions. Default true.',
       default: true,
     }),
   ),

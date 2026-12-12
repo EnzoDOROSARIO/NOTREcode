@@ -70,7 +70,7 @@ export const AccessRequesterName = Schema.String.check(Schema.isMaxLength(40))
 
 /** One pending request as the owner sees it. Never the browser's request id, which only that browser holds. */
 export const AccessRequest = Schema.Struct({
-  /** The owner-facing handle: what `web.approveAccess` and `web.denyAccess` take, and `mao web requests` prints. */
+  /** The owner-facing handle: what `web.approveAccess` and `web.denyAccess` take, and `notre web requests` prints. */
   id: Schema.String,
   name: Schema.NullOr(AccessRequesterName),
   userAgent: Schema.NullOr(Schema.String.check(Schema.isMaxLength(200))),
@@ -107,7 +107,7 @@ export const webRequestAccess = defineOperation({
     matchCode: Schema.String,
     host: Schema.String,
     expiresAt: Millis,
-    /** What the owner runs on the server: `mao approve <match code>`, never a path (the page is unauthenticated). */
+    /** What the owner runs on the server: `notre approve <match code>`, never a path (the page is unauthenticated). */
     approveCommand: Schema.String,
     /** The server runs on a non-default home: the owner runs the command as the user and home that run it. */
     otherHome: Schema.Boolean,
@@ -168,7 +168,7 @@ export const webApproveAccess = defineOperation({
     'Approve one pending sign-in request: the browser’s next status poll receives a session token that acts as the approving owner. Takes the owner-facing request id, or the two-word match code the waiting page shows, after comparing it with the browser. Refuses a denied or expired request, and a viewer role until a read-only exposure group exists. Runs only when the user asked.',
   input: Schema.Struct({
     id: Bounded(100).annotate({
-      description: 'The request id `mao web requests` prints, or the two-word match code the waiting page shows.',
+      description: 'The request id `notre web requests` prints, or the two-word match code the waiting page shows.',
     }),
     as: Schema.optionalKey(
       AccessRequestRole.annotate({
@@ -193,7 +193,7 @@ export const webDenyAccess = defineOperation({
     'Refuse one pending sign-in request, by its id or its two-word match code: the browser’s next status poll says the owner refused, and the request can never be approved afterwards. Runs only when the user asked.',
   input: Schema.Struct({
     id: Bounded(100).annotate({
-      description: 'The request id `mao web requests` prints, or the two-word match code the waiting page shows.',
+      description: 'The request id `notre web requests` prints, or the two-word match code the waiting page shows.',
     }),
   }),
   output: Schema.Struct({ request: AccessRequest }),
@@ -350,8 +350,8 @@ export const webExtend = defineOperation({
   description:
     'Push a browser session’s expiry out to `days` from now, never backwards: a revoked or expired session cannot be extended. Past plugins.builtin.web-auth.config.sessionMaxDays (default 7) since the session was created, the call needs a person’s approval. Runs only when the user asked.',
   input: Schema.Struct({
-    /** The session id `web.sessions` lists (`mao web sessions`), or the one this browser signed in with. */
-    id: Bounded(100).annotate({ description: 'The session id `mao web sessions` lists, or the one this browser signed in with.' }),
+    /** The session id `web.sessions` lists (`notre web sessions`), or the one this browser signed in with. */
+    id: Bounded(100).annotate({ description: 'The session id `notre web sessions` lists, or the one this browser signed in with.' }),
     /** How much longer the session should live, measured from now (1–365 days). */
     days: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 })).annotate({
       description: 'How much longer the session should live, measured from now (1–365 days).',

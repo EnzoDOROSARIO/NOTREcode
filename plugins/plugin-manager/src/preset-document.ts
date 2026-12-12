@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 import type { Pack, PackPlugin, PresetSource } from './contracts.ts'
 
 /**
- * The plugins the presets switch. Every one is a built-in this test runtime and the `mao` CLI both serve, so a preset is
+ * The plugins the presets switch. Every one is a built-in this test runtime and the `notre` CLI both serve, so a preset is
  * plannable everywhere: `models`, `tools`, `memory`, `instructions` and `workspace` are capability entries only the CLI
  * catalog carries, and naming one here would make the preset fail to plan in a runtime without it.
  */
@@ -73,7 +73,7 @@ const builtinPresets: ReadonlyArray<Preset> = [
   preset({
     name: 'daily',
     version: '1.0.0',
-    description: 'Day-to-day coding: the agent loop, as essentials leaves it; add a model account, tools and a workspace with `mao setup`.',
+    description: 'Day-to-day coding: the agent loop, as essentials leaves it; add a model account, tools and a workspace with `notre setup`.',
     plugins: coding,
   }),
   preset({

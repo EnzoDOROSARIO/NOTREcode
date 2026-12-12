@@ -2,13 +2,13 @@ import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
 
 /**
- * `serve.restart`: the one way a running `mao serve` is replaced by the current build without interrupting anything
- * (plans/03-harness.md "Zero-downtime `mao serve` restart"). Light on purpose (kernel + effect only): the CLI, the web
+ * `serve.restart`: the one way a running `notre serve` is replaced by the current build without interrupting anything
+ * (plans/03-harness.md "Zero-downtime `notre serve` restart"). Light on purpose (kernel + effect only): the CLI, the web
  * Update panel and an agent tool name it without the runtime's composition root.
  */
 
 /**
- * Set by a `mao serve --hot` on the successor it starts: when that successor was started, in epoch milliseconds. A core
+ * Set by a `notre serve --hot` on the successor it starts: when that successor was started, in epoch milliseconds. A core
  * file saved since then reached neither server (the old one already handed over, the new one not yet watching), so the
  * successor hands over once more when it finds one.
  */
@@ -35,7 +35,7 @@ export const serveRestart = defineOperation({
   id: 'serve.restart',
   kind: 'mutation',
   description:
-    "Restarts this installation's `mao serve` on the build installed now, interrupting nothing: a new server boots, takes the same port over, and the old one stops accepting, finishes the turns it drives (external CLI turns included, up to its drain cap) and exits, while open pages reconnect and resume their streams. Answers once the new server is started; `mao serve --restart` waits until it serves. Runs only when the user asked.",
+    "Restarts this installation's `notre serve` on the build installed now, interrupting nothing: a new server boots, takes the same port over, and the old one stops accepting, finishes the turns it drives (external CLI turns included, up to its drain cap) and exits, while open pages reconnect and resume their streams. Answers once the new server is started; `notre serve --restart` waits until it serves. Runs only when the user asked.",
   input: Schema.Struct({}),
   output: ServeRestarted,
   error: ServeRestartFailed,

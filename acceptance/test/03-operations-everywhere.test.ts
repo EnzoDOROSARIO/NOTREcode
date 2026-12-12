@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { operationsExplain } from '@maocode/runtime'
 import { threadsCreate, threadsList } from '@maocode/threads/contracts'
 import { Effect, Schema } from 'effect'
-import { buildCli, client, installation, json, maoOk, platform, serve } from './support/installation.ts'
+import { buildCli, client, installation, json, notreOk, platform, serve } from './support/installation.ts'
 
 /** Replaces `threads.list`: same storage (through `previous`), ordered by title instead of most recent first. */
 const byTitlePlugin = `import { contribute, definePlugin } from '@maocode/kernel'
@@ -58,16 +58,16 @@ describe('criterion 3: plugins replace and decorate operations without touching 
         yield* where.writePlugin('triage-new-threads.plugin.ts', triagePlugin)
         yield* where.writeConfig({ server: { tokens: [{ token: 'secret:ALICE', participant: { id: 'alice', kind: 'human' } }] } })
 
-        // CLI: the unchanged `mao` commands now run the plugins' behavior.
-        const alpha = yield* maoOk(cli, where, ['threads', 'new', 'alpha'])
+        // CLI: the unchanged `notre` commands now run the plugins' behavior.
+        const alpha = yield* notreOk(cli, where, ['threads', 'new', 'alpha'])
         assert.include(alpha.stdout, '[triage] alpha', 'threads.create was decorated')
-        yield* maoOk(cli, where, ['threads', 'new', 'beta'])
-        const listed = (yield* maoOk(cli, where, ['threads', 'list'])).stdout
+        yield* notreOk(cli, where, ['threads', 'new', 'beta'])
+        const listed = (yield* notreOk(cli, where, ['threads', 'list'])).stdout
         assert.isBelow(listed.indexOf('[triage] alpha'), listed.indexOf('[triage] beta'), `by title, not most recent first:\n${listed}`)
 
         // explain, through the same operation surface: who won threads.list, what it shadowed, and the create pipeline.
         const listPlan = yield* decodeExplanation(
-          yield* json((yield* maoOk(cli, where, ['op', 'run', 'operations.explain', '{"operation":"threads.list"}'])).stdout),
+          yield* json((yield* notreOk(cli, where, ['op', 'run', 'operations.explain', '{"operation":"threads.list"}'])).stdout),
         )
         assert.strictEqual(listPlan.impl.winner, 'threads-by-title/by-title')
         assert.deepInclude(
@@ -75,7 +75,7 @@ describe('criterion 3: plugins replace and decorate operations without touching 
           'threads/sqlite',
         )
         const createPlan = yield* decodeExplanation(
-          yield* json((yield* maoOk(cli, where, ['op', 'run', 'operations.explain', '{"operation":"threads.create"}'])).stdout),
+          yield* json((yield* notreOk(cli, where, ['op', 'run', 'operations.explain', '{"operation":"threads.create"}'])).stdout),
         )
         assert.isTrue(
           createPlan.steps.some(step => step.phase === 'prepare' && step.contribution === 'triage-new-threads/tag-title'),
@@ -83,7 +83,7 @@ describe('criterion 3: plugins replace and decorate operations without touching 
         )
         assert.strictEqual(createPlan.impl.winner, 'threads/sqlite', 'the decorator wraps the first-party implementation')
 
-        // Transport: a client of `mao serve` sees the same behavior, and can ask for the same explanation.
+        // Transport: a client of `notre serve` sees the same behavior, and can ask for the same explanation.
         const served = yield* serve(cli, where, { NOTRECODE_SECRET_ALICE: 'alice-token' })
         const alice = yield* client(served.wsUrl, 'alice-token')
         const gamma = yield* alice.invoke(threadsCreate, { title: 'gamma' })

@@ -4,7 +4,7 @@ import { type MarketEntry, type MarketIndexStatus, MarketSignature, pluginsCatal
 import { matchesMarketQuery } from '../market-match.ts'
 
 /**
- * `mao plugins discover`: the marketplace on the command line. It reads `plugins.catalog`, the one catalog the web
+ * `notre plugins discover`: the marketplace on the command line. It reads `plugins.catalog`, the one catalog the web
  * Discover page and an agent read too (marketplace-plan D2, chunk M5): every plugin this installation has, joined with
  * what the build's catalog and the public catalog say, and every plugin only the catalog lists. A query filters by every word
  * of it; an id prints that plugin's page and the one command that comes next.
@@ -65,9 +65,10 @@ const rowOf = (entry: MarketEntry): DiscoverRow => ({
 
 /** The command a reader runs next: install it, turn it on, or read what it holds. */
 const nextOf = (entry: MarketEntry) => {
-  if (entry.install !== null) return { command: `mao plugins add ${entry.install}`, why: 'the public catalog lists it and this installation does not have it' }
-  if (stateOf(entry) === 'off') return { command: `mao plugins enable ${entry.id}`, why: 'this installation has it off' }
-  return { command: `mao plugins info ${entry.id}`, why: 'it is on: its settings, requirements and onboarding steps' }
+  if (entry.install !== null)
+    return { command: `notre plugins add ${entry.install}`, why: 'the public catalog lists it and this installation does not have it' }
+  if (stateOf(entry) === 'off') return { command: `notre plugins enable ${entry.id}`, why: 'this installation has it off' }
+  return { command: `notre plugins info ${entry.id}`, why: 'it is on: its settings, requirements and onboarding steps' }
 }
 
 const detailOf = (entry: MarketEntry): DiscoverDetail => ({
@@ -121,7 +122,7 @@ const listing = (options: { readonly query: string; readonly catalog: MarketInde
         if (options.entries.length === 0) {
           yield* out.line(options.query.trim() === '' ? 'the catalog lists no plugin' : `no plugin matches ${JSON.stringify(options.query)}`)
           if (note !== null) yield* out.line(note)
-          return yield* out.status('every plugin: mao plugins discover; a plugin by its source: mao plugins add <source>')
+          return yield* out.status('every plugin: notre plugins discover; a plugin by its source: notre plugins add <source>')
         }
         const width = yield* frame
         const idWidth = Math.max(...options.entries.map(row => cellWidth(row.id))) + 2
@@ -131,7 +132,7 @@ const listing = (options: { readonly query: string; readonly catalog: MarketInde
         const available = options.entries.filter(row => row.state === 'available').length
         const local = options.entries.length - available
         const counts = [...(local === 0 ? [] : [`${on} of ${local} on`]), ...(available === 0 ? [] : [`${available} in the public catalog`])].join(', ')
-        yield* out.status(`${counts}; \`mao plugins discover <id>\` for its features and next command`)
+        yield* out.status(`${counts}; \`notre plugins discover <id>\` for its features and next command`)
       }),
     )
   })
@@ -168,13 +169,13 @@ const detail = (options: { readonly catalog: MarketIndexStatus; readonly entry: 
   })
 
 /**
- * `mao plugins discover [query]`: every plugin with its pitch and state; a query filters by name, pitch, feature and
+ * `notre plugins discover [query]`: every plugin with its pitch and state; a query filters by name, pitch, feature and
  * tag text, and an id shows that plugin's page.
  */
 export const discoverCommand = defineCliCommand({
   args: Schema.Struct({
     query: Schema.optionalKey(
-      Schema.String.annotate({ description: 'An id (`mao plugins discover reviews`) or words to filter names, pitches, features and tags.' }),
+      Schema.String.annotate({ description: 'An id (`notre plugins discover reviews`) or words to filter names, pitches, features and tags.' }),
     ),
   }),
   flags: Schema.Struct({

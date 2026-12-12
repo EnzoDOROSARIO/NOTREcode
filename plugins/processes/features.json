@@ -4,7 +4,7 @@
     {
       "id": "supervise",
       "title": "A dev server that survives a restart",
-      "summary": "Start a command once and it keeps running under a detached supervisor, so closing the terminal, restarting the harness or reloading a plugin does not kill `pnpm dev`; a start with a name that already runs answers the same process instead of a duplicate. Try it from the Processes panel (Start), `/processes` in the TUI, or `mao processes logs <name>` for the running one.",
+      "summary": "Start a command once and it keeps running under a detached supervisor, so closing the terminal, restarting the harness or reloading a plugin does not kill `pnpm dev`; a start with a name that already runs answers the same process instead of a duplicate. Try it from the Processes panel (Start), `/processes` in the TUI, or `notre processes logs <name>` for the running one.",
       "surfaces": ["web", "tui", "agent"],
       "operations": ["processes.start", "processes.list", "processes.stop", "processes.restart", "processes.shutdown"],
       "proof": [
@@ -48,7 +48,7 @@
     {
       "id": "logs",
       "title": "Read a log's tail, or follow it as it grows",
-      "summary": "The last lines of a process's output with a cursor past what was read, or a live stream that ends with the process's status; a terminal notification escape a dev server prints becomes an inbox row for whoever started it and is stripped from the text. Try `mao processes logs <name>`, `mao processes logs <name> --follow`, or the Logs pane.",
+      "summary": "The last lines of a process's output with a cursor past what was read, or a live stream that ends with the process's status; a terminal notification escape a dev server prints becomes an inbox row for whoever started it and is stripped from the text. Try `notre processes logs <name>`, `notre processes logs <name> --follow`, or the Logs pane.",
       "surfaces": ["web", "tui", "agent"],
       "operations": ["processes.logs", "processes.follow"],
       "proof": [
@@ -87,7 +87,7 @@
     {
       "id": "restart-policy",
       "title": "A crash restarts under the policy you chose",
-      "summary": "Start a process with a restart policy: `never` reports the exit code, `on-failure` retries a nonzero exit and `always` also retries a clean one, backing off a second and stopping at maxRestarts with the exit code kept on the record. Reach it with `mao ops run processes.start '{\"name\":\"web\",\"command\":\"pnpm dev\",\"restart\":{\"policy\":\"on-failure\"}}'`.",
+      "summary": "Start a process with a restart policy: `never` reports the exit code, `on-failure` retries a nonzero exit and `always` also retries a clean one, backing off a second and stopping at maxRestarts with the exit code kept on the record. Reach it with `notre ops run processes.start '{\"name\":\"web\",\"command\":\"pnpm dev\",\"restart\":{\"policy\":\"on-failure\"}}'`.",
       "surfaces": ["agent"],
       "operations": ["processes.start"],
       "proof": [

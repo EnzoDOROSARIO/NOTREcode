@@ -48,7 +48,7 @@ one hash and one extra process (1.96 s against 1.43 s), regen and map pay only a
 1. `regen --check` (7.1 s) spawned five child processes, and the three that boot a kernel to read the operation
    registry (`packages/sdk`, `docs/reference`, `cli-exposed`) were most of it. Every run redid that work whether or not
    anything the generator reads changed.
-2. `map --check` (3.4 s) was almost entirely `Registry.operations()`: three `mao` CLI processes on a fresh home, again
+2. `map --check` (3.4 s) was almost entirely `Registry.operations()`: three `notre` CLI processes on a fresh home, again
    regardless of what changed.
 3. `typecheck` (1.4 s) was one `tsrs` process over the whole repository. `tsrs --help` offers no project scope: it takes
    `-p <project>` or files, and `-p` cannot be mixed with files (`error TS5042`). A narrowed tsconfig scoped to one

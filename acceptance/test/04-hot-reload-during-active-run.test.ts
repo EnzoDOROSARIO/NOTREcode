@@ -31,7 +31,7 @@ export default definePlugin({
 
 describe('criterion 4: hot-reload a native plugin during an active run without breaking it', () => {
   it.live(
-    '`mao serve` reloads an edited plugin while an agent turn is parked; the turn completes on its pinned version, new calls get the new one',
+    '`notre serve` reloads an edited plugin while an agent turn is parked; the turn completes on its pinned version, new calls get the new one',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem

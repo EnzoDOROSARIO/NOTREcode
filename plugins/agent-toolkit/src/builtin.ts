@@ -24,7 +24,7 @@ export const agentToolkitBuiltin = {
           {
             _tag: 'Tool',
             operation: toolkitDescribe.id,
-            // `mao toolkit describe --thread-id <id>`: the Tools table the panel draws, then what the read could not answer.
+            // `notre toolkit describe --thread-id <id>`: the Tools table the panel draws, then what the read could not answer.
             render: {
               _tag: 'Table',
               rows: 'tools',
@@ -35,7 +35,7 @@ export const agentToolkitBuiltin = {
                 { label: 'OWNER', value: '{ownerName|default:—}' },
                 { label: 'DESCRIPTION', value: '{description|firstLine|brief:60}' },
               ],
-              empty: 'no tool is offered to this agent; `mao agents list` shows its tool policy.',
+              empty: 'no tool is offered to this agent; `notre agents list` shows its tool policy.',
               after: [
                 { status: '{@count} tool(s) for {agent}[[ in thread {threadId}]]' },
                 { status: '[[{gaps|count|unless:0} part(s) unknown: `--json` names each and its next step]]' },

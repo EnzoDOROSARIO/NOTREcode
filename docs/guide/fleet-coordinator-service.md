@@ -2,15 +2,15 @@
 
 A fleet is two kinds of machine, and each runs one long-lived process:
 
-| Host                             | Process                              | Keeps                                                         |
-| -------------------------------- | ------------------------------------ | ------------------------------------------------------------- |
-| the coordinator (cachyos)        | `mao serve` on the installation home | the queue, the runs, the rejoin tokens it handed out          |
-| every worker (cachyos, m1-perso) | `mao worker join <url> --id <id>`    | its blob cache, its snapshots, the credential it rejoins with |
+| Host                             | Process                                | Keeps                                                         |
+| -------------------------------- | -------------------------------------- | ------------------------------------------------------------- |
+| the coordinator (cachyos)        | `notre serve` on the installation home | the queue, the runs, the rejoin tokens it handed out          |
+| every worker (cachyos, m1-perso) | `notre worker join <url> --id <id>`    | its blob cache, its snapshots, the credential it rejoins with |
 
 Both outlive the terminal that started them, so both belong to the service manager, as **two separate units with two
 separate homes** — never one unit that starts both, and never one home shared by two units.
 
-`mao serve` only hosts a coordinator when the installation asks for it:
+`notre serve` only hosts a coordinator when the installation asks for it:
 
 ```json
 { "fleet": { "enabled": true, "listen": { "host": "127.0.0.1", "port": 7341 } } }
@@ -29,18 +29,18 @@ Two files are why a restart costs nothing:
   origin and that worker id (owner-only: a record another account can read is refused).
 
 So the home a unit names is the machine's memory of the fleet. A unit whose home is a temporary directory, or a fresh
-home per start, loses the join on every restart and needs `mao fleet enroll` again — that is the failure the test at the
+home per start, loses the join on every restart and needs `notre fleet enroll` again — that is the failure the test at the
 end of this page reproduces on purpose.
 
 A **drain** is the exception, and the reason a supervisor must not restart everything:
-`mao fleet drain <id> --confirm` waits for what the worker holds, disconnects it, revokes its token and drops the
-credential. The worker then exits **0** with the command that brings it back (`mao fleet enroll`, then `mao worker join`).
+`notre fleet drain <id> --confirm` waits for what the worker holds, disconnects it, revokes its token and drops the
+credential. The worker then exits **0** with the command that brings it back (`notre fleet enroll`, then `notre worker join`).
 Restarting on a clean exit would undo a decision a person made, so both units below restart on **failure only**:
 `Restart=on-failure` on systemd, `KeepAlive`/`SuccessfulExit` false on launchd.
 
 ## Name the units yourself
 
-`mao serve install` writes one fixed name — `maocode-serve.service` on Linux, `com.maocode.serve` on macOS — because it
+`notre serve install` writes one fixed name — `maocode-serve.service` on Linux, `com.maocode.serve` on macOS — because it
 installs _the_ server of _this_ home. A fleet host names its units for the machine and the role instead, so two
 installations cannot fight over one name and a worker is never confused with a coordinator:
 
@@ -52,7 +52,7 @@ installations cannot fight over one name and a worker is never confused with a c
 Get the content from the generator rather than by hand, then keep the name you chose:
 
 ```bash
-mao serve install --dir ~/fleet/units --project /srv/maocode/project
+notre serve install --dir ~/fleet/units --project /srv/maocode/project
 # writes ~/fleet/units/maocode-serve.service; rename and edit it into place
 mv ~/fleet/units/maocode-serve.service ~/.config/systemd/user/maocode-serve-cachyos.service
 ```
@@ -63,13 +63,13 @@ second default `maocode-serve` unit: the first one wins the name, and the second
 ## cachyos: Nix-managed user units
 
 On an Arch-derived host whose user services come from Nix (home-manager's `systemd.user.services`), declare one unit per
-role with the settings `mao serve install` would write, and keep the generated file as the reference for their values.
+role with the settings `notre serve install` would write, and keep the generated file as the reference for their values.
 
 Coordinator, `maocode-serve-cachyos`:
 
 ```ini
 [Unit]
-Description=maocode coordinator (mao serve on 127.0.0.1:7340)
+Description=maocode coordinator (notre serve on 127.0.0.1:7340)
 After=network-online.target
 
 [Service]
@@ -78,7 +78,7 @@ WorkingDirectory=/srv/maocode/project
 Environment=NO_COLOR=1
 Environment=NOTRECODE_HOME=/srv/maocode/home
 Environment=NOTRECODE_PROJECT=/srv/maocode/project
-ExecStart=/opt/maocode/1.4.0/bin/mao serve --host 127.0.0.1 --port 7340 --profile fleet
+ExecStart=/opt/maocode/1.4.0/bin/notre serve --host 127.0.0.1 --port 7340 --profile fleet
 Restart=on-failure
 RestartSec=5
 StartLimitIntervalSec=300
@@ -106,7 +106,7 @@ WorkingDirectory=/srv/maocode/project
 Environment=NO_COLOR=1
 Environment=NOTRECODE_HOME=/srv/maocode-worker/home
 Environment=NOTRECODE_PROJECT=/srv/maocode/project
-ExecStart=/opt/maocode/1.4.0/bin/mao worker join ws://100.64.0.2:7341 --id cachyos --slots 1
+ExecStart=/opt/maocode/1.4.0/bin/notre worker join ws://100.64.0.2:7341 --id cachyos --slots 1
 Restart=on-failure
 RestartSec=10
 StartLimitIntervalSec=600
@@ -117,7 +117,7 @@ WantedBy=default.target
 ```
 
 - **Linger**, or the unit stops at logout and never starts at boot: `sudo loginctl enable-linger $USER`, then
-  `loginctl show-user $USER -p Linger` answers `Linger=yes`. `mao serve install` prints this command for you.
+  `loginctl show-user $USER -p Linger` answers `Linger=yes`. `notre serve install` prints this command for you.
 - **Start limit**: without one, a coordinator that cannot start (a bad profile, a taken port) restarts forever and hides
   the error. `StartLimitBurst`/`StartLimitIntervalSec` above leave it failed and named, and
   `systemctl --user status <unit>` says why.
@@ -126,7 +126,7 @@ WantedBy=default.target
   worker listener, not just the one in `ExecStart`. On Linux: `ss -ltn`. If either pair is already in use, stop the setup
   there and leave the running service alone: the second home would collide on the socket, not start a second fleet.
 - **The worker's first join needs an enrollment token** a person mints on the coordinator:
-  `mao fleet enroll --worker-id cachyos` prints the url and a token valid for one minute. Put it in an environment file
+  `notre fleet enroll --worker-id cachyos` prints the url and a token valid for one minute. Put it in an environment file
   the unit reads (`EnvironmentFile=%h/.config/maocode/worker.env`, mode 0600, `NOTRECODE_ENROLLMENT_TOKEN=…`), never on the
   command line (`ps` shows it) and never by copying a CLI token file around. After the first join the credential in the
   worker home is the only thing it needs, so the enrollment token can be removed from the file — a persisted join is the
@@ -153,7 +153,7 @@ launchctl print gui/$(id -u)/com.maocode.serve.m1persona
   <string>com.maocode.serve.m1persona</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/opt/maocode/1.4.0/bin/mao</string>
+    <string>/opt/maocode/1.4.0/bin/notre</string>
     <string>serve</string>
     <string>--host</string>
     <string>127.0.0.1</string>
@@ -215,14 +215,14 @@ rule, and a `launchctl kickstart -k` on a drained agent fights the person who dr
 
 ## Pinning, promotion and rollback
 
-Both units exec an **exact released binary path** — `/opt/maocode/1.4.0/bin/mao` in the units above, spelled as the
+Both units exec an **exact released binary path** — `/opt/maocode/1.4.0/bin/notre` in the units above, spelled as the
 path your release actually lands at — never `latest`, never a checkout that
 moves underfoot. The coordinator and its workers run the **same pin**: a worker speaks the coordinator's wire version, and
 a mixed pair is the one combination nobody has tested.
 
 - Promote: install the new release beside the old one (`/opt/maocode/<version>/`), point both units' `ExecStart` at it,
   `systemctl --user daemon-reload`, then restart the coordinator, then the workers. Draining a worker before you restart
-  it keeps its held work `0 still running`, and a worker that was drained needs `mao fleet enroll` + `mao worker join`
+  it keeps its held work `0 still running`, and a worker that was drained needs `notre fleet enroll` + `notre worker join`
   again — so prefer a plain restart (`systemctl --user restart`) and keep draining for taking a machine out.
 - Roll back: point `ExecStart` back at the previous version and restart the same way. The home, the queue and the rejoin
   tokens are untouched by either direction, which is what makes the rollback one edit and one restart.
@@ -234,7 +234,7 @@ a mixed pair is the one combination nobody has tested.
 `apps/cli/test/fleet-coordinator-restart.system.test.ts` runs the lane on disposable homes and ports with supervised,
 scoped child processes — never an existing unit:
 
-1. a queue row submitted through `mao integrations enqueue` is one row with **one attempt**; the coordinator is stopped
+1. a queue row submitted through `notre integrations enqueue` is one row with **one attempt**; the coordinator is stopped
    (SIGTERM, exit 0) and started again on the same home and the same two ports, and the row is that same row with that
    same attempt, while the worker reclaims its lease from the credential it kept (no new enrollment);
 2. a worker killed by a signal comes back with that credential, and a worker **drained** exits 0, spends the credential

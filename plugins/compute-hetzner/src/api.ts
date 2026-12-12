@@ -23,7 +23,7 @@ const hintFor = (code: string, tokenRef: string) => {
     case 'invalid_input':
       return 'Check fleet.compute.hetzner serverType, location and image (and the spec region/image) against `hcloud server-type list`, `hcloud location list` and `hcloud image list`.'
     case 'resource_limit_exceeded':
-      return 'The project hit its server limit: release machines (`mao compute list`), or ask Hetzner for a higher limit.'
+      return 'The project hit its server limit: release machines (`notre compute list`), or ask Hetzner for a higher limit.'
     case 'resource_unavailable':
     case 'placement_error':
       return 'The server type is sold out in that location: pick another location (spec region) or serverType.'

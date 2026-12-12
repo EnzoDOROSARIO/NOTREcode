@@ -4,7 +4,7 @@ import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { runCliIn, scratch, type Scratch } from './harness.ts'
 
 /**
- * `mao plugins disable <id>` then `mao plugins enable <id>` failed on a trusted plugin: "the entry of trophy could not
+ * `notre plugins disable <id>` then `notre plugins enable <id>` failed on a trusted plugin: "the entry of trophy could not
  * be imported: @maocode/kernel is not provided by this maocode process". Enabling reads the plugin's config Schema before
  * it writes anything, and that import goes through the `node_modules` shims written beside the plugin, which resolve
  * through this process's module registry. A plugin that booted disabled was never loaded, so nothing had registered it.
@@ -50,7 +50,7 @@ export default definePlugin({
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
 
-const mao = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+const notre = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
 /** A plugin source directory inside this package, so its imports resolve the way an installed one's do. */
 const writeSource = (source: string) =>
@@ -73,19 +73,19 @@ describe('an installed plugin that booted disabled', () => {
         const source = path.join(dirs.root, 'trophy-source')
         yield* writeSource(source)
 
-        const installed = yield* mao(dirs, ['plugins', 'install', source, '--disabled', '--grant', 'trusted', '--yes'])
+        const installed = yield* notre(dirs, ['plugins', 'install', source, '--disabled', '--grant', 'trusted', '--yes'])
         assert.isTrue(installed.success, installed.output)
 
         // Nothing loaded it yet: this process has never prepared its directory, which is the state `enable` starts from.
-        const info = yield* mao(dirs, ['plugins', 'info', 'trophy'])
+        const info = yield* notre(dirs, ['plugins', 'info', 'trophy'])
         assert.isTrue(info.success, info.output)
         assert.include(info.stdout, 'trophy')
 
-        const enabled = yield* mao(dirs, ['plugins', 'enable', 'trophy'])
+        const enabled = yield* notre(dirs, ['plugins', 'enable', 'trophy'])
         assert.isTrue(enabled.success, enabled.output)
         assert.include(enabled.stdout, 'enabled trophy')
 
-        const counted = yield* mao(dirs, ['trophy', 'count'])
+        const counted = yield* notre(dirs, ['trophy', 'count'])
         assert.isTrue(counted.success, counted.output)
       }),
     120_000,

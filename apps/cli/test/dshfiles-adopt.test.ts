@@ -42,32 +42,32 @@ const vitestReport = [
 
 /**
  * The dshfiles items adopted in plans/23 on the CLI channel: project checks (declared, run, receipts, "done"), the
- * ask-the-user tool and the turn summary, each through its generated `mao` command, recorded under apps/cli/artifacts/
+ * ask-the-user tool and the turn summary, each through its generated `notre` command, recorded under apps/cli/artifacts/
  * with `NOTRECODE_SCREENSHOTS=1`.
  */
-describe('mao checks, questions, turns: adopted from dshfiles', () => {
+describe('notre checks, questions, turns: adopted from dshfiles', () => {
   it.live(
     'declare checks, run them, read the receipt and the done verdict; ask a question that expires; summarize turns',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult) =>
           recordOutput({
             name,
-            command: `mao ${args.map(arg => (/[\s[{"]/.test(arg) ? `'${arg}'` : arg)).join(' ')}`.replaceAll(dirs.root, '<tmp>'),
+            command: `notre ${args.map(arg => (/[\s[{"]/.test(arg) ? `'${arg}'` : arg)).join(' ')}`.replaceAll(dirs.root, '<tmp>'),
             text: `${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`}`,
             replace: [[dirs.root, '<tmp>']],
           })
         const step = (name: string, ...args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
-            const result = yield* mao(...args)
+            const result = yield* notre(...args)
             assert.isTrue(result.success, `${args.join(' ')}\n${result.output}${result.failure?.message ?? ''}`)
             yield* record(name, args, result)
             return result
           })
 
-        yield* mao('plugins', 'enable', 'project-checks')
+        yield* notre('plugins', 'enable', 'project-checks')
         const empty = yield* step('checks-none', 'checks', 'list')
         assert.include(empty.output, 'no checks declared')
         const selectHelp = yield* step('checks-select-help', 'checks', 'select', '--help')
@@ -91,7 +91,7 @@ describe('mao checks, questions, turns: adopted from dshfiles', () => {
         const done = yield* step('checks-done', 'checks', 'done', '--thread', 't1')
         assert.include(done.output, 'not done')
         yield* step('checks-runs', 'checks', 'runs', '--thread', 't1')
-        const runs = yield* mao('checks', 'runs', '--thread', 't1', '--json')
+        const runs = yield* notre('checks', 'runs', '--thread', 't1', '--json')
         assert.isTrue(runs.success, runs.output)
         const [firstRun] = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ id: Schema.String })))(JSON.parse(runs.output))
         const id = firstRun?.id ?? ''

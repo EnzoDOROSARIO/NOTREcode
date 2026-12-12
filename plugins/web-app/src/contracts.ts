@@ -115,14 +115,14 @@ export const webServerStart = defineOperation({
 })
 
 const ServerAddress = Bounded(4096).annotate({
-  description: 'The address `mao serve` printed (http://box:7340), or the whole one-use link `mao web login` printed (…#login=<code>).',
+  description: 'The address `notre serve` printed (http://box:7340), or the whole one-use link `notre web login` printed (…#login=<code>).',
 })
 
 export const serversCheck = defineOperation({
   id: 'servers.check',
   kind: 'query',
   description:
-    'Test whether a `mao serve` answers at an address before pairing it: asks its `/health`, and says whether the pasted link carries its one-time code and which name the pairing would get. Sends no code and stores nothing. Read-only.',
+    'Test whether a `notre serve` answers at an address before pairing it: asks its `/health`, and says whether the pasted link carries its one-time code and which name the pairing would get. Sends no code and stores nothing. Read-only.',
   input: Schema.Struct({ url: ServerAddress }),
   output: Schema.Struct({
     /** The server's origin, what the pairing records. */
@@ -139,11 +139,11 @@ export const serversAdd = defineOperation({
   id: 'servers.add',
   kind: 'mutation',
   description:
-    'Pair a remote `mao serve`: redeem the one-time code its `mao web login` printed for a token, store the token through the secret store and record the server in `web-app.servers`, which `web.servers`, `--server <name>` and the Runs on menu read. The token is never returned. `mao servers remove` reverses it. Runs only when the user asked.',
+    'Pair a remote `notre serve`: redeem the one-time code its `notre web login` printed for a token, store the token through the secret store and record the server in `web-app.servers`, which `web.servers`, `--server <name>` and the Runs on menu read. The token is never returned. `notre servers remove` reverses it. Runs only when the user asked.',
   input: Schema.Struct({
     name: Bounded(80).annotate({ description: 'The name `--server <name>` and the Runs on menu use (letters, digits, dots, dashes, underscores).' }),
     url: ServerAddress,
-    code: Schema.optionalKey(Bounded(512)).annotate({ description: 'The one-time code from `mao web login`; omit it when `url` is the link itself.' }),
+    code: Schema.optionalKey(Bounded(512)).annotate({ description: 'The one-time code from `notre web login`; omit it when `url` is the link itself.' }),
     replace: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Pair a name that is already configured again, replacing its token.' }),
   }),
   output: Schema.Struct({ name: Schema.String, url: Schema.String, reference: Schema.String }),

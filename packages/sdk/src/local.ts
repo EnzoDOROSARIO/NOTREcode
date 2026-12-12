@@ -21,7 +21,7 @@ import type { Connection } from './connection.ts'
  */
 registerPluginApiModules(() => import('@maocode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
 
-/** The optional built-ins `connectLocal` adds on top of the runtime's, under the same ids (and config keys) as `mao`. */
+/** The optional built-ins `connectLocal` adds on top of the runtime's, under the same ids (and config keys) as `notre`. */
 const localCapabilities = ['models', 'agent-loop', 'instructions', 'memory'] as const
 type LocalCapability = (typeof localCapabilities)[number]
 
@@ -44,7 +44,7 @@ export interface LocalOptions {
   readonly capabilities?: ReadonlyArray<LocalCapability>
   /**
    * The `config` built-in as well (`config.*`, `profiles.*`): the settings registry covers every entry this connection
-   * boots, so `profiles.list` names the built-ins a profile switches and `mao`-style settings reads work in a full
+   * boots, so `profiles.list` names the built-ins a profile switches and `notre`-style settings reads work in a full
    * client (the TUI's Settings › Profile equivalent). Default false: a script pays for no settings registry.
    */
   readonly config?: boolean
@@ -62,7 +62,7 @@ export interface LocalOptions {
 
 const NoConfig = Schema.Struct({})
 
-/** The SDK's capability entries; ids match `mao`'s, so one `config.json` configures both. */
+/** The SDK's capability entries; ids match `notre`'s, so one `config.json` configures both. */
 const capabilityBuiltins = (options: LocalOptions): ReadonlyArray<BuiltinPlugin> => {
   const enabled = new Set<LocalCapability>(options.capabilities ?? localCapabilities)
   const scripted = options.scripted
@@ -116,7 +116,7 @@ const localRuntimeLayer = (options: LocalOptions = {}) => {
   const entries = [...builtinPlugins, pluginManagerBuiltin, ...capabilityBuiltins(options), ...(options.builtins ?? [])]
   return runtimeLayer(options.profile ?? 'local', {
     ...(options.project === undefined ? {} : { project: options.project }),
-    // `config` last, as in `mao`: its registry covers every entry before it.
+    // `config` last, as in `notre`: its registry covers every entry before it.
     builtins: options.config === true ? withConfigBuiltin(entries) : entries,
     pluginLoad: options.pluginLoad ?? 'off',
     ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
@@ -127,7 +127,7 @@ const localRuntimeLayer = (options: LocalOptions = {}) => {
 /**
  * The in-process channel: a runtime booted on the first call (not before), shared by every later call and closed by
  * `close`. Calls run as the installation's configured participant, scoped to the project, with a fresh correlation id,
- * exactly like `mao` commands. Boot failures (`InvalidConfig`, `SecretNotFound`) reject the first call, with a `hint`.
+ * exactly like `notre` commands. Boot failures (`InvalidConfig`, `SecretNotFound`) reject the first call, with a `hint`.
  */
 export const localConnection = (options: LocalOptions = {}): Connection => {
   const managed = ManagedRuntime.make(localRuntimeLayer(options))

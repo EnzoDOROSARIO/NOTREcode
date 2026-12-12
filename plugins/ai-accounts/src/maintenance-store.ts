@@ -86,7 +86,7 @@ export const maintenanceMigrations: ReadonlyArray<Migration> = [
 const storeFailure = (what: string) => () =>
   new MaintenanceStoreFailure({
     message: `could not ${what} in the maintenance tables`,
-    hint: 'Check that the maocode database is writable and migrated (mao doctor), then retry: nothing was changed by this failure.',
+    hint: 'Check that the maocode database is writable and migrated (notre doctor), then retry: nothing was changed by this failure.',
   })
 
 const GrantRow = Schema.Struct({

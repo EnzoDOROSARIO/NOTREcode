@@ -2,7 +2,7 @@ import { Effect, FileSystem, Path, PlatformError, Schema } from 'effect'
 import type { Plugin } from 'rolldown'
 
 /**
- * Every built-in plugin's `ui/` folder, embedded in the `mao` bundle the way `apps/web/dist` is: a plugin's UI files live
+ * Every built-in plugin's `ui/` folder, embedded in the `notre` bundle the way `apps/web/dist` is: a plugin's UI files live
  * next to its sources, and a compiled binary has no folder to read (its plugin root resolves inside `$bunfs`), so every
  * panel said "This view could not load". `apps/cli/build.ts` inlines this map as `packages/docklayout/src/embedded-ui.ts`,
  * which `serve-ui.ts` reads before the disk.
@@ -107,7 +107,7 @@ export const readUiFolders = (options: { readonly root: string }): Effect.Effect
  * the generated map. The rest of the graph is untouched.
  */
 export const uiAssetsPlugin = (assets: UiAssets): Plugin => ({
-  name: 'mao-plugin-ui',
+  name: 'notre-plugin-ui',
   load(id) {
     if (!id.replaceAll('\\', '/').endsWith('/packages/docklayout/src/embedded-ui.ts')) return null
     return `export const embeddedUi = ${JSON.stringify(assets.files)}\n`

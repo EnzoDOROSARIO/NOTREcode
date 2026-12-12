@@ -14,7 +14,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 const Listed = Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })) })
 
-/** The threads one home holds, as `mao threads list --json` prints them: the proof of what the thread is titled. */
+/** The threads one home holds, as `notre threads list --json` prints them: the proof of what the thread is titled. */
 const threadsOf = (dirs: { readonly home: string; readonly project: string }, env: Record<string, string>) =>
   Effect.gen(function* () {
     const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list', '--json'], env, terminal: true })
@@ -24,7 +24,7 @@ const threadsOf = (dirs: { readonly home: string; readonly project: string }, en
 
 describe.concurrent('chat --title', () => {
   live(
-    'mao chat new --title names the thread, not the first line of the message',
+    'notre chat new --title names the thread, not the first line of the message',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -73,7 +73,7 @@ describe.concurrent('chat --title', () => {
         const refused = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['chat', thread, 'more', '--title', 'x'], env })
         assert.isFalse(refused.success, refused.output)
         assert.strictEqual(refused.failure?.code, 'invalid_value')
-        assert.include(refused.failure?.hint ?? '', `mao threads rename ${thread}`)
+        assert.include(refused.failure?.hint ?? '', `notre threads rename ${thread}`)
         const threads = yield* threadsOf(dirs, env)
         assert.strictEqual(threads[0]?.title, 'first', 'the refused command renamed nothing')
       }),

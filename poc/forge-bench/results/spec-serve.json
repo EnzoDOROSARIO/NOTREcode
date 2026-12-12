@@ -13,14 +13,14 @@
   "variants": [
     {
       "name": "node-bundle",
-      "command": ["node", "/tmp/forge/out/baseline/mao.mjs"],
+      "command": ["node", "/tmp/forge/out/baseline/notre.mjs"],
       "env": {
         "NOTRECODE_HOME": "/tmp/forge/bench/home-a"
       }
     },
     {
       "name": "node+compile-cache",
-      "command": ["node", "/tmp/forge/out/baseline/mao.mjs"],
+      "command": ["node", "/tmp/forge/out/baseline/notre.mjs"],
       "env": {
         "NODE_COMPILE_CACHE": "/tmp/forge/bench/cc",
         "NOTRECODE_HOME": "/tmp/forge/bench/home-b"
@@ -28,7 +28,7 @@
     },
     {
       "name": "bun-bytecode",
-      "command": ["/tmp/forge/out/baseline/mao-bun-bytecode"],
+      "command": ["/tmp/forge/out/baseline/notre-bun-bytecode"],
       "env": {
         "NOTRECODE_HOME": "/tmp/forge/bench/home-c"
       }

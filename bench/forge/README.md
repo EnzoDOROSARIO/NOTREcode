@@ -3,17 +3,17 @@
 Run from the repository root on a macOS machine with Node, Bun and Hyperfine:
 
 ```sh
-node apps/cli/build.ts --out-dir /tmp/mao-forge-2026-11-28/baseline --no-binaries --no-web
+node apps/cli/build.ts --out-dir /tmp/notre-forge-2026-11-28/baseline --no-binaries --no-web
 node bench/forge/profile-build.ts \
   --profile minimal \
-  --baseline /tmp/mao-forge-2026-11-28/baseline \
-  --dist /tmp/mao-forge-2026-11-28/profile \
-  --work-dir /tmp/mao-forge-2026-11-28/profile-resolve
+  --baseline /tmp/notre-forge-2026-11-28/baseline \
+  --dist /tmp/notre-forge-2026-11-28/profile \
+  --work-dir /tmp/notre-forge-2026-11-28/profile-resolve
 node bench/forge/measure.ts \
   --profile minimal \
-  --dist /tmp/mao-forge-2026-11-28/baseline \
-  --profile-dist /tmp/mao-forge-2026-11-28/profile \
-  --work-dir /tmp/mao-forge-2026-11-28/measure \
+  --dist /tmp/notre-forge-2026-11-28/baseline \
+  --profile-dist /tmp/notre-forge-2026-11-28/profile \
+  --work-dir /tmp/notre-forge-2026-11-28/measure \
   --runs 10 --warmup 3 --settle-ms 3000 \
   --output bench/forge/results/forge-2026-11-28.json
 ```
@@ -32,19 +32,19 @@ the median of every phase. `--compare <dir>` measures a second bundle in the sam
 a machine that gets busier during the pass moves both medians by the same amount.
 
 ```sh
-node apps/cli/build.ts --no-web --out-dir /tmp/mao-f1f5/before
+node apps/cli/build.ts --no-web --out-dir /tmp/notre-f1f5/before
 # apply the change, build again
-node apps/cli/build.ts --no-web --out-dir /tmp/mao-f1f5/after
+node apps/cli/build.ts --no-web --out-dir /tmp/notre-f1f5/after
 node bench/forge/f1-f5/measure-boot.ts \
-  --dist /tmp/mao-f1f5/after --label after \
-  --compare /tmp/mao-f1f5/before --compare-label before \
+  --dist /tmp/notre-f1f5/after --label after \
+  --compare /tmp/notre-f1f5/before --compare-label before \
   --runs 15 --pin 0-3 \
   --output bench/forge/f1-f5/results/f1-f5-2026-11-28.json
 ```
 
 Measured 2026-11-28 on the Linux box (16 threads, Node v24.22.3), Node bundle only: Bun is not installed there, so the
 Bun bytecode binary F5 leaves untouched was not built. Cores 0-3 via `taskset`, 15 runs per command per variant, three
-warm-ups each, medians. Another session's `mao serve` held 3 cores for the whole pass (load average 15-30), so the wall
+warm-ups each, medians. Another session's `notre serve` held 3 cores for the whole pass (load average 15-30), so the wall
 medians are wider than the phase medians: read the phases for what a change did and the paired delta for what it is
 worth.
 
@@ -82,7 +82,7 @@ to `6beb359d` — so the delta is F5 alone and not a base that moved.
 ### macOS rerun, 2026-11-29 (this closes the plan's “macOS rerun of the table” row)
 
 Apple M16,1 (10 cores), macOS, Node v24.11.1; `taskset` does not exist on macOS, so these runs are **unpinned**
-(`--pin ''`) and the box was busy for the whole pass (load average 18-20, another session's `mao serve` and a
+(`--pin ''`) and the box was busy for the whole pass (load average 18-20, another session's `notre serve` and a
 `node` build held cores). That is why the wall numbers below are noisy and the phase medians are the signal.
 
 Both bundles were built at the **same base**, `cd2503aa`: `after` is that tree, `control` is that tree with the five F5

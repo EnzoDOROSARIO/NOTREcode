@@ -64,7 +64,7 @@ describe('the sessions screen', () => {
         )
 
         // A whole user home holding every harness's session files: the plugin reads this one, never the real `~`.
-        const sessionsHome = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-tui-sessions-home-' })
+        const sessionsHome = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-tui-sessions-home-' })
         yield* writeFixtureHome(sessionsHome)
 
         const home = yield* scratchHome(config)

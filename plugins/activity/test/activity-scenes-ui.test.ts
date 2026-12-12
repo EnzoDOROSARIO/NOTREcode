@@ -88,12 +88,12 @@ describe('the Activity panel from its scenes', () => {
     assert.deepStrictEqual(
       timeline.entries.map(entry => `${entry.id} ${entry.inspect === null ? 'no command' : entry.inspect}`),
       [
-        'run:run_7f3a mao runs show run_7f3a',
-        'decision:dec_5c1d mao traces list',
+        'run:run_7f3a notre runs show run_7f3a',
+        'decision:dec_5c1d notre traces list',
         'health:usage.record|the usage write failed health.list',
-        'trigger:trg_nightly mao triggers history trg_nightly',
-        'plugin:@maocode/skills@3 mao plugins history',
-        'session:srv_42 mao server history',
+        'trigger:trg_nightly notre triggers history trg_nightly',
+        'plugin:@maocode/skills@3 notre plugins history',
+        'session:srv_42 notre server history',
       ],
     )
   })
@@ -115,7 +115,7 @@ describe('the Activity panel from its scenes', () => {
         .click(Locator.attr('data-activity-toggle', 'run:run_7f3a'))
         .resolve(activityUrl.writing, undefined)
         .expect(Locator.attr('data-activity-inspect'))
-        .toHaveText('mao runs show run_7f3a')
+        .toHaveText('notre runs show run_7f3a')
     }),
   )
 

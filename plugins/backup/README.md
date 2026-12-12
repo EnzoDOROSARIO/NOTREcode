@@ -9,8 +9,8 @@ Back up a whole installation to one archive, and restore it.
 | `installation.restore`        | applies that plan after `confirm: true`; restoring this installation's own open database stages it and the runtime swaps it in at the next start                                                                |
 
 The runtime's `backup` built-in (on by default, free until called) loads this package and hands it the installation's
-home, data directory and database. CLI: `mao backup create [--out] [--artifacts]`, `mao backup preview <archive> [--home]`,
-`mao backup restore <archive> [--home] --yes`, generated from the exposures (`src/backup-plugin.ts`); Settings › Backup is
+home, data directory and database. CLI: `notre backup create [--out] [--artifacts]`, `notre backup preview <archive> [--home]`,
+`notre backup restore <archive> [--home] --yes`, generated from the exposures (`src/backup-plugin.ts`); Settings › Backup is
 the plugin's own island (`src/ui/backup.ts`).
 
 ## What one archive holds
@@ -22,7 +22,7 @@ runtime's own connection (consistent while runs write), then an allowlist: `home
 `home/{plugins,packs,skills}/`, `data/{config,plugin-history}/`, and `home/artifacts/` with `artifacts: true`.
 
 Never copied: `ai-accounts/` (official CLI logins hold credentials), `lkg/`, `cache/`, `backups/`, `processes/`, logs,
-symbolic links and `node_modules/` (reported in `skipped`; `mao plugins sync` reinstalls). Secret values are never on disk:
+symbolic links and `node_modules/` (reported in `skipped`; `notre plugins sync` reinstalls). Secret values are never on disk:
 config keeps `secret:ALIAS` and env var names.
 
 `installation.restorePreview` (query) and `installation.restore` verify every checksum before writing anything, then write
@@ -39,7 +39,7 @@ without the boot swap); a changed entry fails the checksum check before anything
 1. **Backups are built in memory.** The whole archive (database included) is held once compressed and once uncompressed,
    which [`test/backup-large.system.test.ts`](test/backup-large.system.test.ts) bounds from below: a home holding a 256 MB
    file is backed up and its restore previewed, each in a child capped at 96 MB. A streaming tar writer would lift that
-   ceiling. A restore into a home another process (`mao serve`) has open is not detected; stop it first. No scheduled
+   ceiling. A restore into a home another process (`notre serve`) has open is not detected; stop it first. No scheduled
    backups yet: a trigger calling `installation.backup` would do it.
 2. **The staged swap is the runtime's.** `installation.restore` writes `<sqlite>.restore`; the boot swaps it in before
    SQLite opens (`packages/runtime/src/backup-staged.ts`), because that step must run with this plugin off or absent. The

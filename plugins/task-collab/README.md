@@ -37,7 +37,7 @@ or forgets who did (see [the backlog README](../backlog/README.md#lifecycle)).
 `{ _tag: 'Reviewer', agent, model? }` (a `Review · task b:<id>` thread with the contributions, `agent.run … wait`; the
 answer must contain `VERDICT: PASS`).
 
-One `exposeTools` declaration: agent tools `tasks_*`, MCP tools, `mao tasks publish|list|get|claim|contribute|verify|
+One `exposeTools` declaration: agent tools `tasks_*`, MCP tools, `notre tasks publish|list|get|claim|contribute|verify|
 receipts|cancel`, web palette actions, and `@default` client exposure (cancel stays local). The web panel "Tasks" is a
 `contributeUi` `PanelKind` whose sandboxed frame ([ui/tasks.html](ui/tasks.html)) reads `tasks.list` and `tasks.get`.
 
@@ -66,7 +66,7 @@ Recorded CLI session: [apps/cli/artifacts/agents-send-tasks-session.txt](../../a
 | `leaseMinutes`    | 120     | A contributor's claim when `tasks.claim` names none. |
 | `maxContributors` | 4       | Per task when `tasks.publish` names none.            |
 
-Off by default, like the backlog it needs: `mao plugins enable backlog`, then `mao plugins enable task-collab`.
+Off by default, like the backlog it needs: `notre plugins enable backlog`, then `notre plugins enable task-collab`.
 
 ## Tests
 

@@ -390,7 +390,7 @@ describe('the header’s avatar stack is one control', () => {
       assert.strictEqual(stack.closest('button'), button, 'an avatar is part of the stack’s button, not a button of its own')
       assert.strictEqual(shown.querySelectorAll('button').length, 1, 'one hit area in the header')
       assert.notInclude(shown.textContent ?? '', '▾', 'no loose caret beside the avatars')
-      assert.include(stack.getAttribute('style') ?? '', 'var(--mao-color-success)')
+      assert.include(stack.getAttribute('style') ?? '', 'var(--notre-color-success)')
       assert.isNotNull(shown.querySelector('#presence-chip [data-shape="square"]'), 'an agent run is in the stack too (D3)')
       assert.notInclude(shown.textContent ?? '', 'watching', 'no "N watching" words in the header')
       assert.strictEqual(button.getAttribute('aria-expanded'), 'false')

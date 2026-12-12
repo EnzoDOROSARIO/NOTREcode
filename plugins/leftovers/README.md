@@ -55,7 +55,7 @@ folder. A kind the installation cannot list
 Every starter that leaves something behind records it with `leftovers.own` in `<home>/leftovers/owners.json`:
 `processes.start` and the verification scratch instance do it today — the first through the operation, the second through
 `makeOwners` when it has no kernel, and `processes.stop` or `down` drops the record again. Two starters write the row
-themselves, because each runs before it could have a kernel: the shared server daemon (`mao server run`) records the login
+themselves, because each runs before it could have a kernel: the shared server daemon (`notre server run`) records the login
 whose terminal started it, its own pid and the command line removal proves, and drops the row on the clean stop a drain
 is; the CLI test harness records every scratch home it makes (kind `scratch`, the test file vitest names and the worker's
 pid, a marker inside the root), so a home a crashed worker left behind is a leftover instead of an orphan. A record names

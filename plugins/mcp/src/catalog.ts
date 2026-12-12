@@ -28,10 +28,10 @@ export const defaultExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'messages.list' },
   { _tag: 'Tool', operation: 'runs.list' },
   { _tag: 'Tool', operation: 'runs.get' },
-  // `mao inbox` is the list: the bare word runs this read with its own flags (`--status all`), and its help still lists
-  // the verbs below it (`cli.default`). `mao inbox list` is the same read under its own name, `mao notifications list`
+  // `notre inbox` is the list: the bare word runs this read with its own flags (`--status all`), and its help still lists
+  // the verbs below it (`cli.default`). `notre inbox list` is the same read under its own name, `notre notifications list`
   // is the same rows under the notification center's own group (QA remote #8), and `i` is the letter the exposure claims
-  // for the group word the bare call already runs: `mao i` is `mao inbox`, so the shortcut is declared where the command is.
+  // for the group word the bare call already runs: `notre i` is `notre inbox`, so the shortcut is declared where the command is.
   {
     _tag: 'Tool',
     operation: 'inbox.list',
@@ -104,7 +104,7 @@ const toJson = Schema.decodeUnknownOption(Schema.Json)
  */
 const schemaByCodec = new WeakMap<Schema.Top, Schema.Json>()
 
-/** A JSON Schema 2020-12 document for one codec, shaped exactly like `mao ops describe` prints it. */
+/** A JSON Schema 2020-12 document for one codec, shaped exactly like `notre ops describe` prints it. */
 export const jsonSchemaOf = (codec: Schema.Top): Schema.Json => {
   const cached = schemaByCodec.get(codec)
   if (cached !== undefined) return cached

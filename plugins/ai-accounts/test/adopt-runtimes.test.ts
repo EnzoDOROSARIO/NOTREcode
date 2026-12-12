@@ -138,7 +138,7 @@ describe('adding a CLI account turns its runtime on and names the next step from
       const added = yield* kernel.invoke(accountsAdd, { id: 'claude-r', kind: 'claude', profileDir: '/home/me/.claude' })
       assert.deepStrictEqual(enabled, ['agent-runtimes'])
       assert.isTrue(added.runtimesEnabled)
-      assert.strictEqual(added.next, 'mao models list')
+      assert.strictEqual(added.next, 'notre models list')
     }),
   )
 
@@ -151,7 +151,7 @@ describe('adding a CLI account turns its runtime on and names the next step from
       const added = yield* kernel.invoke(accountsAdd, { id: 'codex-2', kind })
       assert.deepStrictEqual([enabled, probed], [[], []])
       assert.isFalse(added.runtimesEnabled)
-      assert.strictEqual(added.next, 'mao accounts login codex-2')
+      assert.strictEqual(added.next, 'notre accounts login codex-2')
     }),
   )
 })

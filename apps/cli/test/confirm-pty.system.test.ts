@@ -7,7 +7,7 @@ import { spawnPty } from './pty.ts'
 import { cli, platform } from './shared-server.ts'
 
 /**
- * A generated command whose opt-in is optional (`mao hosting export …`, `previewFirst`) on a terminal: it prints the
+ * A generated command whose opt-in is optional (`notre hosting export …`, `previewFirst`) on a terminal: it prints the
  * preview of what the confirmed call would do, asks, and writes only when the person agrees. `--yes` answers the
  * question, so it skips the prompt and previews nothing (plans/17-verification-debt.md T12).
  *
@@ -33,17 +33,17 @@ const write = (where: Scratch, file: string, text: string) =>
     yield* where.writeFile(path.join(where.home, file), text)
   })
 
-/** One `mao` command in this process on an installation, failing the test with what it printed when it fails. */
-const mao = (where: Scratch, args: ReadonlyArray<string>) =>
+/** One `notre` command in this process on an installation, failing the test with what it printed when it fails. */
+const notre = (where: Scratch, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const ran = yield* runMainIn({ args, home: where.home, project: where.project })
-    if (ran.exitCode !== 0) return yield* Effect.fail(new Error(`mao ${args.join(' ')} exited ${ran.exitCode}: ${ran.stderr.trim() || ran.stdout.trim()}`))
+    if (ran.exitCode !== 0) return yield* Effect.fail(new Error(`notre ${args.join(' ')} exited ${ran.exitCode}: ${ran.stderr.trim() || ran.stdout.trim()}`))
     return ran.stdout
   })
 
 const firstLine = (text: string) => text.trim().split('\n')[0] ?? ''
 
-/** The identity line `mao federation id` prints before the address it publishes. */
+/** The identity line `notre federation id` prints before the address it publishes. */
 const identityOf = (text: string) => text.split('\n').find(line => line.startsWith('did:key:')) ?? ''
 
 /** The `config.json` B boots with: the address it signs its host records at, which is why its port is fixed, not `--port 0`. */
@@ -54,7 +54,7 @@ const federated = (port: number) =>
     participant: { id: 'local', kind: 'human' },
   })
 
-/** `mao serve` on one installation, up once it printed the address peers dial, or the reason it never did. */
+/** `notre serve` on one installation, up once it printed the address peers dial, or the reason it never did. */
 const upServing = (where: Scratch) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -84,7 +84,7 @@ const upServing = (where: Scratch) =>
     const text = yield* Ref.get(seen)
     yield* handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore)
     const why = Option.isNone(settled) ? 'it stayed silent for 90 seconds' : 'it exited first'
-    return yield* Effect.fail(new Error(`mao serve never printed the address it bound: ${why}; saw: ${text.slice(-2000)}`))
+    return yield* Effect.fail(new Error(`notre serve never printed the address it bound: ${why}; saw: ${text.slice(-2000)}`))
   })
 
 /**
@@ -107,7 +107,7 @@ const serving = (where: Scratch) =>
         if (Option.isSome(up)) return { handle: up.value, port }
       }
       const seen = yield* Ref.get(refused)
-      return yield* Effect.fail(new Error(`mao serve never came up on any of ${attempts} ports:\n${seen.join('\n')}`))
+      return yield* Effect.fail(new Error(`notre serve never came up on any of ${attempts} ports:\n${seen.join('\n')}`))
     }),
     up => up.handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds')),
   )
@@ -133,7 +133,7 @@ const MessagePage = Schema.Struct({ messages: Schema.Array(Schema.Struct({ seq: 
 
 describe('a generated command that previews before it asks', () => {
   it.live(
-    'declining the preview of `mao hosting export` moves nothing; --yes asks nothing and hands the thread over once',
+    'declining the preview of `notre hosting export` moves nothing; --yes asks nothing and hands the thread over once',
     () =>
       Effect.gen(function* () {
         const a = yield* scratch
@@ -143,18 +143,18 @@ describe('a generated command that previews before it asks', () => {
         yield* write(a, 'config.json', JSON.stringify({ federation: { enabled: true } }))
         const { port } = yield* serving(b)
 
-        const identityA = identityOf(yield* mao(a, ['federation', 'id']))
-        const identityB = identityOf(yield* mao(b, ['federation', 'id']))
+        const identityA = identityOf(yield* notre(a, ['federation', 'id']))
+        const identityB = identityOf(yield* notre(b, ['federation', 'id']))
         assert.match(identityA, /^did:key:z/u)
         assert.notStrictEqual(identityA, identityB, 'two installations, two keys')
-        const thread = firstLine(yield* mao(a, ['threads', 'new', 'confirm pty']))
+        const thread = firstLine(yield* notre(a, ['threads', 'new', 'confirm pty']))
         assert.isNotEmpty(thread)
-        const resource = `mao://${identityA.slice('did:key:'.length)}/thread/${thread}`
-        yield* mao(a, ['op', 'run', 'messages.send', JSON.stringify({ thread: resource, parts: [{ _tag: 'Text', text: 'hello' }] })])
+        const resource = `notre://${identityA.slice('did:key:'.length)}/thread/${thread}`
+        yield* notre(a, ['op', 'run', 'messages.send', JSON.stringify({ thread: resource, parts: [{ _tag: 'Text', text: 'hello' }] })])
 
         const args = ['hosting', 'export', '--resource', resource, '--to.installation', identityB, '--to.url', `http://127.0.0.1:${port}`]
         assert.include(
-          yield* mao(a, ['op', 'run', 'resources.resolve', JSON.stringify({ resource })]),
+          yield* notre(a, ['op', 'run', 'resources.resolve', JSON.stringify({ resource })]),
           '"Local"',
           'the thread starts on the installation that hosts it',
         )
@@ -166,11 +166,11 @@ describe('a generated command that previews before it asks', () => {
         yield* declining.type('n')
         assert.isTrue(Option.isSome(yield* declining.exitWithin('60 seconds')), 'a declined preview ends the command')
         assert.include(
-          yield* mao(a, ['op', 'run', 'resources.resolve', JSON.stringify({ resource })]),
+          yield* notre(a, ['op', 'run', 'resources.resolve', JSON.stringify({ resource })]),
           '"Local"',
           'a declined preview writes nothing: the thread is still hosted here',
         )
-        assert.notInclude(yield* mao(b, ['threads', 'list']), thread, 'the target installation took nothing')
+        assert.notInclude(yield* notre(b, ['threads', 'list']), thread, 'the target installation took nothing')
         const seenDeclined = yield* declining.text()
         assert.include(seenDeclined, 'hosting.export was not called', 'the terminal says the call did not happen')
         assert.notInclude(seenDeclined, '"Exported"', 'nothing was handed over')
@@ -184,14 +184,14 @@ describe('a generated command that previews before it asks', () => {
         assert.notInclude(seenMoved, 'Continue?', '--yes never shows the prompt')
         assert.notInclude(seenMoved, '"Preview"', '--yes skips the preview it would have replaced')
         assert.include(
-          yield* mao(a, ['op', 'run', 'resources.resolve', JSON.stringify({ resource })]),
+          yield* notre(a, ['op', 'run', 'resources.resolve', JSON.stringify({ resource })]),
           '"Remote"',
           'the confirmed call moved the thread: the host record now names B',
         )
-        const onTarget = yield* mao(b, ['threads', 'list'])
+        const onTarget = yield* notre(b, ['threads', 'list'])
         assert.strictEqual(onTarget.split('\n').filter(line => line.includes(thread)).length, 1, 'the target stores the thread once')
         const page = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(MessagePage))(
-          yield* mao(b, ['op', 'run', 'messages.list', JSON.stringify({ thread: resource })]),
+          yield* notre(b, ['op', 'run', 'messages.list', JSON.stringify({ thread: resource })]),
         )
         assert.deepStrictEqual(
           page.messages.map(message => message.seq),
@@ -199,7 +199,7 @@ describe('a generated command that previews before it asks', () => {
           'the target stores each message once, in order',
         )
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    // Two installations and two terminals: `mao serve` boots every built-in from sources, and each of the ten commands
+    // Two installations and two terminals: `notre serve` boots every built-in from sources, and each of the ten commands
     // here boots its own runtime; 10 s covers one of them, not the sequence. A taken port costs a retry in seconds, so
     // what is left to wait for is the sequence itself.
     180_000,

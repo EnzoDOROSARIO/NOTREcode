@@ -75,12 +75,12 @@ const registered = (operationId: string) =>
 const pluginOff = (part: ToolkitPart, plugin: string, what: string): ToolkitGap => ({
   part,
   message: `${what} are unknown because the ${plugin} plugin is off.`,
-  hint: `Turn it on with \`mao plugins enable ${plugin}\` or in Settings › Plugins, then select Refresh.`,
+  hint: `Turn it on with \`notre plugins enable ${plugin}\` or in Settings › Plugins, then select Refresh.`,
 })
 
 const failed = (part: ToolkitPart, what: string, error: unknown): ToolkitGap => ({
   part,
-  ...explain(error, `Select Refresh; if ${what} still do not load, \`mao doctor\` names the failing plugin.`),
+  ...explain(error, `Select Refresh; if ${what} still do not load, \`notre doctor\` names the failing plugin.`),
 })
 
 interface PartRead<A> {
@@ -220,14 +220,14 @@ export const describeToolkit = Effect.fn('toolkit describe')(function* (request:
   if (!(yield* registered(agentTools.id)))
     return yield* new ToolkitUnavailable({
       message: 'No agent runs here: the agent-loop plugin is off, so no thread has an agent whose tools could be listed.',
-      hint: 'Turn it on with `mao plugins enable agent-loop` or in Settings › Plugins, then select Refresh.',
+      hint: 'Turn it on with `notre plugins enable agent-loop` or in Settings › Plugins, then select Refresh.',
     })
   const toolset = yield* kernel
     .invoke(agentTools, toolsInput(request))
     .pipe(
       Effect.mapError(
         error =>
-          new ToolkitUnavailable(explain(error, 'Check the thread id with `mao threads list` and the agent with `mao agents list`, then select Refresh.')),
+          new ToolkitUnavailable(explain(error, 'Check the thread id with `notre threads list` and the agent with `notre agents list`, then select Refresh.')),
       ),
     )
   const always = toolset.alwaysLoaded.map(ref => ({ operation: ref.operationId, offer: 'always' as const }))

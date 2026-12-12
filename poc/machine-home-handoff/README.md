@@ -101,5 +101,5 @@ With the CAS record, the release gate and the per-write fence: `4 passed (4)`.
 - **Memory and open sockets do not move.** A run parked at a completed boundary resumes; a model stream in flight cannot.
 - **The anchor is a single host.** Its own availability is the obvious next question (replicating the CAS record), and
   the PoC answers it by pausing both homes instead of guessing.
-- **Not wired to a channel.** No `mao` command, no tool, no web panel: production relocation needs those adapters
+- **Not wired to a channel.** No `notre` command, no tool, no web panel: production relocation needs those adapters
   (golden rule 3) and a plan decision before any of this leaves `poc/`.

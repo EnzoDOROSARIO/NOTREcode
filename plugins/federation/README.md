@@ -4,7 +4,7 @@ Federation for maocode: independent installations share individual threads, agen
 Effect 4.
 
 An installation keeps its own Ed25519 key, its own sqlite file, its own HTTP port and its own kernel. A thread is named
-`mao://<owner installation key>/thread/<thread id>`, so its id never depends on who currently hosts it. A participant of
+`notre://<owner installation key>/thread/<thread id>`, so its id never depends on who currently hosts it. A participant of
 another installation posts to that id; the federation plugin resolves the owner-signed host record, signs the request,
 and the host (the single writer) runs the same `messages.send` operation a local caller would.
 
@@ -31,22 +31,22 @@ Other plugins and apps import `contracts` only. `node` is the Node entry point; 
 | `hosting.export`      | mutation | Owner-only. A move takes the messages, the stored attachments the messages reference (bytes carried, re-stored on the target under their content hash and keeping their pinned or unpinned state) and the thread-scope settings; settings holding a `secret:` reference and credentials stay. Message parts and thread-setting values pass the redaction rules ([Redaction](#redaction)); the preview and `Exported` list `redacted` (rule → values changed), and `unredacted: true` (no default, passed in the input: `--input '{"unredacted":true}'`, since `--yes` only confirms) ships them as stored, only when the user asked. A setting the target does not know (its plugin is missing or older) is listed in the preview as **won’t move: unknown on target** and left here: the move still proceeds. Without `confirm` it moves nothing and returns a `Preview` (messages, attachments and bytes, settings, credential settings, unknown settings, revoked capabilities); `confirm: true` (CLI `--yes`) fences, pushes an owner-signed bundle, commits the redirect and returns `Exported` with the same `unknownSettings`. A target that cannot answer the pre-move probe (older federation, unreachable) gets every setting in the bundle and skips the keys it does not know at import. Views: `src/carry.ts`, `test/carry.test.ts`. |
 | `hosting.import`      | mutation | Becomes the host from an owner-signed bundle: verifies owner + target, adopts rows, keeps ids and seq.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `revocations.accept`  | mutation | Applies an owner-signed revocation on whichever installation currently hosts the resource.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `installation.info`   | query    | This installation's `did:key` and the URL it publishes in host records (`mao federation id`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `capabilities.list`   | query    | Capabilities another installation granted here, with operations, expiry and the current host (`mao threads remote list`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `installation.info`   | query    | This installation's `did:key` and the URL it publishes in host records (`notre federation id`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `capabilities.list`   | query    | Capabilities another installation granted here, with operations, expiry and the current host (`notre threads remote list`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 Sharing agents and workers, discovery, redaction and the cross-installation run (`src/sharing-contracts.ts`,
 `src/peer-contracts.ts`, impls in `src/sharing.ts`):
 
 | Operation                                                                             | Kind                    | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | ------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agents.share`                                                                        | mutation                | Signs a capability over `mao://<this>/agent/<agent>` for a peer did. `invoke` = describe + run + events; `observe` = describe + events. Returns the invitation and the did the agent acts as over federation.                                                                                                                                                                                                                                                                |
-| `workers.share`                                                                       | mutation                | Same over `mao://<this>/worker/<worker>` for a worker connected to this fleet coordinator. `invoke` = describe + run.                                                                                                                                                                                                                                                                                                                                                        |
+| `agents.share`                                                                        | mutation                | Signs a capability over `notre://<this>/agent/<agent>` for a peer did. `invoke` = describe + run + events; `observe` = describe + events. Returns the invitation and the did the agent acts as over federation.                                                                                                                                                                                                                                                              |
+| `workers.share`                                                                       | mutation                | Same over `notre://<this>/worker/<worker>` for a worker connected to this fleet coordinator. `invoke` = describe + run.                                                                                                                                                                                                                                                                                                                                                      |
 | `shares.list`                                                                         | query                   | Every grant issued here (thread, agent, worker), with grantee, operations, expiry and `revoked`.                                                                                                                                                                                                                                                                                                                                                                             |
 | `shares.revoke`                                                                       | mutation                | Revokes one grant by capability id (`capabilities.revoke` underneath); the host refuses the next call. Destructive mark; share again to reverse.                                                                                                                                                                                                                                                                                                                             |
 | `shares.audit`                                                                        | query                   | Newest-first trail: `granted`, `revoked`, and every peer call `allowed` / `denied` with the caller's did.                                                                                                                                                                                                                                                                                                                                                                    |
 | `peers.discover`                                                                      | mutation                | Asks a peer url, signed as the caller, what it shares with **this** caller (`peers.offers` on the peer); `accept: true` accepts every offer. A stranger sees an empty list.                                                                                                                                                                                                                                                                                                  |
 | `agents.remote.describe`                                                              | query                   | Description, model and participant did of a shared agent.                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `agents.remote.run`                                                                   | mutation                | Runs a shared agent on its owner: with `text` the owner opens a thread; with `thread` (one of the caller's `mao://` threads) the loop runs on the owner, the thread stays with the caller (VT1). Reply redacted.                                                                                                                                                                                                                                                             |
+| `agents.remote.run`                                                                   | mutation                | Runs a shared agent on its owner: with `text` the owner opens a thread; with `thread` (one of the caller's `notre://` threads) the loop runs on the owner, the thread stays with the caller (VT1). Reply redacted.                                                                                                                                                                                                                                                           |
 | `agents.remote.events`                                                                | subscription            | Streams the owner's agent events for a shared run, redacted: `Subscribed`, agent events, then `RunEnded` from the run journal.                                                                                                                                                                                                                                                                                                                                               |
 | `workers.remote.describe`                                                             | query                   | Platform, slots and tools of a shared worker, as its coordinator sees it now.                                                                                                                                                                                                                                                                                                                                                                                                |
 | `workers.remote.run`                                                                  | mutation                | Ships files with the call; the owner materializes them in a temp dir and runs the command through its own `fleet.run` on that worker. stdout/stderr redacted.                                                                                                                                                                                                                                                                                                                |
@@ -60,9 +60,9 @@ Sharing agents and workers, discovery, redaction and the cross-installation run 
 | `peers.thread.read`, `peers.thread.watch`, `peers.thread.act`, `peers.thread.approve` | internal                | The host side of a shared thread's runs: `runs.list` and `runs.get` for `peers.thread.read`, `runs.watch` and `agent.events` for `peers.thread.watch`, `agent.steer` and `agent.interrupt` for `peers.thread.act`, `runs.approve` and `runs.reject` for `peers.thread.approve`. Each needs the grant for the same thing on the thread (`messages.list`, `messages.watch`, `messages.send`); approving needs `peers.thread.approve`, which sharing a thread does not include. |
 
 Every `Tool` entry is marked with `exposeTools` (`src/exposures.ts`) only when the generation has `tools.exposed` (the
-mcp plugin), so it is an agent tool, an MCP tool, a generated `mao` command with a text render (`mao agents share`,
-`mao peers discover`, `mao shares list|revoke|audit`, `mao agents remote run`, `mao workers remote run`,
-`mao redaction preview`, …) and a palette action; recorded output in `apps/cli/artifacts/federation-*.txt`.
+mcp plugin), so it is an agent tool, an MCP tool, a generated `notre` command with a text render (`notre agents share`,
+`notre peers discover`, `notre shares list|revoke|audit`, `notre agents remote run`, `notre workers remote run`,
+`notre redaction preview`, …) and a palette action; recorded output in `apps/cli/artifacts/federation-*.txt`.
 
 `messages.send`, `messages.list` and `messages.watch` are not redefined: the plugin contributes a capability `admit`
 guard and a routing `impl` (strength `normal`, over `@maocode/threads`' `sqlite` impl) to those existing operations, so
@@ -73,7 +73,7 @@ The runs of a shared thread follow the thread: `runs.list`, `runs.get`, `runs.wa
 `agent.steer`, `agent.interrupt` and `agent.events` contribute an `around` (`band: 'outermost'`, so ahead of every other
 decorator) that forwards a remote id to the owner's `peers.thread.*` operation and answers in resource terms. The run,
 its journal, its budget and its approvals stay on the owner, and the caller's installation stores no run row for it. A
-remote run id is `mao://<owner>/thread/<thread>/run/<runId>`: the thread it names is the grant that authorizes the call.
+remote run id is `notre://<owner>/thread/<thread>/run/<runId>`: the thread it names is the grant that authorizes the call.
 The owner checks that the run it is asked about belongs to that thread, runs the real operation as the peer participant
 (so its own membership, budget and approval guards decide) and refuses a run of another thread with `OperationDenied`.
 `threads.watch` is not routed yet: a shared thread's list of runs comes from `runs.list` on it.
@@ -114,7 +114,7 @@ From then on that participant calls `messages.send` / `messages.list` / `message
 
 `threads.list` on the grantee's installation also returns the threads the calling participant holds a `messages.list`
 capability for, in the same `(updatedAt desc, id desc)` page as the local ones. A remote row keeps the owner-keyed
-`mao://…/thread/…` id (what `threads.get` already answers with) and has `project: null`: the project is the owner's.
+`notre://…/thread/…` id (what `threads.get` already answers with) and has `project: null`: the project is the owner's.
 Paging uses the local store's own keyset cursor, so `next` walks local and remote rows with one cursor. The finalize sits
 in the `outermost` band, after `@maocode/members`' `policy` filter, so it cannot hand out a row another plugin dropped;
 it never fails the list (a failure logs a warning and returns the local page), and a peer request never gets remote rows.
@@ -162,42 +162,42 @@ It ensures the installation key (created on first boot, in `data/notrecode.sqlit
 server profile mounts `makeFederationApp` **on the transport's own address** — `/federation/call|watch|import|revoke`
 before the transport sees the request. `federation.publicUrl` is the URL peers dial; without it the address is
 `http://server.host:server.port`, so a dynamic port or a `0.0.0.0` bind is rejected at boot with that hint. A local
-`mao` command still loads the plugin (same key, same database), which is how invitations are granted offline.
+`notre` command still loads the plugin (same key, same database), which is how invitations are granted offline.
 
-Then, with `mao serve` running on both installations:
+Then, with `notre serve` running on both installations:
 
-1. On B: `mao op run identities.ensure '{"name":"bob"}'` creates bob's participant key; set
+1. On B: `notre op run identities.ensure '{"name":"bob"}'` creates bob's participant key; set
    `participant: { "id": "<bob did>", "kind": "human" }` in B's config so local calls run as bob.
-2. On A: `mao federation id` prints A's installation did (also `mao://` resource prefix).
-3. On A: `mao threads new "design review"`, then `mao share <thread id> --with <bob did>` prints the invitation JSON.
-4. On B: `mao accept '<invitation>'`, then `mao threads remote list` shows the resource and its host.
-5. B calls `messages.send` / `messages.list` with the owner-keyed `mao://…` id (`mao op run messages.send '{"thread":"mao://…","parts":[…]}'`);
+2. On A: `notre federation id` prints A's installation did (also `notre://` resource prefix).
+3. On A: `notre threads new "design review"`, then `notre share <thread id> --with <bob did>` prints the invitation JSON.
+4. On B: `notre accept '<invitation>'`, then `notre threads remote list` shows the resource and its host.
+5. B calls `messages.send` / `messages.list` with the owner-keyed `notre://…` id (`notre op run messages.send '{"thread":"notre://…","parts":[…]}'`);
    A remains the single writer and B stores no message rows. `capabilities.revoke` on A cuts B off from the next call.
 
 ### Sharing an agent or a worker
 
-1. On A: `mao agents share default --with <bob did> --scope invoke` (or `mao workers share a-worker …` with `mao serve`
+1. On A: `notre agents share default --with <bob did> --scope invoke` (or `notre workers share a-worker …` with `notre serve`
    hosting the fleet). The grant is a normal signed capability over an owner-keyed `agent` / `worker` resource.
-2. On B: `mao peers discover <A url> --accept` lists what A shares with bob and accepts it; nothing travels by chat.
-3. On B: `mao agents remote run mao://<A>/agent/default --text '…'` — A runs `agent.run` as the agent's own participant
+2. On B: `notre peers discover <A url> --accept` lists what A shares with bob and accepts it; nothing travels by chat.
+3. On B: `notre agents remote run notre://<A>/agent/default --text '…'` — A runs `agent.run` as the agent's own participant
    (`agent:<name>` on behalf of bob), so **A's** model accounts, tools, workspace, approval guards and budgets apply;
    only the redacted reply and events come back. A run parked on an approval returns `waitingApproval`; bob follows it
    with `agents.remote.events` until A's owner approves.
-4. VT1, the loop on another machine for my thread: `agents.remote.run { agent, thread: mao://<B>/thread/<id> }` from B
+4. VT1, the loop on another machine for my thread: `agents.remote.run { agent, thread: notre://<B>/thread/<id> }` from B
    grants the agent's did that thread for an hour, then A runs the loop; every read and write of the thread goes back to
    B over federation, so B's database holds every message and A's holds none.
 5. VT2, edit here, test there: `federation.spread { workspace, edits, command, workers: [B's, C's] }` is one `runs` run
    with activities `edit`, `test:0`, `test:1`; each test activity ships the edited workspace (text files, bounded 8 MB,
    `node_modules`/`.git`/`.jj`/`dist` skipped) to a shared worker.
-6. `mao shares list`, `mao shares audit`, `mao shares revoke <id>` on the owner. Revocation is checked on every call; an
+6. `notre shares list`, `notre shares audit`, `notre shares revoke <id>` on the owner. Revocation is checked on every call; an
    in-flight run finishes.
 
 ### Runs, approvals and steering of a shared thread
 
-A thread shared with `mao share` also carries its runs: nothing is copied, the owner keeps running and journaling them.
+A thread shared with `notre share` also carries its runs: nothing is copied, the owner keeps running and journaling them.
 
-1. On B, `runs.list { threadId: mao://<A>/thread/<id> }` answers A's runs of that thread; each `runId` is
-   `mao://<A>/thread/<id>/run/<runId>` and each `threadId` is the resource id.
+1. On B, `runs.list { threadId: notre://<A>/thread/<id> }` answers A's runs of that thread; each `runId` is
+   `notre://<A>/thread/<id>/run/<runId>` and each `threadId` is the resource id.
 2. Follow one with `runs.get` and `runs.watch` on that run id; a parked turn reports `waitingApproval` with its
    `pendingApproval`, exactly as it does on A.
 3. `runs.approve` / `runs.reject` need `peers.thread.approve` in the grant (ask A for it: sharing a thread does not
@@ -208,7 +208,7 @@ A thread shared with `mao share` also carries its runs: nothing is copied, the o
 5. A's own guards still decide: a run of another thread is refused (`the run belongs to another thread`), and with the
    members plugin loaded a peer that is no member of the thread's organization is refused as any other caller would be.
 
-The grant a plain `mao share` issues already carries the first three: `peers.thread.read` rides `messages.list`,
+The grant a plain `notre share` issues already carries the first three: `peers.thread.read` rides `messages.list`,
 `peers.thread.watch` rides `messages.watch` and `peers.thread.act` rides `messages.send`, so reading, watching and
 steering a shared thread needs nothing extra. Only `peers.thread.approve` is a name of its own: grant it explicitly with
 `capabilities.grant` (`operations: ['messages.send', 'messages.list', 'messages.watch', 'peers.thread.approve']`) when
@@ -221,7 +221,7 @@ Everything leaving the installation over federation passes the redaction rules, 
 request (before it is signed, so the peer never stores it), every answer and every streamed element of the peer app,
 remote agent replies and remote command output. Settings: `federation.redaction` in the installation file
 (`{ enabled?, rules?, extraRules? }`); default on with `Secrets` and `Paths` (the home directory → `~`). `Env { names }`
-redacts the values of named environment variables, `Pattern { name, pattern }` any regex (marker `[redacted:<name>]` unless `replacement` says otherwise). `mao redaction preview '<text>'`
+redacts the values of named environment variables, `Pattern { name, pattern }` any regex (marker `[redacted:<name>]` unless `replacement` says otherwise). `notre redaction preview '<text>'`
 shows what fires. Signatures are not rewritten. Redaction is a floor for accidents, not a guarantee: a secret in an
 unknown shape crosses.
 
@@ -254,7 +254,7 @@ too.
    did:key ids (`did:key:z6Mk…`, multibase base58btc + multicodec `0xed01`). Verification needs no directory and no
    network. Seeds are 32 bytes in the installation's `identities` table, written through
    `migrate({ plugin: 'federation' })` from `@maocode/storage-sqlite`.
-2. **Owner-keyed resource ids.** `mao://<owner key>/thread/<id>` embeds the owner's public key. A host record only
+2. **Owner-keyed resource ids.** `notre://<owner key>/thread/<id>` embeds the owner's public key. A host record only
    redirects a resource if the owner key signed it; a forged record is `InvalidRecord`. Moving changes the host record,
    never the resource id.
 3. **Signed capabilities.** `{resource, issuer, grantee, operations, expiresAt}` signed by the owner. The host verifies:
@@ -357,14 +357,14 @@ installations with separate temp sqlite files and loopback ports (no mocks).
   `agent.steer` posts as the peer and `agent.interrupt` cancels there, a run of another thread is refused, and the host's
   members plugin refuses a peer that is no member; `agent.events` on the resource id is answered by the host rather than
   served locally.
-- `acceptance/test/10-two-installations-share-thread.test.ts` — two `mao serve` processes share a thread, an agent and a
-  worker through the real CLI (`mao agents share`, `mao workers share`, `mao peers discover --accept`,
-  `mao agents remote run`, `workers.remote.run`), planted key redacted, revocation holds; records the CLI samples with
+- `acceptance/test/10-two-installations-share-thread.test.ts` — two `notre serve` processes share a thread, an agent and a
+  worker through the real CLI (`notre agents share`, `notre workers share`, `notre peers discover --accept`,
+  `notre agents remote run`, `workers.remote.run`), planted key redacted, revocation holds; records the CLI samples with
   `NOTRECODE_SCREENSHOTS=1`.
 - `test/identities.test.ts` — did:key sign/verify/restore, tamper rejection, resource id round-trip and malformed ids,
   exact allowlist and grant schema, installation and participant keys stable across restarts of the same database.
 - `test/remote-list.test.ts` — the pure page merge (three local + two remote rows over the keyset cursor, a cursor whose id
-  is a `mao://…` resource, archived remote rows hidden unless asked); then B lists A's shared thread beside its own two,
+  is a `notre://…` resource, archived remote rows hidden unless asked); then B lists A's shared thread beside its own two,
   a second list inside the TTL makes no peer call (A's audit shows exactly one `threads.get`), another participant key on
   B sees nothing, and a cached row survives its owner shutting down.
 
@@ -391,7 +391,7 @@ installations with separate temp sqlite files and loopback ports (no mocks).
 7. Participant and installation seeds are stored unencrypted in sqlite; no key rotation, recovery or hardware-backed
    keys.
 8. Only `messages.*` is location-transparent. `threads.create/get/rename/archive` stay local; a shared thread shows up
-   in `threads.list` (cached and merged, see _Remote threads in the list_), and `mao threads remote list` reads the held
+   in `threads.list` (cached and merged, see _Remote threads in the list_), and `notre threads remote list` reads the held
    capabilities instead. Discovery is
    by grant and by url (`peers.discover`); the public half is the [`discovery`](../discovery/README.md) plugin (opt-in
    signed entries with a TTL and revocation, searched over `peers.ask`), not a directory: there is still no public

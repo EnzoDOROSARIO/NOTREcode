@@ -98,7 +98,7 @@ const failureOf = (wire: WireError): ExternalAgentFailure | RemoteTurnNotDispatc
         workerId: absent.value.workerId,
         live: [...absent.value.live],
         message: `the account this turn runs as lives on worker ${absent.value.workerId}, which is not connected: the turn never started there`,
-        hint: `Connect that worker (\`mao worker join <url> --token <token>\` on the machine; fleet.workers lists the ones connected${absent.value.live.length === 0 ? ', and none is now' : `: ${absent.value.live.join(', ')}`}), or let the turn run as an account that lives elsewhere (accounts.list shows where each profile is). The turn started nothing, so retrying it repeats no work.`,
+        hint: `Connect that worker (\`notre worker join <url> --token <token>\` on the machine; fleet.workers lists the ones connected${absent.value.live.length === 0 ? ', and none is now' : `: ${absent.value.live.join(', ')}`}), or let the turn run as an account that lives elsewhere (accounts.list shows where each profile is). The turn started nothing, so retrying it repeats no work.`,
       })
     const inner = decodeInner(wire.error)
     if (inner._tag === 'Some')
@@ -115,7 +115,7 @@ const failureOf = (wire: WireError): ExternalAgentFailure | RemoteTurnNotDispatc
 
 const frameUnderstood = new ExternalAgentFailure({
   message: 'the worker streamed a frame this runtime does not understand',
-  hint: 'Upgrade maocode on this machine and on the worker (`mao upgrade`) so both speak the same fleet protocol, then retry agent.run.',
+  hint: 'Upgrade maocode on this machine and on the worker (`notre upgrade`) so both speak the same fleet protocol, then retry agent.run.',
 })
 
 const decodeEvent = Schema.decodeUnknownEffect(Schema.toCodecJson(FleetExecEvent))

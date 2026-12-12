@@ -200,7 +200,7 @@ export const runSharded = Effect.fn('fleet run-sharded')(function* <E = never, R
       const exhausted = () =>
         new PlacementFailed({
           message: `every synced worker was lost and no eligible replacement joined within ${Math.round(waitMs / 1_000)} s, so shard(s) ${pendingShards().join(', ')} still have to run`,
-          hint: `${recoverReadonlyTestsEnv}=1 keeps this run off this machine instead of running a lost shard here. Start a worker that can run the tests (\`mao worker join <url> --token <token>\`), then \`mao runs retry <runId>\` resumes the run at the pending shards without rerunning the committed ones.`,
+          hint: `${recoverReadonlyTestsEnv}=1 keeps this run off this machine instead of running a lost shard here. Start a worker that can run the tests (\`notre worker join <url> --token <token>\`), then \`notre runs retry <runId>\` resumes the run at the pending shards without rerunning the committed ones.`,
         })
 
       const roundWorkers = syncs.map(sync => sync.workerId)
@@ -231,7 +231,7 @@ export const runSharded = Effect.fn('fleet run-sharded')(function* <E = never, R
       if (leftoverFiles.length > 0 && input.arch !== undefined)
         return yield* new PlacementFailed({
           message: `shard(s) ${leftovers.map(shard => shard.index).join(', ')} need ${input.arch}, and no ${input.arch} worker is left to run them`,
-          hint: `Join a ${input.arch} machine (\`mao worker join <url> --token <token>\`) and retry, or drop arch to let these shards run on any architecture.`,
+          hint: `Join a ${input.arch} machine (\`notre worker join <url> --token <token>\`) and retry, or drop arch to let these shards run on any architecture.`,
         })
       const localResults =
         leftovers.length === 0

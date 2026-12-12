@@ -29,8 +29,8 @@ describe('discord gateway session', () => {
         assert.strictEqual(identify.op, 2)
         assert.deepInclude(identify.d, { token: 'test-bot-token', intents: mirrorIntents })
         assert.strictEqual(mirrorIntents, 1 + 512 + 32_768, 'guilds, guild messages and message content, nothing more')
-        yield* gateway.dispatch({ t: 'READY', s: 1, d: { user: { id: 'bot-1', username: 'maobot' } } })
-        assert.strictEqual(yield* Queue.take(ready), 'maobot')
+        yield* gateway.dispatch({ t: 'READY', s: 1, d: { user: { id: 'bot-1', username: 'notrebot' } } })
+        assert.strictEqual(yield* Queue.take(ready), 'notrebot')
         const beat = yield* gateway.next
         assert.deepStrictEqual(beat, { op: 1, d: 1 })
       }),
@@ -46,7 +46,7 @@ describe('discord gateway session', () => {
         yield* gateway.dispatch({
           t: 'MESSAGE_CREATE',
           s: 2,
-          d: messageCreate({ id: 'm-bot', channel: 't-1', content: 'echo', author: { id: 'bot-1', username: 'maobot', bot: true } }),
+          d: messageCreate({ id: 'm-bot', channel: 't-1', content: 'echo', author: { id: 'bot-1', username: 'notrebot', bot: true } }),
         })
         yield* gateway.dispatch({ t: 'MESSAGE_CREATE', s: 3, d: messageCreate({ id: 'm-hook', channel: 't-1', content: 'hook', webhook: 'w-1' }) })
         yield* gateway.dispatch({ t: 'MESSAGE_CREATE', s: 4, d: messageCreate({ id: 'm-pin', channel: 't-1', content: '', type: 6 }) })

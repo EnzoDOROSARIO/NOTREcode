@@ -115,16 +115,16 @@ export const operationsContracts = defineOperation({
   error: ResolutionError,
 })
 
-/** What `serve.restart` answers in a process that runs no `mao serve`: the command that asks the one that does. */
+/** What `serve.restart` answers in a process that runs no `notre serve`: the command that asks the one that does. */
 const noServerHere = new ServeRestartFailed({
-  message: 'this process runs no `mao serve`, so it has no server to restart',
-  hint: 'Run `mao serve --restart`: it asks the `mao serve` this home runs; start one with `mao serve` if none is running.',
+  message: 'this process runs no `notre serve`, so it has no server to restart',
+  hint: 'Run `notre serve --restart`: it asks the `notre serve` this home runs; start one with `notre serve` if none is running.',
 })
 
 /**
- * The runtime's own plugin; always loaded, like the plugin host's. `restart` is the `mao serve` process's own successor
+ * The runtime's own plugin; always loaded, like the plugin host's. `restart` is the `notre serve` process's own successor
  * start (`apps/cli/src/serve-handoff.ts`): `serve.restart` is defined here in every process, so a run's pinned plugin
- * identity is the same in `mao serve` and in a one-shot command that approves it.
+ * identity is the same in `notre serve` and in a one-shot command that approves it.
  */
 export const runtimePlugin = (
   info: Ref.Ref<RuntimeInfo>,
@@ -180,7 +180,7 @@ export const runtimePlugin = (
               new NotificationAudienceUnsupported({
                 audience: request.audience._tag,
                 message: `no loaded plugin decides the ${request.audience._tag} audience`,
-                hint: 'Turn on members (Owner, Thread, Participant, Caller) with `mao plugins enable members`, or team (Team) with `mao plugins enable team`: an audience is a selector, never a broadcast.',
+                hint: 'Turn on members (Owner, Thread, Participant, Caller) with `notre plugins enable members`, or team (Team) with `notre plugins enable team`: an audience is a selector, never a broadcast.',
               }),
             ),
         }),
@@ -270,7 +270,7 @@ export const runtimePlugin = (
                 error =>
                   new OwnerTokenFailure({
                     reason: `the owner token could not be written: ${error instanceof Error ? error.message : String(error)}`,
-                    hint: 'Check that NOTRECODE_HOME is readable and writable, then run `mao serve` again or `mao setup`.',
+                    hint: 'Check that NOTRECODE_HOME is readable and writable, then run `notre serve` again or `notre setup`.',
                   }),
               ),
             ),

@@ -18,7 +18,7 @@ const byId = (id: string) => Locator.attr('id', id)
 
 const exported: Exported = {
   json: '{"format":"maocode.config"}',
-  share: 'mao1.abc',
+  share: 'notre1.abc',
   bytes: 812,
   settings: 3,
   secrets: ['CLI_TOKEN'],
@@ -58,7 +58,7 @@ describe('Export and import on Effect UI', () => {
         .expect(Locator.attr('data-portable-skipped', 'packs'))
         .toHaveText('Left out packs: plugin-manager is off here.')
         .click(byId('portable-copy'))
-        .expectExact(CopyShare.make({ text: 'mao1.abc' }))
+        .expectExact(CopyShare.make({ text: 'notre1.abc' }))
         .resolve(CopyShare, PortableMessage.Copied({ ok: true }))
         .expect(byId('portable-copy'))
         .toHaveText('Copied')
@@ -68,9 +68,9 @@ describe('Export and import on Effect UI', () => {
   it.effect('scene: an import previews every part, an unticked section is left out, and only Apply writes', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PortableNoDeps, {})
-      s.type(byId('portable-import-text'), 'mao1.abc')
+      s.type(byId('portable-import-text'), 'notre1.abc')
         .click(byId('portable-preview-run'))
-        .expectExact(ImportSetup.make({ text: 'mao1.abc', apply: false, sections: null }))
+        .expectExact(ImportSetup.make({ text: 'notre1.abc', apply: false, sections: null }))
         .resolve(ImportSetup, PortableMessage.Previewed({ preview }))
         .expect(byId('portable-preview-settings'))
         .toHaveText('set server.port = 8080 [installation]')
@@ -84,7 +84,7 @@ describe('Export and import on Effect UI', () => {
         .expect(byId('portable-apply'))
         .toHaveText('Apply 3 changes')
         .click(byId('portable-apply'))
-        .expectExact(ImportSetup.make({ text: 'mao1.abc', apply: true, sections: ['layouts', 'compositions'] }))
+        .expectExact(ImportSetup.make({ text: 'notre1.abc', apply: true, sections: ['layouts', 'compositions'] }))
         .resolve(ImportSetup, PortableMessage.Previewed({ preview: { ...preview, applied: true, hint: 'Wrote 2 changes.' } }))
         .expect(byId('portable-apply'))
         .toBeAbsent()

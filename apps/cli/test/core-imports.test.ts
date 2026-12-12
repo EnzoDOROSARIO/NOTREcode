@@ -99,7 +99,7 @@ describe('the turn context', () => {
       assert.deepStrictEqual(
         [...contextVariables],
         [...pluginContextVariables],
-        'the two lists drifted: `mao status` would report a variable no shell call exports, or miss one it does',
+        'the two lists drifted: `notre status` would report a variable no shell call exports, or miss one it does',
       )
     }).pipe(Effect.provide(NodeServices.layer)),
   )

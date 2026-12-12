@@ -3,11 +3,11 @@ import { servingDecision } from '../src/serve-decision.ts'
 import { relationOf } from '../src/shared-server/build-id.ts'
 
 /**
- * What one `mao serve` does with the server its home already runs (owner, 2026-12-11): the same build is opened (address
+ * What one `notre serve` does with the server its home already runs (owner, 2026-12-11): the same build is opened (address
  * and a one-use link), any other build is replaced through the zero-downtime takeover, older or newer alike, and
  * `--restart` replaces even the same build (the one case with no automatic trigger: a wedged server).
  */
-describe('mao serve on a home that already serves', () => {
+describe('notre serve on a home that already serves', () => {
   it('opens the same build', () => {
     assert.strictEqual(servingDecision({ relation: 'same', restart: false }), 'open')
   })

@@ -65,7 +65,7 @@ describe('integration queue parked event (real jj)', () => {
         assert.strictEqual(data.check, 'no-bad')
         assert.include(data.firstLine, 'no-bad', 'the one line an automation reads says what failed')
         assert.isAtMost(data.firstLine.length, 500)
-        assert.notInclude(JSON.stringify(data), 'mao integrations enqueue', 'the recovery body stays in the thread message')
+        assert.notInclude(JSON.stringify(data), 'notre integrations enqueue', 'the recovery body stays in the thread message')
       }).pipe(Effect.provide(platform)),
     60_000,
   )

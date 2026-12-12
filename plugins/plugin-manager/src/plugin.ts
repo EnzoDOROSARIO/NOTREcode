@@ -121,7 +121,7 @@ const exposures = exposeTools({
           { when: '{core|yes:x}', lines: ['{id} is a core plugin: it cannot be turned off'] },
           {
             when: '{turnsOff|join:, }',
-            lines: ['turns off with it: {turnsOff|join:, }', '`mao plugins disable {id} --with-dependents` turns them off together'],
+            lines: ['turns off with it: {turnsOff|join:, }', '`notre plugins disable {id} --with-dependents` turns them off together'],
           },
           { when: '{degrades|join:, }', lines: ['loses a feature: {degrades|join:, }'] },
           { each: 'ui', empty: 'no UI disappears', lines: ['  ui {plugin}: {kind} {title}[[ in {slot}]]'] },
@@ -221,7 +221,7 @@ const exposures = exposeTools({
       render: {
         _tag: 'Text' as const,
         lines: [
-          { when: '{screen}', lines: ['setup resumes at {screen}, on the web or with `mao setup`'] },
+          { when: '{screen}', lines: ['setup resumes at {screen}, on the web or with `notre setup`'] },
           { when: '{screen|missing:x}', lines: ['setup finished: the place is forgotten'] },
         ],
       },
@@ -229,7 +229,7 @@ const exposures = exposeTools({
     {
       _tag: 'Tool' as const,
       operation: onboardingExplainRepo.id,
-      render: { _tag: 'Text' as const, lines: ['started {title} as thread {id} (run {runId}); follow it with `mao threads tail {id}`'] },
+      render: { _tag: 'Text' as const, lines: ['started {title} as thread {id} (run {runId}); follow it with `notre threads tail {id}`'] },
     },
     {
       _tag: 'Tool' as const,
@@ -282,7 +282,7 @@ const exposures = exposeTools({
             empty: 'Nothing left to recommend: every recommended plugin is on.',
             lines: ['{kind|map:index=+,*=○} {name|pad:24} {pitch|brief:96}'],
           },
-          { status: '{decided|map:true=answered,*=not answered yet: mao setup}' },
+          { status: '{decided|map:true=answered,*=not answered yet: notre setup}' },
         ],
       },
     },
@@ -361,7 +361,7 @@ const exposures = exposeTools({
           { when: '{checkout|present:x}', lines: ['{behind} new revision(s)[[ · {files} files changed]][[ · fetched {fetchedAt|time}]]'] },
           { each: 'incoming', lines: ['  {short} {subject|brief:72} — {author}'] },
           { when: '{blocked|present:x}', lines: ['{blocked}'] },
-          { when: '{canApply|yes:x}', lines: ['`mao installation update --confirm` brings the checkout onto them.'] },
+          { when: '{canApply|yes:x}', lines: ['`notre installation update --confirm` brings the checkout onto them.'] },
         ],
       },
     })),
@@ -552,12 +552,12 @@ export const makePluginManagerPlugin = (options: {
                 const created = yield* scaffold({ input, directory, testTimeout: '120 seconds' })
                 // Isolated with what the manifest declares unless the caller explicitly passes `trusted`.
                 const grant = input.grant ?? Grants.requestedOf(yield* Sources.readManifest(created.directory))
-                const install = ['mao plugins install', created.directory, ...grant.map(token => `--grant ${token}`)].join(' ')
+                const install = ['notre plugins install', created.directory, ...grant.map(token => `--grant ${token}`)].join(' ')
                 const testsPassed = created.tests?.passed === true || input.test === false
                 const activated = input.activate === true && testsPassed ? yield* manager.install({ source: created.directory, grant }) : null
                 const next =
                   activated !== null
-                    ? `Live: try \`mao ops run ${created.operation} '{"name":"Ada"}'\`; after editing, \`mao plugins update ${input.id}\`.`
+                    ? `Live: try \`notre ops run ${created.operation} '{"name":"Ada"}'\`; after editing, \`notre plugins update ${input.id}\`.`
                     : created.tests !== null && !created.tests.passed
                       ? `Tests failed: fix the files under ${created.directory}, re-run them (\`${created.tests.command.join(' ')}\`), then activate with \`${install}\`.`
                       : `Edit the files, then activate with \`${install}\` (or call plugins.create again with activate: true for a new plugin).`

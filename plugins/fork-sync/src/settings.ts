@@ -12,7 +12,7 @@ export const ForkSyncOptions = Schema.Struct({
     description: 'The remote that names upstream maocode in the checkout. Default `upstream`; a clone of upstream itself follows `origin`.',
   }),
   upstreamUrl: Schema.optionalKey(Schema.String).annotate({
-    description: `Where upstream maocode lives, added as the upstream remote by the first \`mao fork fetch\` when the checkout has none. Default \`${canonicalUpstream}\`.`,
+    description: `Where upstream maocode lives, added as the upstream remote by the first \`notre fork fetch\` when the checkout has none. Default \`${canonicalUpstream}\`.`,
   }),
   branch: Schema.optionalKey(Schema.String).annotate({ description: 'The upstream branch to follow. Default `main`.' }),
   suggestOnRelease: Schema.optionalKey(Schema.Boolean).annotate({

@@ -19,7 +19,7 @@ export interface InhibitorHandle {
 }
 
 /**
- * Why a hold could not start, as `keepAwake.status` and `mao doctor` report it. A missing tool is never a warning on a
+ * Why a hold could not start, as `keepAwake.status` and `notre doctor` report it. A missing tool is never a warning on a
  * one-shot command's stderr: the work it was protecting still runs, and the person finds the fix here.
  */
 export interface InhibitorUnavailable {
@@ -40,7 +40,7 @@ export interface SleepInhibitorShape {
   readonly unavailable: Effect.Effect<Option.Option<InhibitorUnavailable>>
   /**
    * Holds one assertion for as long as the returned handle lives. A missing tool never fails the call: it records what
-   * went wrong for the status and `mao doctor`, and answers a handle that holds nothing, so the work it was protecting
+   * went wrong for the status and `notre doctor`, and answers a handle that holds nothing, so the work it was protecting
    * still runs.
    */
   readonly hold: (request: InhibitorRequest) => Effect.Effect<InhibitorHandle>
@@ -200,7 +200,7 @@ export const systemInhibitorLayer = (options: { readonly commands?: InhibitorCom
 
       /**
        * Keeps the reason in the status, and logs it below the default level: a command that answered its turn must not
-       * print a warning about an optional tool. `mao doctor` and `keepAwake.status` report it with the fix.
+       * print a warning about an optional tool. `notre doctor` and `keepAwake.status` report it with the fix.
        */
       const onUnavailable = (summary: string) =>
         Effect.gen(function* () {

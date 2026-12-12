@@ -80,7 +80,7 @@ describe('a key pressed on a screen that holds nothing', () => {
       Effect.gen(function* () {
         // No setting changed: the screen lists the one row it shows when everything is at its default.
         const home = yield* scratchHome({})
-        // `config: true` is what `mao tui` boots: the settings registry plugin, last, over every other built-in.
+        // `config: true` is what `notre tui` boots: the settings registry plugin, last, over every other built-in.
         const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], config: true })
         yield* Effect.addFinalizer(() => connection.close)
 

@@ -96,7 +96,9 @@ export default defineScenes({
       label: 'The read failed',
       state: 'error',
       viewport: 'desktop',
-      fixtures: [{ operation: 'processes.list', reply: { ok: false, error: 'SupervisorUnavailable: no supervisor answers — run `mao processes supervisor`' } }],
+      fixtures: [
+        { operation: 'processes.list', reply: { ok: false, error: 'SupervisorUnavailable: no supervisor answers — run `notre processes supervisor`' } },
+      ],
     },
     {
       id: 'processes-populated',

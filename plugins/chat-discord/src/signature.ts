@@ -7,7 +7,7 @@ const utf8 = new TextEncoder()
 /**
  * Discord's interaction handshake: Ed25519 over the timestamp header concatenated with the raw body, verified against
  * the application's public key. Anything unreadable — a hex string that is not hex, a key that is not a key, a signature
- * of the wrong length — is simply not verified. Shared by `mao serve`'s endpoint and the Cloudflare Worker's.
+ * of the wrong length — is simply not verified. Shared by `notre serve`'s endpoint and the Cloudflare Worker's.
  */
 export const verifyInteractionSignature = Effect.fn('discord interaction signature verify')(function* (options: {
   readonly publicKey: string

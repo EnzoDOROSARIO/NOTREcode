@@ -572,7 +572,7 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
         if (!knownOperations.has(operation))
           at(
             `operation ${operation} is in no feature-map row`,
-            `Add "${operation}" to a row of ${featureMapPath.join('/')}, or fix the id (\`mao ops --json\` lists them).`,
+            `Add "${operation}" to a row of ${featureMapPath.join('/')}, or fix the id (\`notre ops --json\` lists them).`,
           )
 
       for (const line of feature.vision ?? [])

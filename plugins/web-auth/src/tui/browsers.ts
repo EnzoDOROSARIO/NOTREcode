@@ -3,14 +3,14 @@ import { Schema } from 'effect'
 import { WebSession, webExtend, webRevoke, webSessions } from '../contracts.ts'
 
 /**
- * The Browsers screen (the TUI half of the served UI's Settings › Sessions, beside `mao web sessions`): the browser
+ * The Browsers screen (the TUI half of the served UI's Settings › Sessions, beside `notre web sessions`): the browser
  * sessions `web.sessions` answers — who signed in, when they were last seen, when the session ends and whether an idle
  * window closes it — `e` extends the picked one by a day after a second press (`web.extend`) and `x` ends it after a
  * second press (`web.revoke`).
  *
  * Two presses because both change something a person cannot take back by pressing another key: an extension past the
  * server's ceiling reaches the kernel as `ApprovalRequired`, and the result view shows that refusal with its hint; a
- * revoked session's next call is refused, so the way back in is a fresh `mao web login` link.
+ * revoked session's next call is refused, so the way back in is a fresh `notre web login` link.
  *
  * A row carries what `web.sessions` answers and never a token: the schema has no field for one, and this screen reads
  * nothing the operation did not return.
@@ -43,7 +43,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const sessions = ScreenSpecs.decode(Listed, output).sessions
   // No session at all: one row names how a browser signs in, instead of an empty list whose keys do nothing.
   if (sessions.length === 0)
-    return [{ key: 'empty', label: 'no browser session', detail: '`mao web login` prints a link, and redeeming it signs a browser in', data: {} }]
+    return [{ key: 'empty', label: 'no browser session', detail: '`notre web login` prints a link, and redeeming it signs a browser in', data: {} }]
   return sessions.map(session => ({
     key: `session:${session.id}`,
     label: `● ${deviceOf(session)}`,
@@ -54,7 +54,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
 
 /** The id of the session a row names, or the reason this row names none: the empty row is not a session. */
 const idOf = (row: ScreenRow): string => {
-  if (row.key === 'empty') throw new Error('no browser session to act on yet: mint a link with `mao web login`')
+  if (row.key === 'empty') throw new Error('no browser session to act on yet: mint a link with `notre web login`')
   return ScreenSpecs.decode(RowKey, row.data).id
 }
 
@@ -66,7 +66,7 @@ const extendedText = (output: Schema.Json): string => {
 
 const revokedText = (output: Schema.Json): string => {
   const session = ScreenSpecs.decode(WebSession, output)
-  return `${deviceOf(session)} is signed out · its next call is refused; \`mao web login\` mints a fresh link`
+  return `${deviceOf(session)} is signed out · its next call is refused; \`notre web login\` mints a fresh link`
 }
 
 /** The browsers signed in to this installation's served page: `/browsers` lists them, `e` extends one by a day, `x` ends one. */
@@ -82,7 +82,7 @@ const browsersScreen: ScreenSpec = {
       key: 'e',
       label: 'Extend',
       operation: webExtend.id,
-      // A day, the unit `mao web extend` defaults to: past the server's ceiling the kernel asks a person and says so.
+      // A day, the unit `notre web extend` defaults to: past the server's ceiling the kernel asks a person and says so.
       input: row => ({ id: idOf(row), days: 1 }),
       confirm: true,
       after: 'result',

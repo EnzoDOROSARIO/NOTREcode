@@ -44,7 +44,7 @@ describe('a user preset named like a built-in', () => {
             assert.isDefined(failure, 'the catalog refuses the shadowing preset rather than listing two `daily` rows')
             assert.include(failure?.message ?? '', 'presets.json', 'the refusal names the file that declares it')
             assert.include(failure?.message ?? '', 'daily')
-            assert.include(failure?.hint ?? '', 'rename it, then run mao presets catalog')
+            assert.include(failure?.hint ?? '', 'rename it, then run notre presets catalog')
           }),
         })
       }).pipe(Effect.provide(NodeServices.layer)),

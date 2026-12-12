@@ -59,7 +59,7 @@ where the leaders of the category do better. Method: the `replicate-best` skill.
 | Quota                  | dshfiles (AI Accounts views)     | separate panel            | Adapt: per-account windows from `accounts.list` beside what each account cost in the window   |
 | Tools                  | dshfiles                         | none                      | Adapt: operations from the trace store (`analytics.operations`): calls, failure rate, p50/p95 |
 | Drill to hour/minute   | Anthropic                        | none                      | Skip now: Grain covers hours; listed as a gap                                                 |
-| CSV export             | OpenAI, Anthropic                | `mao usage` / MCP         | Skip in the page: every read is a CLI and MCP tool with `--json`                              |
+| CSV export             | OpenAI, Anthropic                | `notre usage` / MCP       | Skip in the page: every read is a CLI and MCP tool with `--json`                              |
 
 ## What none of them do that maocode needs
 

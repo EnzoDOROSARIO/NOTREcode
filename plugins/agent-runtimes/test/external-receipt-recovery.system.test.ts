@@ -182,7 +182,7 @@ describe.concurrent('an external turn recovers a committed receipt without rerun
       assert.include(reason, 'was dispatched')
       assert.include(reason, 'agent.run')
       assert.include(reason, 'freshSession')
-      // A `mao ops run` that does not wait ends its process, and the turn it forked, before the CLI starts (qs-2026-12-11b A).
+      // A `notre ops run` that does not wait ends its process, and the turn it forked, before the CLI starts (qs-2026-12-11b A).
       assert.include(reason, '"freshSession":true,"wait":true}')
       // The failure names the dispatch the journal recorded, so a person can tie the refusal to the attempt it fences.
       const intent = Option.getOrThrowWith(

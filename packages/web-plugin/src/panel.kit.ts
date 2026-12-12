@@ -124,11 +124,11 @@ export const panelKit: KitEntry = {
       id: 'error',
       label: 'Failed: what failed, how to recover, Retry',
       states: ['error'],
-      code: "PanelParts.error(h, { message: 'The boards could not be read.', recovery: 'Run `mao doctor`, then retry.', action: { label: 'Retry', onPress } })",
+      code: "PanelParts.error(h, { message: 'The boards could not be read.', recovery: 'Run `notre doctor`, then retry.', action: { label: 'Retry', onPress } })",
       render: (h, act) =>
         PanelParts.error(h, {
           message: 'The boards could not be read.',
-          recovery: 'Run `mao doctor`, then retry.',
+          recovery: 'Run `notre doctor`, then retry.',
           action: { label: 'Retry', onPress: act('Pressed Retry') },
         }),
     },

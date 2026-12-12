@@ -61,7 +61,7 @@ export const deviceLoginPeerAccess: ReadonlyArray<{
 
 /** The only shape a peer call accepts as an address: an owner-keyed `account-provision` resource. */
 const AccountProvisionResource = Schema.String.check(
-  Schema.isPattern(/^mao:\/\/[1-9A-HJ-NP-Za-km-z]+\/account-provision\/[A-Za-z0-9_:.-]+$/),
+  Schema.isPattern(/^notre:\/\/[1-9A-HJ-NP-Za-km-z]+\/account-provision\/[A-Za-z0-9_:.-]+$/),
   Schema.isMaxLength(400),
 )
 
@@ -138,7 +138,7 @@ const installationDid = (kernel: KernelShape): Effect.Effect<string, DeviceLogin
       refused(
         'not-enrolled',
         'this installation answers no federation identity, so no owner can grant a device login to anyone',
-        'Enable the federation plugin (`mao plugins enable federation`) on both machines, then retry.',
+        'Enable the federation plugin (`notre plugins enable federation`) on both machines, then retry.',
       ),
     ),
   )
@@ -186,7 +186,7 @@ const whoCalled = (authority: ProvisionPeerAuthority): Effect.Effect<PeerCaller,
       return refused(
         'not-owner',
         words.message ?? 'a device login only arrives over a signed peer channel, and this call came from here',
-        words.hint ?? 'Call it through `peers.call` from the installation the target granted, or run `mao accounts login` here.',
+        words.hint ?? 'Call it through `peers.call` from the installation the target granted, or run `notre accounts login` here.',
       )
     }),
   )
@@ -295,7 +295,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
         return yield* refused(
           'not-owner',
           'the login carried no grant, so this machine cannot tell who was allowed to ask for it',
-          `Ask this machine's owner for an invitation (\`mao capabilities grant --resource ${mine} --grantee <their did> --operation ${verb}\`), accept it there, then retry.`,
+          `Ask this machine's owner for an invitation (\`notre capabilities grant --resource ${mine} --grantee <their did> --operation ${verb}\`), accept it there, then retry.`,
         )
       if (grant.resource !== input.target || grant.issuer !== self)
         return yield* refused(
@@ -335,7 +335,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
           return refused(
             'not-local',
             words.message ?? 'this machine could not read its own account store',
-            words.hint ?? 'Run `mao doctor` on this machine, then retry.',
+            words.hint ?? 'Run `notre doctor` on this machine, then retry.',
           )
         }),
       )
@@ -344,7 +344,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
         return yield* refused(
           'not-local',
           `no account ${account} exists on this machine, so there is no CLI here to sign in`,
-          `Add it there (\`mao accounts add --id ${account} --kind ${provider}\`), then start the login again.`,
+          `Add it there (\`notre accounts add --id ${account} --kind ${provider}\`), then start the login again.`,
         )
       if (found.host !== localHost)
         return yield* refused(
@@ -353,7 +353,11 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
           `Run the login where that profile lives, or move the account here, then retry.`,
         )
       if (!found.enabled)
-        return yield* refused('not-local', `account ${account} is disabled here`, `Enable it on this machine (\`mao accounts enable ${account}\`), then retry.`)
+        return yield* refused(
+          'not-local',
+          `account ${account} is disabled here`,
+          `Enable it on this machine (\`notre accounts enable ${account}\`), then retry.`,
+        )
       if (found.kind !== provider)
         return yield* refused(
           'invalid',
@@ -417,7 +421,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
         return yield* refused(
           'unsupported',
           `${input.provider} has no device-code sign-in in its official CLI, so maocode does not synthesize one`,
-          `Run \`mao accounts login ${input.account}\` on that machine by hand: the device flow exists only for codex and copilot.`,
+          `Run \`notre accounts login ${input.account}\` on that machine by hand: the device flow exists only for codex and copilot.`,
         )
       const now = yield* Clock.currentTimeMillis
       const bound = now + Duration.toMillis(maxDeadline)
@@ -459,7 +463,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
           return yield* refused(
             'busy',
             `account ${input.account} already has a login waiting for its owner`,
-            `Approve or cancel that one first (\`mao accounts login ${input.account}\` names it), then start this one.`,
+            `Approve or cancel that one first (\`notre accounts login ${input.account}\` names it), then start this one.`,
           )
       }
       const account = yield* accountOf(input.account, input.provider)
@@ -474,7 +478,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
         return yield* refused(
           'not-local',
           `account ${account.id} has no profile home, so a login run here would write nowhere it owns`,
-          `Add the account again so it gets a profile (\`mao accounts add --id ${account.id} --kind ${input.provider}\`), then retry.`,
+          `Add the account again so it gets a profile (\`notre accounts add --id ${account.id} --kind ${input.provider}\`), then retry.`,
         )
       const awaiting = yield* Deferred.make<DeviceChallenge, 'stopped'>()
       const session: LoginSession = {
@@ -596,7 +600,7 @@ const relayFailure = (resource: string, error: unknown): DeviceLoginRelayFailed 
   return new DeviceLoginRelayFailed({
     resource,
     message: words.message ?? 'the login could not be carried to that machine',
-    hint: words.hint ?? 'Run `mao doctor` on both machines, then retry.',
+    hint: words.hint ?? 'Run `notre doctor` on both machines, then retry.',
   })
 }
 

@@ -14,13 +14,13 @@ const install = 'Install `secret-tool`: `sudo apt install libsecret-tools` (Debi
 
 /** A running daemon is what implements the service: the keyring package ships it, and no keyring means the file store. */
 const noDaemon =
-  'Install `gnome-keyring`, the daemon that provides the Secret Service: `sudo apt install gnome-keyring`. Or use the plain file backend: `mao config set secret-stores.writeTo file`.'
+  'Install `gnome-keyring`, the daemon that provides the Secret Service: `sudo apt install gnome-keyring`. Or use the plain file backend: `notre config set secret-stores.writeTo file`.'
 
 /** No session bus means no Secret Service at all, whatever the desktop: the file store is then the one that works. */
-const noBus = 'Use the plain file backend instead: `mao config set secret-stores.writeTo file`; `mao secrets set` then names that file in its output.'
+const noBus = 'Use the plain file backend instead: `notre config set secret-stores.writeTo file`; `notre secrets set` then names that file in its output.'
 
 const locked =
-  'Unlock the login keyring (it unlocks with your desktop session). On a headless machine, start a session bus first: `dbus-run-session -- gnome-keyring-daemon --unlock`. Or use the plain file backend: `mao config set secret-stores.writeTo file`.'
+  'Unlock the login keyring (it unlocks with your desktop session). On a headless machine, start a session bus first: `dbus-run-session -- gnome-keyring-daemon --unlock`. Or use the plain file backend: `notre config set secret-stores.writeTo file`.'
 
 export interface SecretServiceOptions {
   /** The Secret Service service name: `maocode` for `~/.notrecode`, `maocode-<hash>` for any other home. */

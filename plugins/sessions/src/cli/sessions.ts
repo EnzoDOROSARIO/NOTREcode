@@ -2,7 +2,7 @@ import { Caller, defineCliCommand, Output, render } from '@maocode/cli-plugin'
 import { Effect, Schema } from 'effect'
 import { SessionSource, sessionsEnable } from '../contracts.ts'
 
-/** `mao sessions enable`: `--off` inverts the operation's `enabled`, a spelling a generated command cannot express. */
+/** `notre sessions enable`: `--off` inverts the operation's `enabled`, a spelling a generated command cannot express. */
 export const enable = defineCliCommand({
   args: Schema.Struct({ source: SessionSource.annotate({ description: 'claude | codex | opencode | pi | maocode.' }) }),
   flags: Schema.Struct({

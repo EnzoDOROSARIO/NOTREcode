@@ -57,7 +57,7 @@ const config = `import { defineConfig } from 'vitest/config'\n\nexport default d
 
 /**
  * A test file that reads the CLI's contribution table and imports no plugin command — the shape of
- * `apps/cli/test/contract.test.ts` when a plugin adds `mao fleet drain` (the fixture names it `w1.test.ts`, the table
+ * `apps/cli/test/contract.test.ts` when a plugin adds `notre fleet drain` (the fixture names it `w1.test.ts`, the table
  * reader that is no tree guard, so only the table rule can select it): `cliTree` and `commandTable` reach the
  * contributed commands through generated indexes and dynamic imports, so the record has no edge to a plugin's
  * `src/cli/*.ts` and an import graph can never select this file for that change.

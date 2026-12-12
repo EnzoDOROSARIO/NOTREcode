@@ -32,7 +32,7 @@ const peerRequests = (spans: ReadonlyArray<Tracer.NativeSpan>) => spans.filter(s
 const startSharedPair = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-elsewhere-share-' })
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-elsewhere-share-' })
   const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [runsPlugin({ timerPollInterval: '1 day' })] })
   const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite'), plugins: [runsPlugin({ timerPollInterval: '1 day' })] })
   const bob = yield* b.participant('bob')

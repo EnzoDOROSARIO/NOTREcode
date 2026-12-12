@@ -20,8 +20,8 @@ action uses; `gh` is the only GitHub client (no token handling here — `gh auth
 | `prSteward.stop`   | mutation | Stops watching: disables its triggers, keeps history. `prSteward.watch` resumes.                                                                                                                                                                                                                                                                                                                                                                                      |
 | `prSteward.merge`  | mutation | `{ id, approved: true, method? }`; destructive, human callers only, refuses a PR that is not open. Then checks (the steward stops once GitHub reports it merged).                                                                                                                                                                                                                                                                                                     |
 
-Every operation is a tool (agents, MCP, the web palette) and a `mao pr-steward …` command
-(`mao pr-steward watch owner/name 12 --thread <thread>`; the number is converted per the input schema, `status <id>`, `list`, `check <id>`, `stop <id>`,
+Every operation is a tool (agents, MCP, the web palette) and a `notre pr-steward …` command
+(`notre pr-steward watch owner/name 12 --thread <thread>`; the number is converted per the input schema, `status <id>`, `list`, `check <id>`, `stop <id>`,
 `merge <id> --approved --yes`). Recorded output: [apps/cli/artifacts/runs-inspector-session.txt](../../apps/cli/artifacts/runs-inspector-session.txt).
 
 ## Configuration (data)
@@ -29,7 +29,7 @@ Every operation is a tool (agents, MCP, the web palette) and a `mao pr-steward �
 `StewardConfig` is plain data: `also` (more `owner/name` + number pairs, one per repository), `repo`, `number`, `threadId`, `wakeOnReview` (default true), `wakeOnChecks` (default
 true), `keepBranchUpdated` (default true), `every` (default `2m`), `webhookSecret` (`secret:ALIAS`), `agent`, `gh`. The
 built-in entry (`plugins.builtin.pr-steward.config`) sets installation defaults for `gh` and `every`. The built-in is
-**off by default** (it wakes agents, which spends tokens, and runs `gh` on its own): `mao plugins enable pr-steward`.
+**off by default** (it wakes agents, which spends tokens, and runs `gh` on its own): `notre plugins enable pr-steward`.
 
 ## Rules (`src/decide.ts`, pure)
 

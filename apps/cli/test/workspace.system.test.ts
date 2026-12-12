@@ -108,7 +108,7 @@ describe.concurrent('automatic thread workspaces', () => {
   )
 
   live(
-    'mao chat new --workspace creates the workspace; mao workspaces list shows it and integrate lands the turn',
+    'notre chat new --workspace creates the workspace; notre workspaces list shows it and integrate lands the turn',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -151,7 +151,7 @@ describe.concurrent('automatic thread workspaces', () => {
   )
 
   live(
-    'mao workspaces create/path/snapshot/status/remove drive one thread workspace; status equals the workspaces.status operation',
+    'notre workspaces create/path/snapshot/status/remove drive one thread workspace; status equals the workspaces.status operation',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -202,7 +202,7 @@ describe.concurrent('automatic thread workspaces', () => {
 
 describe.concurrent('a thread with no workspace yet', () => {
   live(
-    'mao workspaces recipe previews and names the command that creates the workspace',
+    'notre workspaces recipe previews and names the command that creates the workspace',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -215,7 +215,7 @@ describe.concurrent('a thread with no workspace yet', () => {
         // The preview is the answer; the missing workspace and its one next step are diagnostics.
         assert.include(preview.stdout, 'preview for')
         assert.include(preview.stderr, `thread ${thread} has no workspace yet`)
-        assert.include(preview.stderr, `mao workspaces create ${thread}`)
+        assert.include(preview.stderr, `notre workspaces create ${thread}`)
       }),
     60_000,
   )
@@ -223,7 +223,7 @@ describe.concurrent('a thread with no workspace yet', () => {
 
 describe.concurrent('workspaces that span several repositories', () => {
   live(
-    'a folder of repositories: mao workspaces project/create/diff/integrate cover every repository in one action',
+    'a folder of repositories: notre workspaces project/create/diff/integrate cover every repository in one action',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -311,13 +311,13 @@ describe.concurrent('workspaces that span several repositories', () => {
 
         // The recorded session is the human output of the three commands, with ids and paths as placeholders.
         const transcript = [
-          `$ mao workspaces project <folder>\n${projectLines(project)}`,
-          `$ mao workspaces create <thread> --base main\n<workspace>\nworkspace thread-<thread> from main (${workspace.repos.length} repositories: ${workspace.repos.map(repo => repo.name).join(', ')}); \`mao workspaces remove <thread> --yes\` undoes it.\n`,
-          `$ mao workspaces integrate <thread>\nintegrated ${result.revisions.length} revision(s) of thread <thread> across ${result.repos.length} repositories: main → ${(result.revisions[0]?.changeId ?? '').slice(0, 12)}\n${result.repos.map(repo => `${repo.name}\tjj\t${repo.baseAdvanced ? 'integrated' : 'up to date'}`).join('\n')}\nnote: \`jj new main\` starts on it; \`mao workspaces remove <thread>\` drops the workspace.\n`,
+          `$ notre workspaces project <folder>\n${projectLines(project)}`,
+          `$ notre workspaces create <thread> --base main\n<workspace>\nworkspace thread-<thread> from main (${workspace.repos.length} repositories: ${workspace.repos.map(repo => repo.name).join(', ')}); \`notre workspaces remove <thread> --yes\` undoes it.\n`,
+          `$ notre workspaces integrate <thread>\nintegrated ${result.revisions.length} revision(s) of thread <thread> across ${result.repos.length} repositories: main → ${(result.revisions[0]?.changeId ?? '').slice(0, 12)}\n${result.repos.map(repo => `${repo.name}\tjj\t${repo.baseAdvanced ? 'integrated' : 'up to date'}`).join('\n')}\nnote: \`jj new main\` starts on it; \`notre workspaces remove <thread>\` drops the workspace.\n`,
         ].join('\n')
         yield* recordOutput({
           name: 'workspaces-multirepo',
-          command: 'mao workspaces project <folder>; mao workspaces create <thread> --base main; mao workspaces integrate <thread>',
+          command: 'notre workspaces project <folder>; notre workspaces create <thread> --base main; notre workspaces integrate <thread>',
           text: transcript,
           replace: [[(result.revisions[0]?.changeId ?? '').slice(0, 12), '<change>']],
         })

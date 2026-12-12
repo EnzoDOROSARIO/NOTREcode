@@ -173,7 +173,7 @@ describe('the backlog board on Effect UI', () => {
           'b:m7p2 Price the fixture before the capture runs, todo, needs blocked. j and k move between items, x picks, s sets the status.',
         )
         // A mirrored item carries the tracker's key, and the sheet opens on the item the board holds.
-        .expect(Locator.text('MAO-142'))
+        .expect(Locator.text('NOTRE-142'))
         .toExist()
     }),
   )

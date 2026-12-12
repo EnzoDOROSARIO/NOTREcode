@@ -49,8 +49,8 @@ describe('discord rest', () => {
           channelId: 'thread-1',
           content: 'The turn waits for an approval',
           buttons: [
-            { id: 'mao:run:r-1:approve', label: 'Approve', style: 'success' },
-            { id: 'mao:run:r-1:deny', label: 'Deny', style: 'danger' },
+            { id: 'notre:run:r-1:approve', label: 'Approve', style: 'success' },
+            { id: 'notre:run:r-1:deny', label: 'Deny', style: 'danger' },
           ],
         })
         assert.deepStrictEqual(calls[0]?.body, {
@@ -60,8 +60,8 @@ describe('discord rest', () => {
             {
               type: 1,
               components: [
-                { type: 2, style: 3, label: 'Approve', custom_id: 'mao:run:r-1:approve' },
-                { type: 2, style: 4, label: 'Deny', custom_id: 'mao:run:r-1:deny' },
+                { type: 2, style: 3, label: 'Approve', custom_id: 'notre:run:r-1:approve' },
+                { type: 2, style: 4, label: 'Deny', custom_id: 'notre:run:r-1:deny' },
               ],
             },
           ],

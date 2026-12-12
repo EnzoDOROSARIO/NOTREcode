@@ -3,7 +3,7 @@ import * as Digest from 'effect/crypto/Digest'
 
 /**
  * The last-known-good store: pinned, self-contained CLI builds that passed the health gate, outside the working tree.
- * Plain files on purpose, so the `mao-lkg` shell shim can read the `current` pointer without running any maocode code.
+ * Plain files on purpose, so the `notre-lkg` shell shim can read the `current` pointer without running any maocode code.
  *
  * ```
  * $NOTRECODE_HOME/lkg/
@@ -11,11 +11,11 @@ import * as Digest from 'effect/crypto/Digest'
  *   current                the id the launcher runs; written with a rename, moved forward only by a passing gate
  *   versions/<id>/         <version>-<hash12>
  *     manifest.json        source, build time, the migrations this build knows, every gate check
- *     dist/                the bundle (mao.mjs, chunks/) and the Bun binary when there was one
+ *     dist/                the bundle (notre.mjs, chunks/) and the Bun binary when there was one
  *     gate.log             the gate's output
  *   staging/               candidates under test; removed after the gate
  *   logs/gate-*.log        output of refused candidates
- *   bin/mao-lkg            the launcher (`mao lkg install-shim` also copies it onto PATH)
+ *   bin/notre-lkg            the launcher (`notre lkg install-shim` also copies it onto PATH)
  * ```
  */
 
@@ -60,7 +60,7 @@ export const LkgManifest = Schema.Struct({
 export type LkgManifest = typeof LkgManifest.Type
 
 const LkgSettingsFile = Schema.Struct({
-  /** Re-run the last known good build with the same arguments when `mao` crashes before dispatching a command. */
+  /** Re-run the last known good build with the same arguments when `notre` crashes before dispatching a command. */
   autoFallback: Schema.optionalKey(Schema.Boolean),
   /** Versions kept for rollback, the current one included. */
   keep: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
@@ -119,7 +119,7 @@ const lkgPaths = Effect.fn('lkg paths')(function* () {
     staging: path.join(root, 'staging'),
     logs: path.join(root, 'logs'),
     bin: path.join(root, 'bin'),
-    shim: path.join(root, 'bin', 'mao-lkg'),
+    shim: path.join(root, 'bin', 'notre-lkg'),
   } satisfies LkgPaths
 })
 
@@ -131,7 +131,7 @@ const readJson = <A, I>(options: { readonly file: string; readonly schema: Schem
     return Option.some(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(options.schema))(text))
   })
 
-/** Writes next to the target, then renames: a reader (the shim, another `mao`) never sees half a file. */
+/** Writes next to the target, then renames: a reader (the shim, another `notre`) never sees half a file. */
 const writeAtomic = (options: { readonly file: string; readonly text: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -199,7 +199,7 @@ const listVersions = (paths: LkgPaths) =>
     return manifests.flatMap(manifest => (Option.isSome(manifest) ? [manifest.value] : [])).sort(newestFirst)
   })
 
-/** A full id or a unique prefix of one (`mao lkg rollback 0.0.1-ab12`). */
+/** A full id or a unique prefix of one (`notre lkg rollback 0.0.1-ab12`). */
 const findVersion = (options: { readonly versions: ReadonlyArray<LkgManifest>; readonly id: string }) => {
   const exact = options.versions.find(manifest => manifest.id === options.id)
   if (exact !== undefined) return Option.some(exact)
@@ -250,7 +250,7 @@ const bunBinaryOf = (dist: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const candidates = ['mao-bun-bytecode', 'mao-bun']
+    const candidates = ['notre-bun-bytecode', 'notre-bun']
     const present = yield* Effect.forEach(candidates, name => fs.exists(path.join(dist, name)))
     return Option.fromNullishOr(candidates.find((_, index) => present[index] === true))
   })

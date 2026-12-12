@@ -4,8 +4,8 @@ import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { runCliIn, type Scratch, scratch, startCli } from './harness.ts'
 
 /**
- * A one-shot `mao threads list --remote` reaches the `mao serve` this home is running, whatever address it bound: a
- * `mao serve --port 0` records the real port in `<home>/servers/served.json`, and the configured `server.host:server.port`
+ * A one-shot `notre threads list --remote` reaches the `notre serve` this home is running, whatever address it bound: a
+ * `notre serve --port 0` records the real port in `<home>/servers/served.json`, and the configured `server.host:server.port`
  * is then a guess that reaches whatever else listens there (on a shared fleet host, another installation's server).
  * When nothing answers, the failure says which address it tried and where that address came from, so the reader knows
  * to start a server or to pass the address one printed instead of editing config.
@@ -44,7 +44,7 @@ describe('a remote read follows the address this home recorded', () => {
       yield* writeConfig(dirs)
       const server = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], env })
       const address = yield* server.nextLine
-      assert.match(address, /^http:\/\/127\.0\.0\.1:\d+$/u, `mao serve printed its address: ${address}`)
+      assert.match(address, /^http:\/\/127\.0\.0\.1:\d+$/u, `notre serve printed its address: ${address}`)
 
       // The configured port answers nothing, so this read only succeeds by reaching the recorded address.
       const reached = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list', '--remote', '--json'], env })
@@ -59,7 +59,7 @@ describe('a remote read follows the address this home recorded', () => {
       assert.include(message, '127.0.0.1:1', 'the failure names the address it tried')
       assert.include(message, 'server.host:server.port', 'and says that address came from config')
       assert.include(hint, '--remote-url <address>', 'the hint names the flag that takes the printed address')
-      assert.include(hint, 'mao serve --port 0', 'and the command that prints one')
+      assert.include(hint, 'notre serve --port 0', 'and the command that prints one')
     }),
   )
 })

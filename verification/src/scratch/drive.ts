@@ -6,7 +6,7 @@ import { Scratch, ScratchFailure, type ScratchState } from './instance.ts'
 import { PageMeta, type PageConnection } from './page-meta.ts'
 import { writeScreenshotReported } from '../../../apps/web/test/screenshot-write.ts'
 
-/** What a recorded `mao` call printed; the transcript keeps it verbatim after `$ mao …`. */
+/** What a recorded `notre` call printed; the transcript keeps it verbatim after `$ notre …`. */
 export interface Recording {
   readonly args: ReadonlyArray<string>
   readonly exitCode: number
@@ -24,13 +24,13 @@ export const scrub = (state: Pick<ScratchState, 'dir' | 'url' | 'wsUrl'>, text: 
     .replace(/boot \d+ ms/gu, 'boot <n> ms')
 
 /**
- * Runs the real `mao` (`apps/cli/src/main.ts`) on the scratch home, from the empty scratch project, in the sealed
- * environment, and appends `$ mao …`, its output and its exit code to `<evidence>/cli.txt`.
+ * Runs the real `notre` (`apps/cli/src/main.ts`) on the scratch home, from the empty scratch project, in the sealed
+ * environment, and appends `$ notre …`, its output and its exit code to `<evidence>/cli.txt`.
  */
-export const mao = Effect.fn('scratch mao')(function* (options: {
+export const notre = Effect.fn('scratch notre')(function* (options: {
   readonly state: ScratchState
   readonly args: ReadonlyArray<string>
-  /** `mao --pass-env …`: variables this call also gets (a `secret:ALIAS` the CLI's own kernel resolves), never printed. */
+  /** `notre --pass-env …`: variables this call also gets (a `secret:ALIAS` the CLI's own kernel resolves), never printed. */
   readonly passed?: Readonly<Record<string, string>> | undefined
 }) {
   const fs = yield* FileSystem.FileSystem
@@ -52,11 +52,11 @@ export const mao = Effect.fn('scratch mao')(function* (options: {
     }),
   ).pipe(
     Effect.mapError(
-      error => new ScratchFailure({ message: `mao ${options.args.join(' ')} could not run: ${error.message}`, hint: 'Run `pnpm install`; then retry.' }),
+      error => new ScratchFailure({ message: `notre ${options.args.join(' ')} could not run: ${error.message}`, hint: 'Run `pnpm install`; then retry.' }),
     ),
   )
   const quoted = options.args.map(arg => (/^[\w./:@=-]+$/u.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`)).join(' ')
-  const entry = `$ mao ${quoted}\n${scrub(options.state, recording.output)}\n[exit ${recording.exitCode}]\n\n`
+  const entry = `$ notre ${quoted}\n${scrub(options.state, recording.output)}\n[exit ${recording.exitCode}]\n\n`
   yield* fs
     .writeFileString(path.join(options.state.evidence, 'cli.txt'), entry, { flag: 'a' })
     .pipe(

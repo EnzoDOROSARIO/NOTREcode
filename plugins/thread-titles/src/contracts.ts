@@ -48,7 +48,7 @@ export const threadsSuggestTitle = defineOperation({
   description:
     'Suggests a short title for a thread from its first message and the start of the first answer; it renames nothing. The default implementation spends a few tokens on the cheapest available model unless `model` names one; a plugin may replace it. Runs only when the user asked, or when the thread-titles plugin titles a thread after its first exchange.',
   input: Schema.Struct({
-    thread: Schema.String.annotate({ description: 'Thread id, as `mao threads list` prints it.' }),
+    thread: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
     model: Schema.optionalKey(ModelId).annotate({
       description: 'The model this call asks; defaults to the configured title model, else the cheapest available one.',
     }),
@@ -67,7 +67,7 @@ export const threadsRetitle = defineOperation({
   description:
     'Renames a thread with the title `threads.suggestTitle` gives, once its first answer arrived: only a thread a person started (no fork, import or subagent), only while its title is still the one its first message gave it, and not when someone renamed it during the call. `skipped` says why a title stayed. Runs only when the thread-titles plugin titles a thread after its first exchange.',
   input: Schema.Struct({
-    thread: Schema.String.annotate({ description: 'Thread id, as `mao threads list` prints it.' }),
+    thread: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
     answer: Schema.String.annotate({ description: 'The id of the thread’s first agent answer; any other message is skipped.' }),
   }),
   output: Schema.Struct({ title: Schema.String, renamed: Schema.Boolean, skipped: Schema.NullOr(RetitleSkip) }),

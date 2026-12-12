@@ -148,10 +148,10 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           const sessions = counts.find(entry => entry.source === source)?.total ?? 0
           const roots = isFileSource(source) ? yield* rootsOf(source) : []
           const hint = !enabled
-            ? `Disabled: ${labels[source]} sessions are not read. Enable with \`mao sessions enable ${source}\` (sessions.enable), then \`mao sessions index\`.`
+            ? `Disabled: ${labels[source]} sessions are not read. Enable with \`notre sessions enable ${source}\` (sessions.enable), then \`notre sessions index\`.`
             : row?.last_indexed_at == null
-              ? `Enabled, not indexed yet: run \`mao sessions index --source ${source}\` (sessions.index).`
-              : 'Indexed; `mao sessions index` picks up what changed since.'
+              ? `Enabled, not indexed yet: run \`notre sessions index --source ${source}\` (sessions.index).`
+              : 'Indexed; `notre sessions index` picks up what changed since.'
           const status: SourceStatus = { source, enabled, roots, sessions, lastIndexedAt: row?.last_indexed_at ?? null, hint }
           return status
         })
@@ -299,7 +299,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
       }
 
       const notFound = (id: string) =>
-        new SessionNotFound({ id, hint: 'Search with `mao sessions search <words>` for an id; run `mao sessions index` if the session is new.' })
+        new SessionNotFound({ id, hint: 'Search with `notre sessions search <words>` for an id; run `notre sessions index` if the session is new.' })
 
       /** The session read again from its raw file (or its thread), with its index summary. */
       const loadSession = (id: string) =>
@@ -381,7 +381,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           if (summary.source === 'dsh')
             return yield* new SessionImportUnsupported({
               id: input.id,
-              hint: 'DSH keeps the full conversation itself: read it here live with `mao config set sessions.dshLive true`, or open it in DSH.',
+              hint: 'DSH keeps the full conversation itself: read it here live with `notre config set sessions.dshLive true`, or open it in DSH.',
             })
           // The same session imports once: a second call returns the thread the first one made, unless `again`. A thread
           // the user deleted falls through, as `threads.get` reports it missing.
@@ -489,7 +489,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
 
       /**
        * A maocode thread in the archive as soon as it exists (daily-driver report 2026-12-08, M1): created or renamed,
-       * its row and title are searchable at once, without a person having to know `mao sessions index` for a thread they
+       * its row and title are searchable at once, without a person having to know `notre sessions index` for a thread they
        * made a minute ago. The fingerprint is a marker no index pass computes, so the next pass reads the conversation in
        * rather than trusting a title-only row. A source a person turned off stays out of the index.
        */

@@ -48,7 +48,7 @@ const recordingAdapter = (owners: ReadonlyArray<string>) =>
     let takeovers = 0
     /** The channels the bot can see; a test adds its own. */
     const visible: Array<ChatChannelOption> = [
-      { channel: 'channel-1', name: 'maobot', guild: 'guild-1', guildName: 'Maocode' },
+      { channel: 'channel-1', name: 'notrebot', guild: 'guild-1', guildName: 'Maocode' },
       { channel: 'channel-2', name: 'links', guild: 'guild-1', guildName: 'Maocode' },
       { channel: 'channel-9', name: 'general', guild: 'guild-9', guildName: 'Friends' },
     ]
@@ -111,7 +111,7 @@ const recordingAdapter = (owners: ReadonlyArray<string>) =>
         takeovers++
         return { previous: 'other-host (/scratch/other)' }
       }),
-      connection: Effect.succeed({ platform: 'discord', state: 'ready', bot: 'maobot', guild: 'guild-1', channel: 'channel-1', problem: null, hint: null }),
+      connection: Effect.succeed({ platform: 'discord', state: 'ready', bot: 'notrebot', guild: 'guild-1', channel: 'channel-1', problem: null, hint: null }),
     }
     return {
       adapter,
@@ -216,7 +216,7 @@ export const session = <A, E>(
     }).pipe(Effect.provideService(CurrentInvocation, human('owner', { correlationId: 'test' })), Effect.provide(runtime.pipe(Layer.provide(environment))))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
-/** What `mao serve` does: open the listener, and resolve once it reported its first connection state. */
+/** What `notre serve` does: open the listener, and resolve once it reported its first connection state. */
 export const serving = (kernel: KernelShape) =>
   Effect.gen(function* () {
     const started = yield* Deferred.make<void>()

@@ -13,7 +13,7 @@ const systemdRunCandidates = ['/usr/bin/systemd-run', '/bin/systemd-run', '/run/
 
 /** The one next step a refused, unsandboxed command names: install the tool, or turn the sandbox off on purpose. */
 const linuxInstallHint =
-  'The sandbox runs on Linux through bubblewrap. Install it (`sudo pacman -S bubblewrap` on Arch, `sudo apt install bubblewrap` on Debian, `sudo dnf install bubblewrap` on Fedora), or turn the sandbox off with `mao config set tools.sandbox \'{"mode":"off"}\'`.'
+  'The sandbox runs on Linux through bubblewrap. Install it (`sudo pacman -S bubblewrap` on Arch, `sudo apt install bubblewrap` on Debian, `sudo dnf install bubblewrap` on Fedora), or turn the sandbox off with `notre config set tools.sandbox \'{"mode":"off"}\'`.'
 
 const noSandbox = (command: string, reason: string) =>
   new ShellFailure({
@@ -27,7 +27,7 @@ const noSandboxExec = (command: string) =>
   new ShellFailure({
     command,
     message: 'shell.run is configured to run inside the OS sandbox (mode: enforce), but macOS has no `/usr/bin/sandbox-exec` here; the command did not run.',
-    hint: 'macOS ships the sandbox with the OS, so restore it (reinstall macOS or its command line tools), or turn the sandbox off with `mao config set tools.sandbox \'{"mode":"off"}\'`.',
+    hint: 'macOS ships the sandbox with the OS, so restore it (reinstall macOS or its command line tools), or turn the sandbox off with `notre config set tools.sandbox \'{"mode":"off"}\'`.',
   })
 
 /**
@@ -39,7 +39,7 @@ const noCapsOnDarwin = (command: string) =>
     command,
     message:
       'shell.run is configured with a resource cap (tools.sandbox.memoryMb, fileSizeMb, openFiles, processes or memoryCgroupMb), but macOS cannot enforce one: `prlimit` and cgroup scopes are Linux-only, so the command did not run uncapped.',
-    hint: 'Keep the filesystem and network sandbox and drop the caps: `mao config set tools.sandbox \'{"mode":"enforce"}\'`. To turn the sandbox off instead: `mao config set tools.sandbox \'{"mode":"off"}\'`.',
+    hint: 'Keep the filesystem and network sandbox and drop the caps: `notre config set tools.sandbox \'{"mode":"enforce"}\'`. To turn the sandbox off instead: `notre config set tools.sandbox \'{"mode":"off"}\'`.',
   })
 
 /**
@@ -50,7 +50,7 @@ const noBwrapOnDarwin = (command: string, path: string) =>
   new ShellFailure({
     command,
     message: `shell.run is configured to run inside the OS sandbox (mode: enforce), but tools.sandbox.bwrap names ${path}, the Linux mechanism's binary, and macOS runs the command under \`sandbox-exec\`; the command did not run.`,
-    hint: 'Clear the Linux binary and keep the macOS sandbox: `mao config set tools.sandbox \'{"mode":"enforce"}\'`. To turn the sandbox off instead: `mao config set tools.sandbox \'{"mode":"off"}\'`.',
+    hint: 'Clear the Linux binary and keep the macOS sandbox: `notre config set tools.sandbox \'{"mode":"enforce"}\'`. To turn the sandbox off instead: `notre config set tools.sandbox \'{"mode":"off"}\'`.',
   })
 
 /** Windows and anything else: there is no mechanism to run the command inside, so nothing runs. */
@@ -60,8 +60,8 @@ const noMechanism = (command: string, platform: string) =>
     message: `shell.run is configured to run inside the OS sandbox (mode: enforce), but there is no ${platform} mechanism yet; the command did not run.`,
     hint:
       platform === 'win32'
-        ? 'Windows needs a restricted token, a job object and an AppContainer profile, which the sandbox does not build yet. Turn the sandbox off with `mao config set tools.sandbox \'{"mode":"off"}\'`, or run this command on Linux (bubblewrap) or macOS (`sandbox-exec`).'
-        : 'The sandbox has a mechanism on Linux (bubblewrap) and macOS (`sandbox-exec`) only. Turn it off with `mao config set tools.sandbox \'{"mode":"off"}\'`.',
+        ? 'Windows needs a restricted token, a job object and an AppContainer profile, which the sandbox does not build yet. Turn the sandbox off with `notre config set tools.sandbox \'{"mode":"off"}\'`, or run this command on Linux (bubblewrap) or macOS (`sandbox-exec`).'
+        : 'The sandbox has a mechanism on Linux (bubblewrap) and macOS (`sandbox-exec`) only. Turn it off with `notre config set tools.sandbox \'{"mode":"off"}\'`.',
   })
 
 /**
@@ -72,18 +72,18 @@ const noCgroup = (command: string, reason: string) =>
   new ShellFailure({
     command,
     message: `shell.run is configured with a cgroup memory cap (tools.sandbox.memoryCgroupMb), but ${reason}; the command did not run uncapped.`,
-    hint: 'A cgroup cap needs a reachable systemd user manager (`systemd-run --user --scope true` succeeds when one is): log in on the machine, or start the user manager, then try again. To cap memory without one, use the address-space limit instead: `mao config set tools.sandbox \'{"mode":"enforce","memoryMb":<n>}\'`. To drop the cap, set the sandbox again without it: `mao config set tools.sandbox \'{"mode":"enforce"}\'`.',
+    hint: 'A cgroup cap needs a reachable systemd user manager (`systemd-run --user --scope true` succeeds when one is): log in on the machine, or start the user manager, then try again. To cap memory without one, use the address-space limit instead: `notre config set tools.sandbox \'{"mode":"enforce","memoryMb":<n>}\'`. To drop the cap, set the sandbox again without it: `notre config set tools.sandbox \'{"mode":"enforce"}\'`.',
   })
 
 const missingPath = (command: string, path: string) =>
   new ShellFailure({
     command,
     message: `shell.run cannot start the sandbox: the extra writable path ${path} does not exist, so it cannot be bound into it; the command did not run.`,
-    hint: `Create ${path}, or set \`tools.sandbox.allowWrite\` again without it: \`mao config set tools.sandbox '{"mode":"enforce","allowWrite":[]}'\`.`,
+    hint: `Create ${path}, or set \`tools.sandbox.allowWrite\` again without it: \`notre config set tools.sandbox '{"mode":"enforce","allowWrite":[]}'\`.`,
   })
 
 const readOnlyHint =
-  'shell-sandbox: the rest of the disk is read-only inside the sandbox, so that write was refused. Grant a path with `tools.sandbox.allowWrite`: `mao config set tools.sandbox \'{"mode":"enforce","allowWrite":["<path>"]}\'`, or write inside the workspace.'
+  'shell-sandbox: the rest of the disk is read-only inside the sandbox, so that write was refused. Grant a path with `tools.sandbox.allowWrite`: `notre config set tools.sandbox \'{"mode":"enforce","allowWrite":["<path>"]}\'`, or write inside the workspace.'
 
 /**
  * What a stream says when the sandbox refused a write: the read-only bind on Linux, and on macOS the profile's own
@@ -92,7 +92,7 @@ const readOnlyHint =
 const readOnlyRefusal = /Read-only file system|EROFS/u
 
 const seatbeltHint =
-  'shell-sandbox: the sandbox denied that, either a write outside the workspace and the granted paths, or a socket while the network is not granted. Grant a write with `tools.sandbox.allowWrite`: `mao config set tools.sandbox \'{"mode":"enforce","allowWrite":["<path>"]}\'`, or the network with `tools.sandbox.network`: `mao config set tools.sandbox \'{"mode":"enforce","network":true}\'`.'
+  'shell-sandbox: the sandbox denied that, either a write outside the workspace and the granted paths, or a socket while the network is not granted. Grant a write with `tools.sandbox.allowWrite`: `notre config set tools.sandbox \'{"mode":"enforce","allowWrite":["<path>"]}\'`, or the network with `tools.sandbox.network`: `notre config set tools.sandbox \'{"mode":"enforce","network":true}\'`.'
 
 const seatbeltRefusal = /Operation not permitted/u
 
@@ -111,7 +111,7 @@ const busRefusal = /Failed to (?:connect|talk) to (?:user scope )?bus/u
  * for the hint test, which reads the same line the report appends without needing a cgroup to kill anything.
  */
 export const memoryCapHint = (capMb: number) =>
-  `shell-sandbox: killed: memory cap ${capMb} MB. Raise it with \`mao config set tools.sandbox '{"mode":"enforce","memoryCgroupMb":<n>}'\`, or drop it with \`mao config set tools.sandbox '{"mode":"enforce"}'\`.`
+  `shell-sandbox: killed: memory cap ${capMb} MB. Raise it with \`notre config set tools.sandbox '{"mode":"enforce","memoryCgroupMb":<n>}'\`, or drop it with \`notre config set tools.sandbox '{"mode":"enforce"}'\`.`
 
 /** One line appended to stderr, so an empty stream does not start with the newline that separates it. */
 const appendLine = (output: ShellRunResult & { readonly _tag: 'Completed' }, line: string): ShellRunResult => {

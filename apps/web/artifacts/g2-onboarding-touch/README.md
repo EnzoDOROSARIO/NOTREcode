@@ -6,7 +6,7 @@ desktop page had already spent the one detected login, so whether a phone could 
 
 Each width now runs on its own pristine installation (its own scratch home, dev process and browser), so the phone
 adopts on a fixture no other page has touched, and the test reads the account back from that home through
-`mao accounts list --json` instead of trusting the card's text. Proven by
+`notre accounts list --json` instead of trusting the card's text. Proven by
 `apps/web/test/first-view.system.test.ts` (case 2 of "the first screen").
 
 | File                            | Viewport | Scheme | What it shows                                                                                                                |

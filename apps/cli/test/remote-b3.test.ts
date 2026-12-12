@@ -2,13 +2,13 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { type CliResult, scratch, type Scratch } from './harness.ts'
-import { mao, parityRecorder, remoteParity } from './parity.ts'
+import { notre, parityRecorder, remoteParity } from './parity.ts'
 
 /**
  * Batch B3 of the remote-command plan (VISION §10.5): the budgets, review, envelope, skill and trigger commands. Two
  * recordings per case: the transcript the hand-written commands printed before the migration (`remote-b3.test.ts` with
  * `NOTRECODE_RENDER_BASELINE=1`, kept under `artifacts/render-parity/`), and the same command run locally and with
- * `--remote-url` against one `mao serve`, which must print the same thing.
+ * `--remote-url` against one `notre serve`, which must print the same thing.
  */
 
 /** A gated turn: write a file and stop, so the review plugin holds it for a decision. */
@@ -38,7 +38,7 @@ interface Seeded {
 
 /**
  * The state every case reads: a project skill, a review waiting for a decision, one budget with spend and one to remove,
- * an approval envelope and a trigger to delete. Each `mao` call is its own process, so the scripted model is passed per
+ * an approval envelope and a trigger to delete. Each `notre` call is its own process, so the scripted model is passed per
  * call (the gate needs the writing script, the budget spend needs the counted one).
  */
 const seed = (dirs: Scratch): Effect.Effect<Seeded, unknown, FileSystem.FileSystem | Path.Path> =>
@@ -58,31 +58,31 @@ const seed = (dirs: Scratch): Effect.Effect<Seeded, unknown, FileSystem.FileSyst
     )
 
     // The gate first: a budget defined before it would hold the turn instead of the review plugin.
-    const parked = yield* mao(dirs, ['-p', 'add a greeting file', '--output-format', 'json'], { NOTRECODE_SCRIPTED_MODEL: gated })
+    const parked = yield* notre(dirs, ['-p', 'add a greeting file', '--output-format', 'json'], { NOTRECODE_SCRIPTED_MODEL: gated })
     assert.include(parked.stdout, 'error_waiting_review', parked.output)
-    const created = yield* mao(dirs, ['threads', 'new', 'budgets and envelopes'])
+    const created = yield* notre(dirs, ['threads', 'new', 'budgets and envelopes'])
     assert.isTrue(created.success, created.output)
     const thread = created.stdout.split('\n')[0] ?? ''
 
     // Two budgets: one keeps its spend (override grants against it), one is deleted.
     const set = (id: string, limit: string) =>
-      mao(dirs, ['budgets', 'set', id, '--scope', 'installation', '--metric', 'calls', '--window', 'total', '--limit', limit])
+      notre(dirs, ['budgets', 'set', id, '--scope', 'installation', '--metric', 'calls', '--window', 'total', '--limit', limit])
     assert.isTrue((yield* set('counted', '5')).success)
     assert.isTrue((yield* set('temp', '7')).success)
-    const countedRun = yield* mao(dirs, ['chat', 'new', 'count the files'], { NOTRECODE_SCRIPTED_MODEL: counted })
+    const countedRun = yield* notre(dirs, ['chat', 'new', 'count the files'], { NOTRECODE_SCRIPTED_MODEL: counted })
     assert.isTrue(countedRun.success, countedRun.output)
 
     // `--json` reads the same array the block list renders: the seed takes the last review's thread without parsing an
     // aligned block, whose padding moves with the terminal.
-    const pending = yield* mao(dirs, ['review', 'list', '--json'])
+    const pending = yield* notre(dirs, ['review', 'list', '--json'])
     assert.isTrue(pending.success, pending.output)
     // `review list --json` prints `reviews.list`'s own `ReviewSummary[]`: decoded, not asserted into a shape.
     const reviewThread =
       Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Struct({ threadId: Schema.String }))))(pending.stdout).at(-1)?.threadId ?? ''
     assert.notStrictEqual(reviewThread, '', 'the thread the `--thread` cases read')
-    const envelope = yield* mao(dirs, ['envelopes', 'create', '--thread', thread, '--op', 'fs.write', '--path', 'src/**', '--max-calls', '3'])
+    const envelope = yield* notre(dirs, ['envelopes', 'create', '--thread', thread, '--op', 'fs.write', '--path', 'src/**', '--max-calls', '3'])
     assert.isTrue(envelope.success, envelope.output)
-    const woken = yield* mao(dirs, ['wake', thread, 'on', 'timer', '30m', '--message', 'Check the deploy.'])
+    const woken = yield* notre(dirs, ['wake', thread, 'on', 'timer', '30m', '--message', 'Check the deploy.'])
     assert.isTrue(woken.success, woken.output)
     const trigger = /(trg_\w+)/u.exec(woken.stdout)?.[1] ?? ''
     assert.notStrictEqual(trigger, '', 'the trigger the remove cases delete')
@@ -148,21 +148,21 @@ const consumed = (options: {
 }) =>
   Effect.gen(function* () {
     const transcript = (args: ReadonlyArray<string>, result: CliResult) =>
-      [`$ mao ${args.join(' ')}`, result.output, result.failure === undefined ? '' : `[exit ${result.exitCode}] ${result.failure.message}\n`]
+      [`$ notre ${args.join(' ')}`, result.output, result.failure === undefined ? '' : `[exit ${result.exitCode}] ${result.failure.message}\n`]
         .join('\n')
         .replaceAll(options.parity.url, '<url>')
         .replaceAll(options.dirs.root, '<root>')
         .replaceAll(options.dirs.home, '<home>')
         .replaceAll(options.dirs.project, '<project>')
         .replace(/trg_[0-9A-Za-z_-]+/gu, '<trg>')
-    const local = yield* mao(options.dirs, options.localArgs, tokenEnv)
+    const local = yield* notre(options.dirs, options.localArgs, tokenEnv)
     yield* options.again
-    const remote = yield* mao(options.dirs, [...options.remoteArgs, '--remote-url', options.parity.url], tokenEnv)
+    const remote = yield* notre(options.dirs, [...options.remoteArgs, '--remote-url', options.parity.url], tokenEnv)
     const [here, there] = [transcript(options.localArgs, local), transcript(options.remoteArgs, remote)]
     if (here !== there) options.parity.mismatches.push(`${options.name}\n--- local\n${here}\n--- remote\n${there}`)
   })
 
-describe('the same commands reach a running `mao serve` and print the same thing', () => {
+describe('the same commands reach a running `notre serve` and print the same thing', () => {
   it.live(
     'local and --remote-url output match for budgets, reviews, envelopes, skills and triggers',
     () =>
@@ -204,10 +204,10 @@ describe('the same commands reach a running `mao serve` and print the same thing
           name: 'budgets-remove',
           localArgs: ['budgets', 'remove', 'temp', '--confirm'],
           remoteArgs: ['budgets', 'remove', 'temp', '--confirm'],
-          again: Effect.asVoid(mao(dirs, ['budgets', 'set', 'temp', '--scope', 'installation', '--metric', 'calls', '--window', 'total', '--limit', '7'])),
+          again: Effect.asVoid(notre(dirs, ['budgets', 'set', 'temp', '--scope', 'installation', '--metric', 'calls', '--window', 'total', '--limit', '7'])),
         })
         const replacement = yield* Effect.gen(function* () {
-          const woken = yield* mao(dirs, ['wake', seeded.thread, 'on', 'timer', '30m', '--message', 'Check the deploy.'])
+          const woken = yield* notre(dirs, ['wake', seeded.thread, 'on', 'timer', '30m', '--message', 'Check the deploy.'])
           return /(trg_\w+)/u.exec(woken.stdout)?.[1] ?? ''
         })
         yield* consumed({
@@ -220,7 +220,7 @@ describe('the same commands reach a running `mao serve` and print the same thing
         })
         assert.deepStrictEqual(parity.mismatches, [])
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // `mao serve` boots the whole CLI profile in this process, then about twenty commands run twice: over 2 s at load 30.
+    // `notre serve` boots the whole CLI profile in this process, then about twenty commands run twice: over 2 s at load 30.
     120_000,
   )
 })

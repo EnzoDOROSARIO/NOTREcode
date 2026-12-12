@@ -17,7 +17,7 @@ class RelayRefused extends Schema.TaggedError<RelayRefused>()('RelayRefused', { 
 
 const refusedToken = new RelayRefused({
   message: 'the Cloudflare relay refused the relay token',
-  hint: 'Store the Worker’s RELAY_TOKEN value with `mao secrets set CHAT_BRIDGE_RELAY_TOKEN`, then restart `mao serve`.',
+  hint: 'Store the Worker’s RELAY_TOKEN value with `notre secrets set CHAT_BRIDGE_RELAY_TOKEN`, then restart `notre serve`.',
 })
 
 /** The object's close code for a socket whose first frame was not a `Hello` with the right token. */
@@ -218,19 +218,19 @@ const relayStatus = Effect.fn('chat-bridge relay status read')(function* (option
   if (response._tag === 'None')
     return unread(
       'the relay could not be reached',
-      `Check \`chat-bridge.relayUrl\` (${url}) and this server's network, then run \`mao chat-bridge status\` again.`,
+      `Check \`chat-bridge.relayUrl\` (${url}) and this server's network, then run \`notre chat-bridge status\` again.`,
     )
   if (response.value.status === 401) return unread(refusedToken.message, refusedToken.hint)
   if (response.value.status < 200 || response.value.status >= 300)
     return unread(
       `the relay answered ${response.value.status}`,
-      'Redeploy the chat-bridge Worker (packages/chat-bridge-worker/README.md), then run `mao chat-bridge status` again.',
+      'Redeploy the chat-bridge Worker (packages/chat-bridge-worker/README.md), then run `notre chat-bridge status` again.',
     )
   const read = yield* response.value.json.pipe(Effect.flatMap(decodeRelayStatus), Effect.option)
   if (read._tag === 'None')
     return unread(
       'the relay sent a status this server cannot read',
-      'Redeploy the chat-bridge Worker from this checkout, then run `mao chat-bridge status` again.',
+      'Redeploy the chat-bridge Worker from this checkout, then run `notre chat-bridge status` again.',
     )
   return {
     url,

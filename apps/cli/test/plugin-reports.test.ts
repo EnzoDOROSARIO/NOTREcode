@@ -4,7 +4,7 @@ import { Effect, Schema, type Scope } from 'effect'
 import { recordOutput, runCliIn, scratch } from './harness.ts'
 
 /**
- * `mao presets catalog` and `mao plugins isolation` are generated commands, so their whole screen is the `render` spec
+ * `notre presets catalog` and `notre plugins isolation` are generated commands, so their whole screen is the `render` spec
  * their plugin declares (`plugins/plugin-manager/src/plugin.ts`): the CLI prints the operation's own JSON only for a verb
  * nobody decided about. Before this file both printed that JSON to a person, which is what the CLI output ledger carried
  * as `presets.list` and `plugins.isolation`. Each screen is checked twice here, because both halves matter: the human
@@ -77,8 +77,8 @@ describe('presets and isolation draw the screen their exposures declare', () => 
           [['agent-loop', 'threads', 'runs', 'inbox']],
           '--json is the operation output, unchanged by the render spec',
         )
-        yield* recordOutput({ name: 'presets-catalog', command: 'mao presets catalog', text: listed.output, replace: [] })
-        // `presets` is a description-only group in the command table: `mao presets --help` says what the group is for
+        yield* recordOutput({ name: 'presets-catalog', command: 'notre presets catalog', text: listed.output, replace: [] })
+        // `presets` is a description-only group in the command table: `notre presets --help` says what the group is for
         // instead of naming the generator that filled it.
         const help = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['presets', '--help'] })
         assert.include(help.stdout, 'Presets: browse, preview and apply named plugin and configuration recipes.')
@@ -110,7 +110,7 @@ describe('presets and isolation draw the screen their exposures declare', () => 
         else assert.notInclude(status.stdout, 'refused: ', 'nothing is refused, so nothing claims it is')
         yield* recordOutput({
           name: 'plugins-isolation',
-          command: 'mao plugins isolation',
+          command: 'notre plugins isolation',
           text: status.output,
           replace: [[decoded.detail, '<sandbox wrapper>']],
         })

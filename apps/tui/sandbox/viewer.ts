@@ -18,7 +18,7 @@ import { Sandbox, type SandboxScene } from './model.ts'
  * the same fake kernel the web showcase and the `.effect` tests use. `esc` closes the screen and hands the terminal back to
  * the picker, `q` leaves the picker.
  *
- * It is a repository script, never a `mao` command: it lives outside `apps/tui/src`, no shipped entry imports it, and
+ * It is a repository script, never a `notre` command: it lives outside `apps/tui/src`, no shipped entry imports it, and
  * `apps/tui/test/sandbox.test.ts` proves both bundles stay free of it. The real runtime, the real screen specs and the
  * real renderer do the work; this file only chooses a scene and forwards keys.
  */

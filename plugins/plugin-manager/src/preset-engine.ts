@@ -46,7 +46,7 @@ interface DocumentLocation {
 /**
  * Where a person declares presets of their own: one document per layer, beside the config they already edit —
  * `<home>/presets.json`, and `.notrecode/presets.json` in a project. A project that is not trusted contributes nothing:
- * its `.notrecode/` is only read once a human grants it (`mao trust`).
+ * its `.notrecode/` is only read once a human grants it (`notre trust`).
  */
 const documentLocations = Effect.gen(function* () {
   const control = yield* PluginControl
@@ -68,7 +68,7 @@ const readLayer = (entry: DocumentLocation) =>
       Effect.mapError(error =>
         failed(
           `${entry.file} is not a preset document: ${error.message}`,
-          `Fix ${entry.file}: it holds a presets list, each preset with an id, a one-line sentence saying what it is for, and its plugins, each switched true (on) or false (off) — rename or remove whatever the message above refuses — then run mao presets catalog.`,
+          `Fix ${entry.file}: it holds a presets list, each preset with an id, a one-line sentence saying what it is for, and its plugins, each switched true (on) or false (off) — rename or remove whatever the message above refuses — then run notre presets catalog.`,
         ),
       ),
     )
@@ -87,13 +87,13 @@ const declaredPresets = Effect.gen(function* () {
     if (Presets.has(preset.name))
       return yield* failed(
         `${file} declares a preset named ${preset.name}, which this build already has`,
-        'A built-in of that name resolves first, so the one in this file would be listed and never applied: rename it, then run mao presets catalog.',
+        'A built-in of that name resolves first, so the one in this file would be listed and never applied: rename it, then run notre presets catalog.',
       )
     const first = seen.get(preset.name)
     if (first !== undefined)
       return yield* failed(
         `the preset ${preset.name} is declared twice: ${first} and ${file}`,
-        'Keep one: rename or remove the other, then run mao presets catalog.',
+        'Keep one: rename or remove the other, then run notre presets catalog.',
       )
     seen.set(preset.name, file)
   }
@@ -111,7 +111,7 @@ const presetOrFail = (name: string) =>
     const known = [...Presets.all.map(preset => preset.name), ...declared.map(entry => entry.preset.name)]
     return yield* failed(
       `no preset named ${name}: the presets are ${known.join(', ')}`,
-      'For any other pack use `mao packs preview <name>` then `mao packs install <name>`, a built-in pack such as coding-default included. A preset of your own is listed from <home>/presets.json, or .notrecode/presets.json in a trusted project: each preset there has an id, a one-line sentence and its plugin switches, and mao presets catalog lists it once it reads.',
+      'For any other pack use `notre packs preview <name>` then `notre packs install <name>`, a built-in pack such as coding-default included. A preset of your own is listed from <home>/presets.json, or .notrecode/presets.json in a trusted project: each preset there has an id, a one-line sentence and its plugin switches, and notre presets catalog lists it once it reads.',
     )
   })
 
@@ -211,7 +211,7 @@ export const makePresets = <E, R>(deps: PresetDeps<E, R>) => {
         if (fresh !== input.token)
           return yield* failed(
             `${preset.name} changed since the preview`,
-            'Nothing was written. Preview it again and apply the token that plan returned: `mao presets catalog` then `mao presets preview <name>`; another caller previews with presets.installPreview.',
+            'Nothing was written. Preview it again and apply the token that plan returned: `notre presets catalog` then `notre presets preview <name>`; another caller previews with presets.installPreview.',
           )
       }
       // A preset's undo is `packs.remove <preset>` with the patched strategy: it puts back the switch the preset
@@ -256,7 +256,7 @@ export const makePresets = <E, R>(deps: PresetDeps<E, R>) => {
         if (plugins.length === 0)
           return yield* failed(
             `preset ${preset.name} names no plugin this installation has a lock entry for`,
-            'A preset install carries the locked content of the plugins it switches: install them first (mao plugins install), then retry; mao presets catalog prints the plugins each preset names.',
+            'A preset install carries the locked content of the plugins it switches: install them first (notre plugins install), then retry; notre presets catalog prints the plugins each preset names.',
           )
         const document = { ...preset.pack, plugins }
         return yield* deps.install({ pack: document, scope: input.scope })

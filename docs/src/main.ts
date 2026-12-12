@@ -416,7 +416,7 @@ export const runDocs = (args: ReadonlyArray<string>) =>
     ]
     // A feature naming another plugin's operation is legitimate: these stay advisory, as `features:check` decides them.
     for (const finding of findings) if (finding.kind === 'citation') yield* Console.warn(`catalog projection: ${finding.message}`)
-    // Every `mao …` a Start, Guides or catalog page tells someone to run must be a command the registry publishes.
+    // Every `notre …` a Start, Guides or catalog page tells someone to run must be a command the registry publishes.
     const commandProblems = CommandMentions.validate({ pages: rendered, commands: installation.registry.commands })
 
     const linkProblems = generatedPages.missing.map(link =>
@@ -427,7 +427,7 @@ export const runDocs = (args: ReadonlyArray<string>) =>
     if (catalogProblems.length > 0 || commandProblems.length > 0 || linkProblems.length > 0)
       return yield* new DocsFailed({
         message: [...catalogProblems, ...commandProblems, ...linkProblems].join('\n'),
-        hint: 'Every built-in needs docs/catalog/<id>.md, every link a target and every `mao` command a row in the command table; fix the files named above, then rerun.',
+        hint: 'Every built-in needs docs/catalog/<id>.md, every link a target and every `notre` command a row in the command table; fix the files named above, then rerun.',
       })
 
     if (options.mode === 'check') {

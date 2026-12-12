@@ -62,7 +62,7 @@ describe('the continuation brief of a fresh CLI session', () => {
     const peer = message(7, { kind: 'agent', id: 'agent:reviewer', installation: null }, [{ _tag: 'Text', text: 'looks fine' }])
     const text =
       ExternalThreadHistory.continuationOf([...thread, peer], { after: 7, agent: 'claude-code', threadId: 't1', cause: 'a test', reach: 'cli' }) ?? ''
-    assert.include(text, 'Read older messages with `mao threads messages t1`.')
+    assert.include(text, 'Read older messages with `notre threads messages t1`.')
     assert.notInclude(text, 'messages_list')
     assert.include(text, '[seq 7] [agent:reviewer] looks fine')
   })

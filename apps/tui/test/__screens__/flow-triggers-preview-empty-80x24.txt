@@ -4,11 +4,11 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Triggers · enabled · 1 ─────────────────────────────────────────────────┐ │
-│ │ › No trigger yet mao triggers create names one; a thread schedules a wa… │ │
+│ │ › No trigger yet notre triggers create names one; a thread schedules a wa… │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
-│ │  ! there is no trigger here yet: `mao triggers create <name>` names one  │ │
+│ │  ! there is no trigger here yet: `notre triggers create <name>` names one  │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

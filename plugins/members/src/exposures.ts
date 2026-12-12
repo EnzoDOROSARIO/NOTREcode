@@ -30,14 +30,14 @@ const access = [
   '{thread}: {visibility}[[ in {org}]]',
   // With no organization a shared thread reaches nobody new, so the next step is making one: QA 2026-11-26, C4.4 read
   // "shared in no organization" and had nothing to do next.
-  '{org|missing:nobody else can see it, since there is no organization: `mao orgs create <id>` makes one, then `mao threads share <thread>` shares it with its members}',
+  '{org|missing:nobody else can see it, since there is no organization: `notre orgs create <id>` makes one, then `notre threads share <thread>` shares it with its members}',
   'your rights: {rights|join:, }',
   'agent changes in other people’s turns ask: {approvals}',
   { each: 'grants', lines: ['  {participant}: {rights|join:, } (by {grantedBy})'] },
 ]
 const membership = '{participant} is {role} in {org}[[ (project {project})]][[, reports to {reportsTo}]]'
 
-/** One declaration: agent tools, MCP tools, generated `mao orgs …` / `mao members …` / `mao threads share` commands and palette actions. */
+/** One declaration: agent tools, MCP tools, generated `notre orgs …` / `notre members …` / `notre threads share` commands and palette actions. */
 export const exposures = exposeTools({
   name: 'members',
   entries: [
@@ -62,7 +62,7 @@ export const exposures = exposeTools({
         ],
         // What is empty, then the one command that fills it: the shape `presentation.emptyState` draws for hand-written
         // screens (a render template has no second line of its own, so the break lives in the string).
-        empty: 'no organizations: membership is off, everyone may do everything\nnext: mao orgs create <id>',
+        empty: 'no organizations: membership is off, everyone may do everything\nnext: notre orgs create <id>',
       },
     },
     {
@@ -147,7 +147,7 @@ export const exposures = exposeTools({
           { label: 'ROLE', value: '{role}[[ in {project}]][[ → {reportsTo}]]' },
           { label: 'JOINED', value: '{addedAt|time}' },
         ],
-        empty: 'no members in {@input.org}\nnext: mao members add {@input.org} <participant> --role member',
+        empty: 'no members in {@input.org}\nnext: notre members add {@input.org} <participant> --role member',
       },
     },
     {
@@ -182,7 +182,7 @@ export const exposures = exposeTools({
         lines: [
           'invitation to {invitation.org} as {invitation.role}, valid until {invitation.expiresAt|time}:',
           '{code}',
-          { status: 'The code is shown once. The invitee runs: mao members accept <code>' },
+          { status: 'The code is shown once. The invitee runs: notre members accept <code>' },
         ],
       },
     },
@@ -214,7 +214,7 @@ export const exposures = exposeTools({
         _tag: 'Text',
         lines: [
           'revoked the invitation to {org} as {role}[[ (project {project})]]: {id}',
-          { status: 'The code stops working now; `mao members invite <org>` mints a new one.' },
+          { status: 'The code stops working now; `notre members invite <org>` mints a new one.' },
         ],
       },
     },

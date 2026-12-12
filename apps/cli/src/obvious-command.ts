@@ -1,5 +1,5 @@
 /**
- * A command word a person mistyped (`mao seerve`) must be refused before any runtime boots: booting is what made the
+ * A command word a person mistyped (`notre seerve`) must be refused before any runtime boots: booting is what made the
  * typo wait ten seconds, open a REPL and start a thread called "seerve". Pure data and string distance only, so the
  * refusal is instant and testable without a kernel.
  */
@@ -55,7 +55,7 @@ const closestWord = (word: string, candidates: ReadonlyArray<string>): { readonl
 
 /**
  * Whether every typed word is a command word at its position. A word with no children below it starts the positionals
- * (`mao ops run threads.list`), so the rest of the line is that command's arguments, not more command words.
+ * (`notre ops run threads.list`), so the rest of the line is that command's arguments, not more command words.
  */
 export const isKnownCommand = (words: ReadonlyArray<string>, paths: ReadonlyArray<ReadonlyArray<string>>): boolean => {
   for (const [index, word] of words.entries()) {
@@ -79,7 +79,7 @@ export interface MistypedCommand {
 
 /**
  * The word on the line that looks like a mistyped command path, if any. Each typed word is checked against the words
- * that are valid at that position, so `mao threds list` names `threds` and `mao threads lst` names `lst`.
+ * that are valid at that position, so `notre threds list` names `threds` and `notre threads lst` names `lst`.
  */
 export const mistypedCommand = (options: {
   readonly words: ReadonlyArray<string>
@@ -92,7 +92,7 @@ export const mistypedCommand = (options: {
     const prefix = options.words.slice(0, index)
     const children = childrenOf(options.paths, prefix)
     if (children.includes(word)) continue
-    // A positional argument (`mao ops run threads.list`) is not a command word: nothing is valid below that path.
+    // A positional argument (`notre ops run threads.list`) is not a command word: nothing is valid below that path.
     if (children.length === 0) return undefined
     const guess = closestWord(word, children)
     if (guess === undefined) return undefined

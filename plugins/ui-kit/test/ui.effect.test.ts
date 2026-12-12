@@ -97,7 +97,7 @@ describe('UI kit panel', () => {
       if (dark === '') throw new Error('no dark bg token')
       s.expect(Locator.inside(Locator.attr('data-kit-example', 'switch/on-off'), Locator.attr('data-kit-stage'))).toHaveAttribute(
         'style',
-        new RegExp(`--mao-color-bg:\\s*${dark};`, 'u'),
+        new RegExp(`--notre-color-bg:\\s*${dark};`, 'u'),
       )
     }),
   )
@@ -109,11 +109,11 @@ describe('UI kit panel', () => {
         .click(Locator.attr('data-kit-item', 't:radii'))
         .resolve(kitUrl.writing, undefined)
         .expect(Locator.attr('data-kit-token', 'radii.md'))
-        .toHaveText(/md--mao-radius-md4px/u)
-        .click(Locator.attr('data-kit-copy', '--mao-radius-md'))
-        .expectExact(CopySnippet.make({ key: '--mao-radius-md', text: 'var(--mao-radius-md)' }))
-        .resolve(CopySnippet, KitMessage.Copied({ key: '--mao-radius-md' }))
-        .expect(Locator.attr('data-kit-copy', '--mao-radius-md'))
+        .toHaveText(/md--notre-radius-md4px/u)
+        .click(Locator.attr('data-kit-copy', '--notre-radius-md'))
+        .expectExact(CopySnippet.make({ key: '--notre-radius-md', text: 'var(--notre-radius-md)' }))
+        .resolve(CopySnippet, KitMessage.Copied({ key: '--notre-radius-md' }))
+        .expect(Locator.attr('data-kit-copy', '--notre-radius-md'))
         .toHaveText('Copied')
     }),
   )

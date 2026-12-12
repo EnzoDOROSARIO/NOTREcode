@@ -23,7 +23,7 @@ export default definePlugin({ id: 'vault', version: '1.0.0', operations: [ping],
 // Boots the runtime per command and starts the isolated plugin's Node child: seconds, not milliseconds.
 const boots = 30_000
 
-describe('mao plugins grants', () => {
+describe('notre plugins grants', () => {
   it.live(
     'install lists the requested permissions and refuses without them; --yes grants them; permissions shows the tier',
     () =>
@@ -46,17 +46,17 @@ describe('mao plugins grants', () => {
         // grants and the isolated tier, not the network denial.
         yield* fs.makeDirectory(home, { recursive: true })
         yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ plugins: { isolationNetwork: { allowUnenforced: true } } }))
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home, project, args })
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home, project, args })
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult) =>
           recordOutput({
             name,
-            command: `mao ${args.join(' ').replaceAll(root, '<tmp>')}`,
+            command: `notre ${args.join(' ').replaceAll(root, '<tmp>')}`,
             text: `${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`}`,
             replace: [[root, '<tmp>']],
           })
 
         const refusedArgs = ['plugins', 'install', source]
-        const refused = yield* mao(...refusedArgs)
+        const refused = yield* notre(...refusedArgs)
         assert.strictEqual(refused.exitCode, 1)
         assert.include(refused.stdout, 'vault asks for:\n  fs.write:$data\n  secret:TOKEN')
         assert.include(refused.failure?.hint, "--grant 'secret:TOKEN'")
@@ -64,14 +64,14 @@ describe('mao plugins grants', () => {
         yield* record('plugins-install-permissions', refusedArgs, refused)
 
         const acceptedArgs = ['plugins', 'install', source, '--yes']
-        const accepted = yield* mao(...acceptedArgs)
+        const accepted = yield* notre(...acceptedArgs)
         assert.isTrue(accepted.success, accepted.output)
         assert.match(accepted.stdout, /installed vault 1\.0\.0/u)
         yield* record('plugins-install-granted', acceptedArgs, accepted)
-        assert.strictEqual(JSON.parse((yield* mao('--json', 'ops', 'run', 'vault.ping', '{}')).stdout), 'pong', 'the isolated plugin serves')
+        assert.strictEqual(JSON.parse((yield* notre('--json', 'ops', 'run', 'vault.ping', '{}')).stdout), 'pong', 'the isolated plugin serves')
 
         const permissionsArgs = ['plugins', 'permissions', 'vault']
-        const permissions = yield* mao(...permissionsArgs)
+        const permissions = yield* notre(...permissionsArgs)
         assert.isTrue(permissions.success, permissions.output)
         assert.include(permissions.stdout, 'vault\tisolated\tinstalled')
         assert.include(permissions.stdout, '  granted  secret:TOKEN')

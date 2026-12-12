@@ -95,7 +95,7 @@ before they saw our design:
   `node_modules`, apparent-size vs disk-usage toggle, hard-link awareness; `dust` prints the largest subdirectories as a
   bar chart (`dust`/`ncdu` comparison, [2026 article](https://cleanwithcrumb.com/blog/dust-vs-du-vs-ncdu-mac/)).
 - **Take:** the CLI table sorted by size, a `--path` drill-down, `--apparent` vs on-disk, and `--exclude` patterns.
-  **Skip:** the interactive TUI (maocode's TUI already owns its screens; `mao disk` is a query).
+  **Skip:** the interactive TUI (maocode's TUI already owns its screens; `notre disk` is a query).
 
 ### 3.5 Docker Desktop → Disk usage / `docker system df`
 
@@ -302,7 +302,7 @@ days), `unknown` (the liveness check could not answer — treated as running for
    snapshot stays immutable and cheap to serve, the scan degrades (directory totals, capped depth, no block reads) instead
    of failing, the plugin keeps a small reserved budget so its own receipts and logs can still be written, and a panic
    path removes only self-owned regenerable scratch under a bounded budget, named in the receipt. At 100 % the person
-   often cannot render a normal preview, so the panic path must work from one small command (`mao disk rescue`).
+   often cannot render a normal preview, so the panic path must work from one small command (`notre disk rescue`).
 7. Budgets to prove in phase 2, measured on this Mac: full walk of the fleet's roots once, then an unchanged rescan
    under 5 % of it; `disk.usage` under 50 ms on a 500-root snapshot; the panel first paint under 200 ms with the
    snapshot cached.
@@ -360,7 +360,7 @@ irreversible large action and gets the strictest preview.
 
 ### 6.6 The screen (replicate-best shape)
 
-One "Storage" panel (panel kind `disk`, plus Settings › Storage for roots/thresholds), the same data as `mao disk` and
+One "Storage" panel (panel kind `disk`, plus Settings › Storage for roots/thresholds), the same data as `notre disk` and
 an agent tool:
 
 1. **Header**: volume name and path, `used / total` bar with the threshold drawn as a tick, free space, and an
@@ -439,7 +439,7 @@ an agent tool:
 | Roots + dry run printing the deletion list                                                       | Nix GC                                         | **adapt**  | Live session/process/recent write = root; preview prints items                                                                            | liveness + preview              | test: lease protects a root                                                             |
 | Store cleanup through its own tool                                                               | `pnpm store prune` docs                        | **adopt**  | The owner knows what is unreferenced; we only report                                                                                      | store contribution              | test: prune invoked, freed reported                                                     |
 | Dependency tree as a reclaim unit with age                                                       | npkill                                         | **adopt**  | `node_modules` is the bulk here                                                                                                           | `thread-dependencies`           | test: selection by age                                                                  |
-| One fast walk, sorted table, `--exclude`, apparent vs disk                                       | ncdu/dust                                      | **adapt**  | CLI surface                                                                                                                               | `mao disk`                      | CLI capture                                                                             |
+| One fast walk, sorted table, `--exclude`, apparent vs disk                                       | ncdu/dust                                      | **adapt**  | CLI surface                                                                                                                               | `notre disk`                    | CLI capture                                                                             |
 | Volume bar with threshold + category actions                                                     | macOS Storage settings                         | **adapt**  | Warning + one action per row                                                                                                              | panel header                    | capture 1280/390                                                                        |
 | Free-space warning + recovery notice, rate-limited                                               | Sol/Vibe answers (recall, no product verified) | **adopt**  | Cheap and the point of the ask                                                                                                            | `disk.lowSpace`                 | test: crossing notifies once, recovery resolves                                         |
 | Per-session space ledger (delta over time)                                                       | Vibe answer                                    | **adopt**  | Turns cleanup into policy; nearly free from snapshots                                                                                     | snapshot diff rows              | test: two snapshots yield a delta                                                       |

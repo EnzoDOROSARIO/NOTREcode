@@ -1,5 +1,5 @@
 /**
- * What `mao serve --hot` costs (plans/work/true-hmr.md S6), from source, on a scratch home and `--port 0`:
+ * What `notre serve --hot` costs (plans/work/true-hmr.md S6), from source, on a scratch home and `--port 0`:
  *
  *   node bench/hmr/serve-hot.ts [boots=3] [reloads=50] [off]
  *
@@ -43,7 +43,7 @@ const rssMb = (pid: number) =>
     return Math.round(Number(text.trim()) / 102.4) / 10
   }).pipe(Effect.scoped)
 
-/** One scratch `mao serve`: its pid, when it printed its address, and every `hot:` line it logs as a queue. */
+/** One scratch `notre serve`: its pid, when it printed its address, and every `hot:` line it logs as a queue. */
 const serve = (options: { readonly hot: boolean }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -86,7 +86,7 @@ const serve = (options: { readonly hot: boolean }) =>
     )
     const bound = yield* Deferred.await(address).pipe(Effect.timeoutOption('180 seconds'))
     if (Option.isNone(bound))
-      return yield* new BenchStalled({ reason: `mao serve printed no address in 180 s; stderr:\n${(yield* Ref.get(lastLines)).join('\n')}` })
+      return yield* new BenchStalled({ reason: `notre serve printed no address in 180 s; stderr:\n${(yield* Ref.get(lastLines)).join('\n')}` })
     return { pid: Number(child.pid), bootMs: bound.value - started, hotLines }
   })
 

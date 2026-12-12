@@ -24,10 +24,10 @@ Tracing (a local trace store and an OTLP/HTTP exporter), a run inspector, usage 
 ### Operations
 
 1. `usage.record` `{ provider, model, participant?, thread?, account?, project?, inputTokens, outputTokens, cachedTokens, cacheWriteTokens?, costMicros, measured }` → the stored entry. `participant` defaults to the caller, `thread` to the caller's thread scope, `project` to the caller's project scope, `account`/`project` stay `null` when nobody recorded one, `at` comes from the Effect `Clock`. Counts are non-negative integers, checked at the boundary. The models plugin passes `Finish.account`, and the external runtimes pass the leased account and the thread's project.
-2. `usage.report` `{ groupBy: 'participant' | 'thread' | 'model' | 'provider' | 'account' | 'project' | 'hour', from?, to?, participant?, thread?, model?, provider?, account?, project? }` → `{ groups: [{ key, calls, inputTokens, outputTokens, cachedTokens, cacheWriteTokens, costMicros, estimatedCalls }] }`, sorted by key (entries without a thread, account or project group under `null`, which the CLI and the web chart name per breakdown). `from` is inclusive, `to` exclusive, both epoch ms. `mao usage --by` takes the same seven (`hour` included, see below), `--account/--project/--provider/--model` narrow any of them, and Settings › Usage draws the four the owner asked for as bars.
+2. `usage.report` `{ groupBy: 'participant' | 'thread' | 'model' | 'provider' | 'account' | 'project' | 'hour', from?, to?, participant?, thread?, model?, provider?, account?, project? }` → `{ groups: [{ key, calls, inputTokens, outputTokens, cachedTokens, cacheWriteTokens, costMicros, estimatedCalls }] }`, sorted by key (entries without a thread, account or project group under `null`, which the CLI and the web chart name per breakdown). `from` is inclusive, `to` exclusive, both epoch ms. `notre usage --by` takes the same seven (`hour` included, see below), `--account/--project/--provider/--model` narrow any of them, and Settings › Usage draws the four the owner asked for as bars.
 3. `decisions.recent` `{ limit? }` → `{ entries: [{ sequence, at, operationId, contribution, verdict, correlationId }] }`, oldest first. A gap in `sequence` means entries were dropped.
 4. `traces.list` `{ runId?, thread?, operation?, correlationId?, errors?, since?, limit? }` → `{ traces: [{ traceId, name, operationId, startedAt, durationMs, spans, errors, correlationId, thread, runId, planIdentity }] }`, newest first.
-5. `traces.get` `{ traceId }` → the summary plus `tree`: spans depth first with `depth`, `indent`, `offsetMs`, `durationMs`, `status` and bounded identity attributes. `TraceNotFound` names the recovery (`mao traces list`, retention).
+5. `traces.get` `{ traceId }` → the summary plus `tree`: spans depth first with `depth`, `indent`, `offsetMs`, `durationMs`, `status` and bounded identity attributes. `TraceNotFound` names the recovery (`notre traces list`, retention).
 6. `runs.inspect` `{ runId }` → `{ run, duration, timeline, traces, decisions, usage, missing }`: `runs.get` + `runs.timeline` + every stored trace with a span carrying `run.id` + the verdicts recorded under those traces' correlation ids + `usage.report` by model in the run's thread over its lifetime. A peer that is not loaded (runs, decisions, usage) lands in `missing` instead of failing the view.
 7. `health.list` `{ source?, includeRecovered?, limit? }` → `{ entries: [{ key, source, problem, hint, state, count, firstAt, lastAt, lastError, notifiedAt }] }`, newest first; `health.dismiss { key }`; `health.report` (internal) folds a failure into its `source|problem` row; with `notifyEveryMillis` (a check that measured a condition, not a transient failure) the first report notifies at once and a streak still failing notifies again once per window.
 
@@ -42,7 +42,7 @@ a machine or host dimension needs a recorded host and is not one of them.
 Recorded on a scratch home (2026-12-01):
 
 ```console
-$ mao usage --by hour --since 24h
+$ notre usage --by hour --since 24h
 hour             	  calls	      in	     out	         cached (hit)	   cost	  estimated
 2026-12-01T09:00Z	3 calls	16820 in	3490 out	9216 cached (55% hit)	$0.1601
 2026-12-01T10:00Z	2 calls	 7600 in	1800 out	4608 cached (61% hit)	$0.0652	1 estimated
@@ -52,7 +52,7 @@ hour             	  calls	      in	     out	         cached (hit)	   cost	  esti
 
 The store's own reads are not traced: a call to `traces.list` or `traces.get` writes no span, so a page that refreshes the trace list never pushes the work it looks for out of its newest window. Helper checks that run outside an operation carry no span of their own for the same reason (the operation's span covers them).
 
-All of them are exposed on every channel (`plugins/mcp/src/harness-exposures.ts` holds their render specs): `mao traces list`, `mao traces get <trace>`, `mao runs inspect <run>`, `mao health list`, `mao health dismiss --key …`, MCP tools, agent tools and Settings › Traces in the web UI (`apps/web/src/web/views/traces*.ts`, lazy). Recorded output: `apps/cli/artifacts/{traces-list,traces-get,runs-inspect,health-list,health-inbox}.txt`; screenshots: `apps/web/artifacts/traces-{desktop,phone}-*.png`.
+All of them are exposed on every channel (`plugins/mcp/src/harness-exposures.ts` holds their render specs): `notre traces list`, `notre traces get <trace>`, `notre runs inspect <run>`, `notre health list`, `notre health dismiss --key …`, MCP tools, agent tools and Settings › Traces in the web UI (`apps/web/src/web/views/traces*.ts`, lazy). Recorded output: `apps/cli/artifacts/{traces-list,traces-get,runs-inspect,health-list,health-inbox}.txt`; screenshots: `apps/web/artifacts/traces-{desktop,phone}-*.png`.
 
 ### Runtime config
 

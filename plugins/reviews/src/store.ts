@@ -99,7 +99,7 @@ export type ReviewListFilter = {
 }
 
 const reviewsFailure = (what: string) => (cause: unknown) =>
-  new ReviewsFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database (`mao status`), then retry.' })
+  new ReviewsFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database (`notre status`), then retry.' })
 
 export const makeReviewStore = Effect.gen(function* () {
   yield* migrate({ plugin: 'reviews', migrations: reviewMigrations })
@@ -202,7 +202,7 @@ const decodeEnvelope = Schema.decodeUnknownEffect(EnvelopeJson)
 const encodeEnvelope = Schema.encodeEffect(EnvelopeJson)
 
 const envelopesFailure = (what: string) => (cause: unknown) =>
-  new EnvelopesFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database (`mao status`), then retry.' })
+  new EnvelopesFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database (`notre status`), then retry.' })
 
 export const makeEnvelopeStore = Effect.gen(function* () {
   yield* migrate({ plugin: 'envelopes', migrations: envelopeMigrations })

@@ -29,7 +29,7 @@ and then delivered over the federation seam, which is a signed, resource-free `p
 
 1. **Address.** The sender reads `capabilities.list`: a capability it holds names a resource that peer owns and the host
    that serves it, so a grant is also the address book. No capability for that did, no address — the row stays `queued`
-   with the command that fixes it (`mao agents share … --with <did>`, or `mao peers discover <url> --accept`).
+   with the command that fixes it (`notre agents share … --with <did>`, or `notre peers discover <url> --accept`).
 2. **Hand-over.** The payload rides inline (text, a file's bytes, or a sealed envelope, never a decrypted secret) to
    `drop.peer.deliver`, an operation the recipient serves to peers only: it is one resource-free entry in
    `peers.operations`, added by a `finalize` contribution selected by id, so drop loads without the federation plugin.

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { ChildProcess } from 'effect/process'
-import { maoCli } from './dev-session.ts'
+import { notreCli } from './dev-session.ts'
 
 /** What the tests that open every panel kind share: the plugins to turn on, a project, and when a body is drawn. */
 
@@ -28,7 +28,7 @@ export const panelsOf = (state: typeof State.Type) => state.layout.groups.flatMa
 export const pluginsOffByDefault = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-panels-list-' })
-  const listed = Schema.decodeUnknownSync(Schema.fromJsonString(Plugins))(yield* maoCli(home, ['plugins', 'list', '--json']))
+  const listed = Schema.decodeUnknownSync(Schema.fromJsonString(Plugins))(yield* notreCli(home, ['plugins', 'list', '--json']))
   return listed.flatMap(plugin => (plugin.status === 'disabled' ? [plugin.id] : []))
 })
 

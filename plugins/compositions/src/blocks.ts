@@ -59,7 +59,7 @@ export const defineBlock = <P, R = never>(options: {
             new BlockParamsInvalid({
               block: options.id,
               message: `${input.source}: block ${options.id} (${input.name}) has invalid "with": ${error.message}`,
-              hint: `mao compositions blocks lists ${options.id}'s parameters.`,
+              hint: `notre compositions blocks lists ${options.id}'s parameters.`,
             }),
         ),
       ),

@@ -20,7 +20,7 @@ import { engine, openSession, pickOption, platform, seeVisible, type Viewport } 
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 
 /** The archive as the dev server serves it: the app's own origin, one plain file. */
-const servedPath = '/test/fixtures/replay/thread-turn.maoreplay'
+const servedPath = '/test/fixtures/replay/thread-turn.notrereplay'
 
 /** The recording's own waypoints: the draft, the submit, and the boundary after the last record. */
 const draft = '1/3 · UpdatedDraft'
@@ -61,7 +61,7 @@ const disabled = (page: Page, control: string) => Effect.promise(() => page.loca
 /** The page fits the phone: a control row that did not wrap would push the whole page sideways under a thumb. */
 const fitsWidth = (page: Page) => Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth))
 
-const fixturePath = Effect.map(Path.Path, path => path.join(import.meta.dirname, 'fixtures', 'replay', 'thread-turn.maoreplay'))
+const fixturePath = Effect.map(Path.Path, path => path.join(import.meta.dirname, 'fixtures', 'replay', 'thread-turn.notrereplay'))
 
 /** The archive's own bytes, what the page copies: read once, compared against the clipboard and the pasted field. */
 const servedArchive = Effect.gen(function* () {

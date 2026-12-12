@@ -50,7 +50,7 @@ describe('notification audiences', () => {
       const kernel = yield* makeKernel([base, guild])
       const resolve = (audience: RouteRequest['audience']) =>
         resolveNotificationAudience({ request: request(audience), invocation: human('owner') }).pipe(Effect.provideService(Kernel, kernel))
-      assert.deepStrictEqual(yield* resolve({ _tag: 'Team', team: 'mao://did:key:guild/team/1' }), [
+      assert.deepStrictEqual(yield* resolve({ _tag: 'Team', team: 'notre://did:key:guild/team/1' }), [
         { id: 'ada', kind: 'human', installation: 'did:key:guild' },
       ])
       const refused = yield* Effect.flip(resolve({ _tag: 'Owner' }))

@@ -4,7 +4,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { served } from '../src/served.ts'
 import { scratch } from './harness.ts'
 
-/** A shared-server slot as `mao server` writes it: `servers/<build>-<env>/server.json`, with a pid and an address. */
+/** A shared-server slot as `notre server` writes it: `servers/<build>-<env>/server.json`, with a pid and an address. */
 const slot = (options: { readonly home: string; readonly name: string; readonly pid: number }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -27,11 +27,11 @@ const slot = (options: { readonly home: string; readonly name: string; readonly 
 
 describe('the shared server another command started', () => {
   it.live(
-    'is named by `mao serve`, since killing the pid it printed leaves the daemon running; a stale slot is not',
+    'is named by `notre serve`, since killing the pid it printed leaves the daemon running; a stale slot is not',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        // This run's own process is a live pid that is not the daemon, and this one is not the process `mao serve` runs as.
+        // This run's own process is a live pid that is not the daemon, and this one is not the process `notre serve` runs as.
         const daemon = process.ppid
         yield* slot({ home: dirs.home, name: 'live-e1', pid: daemon })
         yield* slot({ home: dirs.home, name: 'stale-e1', pid: 999_999 })

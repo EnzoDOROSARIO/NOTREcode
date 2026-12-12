@@ -356,7 +356,7 @@ const styles = {
     overscrollBehavior: 'contain',
     $raw: {
       background:
-        'linear-gradient(var(--mao-color-bg-raised) 30%, transparent) center top / 100% 24px no-repeat local, linear-gradient(transparent, var(--mao-color-bg-raised) 70%) center bottom / 100% 24px no-repeat local, radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.12), transparent) center top / 100% 8px no-repeat scroll, radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.12), transparent) center bottom / 100% 8px no-repeat scroll',
+        'linear-gradient(var(--notre-color-bg-raised) 30%, transparent) center top / 100% 24px no-repeat local, linear-gradient(transparent, var(--notre-color-bg-raised) 70%) center bottom / 100% 24px no-repeat local, radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.12), transparent) center top / 100% 8px no-repeat scroll, radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.12), transparent) center bottom / 100% 8px no-repeat scroll',
     },
   }),
   list: css.class({ margin: 0, paddingBlock: 0, paddingInline: 1.5, listStyle: 'none' }),
@@ -661,7 +661,7 @@ const detailsView = McpServersDef.fragment((h, model: McpServersModel, row: Serv
               ? h.p
                   .attr('data-mcp-signin', '')
                   .class(styles.problemText)
-                  .children('Sign in from a terminal, then retry: ', h.code.class(styles.code).children(`mao mcp login ${row.name}`))
+                  .children('Sign in from a terminal, then retry: ', h.code.class(styles.code).children(`notre mcp login ${row.name}`))
               : [],
             h.details
               .class(styles.technical)
@@ -738,7 +738,7 @@ const serverRow = McpServersDef.fragment((h, model: McpServersModel, row: Server
           // dshfiles' enable switch: off keeps the configuration and takes the tools away; the tip names the command.
           h.span
             .attr('data-mcp-switch', row.name)
-            .attr('data-tip', `mao mcp ${row.enabled ? 'disable' : 'enable'} ${row.name}`)
+            .attr('data-tip', `notre mcp ${row.enabled ? 'disable' : 'enable'} ${row.name}`)
             .children(
               switchControl(h, {
                 id: `mcp-switch-${row.name}`,

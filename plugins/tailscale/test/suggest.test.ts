@@ -47,11 +47,11 @@ describe('tailscale › servers.suggest', () => {
       ).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it.live('the port comes from `tailscale.maoPort`', () =>
+  it.live('the port comes from `tailscale.notrePort`', () =>
     Effect.scoped(
       Effect.gen(function* () {
         const fake = yield* fakeTailscale({ status: yield* fixture('status.json') })
-        const kernel = yield* makeKernel([webAppPlugin(), makeTailscalePlugin({ binary: fake.binary, maoPort: 7444 })])
+        const kernel = yield* makeKernel([webAppPlugin(), makeTailscalePlugin({ binary: fake.binary, notrePort: 7444 })])
         const answer = yield* kernel.invoke(serversSuggest, {})
         assert.isTrue(answer.machines.length > 0 && answer.machines.every(machine => machine.url.endsWith(':7444')))
       }),

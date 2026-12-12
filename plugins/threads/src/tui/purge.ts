@@ -3,14 +3,14 @@ import { Schema } from 'effect'
 
 /**
  * The Purge screen (VISION 16.33, the TUI half): the archived threads old enough to delete for good, and the one key that
- * deletes the row it names. `threads.purgeable` is the seam the web panel, `mao threads purgeable` and this screen all
+ * deletes the row it names. `threads.purgeable` is the seam the web panel, `notre threads purgeable` and this screen all
  * read, so a row here says exactly what the preview says, and `d` hands `threads.purge` the ids of the rows it was asked
  * about, with `confirm: true` — the operation refuses to run without it.
  *
  * One row per thread, oldest archived first: its title (its id when the title is empty), how many messages go with it,
  * and the day it archived, which is what makes it old enough. The read answers one page (two hundred by default) and
  * says whether it stopped short; a cut page is not printed as a row, because the only key here purges rather than turns
- * the page, and `mao threads purgeable` prints the rest. With nothing past the window, the one row says a thread shows
+ * the page, and `notre threads purgeable` prints the rest. With nothing past the window, the one row says a thread shows
  * up thirty days after it is archived: emptying the screen is a wait, never a command.
  *
  * `d` is `confirm` and `human` both. A purge cannot be undone: archives, runs, workspaces and memory notes that name the
@@ -32,7 +32,7 @@ type PurgeableThread = typeof PurgeableThread.Type
 /** The key of the row that reports nothing to purge: a uuid-shaped thread id cannot collide with it. */
 const nothing = 'nothing'
 
-/** `2026-11-20` in UTC: one day for every reader, as the web panel and `mao threads purgeable` print it. */
+/** `2026-11-20` in UTC: one day for every reader, as the web panel and `notre threads purgeable` print it. */
 const day = (at: number): string => new Date(at).toISOString().slice(0, 10)
 
 /** What a row says: the messages a purge would delete with the thread, and the day it archived. */

@@ -7,7 +7,7 @@ Watches the harnesses NOTREcode competes with or learns from and keeps the featu
 
 ## Use cases
 
-1. **Know what changed upstream**: `mao watchtower scan` summarizes new commits in the tracked projects.
+1. **Know what changed upstream**: `notre watchtower scan` summarizes new commits in the tracked projects.
 2. **Weekly comparison**: the weekly run updates the feature map.
 
 ## Key settings

@@ -1,13 +1,13 @@
 /* oxlint-disable antislop/no-export-bag -- bench/ is evidence, not product code: the modes, the transcript reader and the runner one report is reproduced from, and a namespace class would only add a level between the test and the frames it asserts. */
 /**
- * How long a person waits from `mao` to an answer they can use — on a *shipped* bundle, not on the sources.
+ * How long a person waits from `notre` to an answer they can use — on a *shipped* bundle, not on the sources.
  *
  * `bench/perf-2026-11-27.py` times `repl` until it prints `/help`, and every startup number since times the painted
  * prompt. Neither is the moment the terminal becomes usable: the prompt is drawn before the boot (plans/03, "the REPL
  * prompt"), so a key typed at it is queued behind the runtime, and the answer to that key is what a person waits for.
  * This bench keeps the three moments apart, on one stopwatch started before the spawn:
  *
- * 1. **first prompt** — the `mao › ` line, the metric the existing startup run reports.
+ * 1. **first prompt** — the `notre › ` line, the metric the existing startup run reports.
  * 2. **echo** — the line editor echoed the whole queued command back, so the boot is taking keys.
  * 3. **result** — the REPL printed the one answer only this read can produce: the row of a thread seeded with a marker
  *    title. Nothing else in the session contains that string, so the row is the verified result and not a banner that
@@ -30,7 +30,7 @@
  * then, on a scratch home and project (nothing here touches the owner's `~/.notrecode` or its daemon):
  *
  *     NOTRECODE_HOME=/tmp/rfo/home node apps/cli/bench/repl-first-operation.ts \
- *       --mao /tmp/rfo/mao.mjs --project /tmp/rfo/project --runs 5
+ *       --notre /tmp/rfo/notre.mjs --project /tmp/rfo/project --runs 5
  *
  * A run seeds one marker thread, then each sample starts its daemon when its mode needs one, times the queued
  * `/threads` read and kills what it started. No wall-clock assertion lives here or in the test: the numbers are written
@@ -45,7 +45,7 @@ import { sharedServerSlots } from '../src/shared-server/attach.ts'
 import { type ServerFile, ServerFile as ServerFileSchema } from '../src/shared-server/slot.ts'
 
 /** The prompt the REPL draws before its runtime exists (`repl-loop.ts`, `commands/repl.ts`). */
-const promptText = 'mao › '
+const promptText = 'notre › '
 
 /** What the line editor redraws on every key: `\r`, erase, then the prompt and the buffer. */
 const promptMarker = '› '
@@ -151,9 +151,9 @@ export const modes = ['local', 'ready'] as const
 type Mode = (typeof modes)[number]
 
 export interface BenchPlan {
-  /** The shipped entry the terminal runs: `mao.mjs` behind `--node`, or an executable when the build emits one. */
-  readonly mao: string
-  /** The interpreter the artifact needs: `mao.mjs` is a bundle a runtime starts. */
+  /** The shipped entry the terminal runs: `notre.mjs` behind `--node`, or an executable when the build emits one. */
+  readonly notre: string
+  /** The interpreter the artifact needs: `notre.mjs` is a bundle a runtime starts. */
   readonly node: string
   /** The directory both cells run in: one project, so the two rows read the same seeded thread. */
   readonly project: string
@@ -171,7 +171,7 @@ class BenchRefusal extends Schema.TaggedError<BenchRefusal>()('BenchRefusal', {
 export type Refusal = BenchRefusal
 
 const usage =
-  'node apps/cli/bench/repl-first-operation.ts --mao <mao.mjs> --project <dir> [--runs <samples>] [--modes local,ready] [--marker <title>] [--node <runtime>]'
+  'node apps/cli/bench/repl-first-operation.ts --notre <notre.mjs> --project <dir> [--runs <samples>] [--modes local,ready] [--marker <title>] [--node <runtime>]'
 
 const refused = (message: string) =>
   new BenchRefusal({
@@ -189,7 +189,7 @@ const valueOf = (argv: ReadonlyArray<string>, flag: string): Result.Result<strin
   return Result.succeed(value)
 }
 
-const knownFlags = new Set(['--mao', '--project', '--runs', '--modes', '--marker', '--node'])
+const knownFlags = new Set(['--notre', '--project', '--runs', '--modes', '--marker', '--node'])
 
 const modeOf = (word: string): Mode | undefined => modes.find(mode => mode === word)
 
@@ -202,7 +202,7 @@ export const parsePlan = (argv: ReadonlyArray<string>, node: string): Result.Res
     const unknown = argv.filter((arg, index) => arg.startsWith('--') && !knownFlags.has(arg) && !argv[index - 1]?.startsWith('--'))
     const firstUnknown = unknown[0]
     if (firstUnknown !== undefined) return yield* Result.fail(refused(`${firstUnknown} is not a flag of this bench`))
-    const mao = yield* valueOf(argv, '--mao')
+    const notre = yield* valueOf(argv, '--notre')
     const project = yield* valueOf(argv, '--project')
     const runsFlag = argv.indexOf('--runs')
     const rawRuns = runsFlag === -1 ? undefined : argv[runsFlag + 1]
@@ -235,7 +235,7 @@ export const parsePlan = (argv: ReadonlyArray<string>, node: string): Result.Res
     const runtimeFlag = argv.indexOf('--node')
     const runtime = runtimeFlag === -1 ? node : (argv[runtimeFlag + 1] ?? node)
     return {
-      mao,
+      notre,
       node: runtime,
       project,
       runs,
@@ -269,7 +269,7 @@ const terminalOf = (options: { readonly plan: BenchPlan; readonly project: strin
     const started = yield* Clock.currentTimeNanos
     const frames = yield* Ref.make<ReadonlyArray<Frame>>([])
     const keys = yield* Queue.unbounded<Uint8Array>()
-    const line = `exec ${quote(options.plan.node)} ${quote(options.plan.mao)} repl`
+    const line = `exec ${quote(options.plan.node)} ${quote(options.plan.notre)} repl`
     const handle = yield* spawner.spawn(
       ChildProcess.make('python3', ['-c', ptyRunner, line], {
         cwd: options.project,
@@ -325,7 +325,7 @@ const startDaemon = (options: { readonly plan: BenchPlan; readonly project: stri
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const handle = yield* spawner.spawn(
-      ChildProcess.make(options.plan.node, [options.plan.mao, 'server', 'run'], {
+      ChildProcess.make(options.plan.node, [options.plan.notre, 'server', 'run'], {
         cwd: options.project,
         // Long idle windows: the sample's own teardown ends the daemon, never a timer inside it.
         env: {
@@ -502,7 +502,7 @@ const seedMarker = (options: {
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const child = yield* spawner.spawn(
-        ChildProcess.make(options.plan.node, [options.plan.mao, 'threads', 'new', options.plan.marker], {
+        ChildProcess.make(options.plan.node, [options.plan.notre, 'threads', 'new', options.plan.marker], {
           cwd: options.plan.project,
           env: { HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_SHARED_SERVER: 'off' },
           extendEnv: true,
@@ -616,7 +616,7 @@ const program = Effect.gen(function* () {
         hint: `Point NOTRECODE_HOME at a scratch directory before running this bench: NOTRECODE_HOME=/tmp/rfo-home ${usage}`,
       }),
     )
-  yield* Console.log(`artifact ${plan.mao} behind ${plan.node} · project ${plan.project} · ${plan.runs} samples per mode · marker ${plan.marker}`)
+  yield* Console.log(`artifact ${plan.notre} behind ${plan.node} · project ${plan.project} · ${plan.runs} samples per mode · marker ${plan.marker}`)
   const samples = yield* Effect.scoped(measure({ plan, home }))
   yield* Console.log(table(rowsOf(samples)))
 })

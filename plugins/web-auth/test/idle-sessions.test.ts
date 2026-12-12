@@ -82,7 +82,7 @@ describe('web app idle sessions', () => {
         assert.strictEqual(refused._tag, 'Unauthenticated', 'the connection the session opened is refused on its next call')
         const reason = refused._tag === 'Unauthenticated' ? refused.reason : ''
         assert.include(reason, 'signed out after 8 hours idle')
-        assert.include(reason, 'mao web login')
+        assert.include(reason, 'notre web login')
 
         const sessions = (yield* listed(kernel)).sessions
         assert.strictEqual(sessions.length, 1, 'an idle session stays listed until a sweep ends it')

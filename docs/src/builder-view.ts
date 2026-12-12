@@ -24,8 +24,8 @@ const element = <K extends keyof HTMLElementTagNameMap>(
 const show = (value: JsonValue) => (value === null ? 'plugin default' : JSON.stringify(value))
 
 /**
- * The "build your profile" page: toggle built-ins, edit their key settings, and read the result as a `mao config
- * import` string, a profile file and `mao config set` lines. Everything runs in the browser; the URL fragment keeps
+ * The "build your profile" page: toggle built-ins, edit their key settings, and read the result as a `notre config
+ * import` string, a profile file and `notre config set` lines. Everything runs in the browser; the URL fragment keeps
  * the state, so a configuration is a link.
  */
 export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
@@ -53,7 +53,7 @@ export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
 
   const settingRow = (setting: CatalogSetting, explanation: string | undefined) => {
     const id = `setting-${setting.key}`
-    const error = element('p', { className: 'mao-error', attributes: { 'aria-live': 'polite' } })
+    const error = element('p', { className: 'notre-error', attributes: { 'aria-live': 'polite' } })
     const current = state.values.get(setting.key) ?? setting.default
     const control = setting.control
     const commit = (value: JsonValue | undefined) => {
@@ -90,11 +90,11 @@ export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
       field.addEventListener('change', () => commit(field.value === '' ? undefined : control._tag === 'Number' ? Number(field.value) : field.value))
       input = field
     }
-    return element('div', { className: 'mao-setting', attributes: { 'data-setting': setting.key } }, [
+    return element('div', { className: 'notre-setting', attributes: { 'data-setting': setting.key } }, [
       element('label', { attributes: { for: id } }, [element('code', { text: setting.key })]),
       input,
-      element('p', { className: 'mao-explain', text: explanation ?? setting.description }),
-      element('p', { className: 'mao-meta', text: `default ${show(setting.default)} · applies ${setting.apply}` }),
+      element('p', { className: 'notre-explain', text: explanation ?? setting.description }),
+      element('p', { className: 'notre-meta', text: `default ${show(setting.default)} · applies ${setting.apply}` }),
       error,
     ])
   }
@@ -109,7 +109,7 @@ export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
     toggle.checked = ProfileBuilder.isEnabled(plugin, state)
     toggle.addEventListener('change', () => setSwitch(plugin, toggle.checked))
     const changed = settings.some(setting => state.values.has(setting.key))
-    const body = element('details', { className: 'mao-settings', attributes: changed ? { open: '' } : {} }, [
+    const body = element('details', { className: 'notre-settings', attributes: changed ? { open: '' } : {} }, [
       element('summary', { text: `Settings (${settings.length})` }),
       ...key.map(setting => settingRow(setting, keyed[setting.key])),
       ...more.map(setting => settingRow(setting, undefined)),
@@ -118,17 +118,17 @@ export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
     return element(
       'article',
       {
-        className: 'mao-plugin',
+        className: 'notre-plugin',
         attributes: { 'data-plugin': plugin.id, 'data-search': `${plugin.id} ${plugin.description} ${entry?.pitch ?? ''}`.toLowerCase() },
       },
       [
-        element('div', { className: 'mao-plugin-head' }, [
+        element('div', { className: 'notre-plugin-head' }, [
           toggle,
           element('label', { attributes: { for: `plugin-${plugin.id}` } }, [element('strong', { text: plugin.id })]),
-          element('span', { className: `mao-badge ${plugin.enabledByDefault ? 'on' : 'off'}`, text: plugin.enabledByDefault ? 'default on' : 'default off' }),
+          element('span', { className: `notre-badge ${plugin.enabledByDefault ? 'on' : 'off'}`, text: plugin.enabledByDefault ? 'default on' : 'default off' }),
           element('a', { text: 'details', attributes: { href: `/catalog/${plugin.id}/` } }),
         ]),
-        element('p', { className: 'mao-explain', text: entry?.pitch ?? plugin.description }),
+        element('p', { className: 'notre-explain', text: entry?.pitch ?? plugin.description }),
         ...(settings.length === 0 ? [] : [body]),
       ],
     )
@@ -142,9 +142,9 @@ export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
         button.textContent = 'Copied'
       })
     })
-    return element('section', { className: 'mao-output' }, [
-      element('div', { className: 'mao-output-head' }, [element('h3', { text: options.title }), button]),
-      element('p', { className: 'mao-explain', text: options.help }),
+    return element('section', { className: 'notre-output' }, [
+      element('div', { className: 'notre-output-head' }, [element('h3', { text: options.title }), button]),
+      element('p', { className: 'notre-explain', text: options.help }),
       pre,
     ])
   }
@@ -157,10 +157,10 @@ export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
       .map(each => element('option', { text: `Start from: ${each.name} profile`, attributes: { value: `preset:${each.name}`, title: each.description } })),
     element('option', { text: 'Start from: everything on', attributes: { value: 'everything' } }),
   ])
-  const summary = element('a', { className: 'mao-summary', attributes: { href: '#mao-result', 'data-output': 'summary' } })
+  const summary = element('a', { className: 'notre-summary', attributes: { href: '#notre-result', 'data-output': 'summary' } })
   const nameInput = element('input', { attributes: { type: 'text', value: 'my-setup', 'aria-label': 'Profile name', id: 'profile-name' } })
-  const list = element('div', { className: 'mao-plugins' })
-  const output = element('div', { className: 'mao-outputs', attributes: { 'aria-live': 'polite' } })
+  const list = element('div', { className: 'notre-plugins' })
+  const output = element('div', { className: 'notre-outputs', attributes: { 'aria-live': 'polite' } })
 
   const renderList = () => list.replaceChildren(...catalog.plugins.map(pluginCard))
   const filter = () => {
@@ -177,15 +177,15 @@ export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
     const name = ProfileBuilder.profileNamePattern.test(nameInput.value) ? nameInput.value : 'my-setup'
     const profile = ProfileBuilder.profileFile({ catalog, state, name, description: 'Built with the maocode docs profile builder.' })
     const [share, profileShare] = await Promise.all([
-      ProfileBuilder.shareString('mao1.', ProfileBuilder.exportDocument({ catalog, state, exportedAt: new Date().toISOString() })),
-      ProfileBuilder.shareString('maoprofile1.', profile),
+      ProfileBuilder.shareString('notre1.', ProfileBuilder.exportDocument({ catalog, state, exportedAt: new Date().toISOString() })),
+      ProfileBuilder.shareString('notreprofile1.', profile),
     ])
     if (token !== renderToken) return
     summary.textContent = list.length === 0 ? 'Defaults: nothing to apply' : `${list.length} change${list.length === 1 ? '' : 's'} · see the result`
     if (list.length === 0) {
       output.replaceChildren(
         element('p', {
-          className: 'mao-empty',
+          className: 'notre-empty',
           attributes: { 'data-output': 'empty' },
           text: 'These are the defaults: a fresh installation already runs this. Toggle a plugin or change a setting.',
         }),
@@ -194,7 +194,7 @@ export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
     }
     const diff = element(
       'ul',
-      { className: 'mao-diff', attributes: { 'data-output': 'diff' } },
+      { className: 'notre-diff', attributes: { 'data-output': 'diff' } },
       list.map(change =>
         change._tag === 'Switch'
           ? element('li', {
@@ -205,21 +205,21 @@ export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
       ),
     )
     output.replaceChildren(
-      element('section', { className: 'mao-output' }, [
+      element('section', { className: 'notre-output' }, [
         element('h3', { text: `${list.length} change${list.length === 1 ? '' : 's'} from the defaults` }),
         diff,
       ]),
       copyBlock({
         name: 'share',
         title: 'Import string',
-        text: `mao config import '${share}'`,
+        text: `notre config import '${share}'`,
         help: 'Paste it in a terminal: it previews the changes. Add --apply --yes to write them to your installation config.',
       }),
       copyBlock({
         name: 'profile-share',
         title: `Profile ${name}`,
-        text: `mao profiles import '${profileShare}'`,
-        help: `Saves it as a named profile you switch to with mao --profile ${name} or mao profiles use ${name}. It previews first; add --apply --confirm to save it.`,
+        text: `notre profiles import '${profileShare}'`,
+        help: `Saves it as a named profile you switch to with notre --profile ${name} or notre profiles use ${name}. It previews first; add --apply --confirm to save it.`,
       }),
       copyBlock({
         name: 'profile',
@@ -231,7 +231,7 @@ export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
         name: 'commands',
         title: 'One setting at a time',
         text: `${ProfileBuilder.setCommands(catalog, state).join('\n')}\n`,
-        help: 'The same changes as mao config set lines.',
+        help: 'The same changes as notre config set lines.',
       }),
     )
   }
@@ -239,7 +239,7 @@ export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
   const refresh = () => {
     for (const card of list.querySelectorAll<HTMLElement>('[data-plugin]')) {
       const plugin = catalog.plugins.find(each => each.id === card.dataset['plugin'])
-      const settings = card.querySelector<HTMLElement>('.mao-settings')
+      const settings = card.querySelector<HTMLElement>('.notre-settings')
       if (plugin !== undefined && settings !== null) settings.hidden = !ProfileBuilder.isEnabled(plugin, state)
     }
     void renderOutput()
@@ -259,10 +259,10 @@ export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
   })
 
   root.replaceChildren(
-    element('div', { className: 'mao-builder' }, [
-      element('div', { className: 'mao-pick' }, [element('div', { className: 'mao-toolbar' }, [search, preset]), list]),
-      element('aside', { className: 'mao-result', attributes: { id: 'mao-result' } }, [
-        element('label', { className: 'mao-name', text: 'Profile name ' }, [nameInput]),
+    element('div', { className: 'notre-builder' }, [
+      element('div', { className: 'notre-pick' }, [element('div', { className: 'notre-toolbar' }, [search, preset]), list]),
+      element('aside', { className: 'notre-result', attributes: { id: 'notre-result' } }, [
+        element('label', { className: 'notre-name', text: 'Profile name ' }, [nameInput]),
         output,
       ]),
       summary,

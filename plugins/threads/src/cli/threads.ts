@@ -113,7 +113,7 @@ const show = (thread: string) =>
         for (const line of heading(found.title, width)) yield* out.line(line)
         const current = model?.current ?? null
         const origin = model === null || model.parent === null ? '' : ` · ${model.origin} from ${model.parent.threadId}`
-        const changed = model === null || model.changes.length <= 1 ? '' : ` · ${model.changes.length - 1} change(s): mao threads model ${found.id}`
+        const changed = model === null || model.changes.length <= 1 ? '' : ` · ${model.changes.length - 1} change(s): notre threads model ${found.id}`
         const rows = [
           { key: 'id', value: found.id },
           { key: 'created', value: TextKit.age({ now, at: found.createdAt, style: 'detail' }) },
@@ -133,14 +133,14 @@ const show = (thread: string) =>
         // What is missing, then the one command that fills it.
         if (latest.length === 0)
           return yield* Effect.forEach(
-            presentation.emptyState({ subject: 'no messages yet.', next: { command: `\`mao chat ${found.id} "<text>"\`` } }),
+            presentation.emptyState({ subject: 'no messages yet.', next: { command: `\`notre chat ${found.id} "<text>"\`` } }),
             line => out.line(line),
             { discard: true },
           )
         const names = yield* messageText.authorNames(caller, latest)
         for (const message of latest) yield* out.line(messageText.line(message, names))
         if (page.next !== null)
-          yield* out.status(`earlier messages: mao threads messages ${found.id} --limit ${showMessages} --order desc --cursor ${page.next}`)
+          yield* out.status(`earlier messages: notre threads messages ${found.id} --limit ${showMessages} --order desc --cursor ${page.next}`)
       }),
     )
   })
@@ -159,12 +159,12 @@ const importThread = (source: string) =>
         ? yield* readInput('-')
         : yield* fs
             .readFileString(source)
-            .pipe(Effect.mapError(() => failure(`${source} cannot be read`, 'Pass the file `mao threads export` wrote, or - for stdin.', 'not_found')))
+            .pipe(Effect.mapError(() => failure(`${source} cannot be read`, 'Pass the file `notre threads export` wrote, or - for stdin.', 'not_found')))
     const document = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ThreadExport))(text).pipe(
       Effect.mapError(error =>
         failure(
           `${source} is not a thread export: ${error.message}`,
-          'Pass the file `mao threads export` wrote (format maocode.threads.export).',
+          'Pass the file `notre threads export` wrote (format maocode.threads.export).',
           'invalid_value',
         ),
       ),
@@ -196,10 +196,10 @@ export const newThread = defineCliCommand({
 
 export const showThread = defineCliCommand({
   args: Schema.Struct({
-    thread: Schema.String.annotate({ description: 'Thread id, or its first 8 characters (default: $MAO_THREAD_ID).' }),
+    thread: Schema.String.annotate({ description: 'Thread id, or its first 8 characters (default: $NOTRE_THREAD_ID).' }),
   }),
   flags: noFields,
-  env: { thread: 'MAO_THREAD_ID' },
+  env: { thread: 'NOTRE_THREAD_ID' },
   run: ({ args }) => show(args.thread),
 })
 

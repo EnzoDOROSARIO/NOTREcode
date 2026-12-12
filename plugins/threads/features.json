@@ -307,7 +307,7 @@
     {
       "id": "model",
       "title": "The model a thread runs on and its changes",
-      "summary": "Each answer that runs on a new model or effort carries a typed agent.model change (initial, selected, effort, failover with its reason, restored); threads.model lists the current model, every change and, for a child, its parent's model and whether it inherited or overrode it, also for a shared thread on another installation. The web and TUI timelines draw each change as a notice row, the header chip names the running model and mao threads show prints it.",
+      "summary": "Each answer that runs on a new model or effort carries a typed agent.model change (initial, selected, effort, failover with its reason, restored); threads.model lists the current model, every change and, for a child, its parent's model and whether it inherited or overrode it, also for a shared thread on another installation. The web and TUI timelines draw each change as a notice row, the header chip names the running model and notre threads show prints it.",
       "surfaces": ["web", "tui", "cli", "agent"],
       "operations": ["threads.model"],
       "proof": [
@@ -513,7 +513,7 @@
     {
       "id": "plain-chat",
       "title": "A plain chat, and its folder picked later",
-      "summary": "A new thread on the web starts in no folder unless one is picked (the page never assumes the server's own folder; this device remembers its last pick). Its first file or shell tool asks for a folder, naming the thread's Pick a folder chip, page.thread.folder and `mao threads set-project <thread> <folder>`; the same thread then works in that folder without starting over.",
+      "summary": "A new thread on the web starts in no folder unless one is picked (the page never assumes the server's own folder; this device remembers its last pick). Its first file or shell tool asks for a folder, naming the thread's Pick a folder chip, page.thread.folder and `notre threads set-project <thread> <folder>`; the same thread then works in that folder without starting over.",
       "surfaces": ["web", "agent"],
       "operations": ["threads.setProject"],
       "proof": [

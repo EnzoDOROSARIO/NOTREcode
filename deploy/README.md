@@ -38,7 +38,7 @@ scripts/maocode-threads.service  systemd unit for `node deploy/src/vps.ts`
 `src/relay-object.ts` is the Cloudflare relay: one `RelayRoom` Durable Object per rendezvous id, routed by the Worker
 from `/v1/rendezvous/<id>` (when the `RELAY` binding exists), driving the same hub as the Node relay
 (`@maocode/relay/hub`). It stores nothing and forwards ciphertext only. Point an installation at it with
-`mao config set relay.url wss://<worker host>`. `test/relay.system.test.ts` pairs a device and calls `threads.list`
+`notre config set relay.url wss://<worker host>`. `test/relay.system.test.ts` pairs a device and calls `threads.list`
 through it in local workerd and checks the bundle stays free of `node:`. Not yet proven on the edge (RL2 in
 [plans/17-verification-debt.md](../plans/17-verification-debt.md)).
 
@@ -81,33 +81,33 @@ Build the asset on a development machine (cross-compiles, no target toolchain ne
 
 ```sh
 node apps/cli/build.ts --targets linux-x64 --out-dir dist     # or darwin-arm64, darwin-x64, linux-arm64
-scp dist/mao-linux-x64 alice@my-vps.example.com:~/bin/mao     # any PATH directory; the binary is self-contained
-ssh alice@my-vps.example.com 'chmod +x ~/bin/mao && mao serve install --now'
+scp dist/notre-linux-x64 alice@my-vps.example.com:~/bin/notre     # any PATH directory; the binary is self-contained
+ssh alice@my-vps.example.com 'chmod +x ~/bin/notre && notre serve install --now'
 ```
 
-`mao serve install` writes a systemd user unit to `~/.config/systemd/user/maocode-serve.service` (a launchd agent to
+`notre serve install` writes a systemd user unit to `~/.config/systemd/user/maocode-serve.service` (a launchd agent to
 `~/Library/LaunchAgents/com.maocode.serve.plist` on macOS) that runs this binary's `serve` on the installation's current
 host and port. What it guarantees, and why:
 
-1. `Restart=on-failure` plus `KillMode=process`: a restart of `mao serve` no longer kills the detached process
+1. `Restart=on-failure` plus `KillMode=process`: a restart of `notre serve` no longer kills the detached process
    supervisor or the dev servers it runs, because they share the unit's cgroup and systemd's default
    `KillMode=control-group` signals every process in it.
-2. `mao serve` drains on SIGTERM/SIGINT and exits 0, so a `systemctl --user stop`/`restart` is a clean stop and systemd
+2. `notre serve` drains on SIGTERM/SIGINT and exits 0, so a `systemctl --user stop`/`restart` is a clean stop and systemd
    never marks the unit failed. No `SuccessExitStatus` workaround.
 3. It prints the linger state. Without linger a user manager stops at logout and never starts the unit at boot, so the
    one root step is `sudo loginctl enable-linger $USER` (the command prints exactly that, once).
 
 ```sh
-mao serve install            # write the unit, print it and the next commands, do not start it
-mao serve install --now      # write, `systemctl --user enable --now`, print the linger step when it is off
-mao serve install --remove   # disable and delete the unit, then `mao processes shutdown --yes`
+notre serve install            # write the unit, print it and the next commands, do not start it
+notre serve install --now      # write, `systemctl --user enable --now`, print the linger step when it is off
+notre serve install --remove   # disable and delete the unit, then `notre processes shutdown --yes`
 systemctl --user status maocode-serve.service
 journalctl --user -u maocode-serve.service -f
 ```
 
 The served web UI answers on the bound address. Over plain HTTP on a tailnet or LAN address the browser is not a secure
 context, so it has no `crypto.subtle` and no service worker; the page falls back to its own SHA-256 for the contract check
-and runs, and `mao serve` prints the login link. Serve HTTPS through `tailscale serve` when the origin must be a secure
+and runs, and `notre serve` prints the login link. Serve HTTPS through `tailscale serve` when the origin must be a secure
 context (installable PWA, clipboard, Web Push).
 
 ## Tests

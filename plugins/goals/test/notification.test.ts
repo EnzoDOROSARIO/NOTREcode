@@ -12,7 +12,7 @@ const goal = {
   reason: 'round-limit',
   revision: 7,
   title: 'Goal paused: round-limit',
-  body: 'Ship the login form\n\nThe goal used all 20 rounds.\n\nExtend it with `mao goals extend goal-1 --rounds 5 --justification "…"`, or complete it.',
+  body: 'Ship the login form\n\nThe goal used all 20 rounds.\n\nExtend it with `notre goals extend goal-1 --rounds 5 --justification "…"`, or complete it.',
 }
 
 /** A receiver that records what it accepts, with no inbox and no database behind it. */

@@ -7,7 +7,7 @@ import { PageMeta } from './page-meta.ts'
 import { UsageError } from './usage.ts'
 
 /**
- * A remote installation a capture drives: the address `mao serve` prints on another machine, or a web page that already
+ * A remote installation a capture drives: the address `notre serve` prints on another machine, or a web page that already
  * serves the app. The token is resolved from `secret:ALIAS` and stays in `Redacted`, so no log, JSON line or error ever
  * prints it.
  */
@@ -33,7 +33,7 @@ const wsUrlOf = (url: string) => {
 const reachFailure = (url: string) => (error: { readonly message: string }) =>
   new ScratchFailure({
     message: `could not reach ${url}: ${error.message}`,
-    hint: 'Start `mao serve` there (or check the address and the network, e.g. Tailscale), then retry.',
+    hint: 'Start `notre serve` there (or check the address and the network, e.g. Tailscale), then retry.',
   })
 
 /** The environment variable a `secret:ALIAS` reads, matching the runtime's own rule. */
@@ -45,7 +45,7 @@ const normalizeRemoteUrl = (raw: string) =>
     const invalid = (problem: string) =>
       new UsageError({
         message: `--url ${raw} ${problem}`,
-        hint: 'Pass the http(s) address `mao serve` printed on the remote machine (e.g. http://100.64.0.5:3080), or the web URL serving that app.',
+        hint: 'Pass the http(s) address `notre serve` printed on the remote machine (e.g. http://100.64.0.5:3080), or the web URL serving that app.',
       })
     if (trimmed === '') return yield* invalid('is empty')
     let parsed: URL
@@ -86,7 +86,7 @@ const resolveToken = (options: { readonly flag: string | undefined; readonly env
     return Option.some(Redacted.make(value))
   })
 
-/** Reads the page once: an app answers HTML, a `mao serve` answers its transport body (usually 404 JSON). */
+/** Reads the page once: an app answers HTML, a `notre serve` answers its transport body (usually 404 JSON). */
 const httpProbe = (url: string) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
@@ -107,12 +107,12 @@ const verifyToken = (options: { readonly url: string; readonly token: Redacted.R
     if (!Schema.is(Schema.Struct({ profile: Schema.String }))(info))
       return yield* new ScratchFailure({
         message: `${options.url} answered runtime.info with a value this verifier cannot read`,
-        hint: 'The server and this verifier must run the same version; restart `mao serve` there and retry.',
+        hint: 'The server and this verifier must run the same version; restart `notre serve` there and retry.',
       })
     return info.profile
   })
 
-/** The remote installation's own helpers: one namespace, because they all speak to the same `mao serve`. */
+/** The remote installation's own helpers: one namespace, because they all speak to the same `notre serve`. */
 export class Remote {
   /** `http(s)://host[:port]` → its WebSocket address, the one the transport serves on the same port. */
   static readonly wsUrlOf = wsUrlOf
@@ -135,7 +135,7 @@ export class Remote {
   static readonly captureCacheDir = (options: { readonly directory: string; readonly tag: string }) => `${options.directory}/maocode-verify-vite-${options.tag}`
 
   /**
-   * A `mao serve` answer may be a page (its built-in web app) or the transport's own body (404 JSON); a separately
+   * A `notre serve` answer may be a page (its built-in web app) or the transport's own body (404 JSON); a separately
    * served web app is a page too. A page that carries its own `maocode-ws`/`maocode-token` connects by itself; one that
    * does not gets them injected from `--token`. A page carrying `maocode-served` is the installation's *own* build, which
    * signs in through that origin at a login session a capture has none of: it is reached through its transport instead,
@@ -186,7 +186,7 @@ export class Remote {
 
   /**
    * Turns `--url`/`--token` into what a capture needs. A page that already serves the app is opened as is; a transport
-   * address (what `mao serve` prints, no page) gets the repo's web app served locally against it, so the capture shows
+   * address (what `notre serve` prints, no page) gets the repo's web app served locally against it, so the capture shows
    * the remote installation in the same desktop and phone frames.
    */
   static readonly resolve = (options: {
@@ -230,7 +230,7 @@ export class Remote {
 
   /**
    * The repo's web app on a loopback port, wired to the remote transport through the meta tags the page reads. One server
-   * per capture; closing it stops Vite. Used when `--url` is a transport (a `mao serve` address), which serves no page.
+   * per capture; closing it stops Vite. Used when `--url` is a transport (a `notre serve` address), which serves no page.
    */
   static readonly serveWebApp = (options: {
     readonly target: RemoteTarget

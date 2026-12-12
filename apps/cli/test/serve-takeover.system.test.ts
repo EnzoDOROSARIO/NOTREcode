@@ -5,14 +5,14 @@ import { Host } from '@maocode/host'
 import { connect } from '@maocode/transport/client'
 import { Deferred, Effect, FileSystem, Option, Path, Ref, Schedule, Schema, type Scope, Stream } from 'effect'
 import { Socket } from 'effect/socket'
-import { Lock, runMao as mao, servedBundle, startOwnedServe } from '../../web/test/served-app.ts'
+import { Lock, runNotre as notre, servedBundle, startOwnedServe } from '../../web/test/served-app.ts'
 import { publishDist } from '../dist-swap.ts'
 
 /**
- * VISION 7.20: restarting `mao serve` interrupts nothing (plans/03-harness.md "Zero-downtime `mao serve` restart").
+ * VISION 7.20: restarting `notre serve` interrupts nothing (plans/03-harness.md "Zero-downtime `notre serve` restart").
  *
  * A real bundle serves a scratch home on an ephemeral port. A scripted turn runs a shell tool that blocks on a gate file,
- * so the turn is in flight when `mao serve --restart` hands the port to a new server. A page-like client follows the
+ * so the turn is in flight when `notre serve --restart` hands the port to a new server. A page-like client follows the
  * thread's `agent.events` over the WebSocket the whole time: the old server's listener closes under it, it reconnects to
  * the same address and resumes from its cursor. The gate opens only after the takeover, so the turn finishes in the old,
  * draining server; its events reach the client through the new one. Every server is owned by the test's stdin pipe
@@ -57,7 +57,7 @@ const scratchHome = Effect.gen(function* () {
       { match: 'across the restart', text: ['Finished after the handoff.'] },
     ]),
   )
-  // The crash a rollback test asks for: a preload every `mao serve` of this home loads, which kills only a successor
+  // The crash a rollback test asks for: a preload every `notre serve` of this home loads, which kills only a successor
   // (`--successor`) once the file it watches names that successor's pid. It reads `crash` at start, so a later restart
   // with the file gone is an ordinary one.
   const crash = path.join(root, 'crash')
@@ -83,7 +83,7 @@ const scratchHome = Effect.gen(function* () {
   return { root, home, project, started, gate, script, crash, preload }
 })
 
-/** One operation over HTTP with the owner token `mao serve` minted into the home. */
+/** One operation over HTTP with the owner token `notre serve` minted into the home. */
 const invoke = (options: { readonly url: string; readonly token: string; readonly id: string; readonly input: Schema.Json }) =>
   Effect.gen(function* () {
     const response = yield* Effect.tryPromise(() =>
@@ -164,7 +164,7 @@ const restartAcrossATurn = (options: {
 
     if (options.beforeRestart !== undefined) yield* options.beforeRestart
     if (options.crash !== undefined) yield* fs.writeFileString(dirs.crash, options.crash)
-    const restarted = yield* mao({ bundle: options.bundle, home: dirs.home, cwd: dirs.project, args: ['serve', '--restart', '--json'], env })
+    const restarted = yield* notre({ bundle: options.bundle, home: dirs.home, cwd: dirs.project, args: ['serve', '--restart', '--json'], env })
     const recordedPid = Effect.map(fs.readFileString(path.join(dirs.home, 'servers', 'served.json')), text => Schema.decodeUnknownSync(Served)(text).pid)
     const lockPid = Effect.map(fs.readFileString(path.join(dirs.home, 'servers', 'serve.lock')), text => Schema.decodeUnknownSync(Lock)(text).pid)
     const receipt =
@@ -172,7 +172,7 @@ const restartAcrossATurn = (options: {
         ? Schema.decodeUnknownSync(Restarted)(restarted.stdout.trim().split('\n').at(-1) ?? '')
         : { previousPid: oldPid, nextPid: -1, url: served.url, log: path.join(dirs.home, 'logs', 'serve.log') }
     if (options.crash === undefined) {
-      assert.strictEqual(restarted.code, 0, `mao serve --restart: ${restarted.stderr}${restarted.stdout}`)
+      assert.strictEqual(restarted.code, 0, `notre serve --restart: ${restarted.stderr}${restarted.stdout}`)
       assert.strictEqual(receipt.previousPid, oldPid, 'the server that answered is the one the test started')
       assert.strictEqual(receipt.url, served.url, 'the new server serves the same address')
       assert.strictEqual(yield* recordedPid, receipt.nextPid, 'the home records the new server')
@@ -258,7 +258,7 @@ const restartAcrossATurn = (options: {
       'the follower saw every event of the turn once',
     )
 
-    // Nothing outlives its owner: closing the pipe ends a rolled-back server, and the successor a one-shot `mao serve
+    // Nothing outlives its owner: closing the pipe ends a rolled-back server, and the successor a one-shot `notre serve
     // --restart` started (no pipe of its own) is this test's to stop.
     yield* served.closeOwnerPipe
     const last = options.crash === undefined ? receipt.nextPid : oldPid
@@ -326,8 +326,8 @@ const restartAcrossACliTurn = (options: { readonly bundle: string }) =>
     yield* eventually(fs.exists(`${gate}.started`), '60 seconds', 'the CLI to stop at its gate')
     const cliPid = Number((yield* fs.readFileString(`${gate}.started`)).trim())
 
-    const restarted = yield* mao({ bundle: options.bundle, home, cwd: project, args: ['serve', '--restart', '--json'], env })
-    assert.strictEqual(restarted.code, 0, `mao serve --restart: ${restarted.stderr}${restarted.stdout}`)
+    const restarted = yield* notre({ bundle: options.bundle, home, cwd: project, args: ['serve', '--restart', '--json'], env })
+    assert.strictEqual(restarted.code, 0, `notre serve --restart: ${restarted.stderr}${restarted.stdout}`)
     const receipt = Schema.decodeUnknownSync(Restarted)(restarted.stdout.trim().split('\n').at(-1) ?? '')
     // The point of the keeper: the old server leaves while the CLI turn is still mid-way, instead of draining it (once its
     // successor lived through the 5 s probation this test sets).
@@ -387,7 +387,7 @@ const restartAcrossACliTurn = (options: { readonly bundle: string }) =>
       'the keeper to exit and remove its record',
     )
     yield* served.closeOwnerPipe
-    // The successor a one-shot `mao serve --restart` started holds no owner pipe: it is this test's to stop.
+    // The successor a one-shot `notre serve --restart` started holds no owner pipe: it is this test's to stop.
     yield* host.signal({ pid: receipt.nextPid, signal: 'SIGTERM' }).pipe(Effect.ignore)
     yield* eventually(
       Effect.map(host.isAlive(receipt.nextPid), alive => !alive),
@@ -449,8 +449,8 @@ const restartAcrossAnAskingCliTurn = (options: { readonly bundle: string }) =>
       )
     const cliPid = Number((yield* fs.readFileString(cliPidFile)).trim())
 
-    const restarted = yield* mao({ bundle: options.bundle, home, cwd: project, args: ['serve', '--restart', '--json'], env })
-    assert.strictEqual(restarted.code, 0, `mao serve --restart: ${restarted.stderr}${restarted.stdout}`)
+    const restarted = yield* notre({ bundle: options.bundle, home, cwd: project, args: ['serve', '--restart', '--json'], env })
+    assert.strictEqual(restarted.code, 0, `notre serve --restart: ${restarted.stderr}${restarted.stdout}`)
     const receipt = Schema.decodeUnknownSync(Restarted)(restarted.stdout.trim().split('\n').at(-1) ?? '')
     const recorded = Effect.map(fs.readFileString(path.join(home, 'servers', 'served.json')), text => Schema.decodeUnknownSync(Served)(text).pid)
     yield* eventually(
@@ -472,7 +472,7 @@ const restartAcrossAnAskingCliTurn = (options: { readonly bundle: string }) =>
     assert.strictEqual(page.split('"tool":"Write"').length - 1, 1, 'the turn ran once: its Write call is in the thread once')
 
     yield* served.closeOwnerPipe
-    // The successor a one-shot `mao serve --restart` started holds no owner pipe: it is this test's to stop.
+    // The successor a one-shot `notre serve --restart` started holds no owner pipe: it is this test's to stop.
     yield* host.signal({ pid: receipt.nextPid, signal: 'SIGTERM' }).pipe(Effect.ignore)
     yield* eventually(
       Effect.map(host.isAlive(receipt.nextPid), alive => !alive),
@@ -481,9 +481,9 @@ const restartAcrossAnAskingCliTurn = (options: { readonly bundle: string }) =>
     )
   })
 
-describe('mao serve --restart', () => {
+describe('notre serve --restart', () => {
   live(
-    'a plain `mao serve` from a checkout at another commit takes over with the calling entry and reports the source versions',
+    'a plain `notre serve` from a checkout at another commit takes over with the calling entry and reports the source versions',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -493,7 +493,7 @@ describe('mao serve --restart', () => {
         const entry = new URL('../src/main.ts', import.meta.url).href
         const old = path.join(dirs.root, 'old.mjs')
         const next = path.join(dirs.root, 'next.mjs')
-        const nextCommand = path.join(dirs.root, 'mao-next')
+        const nextCommand = path.join(dirs.root, 'notre-next')
         yield* fs.symlink(next, nextCommand)
         const oldCommit = 'a'.repeat(40)
         const nextCommit = 'b'.repeat(40)
@@ -501,7 +501,7 @@ describe('mao serve --restart', () => {
           { file: old, commit: oldCommit },
           { file: next, commit: nextCommit },
         ])
-          yield* fs.writeFileString(fixture.file, `globalThis.MAO_SOURCE_COMMIT = '${fixture.commit}'; await import(${JSON.stringify(entry)});\n`)
+          yield* fs.writeFileString(fixture.file, `globalThis.NOTRE_SOURCE_COMMIT = '${fixture.commit}'; await import(${JSON.stringify(entry)});\n`)
         const running = yield* startOwnedServe({ bundle: old, home: dirs.home, cwd: dirs.project, env: { NOTRECODE_SHARED_SERVER: 'off' } })
         const token = (yield* fs.readFileString(path.join(dirs.home, 'secrets', 'SERVER_OWNER'))).trim()
         const readVersion = invoke({ url: running.url, token, id: 'installation.version', input: {} }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Version)))
@@ -517,8 +517,8 @@ describe('mao serve --restart', () => {
             yield* eventually(host.isAlive(pid).pipe(Effect.map(alive => !alive)), '30 seconds', 'the caller’s successor to stop')
           }),
         )
-        const restarted = yield* mao({ bundle: nextCommand, home: dirs.home, cwd: dirs.project, args: ['serve'] })
-        assert.strictEqual(restarted.code, 0, `mao serve: ${restarted.stderr}${restarted.stdout}`)
+        const restarted = yield* notre({ bundle: nextCommand, home: dirs.home, cwd: dirs.project, args: ['serve'] })
+        assert.strictEqual(restarted.code, 0, `notre serve: ${restarted.stderr}${restarted.stdout}`)
         assert.strictEqual((yield* readVersion).commit, nextCommit)
         assert.include(restarted.stdout, `${before.version} (source ${oldCommit.slice(0, 12)}) → ${before.version} (source ${nextCommit.slice(0, 12)})`)
       }),
@@ -529,14 +529,14 @@ describe('mao serve --restart', () => {
     () =>
       Effect.gen(function* () {
         const path = yield* Path.Path
-        yield* restartAcrossATurn({ bundle: path.join(yield* servedBundle, 'mao.mjs') })
+        yield* restartAcrossATurn({ bundle: path.join(yield* servedBundle, 'notre.mjs') })
       }),
     // A bundle build on a cold run, two server boots and a turn: the served proofs' seven-minute budget.
     420_000,
   )
 
   live(
-    "after mao-update's swap the restart starts the published build, and the old server keeps serving until it hands over",
+    "after notre-update's swap the restart starts the published build, and the old server keeps serving until it hands over",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -545,12 +545,12 @@ describe('mao serve --restart', () => {
         const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-takeover-dist-' })
         const dist = path.join(root, 'dist')
         yield* fs.copy(built, dist)
-        // What `mao-update` does under a running server: build beside it into dist.next, then swap by rename.
+        // What `notre-update` does under a running server: build beside it into dist.next, then swap by rename.
         const swap = Effect.gen(function* () {
           yield* fs.copy(built, `${dist}.next`)
           yield* publishDist({ stage: `${dist}.next`, dist })
         })
-        yield* restartAcrossATurn({ bundle: path.join(dist, 'mao.mjs'), beforeRestart: swap })
+        yield* restartAcrossATurn({ bundle: path.join(dist, 'notre.mjs'), beforeRestart: swap })
       }),
     420_000,
   )
@@ -560,7 +560,7 @@ describe('mao serve --restart', () => {
     () =>
       Effect.gen(function* () {
         const path = yield* Path.Path
-        yield* restartAcrossACliTurn({ bundle: path.join(yield* servedBundle, 'mao.mjs') })
+        yield* restartAcrossACliTurn({ bundle: path.join(yield* servedBundle, 'notre.mjs') })
       }),
     // A bundle build on a cold run, two server boots and a CLI turn: the served proofs' seven-minute budget.
     420_000,
@@ -571,7 +571,7 @@ describe('mao serve --restart', () => {
     () =>
       Effect.gen(function* () {
         const path = yield* Path.Path
-        yield* restartAcrossAnAskingCliTurn({ bundle: path.join(yield* servedBundle, 'mao.mjs') })
+        yield* restartAcrossAnAskingCliTurn({ bundle: path.join(yield* servedBundle, 'notre.mjs') })
       }),
     // A bundle build on a cold run, two server boots and a CLI turn: the served proofs' seven-minute budget.
     420_000,
@@ -583,7 +583,7 @@ describe('mao serve --restart', () => {
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
-          yield* restartAcrossATurn({ bundle: path.join(yield* servedBundle, 'mao.mjs'), crash })
+          yield* restartAcrossATurn({ bundle: path.join(yield* servedBundle, 'notre.mjs'), crash })
         }),
       420_000,
     )

@@ -20,9 +20,9 @@ const question = {
       command: 'page.panel.open',
       input: { kind: 'questions.questions', params: { thread: '$threadId' } },
       primary: true,
-      cli: 'mao questions list --thread $threadId',
+      cli: 'notre questions list --thread $threadId',
     },
-    { label: 'Skip', command: 'runs.approve', input: { runId: '$runId' }, quiet: true, cli: 'mao runs approve $runId' },
+    { label: 'Skip', command: 'runs.approve', input: { runId: '$runId' }, quiet: true, cli: 'notre runs approve $runId' },
   ],
 } as const
 
@@ -47,7 +47,11 @@ describe('ApprovalView', () => {
     assert.strictEqual(decode(twoPrimaries)._tag, 'Failure', 'one primary action at most')
     const loud = { ...question, actions: [{ ...question.actions[0], quiet: true }] }
     assert.strictEqual(decode(loud)._tag, 'Failure', 'primary and quiet exclude each other')
-    assert.strictEqual(decode({ ...question, actions: [{ ...question.actions[1], cli: 'runs approve' }] })._tag, 'Failure', 'a terminal line is a mao command')
+    assert.strictEqual(
+      decode({ ...question, actions: [{ ...question.actions[1], cli: 'runs approve' }] })._tag,
+      'Failure',
+      'a terminal line is a notre command',
+    )
   })
 
   it('fills the waiting run into the declared answers, and leaves an undeclared tool to the approval buttons', () => {
@@ -59,7 +63,7 @@ describe('ApprovalView', () => {
         input: { kind: 'questions.questions', params: { thread: 'thread-1' } },
         primary: true,
         quiet: false,
-        cli: 'mao questions list --thread thread-1',
+        cli: 'notre questions list --thread thread-1',
         hint: undefined,
         formLabel: undefined,
       },
@@ -69,7 +73,7 @@ describe('ApprovalView', () => {
         input: { runId: 'run-1' },
         primary: false,
         quiet: true,
-        cli: 'mao runs approve run-1',
+        cli: 'notre runs approve run-1',
         hint: undefined,
         formLabel: undefined,
       },

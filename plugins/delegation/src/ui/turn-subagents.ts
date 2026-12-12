@@ -237,7 +237,11 @@ const styles = {
   // An opened row's own subagents and its detail hang from one guide under its glyph (VS Code's indent guide), so the
   // detail after the children reads as the parent's.
   nest: css.class({
-    $raw: { backgroundImage: 'linear-gradient(var(--mao-color-border), var(--mao-color-border))', backgroundRepeat: 'no-repeat', backgroundSize: '1px 100%' },
+    $raw: {
+      backgroundImage: 'linear-gradient(var(--notre-color-border), var(--notre-color-border))',
+      backgroundRepeat: 'no-repeat',
+      backgroundSize: '1px 100%',
+    },
     '&[data-depth="0"]': { $raw: { backgroundPosition: '19px 0' } },
     '&[data-depth="1"]': { $raw: { backgroundPosition: '45px 0' } },
     '&[data-depth="2"]': { $raw: { backgroundPosition: '71px 0' } },
@@ -274,7 +278,7 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
     _active: { backgroundColor: 'bg-active' },
-    _focusVisible: { outline: 'none', backgroundColor: 'bg-active', $raw: { boxShadow: 'inset 2px 0 0 var(--mao-color-fg-muted)' } },
+    _focusVisible: { outline: 'none', backgroundColor: 'bg-active', $raw: { boxShadow: 'inset 2px 0 0 var(--notre-color-fg-muted)' } },
     // Down to open in place, up to fold: a right arrow would promise a page.
     '& > [data-part="chevron"]': { width: '14px', height: '14px', color: 'fg-subtle', transitionProperty: 'transform', transitionDuration: 'fast' },
     '&[aria-expanded="true"] > [data-part="chevron"]': { transform: 'rotate(180deg)' },
@@ -328,8 +332,8 @@ const styles = {
     borderTopColor: 'border',
     // No fills: the glyph and the outcome's colour say the state. The row you watch and the one that failed keep a bar on
     // their left edge, so they stand out where they started instead of moving.
-    '&[data-state="running"]': { $raw: { boxShadow: 'inset 2px 0 0 var(--mao-color-accent)' } },
-    '&[data-state="failed"]': { $raw: { boxShadow: 'inset 2px 0 0 var(--mao-color-danger)' } },
+    '&[data-state="running"]': { $raw: { boxShadow: 'inset 2px 0 0 var(--notre-color-accent)' } },
+    '&[data-state="failed"]': { $raw: { boxShadow: 'inset 2px 0 0 var(--notre-color-danger)' } },
     // A subagent's own subagent, one step in per level, its rule starting there too (GitHub's sub-issues, dshfiles'
     // SubagentHeaderLineage): its glyph under its parent's name, the glyph's track and the gap.
     '&[data-depth="1"]': { $raw: { marginLeft: '26px' } },
@@ -359,7 +363,7 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
     _active: { backgroundColor: 'bg-active' },
     // A keyboard's place is a tint and an ink rule on the row's edge (the accent rule means running), not a box inside the list.
-    _focusVisible: { outline: 'none', backgroundColor: 'bg-active', $raw: { boxShadow: 'inset 2px 0 0 var(--mao-color-fg-muted)' } },
+    _focusVisible: { outline: 'none', backgroundColor: 'bg-active', $raw: { boxShadow: 'inset 2px 0 0 var(--notre-color-fg-muted)' } },
     // Part of the row's one target: it draws the state, it takes no press of its own.
     '& > [data-part="chevron"]': {
       gridArea: 'chevron',

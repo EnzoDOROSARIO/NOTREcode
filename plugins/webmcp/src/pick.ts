@@ -15,7 +15,7 @@ import { UiSource } from './ui-source.ts'
  * levels, allowlisted attributes, ≤240 characters of text, never a form value or a private subtree).
  */
 
-const overlayAttribute = 'data-mao-pick'
+const overlayAttribute = 'data-notre-pick'
 const defaultTimeoutMs = 60_000
 const maxTimeoutMs = 110_000
 const maxText = 240
@@ -199,11 +199,11 @@ const drawOverlay = (document: Document, onCancel: () => void) => {
   overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none'
   const box = document.createElement('div')
   box.style.cssText =
-    'position:fixed;display:none;outline:2px solid var(--mao-color-accent, #2563eb);outline-offset:1px;border-radius:var(--mao-radius-sm, 3px);background:color-mix(in srgb, var(--mao-color-accent, #2563eb) 10%, transparent)'
+    'position:fixed;display:none;outline:2px solid var(--notre-color-accent, #2563eb);outline-offset:1px;border-radius:var(--notre-radius-sm, 3px);background:color-mix(in srgb, var(--notre-color-accent, #2563eb) 10%, transparent)'
   const bar = document.createElement('div')
   bar.style.cssText =
     'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;width:max-content;align-items:center;gap:12px;padding:4px 4px 4px 12px;' +
-    'background:var(--mao-color-bg, #fff);color:var(--mao-color-fg, #111);border:1px solid var(--mao-color-border-strong, #ccc);border-radius:var(--mao-radius-md, 4px);' +
+    'background:var(--notre-color-bg, #fff);color:var(--notre-color-fg, #111);border:1px solid var(--notre-color-border-strong, #ccc);border-radius:var(--notre-radius-md, 4px);' +
     'font:13px/1.4 system-ui, sans-serif;pointer-events:auto;box-shadow:0 4px 16px rgb(0 0 0 / 0.12);max-width:calc(100vw - 32px)'
   const label = document.createElement('span')
   label.textContent = 'Point at an element for the agent'
@@ -212,7 +212,7 @@ const drawOverlay = (document: Document, onCancel: () => void) => {
   cancel.type = 'button'
   cancel.textContent = 'Cancel'
   cancel.style.cssText =
-    'flex:none;min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--mao-color-border-strong, #ccc);border-radius:var(--mao-radius-sm, 3px);background:transparent;color:inherit;font:inherit;cursor:pointer'
+    'flex:none;min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--notre-color-border-strong, #ccc);border-radius:var(--notre-radius-sm, 3px);background:transparent;color:inherit;font:inherit;cursor:pointer'
   cancel.addEventListener('click', event => {
     event.stopPropagation()
     onCancel()

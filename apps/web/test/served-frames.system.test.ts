@@ -7,7 +7,7 @@ import { platform, type Viewport } from './dev-session.ts'
 import { servedPairedTools } from './paired-page.ts'
 
 /**
- * Every plugin panel on the real `mao serve`, from the built bundle in a directory that holds no checkout. The page's
+ * Every plugin panel on the real `notre serve`, from the built bundle in a directory that holds no checkout. The page's
  * CSP applies to `srcdoc` frames, so a frame drawn that way runs no script and renders blank; this test opens each of the
  * five views (Tasks, Operations, Ready work, Agent messages and Settings › Members) at 1280 and 390 px, pairs each tab so
  * `page.layout.open` can drive it, waits for the content each body draws, and requires zero console CSP refusals.
@@ -34,7 +34,7 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
     )
   })
 
-/** `mao serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
+/** `notre serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
 const startServe = (options: { readonly bundle: string; readonly home: string; readonly cwd: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
     const child = yield* spawn({
@@ -49,11 +49,11 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       Stream.filter(candidate => candidate.startsWith('http://')),
       Stream.runHead,
     )
-    if (Option.isNone(line)) return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address`))
+    if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
     return { child, url: line.value }
   })
 
-/** A one-use link for this server, minted by its owner token: what `mao web login` prints, over the served origin. */
+/** A one-use link for this server, minted by its owner token: what `notre web login` prints, over the served origin. */
 const mintLink = (options: { readonly url: string; readonly token: string }) =>
   Effect.gen(function* () {
     const response = yield* Effect.tryPromise(() =>
@@ -160,7 +160,7 @@ describe('web: plugin frames on the served UI', () => {
           const bundle = yield* servedBundle
           const serve = yield* Effect.acquireRelease(
             startServe({
-              bundle: path.join(bundle, 'mao.mjs'),
+              bundle: path.join(bundle, 'notre.mjs'),
               home,
               cwd: outside,
               env: { NOTRECODE_SECRET_OWNER: ownerToken },
@@ -204,7 +204,7 @@ describe('web: plugin frames on the served UI', () => {
 
           assert.deepStrictEqual(consoleErrors, [], 'no console CSP refusal and no page error')
         }).pipe(Effect.scoped),
-      // Builds the web UI into the CLI bundle, boots a real `mao serve`, signs in twice and draws five views in each.
+      // Builds the web UI into the CLI bundle, boots a real `notre serve`, signs in twice and draws five views in each.
       300_000,
     )
   })

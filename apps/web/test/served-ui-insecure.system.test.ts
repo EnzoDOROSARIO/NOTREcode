@@ -11,7 +11,7 @@ import { platform } from './dev-session.ts'
  * origin as insecure, so `crypto.subtle` is missing (Chromium trusts loopback and `*.localhost` only, not a LAN or
  * tailnet IP). The page's transport hashes operation contracts before it connects: without a fallback that check throws
  * `crypto.subtle is unavailable` and the page stays blank, with nothing on screen to say why. This signs in against
- * `mao serve --host <lan ip>` and reads the thread list a remote client created.
+ * `notre serve --host <lan ip>` and reads the thread list a remote client created.
  *
  * The proof needs a real address that is not loopback: the test binds the machine's first non-internal IPv4 and fails
  * with the reason when there is none, because a loopback origin would be a secure context and prove nothing.
@@ -35,7 +35,7 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
     )
   })
 
-/** `mao serve --host <ip>` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
+/** `notre serve --host <ip>` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
 const startServe = (options: {
   readonly bundle: string
   readonly home: string
@@ -56,12 +56,12 @@ const startServe = (options: {
       Stream.filter(candidate => candidate.startsWith('http://')),
       Stream.runHead,
     )
-    if (Option.isNone(line)) return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address`))
+    if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
     return { child, url: line.value }
   })
 
 /** One command in another installation (`HOME`, so it never reads this checkout's config), as that home's participant. */
-const runMao = (options: { readonly home: string; readonly env: Readonly<Record<string, string>>; readonly args: ReadonlyArray<string> }) =>
+const runNotre = (options: { readonly home: string; readonly env: Readonly<Record<string, string>>; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const child = yield* spawn({
       args: [cliMain, ...options.args],
@@ -71,10 +71,10 @@ const runMao = (options: { readonly home: string; readonly env: Readonly<Record<
     yield* child.stdout.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
     const stderr = yield* child.stderr.pipe(Stream.decodeText, Stream.mkString)
     const code = Number(yield* child.exitCode)
-    if (code !== 0) return yield* Effect.die(new Error(`mao ${options.args.join(' ')} exited ${code}: ${stderr}`))
+    if (code !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${code}: ${stderr}`))
   })
 
-/** A one-use link for this server, minted by its owner token: what `mao web login` prints, over the served origin. */
+/** A one-use link for this server, minted by its owner token: what `notre web login` prints, over the served origin. */
 const mintLink = (options: { readonly url: string; readonly token: string }) =>
   Effect.gen(function* () {
     const response = yield* Effect.tryPromise(() =>
@@ -174,7 +174,7 @@ describe('web: the served UI from an insecure origin', () => {
           const bundle = yield* servedBundle
           const serve = yield* Effect.acquireRelease(
             startServe({
-              bundle: path.join(bundle, 'mao.mjs'),
+              bundle: path.join(bundle, 'notre.mjs'),
               home: serveHome,
               cwd: outside,
               host: address.address,
@@ -202,14 +202,14 @@ describe('web: the served UI from an insecure origin', () => {
 
           yield* waitForPage(page, '#login', 'the sign-in screen', pageErrors)
           const link = yield* mintLink({ url: serve.url, token: ownerToken })
-          // A fresh document, as a link printed by `mao serve` opens in a browser (a fragment change alone does not reload).
+          // A fresh document, as a link printed by `notre serve` opens in a browser (a fragment change alone does not reload).
           yield* Effect.promise(() => page.goto('about:blank'))
           yield* Effect.promise(() => page.goto(link))
           yield* waitForPage(page, '#connection[data-status="connected"]', 'the connected status', pageErrors)
           assert.isFalse(page.url().includes('#login'), 'the code is out of the URL once the page signs in')
 
           const title = 'from an insecure origin'
-          yield* runMao({ home: remoteHome, env: { NOTRECODE_SECRET_MAC: macToken }, args: ['threads', 'new', title, '--remote-url', serve.url] })
+          yield* runNotre({ home: remoteHome, env: { NOTRECODE_SECRET_MAC: macToken }, args: ['threads', 'new', title, '--remote-url', serve.url] })
           // `threads new` sends nothing, so the list files the thread under the folded "Empty drafts" group (83fa94940):
           // it appears live there, and opening the group draws its row.
           const row = `#threads li[data-thread]:has-text("${title}")`
@@ -221,7 +221,7 @@ describe('web: the served UI from an insecure origin', () => {
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors: the contract check hashed without crypto.subtle')
         }).pipe(Effect.scoped),
-      // Builds the whole web UI inside the CLI bundle, boots a real `mao serve` on the LAN address and signs in; the work
+      // Builds the whole web UI inside the CLI bundle, boots a real `notre serve` on the LAN address and signs in; the work
       // is cross-process and the machine may be loaded.
       180_000,
     )

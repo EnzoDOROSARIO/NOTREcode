@@ -126,7 +126,7 @@ describe('the Notifications panel', () => {
         .toHaveCount(0)
         // A row with no button keeps the command in its evidence: there, the command is how a person decides it.
         .expect(Locator.inside(failed, Locator.attr('data-part', 'evidence')))
-        .toHaveText(/mao runs retry run-scene-1/u)
+        .toHaveText(/notre runs retry run-scene-1/u)
     }),
   )
 

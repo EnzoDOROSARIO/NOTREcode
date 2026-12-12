@@ -21,7 +21,7 @@ The owner, looking at his own install:
 | An agent with no model ran on `agent-loop.defaultModel`; `modelPinned` hid it in the panel           | `plugins/agent-loop/src/settings.ts:177-179`, `plugins/agents/src/ui/agents.ts:116,1245`                |
 | The fallback menu read `models.list` ids with `available`                                            | `plugins/agents/src/ui/agents.ts:234-236`                                                               |
 | The OpenCode Go provider listed one hand row (`deepseek-v4.1-flash`) of a 44-row plan                | `plugins/models/src/opencode-go.ts:17`, `plugins/models/src/catalog-snapshot.ts` (`opencode-go/*`)      |
-| On the owner's install: `defaultModel` = `opencode-go/deepseek-v4.1-flash`, `defaultAgent` = `codex` | `mao config get` (read-only)                                                                            |
+| On the owner's install: `defaultModel` = `opencode-go/deepseek-v4.1-flash`, `defaultAgent` = `codex` | `notre config get` (read-only)                                                                          |
 | An API-key account read "API key" as its kind in Settings and the picker's group titles              | `plugins/ai-accounts/src/ui/parts.ts:47-54,211`, `apps/web/src/web/views/picker.ts:173`                 |
 
 ## Round 1 (neutral, no maocode names)

@@ -43,7 +43,7 @@ const withDsh = <A, E>(
     return yield* Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin, dshLivePlugin({ home, dshLive: options.enabled !== false }, { coalesceMillis: 10 })])
       return yield* use({ kernel, home, log }).pipe(withInvocation(alice))
-    }).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(root, 'mao.db') })))
+    }).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(root, 'notre.db') })))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 describe('DSH session log', () => {

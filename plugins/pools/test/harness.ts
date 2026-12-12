@@ -51,7 +51,7 @@ export const localInstallation = (
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-pools-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-pools-' })
     const services = yield* Layer.build(
       Layer.mergeAll(
         SqlitePlatform.node({ filename: path.join(directory, 'pools.sqlite') }),

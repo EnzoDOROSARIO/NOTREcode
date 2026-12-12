@@ -34,14 +34,14 @@ import {
  */
 
 /**
- * A stand-in `mao` that answers from `NOTRECODE_HOME` alone and touches no file: `--version` prints from the entry (as the
+ * A stand-in `notre` that answers from `NOTRECODE_HOME` alone and touches no file: `--version` prints from the entry (as the
  * real one does before it loads `start.ts`), `threads new` names a thread, and `threads list --json` answers the seeded
  * thread only on the reused home — which is what makes a cell on the wrong home a wrong *answer*, not just a wrong path.
  */
 const answerFixture = [
   "const home = process.env.NOTRECODE_HOME ?? ''",
   'const argv = process.argv.slice(2)',
-  "if (argv[0] === '--version') console.log('mao 0.0.2')",
+  "if (argv[0] === '--version') console.log('notre 0.0.2')",
   "else if (argv[0] === 'threads' && argv[1] === 'new') console.log('thread-seeded')",
   "else if (argv[0] === 'threads' && argv[1] === 'list')",
   "  console.log(JSON.stringify(home.endsWith('/reused') ? { threads: [{ id: 'thread-seeded' }], next: null } : { threads: [], next: null }))",
@@ -63,7 +63,7 @@ const fixture = (options: { readonly primed?: boolean } = {}) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cold-home-' })
-    const artifact = path.join(root, 'mao.mjs')
+    const artifact = path.join(root, 'notre.mjs')
     yield* fs.writeFileString(artifact, answerFixture)
     if (options.primed === true) {
       yield* fs.makeDirectory(path.join(root, 'compile-cache'), { recursive: true })
@@ -77,7 +77,7 @@ const version = '--version'
 
 /** A plan whose paths are already decided: the shape `validatePlan` is the guard over. */
 const planWith = (cells: ReadonlyArray<PlannedCase>): Plan => ({
-  artifact: '/scratch/mao.mjs',
+  artifact: '/scratch/notre.mjs',
   root: '/scratch',
   runs: 2,
   primingHome: '/scratch/homes/priming',
@@ -221,9 +221,9 @@ describe('the cold-home startup bench', () => {
       'a fresh cell that finds a thread read someone else’s home',
     )
     assert.include(refusalOf(answerOf(reusedThreads, { stdout: '{"threads":[],"next":null}', stderr: '', exitCode: 0 })).message, 'answered 0 thread(s)')
-    assert.include(refusalOf(answerOf(control, { stdout: 'mao booted and printed nothing useful', stderr: '', exitCode: 0 })).message, 'not a version line')
+    assert.include(refusalOf(answerOf(control, { stdout: 'notre booted and printed nothing useful', stderr: '', exitCode: 0 })).message, 'not a version line')
     assert.include(
-      refusalOf(answerOf(control, { stdout: '', stderr: 'mao: a stack trace', exitCode: 1 })).message,
+      refusalOf(answerOf(control, { stdout: '', stderr: 'notre: a stack trace', exitCode: 1 })).message,
       'exited 1',
       'the control is held to its own exit code too',
     )
@@ -233,12 +233,12 @@ describe('the cold-home startup bench', () => {
       Result.getOrThrow(answerOf(reusedThreads, { stdout: '{"threads":[{"id":"a"},{"id":"b"}],"next":null}', stderr: '', exitCode: 0 })),
       2,
     )
-    assert.strictEqual(Result.getOrThrow(answerOf(control, { stdout: 'mao 0.0.2 (source 0123456789ab)\n', stderr: '', exitCode: 0 })), null)
+    assert.strictEqual(Result.getOrThrow(answerOf(control, { stdout: 'notre 0.0.2 (source 0123456789ab)\n', stderr: '', exitCode: 0 })), null)
   })
 
   it('reads its argv into the plan a report is reproducible from, and refuses the rest', () => {
-    const request = Result.getOrThrow(parseRequest(['--artifact', 'dist/mao.mjs', '--root', '/tmp/chs/run-1', '--runs', '7']))
-    assert.deepStrictEqual(request, { artifact: 'dist/mao.mjs', root: '/tmp/chs/run-1', runs: 7 })
+    const request = Result.getOrThrow(parseRequest(['--artifact', 'dist/notre.mjs', '--root', '/tmp/chs/run-1', '--runs', '7']))
+    assert.deepStrictEqual(request, { artifact: 'dist/notre.mjs', root: '/tmp/chs/run-1', runs: 7 })
     assert.strictEqual(Result.getOrThrow(parseRequest(['--artifact', 'a', '--root', 'r'])).runs, 5, 'five samples unless asked')
     assert.include(refusalOf(parseRequest(['--root', 'r'])).message, '--artifact is required')
     assert.include(refusalOf(parseRequest(['--artifact', 'a'])).message, '--root is required')

@@ -47,21 +47,21 @@ export interface WebAuthPluginOptions extends WebAuthSettings {
   /** The server's exposure (`server.expose` + `@default`), for the missing-`@ui` warning. Omitted means unknown. */
   readonly exposure?: Effect.Effect<ReadonlyArray<string>> | undefined
   /**
-   * The installation owner's credential, when `mao serve` minted it on a loopback or tailnet bind with the built-in
+   * The installation owner's credential, when `notre serve` minted it on a loopback or tailnet bind with the built-in
    * exposure: the owner's browser sessions reach `@ui` anyway, so their links carry no missing-`@ui` warning.
    */
   readonly owner?: { readonly participantId: string } | undefined
   /**
    * The installation owner the served page notifies, when the host knows it (its configured participant). Omitted: a
-   * request records no inbox row and only `mao web requests` shows it.
+   * request records no inbox row and only `notre web requests` shows it.
    */
   readonly ownerParticipant?: Participant | undefined
   /**
-   * What a shell on the server types to reach this installation (`mao`, or `NOTRECODE_HOME=<home> mao` for a non-default
+   * What a shell on the server types to reach this installation (`notre`, or `NOTRECODE_HOME=<home> notre` for a non-default
    * home). The owner's inbox notification names it in full; the unauthenticated waiting page shows only
-   * `mao approve <match code>` and whether the home differs, never the path. Omitted: `mao`.
+   * `notre approve <match code>` and whether the home differs, never the path. Omitted: `notre`.
    */
-  readonly maoCommand?: string | undefined
+  readonly notreCommand?: string | undefined
 }
 
 const tokenPrefix = 'mws_'
@@ -69,7 +69,7 @@ const rateWindowMillis = 60_000
 const failedRedeemsPerMinute = 20
 const dayMillis = 24 * 60 * 60 * 1000
 const qrOptions = { ecc: 'M', border: 2 } as const
-const exposeHint = 'Run `mao config set server.expose \'["@default","@ui"]\'` so the served page can call the UI operations.'
+const exposeHint = 'Run `notre config set server.expose \'["@default","@ui"]\'` so the served page can call the UI operations.'
 
 const failure = (message: string, hint: string) => new WebFailure({ message, hint })
 
@@ -171,7 +171,7 @@ const remember = <A>(map: Map<string, A>, key: string, value: A): void => {
 const participantOf = (participant: Participant): WebParticipant => ({ id: participant.id, kind: participant.kind })
 
 const invalidCode = () =>
-  failure('this login link is not valid', 'It may have already been used, or expired after ten minutes. Run `mao web login` for a fresh one-use link.')
+  failure('this login link is not valid', 'It may have already been used, or expired after ten minutes. Run `notre web login` for a fresh one-use link.')
 
 const exposures = exposeTools({
   name: 'web-auth',
@@ -197,7 +197,7 @@ const exposures = exposeTools({
         ],
         empty: 'no browser session is open on this installation.',
         // An empty read ends with the one command that fills it; a list that has rows prints neither line.
-        after: ['{@count|no:next: `mao web login` prints a one-use link that signs a browser in}'],
+        after: ['{@count|no:next: `notre web login` prints a one-use link that signs a browser in}'],
       },
     },
     { _tag: 'Tool', operation: webRevoke.id, destructive: true, cli: { positional: ['id'], capabilities: [] } },
@@ -206,7 +206,7 @@ const exposures = exposeTools({
       operation: webPublicOrigin.id,
       title: 'Where the internet reaches this server',
       cli: { path: ['web', 'origin'], capabilities: [] },
-      render: { _tag: 'Text', lines: ['{origin|default:only this machine opens the page; `mao tunnel start --remote` makes it reachable}'] },
+      render: { _tag: 'Text', lines: ['{origin|default:only this machine opens the page; `notre tunnel start --remote` makes it reachable}'] },
     },
     {
       _tag: 'Tool',
@@ -233,7 +233,7 @@ const exposures = exposeTools({
         after: [
           {
             status:
-              '[[{lastExpired.matchCode} from {lastExpired.name|default:a visitor} expired unanswered at {lastExpired.expiresAt|time}: ask again from the page, then run `mao approve <match code>` before it expires.]]',
+              '[[{lastExpired.matchCode} from {lastExpired.name|default:a visitor} expired unanswered at {lastExpired.expiresAt|time}: ask again from the page, then run `notre approve <match code>` before it expires.]]',
           },
         ],
       },
@@ -308,10 +308,10 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       const store = makeWebStore(sql, settings.sessionIdleHours)
       const { digest, random } = yield* WebSessions.crypto
       const now = options.now ?? Clock.currentTimeMillis
-      const maoCommand = options.maoCommand ?? 'mao'
-      const approveCommandOf = (matchCode: string) => `${maoCommand} approve ${matchCode}`
+      const notreCommand = options.notreCommand ?? 'notre'
+      const approveCommandOf = (matchCode: string) => `${notreCommand} approve ${matchCode}`
       /** What the pre-auth page may show: the bare command, and a flag instead of the home path. */
-      const pageHintOf = (matchCode: string) => ({ approveCommand: `mao approve ${matchCode}`, otherHome: maoCommand !== 'mao' })
+      const pageHintOf = (matchCode: string) => ({ approveCommand: `notre approve ${matchCode}`, otherHome: notreCommand !== 'notre' })
 
       const hash = WebSessions.hash(digest)
       const randomToken = (bytes: number) => Effect.map(random.randomBytes(bytes), Base64Url.encode)
@@ -391,7 +391,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             remember(misses, address, recent)
             return yield* failure(
               `too many failed sign-in attempts from ${address}`,
-              `Wait a minute and retry: one address gets ${String(failedRedeemsPerMinute)} failed redeems a minute (HTTP 429), and a fresh link comes from \`mao web login\`.`,
+              `Wait a minute and retry: one address gets ${String(failedRedeemsPerMinute)} failed redeems a minute (HTTP 429), and a fresh link comes from \`notre web login\`.`,
             )
           }
           const consumed = yield* store.consumeLogin({ codeHash: yield* hash(input.code), at })
@@ -442,19 +442,19 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           if (found === null)
             return yield* failure(
               `no browser session ${input.id}`,
-              'List them with `mao web sessions --all` and extend one of those ids; a session that ended cannot be brought back, so sign in again with `mao web login`.',
+              'List them with `notre web sessions --all` and extend one of those ids; a session that ended cannot be brought back, so sign in again with `notre web login`.',
             )
           const caller = (yield* CurrentInvocation).participant.id
           if (found.participant.id !== caller && options.owner?.participantId !== caller)
             return yield* failure(
               `the browser session ${found.id} belongs to ${found.participant.id}, not ${caller}`,
-              'Extend one of your own sessions (`mao web sessions` lists them), or ask that participant or the installation owner to extend it.',
+              'Extend one of your own sessions (`notre web sessions` lists them), or ask that participant or the installation owner to extend it.',
             )
           const extended = yield* store.extendSession({ id: found.id, expiresAt: Math.max(found.expiresAt, at + input.days * dayMillis), at })
           if (Option.isNone(extended))
             return yield* failure(
               `the browser session ${found.id} has ended, so nothing extends it`,
-              'Sign in again from the page, or mint a link with `mao web login`: a revoked or expired session is final.',
+              'Sign in again from the page, or mint a link with `notre web login`: a revoked or expired session is final.',
             )
           return extended.value
         }).pipe(Effect.withSpan('web session extend'))
@@ -509,7 +509,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       /**
        * The owner's `web.access-request` notification: who asks and the two-word match code, with Approve and Deny
        * actions and the two commands in the body. Never the browser's request id. With no receiver (`NoAdapter`) nothing
-       * is recorded and the request still waits for `mao web requests`; a failed receiver is logged, never retried here.
+       * is recorded and the request still waits for `notre web requests`; a failed receiver is logged, never retried here.
        */
       const notifyOwner = (input: {
         readonly accessId: string
@@ -533,14 +533,14 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
               dedupeKey: webAccessDedupeKey(input.accessId),
               subject: { kind: webAccessRequestKind.id, id: input.accessId, label: input.matchCode },
               title: `Someone asks to sign in to ${input.host} · ${input.matchCode}`,
-              body: `${input.name ?? 'A visitor'} asks to sign in. Match code ${input.matchCode}. Approve: \`${approveCommandOf(input.matchCode)}\` · deny: \`${maoCommand} deny ${input.matchCode}\`. The request expires in five minutes.`,
+              body: `${input.name ?? 'A visitor'} asks to sign in. Match code ${input.matchCode}. Approve: \`${approveCommandOf(input.matchCode)}\` · deny: \`${notreCommand} deny ${input.matchCode}\`. The request expires in five minutes.`,
               actions: webAccessActions,
               occurredAt: input.at,
               expiresAt: input.expiresAt,
             }),
           )
           if (receipt._tag === 'Failed')
-            yield* Effect.logWarning('web-auth: the sign-in request notification was not recorded; the request still waits in `mao web requests`', {
+            yield* Effect.logWarning('web-auth: the sign-in request notification was not recorded; the request still waits in `notre web requests`', {
               message: receipt.message,
             })
         })
@@ -595,7 +595,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
                 inserted === 'address'
                   ? `too many pending sign-in requests from ${address}: at most ${String(limit)}`
                   : `too many pending sign-in requests on this installation: at most ${String(limit)}`,
-              hint: 'Approve or deny one with `mao web requests`, or wait five minutes for them to expire, then ask again.',
+              hint: 'Approve or deny one with `notre web requests`, or wait five minutes for them to expire, then ask again.',
             })
           }
           yield* notifyOwner({ accessId, host, name, matchCode, at, expiresAt })
@@ -664,10 +664,10 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         missing: (id: string) =>
           failure(
             `no pending sign-in request ${id}`,
-            'List them with `mao web requests`, then pass the id or the two-word match code the waiting page shows; a request expires five minutes after it is made.',
+            'List them with `notre web requests`, then pass the id or the two-word match code the waiting page shows; a request expires five minutes after it is made.',
           ),
         ambiguous: (id: string) =>
-          failure(`two pending sign-in requests show the match code ${id}`, 'List them with `mao web requests` and approve the one you mean by its id.'),
+          failure(`two pending sign-in requests show the match code ${id}`, 'List them with `notre web requests` and approve the one you mean by its id.'),
         denied: () => failure('that sign-in request was already refused', 'Ask the browser to request access again, then compare the new match code.'),
         expired: () => failure('that sign-in request expired', 'Ask the browser to request access again: a request only waits five minutes for its owner.'),
         approved: () =>
@@ -692,7 +692,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           if ((input.as ?? 'owner') === 'viewer')
             return yield* failure(
               'a viewer session needs a read-only exposure group this installation does not have yet',
-              'Approve as the owner with `--as owner`, or invite someone to one thread with `mao invites create` for read-only access.',
+              'Approve as the owner with `--as owner`, or invite someone to one thread with `notre invites create` for read-only access.',
             )
           const invocation = yield* CurrentInvocation
           const at = yield* now
@@ -748,7 +748,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
               Effect.catchTag('WebFailure', error =>
                 Effect.succeed(
                   Verdict.deny(
-                    `the browser session ${input.id} could not be read to check its ceiling (${error.message}); retry, or run \`mao doctor\` if it keeps failing`,
+                    `the browser session ${input.id} could not be read to check its ceiling (${error.message}); retry, or run \`notre doctor\` if it keeps failing`,
                   ),
                 ),
               ),

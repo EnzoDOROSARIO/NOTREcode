@@ -20,7 +20,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), 20_000)
 
 /** The one command every store and vault failure names, so the test reads the hint the caller passed through. */
-const next = 'Install the store: `mao secrets backends` names the one command.'
+const next = 'Install the store: `notre secrets backends` names the one command.'
 
 describe('the secret backend runner', () => {
   live('bounds a chatty backend on bytes and names what it dropped', () =>

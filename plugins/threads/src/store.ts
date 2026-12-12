@@ -238,14 +238,14 @@ const storageFailure = (cause: { readonly message: string }) =>
 const failStorage = (cause: { readonly message: string }) => Effect.fail(storageFailure(cause))
 
 const threadNotFound = (thread: string) =>
-  new ThreadNotFound({ thread, hint: 'check the id; `mao threads list --all` lists every thread, archived ones included' })
+  new ThreadNotFound({ thread, hint: 'check the id; `notre threads list --all` lists every thread, archived ones included' })
 
 const threadArchived = (thread: string) => new ThreadArchived({ thread, hint: 'archived threads are read-only; `threads.unarchive` restores it' })
 
 const invalidCursor = (cursor: string) =>
   new ThreadsInvalidCursor({
     cursor,
-    hint: 'pass `--cursor` the `next` value a previous `mao threads list` printed, unchanged, or omit it to start over',
+    hint: 'pass `--cursor` the `next` value a previous `notre threads list` printed, unchanged, or omit it to start over',
   })
 
 const threadColumns = 'id, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from, folder'
@@ -353,7 +353,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
               return yield* Effect.fail(
                 new ThreadNotFound({
                   thread: resolution.prefix,
-                  hint: `pass at least ${minIdPrefix} characters of the thread id, or the whole id that \`mao threads list --all\` prints`,
+                  hint: `pass at least ${minIdPrefix} characters of the thread id, or the whole id that \`notre threads list --all\` prints`,
                 }),
               )
             case 'Ambiguous':
@@ -624,7 +624,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           return yield* new ThreadProjectUnavailable({
             project: input.project,
             message: `thread ${input.thread} already works in ${current.project}; a thread never moves`,
-            hint: 'Start a new thread in that folder (page.thread.new { project }, or `mao threads new --project <path>`).',
+            hint: 'Start a new thread in that folder (page.thread.new { project }, or `notre threads new --project <path>`).',
           })
         return yield* updateThread(
           input.thread,

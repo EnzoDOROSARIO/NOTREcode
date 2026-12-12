@@ -52,17 +52,17 @@ describe('a command reads a plugin by operation id, not by import', () => {
         const dirs = yield* scratch
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const notre = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
         // Both plugins on: the fields are there, the inbox counted and the model named — the baseline the next run is
         // compared with, so a field that merely moved shows up as a difference.
-        const on = yield* mao(['status', '--json'])
+        const on = yield* notre(['status', '--json'])
         assert.isTrue(on.success, on.output)
         const enabled = decodeStatusJson(on.stdout)
         assert.isNotNull(enabled.inbox, 'the inbox counts are served while the inbox is on')
         assert.isString(enabled.model, 'the model is named while the models plugin is on')
         // `--json` carries each source's answer whole, never only the two counts the Activity block prints: `inbox.counts`
-        // answers `byKind` (and `unseen`), and a script reading `mao status --json` gets the same shape the operation does.
+        // answers `byKind` (and `unseen`), and a script reading `notre status --json` gets the same shape the operation does.
         const counts = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ inbox: Schema.Struct({ byKind: Schema.Array(Schema.Json) }) })))(
           on.stdout,
         )
@@ -74,7 +74,7 @@ describe('a command reads a plugin by operation id, not by import', () => {
           path.join(dirs.home, 'config.json'),
           JSON.stringify({ plugins: { builtin: { inbox: { enabled: false }, models: { enabled: false } } } }),
         )
-        const off = yield* mao(['status', '--json'])
+        const off = yield* notre(['status', '--json'])
         assert.isTrue(off.success, off.output)
         const disabled = decodeStatusJson(off.stdout)
         assert.isNull(disabled.inbox, 'an inbox nobody serves is null, never zeroed counts')
@@ -82,7 +82,7 @@ describe('a command reads a plugin by operation id, not by import', () => {
         assert.deepStrictEqual(Object.keys(disabled).sort(), Object.keys(enabled).sort(), 'the same reading, missing nothing else')
 
         // And the screen a person reads leaves both rows out rather than printing an empty value.
-        const block = yield* mao(['status'])
+        const block = yield* notre(['status'])
         assert.isTrue(block.success, block.output)
         assert.notMatch(block.stdout, /^ {2}inbox /mu)
         assert.notMatch(block.stdout, /^ {2}model /mu)

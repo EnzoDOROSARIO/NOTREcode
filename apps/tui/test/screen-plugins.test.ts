@@ -171,7 +171,7 @@ describe('the plugins screen', () => {
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],
-          // Plugin files load and are watched, exactly as `mao` boots them: a version only exists for a file.
+          // Plugin files load and are watched, exactly as `notre` boots them: a version only exists for a file.
           pluginLoad: 'watch',
           scripted: [{ text: ['Ready.'] }],
         })

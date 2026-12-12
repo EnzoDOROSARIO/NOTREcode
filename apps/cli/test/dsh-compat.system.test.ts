@@ -15,7 +15,7 @@ const hasDshfiles = await Effect.runPromise(
   ),
 )
 
-describe.skipIf(!hasDshfiles)('mao dsh: DSH plugins loaded unmodified', () => {
+describe.skipIf(!hasDshfiles)('notre dsh: DSH plugins loaded unmodified', () => {
   it.live(
     'enable dsh-compat, inspect, import (plugins.install, isolated), run the imported tools, sync, and report an unsupported shape',
     () =>
@@ -26,11 +26,11 @@ describe.skipIf(!hasDshfiles)('mao dsh: DSH plugins loaded unmodified', () => {
         const home = path.join(root, 'home')
         const project = path.join(root, 'project')
         yield* fs.makeDirectory(project, { recursive: true })
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home, project, args })
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home, project, args })
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult) =>
           recordOutput({
             name,
-            command: `mao ${args.join(' ').replaceAll(dshfiles, '<dshfiles>')}`,
+            command: `notre ${args.join(' ').replaceAll(dshfiles, '<dshfiles>')}`,
             text: `${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`}`,
             replace: [
               [root, '<tmp>'],
@@ -41,7 +41,7 @@ describe.skipIf(!hasDshfiles)('mao dsh: DSH plugins loaded unmodified', () => {
           })
         const step = (name: string, ...args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
-            const result = yield* mao(...args)
+            const result = yield* notre(...args)
             assert.isTrue(result.success, `${args.join(' ')}\n${result.output}${result.failure?.message ?? ''}`)
             yield* record(name, args, result)
             return result

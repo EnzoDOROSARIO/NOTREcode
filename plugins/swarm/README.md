@@ -8,7 +8,7 @@ review gate.
 
 ## `swarm.plan`
 
-One read-only operation, exposed on every channel (agent tool, MCP tool, `mao swarm plan`, web palette). It takes a
+One read-only operation, exposed on every channel (agent tool, MCP tool, `notre swarm plan`, web palette). It takes a
 packet and answers the canonical packet, one SHA-256 digest, the task layers and start order, and a token estimate.
 
 A packet binds the tree it was planned against:

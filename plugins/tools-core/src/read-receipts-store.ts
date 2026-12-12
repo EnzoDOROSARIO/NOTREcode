@@ -5,7 +5,7 @@ import type { ReadReceipt, ReadReceiptStore } from './read-ledger.ts'
 
 /**
  * Read receipts outlive the process that took them (B1 of the daily-driver report, 2026-12-08): the CLI is one process
- * per command, so a turn that parks for approval ends its process, and `mao runs approve` resumes the run in a new one
+ * per command, so a turn that parks for approval ends its process, and `notre runs approve` resumes the run in a new one
  * where the read came back from the run journal instead of a live `fs.read`. Keeping the ledger only in memory made that
  * approved edit blind (`FileNotRead`, `never-read`), the default path dead-ending right after the first ask. The rows are
  * this thread's own: one per file it read, upserted, so a long thread keeps a row per path, not per read.

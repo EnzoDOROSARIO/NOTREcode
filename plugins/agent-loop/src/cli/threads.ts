@@ -23,7 +23,7 @@ const externalTurnPrefix = 'agent.external.'
 const noActiveTurn = (thread: string, verb: string) =>
   failure(
     `thread ${thread} has no running turn to ${verb}`,
-    `\`mao chat ${thread} "<text>"\` starts a turn; \`mao threads send ${thread} "<text>"\` only posts; \`mao runs list --thread ${thread}\` shows its runs.`,
+    `\`notre chat ${thread} "<text>"\` starts a turn; \`notre threads send ${thread} "<text>"\` only posts; \`notre runs list --thread ${thread}\` shows its runs.`,
     'not_found',
   )
 
@@ -45,7 +45,7 @@ const steer = (options: { readonly thread: string; readonly text: string; readon
       steered,
       out.line(
         steered.delivered === 'queued'
-          ? `queued for the next turn of this thread: run ${steered.runId} (${run.state}) cannot read it mid-turn; \`mao ops run agent.queue.list '{"threadId":"${options.thread}"}'\` shows it`
+          ? `queued for the next turn of this thread: run ${steered.runId} (${run.state}) cannot read it mid-turn; \`notre ops run agent.queue.list '{"threadId":"${options.thread}"}'\` shows it`
           : steered.delivered === 'next-step'
             ? mode === 'now'
               ? `steered run ${steered.runId} (${run.state}) now: the step in flight stops and the next one starts with message seq ${steered.messageSeq ?? '?'}`
@@ -54,7 +54,9 @@ const steer = (options: { readonly thread: string; readonly text: string; readon
       ),
     )
     if (steered.delivered === 'new-run')
-      yield* out.status(`follow it with \`mao runs watch ${steered.runId}\`; \`mao runs resume ${steered.runId}\` continues it if this process ended first.`)
+      yield* out.status(
+        `follow it with \`notre runs watch ${steered.runId}\`; \`notre runs resume ${steered.runId}\` continues it if this process ended first.`,
+      )
   })
 
 /** Stops the thread's running turn (`agent.interrupt`): a parked or paused one at once, a running one at its next step. */
@@ -66,7 +68,7 @@ const interrupt = (options: { readonly thread: string; readonly reason: string |
     if (run === undefined) return yield* noActiveTurn(options.thread, 'interrupt')
     const stopped = yield* caller.invoke(agentInterrupt, {
       runId: run.runId,
-      reason: options.reason ?? 'interrupted from the CLI (mao threads interrupt)',
+      reason: options.reason ?? 'interrupted from the CLI (notre threads interrupt)',
     })
     yield* render(stopped, out.line(`interrupted run ${stopped.runId}: ${stopped.state}`))
   })
@@ -87,8 +89,8 @@ export const steerTurn = defineCliCommand({
 })
 
 export const interruptTurn = defineCliCommand({
-  args: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id (default: $MAO_THREAD_ID).' }) }),
+  args: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id (default: $NOTRE_THREAD_ID).' }) }),
   flags: Schema.Struct({ reason: Schema.optionalKey(Schema.String.annotate({ description: 'Why, recorded on the cancelled run.' })) }),
-  env: { thread: 'MAO_THREAD_ID' },
+  env: { thread: 'NOTRE_THREAD_ID' },
   run: ({ args, flags }) => interrupt({ thread: args.thread, reason: flags.reason }),
 })

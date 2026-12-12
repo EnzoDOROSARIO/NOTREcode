@@ -3,7 +3,7 @@ import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * The registry as `mao` itself publishes it. Every reference page is generated from these outputs of the real CLI
+ * The registry as `notre` itself publishes it. Every reference page is generated from these outputs of the real CLI
  * (the same JSON an agent, a script or CI reads), never from a hand-kept list.
  */
 export const Operation = Schema.Struct({
@@ -84,15 +84,15 @@ type ExposureEntry = typeof ExposureEntry.Type
 export interface Registry {
   /** Every classification mark: plugins' `exposeTools` plus the harness catalog (`tools.exposed`). */
   readonly exposures: ReadonlyArray<ExposureEntry>
-  /** Every contract (`mao ops --json`), streams included. */
+  /** Every contract (`notre ops --json`), streams included. */
   readonly operations: ReadonlyArray<Operation>
   /** Every unary operation with its schemas, render spec and CLI naming (`tools.list { scope: 'all' }`). */
   readonly all: ToolsList
   /** What is exposed on every channel (`tools.list`). */
   readonly exposed: ToolsList
-  /** The command table with the generated commands (`mao guide commands --json`). */
+  /** The command table with the generated commands (`notre guide commands --json`). */
   readonly commands: ReadonlyArray<Command>
-  /** The settings registry (`mao config schema --json`). */
+  /** The settings registry (`notre config schema --json`). */
   readonly config: ConfigRegistry
 }
 
@@ -102,10 +102,10 @@ class CollectFailed extends Schema.TaggedError<CollectFailed>()('CollectFailed',
 const scrub = (text: string, home: string) => text.split(home).join('<home>')
 
 /**
- * One `mao` invocation on a fresh, empty installation (no project, no account, empty environment), so the output
+ * One `notre` invocation on a fresh, empty installation (no project, no account, empty environment), so the output
  * depends on the checkout only. The node binary is absolute: a PATH lookup can stall under Nix shims.
  */
-const mao = <S extends Schema.Top>(options: {
+const notre = <S extends Schema.Top>(options: {
   readonly repo: string
   readonly args: ReadonlyArray<string>
   readonly schema: S
@@ -120,7 +120,7 @@ const mao = <S extends Schema.Top>(options: {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-docs-' }))
       if (options.config !== undefined) yield* fs.writeFileString(path.join(home, 'config.json'), options.config)
-      const command = `mao ${options.args.join(' ')}`
+      const command = `notre ${options.args.join(' ')}`
       const handle = yield* spawner.spawn(
         ChildProcess.make(host.execPath, [path.join(options.repo, 'apps/cli/src/main.ts'), ...options.args], {
           cwd: home,
@@ -151,7 +151,7 @@ const mao = <S extends Schema.Top>(options: {
       orElse: () =>
         Effect.fail(
           new CollectFailed({
-            command: `mao ${options.args.join(' ')}`,
+            command: `notre ${options.args.join(' ')}`,
             message: 'did not finish within 120 s',
             hint: `Run \`node apps/cli/src/main.ts ${options.args.join(' ')}\` in an empty NOTRECODE_HOME to see where it stops.`,
           }),
@@ -160,7 +160,7 @@ const mao = <S extends Schema.Top>(options: {
     Effect.withSpan('docs collect', { attributes: { command: options.args.slice(0, 2).join(' ') } }),
   )
 
-/** A built-in as `mao plugins list --json` shows it: its switch state and the operations it registers. */
+/** A built-in as `notre plugins list --json` shows it: its switch state and the operations it registers. */
 export const ListedPlugin = Schema.Struct({
   id: Schema.String,
   description: Schema.String,
@@ -188,18 +188,18 @@ export interface CatalogRegistry {
   readonly defaults: ReadonlyArray<ListedPlugin>
   /** The built-ins with every switch on, so an off-by-default plugin still lists its operations. */
   readonly enabled: ReadonlyArray<ListedPlugin>
-  /** `mao ops --json` merged with `operations.contracts` and `tools.list { scope: 'all' }` on a boot with every built-in on: the kind of each operation, streams and subscriptions included. */
+  /** `notre ops --json` merged with `operations.contracts` and `tools.list { scope: 'all' }` on a boot with every built-in on: the kind of each operation, streams and subscriptions included. */
   readonly operations: ReadonlyArray<Operation>
   /** `tools.list { scope: 'all' }` with every built-in on: descriptions and flags of their operations. */
   readonly tools: ToolsList
-  /** `mao guide commands --json` with every built-in on: the command that runs each operation. */
+  /** `notre guide commands --json` with every built-in on: the command that runs each operation. */
   readonly commands: ReadonlyArray<Command>
   /** The built-in user profiles (`minimal`, `full`) on a default installation. */
   readonly profiles: ReadonlyArray<BuiltinProfile>
 }
 
 /**
- * Every operation the CLI publishes: the static contract registry (`mao ops --json`, which lists no contract of a
+ * Every operation the CLI publishes: the static contract registry (`notre ops --json`, which lists no contract of a
  * plugin that was not loaded) plus every contract a boot with every built-in on registers (`operations.contracts`,
  * streams and subscriptions of lazily loaded plugins included) plus `tools.list { scope: 'all' }` (the unary
  * operations with their schemas), so an off-by-default plugin's operations are documented too.
@@ -223,7 +223,7 @@ const allBuiltinsConfig = (plugins: ReadonlyArray<ListedPlugin>) =>
   })
 
 interface Installation {
-  /** The reference: every contract, classification, command and setting, as the real `mao` serves them. */
+  /** The reference: every contract, classification, command and setting, as the real `notre` serves them. */
   readonly registry: Registry
   /** The catalog: the built-ins a default installation runs, and the same registry with every built-in on. */
   readonly catalog: CatalogRegistry
@@ -236,19 +236,19 @@ interface Installation {
  */
 export const collectInstallation = (repo: string) =>
   Effect.gen(function* () {
-    const defaults = yield* mao({ repo, args: ['plugins', 'list', '--json'], schema: Schema.Array(ListedPlugin) })
+    const defaults = yield* notre({ repo, args: ['plugins', 'list', '--json'], schema: Schema.Array(ListedPlugin) })
     const boot = allBuiltinsConfig(defaults)
     const on = yield* Effect.all(
       {
-        operations: mao({ repo, args: ['ops', '--json'], schema: Schema.Array(Operation), config: boot }),
-        contracts: mao({ repo, args: ['ops', 'run', 'operations.contracts', '{}', '--json'], schema: ContractManifest, config: boot }),
-        exposures: mao({ repo, args: ['ops', 'run', 'tools.exposed', '{}', '--json'], schema: Schema.Array(ExposureEntry), config: boot }),
-        all: mao({ repo, args: ['ops', 'run', 'tools.list', '{"scope":"all"}', '--json'], schema: ToolsList, config: boot }),
-        exposed: mao({ repo, args: ['ops', 'run', 'tools.list', '{}', '--json'], schema: ToolsList, config: boot }),
-        commands: mao({ repo, args: ['guide', 'commands', '--json'], schema: Schema.Array(Command), config: boot }),
-        config: mao({ repo, args: ['config', 'schema', '--json'], schema: ConfigRegistry }),
-        plugins: mao({ repo, args: ['plugins', 'list', '--json'], schema: Schema.Array(ListedPlugin), config: boot }),
-        profiles: mao({ repo, args: ['ops', 'run', 'profiles.list', '{}', '--json'], schema: Schema.Struct({ profiles: Schema.Array(BuiltinProfile) }) }),
+        operations: notre({ repo, args: ['ops', '--json'], schema: Schema.Array(Operation), config: boot }),
+        contracts: notre({ repo, args: ['ops', 'run', 'operations.contracts', '{}', '--json'], schema: ContractManifest, config: boot }),
+        exposures: notre({ repo, args: ['ops', 'run', 'tools.exposed', '{}', '--json'], schema: Schema.Array(ExposureEntry), config: boot }),
+        all: notre({ repo, args: ['ops', 'run', 'tools.list', '{"scope":"all"}', '--json'], schema: ToolsList, config: boot }),
+        exposed: notre({ repo, args: ['ops', 'run', 'tools.list', '{}', '--json'], schema: ToolsList, config: boot }),
+        commands: notre({ repo, args: ['guide', 'commands', '--json'], schema: Schema.Array(Command), config: boot }),
+        config: notre({ repo, args: ['config', 'schema', '--json'], schema: ConfigRegistry }),
+        plugins: notre({ repo, args: ['plugins', 'list', '--json'], schema: Schema.Array(ListedPlugin), config: boot }),
+        profiles: notre({ repo, args: ['ops', 'run', 'profiles.list', '{}', '--json'], schema: Schema.Struct({ profiles: Schema.Array(BuiltinProfile) }) }),
       },
       // Each call has its own home, so they run side by side.
       { concurrency: 'unbounded' },

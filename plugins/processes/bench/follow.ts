@@ -6,7 +6,7 @@ import { installation, kernelWith, nodeCommand, script, shutdown } from '../test
 /**
  * What following an idle process costs: N concurrent `processes.follow` streams on one process that never writes, and the
  * CPU time this process spends carrying them. The poll interval is the plugin's own default (100 ms), so the cost is the
- * one `mao processes logs -f` pays while it waits.
+ * one `notre processes logs -f` pays while it waits.
  *
  *   node plugins/processes/bench/follow.ts [followers=10] [seconds=3]
  *

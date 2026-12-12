@@ -8,12 +8,12 @@ import { scratch } from './harness.ts'
 import { cli, daemonKnobs, eventually, killDaemons, platform, readServer, spawnDaemon, ws } from './shared-server.ts'
 
 /**
- * `mao -p "<prompt>" --detach` (plans/03-harness.md, VISION 6.10): a one-shot turn submitted to the running shared server
+ * `notre -p "<prompt>" --detach` (plans/03-harness.md, VISION 6.10): a one-shot turn submitted to the running shared server
  * instead of run in the command's own process. The claim is cross-process — the CLI exits (here: is SIGKILLed) the moment
  * it printed the thread id, and the turn it started still reaches `completed` on the daemon — so it is a system test.
  */
 
-/** A CLI one-shot: `mao <args>` in the scratch project, with both streams collected. */
+/** A CLI one-shot: `notre <args>` in the scratch project, with both streams collected. */
 const oneShot = (options: { readonly args: ReadonlyArray<string>; readonly project: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -46,7 +46,7 @@ const oneShot = (options: { readonly args: ReadonlyArray<string>; readonly proje
     }
   })
 
-describe('mao -p --detach', () => {
+describe('notre -p --detach', () => {
   it.live(
     'submits the turn to the shared server, and the run outlives the one-shot CLI',
     () =>
@@ -116,7 +116,7 @@ describe('mao -p --detach', () => {
   )
 
   it.live(
-    'refuses --detach when no shared server answers, naming `mao server restart` and starting none',
+    'refuses --detach when no shared server answers, naming `notre server restart` and starting none',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -130,10 +130,10 @@ describe('mao -p --detach', () => {
         const output = `${both.stdout}${both.stderr}`
         assert.isTrue(Option.isSome(code), `the one-shot command never exited: ${output.slice(0, 800)}`)
         assert.notStrictEqual(Option.isSome(code) ? Number(code.value) : undefined, 0, `--detach without a server must fail: ${output.slice(0, 800)}`)
-        // `mao serve` serves the web transport and writes `servers/served.json`; the daemon `--detach` submits to is the one
-        // at `servers/<build>-<envKey>/server.json`, which `mao server restart` (or a `mao` in a project) publishes. The
-        // refusal used to name `mao serve`, so a reader who took it landed on the same sentence again.
-        assert.include(output, 'mao server restart', `the refusal names the command that starts a shared server: ${output.slice(0, 800)}`)
+        // `notre serve` serves the web transport and writes `servers/served.json`; the daemon `--detach` submits to is the one
+        // at `servers/<build>-<envKey>/server.json`, which `notre server restart` (or a `notre` in a project) publishes. The
+        // refusal used to name `notre serve`, so a reader who took it landed on the same sentence again.
+        assert.include(output, 'notre server restart', `the refusal names the command that starts a shared server: ${output.slice(0, 800)}`)
         // A refusal, not a fallback: attaching nowhere must not leave a daemon behind.
         const slot = yield* readServer(dirs.home)
         assert.isUndefined(slot, '--detach started a shared server instead of refusing')

@@ -37,7 +37,7 @@ const rowKeyOf = (name: string): string => `reference:${name}`
  */
 const referenceOf = (row: ScreenRow) => {
   const key = keyOf(row)
-  if (key.kind === 'empty') throw new Error('there is no saved reference yet: save one with `mao references save <name> <dir-or-git-url>`')
+  if (key.kind === 'empty') throw new Error('there is no saved reference yet: save one with `notre references save <name> <dir-or-git-url>`')
   return key
 }
 
@@ -78,7 +78,7 @@ const makeReferencesScreen = (): ScreenSpec => {
         {
           key: 'empty',
           label: 'No saved reference yet',
-          detail: 'mao references save <name> <dir-or-git-url>',
+          detail: 'notre references save <name> <dir-or-git-url>',
           data: { kind: 'empty' },
         },
       ]

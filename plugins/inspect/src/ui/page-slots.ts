@@ -151,7 +151,7 @@ const boxStyles = {
   hoverBox: css.class({
     outline: '1px solid',
     outlineColor: 'accent',
-    $raw: { backgroundColor: 'color-mix(in srgb, var(--mao-color-accent) 10%, transparent)' },
+    $raw: { backgroundColor: 'color-mix(in srgb, var(--notre-color-accent) 10%, transparent)' },
   }),
   pinnedBox: css.class({ outline: '2px solid', outlineColor: 'accent', outlineOffset: '1px' }),
 }

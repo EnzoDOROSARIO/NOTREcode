@@ -211,7 +211,7 @@ export const makeStore = Effect.gen(function* () {
   const failure = (operation: string) => (cause: unknown) =>
     new TriggersStorageFailure({
       message: `triggers ${operation} failed: ${String(cause)}`,
-      hint: 'Check the installation database (mao status) and retry; the trigger tables are migrated at startup.',
+      hint: 'Check the installation database (notre status) and retry; the trigger tables are migrated at startup.',
     })
   const query =
     (operation: string) =>

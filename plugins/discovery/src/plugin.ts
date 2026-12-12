@@ -39,7 +39,7 @@ const publishOff = (kind: DiscoveredKind) =>
   new DiscoveryRefused({
     reason: 'publishOff',
     message: `nothing is published for ${kind}s on this installation`,
-    hint: `Nothing is published by default. Allow this kind with \`mao config set discovery.publish '["${kind}"]'\`, then publish again.`,
+    hint: `Nothing is published by default. Allow this kind with \`notre config set discovery.publish '["${kind}"]'\`, then publish again.`,
   })
 
 const wordsOf = (query: string | undefined) =>
@@ -211,7 +211,7 @@ export const makeDiscoveryPlugin = (options: DiscoveryOptions = {}) =>
             return yield* new DiscoveryEntryNotFound({
               id: input.id,
               message: `no entry ${input.id} is published by this installation`,
-              hint: 'List what is published with `mao discovery list`, then revoke one of those ids.',
+              hint: 'List what is published with `notre discovery list`, then revoke one of those ids.',
             })
           if (found.value.entry.publisher !== identity.did)
             return yield* new DiscoveryRefused({
@@ -307,7 +307,7 @@ export const makeDiscoveryPlugin = (options: DiscoveryOptions = {}) =>
                   _tag: 'Text',
                   lines: [
                     '{entry.kind} {entry.name} published by {entry.publisher|head:24} until {entry.expiresAt|time}',
-                    { status: 'on a peer: `mao discovery search <name>` once this installation url is in its discovery.peers' },
+                    { status: 'on a peer: `notre discovery search <name>` once this installation url is in its discovery.peers' },
                   ],
                 },
               },
@@ -320,7 +320,7 @@ export const makeDiscoveryPlugin = (options: DiscoveryOptions = {}) =>
                     {
                       each: 'entries',
                       lines: ['{entry.kind}\t{entry.name}\t{entry.ref}\tuntil {entry.expiresAt|time}{revokedAt|yes:\trevoked}'],
-                      empty: 'nothing published; `mao discovery publish <kind> <name> --ref <id>` publishes one.',
+                      empty: 'nothing published; `notre discovery publish <kind> <name> --ref <id>` publishes one.',
                     },
                   ],
                 },

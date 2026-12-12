@@ -60,7 +60,7 @@ const exitWithin = (child: ChildProcessSpawner.ChildProcessHandle, duration: `${
     return Option.getOrUndefined(Option.map(exit, code => Number(code)))
   })
 
-describe('mao server run: one daemon, one runtime per project', () => {
+describe('notre server run: one daemon, one runtime per project', () => {
   it.live(
     'SIGTERM shuts down the daemon cleanly and releases its slot',
     () =>
@@ -289,7 +289,7 @@ describe('mao server run: one daemon, one runtime per project', () => {
         const script = path.join(dirs.root, 'turns.json')
         yield* fs.writeFileString(
           script,
-          JSON.stringify([{ toolCalls: [{ name: 'shell_run', params: { command: 'printf %s "$MAO_PROBE"' } }] }, { text: ['done'] }]),
+          JSON.stringify([{ toolCalls: [{ name: 'shell_run', params: { command: 'printf %s "$NOTRE_PROBE"' } }] }, { text: ['done'] }]),
         )
         // Tools run unasked, so the turn reaches its shell rather than parking on an approval.
         yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ approvals: { mode: 'full-access' } }))
@@ -307,7 +307,7 @@ describe('mao server run: one daemon, one runtime per project', () => {
             // The session must outlive the turn: interrupting its stream starts the detach grace and drops the binding.
             const attached = yield* Deferred.make<string>()
             const session = yield* client
-              .stream(serverSession, { cwd: paReal, project: paReal, env: { PATH: pathEnv, MAO_PROBE: probe }, client: { pid: 1, build: 'test' } })
+              .stream(serverSession, { cwd: paReal, project: paReal, env: { PATH: pathEnv, NOTRE_PROBE: probe }, client: { pid: 1, build: 'test' } })
               .pipe(
                 Stream.tap(event => (event._tag === 'Attached' ? Deferred.succeed(attached, event.sessionId) : Effect.void)),
                 Stream.runDrain,

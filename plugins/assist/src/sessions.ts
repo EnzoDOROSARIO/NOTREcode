@@ -9,13 +9,13 @@ import { InviteScope } from './invite.ts'
  *
  * The credentials never go to the config (a config is portable and copied around) and are never printed: each session is
  * one file under `<home>/assist`, mode 0600, named by its session id, and it exists only while its session runs. At the
- * end the file is removed, so a later `ls` finds nothing; a process that crashed leaves it behind for `mao assist list`
+ * end the file is removed, so a later `ls` finds nothing; a process that crashed leaves it behind for `notre assist list`
  * to prune once it may no longer connect.
  */
 
 /** The credentials the host handed over, as `pairDevice` returned them: the seed and token are the session's secret. */
 export const AssistSessionRecord = Schema.Struct({
-  /** `sess_<uuid>`: also the file name, and what `mao assist mcp <session>` takes. */
+  /** `sess_<uuid>`: also the file name, and what `notre assist mcp <session>` takes. */
   sessionId: Schema.NonEmptyString,
   credentials: DeviceCredentialsSchema,
   /** What the host actually granted (the invite's request or narrower). */
@@ -30,7 +30,7 @@ export const AssistSessionRecord = Schema.Struct({
 })
 export type AssistSessionRecord = typeof AssistSessionRecord.Type
 
-/** What `mao assist list` shows: everything about a session but the two fields that would let a reader act as it. */
+/** What `notre assist list` shows: everything about a session but the two fields that would let a reader act as it. */
 export const AssistSessionSummary = Schema.Struct({
   sessionId: Schema.String,
   installation: Schema.String,

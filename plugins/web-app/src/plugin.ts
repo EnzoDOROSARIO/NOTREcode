@@ -91,7 +91,7 @@ const exposures = exposeTools({
           { label: 'url', value: '{url}' },
         ],
         empty: 'no server is configured on this installation.',
-        after: ['{@count|no:next: `mao serve` mints the link; `mao servers add` pairs it}'],
+        after: ['{@count|no:next: `notre serve` mints the link; `notre servers add` pairs it}'],
       },
     },
     { _tag: 'Tool', operation: webOpen.id, cli: { positional: ['server'], capabilities: [] }, render: { _tag: 'Text', lines: ['open {link}'] } },
@@ -121,10 +121,10 @@ const exposures = exposeTools({
           { label: 'online', value: '{online|map:true=yes,false=no}' },
           { label: 'from', value: '{source}' },
         ],
-        empty: 'no machine to suggest: enable a plugin that knows some, such as `mao plugins enable tailscale`.',
+        empty: 'no machine to suggest: enable a plugin that knows some, such as `notre plugins enable tailscale`.',
       },
     },
-    // The hand-written `mao servers add` (package.json `replaces`) takes the generated command's place: it confirms and prints.
+    // The hand-written `notre servers add` (package.json `replaces`) takes the generated command's place: it confirms and prints.
     { _tag: 'Tool', operation: serversAdd.id, render: { _tag: 'Text', lines: ['paired {name} · {url}'] } },
     {
       _tag: 'Internal',
@@ -154,7 +154,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
       const servers = settings.servers ?? []
 
       /**
-       * The servers this installation signs into, by name and address: the same `web-app.servers` entries `mao servers`
+       * The servers this installation signs into, by name and address: the same `web-app.servers` entries `notre servers`
        * writes and `--server` reads. Never their tokens: a token is a credential, and this answer crosses the transport.
        */
       const listServers = () =>
@@ -169,13 +169,13 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
           if (resolve === undefined)
             return yield* failure(
               `the token ${server.name} was paired with cannot be read in this process`,
-              'Run `mao web open` where this installation keeps its secret store, then retry.',
+              'Run `notre web open` where this installation keeps its secret store, then retry.',
             )
           return yield* resolve(server.token).pipe(
             Effect.mapError(cause =>
               failure(
                 `the token ${server.name} was paired with cannot be read: ${cause.message}`,
-                `Pair it again with a fresh link: run \`mao web login\` on ${server.name}, then \`mao servers add ${server.name} <url> --code <code>\` here.`,
+                `Pair it again with a fresh link: run \`notre web login\` on ${server.name}, then \`notre servers add ${server.name} <url> --code <code>\` here.`,
               ),
             ),
           )
@@ -185,7 +185,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
       const unreachableServer = (server: WebServer) => (error: { readonly message: string }) =>
         failure(
           `could not reach ${server.name} at ${server.url}: ${error.message}`,
-          'Start `mao serve` on that machine (or check `mao servers list`), then retry.',
+          'Start `notre serve` on that machine (or check `notre servers list`), then retry.',
         )
 
       /** One paired server by name, or the refusal naming the ones this installation does know. */
@@ -197,8 +197,8 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
           failure(
             `no server is named ${name}`,
             names.length === 0
-              ? 'Pair one first: run `mao web login` on that server, then `mao servers add <name> <url> --code <code>` here.'
-              : `Pair it with \`mao servers add ${name} <url> --code <code>\`, or use one of: ${names.join(', ')}.`,
+              ? 'Pair one first: run `notre web login` on that server, then `notre servers add <name> <url> --code <code>` here.'
+              : `Pair it with \`notre servers add ${name} <url> --code <code>\`, or use one of: ${names.join(', ')}.`,
           ),
         )
       }
@@ -220,7 +220,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
           if (response.status === 401 || response.status === 403)
             return yield* failure(
               `${server.name} refused the token this installation keeps for it`,
-              `Pair it again with a fresh link: run \`mao web login\` on ${server.name}, then \`mao servers add ${server.name} <url> --code <code>\` here.`,
+              `Pair it again with a fresh link: run \`notre web login\` on ${server.name}, then \`notre servers add ${server.name} <url> --code <code>\` here.`,
             )
           if (response.status !== 200) {
             const refusal = yield* HttpClientResponse.schemaBodyJson(ServerRefusal)(response).pipe(Effect.option)
@@ -228,12 +228,12 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
               onNone: () =>
                 failure(
                   `${server.name} answered HTTP ${String(response.status)} for ${operation}`,
-                  'The server and this command must run the same version; restart `mao serve` there and retry.',
+                  'The server and this command must run the same version; restart `notre serve` there and retry.',
                 ),
               onSome: answer =>
                 failure(
                   `${server.name} refused ${operation}: ${answer.message ?? answer.error ?? 'no reason given'}`,
-                  answer.hint ?? `Check ${operation} on ${server.name} with \`mao doctor\` there.`,
+                  answer.hint ?? `Check ${operation} on ${server.name} with \`notre doctor\` there.`,
                 ),
             })
           }
@@ -241,7 +241,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
             Effect.mapError(() =>
               failure(
                 `${server.name} answered ${operation} with something this server cannot read`,
-                'The server and this command must run the same version; restart `mao serve` there and retry.',
+                'The server and this command must run the same version; restart `notre serve` there and retry.',
               ),
             ),
           )
@@ -255,7 +255,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
             Effect.mapError(() =>
               failure(
                 `${server.name} answered ${operation} with something this server cannot read`,
-                'The server and this command must run the same version; restart `mao serve` there and retry.',
+                'The server and this command must run the same version; restart `notre serve` there and retry.',
               ),
             ),
           )

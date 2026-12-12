@@ -95,7 +95,7 @@
     {
       "id": "channels",
       "title": "Every pairing operation is a tool, a command and a palette action",
-      "summary": "One exposure declaration turns each unary operation into an agent tool, an MCP tool, a generated `mao pairing …` command and a web palette action; `pairing.watch` stays internal to the clients that follow an offer, while pairing.requests is the exposed read. Each render turns a real answer into lines.",
+      "summary": "One exposure declaration turns each unary operation into an agent tool, an MCP tool, a generated `notre pairing …` command and a web palette action; `pairing.watch` stays internal to the clients that follow an offer, while pairing.requests is the exposed read. Each render turns a real answer into lines.",
       "surfaces": ["agent"],
       "operations": ["pairing.methods", "pairing.offer", "pairing.accept", "pairing.requests", "pairing.decide", "pairing.watch"],
       "proof": [

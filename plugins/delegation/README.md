@@ -49,8 +49,8 @@ interruptible — a cancelled `agent.delegate` stops it and disables the wake tr
 The response is read from a `models.invoke` observer bound by operation id (`src/stagger.ts`), so delegation carries no
 dependency on the models plugin and a kernel without it simply never staggers. Set it with
 `plugins.builtin.delegation.config.stagger` (`{ enabled, maxWaitMs }`), or `delegationPlugin({ stagger })`. Runtime
-built-in `delegation` (`plugins.builtin.delegation.config`). The supervisor (`triggers.run`) must run for the wake: `mao serve` or
-`mao triggers run`.
+built-in `delegation` (`plugins.builtin.delegation.config`). The supervisor (`triggers.run`) must run for the wake: `notre serve` or
+`notre triggers run`.
 
 ## A settled child reaches its coordinator's context (`injectSettled`, off by default)
 

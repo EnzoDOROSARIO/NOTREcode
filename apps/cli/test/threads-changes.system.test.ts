@@ -23,7 +23,7 @@ const ChangeSet = Schema.fromJsonString(
   }),
 )
 
-describe("mao threads changes: a thread's whole change set from the operation", () => {
+describe("notre threads changes: a thread's whole change set from the operation", () => {
   live(
     'prints the grouped list, --json the whole change set, and says what a thread without a workspace needs',
     () =>
@@ -31,14 +31,14 @@ describe("mao threads changes: a thread's whole change set from the operation", 
         const dirs = yield* scratch
         // The recording is written only when the run asks for it, like every other golden transcript.
         const env = (globalThis.process?.env['NOTRECODE_SCREENSHOTS'] ?? '') === '1' ? { NOTRECODE_SCREENSHOTS: '1' } : {}
-        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
+        const notre = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
         const json = (args: ReadonlyArray<string>) =>
           Effect.map(runCliIn({ home: dirs.home, project: dirs.project, args: [...args, '--json'] }), result => result.stdout)
 
-        assert.isTrue((yield* mao(['chat', 'new', 'Review my changes'])).success)
+        assert.isTrue((yield* notre(['chat', 'new', 'Review my changes'])).success)
         const thread = (yield* Schema.decodeUnknownEffect(Threads)(yield* json(['threads', 'list']))).threads[0]?.id ?? ''
 
-        const text = yield* mao(['threads', 'changes', thread])
+        const text = yield* notre(['threads', 'changes', thread])
         assert.isTrue(text.success, text.output)
         assert.include(text.stdout, `thread ${thread}`)
         assert.include(text.stdout, 'no workspace')
@@ -51,12 +51,12 @@ describe("mao threads changes: a thread's whole change set from the operation", 
         assert.deepStrictEqual(changes.stats, { files: 0, additions: 0, deletions: 0, binary: 0 })
         assert.isTrue((changes.note ?? '').length > 0, 'a thread without a workspace says what to run')
 
-        const alias = yield* mao(['review', 'diff', thread])
-        assert.strictEqual(alias.stdout, text.stdout, 'mao review diff is the same generated command')
+        const alias = yield* notre(['review', 'diff', thread])
+        assert.strictEqual(alias.stdout, text.stdout, 'notre review diff is the same generated command')
 
-        const help = yield* mao(['threads', 'changes', '--help'])
+        const help = yield* notre(['threads', 'changes', '--help'])
         assert.isTrue(help.success, help.output)
-        assert.include(help.output, 'mao threads changes [flags] [<thread>]')
+        assert.include(help.output, 'notre threads changes [flags] [<thread>]')
 
         yield* recordOutput({
           name: 'threads-changes',

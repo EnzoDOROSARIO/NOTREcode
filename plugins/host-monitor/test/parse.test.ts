@@ -5,7 +5,7 @@ describe('host-monitor parsers', () => {
   it('reads ps rows: pid, parent, cpu, resident memory, cpu time and the command line with its spaces', () => {
     const text = [
       '    1     0   0.3  12345     0:12.34 Ss   /sbin/launchd',
-      '  812     1  12.5 204800    1:02:03 S+   mao serve :7340',
+      '  812     1  12.5 204800    1:02:03 S+   notre serve :7340',
       '  900   812  99.9   1024 2-01:00:00 R    /usr/local/bin/claude --print --output-format stream-json',
       // An ended child its parent has not reaped yet (macOS `(node)` or `<defunct>`, Linux `[node] <defunct>`): no
       // memory, nothing running, so no row.
@@ -16,15 +16,15 @@ describe('host-monitor parsers', () => {
     ].join('\n')
     const rows = HostParse.ps(text)
     assert.strictEqual(rows.length, 3)
-    assert.deepStrictEqual(rows[1], { pid: 812, ppid: 1, cpuPercent: 12.5, memoryBytes: 204800 * 1024, cpuTimeMs: 3_723_000, command: 'mao serve :7340' })
+    assert.deepStrictEqual(rows[1], { pid: 812, ppid: 1, cpuPercent: 12.5, memoryBytes: 204800 * 1024, cpuTimeMs: 3_723_000, command: 'notre serve :7340' })
     assert.strictEqual(rows[0]?.cpuTimeMs, 12_340)
     assert.strictEqual(rows[2]?.cpuTimeMs, 176_400_000)
     assert.strictEqual(rows[2]?.command, '/usr/local/bin/claude --print --output-format stream-json')
   })
 
-  it('names a process by its program, keeping a mao title whole', () => {
+  it('names a process by its program, keeping a notre title whole', () => {
     assert.strictEqual(HostParse.programName('/usr/local/bin/claude --print'), 'claude')
-    assert.strictEqual(HostParse.programName('mao serve :7340'), 'mao serve :7340')
+    assert.strictEqual(HostParse.programName('notre serve :7340'), 'notre serve :7340')
     assert.strictEqual(HostParse.programName('node /x/node_modules/vitest/vitest.mjs run'), 'node')
   })
 

@@ -82,7 +82,7 @@ describe('a recipe in a project the runtime does not trust', () => {
         assert.deepStrictEqual(loaded.refusal?.setup, ['touch ran'])
         assert.deepStrictEqual(loaded.refusal?.env, ['DATABASE_URL'])
         assert.include(loaded.refusal?.reason ?? '', 'untrusted')
-        assert.include(loaded.refusal?.hint, 'mao trust grant')
+        assert.include(loaded.refusal?.hint, 'notre trust grant')
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   )
@@ -112,8 +112,8 @@ describe('a recipe in a project the runtime does not trust', () => {
         const loaded = yield* WorkspaceRecipes.load({ fs, path, project }).pipe(Effect.provideService(Kernel, kernel))
         assert.strictEqual(loaded.refusal?.status, 'changed')
         assert.deepStrictEqual(loaded.definition.setup, [])
-        assert.include(loaded.refusal?.hint, 'mao trust status')
-        assert.include(loaded.refusal?.hint, 'mao trust grant')
+        assert.include(loaded.refusal?.hint, 'notre trust status')
+        assert.include(loaded.refusal?.hint, 'notre trust grant')
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   )
@@ -128,7 +128,7 @@ describe('a recipe in a project the runtime does not trust', () => {
         const loaded = yield* WorkspaceRecipes.load({ fs, path, project }).pipe(Effect.provideService(Kernel, kernel))
         assert.strictEqual(loaded.refusal?.status, 'failed')
         assert.deepStrictEqual(loaded.definition.setup, [])
-        assert.include(loaded.refusal?.hint, 'mao trust grant')
+        assert.include(loaded.refusal?.hint, 'notre trust grant')
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   )
@@ -209,7 +209,7 @@ describe('creating a workspace in a project whose recipe is withheld', () => {
         const created = yield* kernel.invoke(workspacesCreate, { thread: 'withheld', project: root })
         assert.deepStrictEqual(created.recipe?.withheld.setup, ['touch ran'], 'the output names the setup commands that did not run')
         assert.deepStrictEqual(created.recipe?.withheld.env, ['DATABASE_URL'], 'and the variables that were not exported')
-        assert.include(created.recipe?.withheld.hint ?? '', 'mao trust grant', 'with the one command that loads the recipe')
+        assert.include(created.recipe?.withheld.hint ?? '', 'notre trust grant', 'with the one command that loads the recipe')
         assert.isFalse(yield* fs.exists(path.join(created.path, 'ran')), 'and nothing ran, in the project or the workspace')
       }).pipe(Effect.provide(services)),
     60_000,

@@ -136,7 +136,7 @@ describe.skipIf(globalThis.process.platform !== 'linux')('shell.run inside the O
         assert.strictEqual(error._tag, 'ShellFailure')
         if (error._tag !== 'ShellFailure') return
         assert.include(error.message, 'did not run')
-        assert.include(error.hint, `mao config set tools.sandbox '{"mode":"off"}'`)
+        assert.include(error.hint, `notre config set tools.sandbox '{"mode":"off"}'`)
         assert.isFalse(yield* context.fs.exists(marker), 'the command never ran unsandboxed')
       }).pipe(Effect.provide(NodeServices.layer)),
     spawns(1),

@@ -51,7 +51,7 @@ export interface AgentInstallationOptions {
 export const startAgentInstallation = Effect.fn('federation test agent installation')(function* (options: AgentInstallationOptions) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: `mao-agent-${options.name}-` })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: `notre-agent-${options.name}-` })
   const home = path.join(root, 'home')
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })

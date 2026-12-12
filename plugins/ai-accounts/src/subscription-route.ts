@@ -55,7 +55,7 @@ const scriptedOnly = Effect.flatMap(Effect.service(Kernel), kernel =>
 const answersNoStatus = (kind: AccountKind) => kind !== 'api' && drivers[kind].status === null
 
 /**
- * Dogfooding F7: `mao setup --yes` adopted the Codex and OpenCode logins and still picked `offline/default`, because a
+ * Dogfooding F7: `notre setup --yes` adopted the Codex and OpenCode logins and still picked `offline/default`, because a
  * subscription is not a model route: its turns run through the official CLI as an external agent. `models.recommend`
  * now names those agents (`agents`) while one is usable (an enabled account its CLI reports signed in, or cannot be asked
  * about at all, its runtime loaded) and is not already the default agent, and says why in `reason`; the setup step then
@@ -99,7 +99,7 @@ export const subscriptionRoute = <ListFailure extends { readonly _tag: string },
           const runtimesMissing = candidates.filter(candidate => !loaded.includes(candidate)).map(candidate => candidate.agent)
           const ordered = loaded.toSorted((left, right) => left.priority - right.priority)
           /**
-           * One sentence per loaded subscription, in the words a status screen, doctor or `mao models list` prints:
+           * One sentence per loaded subscription, in the words a status screen, doctor or `notre models list` prints:
            * `codex-default (codex) answers via the Codex CLI`. It is built here, where the account and the agent are
            * known, so no rendering has to guess who answers once `recommended` (a model id) is `null`.
            */
@@ -129,9 +129,9 @@ export const subscriptionRoute = <ListFailure extends { readonly _tag: string },
           const missing = candidates.find(candidate => !loaded.includes(candidate))
           const why =
             first !== undefined
-              ? `your ${first.kind} subscription runs turns through its official CLI as agent ${first.agent}, at no cost per call: \`mao config set agent-loop.defaultAgent ${first.agent}\` makes it the default`
+              ? `your ${first.kind} subscription runs turns through its official CLI as agent ${first.agent}, at no cost per call: \`notre config set agent-loop.defaultAgent ${first.agent}\` makes it the default`
               : missing !== undefined
-                ? `your ${missing.kind} subscription is not a model: it runs turns through its official CLI as agent ${missing.agent} once \`mao plugins enable agent-runtimes\` loads it`
+                ? `your ${missing.kind} subscription is not a model: it runs turns through its official CLI as agent ${missing.agent} once \`notre plugins enable agent-runtimes\` loads it`
                 : undefined
           if (why === undefined || loaded.some(candidate => candidate.agent === current))
             return { ...recommendation, starts, usable: recommendation.usable || loaded.length > 0, agents: [], runtimesMissing: [], answering }
@@ -173,10 +173,10 @@ export const healthyAlternative = Effect.fn('accounts healthy alternative')(func
       ),
   )
   for (const [agent] of candidates) {
-    // Only a runtime that is loaded can run the turn: naming an agent `mao chat --agent` refuses is a dead end.
+    // Only a runtime that is loaded can run the turn: naming an agent `notre chat --agent` refuses is a dead end.
     if (!(yield* isLoaded(agent))) continue
     // The sentence the next step prints, verbatim: the brief's words, so the QA case and the test agree.
-    return `${agentNames.get(agent) ?? agent} is signed in: \`mao chat --agent ${agent} …\` or \`mao config set agent-loop.defaultAgent ${agent}\`.`
+    return `${agentNames.get(agent) ?? agent} is signed in: \`notre chat --agent ${agent} …\` or \`notre config set agent-loop.defaultAgent ${agent}\`.`
   }
   return null
 })

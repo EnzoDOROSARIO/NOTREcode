@@ -232,9 +232,9 @@ const ringBase = {
 } as const
 
 const rings = {
-  low: css.class(ringBase, { backgroundImage: 'conic-gradient(var(--mao-color-fg-muted) var(--context-fill), var(--mao-color-border-strong) 0)' }),
-  high: css.class(ringBase, { backgroundImage: 'conic-gradient(var(--mao-color-warning) var(--context-fill), var(--mao-color-border-strong) 0)' }),
-  full: css.class(ringBase, { backgroundImage: 'conic-gradient(var(--mao-color-danger) var(--context-fill), var(--mao-color-border-strong) 0)' }),
+  low: css.class(ringBase, { backgroundImage: 'conic-gradient(var(--notre-color-fg-muted) var(--context-fill), var(--notre-color-border-strong) 0)' }),
+  high: css.class(ringBase, { backgroundImage: 'conic-gradient(var(--notre-color-warning) var(--context-fill), var(--notre-color-border-strong) 0)' }),
+  full: css.class(ringBase, { backgroundImage: 'conic-gradient(var(--notre-color-danger) var(--context-fill), var(--notre-color-border-strong) 0)' }),
 }
 
 /** The popover's three groups, in DSH's words: what the agent is told, what it can call, what was said. */

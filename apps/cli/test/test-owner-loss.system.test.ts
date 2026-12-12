@@ -5,7 +5,7 @@ import { Effect, FileSystem, Option, Path, Schedule, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * A `mao serve` or a web dev server a test spawned stops once the test run that owns it is gone, even when that run was
+ * A `notre serve` or a web dev server a test spawned stops once the test run that owns it is gone, even when that run was
  * killed and none of its finalizers ran. A killed lander run left both reparented to init for days, ~6 GB in swap
  * (2026-12-10): a scoped spawn only kills its child when the scope closes, and a SIGKILLed vitest closes nothing.
  *
@@ -66,7 +66,7 @@ const startOwned = (options: {
 const ownerKilledThenServerExits = (options: {
   readonly args: (root: string, home: string) => ReadonlyArray<string>
   readonly ready: (line: string) => boolean
-  /** `mao serve` boots lean with every plugin off; the dev entry writes its own config and refuses a home that has one. */
+  /** `notre serve` boots lean with every plugin off; the dev entry writes its own config and refuses a home that has one. */
   readonly pluginsOff: boolean
 }) =>
   Effect.gen(function* () {
@@ -92,9 +92,9 @@ const ownerKilledThenServerExits = (options: {
 
 describe('a server a test spawned dies with the test run that owns it', () => {
   it.layer(NodeServices.layer, { excludeTestServices: true })(it => {
-    // Booting `mao serve` from source on a cold, loaded machine takes up to ~40 s; the exit itself follows within 1 s.
+    // Booting `notre serve` from source on a cold, loaded machine takes up to ~40 s; the exit itself follows within 1 s.
     it.effect(
-      'mao serve',
+      'notre serve',
       () =>
         ownerKilledThenServerExits({
           args: (root, _home) => [`${root}/apps/cli/src/main.ts`, 'serve', '--port', '0'],

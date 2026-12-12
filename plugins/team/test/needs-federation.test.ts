@@ -40,7 +40,7 @@ describe('team visibility without federation', () => {
         if (!(refused instanceof TeamFailure)) return assert.fail('a share refusal is a TeamFailure')
         assert.strictEqual(refused.reason, 'forbidden')
         assert.include(refused.message, 'shares.list needs the federation plugin')
-        assert.include(refused.hint, 'mao plugins enable federation')
+        assert.include(refused.hint, 'notre plugins enable federation')
       }).pipe(Effect.provide(services)),
     30_000,
   )

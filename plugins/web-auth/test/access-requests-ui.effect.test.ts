@@ -18,7 +18,7 @@ const request = (id: string): AccessRequest => ({
   name: null,
   userAgent: null,
   address: null,
-  host: 'mao.local',
+  host: 'notre.local',
   matchCode: 'blue otter',
   createdAt: 1_760_000_000_000,
   expiresAt: 1_760_000_300_000,

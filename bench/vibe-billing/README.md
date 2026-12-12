@@ -75,10 +75,10 @@ So the work the owner did with Vibe over those two days billed Vibe & Studio, ~ 
    would otherwise find — is still open. Wanted: **one consented maocode Vibe turn**:
 
    ```sh
-   NOTRECODE_HOME=$(mktemp -d) mao setup --yes            # scratch home, never ~/.notrecode
-   mao accounts add --id vibe-me --kind vibe            # adopts the default ~/.vibe profile
+   NOTRECODE_HOME=$(mktemp -d) notre setup --yes            # scratch home, never ~/.notrecode
+   notre accounts add --id vibe-me --kind vibe            # adopts the default ~/.vibe profile
    curl … /v1/billing/budget                            # read 1
-   mao threads new --agent vibe "say ok"                # the one short turn
+   notre threads new --agent vibe "say ok"                # the one short turn
    curl … /v1/billing/budget                            # read 2
    ```
 
@@ -126,19 +126,19 @@ and the read prints percentages, never the key.
 # A scratch installation, never ~/.notrecode, and a clean throwaway repository: the turn is one text-only prompt.
 export NOTRECODE_HOME=$(mktemp -d)
 WORK=$(mktemp -d)/turn && mkdir -p "$WORK" && cd "$WORK" && git init -q .
-mao setup --yes                                        # a model account, then the isolated Vibe profile below
-mao accounts add --id vibe-me --kind vibe              # adopts an already signed-in VIBE_HOME
-mao accounts add --id api-read --kind api --provider mistral --secret secret:MISTRAL_API_KEY   # reads only
-mao models list --agent vibe                            # the alias must be deepseek-v4-1-flash-1017 (the vibe default)
+notre setup --yes                                        # a model account, then the isolated Vibe profile below
+notre accounts add --id vibe-me --kind vibe              # adopts an already signed-in VIBE_HOME
+notre accounts add --id api-read --kind api --provider mistral --secret secret:MISTRAL_API_KEY   # reads only
+notre models list --agent vibe                            # the alias must be deepseek-v4-1-flash-1017 (the vibe default)
 
 # 1. Read both buckets before the turn. Percentages, precision and reset dates only.
-mao accounts quota --account api-read --json > /tmp/before.json      # read 1
+notre accounts quota --account api-read --json > /tmp/before.json      # read 1
 
 # 2. The one consented text-only turn, no tools.
-mao -p 'Reply only OK; do not use tools' --agent vibe
+notre -p 'Reply only OK; do not use tools' --agent vibe
 
 # 3. Read both buckets again, within the deadline you are willing to wait for billing to catch up.
-mao accounts quota --account api-read --json > /tmp/after.json       # read 2
+notre accounts quota --account api-read --json > /tmp/after.json       # read 2
 
 # 4. Fill the receipt from the two reads (no account id, no balance, no key) and let the checker judge it.
 node verification/src/vibe-subscription-billing.ts > /tmp/vibe-billing.json     # prints the template
@@ -192,7 +192,7 @@ The live gate is **not** satisfied on this branch, and no synthetic receipt coun
    rather than billed. That makes the leading indicator unreadable for the duration: the measurement needs a window where
    API credit is below its limit and a `api`-kind account's key can read both buckets.
 3. **The maocode-spawned half.** The deltas in §2 came from the owner's own session turns, not from
-   `mao -p … --agent vibe` under `VIBE_CLI_OIDC_ENABLED=1`.
+   `notre -p … --agent vibe` under `VIBE_CLI_OIDC_ENABLED=1`.
 
 So §3.1 stays open, and the checker is what a future receipt is judged by
 (`node verification/src/vibe-subscription-billing.ts <receipt.json>` exits 1 until it passes).

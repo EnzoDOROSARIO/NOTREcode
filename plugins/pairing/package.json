@@ -39,7 +39,7 @@
         "path": [
           "join"
         ],
-        "summary": "Join a pairing someone started elsewhere: pass the `mao-door-1:` code `mao get-help --method code` printed (the owner decides) or a `mao pair` link, and compare the code with their screen.",
+        "summary": "Join a pairing someone started elsewhere: pass the `notre-door-1:` code `notre get-help --method code` printed (the owner decides) or a `notre pair` link, and compare the code with their screen.",
         "module": "./cli/join",
         "export": "joinCommand",
         "operations": [

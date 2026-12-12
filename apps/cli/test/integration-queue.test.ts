@@ -5,7 +5,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type CliResult, recordOutput, runCliIn, scratch, type Scratch, startCli } from './harness.ts'
 
 /**
- * `mao integrations` on a scratch installation with a real project repository: two thread workspaces land one after
+ * `notre integrations` on a scratch installation with a real project repository: two thread workspaces land one after
  * the other (the second rebases onto the first), and a paused queue holds its entries so a queued one can be cancelled
  * and a settled one refuses a second cancel. Recorded under `apps/cli/artifacts/` with `NOTRECODE_SCREENSHOTS=1`.
  */
@@ -86,7 +86,7 @@ const session = (dirs: Scratch) => {
         const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args })
         const body = [result.stdout.trimEnd(), result.stderr.trimEnd()].filter(part => part !== '').join('\n')
         const rendered = result.failure === undefined ? body : `${body}\nerror: ${result.failure.message}\nhint: ${result.failure.hint}\n`
-        lines.push(`$ mao ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${rendered.trimEnd()}`)
+        lines.push(`$ notre ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${rendered.trimEnd()}`)
         return result
       }),
     note: (command: string, output: string) => lines.push(`$ ${command}\n${output.trimEnd()}`),
@@ -131,7 +131,7 @@ const preparedThread = (
     assert.strictEqual(
       snapshotted.success,
       true,
-      `mao workspaces snapshot ${thread} --message '${input.message}' failed (exit ${snapshotted.exitCode}): ${snapshotted.failure?.message ?? ''}\n${snapshotted.output}\n--- the session before it ---\n${transcript.text()}`,
+      `notre workspaces snapshot ${thread} --message '${input.message}' failed (exit ${snapshotted.exitCode}): ${snapshotted.failure?.message ?? ''}\n${snapshotted.output}\n--- the session before it ---\n${transcript.text()}`,
     )
     return { thread, path }
   })
@@ -146,7 +146,7 @@ const entriesOf = (dirs: Scratch): Effect.Effect<ReadonlyArray<Entry>> =>
 const settled = (entry: Entry) => ['landed', 'conflicted', 'refused', 'skipped', 'failed', 'cancelled'].includes(entry.status)
 
 /**
- * Re-reads the queue until `count` entries settled. This installation's running `mao serve` owns the pump, so a read only
+ * Re-reads the queue until `count` entries settled. This installation's running `notre serve` owns the pump, so a read only
  * observes it: a one-shot command records an entry and never lands it (842b18ed5). Each read is a CLI boot, and the
  * test's own timeout bounds a stuck landing.
  */
@@ -157,7 +157,7 @@ const settledEntries = (dirs: Scratch, count: number): Effect.Effect<ReadonlyArr
     return yield* settledEntries(dirs, count)
   })
 
-describe('mao integrations: one landing at a time, and queue control', () => {
+describe('notre integrations: one landing at a time, and queue control', () => {
   live(
     'two threads land in queue order, the second on top of the first',
     () =>
@@ -169,7 +169,7 @@ describe('mao integrations: one landing at a time, and queue control', () => {
         const first = yield* preparedThread(dirs, transcript, { title: 'first lands a.txt', file: 'a.txt', message: 'first lands a.txt' })
         const second = yield* preparedThread(dirs, transcript, { title: 'second adds b.txt', file: 'b.txt', message: 'second adds b.txt' })
 
-        // This installation's `mao serve` owns the pump: the enqueues below reach it, and it lands them one at a time.
+        // This installation's `notre serve` owns the pump: the enqueues below reach it, and it lands them one at a time.
         const serving = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'] })
         assert.match(yield* serving.nextLine, /^http:\/\//u)
         const queuedFirst = yield* transcript.run(['integrations', 'enqueue', first.thread])
@@ -202,7 +202,7 @@ describe('mao integrations: one landing at a time, and queue control', () => {
         ])
         yield* recordOutput({
           name: 'integration-queue-one-at-a-time',
-          command: 'mao plugins enable integration-queue, workspaces create, integrations enqueue|list (one session)',
+          command: 'notre plugins enable integration-queue, workspaces create, integrations enqueue|list (one session)',
           text,
           replace: [...entries_, ...placeholders(text, dirs)],
         })
@@ -247,7 +247,7 @@ describe('mao integrations: one landing at a time, and queue control', () => {
         const text = transcript.text()
         yield* recordOutput({
           name: 'integration-queue-queue-control',
-          command: 'mao config set integration-queue.paused true, integrations enqueue|cancel|list (one session)',
+          command: 'notre config set integration-queue.paused true, integrations enqueue|cancel|list (one session)',
           text,
           replace: [...placeholders(text, dirs), [displayed, '<entry>']],
         })

@@ -117,7 +117,7 @@ describe('the plugin surface tables', () => {
       yield* writePlugin(duplicate, 'two', { id: 'two', cli: [declaration()] })
       const third = yield* Effect.exit(renderPluginSurfaces({ root: duplicate, distribution: ships('@fixture/one', '@fixture/two') }))
       assert.isTrue(Exit.isFailure(third))
-      assert.include(Exit.isFailure(third) ? Cause.pretty(third.cause) : '', 'More than one plugin declares mao hello')
+      assert.include(Exit.isFailure(third) ? Cause.pretty(third.cause) : '', 'More than one plugin declares notre hello')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
@@ -219,10 +219,10 @@ describe('the plugin surface tables', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const scratch = yield* fs.makeTempDirectoryScoped()
-      yield* writePlugin(scratch, 'hello', { id: 'hello', cli: [declaration()] }, undefined, { threat: 'MAO_THREAD_ID' })
+      yield* writePlugin(scratch, 'hello', { id: 'hello', cli: [declaration()] }, undefined, { threat: 'NOTRE_THREAD_ID' })
       const exit = yield* Effect.exit(renderPluginSurfaces({ root: scratch, distribution: ships('@fixture/hello') }))
       assert.isTrue(Exit.isFailure(exit), 'a mistyped argument name is a declaration error, not a silent default')
-      assert.include(Exit.isFailure(exit) ? Cause.pretty(exit.cause) : '', 'fills "threat" from MAO_THREAD_ID, but that is not one of its arguments (id)')
+      assert.include(Exit.isFailure(exit) ? Cause.pretty(exit.cause) : '', 'fills "threat" from NOTRE_THREAD_ID, but that is not one of its arguments (id)')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

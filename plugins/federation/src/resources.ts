@@ -1,15 +1,15 @@
 import { Schema } from 'effect'
 
 const base58 = '[1-9A-HJ-NP-Za-km-z]'
-const resourcePattern = new RegExp(`^mao://(z${base58}+)/([a-z][a-z0-9-]{0,31})/([A-Za-z0-9_:.-]+)$`)
-const threadPattern = new RegExp(`^mao://(z${base58}+)/thread/([A-Za-z0-9_-]+)$`)
+const resourcePattern = new RegExp(`^notre://(z${base58}+)/([a-z][a-z0-9-]{0,31})/([A-Za-z0-9_:.-]+)$`)
+const threadPattern = new RegExp(`^notre://(z${base58}+)/thread/([A-Za-z0-9_-]+)$`)
 const didPattern = new RegExp(`^did:key:z${base58}+$`)
 // `relays://` reaches an installation with no public URL through its end-to-end encrypted relay (`@maocode/relay` PeerUrls).
 const hostUrlPattern = /^(?:https?|relays?):\/\/[^\s]+$/
 const threadIdPattern = /^[A-Za-z0-9_-]+$/
 
 /**
- * `mao://<owner installation key>/<kind>/<id>`: the owner's public key is part of the name, so the id names the
+ * `notre://<owner installation key>/<kind>/<id>`: the owner's public key is part of the name, so the id names the
  * resource's owner, never its current host. Moving a thread changes only the owner-signed host record. Kinds are
  * lowercase words: `thread`, `agent`, `worker`, and whatever a plugin shares (`pool`).
  */
@@ -58,8 +58,8 @@ export class ResourceIds {
     options: { readonly owner: string; readonly thread: string } | { readonly owner: string; readonly kind: string; readonly id: string },
   ): string =>
     'thread' in options
-      ? `mao://${options.owner.slice('did:key:'.length)}/thread/${options.thread}`
-      : `mao://${options.owner.slice('did:key:'.length)}/${options.kind}/${options.id}`
+      ? `notre://${options.owner.slice('did:key:'.length)}/thread/${options.thread}`
+      : `notre://${options.owner.slice('did:key:'.length)}/${options.kind}/${options.id}`
 
   static readonly isThreadId = (value: string): boolean => threadIdPattern.test(value)
 }

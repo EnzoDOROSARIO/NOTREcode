@@ -4,7 +4,7 @@
     {
       "id": "turns",
       "title": "A save point every turn, listed with what it covers",
-      "summary": "Before each agent turn the thread records where it stood: its newest message seq and the files in its workspace, as one commit per repository when it spans several. The Checkpoints panel lists each moment with its seq, its commit and the files it touches; a manual checkpoint records one on demand. Open the Checkpoints panel, or run `mao ops run checkpoints.list '{\"threadId\":\"<thread>\"}'`.",
+      "summary": "Before each agent turn the thread records where it stood: its newest message seq and the files in its workspace, as one commit per repository when it spans several. The Checkpoints panel lists each moment with its seq, its commit and the files it touches; a manual checkpoint records one on demand. Open the Checkpoints panel, or run `notre ops run checkpoints.list '{\"threadId\":\"<thread>\"}'`.",
       "surfaces": ["web", "tui", "agent"],
       "operations": ["checkpoints.create", "checkpoints.list"],
       "evidence": {
@@ -55,7 +55,7 @@
     {
       "id": "diff",
       "title": "See exactly what changed since a turn or a message",
-      "summary": "Diff against a checkpoint, a turn or a message: the added, modified and removed files with their line counts, a bounded unified patch, and how many messages arrived after the baseline. Try `mao checkpoints diff <thread> --since-message <message>` or `--since-turn <turn>`, or the Diff button on a row.",
+      "summary": "Diff against a checkpoint, a turn or a message: the added, modified and removed files with their line counts, a bounded unified patch, and how many messages arrived after the baseline. Try `notre checkpoints diff <thread> --since-message <message>` or `--since-turn <turn>`, or the Diff button on a row.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["checkpoints.diff"],
       "evidence": {
@@ -74,7 +74,7 @@
         {
           "kind": "unit",
           "file": "apps/cli/test/checkpoints.system.test.ts",
-          "test": "mao checkpoints diff --since-message / --since-turn show a turn from the checkpoint it started (recorded session)"
+          "test": "notre checkpoints diff --since-message / --since-turn show a turn from the checkpoint it started (recorded session)"
         },
         {
           "kind": "unit",
@@ -92,7 +92,7 @@
     {
       "id": "rewind",
       "title": "Undo the files and the conversation together",
-      "summary": "A rewind restores the workspace to an earlier checkpoint, forks the conversation at its seq, or does both in one transition; it asks first, and refuses when the snapshot was truncated instead of deleting files it did not record. The TUI arms it on the first `r` and runs it on the second; the CLI is `mao checkpoints rewind <thread> <checkpoint>`.",
+      "summary": "A rewind restores the workspace to an earlier checkpoint, forks the conversation at its seq, or does both in one transition; it asks first, and refuses when the snapshot was truncated instead of deleting files it did not record. The TUI arms it on the first `r` and runs it on the second; the CLI is `notre checkpoints rewind <thread> <checkpoint>`.",
       "surfaces": ["web", "tui", "agent"],
       "operations": ["checkpoints.rewind"],
       "evidence": {

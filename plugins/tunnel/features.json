@@ -4,7 +4,7 @@
     {
       "id": "public-url",
       "title": "Make this server reachable from the internet",
-      "summary": "tunnel.start opens a public https URL for `mao serve` through Tailscale Funnel (foreground, port 8443) or else a cloudflared quick tunnel, records who started it, and stops it on tunnel.stop or when the server stops. A tailnet without Funnel answers Tailscale's one-click enable link. Visitors through it are remote: sign-in or an invitation, never the owner's page.",
+      "summary": "tunnel.start opens a public https URL for `notre serve` through Tailscale Funnel (foreground, port 8443) or else a cloudflared quick tunnel, records who started it, and stops it on tunnel.stop or when the server stops. A tailnet without Funnel answers Tailscale's one-click enable link. Visitors through it are remote: sign-in or an invitation, never the owner's page.",
       "surfaces": ["server", "cli"],
       "operations": ["tunnel.status", "tunnel.start", "tunnel.stop"],
       "settings": ["tunnel.provider", "tunnel.tailscaleBinary", "tunnel.cloudflaredBinary", "tunnel.funnelHttpsPort", "tunnel.readySeconds"],
@@ -47,18 +47,18 @@
         {
           "kind": "unit",
           "file": "plugins/tunnel/test/tunnel.test.ts",
-          "test": "refuses, running nothing, outside `mao serve`, with sign-in off, or with no tunnel program"
+          "test": "refuses, running nothing, outside `notre serve`, with sign-in off, or with no tunnel program"
         },
         {
           "kind": "cli",
-          "recording": "plugins/tunnel/evidence/mao-tunnel.txt"
+          "recording": "plugins/tunnel/evidence/notre-tunnel.txt"
         }
       ],
       "evidence": {
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["plugins/tunnel/evidence/mao-tunnel.txt"]
+          "recordings": ["plugins/tunnel/evidence/notre-tunnel.txt"]
         }
       }
     }

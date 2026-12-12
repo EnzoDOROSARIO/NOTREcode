@@ -79,7 +79,7 @@ export class Stop extends Command.Service<Stop>()('project-scripts-menu/Stop', {
 }
 
 const styles = {
-  // A phone's bar has no room for it: the palette's Run rows and `mao scripts run` reach the same scripts there.
+  // A phone's bar has no room for it: the palette's Run rows and `notre scripts run` reach the same scripts there.
   root: css.class({ display: 'inline-flex', flex: 'none', phone: { display: 'none' } }),
   playIcon: css.class({
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolygon points='6 3 20 12 6 21 6 3'/%3E%3C/svg%3E")`,

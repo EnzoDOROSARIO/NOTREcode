@@ -32,7 +32,7 @@ const clientOf = (credentials: DeviceCredentials) =>
   connect(RelaySocket.url(credentials), { token: credentials.token }).pipe(Effect.provide(RelaySocket.layer(credentials)))
 
 /**
- * One help session as `mao get-help --scope files` opens it: a temporary home whose `project` folder is the host's
+ * One help session as `notre get-help --scope files` opens it: a temporary home whose `project` folder is the host's
  * workspace root, a secret one level above it, a loopback relay, the host's kernel with the `assist` guard, and a helper
  * device that paired, showed its match code and was admitted.
  */
@@ -45,7 +45,7 @@ const hostileSession = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(project, 'hello.txt'), 'hello world\n')
   const secret = path.join(home, 'secrets.txt')
   yield* fs.writeFileString(secret, 'host secrets, for the host only\n')
-  const auditPath = path.join(home, 'mao-get-help.log')
+  const auditPath = path.join(home, 'notre-get-help.log')
 
   const relay = yield* serveRelay({})
   // An hour between the session's own re-reads: only the per-call credential check can refuse a replay in time.
@@ -60,7 +60,7 @@ const hostileSession = Effect.gen(function* () {
   )
   yield* Deferred.await(connected)
 
-  // Exactly what `mao get-help --scope files` mints: the scope's own operation ids, held until the host compares the code.
+  // Exactly what `notre get-help --scope files` mints: the scope's own operation ids, held until the host compares the code.
   const pairing = yield* host.invoke(devicesPair, {
     expose: [...AssistScopes.operations('files')],
     ttlSeconds: 600,
@@ -167,7 +167,7 @@ describe('a hostile helper inside a real help session', () => {
         const replayed = yield* Effect.flip(clientOf(credentials))
         assert.strictEqual(replayed._tag, 'Unauthenticated')
         assert.include(replayed._tag === 'Unauthenticated' ? replayed.reason : '', 'expired')
-        assert.include(replayed._tag === 'Unauthenticated' ? replayed.reason : '', 'mao pair', 'the handshake names the command')
+        assert.include(replayed._tag === 'Unauthenticated' ? replayed.reason : '', 'notre pair', 'the handshake names the command')
         assert.deepStrictEqual(yield* contentsOf(project), ['hello.txt'], 'the chosen folder is exactly as it was')
         assert.isTrue(yield* fs.exists(`${project}/hello.txt`))
       }).pipe(Effect.scoped, Effect.provide(environment)),

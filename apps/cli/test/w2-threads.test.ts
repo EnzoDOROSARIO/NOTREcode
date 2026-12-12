@@ -62,15 +62,15 @@ describe.concurrent('threads messages, send and tail', () => {
         const human = yield* run(['threads', 'messages', thread, '--limit', '2'])
         assert.include(human.stdout, '1\thuman:local\tone')
         // The hint is the command that reads the rest: the filter the reader chose stays on it.
-        assert.include(human.stderr, `mao threads messages ${thread} --limit 2 --cursor 2`)
-        const copied = /^more messages: (mao .+)$/mu.exec(human.stderr)?.[1] ?? ''
+        assert.include(human.stderr, `notre threads messages ${thread} --limit 2 --cursor 2`)
+        const copied = /^more messages: (notre .+)$/mu.exec(human.stderr)?.[1] ?? ''
         const restPage = yield* run(copied.split(' ').slice(1))
         assert.isTrue(restPage.success, restPage.output)
         assert.include(restPage.stdout, '3\thuman:local\tthree from stdin')
         assert.notInclude(restPage.stdout, '1\thuman:local\tone')
         yield* recordOutput({
           name: 'threads-messages',
-          command: `mao threads messages <thread> --limit 2`,
+          command: `notre threads messages <thread> --limit 2`,
           text: human.output,
           replace: [[thread, '<thread>']],
         })
@@ -98,12 +98,12 @@ describe.concurrent('threads messages, send and tail', () => {
 
         const tail = yield* startCli({ home: dirs.home, project: dirs.project, args: ['threads', 'tail', thread, '--poll-ms', '20', '--json'] })
         assert.strictEqual(textOf(parse<MessageJson>(yield* tail.nextLine)), 'before')
-        // Posted by another kernel (another `mao` process) after the snapshot line arrived: only the storage poll sees it.
+        // Posted by another kernel (another `notre` process) after the snapshot line arrived: only the storage poll sees it.
         assert.isTrue((yield* run(['threads', 'send', thread, 'during'])).success)
         const posted = parse<MessageJson>(yield* tail.nextLine)
         assert.deepStrictEqual([posted.seq, textOf(posted)], [2, 'during'])
         const stopped = yield* tail.stop
-        assert.include(stopped.stderr, `mao threads tail ${thread} --cursor 2`)
+        assert.include(stopped.stderr, `notre threads tail ${thread} --cursor 2`)
 
         // The 8 characters a list row shows are an id `tail` takes too, so a cursor can be resumed from what is on screen.
         const resumed = yield* startCli({
@@ -159,7 +159,7 @@ describe.concurrent('threads steer and interrupt', () => {
           const idle = yield* runMainIn({ home: dirs.home, project: dirs.project, args, env })
           assert.strictEqual(idle.exitCode, 4, args.join(' '))
           assert.include(idle.stderr, 'has no running turn')
-          assert.include(idle.stderr, `mao chat ${threadId}`)
+          assert.include(idle.stderr, `notre chat ${threadId}`)
         }
         const unknown = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['threads', 'steer', 'nope', 'hi'], env })
         assert.strictEqual(unknown.exitCode, 4)
@@ -230,7 +230,7 @@ describe.concurrent('threads digest', () => {
         assert.notInclude(markdown.stdout, '## Attention')
         yield* recordOutput({
           name: 'threads-digest',
-          command: 'mao threads digest <thread>',
+          command: 'notre threads digest <thread>',
           text: markdown.stdout,
           replace: [
             [threadId, '<thread>'],
@@ -295,7 +295,7 @@ describe.concurrent('threads digest', () => {
         const [failedThread] = parse<{ threads: ReadonlyArray<{ id: string }> }>((yield* run(['threads', 'list', '--json'])).stdout).threads
         const failed = parse<DigestJson>((yield* run(['threads', 'digest', failedThread?.id ?? '', '--json'])).stdout)
         assert.strictEqual(failed.state.run?.state, 'failed')
-        assert.isTrue(failed.attention.some(line => line.includes('mao runs retry')))
+        assert.isTrue(failed.attention.some(line => line.includes('notre runs retry')))
 
         const empty = parse<{ id: string }>((yield* run(['threads', 'new', 'empty', '--json'])).stdout)
         const fresh = yield* run(['threads', 'digest', empty.id])

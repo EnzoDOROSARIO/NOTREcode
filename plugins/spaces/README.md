@@ -5,7 +5,7 @@ project or the team. The tree and every page's history are this plugin's SQLite 
 [`drafts`](../drafts) document, so an agent edit is a server-side Yjs delta that merges with a person typing instead of
 replacing the body.
 
-Opt-in: `mao plugins enable spaces`, which also enables the two built-ins it requires (`drafts` for the page bodies,
+Opt-in: `notre plugins enable spaces`, which also enables the two built-ins it requires (`drafts` for the page bodies,
 `artifacts` for the media C5 adds). With drafts off the tree still reads (`spaces.list`, `spaces.get`) and every body
 operation fails `SpacesDependencyMissing` with the command that enables it, writing nothing.
 
@@ -18,7 +18,7 @@ its path.
 
 ## Operations
 
-Every operation is exposed through `exposeTools`: one declaration gives the agent tool, the MCP tool, `mao spaces …` and
+Every operation is exposed through `exposeTools`: one declaration gives the agent tool, the MCP tool, `notre spaces …` and
 the palette action. `spaces.scopeOf` is internal: members decides a call's right on it, no channel exposes it.
 
 | Operation                                                         | Kind                   | What it does                                                                                                             |
@@ -93,7 +93,7 @@ C8 is the co-editing panel (`gn20-spaces-coedit`), not this test.
 
 ## Recorded CLI session
 
-`artifacts/cli-session.txt` is one person's `mao` session: one process per command on a scratch home with only
+`artifacts/cli-session.txt` is one person's `notre` session: one process per command on a scratch home with only
 `plugins.builtin.spaces.enabled` set: create a space, create a page, write its body, append a line, read it, list its
 history, search a word, create a thread, pin the page into it `inline`, list that thread's pins, and read the space back
 as JSON. Slugs, paths, versions and revisions are the durable part; every space, page and draft id, the thread id and

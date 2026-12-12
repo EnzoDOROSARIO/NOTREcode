@@ -8,8 +8,8 @@ Reach your installation from a phone through an end-to-end encrypted relay: pair
 
 ## Use cases
 
-1. **Approve runs from your phone on the train**: `mao pair` shows a QR code; the phone then sees threads and approvals through the relay.
-2. **Lose a phone, revoke it**: `mao devices revoke` cuts that device off at once.
+1. **Approve runs from your phone on the train**: `notre pair` shows a QR code; the phone then sees threads and approvals through the relay.
+2. **Lose a phone, revoke it**: `notre devices revoke` cuts that device off at once.
 3. **Connect two installations behind NAT**: peers pair the same way and talk end to end through the relay.
 
 ## Key settings

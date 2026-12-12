@@ -21,7 +21,7 @@ export class TraceNotFound extends Schema.TaggedError<TraceNotFound>()('TraceNot
   message: Schema.String,
   hint: Schema.String.pipe(
     Schema.withConstructorDefault(
-      Effect.succeed('List stored traces with `mao traces list`; old traces are dropped by plugins.builtin.tracing.config.store retention.'),
+      Effect.succeed('List stored traces with `notre traces list`; old traces are dropped by plugins.builtin.tracing.config.store retention.'),
     ),
   ),
 }) {}

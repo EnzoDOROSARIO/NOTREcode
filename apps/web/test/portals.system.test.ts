@@ -9,7 +9,7 @@ import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeTex
 /**
  * The Portals panel and the status-bar count on the real app: a thread opens a portal on a listening port through the
  * panel's own form, the row shows the time it has left, "Open in browser" mints a ticket and the gateway serves the
- * forwarded page, the `mao-portal:` link appears for a teammate, Extend and Close each ask first, and the status bar
+ * forwarded page, the `notre-portal:` link appears for a teammate, Extend and Close each ask first, and the status bar
  * counts only the portals still open. At 1280 and 390 px, with the phone's buttons measured at the 44 px touch target.
  * Screenshots under `apps/web/artifacts/` with `NOTRECODE_SCREENSHOTS=1`.
  */
@@ -139,12 +139,12 @@ describe('web: portals', () => {
               yield* seeText(page, '[data-portals-notice]', 'Opened in a new tab')
             }
 
-            // Copy link mints the `mao-portal:` link another installation attaches. This dev installation runs without
+            // Copy link mints the `notre-portal:` link another installation attaches. This dev installation runs without
             // a relay, so the panel shows the plugin's refusal and its recovery path instead of a dead end; the link
             // itself, and the clipboard notice, are covered by the island's scene test.
             yield* clickSelector(page, '[data-portal-action="link"]')
             yield* seeText(page, '[data-portals-error]', 'the relay plugin is not loaded')
-            yield* seeText(page, '[data-portals-error]', 'mao portals ticket')
+            yield* seeText(page, '[data-portals-error]', 'notre portals ticket')
             // The refusal names the relay as data: Enable turns it on in place, then Settings opens on relay.url.
             yield* seeAttached(page, '[data-plugin-need="relay"] [data-need-action="enable"]')
             yield* seeAttached(page, '[data-plugin-need="relay"] [data-need-action="set-up"]')

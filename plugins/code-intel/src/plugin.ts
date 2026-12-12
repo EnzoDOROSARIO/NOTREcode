@@ -28,7 +28,7 @@ class CodeIntelOptionsInvalid extends Schema.TaggedError<CodeIntelOptionsInvalid
   message: Schema.String,
   hint: Schema.String.pipe(
     Schema.withConstructorDefault(
-      Effect.succeed('Fix the code-intel settings under plugins.builtin.code-intel.config in `mao config edit`, or drop code-intel from the generation.'),
+      Effect.succeed('Fix the code-intel settings under plugins.builtin.code-intel.config in `notre config edit`, or drop code-intel from the generation.'),
     ),
   ),
 }) {}

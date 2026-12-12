@@ -287,7 +287,7 @@ describe('invites: who may', () => {
       const text = failureText(refused)
       assert.strictEqual(reasonOf(text), 'no-origin', text)
       assert.include(text, 'tailnet', 'the tailnet URL is one option')
-      assert.include(text, 'mao tunnel start', 'a public URL is another')
+      assert.include(text, 'notre tunnel start', 'a public URL is another')
       assert.include(text, '--origin', 'a one-off origin is the third')
       const sql = yield* SqlClient.SqlClient
       assert.strictEqual(yield* countOf(sql, 'web_logins'), 0, 'no browser link was minted')

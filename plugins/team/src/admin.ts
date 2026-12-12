@@ -68,7 +68,7 @@ export class TeamAdmin {
         new TeamFailure({
           reason: 'forbidden',
           message: `${options.installation} is not a member of ${options.roster.team}, so it cannot ${options.action}`,
-          hint: 'Ask the team owner for an invite code (`mao team invite <team>`), then join it with `mao team join <url> <code>`.',
+          hint: 'Ask the team owner for an invite code (`notre team invite <team>`), then join it with `notre team join <url> <code>`.',
         }),
       )
     if (actor.role !== 'admin')
@@ -76,7 +76,7 @@ export class TeamAdmin {
         new TeamFailure({
           reason: 'forbidden',
           message: `${options.installation} is a ${actor.role} of ${options.roster.team}, not an admin, so it cannot ${options.action}`,
-          hint: 'Only an admin of a team changes its roster; ask the installation that created the team to promote this one (`mao team promote <team> <member>`), then retry.',
+          hint: 'Only an admin of a team changes its roster; ask the installation that created the team to promote this one (`notre team promote <team> <member>`), then retry.',
         }),
       )
     return Effect.succeed(actor)

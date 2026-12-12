@@ -7,9 +7,9 @@ import { spawnPty } from './pty.ts'
 import { daemonKnobs, eventually, platform, readServer, spawnDaemon, ws } from './shared-server.ts'
 
 /**
- * `mao -c`, `mao -r <id>` and `mao -r` with no id on a terminal (QA 2026-11-26, item 2): `-c` opened a *new* thread, `-r`
+ * `notre -c`, `notre -r <id>` and `notre -r` with no id on a terminal (QA 2026-11-26, item 2): `-c` opened a *new* thread, `-r`
  * showed no history, and `-r` alone was rejected for a missing flag value. Both now resolve the thread before the prompt
- * and print its last messages; no id opens a picker, and `mao repl -c` accepts the flag the root command has.
+ * and print its last messages; no id opens a picker, and `notre repl -c` accepts the flag the root command has.
  */
 
 /**
@@ -104,7 +104,7 @@ describe('resuming a thread from a terminal', () => {
         yield* picked.exitWithin('3 seconds')
 
         const replContinued = yield* open(['repl', '-c'], 'repl-continue.pid')
-        yield* replContinued.waitFor(`thread ${seeded.newest.id}`, 'mao repl -c continued the most recent thread')
+        yield* replContinued.waitFor(`thread ${seeded.newest.id}`, 'notre repl -c continued the most recent thread')
         yield* leave(replContinued)
         yield* replContinued.exitWithin('3 seconds')
 

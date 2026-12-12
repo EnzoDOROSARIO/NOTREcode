@@ -43,9 +43,9 @@ describe('observability activity kinds', () => {
       assert.deepStrictEqual(
         listed.entries.map(entry => [entry.id, entry.at, entry.level, entry.title, entry.detail, entry.inspect]),
         [
-          ['decision:2', 3_000, 'info', 'plugins.install approved by alice', null, 'mao decisions'],
-          ['decision:1', 2_000, 'info', 'plugins.install ask', 'it loads code', 'mao decisions'],
-          ['decision:0', 1_000, 'warn', 'runs.start deny', 'the run is not yours', 'mao decisions'],
+          ['decision:2', 3_000, 'info', 'plugins.install approved by alice', null, 'notre decisions'],
+          ['decision:1', 2_000, 'info', 'plugins.install ask', 'it loads code', 'notre decisions'],
+          ['decision:0', 1_000, 'warn', 'runs.start deny', 'the run is not yours', 'notre decisions'],
         ],
       )
     }).pipe(Effect.scoped, Effect.provide(decisionRing({ capacity: 16 }))),
@@ -75,8 +75,8 @@ describe('observability activity kinds', () => {
       assert.deepStrictEqual(
         listed.entries.map(entry => [entry.at, entry.level, entry.title, entry.detail, entry.inspect]),
         [
-          [2_000, 'info', 'tracing.store recovered: spans could not be written', 'Raise the store queue.', 'mao health list'],
-          [0, 'error', 'usage.record keeps failing (1×): a model call was not recorded', 'Check the database.', 'mao health list'],
+          [2_000, 'info', 'tracing.store recovered: spans could not be written', 'Raise the store queue.', 'notre health list'],
+          [0, 'error', 'usage.record keeps failing (1×): a model call was not recorded', 'Check the database.', 'notre health list'],
         ],
       )
       assert.deepStrictEqual((yield* kernel.invoke(activityList, { since: '1h' })).entries, [])
@@ -99,7 +99,7 @@ describe('observability activity kinds', () => {
       assert.strictEqual(entry?.kind, 'trace')
       assert.strictEqual(entry?.level, 'error')
       assert.match(entry?.title ?? '', /^op chat\.invoke failed \(1 error span\)$/)
-      assert.match(entry?.inspect ?? '', /^mao traces get [0-9a-f]+$/)
+      assert.match(entry?.inspect ?? '', /^notre traces get [0-9a-f]+$/)
       assert.isNull(entry?.detail)
       assert.isNull(entry?.thread)
     }).pipe(Effect.scoped, Effect.provide(SqliteClient.layer({ filename: ':memory:' }))),
@@ -123,7 +123,7 @@ describe('observability activity kinds', () => {
           ['trace', 'withheld', 0],
         ],
       )
-      for (const kind of refused.kinds) assert.match(kind.message ?? '', /Ask an admin, or run `mao activity` on the host\./)
+      for (const kind of refused.kinds) assert.match(kind.message ?? '', /Ask an admin, or run `notre activity` on the host\./)
 
       // Without a grant (the person at the keyboard), the decision is listed; the trace arrives once the store writes it.
       const local = yield* kernel.invoke(activityList, { kinds: ['decision'] })

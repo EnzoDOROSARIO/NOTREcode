@@ -87,7 +87,7 @@ describe('integration queue recovery without a second restart', () => {
         const kernel = yield* boot({ filename })
         const settled = yield* untilSettled(kernel, first)
         assert.strictEqual(settled[0]?.status, 'failed', 'the stranded row is settled, not left running')
-        assert.include(settled[0]?.note ?? '', 'mao integrations enqueue', 'the row names the command that lands it again')
+        assert.include(settled[0]?.note ?? '', 'notre integrations enqueue', 'the row names the command that lands it again')
 
         const behind = yield* untilSettled(kernel, second)
         assert.strictEqual(behind[0]?.status, 'landed', 'the entry queued behind it still lands, without another restart')
@@ -112,7 +112,7 @@ describe('integration queue recovery without a second restart', () => {
         const kernel = yield* boot({ filename })
         const settled = yield* untilSettled(kernel, thread)
         assert.strictEqual(settled[0]?.status, 'failed', 'a claim that never started a run settles failed')
-        assert.include(settled[0]?.note ?? '', 'mao integrations enqueue')
+        assert.include(settled[0]?.note ?? '', 'notre integrations enqueue')
       }).pipe(Effect.provide(platform)),
     60_000,
   )
@@ -151,7 +151,7 @@ describe('integration queue recovery without a second restart', () => {
         const kernel = yield* boot({ filename, paused: true })
         const refused = yield* Effect.flip(kernel.invoke(runsReconcile, { runId: 'integration:none:1', thread, project: root }))
         assert.strictEqual(refused._tag, 'RunNotFound', 'an unrelated caller cannot reconcile a run by naming it')
-        // And it is not a channel: `mao ops list`, the CLI commands and the MCP tools are generated from this list.
+        // And it is not a channel: `notre ops list`, the CLI commands and the MCP tools are generated from this list.
         assert.isFalse(
           runsOperations.some(operation => operation.id === runsReconcile.id),
           'the reconciler stays out of the exposed operations',

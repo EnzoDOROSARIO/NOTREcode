@@ -63,12 +63,12 @@ describe('the provider template', () => {
         )
         assert.include(yield* fs.readFileString(path.join(directory, 'src', 'identity.ts')), "id: 'acme-cli'")
         assert.deepInclude(created.tests, { passed: true, exitCode: 0 }, created.tests?.output)
-        assert.include(created.next, 'mao plugins install')
+        assert.include(created.next, 'notre plugins install')
         // What the scaffold says it is: the operation it serves, the permission its CLI needs, and the command that shows it.
         const manifest = yield* fs.readFileString(path.join(directory, 'maocode.plugin.json'))
         assert.include(manifest, providerTemplateOperation('acme-cli'))
         assert.include(manifest, '"process"')
-        assert.include(yield* fs.readFileString(path.join(directory, 'README.md')), `mao ops run ${providerTemplateOperation('acme-cli')}`)
+        assert.include(yield* fs.readFileString(path.join(directory, 'README.md')), `notre ops run ${providerTemplateOperation('acme-cli')}`)
         // The runtime and the contract suite are linked from the maocode that created the plugin, so it resolves what
         // it imports where it was written (neither is a dependency of this plugin, so both come from the workspace layout).
         assert.deepStrictEqual(created.links.map(link => link.name).sort(), [

@@ -265,7 +265,7 @@ describe('shared server slot', () => {
   })
 
   /**
-   * What `mao serve` decides from: the build a home already serves, against the one the command runs. Only two stamped
+   * What `notre serve` decides from: the build a home already serves, against the one the command runs. Only two stamped
    * builds are ordered; everything else is `different` and may not be read as `older`.
    */
   it('orders two stamped builds, and calls anything else different', () => {

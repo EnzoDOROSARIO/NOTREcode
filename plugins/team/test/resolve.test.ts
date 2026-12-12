@@ -20,20 +20,20 @@ describe('team.resolve', () => {
         yield* fs.writeFileString(`${workspace.path}/work.txt`, 'thread work\n')
         const snapshot = yield* kernel.invoke(workspacesSnapshot, { thread: thread.id, message: 'thread work' })
 
-        const resource = `mao://${did.slice('did:key:'.length)}/thread/${thread.id}`
+        const resource = `notre://${did.slice('did:key:'.length)}/thread/${thread.id}`
         const byCommit = yield* kernel.invoke(teamResolve, { ref: snapshot.changeId, project: root })
         assert.strictEqual(byCommit.thread, resource)
         assert.strictEqual(byCommit.access, 'local')
         assert.strictEqual(byCommit.title, 'Thread work')
         assert.isNull(byCommit.hint)
 
-        // `mao open` needs no project: the link names the owner and the thread by itself.
+        // `notre open` needs no project: the link names the owner and the thread by itself.
         const byLink = yield* kernel.invoke(teamResolve, { ref: resource })
         assert.strictEqual(byLink.access, 'local')
         assert.strictEqual(byLink.title, 'Thread work')
 
         // A served UI URL embeds the same id, percent-encoded.
-        const byUrl = yield* kernel.invoke(teamResolve, { ref: `https://mao.example.test/threads/${encodeURIComponent(resource)}` })
+        const byUrl = yield* kernel.invoke(teamResolve, { ref: `https://notre.example.test/threads/${encodeURIComponent(resource)}` })
         assert.strictEqual(byUrl.thread, resource)
         assert.strictEqual(byUrl.access, 'local')
       }).pipe(Effect.provide(services)),
@@ -84,7 +84,7 @@ describe('team.resolve', () => {
     () =>
       Effect.gen(function* () {
         const { kernel } = yield* makeTeamKernel()
-        const foreign = 'mao://z6Mkowner/thread/elsewhere'
+        const foreign = 'notre://z6Mkowner/thread/elsewhere'
         const resolved = yield* kernel.invoke(teamResolve, { ref: foreign })
         assert.strictEqual(resolved.thread, foreign)
         assert.strictEqual(resolved.access, 'none')
@@ -95,7 +95,7 @@ describe('team.resolve', () => {
   )
 
   it('link parsing takes the thread form only, and the trailer is the last line under the key', () => {
-    const owner = 'mao://z6Mkowner/thread/t1'
+    const owner = 'notre://z6Mkowner/thread/t1'
     assert.strictEqual(Option.getOrNull(Resolve.linkOf(owner)), owner)
     assert.strictEqual(Option.getOrNull(Resolve.linkOf(`https://x.test/threads/${encodeURIComponent(owner)}?tab=1`)), owner)
     // A served URL that carries no thread id, a malformed percent-encoding and a bare branch name are not links.
@@ -103,7 +103,7 @@ describe('team.resolve', () => {
     assert.isTrue(Option.isNone(Resolve.linkOf('https://x.test/threads/%E0%A4%A')))
     assert.isTrue(Option.isNone(Resolve.linkOf('main')))
 
-    assert.strictEqual(Option.getOrNull(Resolve.trailerOf('body\n\nMaocode-Thread: mao://k/thread/t1\n')), 'mao://k/thread/t1')
+    assert.strictEqual(Option.getOrNull(Resolve.trailerOf('body\n\nMaocode-Thread: notre://k/thread/t1\n')), 'notre://k/thread/t1')
     assert.isTrue(Option.isNone(Resolve.trailerOf('body only')))
     assert.isTrue(Option.isNone(Resolve.trailerOf('Maocode-Thread:\n')))
   })

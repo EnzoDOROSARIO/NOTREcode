@@ -39,4 +39,4 @@ const keyLabel = (group: UsageGroup, groupBy: UsageGroupBy) => {
 export const usageLine = (group: UsageGroup, groupBy: UsageGroupBy = 'thread') =>
   `${keyLabel(group, groupBy)}\t${group.calls} calls\t${group.inputTokens} in\t${group.outputTokens} out\t${group.cachedTokens} cached (${hitPercent(group)}% hit)\t${dollars(group.costMicros)}${group.estimatedCalls > 0 ? `\t${group.estimatedCalls} estimated` : ''}`
 
-export const emptyUsageLine = 'no usage recorded yet; a model call records it (for example `mao chat new "hi"`).'
+export const emptyUsageLine = 'no usage recorded yet; a model call records it (for example `notre chat new "hi"`).'

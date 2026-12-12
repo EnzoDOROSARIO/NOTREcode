@@ -1,7 +1,7 @@
 # @maocode/language-host
 
 Plugins written in any language become regular maocode plugins: their operations are typed from the JSON Schemas they
-declare and exposed on every channel (agent tool, MCP, generated `mao` command, palette), their calls are validated by the
+declare and exposed on every channel (agent tool, MCP, generated `notre` command, palette), their calls are validated by the
 kernel, and they run confined to what the user granted. Three transports share one protocol document:
 
 | Kind    | Runs as                                                                   | Kernel callbacks                                         | Confinement                                                                                                                                                   |
@@ -66,7 +66,7 @@ Installed plugins: a manifest with `kind` (`stdio`, `wasm` or `lua`; default `ty
 { "id": "text-tools", "version": "1.0.0", "kind": "stdio", "entry": "text_tools.py", "command": ["python3", "text_tools.py"] }
 ```
 
-`mao plugins install <dir> --grant …` writes a data-only shim (`export const polyglot = { id, version, kind, root, entry,
+`notre plugins install <dir> --grant …` writes a data-only shim (`export const polyglot = { id, version, kind, root, entry,
 grant }`); the runtime passes `makeLanguageHost().loader` to the plugin host (`PluginHostOptions.loaders`), so the plugin
 gets history, revert and probation. Without a grant it runs with nothing; `trusted` grants everything. In code:
 
@@ -75,7 +75,7 @@ const languages = yield * makeLanguageHost({ callTimeout: '30 seconds' })
 const kernel = yield * makeKernel([languages.plugin({ id: 'lua-tags', version: '1.0.0', kind: 'lua', root, entry: ['tags.lua'], grant })])
 ```
 
-`contractManifest(operations)` (ported from `poc/interop`, cheap subpath `@maocode/language-host/manifest`) is the other direction: kernel operations as JSON Schema documents with a fingerprint (the compatibility key), what a plugin author reads to implement or call one; an entry fed back as a hello operation validates like its Effect Schema (`test/manifest.test.ts`). The runtime serves it as the exposed query **`operations.contracts`** (`{ ids? }`, all live operations by default, polyglot ones included), so it is an agent tool, an MCP tool, `mao operations contracts --ids …` ([recorded](../../apps/cli/artifacts/operations-contracts.txt)) and a client operation over the transport.
+`contractManifest(operations)` (ported from `poc/interop`, cheap subpath `@maocode/language-host/manifest`) is the other direction: kernel operations as JSON Schema documents with a fingerprint (the compatibility key), what a plugin author reads to implement or call one; an entry fed back as a hello operation validates like its Effect Schema (`test/manifest.test.ts`). The runtime serves it as the exposed query **`operations.contracts`** (`{ ids? }`, all live operations by default, polyglot ones included), so it is an agent tool, an MCP tool, `notre operations contracts --ids …` ([recorded](../../apps/cli/artifacts/operations-contracts.txt)) and a client operation over the transport.
 
 `describe(spec)` returns the plugin with its operations known up front (one transient start), for tools that read
 `plugin.operations` before loading it (the conformance suite).
@@ -183,8 +183,8 @@ packages/language-host apps/cli/test/polyglot-plugins.system.test.ts`:
    serves a new process and the retired one stops.
 5. `conformance.system.test.ts`: `runConformance` passes on the Lua, WASM and Python examples. Mutation check: removing
    one `expose` fails `exposure-classified`.
-6. `apps/cli/test/polyglot-plugins.system.test.ts`: `mao plugins install` of the three examples from their manifests,
-   `mao ops run …` on each, the generated `mao tags normalize --tags …` command, and the typed error with its hint.
+6. `apps/cli/test/polyglot-plugins.system.test.ts`: `notre plugins install` of the three examples from their manifests,
+   `notre ops run …` on each, the generated `notre tags normalize --tags …` command, and the typed error with its hint.
    Recorded output: `apps/cli/artifacts/polyglot-*.txt`.
 
 ## Open

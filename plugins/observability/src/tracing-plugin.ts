@@ -31,7 +31,7 @@ const healthFrom = (handle: typeof KernelHandle.Service) => (input: Parameters<t
 const otlpHealth = (report: ReturnType<typeof healthFrom>, endpoint: string) => (outcome: OtlpOutcome) => {
   const problem = `spans could not be posted to the OpenTelemetry collector at ${endpoint}`
   const hint =
-    'Check that the collector is up and plugins.builtin.tracing.config.otlp (endpoint, headers) is right; local traces are still in `mao traces list`.'
+    'Check that the collector is up and plugins.builtin.tracing.config.otlp (endpoint, headers) is right; local traces are still in `notre traces list`.'
   if (outcome._tag === 'Failed') return report({ source: 'tracing.otlp', problem, hint, error: `${outcome.spans} span(s) dropped: ${outcome.error}` })
   if (outcome._tag === 'Dropped')
     return report({

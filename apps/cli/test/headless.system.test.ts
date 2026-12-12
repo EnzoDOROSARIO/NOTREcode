@@ -15,7 +15,7 @@ interface Spawned {
  * Runs `node apps/cli/src/main.ts …` as a real process: the claims here are about the process boundary (stdin pipes,
  * exit codes, signals), so they cannot be checked in-process. `onStdoutLine` sees each stdout line as it arrives.
  */
-const mao = (options: {
+const notre = (options: {
   readonly args: ReadonlyArray<string>
   readonly env: Record<string, string>
   readonly stdin?: string
@@ -69,9 +69,9 @@ const workspace = Effect.gen(function* () {
 
 const RunState = Schema.Struct({ state: Schema.String })
 
-describe('mao as a process', () => {
+describe('notre as a process', () => {
   it.live(
-    'printf … | mao -p --output-format stream-json: JSON lines on stdout, nothing on stderr, exit 0',
+    'printf … | notre -p --output-format stream-json: JSON lines on stdout, nothing on stderr, exit 0',
     () =>
       Effect.gen(function* () {
         const dirs = yield* workspace
@@ -80,7 +80,7 @@ describe('mao as a process', () => {
           { text: ['Reading.'], toolCalls: [{ name: 'fs_read', params: { path: 'notes.txt' } }] },
           { text: ['Done.'] },
         ])
-        const ran = yield* mao({
+        const ran = yield* notre({
           args: ['-p', '--output-format', 'stream-json'],
           stdin: 'read notes.txt',
           env: { NOTRECODE_HOME: dirs.home, NOTRECODE_PROJECT: dirs.project, NOTRECODE_SCRIPTED_MODEL: script },
@@ -99,7 +99,7 @@ describe('mao as a process', () => {
   )
 
   it.live(
-    'mao -p that delegates waits for its subagent and answers with the turn its report woke',
+    'notre -p that delegates waits for its subagent and answers with the turn its report woke',
     () =>
       Effect.gen(function* () {
         const dirs = yield* workspace
@@ -115,8 +115,8 @@ describe('mao as a process', () => {
         ])
         const env = { NOTRECODE_HOME: dirs.home, NOTRECODE_PROJECT: dirs.project, NOTRECODE_SCRIPTED_MODEL: script }
         // A child's tool call has nobody to approve it in a headless run: full access, as an eval home sets.
-        assert.strictEqual((yield* mao({ args: ['config', 'set', 'approvals.mode', '"full-access"', '--json'], env })).exitCode, 0)
-        const ran = yield* mao({ args: ['-p', 'coordinate: delegate writing a.txt', '--output-format', 'json'], env })
+        assert.strictEqual((yield* notre({ args: ['config', 'set', 'approvals.mode', '"full-access"', '--json'], env })).exitCode, 0)
+        const ran = yield* notre({ args: ['-p', 'coordinate: delegate writing a.txt', '--output-format', 'json'], env })
         assert.strictEqual(ran.exitCode, 0, ran.stderr)
         const result = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ result: Schema.String, state: Schema.String })))(ran.stdout.trim())
         assert.strictEqual(result.state, 'completed')
@@ -138,7 +138,7 @@ describe('mao as a process', () => {
         const env = { NOTRECODE_HOME: dirs.home, NOTRECODE_PROJECT: dirs.project, NOTRECODE_SCRIPTED_MODEL: script }
         const sent = yield* Deferred.make<void>()
         let running = 0
-        const ran = yield* mao({
+        const ran = yield* notre({
           args: ['-p', 'wait a bit', '--yes', '--output-format', 'stream-json'],
           env,
           onStdoutLine: (line, signal) => {
@@ -150,7 +150,7 @@ describe('mao as a process', () => {
         assert.isTrue(yield* Deferred.isDone(sent), ran.stdout)
         assert.strictEqual(ran.exitCode, 130, ran.stderr)
         const runId = /"runId":"([^"]+)"/.exec(ran.stdout)?.[1] ?? ''
-        const shown = yield* mao({ args: ['runs', 'show', runId, '--json'], env })
+        const shown = yield* notre({ args: ['runs', 'show', runId, '--json'], env })
         assert.strictEqual(
           Schema.decodeUnknownSync(Schema.fromJsonString(RunState))(shown.stdout).state,
           'cancelled',
@@ -164,7 +164,7 @@ describe('mao as a process', () => {
   )
 
   it.live(
-    'mao repl with piped stdin: /new, a message, /approve, /exit; the run is completed and listed by another process',
+    'notre repl with piped stdin: /new, a message, /approve, /exit; the run is completed and listed by another process',
     () =>
       Effect.gen(function* () {
         const dirs = yield* workspace
@@ -175,11 +175,11 @@ describe('mao as a process', () => {
           { text: ['Edited.'] },
         ])
         const env = { NOTRECODE_HOME: dirs.home, NOTRECODE_PROJECT: dirs.project, NOTRECODE_SCRIPTED_MODEL: script }
-        const ran = yield* mao({ args: ['repl'], env, stdin: '/new\nChange hello to goodbye in notes.txt\n/approve\n/exit\n' })
+        const ran = yield* notre({ args: ['repl'], env, stdin: '/new\nChange hello to goodbye in notes.txt\n/approve\n/exit\n' })
         assert.strictEqual(ran.exitCode, 0, ran.stderr)
         assert.include(ran.stdout, 'Edited.')
         assert.include(ran.stderr, '⏸ approval needed')
-        const runs = yield* mao({ args: ['runs', 'list', '--json'], env })
+        const runs = yield* notre({ args: ['runs', 'list', '--json'], env })
         assert.include(runs.stdout, '"state": "completed"')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
@@ -195,14 +195,14 @@ describe('mao as a process', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         for (const shell of ['bash', 'zsh'] as const) {
-          const script = yield* mao({ args: ['completions', shell], env })
+          const script = yield* notre({ args: ['completions', shell], env })
           assert.strictEqual(script.exitCode, 0)
-          const file = path.join(dirs.home, `mao.${shell}`)
+          const file = path.join(dirs.home, `notre.${shell}`)
           yield* fs.writeFileString(file, script.stdout)
           const checked = yield* Effect.scoped(Effect.flatMap(spawner.spawn(ChildProcess.make(shell, ['-n', file])), child => child.exitCode))
           assert.strictEqual(Number(checked), 0, `${shell} -n accepts the script`)
         }
-        const bogus = yield* mao({ args: ['--bogus', '--json'], env })
+        const bogus = yield* notre({ args: ['--bogus', '--json'], env })
         assert.strictEqual(bogus.exitCode, 2)
         assert.strictEqual(bogus.stdout, '')
         assert.include(bogus.stderr, '"code":"unknown_option"')

@@ -4,18 +4,18 @@ import { Schema } from 'effect'
 /**
  * The host dashboard's operations: the machine (CPU, memory, disk, network, load) with a short history, its processes
  * with the maocode owner of each (golden rule 13), and ending one that maocode owns. `host` names a paired installation
- * (`mao://<its key>/host/<name>`): the reading is then produced there and answered through federation's `peers.call`,
+ * (`notre://<its key>/host/<name>`): the reading is then produced there and answered through federation's `peers.call`,
  * so the fleet view reads every machine through the same two operations.
  */
 
 const measured = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))
 
-export const OwnerKind = Schema.Literals(['server', 'supervisor', 'supervised', 'harness', 'test', 'worker', 'mao', 'child'])
+export const OwnerKind = Schema.Literals(['server', 'supervisor', 'supervised', 'harness', 'test', 'worker', 'notre', 'child'])
 export type OwnerKind = typeof OwnerKind.Type
 
 export const HostOwner = Schema.Struct({
   kind: OwnerKind,
-  /** In the person's words: `maocode server`, a supervised process's name, `claude`, `vitest`, a `mao` title. */
+  /** In the person's words: `maocode server`, a supervised process's name, `claude`, `vitest`, a `notre` title. */
   label: Schema.String,
   /** The thread whose call started it, when its starter recorded one; null is unknown, not "no thread". */
   thread: Schema.NullOr(Schema.String),
@@ -86,7 +86,7 @@ export type HostMetrics = typeof HostMetrics.Type
 export const HostProcess = Schema.Struct({
   pid: Schema.Int,
   ppid: Schema.Int,
-  /** The program's file name, or a maocode process's whole title (`mao serve :7340`). */
+  /** The program's file name, or a maocode process's whole title (`notre serve :7340`). */
   name: Schema.String,
   /** The command line, cut to 300 characters. */
   command: Schema.String,
@@ -105,7 +105,7 @@ export const ProcessScope = Schema.Literals(['maocode', 'all'])
 export type ProcessScope = typeof ProcessScope.Type
 
 const HostField = Schema.NonEmptyString.annotate({
-  description: 'A paired installation (`mao://<its key>/host/<name>`) to read instead of this machine; it answers through `peers.call`.',
+  description: 'A paired installation (`notre://<its key>/host/<name>`) to read instead of this machine; it answers through `peers.call`.',
 })
 
 export const HostProcessesInput = Schema.Struct({

@@ -153,7 +153,7 @@ export const remoteThreadFork = (options: ThreadForkOptions): ReadonlyArray<Cont
       if (parsed === undefined) {
         return yield* new InvalidRecord({
           reason: `the routed fork names ${resource}, which is not an owner-keyed thread id`,
-          hint: 'fork a shared thread with the mao://<owner>/thread/<id> id from an accepted invitation',
+          hint: 'fork a shared thread with the notre://<owner>/thread/<id> id from an accepted invitation',
         })
       }
       const known = yield* store.hostRecord(resource).pipe(Effect.orElseSucceed(() => undefined))
@@ -301,7 +301,7 @@ export const remoteThreadFork = (options: ThreadForkOptions): ReadonlyArray<Cont
     if (hostAnswer !== undefined) return hostAnswer
     return new ThreadsStorageFailure({
       message: `threads.fork could not be answered by the installation hosting the thread: ${describePeerError(error)}`,
-      hint: 'check that the owner installation is running and that it granted you the fork verb on this thread (`mao shares list` there), then retry',
+      hint: 'check that the owner installation is running and that it granted you the fork verb on this thread (`notre shares list` there), then retry',
     })
   }
 

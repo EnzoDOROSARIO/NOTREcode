@@ -11,7 +11,7 @@ import { installSetupBinary, type ReleaseFetcher, runSetup } from '../src/setup-
  * script this test wrote, so running it proves the exact argv the release binary receives.
  */
 
-const asset = 'mao-darwin-arm64'
+const asset = 'notre-darwin-arm64'
 
 /** The bytes a release asset stands in for: a script that records the argv it was run with, then exits with 3. */
 const script = (marker: string) => `#!/bin/sh
@@ -84,7 +84,7 @@ describe('npx @maocode/setup', () => {
         assert.include(mismatch.message, `the downloaded ${asset} does not match`)
         assert.isFalse(yield* fs.exists(path.join(cache, sha)), 'nothing was written')
 
-        const unlisted = yield* releaseDirectory({ sums: `${sha}  mao-linux-x64\n`, asset: honest })
+        const unlisted = yield* releaseDirectory({ sums: `${sha}  notre-linux-x64\n`, asset: honest })
         const missingEntry = yield* installSetupBinary({ base: 'https://release.example', asset, cache, fetch: unlisted.fetch }).pipe(Effect.flip)
         assert.strictEqual(missingEntry.message, `SHA256SUMS does not list ${asset}`)
 

@@ -119,7 +119,7 @@ const exposures = exposeTools({
           { label: 'EDITORS', value: '{createdBy}' },
           { label: 'UPDATED', value: '{updatedAt|time}' },
         ],
-        empty: 'no shared drafts; next: mao drafts create --text "…"',
+        empty: 'no shared drafts; next: notre drafts create --text "…"',
       },
     },
     {
@@ -190,7 +190,7 @@ const exposures = exposeTools({
     {
       _tag: 'Internal',
       operation: draftsWatch.id,
-      reason: 'subscription: the co-editing views and `mao drafts watch` follow it; drafts.get returns the same state once',
+      reason: 'subscription: the co-editing views and `notre drafts watch` follow it; drafts.get returns the same state once',
     },
   ],
 })

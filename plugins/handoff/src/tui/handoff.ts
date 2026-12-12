@@ -52,11 +52,11 @@ const agentText = (ref: AgentRef): string => {
 const targetOf = (ref: AgentRef | null): { readonly agent: string } | { readonly model: string } | { readonly agent: string; readonly model: string } => {
   if (ref === null)
     throw new Error(
-      'this thread has no handoff yet: h on an agent below hands it off, or `mao threads handoff <thread> --agent <id> --mode summarize` does the same from the CLI',
+      'this thread has no handoff yet: h on an agent below hands it off, or `notre threads handoff <thread> --agent <id> --mode summarize` does the same from the CLI',
     )
   if (ref.agent === null) {
     if (ref.model === null)
-      throw new Error('this handoff names no agent and no model: hand off again from the CLI, naming one (`mao threads handoff <thread> --agent <id>`)')
+      throw new Error('this handoff names no agent and no model: hand off again from the CLI, naming one (`notre threads handoff <thread> --agent <id>`)')
     return { model: ref.model }
   }
   return ref.model === null ? { agent: ref.agent } : { agent: ref.agent, model: ref.model }
@@ -81,7 +81,7 @@ const ownerRow = (owner: AgentRef): ScreenRow => ({
 const nothingRow: ScreenRow = {
   key: 'handoff:none',
   label: '○ no handoffs yet',
-  detail: '`mao threads handoff <thread>` makes one',
+  detail: '`notre threads handoff <thread>` makes one',
   section: 'this thread',
   data: { thread: readFor ?? noThread, target: null, opens: null },
 }

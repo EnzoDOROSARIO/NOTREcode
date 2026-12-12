@@ -3,7 +3,7 @@ import { definePlugin } from '@maocode/kernel'
 import { Effect, Option, Ref } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { maoCommandFor, RuntimeConfig } from './config.ts'
+import { notreCommandFor, RuntimeConfig } from './config.ts'
 import { exposureOf, guestExposure } from './exposure.ts'
 import { ownerAuthorityOf } from './owner-token.ts'
 import { WebAppMount } from './web-mount.ts'
@@ -12,7 +12,7 @@ import { loadPlugin } from './plugin-loaders.gen.ts'
 /**
  * How a browser signs in to the served web UI (PP7): login links, owner-approved requests, browser sessions and their
  * sign-out timer, all one built-in. On by default, and still the page at this machine needs no sign-in on a loopback bind
- * (`LocalSignIn.mode`); switched off, `mao serve` binds loopback only and no browser signs in. The sign-in endpoints and the session resolver go to the server profile through the mount, so one
+ * (`LocalSignIn.mode`); switched off, `notre serve` binds loopback only and no browser signs in. The sign-in endpoints and the session resolver go to the server profile through the mount, so one
  * generation owns the sessions and the operations that mint them.
  */
 export const webAuthBuiltin = (): BuiltinPlugin =>
@@ -56,7 +56,7 @@ export const webAuthBuiltin = (): BuiltinPlugin =>
             const mount = yield* WebAppMount
             const runtimeConfig = yield* RuntimeConfig
             const sql = yield* SqlClient.SqlClient
-            // The owner credential `mao serve` minted reaches `@ui` without `server.expose` naming it, so its links carry no warning.
+            // The owner credential `notre serve` minted reaches `@ui` without `server.expose` naming it, so its links carry no warning.
             const owner = ownerAuthorityOf(runtimeConfig)
             const plugin = auth.webAuthPlugin({
               ...config,
@@ -70,7 +70,7 @@ export const webAuthBuiltin = (): BuiltinPlugin =>
               // loopback bind mints for itself.
               ownerParticipant: runtimeConfig.participant,
               // What the waiting page prints for the owner to run: never a secret, and NOTRECODE_HOME only for a non-default home.
-              maoCommand: yield* maoCommandFor({ home: runtimeConfig.home }),
+              notreCommand: yield* notreCommandFor({ home: runtimeConfig.home }),
             })
             const contributed = yield* plugin.setup
             yield* Ref.set(

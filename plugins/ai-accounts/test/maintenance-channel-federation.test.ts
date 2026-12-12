@@ -16,7 +16,7 @@ import { withEnv } from './harness.ts'
 import { type Workspace, workspace } from './update-workspace.ts'
 
 /**
- * Two installations paired through federation, with no `mao serve` anywhere: the coordinator reaches the target through
+ * Two installations paired through federation, with no `notre serve` anywhere: the coordinator reaches the target through
  * the peer channel it already has (a signed, resource-free `peers.ask` call) and the target runs its own update under
  * the grant its owner issued there. Nothing is enrolled with an address or a token, so nothing depends on a listening
  * WebSocket server, and the coordinator never resolves a secret for that machine.
@@ -42,7 +42,7 @@ describe('a fleet update over the federation peer channel', () => {
         Effect.gen(function* () {
           const work: Workspace = yield* workspace()
           const path = yield* Path.Path
-          const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: 'mao-fleet-federation-' })
+          const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: 'notre-fleet-federation-' })
           const at = (name: string) => path.join(directory, name)
           return yield* Effect.gen(function* () {
             const target = yield* startInstallation({
@@ -83,7 +83,7 @@ describe('a fleet update over the federation peer channel', () => {
               ungranted.machines.map(machine => [machine.peerId, machine.reachable, machine.state, machine.grant]),
               [['peer-target', true, 'no-grant', 'missing']],
             )
-            assert.include(ungranted.machines[0]?.hint ?? '', `mao harness grant --recipient ${coordinator.did}`)
+            assert.include(ungranted.machines[0]?.hint ?? '', `notre harness grant --recipient ${coordinator.did}`)
 
             // Only the peer-facing pair is reachable from a peer: this machine's own update is not federated at all.
             const ownerOperation = yield* Effect.result(

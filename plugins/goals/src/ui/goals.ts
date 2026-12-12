@@ -17,7 +17,7 @@ import { Goal, GoalEvent, goalsCreate, goalsGet, goalsList, goalsWatch } from '.
  * The Goals panel (`plans/work/plugin-ui.md` §7, row `goals`): every goal this installation records, newest first, with
  * its phase and how far it got; Enter (or a click) opens one and reads its history with `goals.get`, and the open one
  * follows `goals.watch` while it is drawn. It writes in one place only: an empty panel offers New goal, which picks a thread (`threads.list`) and runs `goals.create`. Complete, pause, resume and extend stay where they are
- * (`mao goals …`, the thread header's chip, the agent's tools), so a panel cannot stop a goal by accident.
+ * (`notre goals …`, the thread header's chip, the agent's tools), so a panel cannot stop a goal by accident.
  *
  * An Effect UI island (`effect-ui/island.ts`): it reads through the page's connection, and the shell gives it a palette
  * row and a panel kind (`ui-metadata.ts`, loaded only when the panel is first opened).
@@ -352,7 +352,7 @@ const emptyView = GoalsDef.fragment((h, model: GoalsModel) =>
               .on('click', () => GoalsMessage.ClickedNew())
               .children('New goal'),
           ),
-      h.p.class(panelClasses.emptyText).children(h.code.class(panelClasses.code).children('mao goals create <thread> --objective "…"')),
+      h.p.class(panelClasses.emptyText).children(h.code.class(panelClasses.code).children('notre goals create <thread> --objective "…"')),
     ),
 )
 

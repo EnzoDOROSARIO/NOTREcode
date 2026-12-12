@@ -187,7 +187,7 @@ const planAndApprove = (kernel: KernelShape, options: { readonly deviceId: strin
     return planned
   })
 
-/** The account one API key was added for: only its `secret:ALIAS` reference is stored, as `mao accounts add` does. */
+/** The account one API key was added for: only its `secret:ALIAS` reference is stored, as `notre accounts add` does. */
 const addAccount = (kernel: KernelShape) =>
   kernel.invoke(accountsAdd, { id: 'api-1', kind: 'api', provider: 'mistral', secret: 'secret:MISTRAL_API_KEY' }).pipe(withInvocation(owner), Effect.asVoid)
 

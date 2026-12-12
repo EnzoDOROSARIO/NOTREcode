@@ -344,7 +344,7 @@ export const processSource = triggerSource({
         }
         return Stream.succeed(exited)
       }),
-      Stream.mapError(failed('process', 'The process source follows `mao processes logs -f`; check the name with `mao processes list`.')),
+      Stream.mapError(failed('process', 'The process source follows `notre processes logs -f`; check the name with `notre processes list`.')),
     )
   },
 })
@@ -466,7 +466,7 @@ export const pluginSource = triggerSource({
           Stream.mapEffect(encoded =>
             Effect.mapError(
               decodedPluginEvent(encoded),
-              failed('plugin', 'The plugin source reads plugins.outcomes from the plugin host; check the plugin versions with `mao plugins history`.'),
+              failed('plugin', 'The plugin source reads plugins.outcomes from the plugin host; check the plugin versions with `notre plugins history`.'),
             ),
           ),
           Stream.filter(event => {

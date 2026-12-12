@@ -3,7 +3,7 @@ import { StartupBudgets } from '../src/checks/startup.ts'
 
 /** The failing-first fixture of plans/17 T1: the same measurement, a median either side of the 50 ms warm budget. */
 const warmStart = (median: number) =>
-  StartupBudgets.judge({ metric: 'mao --version, warm start', runtime: 'bun', median, unit: 'ms', budget: StartupBudgets.budgets.bun.warmStartMs })
+  StartupBudgets.judge({ metric: 'notre --version, warm start', runtime: 'bun', median, unit: 'ms', budget: StartupBudgets.budgets.bun.warmStartMs })
 
 describe('startup budgets', () => {
   it('fails a 52 ms median against the 50 ms warm budget, naming both numbers', () => {
@@ -25,7 +25,7 @@ describe('startup budgets', () => {
   })
 
   it('never fails a measurement plans/03 states no budget for', () => {
-    const verdict = StartupBudgets.judge({ metric: 'mao threads list, warm start', runtime: 'node', median: 900, unit: 'ms' })
+    const verdict = StartupBudgets.judge({ metric: 'notre threads list, warm start', runtime: 'node', median: 900, unit: 'ms' })
     expect(verdict.over).toBe(false)
     expect(verdict.line).toContain('recorded')
   })
@@ -43,15 +43,15 @@ describe('startup budgets', () => {
   it('lists only the gated misses of a run', () => {
     const verdicts = [
       warmStart(52),
-      StartupBudgets.judge({ metric: 'mao repl idle memory', runtime: 'node', median: 63, unit: 'MB', budget: StartupBudgets.budgets.node.idleMb }),
-      StartupBudgets.judge({ metric: 'mao threads list, warm start', runtime: 'node', median: 258, unit: 'ms' }),
+      StartupBudgets.judge({ metric: 'notre repl idle memory', runtime: 'node', median: 63, unit: 'MB', budget: StartupBudgets.budgets.node.idleMb }),
+      StartupBudgets.judge({ metric: 'notre threads list, warm start', runtime: 'node', median: 258, unit: 'ms' }),
     ]
-    expect(StartupBudgets.misses(verdicts).map(verdict => verdict.metric)).toEqual(['mao --version, warm start'])
+    expect(StartupBudgets.misses(verdicts).map(verdict => verdict.metric)).toEqual(['notre --version, warm start'])
   })
 })
 
 /** The three commands plans/17 T7 names, and the metric each one records under: the row is the before/after history. */
-const generatedMetrics = ['mao --help, warm start', 'mao ops, warm start', 'mao __complete -- ops describe th, warm start']
+const generatedMetrics = ['notre --help, warm start', 'notre ops, warm start', 'notre __complete -- ops describe th, warm start']
 
 describe('startup budgets: the generated-command scenarios (plans/17 T7)', () => {
   it('records `--help`, `ops` and a nested completion, one metric per command', () => {

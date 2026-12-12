@@ -144,7 +144,7 @@ describe('resume picker', () => {
       ])
       const text = `${threadPicker.lines({ state, now, project: '/tmp/project' }).join('\n')}\n`
       assert.include(text, 'approval · split the resume picker')
-      const command = 'mao --resume  # the lines thread-picker.ts draws for four threads; the run states come from runs.list, absent means recency'
+      const command = 'notre --resume  # the lines thread-picker.ts draws for four threads; the run states come from runs.list, absent means recency'
       const replace: ReadonlyArray<readonly [string, string]> = [['/tmp/project', '<project>']]
       yield* recordOutput({ name: 'resume-picker', command, text, replace })
       // Without the capture flag the committed sample must already read exactly this, so it cannot age silently.

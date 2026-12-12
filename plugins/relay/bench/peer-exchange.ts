@@ -24,7 +24,7 @@ const run = (reuse: boolean) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-relay-bench-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-relay-bench-' })
     const relay = yield* serveRelay({})
     const b = yield* startInstallation({
       databasePath: path.join(directory, 'b.sqlite'),

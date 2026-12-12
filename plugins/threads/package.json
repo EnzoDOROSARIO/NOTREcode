@@ -127,7 +127,7 @@
           "show"
         ],
         "alias": "s",
-        "summary": "Show one thread and its newest messages (default: $MAO_THREAD_ID).",
+        "summary": "Show one thread and its newest messages (default: $NOTRE_THREAD_ID).",
         "module": "./cli/threads",
         "export": "showThread",
         "operations": [

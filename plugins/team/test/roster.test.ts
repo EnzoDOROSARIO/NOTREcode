@@ -61,7 +61,7 @@ describe('team roster over federation', () => {
         const created = yield* a.kernel.invoke(teamCreate, { project, name: 'Acme app' }).pipe(as(owner))
         assert.strictEqual(created.roster.repoKey, 'github.com/acme/app')
         assert.strictEqual(created.roster.version, 1)
-        assert.isTrue(created.roster.team.startsWith(`mao://${a.did.slice('did:key:'.length)}/team/`), created.roster.team)
+        assert.isTrue(created.roster.team.startsWith(`notre://${a.did.slice('did:key:'.length)}/team/`), created.roster.team)
         assert.deepStrictEqual(
           created.roster.members.map(member => [member.installation, member.role]),
           [[a.did, 'admin']],

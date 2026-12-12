@@ -8,15 +8,15 @@ import { helpTiers, renderEveryday, tiersOf } from '../src/help-tiers.ts'
 import { recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
 
 /**
- * The tiered `mao --help` (QA 2026-11-28): a hand-written tree plus 321 generated commands listed on one page is not a
- * help screen, it is an inventory. `mao --help` prints the everyday commands, then names the groups; `mao help <group>`
- * and `mao --help --all` reach the rest without a person scrolling 136 lines they did not ask for.
+ * The tiered `notre --help` (QA 2026-11-28): a hand-written tree plus 321 generated commands listed on one page is not a
+ * help screen, it is an inventory. `notre --help` prints the everyday commands, then names the groups; `notre help <group>`
+ * and `notre --help --all` reach the rest without a person scrolling 136 lines they did not ask for.
  */
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout = 60_000) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
-const mao = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+const notre = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
 /** The names listed under one help heading, in printed order (`EVERYDAY`, `GROUPS`, `SUBCOMMANDS`). */
 const section = (help: string, heading: string): ReadonlyArray<string> => {
@@ -123,9 +123,9 @@ describe('the tier a command belongs to is declared where the command is declare
     assert.include(text, 'GROUPS')
     assert.include(text, 'accounts approve budgets doctor')
     // The two ways out of the tiered screen, spelled out: one group, or everything.
-    assert.include(text, 'mao help <group>')
-    assert.include(text, 'mao --help --all')
-    assert.include(text, 'mao ops list --json')
+    assert.include(text, 'notre help <group>')
+    assert.include(text, 'notre --help --all')
+    assert.include(text, 'notre ops list --json')
   })
 
   it('recognizes the root help requests it owns and leaves every other argv to the parser', () => {
@@ -140,11 +140,11 @@ describe('the tier a command belongs to is declared where the command is declare
   })
 })
 
-describe('mao --help on a fresh home', () => {
+describe('notre --help on a fresh home', () => {
   live('prints the everyday commands and the groups, not the whole inventory', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      const help = yield* mao(dirs, ['--help'])
+      const help = yield* notre(dirs, ['--help'])
       assert.isTrue(help.success, help.output)
       // The twelve entry points the lead decision names, less `help` (a word, not a command) and plus `status`.
       assert.deepStrictEqual(everyday(help.stdout), [
@@ -167,34 +167,34 @@ describe('mao --help on a fresh home', () => {
       assert.isBelow(help.stdout.split('\n').length, 56, 'the tiered screen is a screen, not an inventory')
       // One copied example per way in, and no line past 80 cells: help is piped into editors and read on a phone.
       assert.include(help.stdout, 'TRY')
-      assert.include(help.stdout, 'mao setup')
-      assert.include(help.stdout, 'mao serve')
-      for (const line of help.stdout.split('\n')) assert.isFalse(isWide(line), `mao --help reads at 80 cells: ${line}`)
-      assert.include(help.stdout, 'mao help <group>')
-      assert.include(help.stdout, 'mao --help --all')
-      assert.include(help.stdout, 'mao ops list --json')
-      yield* recordOutput({ name: 'help-tiers', command: 'mao --help', text: help.stdout, replace: [] })
+      assert.include(help.stdout, 'notre setup')
+      assert.include(help.stdout, 'notre serve')
+      for (const line of help.stdout.split('\n')) assert.isFalse(isWide(line), `notre --help reads at 80 cells: ${line}`)
+      assert.include(help.stdout, 'notre help <group>')
+      assert.include(help.stdout, 'notre --help --all')
+      assert.include(help.stdout, 'notre ops list --json')
+      yield* recordOutput({ name: 'help-tiers', command: 'notre --help', text: help.stdout, replace: [] })
     }),
   )
 
-  live('mao help <group> lists that group, exactly as <group> --help does', () =>
+  live('notre help <group> lists that group, exactly as <group> --help does', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      const helped = yield* mao(dirs, ['help', 'budgets'])
-      const flagged = yield* mao(dirs, ['budgets', '--help'])
+      const helped = yield* notre(dirs, ['help', 'budgets'])
+      const flagged = yield* notre(dirs, ['budgets', '--help'])
       assert.isTrue(helped.success, helped.output)
       assert.strictEqual(helped.stdout, flagged.stdout)
       assert.include(helped.stdout, 'USAGE')
-      assert.include(helped.stdout, 'mao budgets')
+      assert.include(helped.stdout, 'notre budgets')
       assert.include(helped.stdout, 'set')
-      yield* recordOutput({ name: 'help-tiers-group', command: 'mao help budgets', text: helped.stdout, replace: [] })
+      yield* recordOutput({ name: 'help-tiers-group', command: 'notre help budgets', text: helped.stdout, replace: [] })
     }),
   )
 
-  live('mao --help --all lists every command, group and generated verb', () =>
+  live('notre --help --all lists every command, group and generated verb', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      const all = yield* mao(dirs, ['--help', '--all'])
+      const all = yield* notre(dirs, ['--help', '--all'])
       assert.isTrue(all.success, all.output)
       assert.include(all.stdout, 'SUBCOMMANDS')
       assert.include(all.stdout, 'GENERATED (exposed operations)')
@@ -211,9 +211,9 @@ describe('mao --help on a fresh home', () => {
       const dirs = yield* scratch
       // `t --help` is the aliased group: expansion is a lookup over declared data, so it must not boot either.
       for (const args of [['--help'], ['--help', '--all'], ['help', 'threads'], ['t', '--help']]) {
-        const helped = yield* mao(dirs, args)
+        const helped = yield* notre(dirs, args)
         assert.isTrue(helped.success, helped.output)
-        assert.notInclude(helped.stderr, 'not loaded', `mao ${args.join(' ')} boots nothing`)
+        assert.notInclude(helped.stderr, 'not loaded', `notre ${args.join(' ')} boots nothing`)
       }
     }),
   )
@@ -241,21 +241,21 @@ const groupNames = (help: string): ReadonlyArray<string> => {
 /**
  * QA M4 (web #3): the root help named 99 group words, five of which no command answered — `traces`, `hooks`, `spaces`,
  * `discovery` and `layout`. Each is a declared group summary whose commands exist only while its plugin is loaded, so
- * every one of them was a dead end: `mao help traces` printed the root REPL help. A group summary describes a command
+ * every one of them was a dead end: `notre help traces` printed the root REPL help. A group summary describes a command
  * that exists; it is no evidence that one does.
  */
-describe('mao --help names only the groups a command serves', () => {
+describe('notre --help names only the groups a command serves', () => {
   live('offers no group word no command answers, and keeps the ones that are served', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      const help = yield* mao(dirs, ['--help'])
+      const help = yield* notre(dirs, ['--help'])
       assert.isTrue(help.success, help.output)
       const named = groupNames(help.stdout)
       for (const word of ['traces', 'hooks', 'spaces', 'discovery', 'layout']) {
-        assert.isFalse(named.includes(word), `mao --help does not offer ${word}`)
+        assert.isFalse(named.includes(word), `notre --help does not offer ${word}`)
       }
       for (const word of ['budgets', 'harness', 'runs', 'webmcp']) {
-        assert.isTrue(named.includes(word), `mao --help still offers ${word}`)
+        assert.isTrue(named.includes(word), `notre --help still offers ${word}`)
       }
     }),
   )
@@ -265,17 +265,17 @@ describe('mao --help names only the groups a command serves', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const off = yield* mao(dirs, ['traces', 'list'])
+        const off = yield* notre(dirs, ['traces', 'list'])
         assert.isFalse(off.success, off.output)
-        assert.include(off.failure?.hint ?? '', 'mao plugins enable tracing')
-        const enabled = yield* mao(dirs, ['plugins', 'enable', 'tracing'])
+        assert.include(off.failure?.hint ?? '', 'notre plugins enable tracing')
+        const enabled = yield* notre(dirs, ['plugins', 'enable', 'tracing'])
         assert.isTrue(enabled.success, enabled.output)
         // One command rebuilds the table (the switch made it stale); the help then reads a table that serves the group.
-        yield* mao(dirs, ['traces', 'list', '--json'])
-        const helped = yield* mao(dirs, ['help', 'traces'])
+        yield* notre(dirs, ['traces', 'list', '--json'])
+        const helped = yield* notre(dirs, ['help', 'traces'])
         assert.isTrue(helped.success, helped.output)
-        assert.include(helped.stdout, 'mao traces')
-        yield* mao(dirs, ['plugins', 'disable', 'tracing'])
+        assert.include(helped.stdout, 'notre traces')
+        yield* notre(dirs, ['plugins', 'disable', 'tracing'])
       }),
     120_000,
   )
@@ -299,10 +299,10 @@ const pathsIn = (help: string, heading: string): ReadonlyArray<string> => {
 const byPath = (left: string, right: string): number =>
   left.split(' ').reduce<number>((order, word, index) => (order === 0 ? word.localeCompare(right.split(' ')[index] ?? '') : order), 0)
 
-/** The narrowest terminal the help has to read in: 80 cells, so `mao --help | less` on a phone does not wrap. */
+/** The narrowest terminal the help has to read in: 80 cells, so `notre --help | less` on a phone does not wrap. */
 const isWide = (line: string) => line.length > 80
 
-describe('mao --help --all names every path, the ones below a group included', () => {
+describe('notre --help --all names every path, the ones below a group included', () => {
   it('lists one path per line below a group, in word-wise order, and never repeats a hand-written one', () => {
     const text = helpTiers.all({
       entries: [entry('status'), entry('threads list'), entry('threads steer')],
@@ -329,23 +329,23 @@ describe('mao --help --all names every path, the ones below a group included', (
     })
     const gated = pathsIn(text, 'GATED')
     assert.deepStrictEqual(gated, ['traces', 'layout'])
-    assert.include(text, 'mao plugins enable tracing')
+    assert.include(text, 'notre plugins enable tracing')
     // A word no declaration owns still gets a next step, never a dead end.
-    assert.match(text, /layout +mao plugins list names the plugin/u)
+    assert.match(text, /layout +notre plugins list names the plugin/u)
   })
 })
 
-describe('mao --help --all reaches the commands the root help doc cannot', () => {
+describe('notre --help --all reaches the commands the root help doc cannot', () => {
   live('names the verbs below a group, keeps them inside 80 cells, and says which group is gated', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      const all = yield* mao(dirs, ['--help', '--all'])
+      const all = yield* notre(dirs, ['--help', '--all'])
       assert.isTrue(all.success, all.output)
       const paths = pathsIn(all.stdout, 'EVERY PATH')
       // The bug this covers: the root help doc lists one line per top-level word, so a verb three words down was
       // unreachable from the screen that promises every command a build has.
       for (const path of ['threads list', 'threads side ask', 'threads side promote', 'ops describe', 'docklayout presets list']) {
-        assert.include(paths, path, `mao --help --all names ${path}`)
+        assert.include(paths, path, `notre --help --all names ${path}`)
       }
       // Nested, not reshuffled: a group's verbs sit together, in word order, and no path is printed twice.
       assert.deepStrictEqual(paths, [...paths].sort(byPath))
@@ -356,46 +356,46 @@ describe('mao --help --all reaches the commands the root help doc cannot', () =>
         if (pathsIn(all.stdout, 'EVERY PATH').some(path => line.trim().startsWith(path))) assert.isFalse(isWide(line), `not 80 cells: ${line}`)
       }
       // A word the tables declare and no command here answers is gated: named with the command that turns its plugin on,
-      // never advertised as a command (`mao traces list` refuses until tracing is on).
+      // never advertised as a command (`notre traces list` refuses until tracing is on).
       const gated = pathsIn(all.stdout, 'GATED')
       assert.include(gated, 'traces')
       assert.notInclude(paths, 'traces list')
-      assert.match(all.stdout, /GATED[\s\S]*mao plugins enable tracing/u)
+      assert.match(all.stdout, /GATED[\s\S]*notre plugins enable tracing/u)
     }),
   )
 
-  live('names every nested path `mao guide commands` prints, under the groups it prints them for', () =>
+  live('names every nested path `notre guide commands` prints, under the groups it prints them for', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      const all = yield* mao(dirs, ['--help', '--all'])
-      const guide = yield* mao(dirs, ['guide', 'commands'])
+      const all = yield* notre(dirs, ['--help', '--all'])
+      const guide = yield* notre(dirs, ['guide', 'commands'])
       assert.isTrue(all.success, all.output)
       assert.isTrue(guide.success, guide.output)
       const paths = pathsIn(all.stdout, 'EVERY PATH')
       const nested = guide.stdout
         .split('\n')
-        .filter(line => line.startsWith('mao ') || line.startsWith('  mao '))
-        .map(line => line.trim().slice('mao '.length).split(/ {2,}/u)[0] ?? '')
+        .filter(line => line.startsWith('notre ') || line.startsWith('  notre '))
+        .map(line => line.trim().slice('notre '.length).split(/ {2,}/u)[0] ?? '')
         .filter(path => path.split(' ').length > 1)
       // The two screens read one tree: a verb the guide lists is a path `--help --all` names.
-      for (const path of nested) assert.include(paths, path, `mao --help --all names ${path}`)
+      for (const path of nested) assert.include(paths, path, `notre --help --all names ${path}`)
       assert.isAbove(nested.length, 300)
     }),
   )
 
   /**
    * A flag description that names the wrong command is a dead end the reader cannot see coming (QA 2026-12-01): `--detach`
-   * sends the turn to the shared server, whose slot only `mao server restart` (or a `mao` in a project) publishes, while
-   * `mao serve` writes `servers/served.json` for the web transport. Following the old text landed on the same refusal.
+   * sends the turn to the shared server, whose slot only `notre server restart` (or a `notre` in a project) publishes, while
+   * `notre serve` writes `servers/served.json` for the web transport. Following the old text landed on the same refusal.
    */
-  live('sends --detach at `mao server restart`, the command that publishes a shared-server slot', () =>
+  live('sends --detach at `notre server restart`, the command that publishes a shared-server slot', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      const all = yield* mao(dirs, ['--help', '--all'])
+      const all = yield* notre(dirs, ['--help', '--all'])
       assert.isTrue(all.success, all.output)
       const line = all.stdout.split('\n').find(each => each.trim().startsWith('--detach')) ?? ''
-      assert.include(line, 'mao server restart')
-      assert.notInclude(line, 'mao serve` starts one')
+      assert.include(line, 'notre server restart')
+      assert.notInclude(line, 'notre serve` starts one')
     }),
   )
 })

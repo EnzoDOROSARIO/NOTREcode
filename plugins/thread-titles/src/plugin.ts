@@ -44,7 +44,7 @@ const suggestionOf = (config: ThreadTitlesConfig) => {
       if (!recommendation.usable || recommendation.recommended === null)
         return yield* new ThreadTitleUnavailable({
           message: 'no model can suggest a thread title on this installation',
-          hint: `Add an account (\`mao accounts add\`), or name a model in Settings › Plugins › Generated titles. ${recommendation.reason}`,
+          hint: `Add an account (\`notre accounts add\`), or name a model in Settings › Plugins › Generated titles. ${recommendation.reason}`,
         })
       return recommendation.recommended
     })

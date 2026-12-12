@@ -7,7 +7,7 @@ import { serveUnit, type ServiceCommand } from '../src/commands/serve-install.ts
 import { recordOutput, scratch } from './harness.ts'
 
 /**
- * plans/17 SEC3: `mao serve install` writes a launchd agent on macOS, and nothing ever made launchd start one. The unit
+ * plans/17 SEC3: `notre serve install` writes a launchd agent on macOS, and nothing ever made launchd start one. The unit
  * shape was asserted as text (`serve-install.test.ts`); here the agent is generated for an argv whose paths hold spaces
  * and `&`, handed to Apple's own parser (`plutil`), and — behind `NOTRECODE_SERVE_INSTALL_LIVE=1` — bootstrapped under a
  * label unique to this run in the caller's own `gui/$UID` domain, on a scratch home and an ephemeral port, then booted
@@ -97,7 +97,7 @@ const waitFor = <R>(probe: Effect.Effect<boolean, never, R>, attempts: number) =
     return false
   })
 
-/** The `http://127.0.0.1:<port>` line `mao serve` prints once it is bound; launchd redirects it into the agent's log. */
+/** The `http://127.0.0.1:<port>` line `notre serve` prints once it is bound; launchd redirects it into the agent's log. */
 const boundAddress = (logFile: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -120,7 +120,7 @@ const get = (url: string) =>
     return { status: response.status, body: yield* response.text }
   }).pipe(Effect.provide(FetchHttpClient.layer))
 
-describe.skipIf(!darwin)('mao serve install: the launchd agent', () => {
+describe.skipIf(!darwin)('notre serve install: the launchd agent', () => {
   it.live(
     'parses under plutil and gives back the argv it was generated from, with spaces and & intact',
     () =>
@@ -129,12 +129,12 @@ describe.skipIf(!darwin)('mao serve install: the launchd agent', () => {
           const dirs = yield* scratch
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          // A path a person can produce (`/opt/mao proof & co`): both characters that break a naive generator, in the
+          // A path a person can produce (`/opt/notre proof & co`): both characters that break a naive generator, in the
           // executable, in an argument, in the home and in the working directory.
-          const space = path.join(dirs.root, 'mao proof & co')
+          const space = path.join(dirs.root, 'notre proof & co')
           const command: ServiceCommand = {
             executable: path.join(space, 'bin', 'node copy'),
-            args: [path.join(space, 'dist', 'mao bundle.mjs'), 'serve', '--host', '127.0.0.1', '--port', '7340'],
+            args: [path.join(space, 'dist', 'notre bundle.mjs'), 'serve', '--host', '127.0.0.1', '--port', '7340'],
           }
           const label = uniqueLabel()
           const text = agentFor(
@@ -175,7 +175,7 @@ describe.skipIf(!darwin)('mao serve install: the launchd agent', () => {
           const entry = path.join(project, 'apps', 'cli', 'src', 'main.ts')
           // The same two characters, now in front of a real binary: a symlink to this process's own Node keeps the agent
           // runnable from a path with a space and `&` (launchd starts it with no PATH of the caller's).
-          const space = path.join(dirs.root, 'mao proof & co')
+          const space = path.join(dirs.root, 'notre proof & co')
           const bin = path.join(space, 'bin')
           const home = path.join(space, 'home & data')
           const working = path.join(space, 'project & notes')

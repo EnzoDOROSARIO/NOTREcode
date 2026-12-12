@@ -4,7 +4,7 @@ import { Dns } from 'effect/net'
 /**
  * A `Dns` service that builds `inner` on its first lookup, in the scope the layer was built in. The URL guards of the
  * artifacts and web-tools built-ins hold one, and `NodeDns.layer` creates a c-ares resolver when built (56 ms on an
- * M4 at load 40, 350 ms in a CPU profile of `mao accounts add`): a command that never fetches a URL pays for none.
+ * M4 at load 40, 350 ms in a CPU profile of `notre accounts add`): a command that never fetches a URL pays for none.
  */
 export const lazyDns = (inner: () => Promise<Layer.Layer<Dns.Dns>>) =>
   Layer.effect(

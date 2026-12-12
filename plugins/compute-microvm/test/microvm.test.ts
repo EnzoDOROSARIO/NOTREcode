@@ -6,7 +6,7 @@ import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { microvmComputePlugin, type MicrovmComputeOptions, type MicrovmHost, MicrovmScripts, microvmProbe } from '../src/index.ts'
 
-const host: MicrovmHost = { name: 'pi', target: 'me@pi', kernelImage: '/srv/vmlinux', rootfsImage: '/srv/rootfs.ext4', image: 'ghcr.io/me/mao:1' }
+const host: MicrovmHost = { name: 'pi', target: 'me@pi', kernelImage: '/srv/vmlinux', rootfsImage: '/srv/rootfs.ext4', image: 'ghcr.io/me/notre:1' }
 
 /** A Linux host with everything Firecracker needs; each case removes what it is about. */
 const complete = MicrovmScripts.parseProbe({
@@ -107,7 +107,7 @@ describe('microvm engine choice', () => {
     assert.strictEqual(chosen(decide(complete, { isolation: 'container', allowPlainDocker: true })).engine, 'docker')
     assert.strictEqual(chosen(decide(complete, { engines: ['docker', 'firecracker'], allowPlainDocker: true })).engine, 'docker')
     const imageless = MicrovmScripts.decide({ probe: mac, host, options: {}, image: undefined })
-    assert.include(imageless.reports.find(report => report.engine === 'smolvm')?.missing.join() ?? '', 'an OCI image with mao')
+    assert.include(imageless.reports.find(report => report.engine === 'smolvm')?.missing.join() ?? '', 'an OCI image with notre')
   })
 })
 
@@ -275,7 +275,7 @@ describe('microvm host scripts', () => {
   })
 
   it('smolvm: the token goes through --secret-env from the shell environment; a fork stops the worker it inherited', () => {
-    const start = MicrovmScripts.startSmolvm({ smolvm: '/opt/smolvm', name: 'maocode-m1', command: ['mao', 'worker', 'join', 'ws://h:1'] }).split('\n')
+    const start = MicrovmScripts.startSmolvm({ smolvm: '/opt/smolvm', name: 'maocode-m1', command: ['notre', 'worker', 'join', 'ws://h:1'] }).split('\n')
     assert.deepStrictEqual(start.slice(0, 2), ['IFS= read -r NOTRECODE_ENROLLMENT_TOKEN || exit 1', 'export NOTRECODE_ENROLLMENT_TOKEN'])
     assert.include(
       start[2] ?? '',
@@ -326,7 +326,7 @@ describe('microvm host scripts', () => {
   })
 
   it('microsandbox: the token goes through msb exec stdin into a 0600 guest file the worker shell reads and removes', () => {
-    const lines = MicrovmScripts.startMicrosandbox({ msb: '/opt/msb', name: 'maocode-m1', command: ['mao'] }).split('\n')
+    const lines = MicrovmScripts.startMicrosandbox({ msb: '/opt/msb', name: 'maocode-m1', command: ['notre'] }).split('\n')
     assert.include(lines[1] ?? '', `printf '%s\\n' "$token" | '/opt/msb' exec 'maocode-m1' -- /bin/sh -c 'umask 077;`)
     assert.include(lines[2] ?? '', 'rm -f /tmp/.maocode-enrollment; export NOTRECODE_ENROLLMENT_TOKEN')
     // The only use of the token is the printf builtin feeding msb's stdin.

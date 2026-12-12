@@ -69,7 +69,7 @@ export const makeSharing = (deps: SharingDeps) => {
     Effect.flatMap(deps.store.getGrant(id), found =>
       Option.isSome(found)
         ? Effect.succeed(found.value)
-        : Effect.fail(failure('unknown-grant', `no secret grant ${id}`, 'List the grants with `mao secrets grants list` and use one of those ids.')),
+        : Effect.fail(failure('unknown-grant', `no secret grant ${id}`, 'List the grants with `notre secrets grants list` and use one of those ids.')),
     )
 
   const list = (input: { readonly secret?: string; readonly machine?: string; readonly state?: GrantState }) =>
@@ -107,14 +107,14 @@ export const makeSharing = (deps: SharingDeps) => {
 
   const approve = (input: { readonly id: string }) =>
     Effect.gen(function* () {
-      const person = yield* requirePerson('approve a secret grant', `mao secrets grants approve ${input.id}`)
+      const person = yield* requirePerson('approve a secret grant', `notre secrets grants approve ${input.id}`)
       const grant = yield* byId(input.id)
       if (grant.state === 'active') return { grant }
       if (grant.state === 'revoked')
         return yield* failure(
           'invalid',
           `grant ${grant.id} was revoked`,
-          `Propose it again (\`mao secrets grants propose ${grant.secret} --machine ${grant.machine} --scope ${grant.scope}\`), then approve the new one.`,
+          `Propose it again (\`notre secrets grants propose ${grant.secret} --machine ${grant.machine} --scope ${grant.scope}\`), then approve the new one.`,
         )
       const approved: Grant = { ...grant, state: 'active', approvedAt: yield* deps.now, approvedBy: person }
       yield* deps.store.saveGrant(approved)
@@ -123,7 +123,7 @@ export const makeSharing = (deps: SharingDeps) => {
 
   const revoke = (input: { readonly id: string; readonly confirm?: boolean }) =>
     Effect.gen(function* () {
-      yield* requirePerson('revoke a secret grant', `mao secrets grants revoke ${input.id} --confirm`)
+      yield* requirePerson('revoke a secret grant', `notre secrets grants revoke ${input.id} --confirm`)
       const grant = yield* byId(input.id)
       if (input.confirm !== true) return { grant, leases: yield* deps.store.countLiveLeases(grant.id), applied: false }
       const now = yield* deps.now
@@ -171,7 +171,7 @@ export const makeSharing = (deps: SharingDeps) => {
         return yield* refuse(
           'no-grant',
           `${machine} has no active grant for ${names.join(', ')} in scope ${input.scope}`,
-          `On the owner machine, approve a grant: \`mao secrets grants propose ${first} --machine ${machine} --scope ${input.scope}\`, then \`mao secrets grants approve <id>\` (or the Secrets page).`,
+          `On the owner machine, approve a grant: \`notre secrets grants propose ${first} --machine ${machine} --scope ${input.scope}\`, then \`notre secrets grants approve <id>\` (or the Secrets page).`,
         )
       }
       const active = grants.flatMap(each => (Option.isSome(each.grant) ? [each.grant.value] : []))
@@ -183,7 +183,7 @@ export const makeSharing = (deps: SharingDeps) => {
             .resolve(`secret:${grant.secret}`)
             .pipe(
               Effect.catchTag('SecretNotFound', () =>
-                refuse('unknown-secret', `${grant.secret} is not stored on the owner machine`, `Store it there first: \`mao secrets set ${grant.secret}\`.`),
+                refuse('unknown-secret', `${grant.secret} is not stored on the owner machine`, `Store it there first: \`notre secrets set ${grant.secret}\`.`),
               ),
             )
           const envelope = yield* seal({

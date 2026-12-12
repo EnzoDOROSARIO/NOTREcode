@@ -25,12 +25,12 @@ export const UsageRecordInput = Schema.Struct({
   /** Defaults to the calling participant. */
   participant: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls made by this participant id.' })),
   /** Defaults to the caller's thread scope, when it has one. */
-  thread: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls made in this thread (`mao threads list`).' })),
+  thread: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls made in this thread (`notre threads list`).' })),
   /**
    * The configured account that paid, as `models.account` answered it; omitted groups under `null` (a provider billed
    * directly, or a recorder that never knew).
    */
-  account: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls this account paid for (`mao accounts list`).' })),
+  account: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls this account paid for (`notre accounts list`).' })),
   /**
    * The project the work belongs to; omitted reads the caller's project scope, then the thread's own project. A thread
    * started without one groups under `null`.

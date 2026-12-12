@@ -4,7 +4,7 @@
     {
       "id": "served-ui",
       "title": "The server serves its own web UI",
-      "summary": "GET / answers the build the server itself carries (or the checkout's apps/web/dist), with a strict CSP and an immutable release cache; an unbuilt checkout says how to build it. A login link signs a browser in, and the thread list follows threads.watch: a thread created by another participant (a remote `mao threads new --remote-url`) appears without a reload, named by who started it.",
+      "summary": "GET / answers the build the server itself carries (or the checkout's apps/web/dist), with a strict CSP and an immutable release cache; an unbuilt checkout says how to build it. A login link signs a browser in, and the thread list follows threads.watch: a thread created by another participant (a remote `notre threads new --remote-url`) appears without a reload, named by who started it.",
       "surfaces": ["web"],
       "operations": [],
       "proof": [
@@ -44,7 +44,7 @@
     {
       "id": "triggers-settings",
       "title": "Switch any trigger from Settings, and read why it fired",
-      "summary": "Settings › Triggers lists every trigger this installation has — one created by `mao wake`, a project trigger file or another thread, not only this thread’s wakes — opens one’s fires with their outcome and why, and switches one off behind a confirmation that says it keeps its history. Firing, creating and removing stay on the agent and the CLI.",
+      "summary": "Settings › Triggers lists every trigger this installation has — one created by `notre wake`, a project trigger file or another thread, not only this thread’s wakes — opens one’s fires with their outcome and why, and switches one off behind a confirmation that says it keeps its history. Firing, creating and removing stay on the agent and the CLI.",
       "surfaces": ["web"],
       "operations": ["triggers.list", "triggers.history", "triggers.enable", "triggers.disable"],
       "proof": [
@@ -195,7 +195,7 @@
     {
       "id": "server-start",
       "title": "Start a new thread on a paired server",
-      "summary": "The new-thread page's Runs on chip lists the paired servers and ends with Add a machine…; on one, the folder chip browses that server's folders and sending starts the thread there (in its own workspace when asked), runs it, and offers the signed-in link that opens it. The token stays on this server. Try `mao web start <server> \"<title>\" --text \"…\"`.",
+      "summary": "The new-thread page's Runs on chip lists the paired servers and ends with Add a machine…; on one, the folder chip browses that server's folders and sending starts the thread there (in its own workspace when asked), runs it, and offers the signed-in link that opens it. The token stays on this server. Try `notre web start <server> \"<title>\" --text \"…\"`.",
       "surfaces": ["web"],
       "operations": ["web.serverInvoke", "web.serverStart"],
       "proof": [
@@ -224,7 +224,7 @@
     {
       "id": "add-machine",
       "title": "Add a machine from the Runs on menu",
-      "summary": "Runs on › Add a machine… pairs another `mao serve` without a terminal here: paste its address or the link `mao web login` printed, Test connection reads its health without spending the code, name it, and Add machine stores the token server-side and picks the machine. Try `mao servers check <url>`, then `mao servers add <name> <link>`. Machines a plugin suggests (servers.suggest; a tailnet's computers with tailscale on) are rows above the address, online first: a pick fills the address and the name and runs Test connection, and `page.composer.machine.add { url }` does the same.",
+      "summary": "Runs on › Add a machine… pairs another `notre serve` without a terminal here: paste its address or the link `notre web login` printed, Test connection reads its health without spending the code, name it, and Add machine stores the token server-side and picks the machine. Try `notre servers check <url>`, then `notre servers add <name> <link>`. Machines a plugin suggests (servers.suggest; a tailnet's computers with tailscale on) are rows above the address, online first: a pick fills the address and the name and runs Test connection, and `page.composer.machine.add { url }` does the same.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["servers.check", "servers.add", "servers.suggest"],
       "proof": [

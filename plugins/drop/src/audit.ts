@@ -2,7 +2,7 @@ import type { DropEvent, DropEventKind } from './contracts.ts'
 
 /**
  * Drop's side of the activity timeline (D7): each audit row becomes one entry, so "who opened what I sent" is a line in
- * `activity.list` as well as `mao drop audit`. The entries are metadata only — the transition, its time and the kind of
+ * `activity.list` as well as `notre drop audit`. The entries are metadata only — the transition, its time and the kind of
  * target it went to; the text, the filename, the note, the envelope and where it went never reach a row, because the
  * timeline is a read every channel shows while the payload is the one-time reveal.
  *
@@ -63,5 +63,5 @@ export const dropActivity = (input: ScanInput, events: ReadonlyArray<DropEvent>)
       detail: `via a ${event.targetKind} target`,
       thread: null,
       project: null,
-      inspect: `mao drop audit --drop ${event.drop}`,
+      inspect: `notre drop audit --drop ${event.drop}`,
     }))

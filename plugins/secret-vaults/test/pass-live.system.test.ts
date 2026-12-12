@@ -266,7 +266,7 @@ describe.skipIf(absent)('the `pass` backend, live', () => {
         assert.instanceOf(failure, SecretNotFound)
         assert.isFalse(JSON.stringify(failure).includes(value), 'the not-found failure names no value')
         // A ready vault holding no such entry is "not found", not "locked": the hint is still the one that stores a key.
-        assert.include(failure.hint, 'mao secrets set')
+        assert.include(failure.hint, 'notre secrets set')
         assert.isTrue(Option.isNone(yield* kernel.invoke(secretsLookup, { alias: absentAlias }).pipe(Effect.map(looked => Option.fromNullishOr(looked.value)))))
         // The seeded alias still resolves: the absent one did not empty the store.
         assert.isTrue(Redacted.value(yield* secrets.resolve(`secret:${alias}`)) === value, 'the seeded entry is still readable')

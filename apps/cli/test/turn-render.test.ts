@@ -82,7 +82,7 @@ describe('turn rendering', () => {
   )
 })
 
-describe('mao -p text mode', () => {
+describe('notre -p text mode', () => {
   live(
     'stderr carries no run activity by default; --verbose brings the trace back',
     () =>
@@ -196,7 +196,7 @@ describe('the pending phase of a turn', () => {
 })
 
 /**
- * A turn parked on a pipe prints the command that answers it (M2 of the daily-driver report): `mao runs approve <id>`
+ * A turn parked on a pipe prints the command that answers it (M2 of the daily-driver report): `notre runs approve <id>`
  * refuses to run on a pipe unless it is told `--yes`, so the hint the user copies must already carry it.
  */
 describe('the parked-turn hint on a pipe', () => {
@@ -222,13 +222,13 @@ describe('the parked-turn hint on a pipe', () => {
         Effect.provide(Layer.mergeAll(Stdio.layerTest({ stdin: Stream.make(new Uint8Array()), stdinIsTerminal: Effect.succeed(false) }), NodeServices.layer)),
       )
       assert.include(failure.message, 'stdin is not a terminal')
-      assert.include(failure.hint, '`mao runs approve run-1 --yes`')
+      assert.include(failure.hint, '`notre runs approve run-1 --yes`')
     }),
   )
 
   /**
    * qs-2026-12-11 row 3: an agent CLI that asked mid-turn is answered through the drive in this process. Failing here
-   * ended that drive, so the printed `mao runs approve` found a run that had already failed.
+   * ended that drive, so the printed `notre runs approve` found a run that had already failed.
    */
   live('a live wait on a pipe waits for an answer given elsewhere and names the command, instead of failing the run', () =>
     Effect.gen(function* () {
@@ -243,7 +243,7 @@ describe('the parked-turn hint on a pipe', () => {
           Effect.provide(Layer.mergeAll(Stdio.layerTest({ stdin: Stream.make(new Uint8Array()), stdinIsTerminal: Effect.succeed(false) }), NodeServices.layer)),
         )
       assert.strictEqual(answer, 'elsewhere')
-      assert.include(yield* buffered.stderr, '`mao runs approve run-1 --yes`')
+      assert.include(yield* buffered.stderr, '`notre runs approve run-1 --yes`')
     }),
   )
 })

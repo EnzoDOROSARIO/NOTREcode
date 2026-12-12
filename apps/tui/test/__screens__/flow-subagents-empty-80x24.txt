@@ -4,7 +4,7 @@
 │                      ││                                                      │
 │                      ││ default                                              │
 │ ┌─ Subagents · children · 1 ───────────────────────────────────────────────┐ │
-│ │ › ○ no subagent yet an agent starts one with agent.delegate; `mao tool … │ │
+│ │ › ○ no subagent yet an agent starts one with agent.delegate; `notre tool … │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

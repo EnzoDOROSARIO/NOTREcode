@@ -37,7 +37,7 @@ const decisionEntry = (entry: DecisionEntry): ActivityEntry => ({
   detail: entry.verdict._tag === 'Ask' || entry.verdict._tag === 'Deny' ? entry.verdict.reason : null,
   thread: null,
   project: null,
-  inspect: 'mao decisions',
+  inspect: 'notre decisions',
 })
 
 const healthEntry = (entry: HealthEntry): ActivityEntry => ({
@@ -50,7 +50,7 @@ const healthEntry = (entry: HealthEntry): ActivityEntry => ({
   detail: entry.hint,
   thread: null,
   project: null,
-  inspect: 'mao health list',
+  inspect: 'notre health list',
 })
 
 const scanDecisions = (input: ScanInput) =>
@@ -70,7 +70,7 @@ const traceEntry = (trace: TraceSummary): ActivityEntry => ({
   detail: null,
   thread: trace.thread,
   project: null,
-  inspect: `mao traces get ${trace.traceId}`,
+  inspect: `notre traces get ${trace.traceId}`,
 })
 
 const scanHealth = (input: ScanInput) =>

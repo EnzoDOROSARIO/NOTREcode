@@ -35,7 +35,7 @@ const scan = (input: typeof activityScan.input.Type) =>
         detail: run.reason,
         thread: run.threadId,
         project: null,
-        inspect: `mao runs show ${run.runId}`,
+        inspect: `notre runs show ${run.runId}`,
       }))
   }).pipe(Effect.withSpan('activity scan runs'), Effect.mapError(activityFailure))
 

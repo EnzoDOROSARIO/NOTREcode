@@ -24,7 +24,7 @@ import { ListedRule, policiesCheck, policiesList, policiesRemove } from '../cont
  * typed by hand), dry-runs it through `policies.check` and marks the rule that would decide it; and Remove, which asks a
  * second time and then runs `policies.remove` with `confirm: true`.
  *
- * Read-mostly on purpose. Saving a rule stays a command (`mao policies save …`), and so does adding an installation rule
+ * Read-mostly on purpose. Saving a rule stays a command (`notre policies save …`), and so does adding an installation rule
  * (the configuration): a rule the page could write is a rule an agent could talk the page into writing, while a policy
  * only binds the agent as long as a person holds it (`contracts.ts`, `policies.save`). For the same reason a `config`
  * rule offers no Remove at all: deleting a row the panel did not create would be a silent no-op.
@@ -627,7 +627,7 @@ export const PoliciesNoDeps = PoliciesDef.make({
                 PanelParts.empty(h, {
                   icon: panelIcons.check,
                   title: 'No policy yet',
-                  text: 'Nothing is denied. The command palette’s “Policies: Save” adds one; from a terminal, mao policies save does the same.',
+                  text: 'Nothing is denied. The command palette’s “Policies: Save” adds one; from a terminal, notre policies save does the same.',
                 }),
               )
             : []

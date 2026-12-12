@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, maoCli, openSession, platform, press, seeText, type Viewport, composerValue } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, press, seeText, type Viewport, composerValue } from './dev-session.ts'
 
 /**
  * DSH's `@` list (owner round 3, r3-img16/17): Skills first, then threads, folders and files under one head with the
@@ -32,8 +32,8 @@ describe('web: the @ list in DSH sections', () => {
           yield* fs.writeFileString(path.join(skill, 'SKILL.md'), '---\nname: release-notes\ndescription: Write release notes by area.\n---\nGroup by area.\n')
 
           // The backlog plugin is off by default: on, with one item, through the product's own commands.
-          yield* maoCli(home, ['plugins', 'enable', 'backlog'])
-          yield* maoCli(home, ['backlog', 'create', '--title', 'Ship the attachment strip', '--status', 'todo'])
+          yield* notreCli(home, ['plugins', 'enable', 'backlog'])
+          yield* notreCli(home, ['backlog', 'create', '--title', 'Ship the attachment strip', '--status', 'todo'])
           const page = yield* open(desktop)
           yield* fill(page, field, 'First')
           yield* press(page, field, 'Enter')

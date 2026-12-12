@@ -5,7 +5,7 @@ import { Catalog } from './catalog.ts'
 import { PagePieces } from './catalog-projection.ts'
 
 /**
- * The marketplace data a `mao` build carries (plans/work/marketplace-plan.md D1): for every plugin with a catalog page
+ * The marketplace data a `notre` build carries (plans/work/marketplace-plan.md D1): for every plugin with a catalog page
  * or a `features.json`, its pitch, use cases, feature lines and screenshot pairs, read the way the docs catalog reads
  * them. `plugins.catalog` joins it with the live registry, so Discover never waits on `node --run docs:build`. One
  * entry per line, sorted by id: a plugin whose page changed is a one-line diff.

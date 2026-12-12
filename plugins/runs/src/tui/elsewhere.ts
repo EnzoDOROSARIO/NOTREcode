@@ -113,7 +113,7 @@ const readingOf = (output: Schema.Json): Reading => {
 const knownNothing: ScreenRow = {
   key: 'empty',
   label: 'No places known here',
-  detail: 'press p to ask the peers · mao servers list',
+  detail: 'press p to ask the peers · notre servers list',
   section: 'nowhere',
   data: {},
 }
@@ -148,8 +148,8 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
  */
 const unavailable = (places: number, counts: string): string =>
   places === 0
-    ? 'probe unavailable · no place known here and no peer asked · mao ops describe runs.elsewhere'
-    : `probe unavailable · ${counts} · no peer was asked · mao ops describe runs.elsewhere`
+    ? 'probe unavailable · no place known here and no peer asked · notre ops describe runs.elsewhere'
+    : `probe unavailable · ${counts} · no peer was asked · notre ops describe runs.elsewhere`
 
 /** The same answer in the wide view `p` opens: the four counts, then each place's own words and its next step. */
 const probeText = (output: Schema.Json): string => {

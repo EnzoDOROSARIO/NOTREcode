@@ -7,7 +7,7 @@ import { pageCaller, pairedTools, pairingWithdrawn } from './paired-page.ts'
 /**
  * WM2 ([plans/17-verification-debt.md](../plans/17-verification-debt.md)): an open page's registered tools follow a hot
  * reload. A plugin enabled into a new kernel generation adds its exposed operations to `page.tools` — the operation
- * `mao page tools` calls — and disabling it withdraws them, with the tab never reloaded.
+ * `notre page tools` calls — and disabling it withdraws them, with the tab never reloaded.
  *
  * A pairing belongs to one kernel generation (`plugins/webmcp/src/pages.ts` refuses a pairing "from an earlier kernel
  * generation"), and the page's strip lets it go when the next generation's plugins load, so the person pairs the tab again with its button:
@@ -40,7 +40,7 @@ describe('webmcp: a page tool follows the plugin generations that expose it', ()
         Effect.gen(function* () {
           const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), { browserArgs: webmcpBrowser })
           const page = yield* open(desktop)
-          // The page's own token: what a person's `mao plugins …` and Settings › WebMCP go through on this installation.
+          // The page's own token: what a person's `notre plugins …` and Settings › WebMCP go through on this installation.
           const request = yield* pageCaller(page)
           const configured = yield* request('plugins.configure', { id: 'webmcp', config: { surface: { core: ['discovery.*'] } } })
           assert.isTrue(configured.ok, `webmcp.surface is configured: ${reasonOf(configured)}`)

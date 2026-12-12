@@ -51,7 +51,7 @@ export interface WorkerJoinToken {
 }
 
 const enrollHint = (url: string, workerId: string) =>
-  `Ask the coordinator for a fresh enrollment token (mao fleet enroll --worker-id ${workerId}), then run mao worker join ${url} --token <token> --id ${workerId}.`
+  `Ask the coordinator for a fresh enrollment token (notre fleet enroll --worker-id ${workerId}), then run notre worker join ${url} --token <token> --id ${workerId}.`
 
 export class WorkerJoinCredential {
   /** `<worker home>/join-credential.json`: beside the pid file and the blob cache, never inside a profile or an export. */
@@ -79,7 +79,7 @@ export class WorkerJoinCredential {
         Effect.fail(
           new JoinCredentialError({
             message: `${url} is not a coordinator origin a credential can be bound to`,
-            hint: 'Use the ws:// or wss:// URL `mao fleet enroll` printed (no path, no query, no credentials of its own), then run mao worker join with it.',
+            hint: 'Use the ws:// or wss:// URL `notre fleet enroll` printed (no path, no query, no credentials of its own), then run notre worker join with it.',
           }),
         ),
       onSome: (origin: string) => Effect.succeed(origin),
@@ -129,7 +129,7 @@ export class WorkerJoinCredential {
       return yield* Effect.fail(
         new JoinCredentialError({
           message: `${file} holds the credential of ${record.value.workerId} at ${record.value.coordinator}, not this worker's`,
-          hint: `Join as that worker (mao worker join ${record.value.coordinator} --id ${record.value.workerId}), or enroll this one: ${enrollHint(input.url, input.workerId)}`,
+          hint: `Join as that worker (notre worker join ${record.value.coordinator} --id ${record.value.workerId}), or enroll this one: ${enrollHint(input.url, input.workerId)}`,
         }),
       )
     return Option.some(record.value.token)
@@ -154,7 +154,7 @@ export class WorkerJoinCredential {
     const refusal = (reason: string) =>
       new JoinCredentialError({
         message: `the join credential for ${origin} could not be written to ${file} (${reason})`,
-        hint: `Make ${input.homeDirectory} writable by this user and run mao worker join again: without that record a rebooted worker cannot rejoin, and ${enrollHint(input.url, input.workerId)} is the only way back.`,
+        hint: `Make ${input.homeDirectory} writable by this user and run notre worker join again: without that record a rebooted worker cannot rejoin, and ${enrollHint(input.url, input.workerId)} is the only way back.`,
       })
     yield* fs.makeDirectory(input.homeDirectory, { recursive: true }).pipe(Effect.mapError(error => refusal(error.reason._tag)))
     yield* fs

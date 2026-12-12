@@ -4,7 +4,7 @@ import { SwarmLand, SwarmStart, SwarmStatusQuery, swarmPlan } from './contracts.
 const taskLine = '  {key}  {own|count} files[[  deps {dependsOn|join:,}]]'
 
 /**
- * Every swarm operation on every channel from one declaration: agent tool, MCP tool, the generated `mao swarm …`
+ * Every swarm operation on every channel from one declaration: agent tool, MCP tool, the generated `notre swarm …`
  * command with flags from the Schema, and a web palette action. A plan is read as layers, claims and an estimate, so the
  * text renders exactly that before anyone spends a token; a start names the run and each task's workspace; a status
  * names what each task changed and whether the shared prefix was served from cache.

@@ -4,7 +4,7 @@ import { Effect, Schema, type Scope } from 'effect'
 import { runCliIn, scratch } from './harness.ts'
 
 /**
- * `mao orgs list`, `mao members list` and `mao invites list` are generated commands whose whole screen is the `render`
+ * `notre orgs list`, `notre members list` and `notre invites list` are generated commands whose whole screen is the `render`
  * spec their plugin declares (`plugins/members/src/exposures.ts`, `plugins/invites/src/plugin.ts`). The second pass of
  * the CLI output audit found three mismatches a person hits on a fresh installation: an empty `orgs list` said what
  * was off but not how to turn it on, `members list` listed five columns of ids (the plan's screen is `MEMBER ROLE
@@ -38,7 +38,7 @@ describe('organizations, members and invites draw the screen their exposures dec
         const dirs = yield* scratch
         const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['orgs', 'list'] })
         assert.isTrue(listed.success, listed.output)
-        assert.deepStrictEqual(linesOf(listed.stdout), ['no organizations: membership is off, everyone may do everything', 'next: mao orgs create <id>'])
+        assert.deepStrictEqual(linesOf(listed.stdout), ['no organizations: membership is off, everyone may do everything', 'next: notre orgs create <id>'])
         assert.strictEqual(listed.stderr, '', 'the empty state is the result, not a diagnostic')
         // `--json` is the operation's own output and the render spec never reaches it.
         const json = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['orgs', 'list', '--json'] })
@@ -90,7 +90,7 @@ describe('organizations, members and invites draw the screen their exposures dec
         assert.isTrue(listed.success, listed.output)
         assert.deepStrictEqual(linesOf(listed.stdout), [
           `no invitations on thread ${thread}`,
-          'next: mao invites create <thread> --role member --target person',
+          'next: notre invites create <thread> --role member --target person',
         ])
         // The count line belongs to a table with rows in it: nothing was counted here.
         assert.notInclude(listed.stdout, 'invitation(s)')

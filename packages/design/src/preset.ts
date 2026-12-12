@@ -114,7 +114,7 @@ const themed = tokens.defineSemanticTokens(
 
 /**
  * The plugin styling contract: readable, prefixed custom-property names, emitted because `createCss` asks for
- * `tokenVariableNames: 'authored'`. A plugin's own compiled CSS, plain CSS or Tailwind reads `var(--mao-color-fg)`
+ * `tokenVariableNames: 'authored'`. A plugin's own compiled CSS, plain CSS or Tailwind reads `var(--notre-color-fg)`
  * instead of an opaque hash. Runtime-installed plugins build against these names, so renaming one is a breaking
  * change; the documented list lives in apps/web/README.md ("Styling a plugin view").
  */
@@ -133,19 +133,19 @@ const authoredNames = (prefix: string, group: TokenGroup): Record<string, string
   )
 
 const tokenVariables = {
-  colors: authoredNames('mao-color', tokens.colors),
-  spacing: authoredNames('mao-space', tokens.spacing),
-  radii: authoredNames('mao-radius', tokens.radii),
-  fonts: authoredNames('mao-font', tokens.fonts),
-  fontSizes: authoredNames('mao-text', tokens.fontSizes),
-  fontWeights: authoredNames('mao-weight', tokens.fontWeights),
-  lineHeights: authoredNames('mao-leading', tokens.lineHeights),
-  letterSpacings: authoredNames('mao-tracking', tokens.letterSpacings),
-  durations: authoredNames('mao-duration', tokens.durations),
-  easings: authoredNames('mao-ease', tokens.easings),
-  shadows: authoredNames('mao-shadow', tokens.shadows),
-  semantic: authoredNames('mao-color', themed.semantic),
-  elevation: authoredNames('mao-elevation', themed.elevation),
+  colors: authoredNames('notre-color', tokens.colors),
+  spacing: authoredNames('notre-space', tokens.spacing),
+  radii: authoredNames('notre-radius', tokens.radii),
+  fonts: authoredNames('notre-font', tokens.fonts),
+  fontSizes: authoredNames('notre-text', tokens.fontSizes),
+  fontWeights: authoredNames('notre-weight', tokens.fontWeights),
+  lineHeights: authoredNames('notre-leading', tokens.lineHeights),
+  letterSpacings: authoredNames('notre-tracking', tokens.letterSpacings),
+  durations: authoredNames('notre-duration', tokens.durations),
+  easings: authoredNames('notre-ease', tokens.easings),
+  shadows: authoredNames('notre-shadow', tokens.shadows),
+  semantic: authoredNames('notre-color', themed.semantic),
+  elevation: authoredNames('notre-elevation', themed.elevation),
 }
 
 /** Every standard CSS property; the bindings below make colors, spacing, radii, type and shadows token-only. */
@@ -328,13 +328,13 @@ export const maocodePreset = define.preset(
       '::selection': { backgroundColor: 'accent-subtle', color: 'fg' },
       // Quoted passages (`@maocode/web-plugin/quote-marks`, CSS Custom Highlights): a draft annotation is underlined in
       // the accent, the one its pin or popover points at and a passage a quote reveals take the selection's wash.
-      '::highlight(mao-quote)': { textDecorationLine: 'underline', textDecorationColor: 'accent', textDecorationThickness: '2px' },
-      '::highlight(mao-quote-active)': { backgroundColor: 'accent-subtle', color: 'fg' },
-      '::highlight(mao-quote-flash)': { backgroundColor: 'accent-subtle', color: 'fg' },
+      '::highlight(notre-quote)': { textDecorationLine: 'underline', textDecorationColor: 'accent', textDecorationThickness: '2px' },
+      '::highlight(notre-quote-active)': { backgroundColor: 'accent-subtle', color: 'fg' },
+      '::highlight(notre-quote-flash)': { backgroundColor: 'accent-subtle', color: 'fg' },
       // Find in thread (`@maocode/web-plugin/find-marks`, CSS Custom Highlights): every occurrence of the query in a soft
       // amber, the one the bar points at in the accent, as a browser's find bar marks its matches.
-      '::highlight(mao-find)': { backgroundColor: 'warning-subtle', color: 'warning-ink' },
-      '::highlight(mao-find-current)': { backgroundColor: 'accent', color: 'accent-fg' },
+      '::highlight(notre-find)': { backgroundColor: 'warning-subtle', color: 'warning-ink' },
+      '::highlight(notre-find-current)': { backgroundColor: 'accent', color: 'accent-fg' },
       // A plugin's UI item shown where it lives (`page.ui.locate`): outlined in the accent until the next press or key.
       '[data-ui-located]': {
         outlineWidth: '2px',
@@ -361,7 +361,7 @@ export const maocodePreset = define.preset(
       ':where(button:not(:disabled, [aria-disabled="true"]), [role="button"]:not([aria-disabled="true"])):active': {
         // Two washes deep (about 16 % of the ink): a phone has no hover, so the press is the only feedback a finger gets.
         backgroundImage:
-          'linear-gradient(var(--mao-color-bg-active), var(--mao-color-bg-active)), linear-gradient(var(--mao-color-bg-active), var(--mao-color-bg-active))',
+          'linear-gradient(var(--notre-color-bg-active), var(--notre-color-bg-active)), linear-gradient(var(--notre-color-bg-active), var(--notre-color-bg-active))',
       },
       // Foldkit Plus tabs read the app's text roles, so an unselected tab keeps 4.5:1 on the dialog in both schemes.
       '[role="tab"]': { color: 'fg-muted' },

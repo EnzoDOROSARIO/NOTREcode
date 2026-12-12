@@ -51,7 +51,7 @@ describe('discord chat adapter', () => {
         assert.deepInclude(relay.calls[0], { method: 'GET', path: '/relay/status', authorization: 'Bearer relay-token' })
         const refused = yield* adapter.relay
         assert.strictEqual(refused?.servers, 0)
-        assert.include(refused?.hint ?? '', 'mao secrets set CHAT_BRIDGE_RELAY_TOKEN')
+        assert.include(refused?.hint ?? '', 'notre secrets set CHAT_BRIDGE_RELAY_TOKEN')
       }),
     ),
   )
@@ -90,12 +90,12 @@ describe('discord chat adapter', () => {
         assert.strictEqual((yield* adapter.connection).state, 'connecting')
         yield* gateway.hello(60_000)
         yield* gateway.next
-        yield* gateway.dispatch({ t: 'READY', s: 1, d: { user: { id: 'bot-1', username: 'maobot' } } })
+        yield* gateway.dispatch({ t: 'READY', s: 1, d: { user: { id: 'bot-1', username: 'notrebot' } } })
         // The message after READY is handled after it, so its arrival proves the ready state was recorded.
         yield* gateway.dispatch({ t: 'MESSAGE_CREATE', s: 2, d: messageCreate({ id: 'm-1', channel: 'thread-1', content: 'hi' }) })
         const message = yield* nextInbound
         assert.deepStrictEqual(message, { id: 'm-1', place: 'thread-1', guild: 'guild-1', authorId: 'discord-owner', authorName: 'owner', text: 'hi' })
-        assert.deepInclude(yield* adapter.connection, { state: 'ready', bot: 'maobot', guild: 'guild-1', channel: 'channel-1', problem: null })
+        assert.deepInclude(yield* adapter.connection, { state: 'ready', bot: 'notrebot', guild: 'guild-1', channel: 'channel-1', problem: null })
       }),
     ),
   )

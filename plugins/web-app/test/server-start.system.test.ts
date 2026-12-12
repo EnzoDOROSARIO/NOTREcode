@@ -32,7 +32,7 @@ const serving = (routes: Readonly<Record<string, Schema.Json>>) =>
       seen.push({ path, authorization: request.headers['authorization'] ?? '', body })
       const answer = routes[path]
       return answer === undefined
-        ? HttpServerResponse.jsonUnsafe({ error: 'OperationNotFound', message: `no operation ${path}`, hint: 'mao ops list' }, { status: 404 })
+        ? HttpServerResponse.jsonUnsafe({ error: 'OperationNotFound', message: `no operation ${path}`, hint: 'notre ops list' }, { status: 404 })
         : HttpServerResponse.jsonUnsafe(answer)
     })
     const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
@@ -99,7 +99,7 @@ describe('web.serverInvoke and web.serverStart: a new thread on a paired server'
     Effect.gen(function* () {
       const failed = yield* Effect.flip(kernel.invoke(webServerInvoke, { server: 'worker-b', operation: 'projects.browse', input: {} }))
       assert.include(failed.message, 'worker-b refused projects.browse: no operation projects.browse')
-      assert.strictEqual(failed.hint, 'mao ops list')
+      assert.strictEqual(failed.hint, 'notre ops list')
       assert.notInclude(`${failed.message} ${failed.hint}`, token)
     }),
   )

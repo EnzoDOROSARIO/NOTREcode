@@ -13,7 +13,7 @@ import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
 
-describe('mao pair, mao devices, mao relay', () => {
+describe('notre pair, notre devices, notre relay', () => {
   live(
     'enable the relay, print a pairing QR, a phone pairs through a real relay, list and revoke it: one recorded session',
     () =>
@@ -21,21 +21,21 @@ describe('mao pair, mao devices, mao relay', () => {
         const dirs = yield* scratch
         const relay = yield* serveRelay({})
         const transcript: Array<string> = []
-        const mao = (args: ReadonlyArray<string>) =>
+        const notre = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
             const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args })
             const rendered = result.failure === undefined ? result.output : `${result.output}error: ${result.failure.message}\nhint: ${result.failure.hint}\n`
-            transcript.push(`$ mao ${args.join(' ')}\n${rendered}`)
+            transcript.push(`$ notre ${args.join(' ')}\n${rendered}`)
             return result
           })
 
-        const off = yield* mao(['pair'])
-        assert.include(off.failure?.hint, 'mao plugins enable relay')
-        assert.isTrue((yield* mao(['config', 'set', 'relay.enabled', 'true'])).success)
-        assert.isTrue((yield* mao(['config', 'set', 'relay.url', relay.wsUrl])).success)
-        assert.isTrue((yield* mao(['config', 'set', 'relay.appUrl', 'https://app.maocode.test/'])).success)
+        const off = yield* notre(['pair'])
+        assert.include(off.failure?.hint, 'notre plugins enable relay')
+        assert.isTrue((yield* notre(['config', 'set', 'relay.enabled', 'true'])).success)
+        assert.isTrue((yield* notre(['config', 'set', 'relay.url', relay.wsUrl])).success)
+        assert.isTrue((yield* notre(['config', 'set', 'relay.appUrl', 'https://app.maocode.test/'])).success)
 
-        const paired = yield* mao(['pair', '--confirm'])
+        const paired = yield* notre(['pair', '--confirm'])
         assert.isTrue(paired.success, paired.output)
         assert.include(paired.stdout, '█')
         assert.include(paired.output, 'compare the 8-character code both screens show')
@@ -43,7 +43,7 @@ describe('mao pair, mao devices, mao relay', () => {
         const link = PairingLinks.parse(linkLine ?? '')
         assert.isTrue(Option.isSome(link), paired.stdout)
 
-        // What `mao serve` does: the installation (same home, same SQLite file) holds the relay connection; the phone pairs.
+        // What `notre serve` does: the installation (same home, same SQLite file) holds the relay connection; the phone pairs.
         const sqlite = yield* Layer.build(SqlitePlatform.node({ filename: `${dirs.home}/data/notrecode.sqlite` }))
         const kernel = yield* makeKernel([relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.maocode.test/' })]).pipe(Effect.provide(sqlite))
         const connected = yield* Deferred.make<void>()
@@ -57,28 +57,28 @@ describe('mao pair, mao devices, mao relay', () => {
         )
 
         // The device paired with --confirm shows a code and reaches nothing until the owner retypes it here.
-        const waiting = yield* mao(['devices', 'list'])
+        const waiting = yield* notre(['devices', 'list'])
         assert.include(waiting.stdout, 'awaiting confirmation')
-        assert.include(waiting.stdout, `mao devices confirm ${credentials.deviceId}`)
+        assert.include(waiting.stdout, `notre devices confirm ${credentials.deviceId}`)
         assert.include(waiting.stdout, credentials.sas)
-        assert.isTrue((yield* mao(['devices', 'confirm', credentials.deviceId, '--code', credentials.sas])).success)
+        assert.isTrue((yield* notre(['devices', 'confirm', credentials.deviceId, '--code', credentials.sas])).success)
 
-        const listed = yield* mao(['devices', 'list'])
-        // One block per device: the id and its state, then the fields as `key value` lines (`mao devices list` prints a
+        const listed = yield* notre(['devices', 'list'])
+        // One block per device: the id and its state, then the fields as `key value` lines (`notre devices list` prints a
         // person's block, never a tab-separated table).
         assert.match(listed.stdout, /^ {2}name +pixel$/mu)
         assert.match(listed.stdout, /^ {2}grants +@default$/mu)
         assert.include(listed.stdout, 'confirmed')
         const id = (listed.stdout.split('\n')[0] ?? '').split(' · ')[0] ?? ''
-        const status = yield* mao(['relay', 'status'])
+        const status = yield* notre(['relay', 'status'])
         assert.include(status.stdout, 'devices      1 paired')
-        assert.isTrue((yield* mao(['devices', 'revoke', id, '--yes'])).success)
-        assert.include((yield* mao(['devices', 'list', '--all'])).stdout, 'revoked ')
+        assert.isTrue((yield* notre(['devices', 'revoke', id, '--yes'])).success)
+        assert.include((yield* notre(['devices', 'list', '--all'])).stdout, 'revoked ')
 
         yield* recordOutput({
           name: 'relay-pair',
           command:
-            'mao pair … (one session: enable the relay, pair a phone by QR for confirmation, compare its code, list, status, revoke; the QR block, which encodes the link, is left out of this recording)',
+            'notre pair … (one session: enable the relay, pair a phone by QR for confirmation, compare its code, list, status, revoke; the QR block, which encodes the link, is left out of this recording)',
           text: transcript
             .join('\n')
             .split('\n')

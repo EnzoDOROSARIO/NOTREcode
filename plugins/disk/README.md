@@ -20,8 +20,8 @@ for the whole selection (Docker's unique/shared, Nix's roots, DaisyDisk's tray).
 | `disk.roots`      | query    | Internal seam: each plugin that owns a root contributes it; the configured extra roots and the caches maocode knows are added here.                                                                                                     |
 | `disk.rootAssign` | mutation | Adds one folder to what is measured, with its label and kind, through `config.set` (`disk.roots`).                                                                                                                                      |
 
-Every operation is exposed on every channel through the exposure entries: `mao disk`, `mao disk preview --id <thread>`,
-`mao disk reclaim --id <thread> --expected-free-bytes <n> --yes`, the MCP tools, the palette, and the Storage panel.
+Every operation is exposed on every channel through the exposure entries: `notre disk`, `notre disk preview --id <thread>`,
+`notre disk reclaim --id <thread> --expected-free-bytes <n> --yes`, the MCP tools, the palette, and the Storage panel.
 
 ## What it measures
 

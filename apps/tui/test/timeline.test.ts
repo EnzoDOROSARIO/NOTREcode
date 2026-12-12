@@ -76,7 +76,7 @@ describe('tui timeline model changes', () => {
     assert.deepStrictEqual(rows[0], {
       _tag: 'Notice',
       key: `${stalled.id}:0`,
-      text: 'No output from cachyos for 1m 1s: its CLI may be waiting on something, or the link to cachyos stalled. Check the worker with `mao fleet workers`, or stop the turn.',
+      text: 'No output from cachyos for 1m 1s: its CLI may be waiting on something, or the link to cachyos stalled. Check the worker with `notre fleet workers`, or stop the turn.',
     })
   })
 

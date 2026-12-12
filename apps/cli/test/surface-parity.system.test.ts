@@ -7,7 +7,7 @@ import { recordOutput, runCliIn, startCli } from './harness.ts'
 /**
  * PR3 (plans/17-verification-debt.md): what a channel offers is what a real client sees after a plugin lands. A fixture
  * plugin installed into a scratch home serves two exposed operations, and the same two ids must be reachable from the
- * CLI tree (`mao --help --all`, and the `target.operations` `mao guide commands` prints behind it), from the built-in
+ * CLI tree (`notre --help --all`, and the `target.operations` `notre guide commands` prints behind it), from the built-in
  * MCP server's flat `tools/list` and from the served owner's `tools.list`. Only the fixture's own ids are compared: a
  * profile's totals move with every plugin, built-in or installed.
  */
@@ -67,7 +67,7 @@ const Response = Schema.fromJsonString(
 const decodeResponse = Schema.decodeUnknownOption(Response)
 
 /**
- * `mao mcp serve` as a client named `client`: newline-delimited JSON-RPC on its stdin, its answers read off stdout.
+ * `notre mcp serve` as a client named `client`: newline-delimited JSON-RPC on its stdin, its answers read off stdout.
  * `claude-code` is the client the tool-context test proves gets the flat list (it defers listings with its own tool
  * search), so this test reads the whole catalog rather than the core plus search/describe/call.
  */
@@ -105,7 +105,7 @@ const mcpSession = (options: { readonly node: string; readonly root: string; rea
         const response = yield* Queue.take(responses).pipe(
           Effect.repeat({ until: candidate => candidate.id === id }),
           Effect.timeout('60 seconds'),
-          Effect.catchTag('TimeoutError', () => Effect.die(new Error(`mao mcp serve did not answer ${method} in 60 s`))),
+          Effect.catchTag('TimeoutError', () => Effect.die(new Error(`notre mcp serve did not answer ${method} in 60 s`))),
         )
         if (response.error !== undefined) return yield* Effect.die(new Error(`${method}: ${JSON.stringify(response.error)}`))
         return response.result ?? null
@@ -140,29 +140,29 @@ describe('the installed surface reaches every channel', () => {
             yield* fs.writeFileString(path.join(source, name), text)
           }
           const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: project, NOTRECODE_OPEN: '0' }
-          const mao = (...args: ReadonlyArray<string>) => runCliIn({ home, project, args, env })
+          const notre = (...args: ReadonlyArray<string>) => runCliIn({ home, project, args, env })
 
           // Installing is the step every channel follows; `plugins info` names the operations it now serves.
-          const installed = yield* mao('plugins', 'install', source, '--grant', 'trusted')
+          const installed = yield* notre('plugins', 'install', source, '--grant', 'trusted')
           assert.isTrue(installed.success, installed.output)
-          const info = yield* mao('plugins', 'info', 'surface')
+          const info = yield* notre('plugins', 'info', 'surface')
           assert.isTrue(info.success, info.output)
           for (const id of fixture) assert.include(info.stdout, id)
 
           // The CLI: the root tree names the group, `guide commands` names the operation behind each command, and the
           // command runs. A profile's group list and command count are not asserted: they move with every plugin.
-          const tree = yield* mao('--help', '--all')
+          const tree = yield* notre('--help', '--all')
           assert.isTrue(tree.success, tree.output)
           assert.match(tree.stdout, new RegExp(`^  ${group}\\b`, 'mu'), 'the root tree lists the new group')
-          const groupHelp = yield* mao('help', group, '--all')
+          const groupHelp = yield* notre('help', group, '--all')
           assert.isTrue(groupHelp.success, groupHelp.output)
           for (const id of fixture) assert.include(groupHelp.stdout, id.split('.')[1] ?? '', 'the group lists both commands')
-          const guide = yield* mao('guide', 'commands', group, '--json')
+          const guide = yield* notre('guide', 'commands', group, '--json')
           assert.isTrue(guide.success, guide.output)
           const rows = Schema.decodeUnknownSync(Guide)(guide.stdout)
           const cli = new Set(rows.flatMap(row => row.target.operations ?? []))
           assert.deepStrictEqual(unreached(cli), [], 'the CLI lists the command behind every fixture operation')
-          const ran = yield* mao('--json', group, 'alpha')
+          const ran = yield* notre('--json', group, 'alpha')
           assert.isTrue(ran.success, ran.output)
           assert.strictEqual(JSON.parse(ran.stdout), 'alpha', 'the generated command runs the installed operation')
 
@@ -171,7 +171,7 @@ describe('the installed surface reaches every channel', () => {
           const mcp = new Set((yield* agent.listTools).tools.map(tool => tool.name))
           assert.deepStrictEqual(unreached(mcp), [], 'MCP tools/list reaches both fixture operations')
 
-          // The served owner: `mao serve` mints its own owner token for a loopback bind, and the CLI's remote call uses it.
+          // The served owner: `notre serve` mints its own owner token for a loopback bind, and the CLI's remote call uses it.
           const server = yield* startCli({ home, project, args: ['serve', '--port', '0'], env })
           const url = yield* server.nextLine
           const listed = yield* runCliIn({
@@ -187,12 +187,12 @@ describe('the installed surface reaches every channel', () => {
           yield* recordOutput({
             name: 'surface-parity',
             command:
-              'mao plugins install <fixture>, then mao --help --all, mao guide commands surfaceparity --json, mao mcp serve (claude-code) and mao serve + ops run tools.list',
+              'notre plugins install <fixture>, then notre --help --all, notre guide commands surfaceparity --json, notre mcp serve (claude-code) and notre serve + ops run tools.list',
             text: [
-              `mao --help --all → ${group} listed; the tree’s own group count and the catalog’s total are not asserted`,
-              `mao guide commands ${group} --json → ${rows.map(row => `${row.path} = ${(row.target.operations ?? []).join(', ')}`).join('; ')}`,
-              `mao mcp serve (claude-code) tools/list → ${mcp.size} tools, fixture ${unreached(mcp).length === 0 ? 'present' : 'missing'}`,
-              `mao serve owner tools.list → ${owner.size} tools, fixture ${unreached(owner).length === 0 ? 'present' : 'missing'}`,
+              `notre --help --all → ${group} listed; the tree’s own group count and the catalog’s total are not asserted`,
+              `notre guide commands ${group} --json → ${rows.map(row => `${row.path} = ${(row.target.operations ?? []).join(', ')}`).join('; ')}`,
+              `notre mcp serve (claude-code) tools/list → ${mcp.size} tools, fixture ${unreached(mcp).length === 0 ? 'present' : 'missing'}`,
+              `notre serve owner tools.list → ${owner.size} tools, fixture ${unreached(owner).length === 0 ? 'present' : 'missing'}`,
             ].join('\n'),
             replace: [
               [scratch, '<scratch>'],
@@ -201,7 +201,7 @@ describe('the installed surface reaches every channel', () => {
             ],
           })
         }),
-      // One install, two runtime boots for the CLI table, one `mao mcp serve` and one `mao serve`: real processes on a
+      // One install, two runtime boots for the CLI table, one `notre mcp serve` and one `notre serve`: real processes on a
       // loaded machine, each answering in seconds.
       180_000,
     )

@@ -23,22 +23,22 @@ input — so a second timer, a five-minute one, or one whose action was edited i
 ## 1. Store the token
 
 ```sh
-mao secrets set CIRCLECI_TOKEN
+notre secrets set CIRCLECI_TOKEN
 ```
 
 The tick asks for `secret:CIRCLECI_TOKEN`, so the value never appears in configuration, in the trigger's input or in a
 command line. A tick without it holds:
 
     held: secret:CIRCLECI_TOKEN is not set, so this tick cannot read the period's credits or start a pipeline
-    next: Run `mao secrets set CIRCLECI_TOKEN` (or export the variable the alias maps to); the next timer tick picks it up.
+    next: Run `notre secrets set CIRCLECI_TOKEN` (or export the variable the alias maps to); the next timer tick picks it up.
 
 ## 2. Load the plugin for this project
 
 The plugin lives in this checkout, so the project's own plugin directory is where it loads from, in-process, with the
-config below. With the project's `.notrecode/` trusted (`mao trust`), add `.notrecode/plugins/ci-throttle.plugin.ts`:
+config below. With the project's `.notrecode/` trusted (`notre trust`), add `.notrecode/plugins/ci-throttle.plugin.ts`:
 
 ```ts
-import { ciThrottlePlugin } from '../../../tooling/ci-circleci/mao-throttle.ts'
+import { ciThrottlePlugin } from '../../../tooling/ci-circleci/notre-throttle.ts'
 
 // Every value here is installation config, read once per generation: no operation input can point the tick at another
 // repository, another CircleCI project or another endpoint.
@@ -49,9 +49,9 @@ export default ciThrottlePlugin({
 })
 ```
 
-`mao plugins list` shows `ci-throttle` once it is loaded, and `mao ci-throttle tick --yes` is the owner's manual spelling
+`notre plugins list` shows `ci-throttle` once it is loaded, and `notre ci-throttle tick --yes` is the owner's manual spelling
 of the same call (the CLI asks before it spends). Unset fields take the defaults in
-[tooling/ci-circleci/mao-throttle.ts](../../tooling/ci-circleci/mao-throttle.ts); set `apiBase` only to point a rehearsal
+[tooling/ci-circleci/notre-throttle.ts](../../tooling/ci-circleci/notre-throttle.ts); set `apiBase` only to point a rehearsal
 at a loopback server, never in production.
 
 ## 3. Transfer the state before flipping the timer
@@ -65,20 +65,20 @@ project:
    you point `stateFile` somewhere else, copy the old file there first (`cp ~/.cache/maocode/ci-throttle.json <new>`),
    never start from an empty ledger: a reset forgets the runs this hour and this day already paid for.
 3. **Run one tick by hand** and read the receipt before trusting the timer:
-   `node tooling/ci-circleci/throttle.ts --once` (the shell command, unchanged) and then `mao ci-throttle tick --yes`;
+   `node tooling/ci-circleci/throttle.ts --once` (the shell command, unchanged) and then `notre ci-throttle tick --yes`;
    both read the same file. `nothing new`, `too soon` or a budget line means the flip is safe; `started pipeline #…`
    means it spent, which is a decision and not an error.
 4. **Create the one timer.** Its action is the capability the tick accepts; any other cadence is held:
 
    ```sh
-   mao triggers create \
+   notre triggers create \
      --name 'ci throttle tick' \
      --source.type timer \
      --source.config '{"every":"15 minutes"}' \
      --action '{"_tag":"Invoke","operation":"ciThrottle.tick","input":{}}'
    ```
 
-5. **Watch one fire** in `mao triggers history <id>`: `fired` with the tick's receipt is the migration done. The receipt
+5. **Watch one fire** in `notre triggers history <id>`: `fired` with the tick's receipt is the migration done. The receipt
    records the decision, the observed `origin/main` tip and the accepted pipeline id; the revision CircleCI actually
    checked out is a later read of that pipeline, not the observed tip.
 
@@ -90,20 +90,20 @@ scheduler from spending on work the previous one already paid for.
 
 | Receipt                                 | What happened                                                      | Next step                                                                                                 |
 | --------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| `held: … is not set`                    | No `secret:CIRCLECI_TOKEN`; nothing ran.                           | `mao secrets set CIRCLECI_TOKEN`, then let the next tick run.                                             |
+| `held: … is not set`                    | No `secret:CIRCLECI_TOKEN`; nothing ran.                           | `notre secrets set CIRCLECI_TOKEN`, then let the next tick run.                                           |
 | `held: unread budget …`                 | Insights did not answer; the tick did not assume the whole plan.   | None: the read is retryable, the next tick asks again.                                                    |
 | `held: … unconfirmed`                   | A POST's acceptance is unknown; the ledger stopped a second spend. | Reconcile: `throttle.ts --reconcile-pipeline <id>` with the id from `https://app.circleci.com/pipelines`. |
-| `held: the timer … is disabled`         | The capability was revoked; the trigger runs nothing.              | `mao triggers enable <id>` when the owner wants it back.                                                  |
+| `held: the timer … is disabled`         | The capability was revoked; the trigger runs nothing.              | `notre triggers enable <id>` when the owner wants it back.                                                |
 | `held: … not the approved cadence`      | A timer other than the configured one asked for a tick.            | Disable that timer; only the 15-minute one is the capability.                                             |
-| `OperationDenied` / `CiThrottleRefused` | The caller is not the owner (an agent, a guest, a paired device).  | The owner runs `mao ci-throttle tick --yes`, or the timer does.                                           |
+| `OperationDenied` / `CiThrottleRefused` | The caller is not the owner (an agent, a guest, a paired device).  | The owner runs `notre ci-throttle tick --yes`, or the timer does.                                         |
 
 A hold is a finished tick, not an error: it records the reason, the tip it observed and the recovery, and spends nothing.
 
 ## 5. Turn it off
 
 ```sh
-mao triggers disable <id>      # stop the clock, keep the record and the ledger
-mao triggers remove <id> --yes # delete the timer; its history stays in mao triggers history
+notre triggers disable <id>      # stop the clock, keep the record and the ledger
+notre triggers remove <id> --yes # delete the timer; its history stays in notre triggers history
 ```
 
 The ledger stays where it is either way. That is deliberate: re-enabling the timer later resumes the hour and the day the

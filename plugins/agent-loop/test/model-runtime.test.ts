@@ -111,7 +111,7 @@ describe('a model id picks its runtime', () => {
     ),
   )
 
-  // QA remote 2026-12-11 row 12: `mao ops run agent.run '{threadId,message}'` on a thread that runs claude-code/haiku failed
+  // QA remote 2026-12-11 row 12: `notre ops run agent.run '{threadId,message}'` on a thread that runs claude-code/haiku failed
   // on the native loop with "No configured provider can serve model claude-code/haiku".
   live('agent.run with only a thread runs on the runtime its saved route or model names, not the native default', () =>
     withRuntimes(

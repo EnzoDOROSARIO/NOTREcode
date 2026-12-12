@@ -4,7 +4,7 @@ import { Effect, type Scope } from 'effect'
 import { runMainIn, scratch } from './harness.ts'
 
 /**
- * `mao chat --detach "hello"` answered "Unrecognized flag: --detach in command mao chat … Did you mean this? --attach"
+ * `notre chat --detach "hello"` answered "Unrecognized flag: --detach in command notre chat … Did you mean this? --attach"
  * (CLI dogfood 2026-12-01, finding 4): the one-shot sentence existed only on the root command, so the subcommand sent
  * the reader to a flag that does something else.
  */
@@ -25,10 +25,10 @@ describe('chat --detach', () => {
         const result = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['chat', '--detach', 'hello'] })
         assert.strictEqual(result.exitCode, 2, result.output)
         assert.include(result.stderr, '--detach only applies to a one-shot prompt')
-        assert.include(result.stderr, 'mao -p "<prompt>" --detach')
+        assert.include(result.stderr, 'notre -p "<prompt>" --detach')
         assert.notInclude(result.stderr, '--attach')
         assert.include(result.stderr, 'error: ')
-        assert.include(result.stderr, '`mao chat` runs the turn in this process.')
+        assert.include(result.stderr, '`notre chat` runs the turn in this process.')
       }),
     cold,
   )

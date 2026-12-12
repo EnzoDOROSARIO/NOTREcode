@@ -10,7 +10,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 const decode = <A>(schema: Schema.Codec<A, unknown>, text: string) => Schema.decodeUnknownSync(Schema.fromJsonString(schema))(text)
 
-describe('mao config', () => {
+describe('notre config', () => {
   live(
     'set, get with provenance, diff, search, export, import preview then apply, and edit: one recorded session',
     () =>
@@ -20,68 +20,68 @@ describe('mao config', () => {
         const source = yield* scratch
         const target = yield* scratch
         const transcript: Array<string> = []
-        const mao = (dirs: { readonly home: string; readonly project: string }, args: ReadonlyArray<string>, env?: Readonly<Record<string, string>>) =>
+        const notre = (dirs: { readonly home: string; readonly project: string }, args: ReadonlyArray<string>, env?: Readonly<Record<string, string>>) =>
           Effect.gen(function* () {
             const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args, ...(env === undefined ? {} : { env }) })
             const rendered = result.failure === undefined ? result.output : `${result.output}error: ${result.failure.message}\nhint: ${result.failure.hint}\n`
-            transcript.push(`$ mao ${args.map(arg => (arg.includes(' ') || arg.includes('"') ? `'${arg}'` : arg)).join(' ')}\n${rendered}`)
+            transcript.push(`$ notre ${args.map(arg => (arg.includes(' ') || arg.includes('"') ? `'${arg}'` : arg)).join(' ')}\n${rendered}`)
             return result
           })
 
-        const set = yield* mao(source, ['config', 'set', 'server.port', '8080'])
+        const set = yield* notre(source, ['config', 'set', 'server.port', '8080'])
         assert.isTrue(set.success, set.output)
         assert.include(set.stdout, 'server.port = 8080  [installation:')
         assert.include(set.stderr, 'rebinds to it now')
-        yield* mao(source, ['config', 'set', 'server.tokens', '[{"token":"secret:CLI_TOKEN","participant":{"id":"me","kind":"human"}}]'])
-        // The one-shot command cannot see whether a running `mao serve` applied the edit, so it must not claim it did: a
+        yield* notre(source, ['config', 'set', 'server.tokens', '[{"token":"secret:CLI_TOKEN","participant":{"id":"me","kind":"human"}}]'])
+        // The one-shot command cannot see whether a running `notre serve` applied the edit, so it must not claim it did: a
         // bundled plugin that failed to load left the previous plugin set serving while the message said "applies now".
-        const poll = yield* mao(source, ['config', 'set', 'runs.pollIntervalMillis', '250'])
+        const poll = yield* notre(source, ['config', 'set', 'runs.pollIntervalMillis', '250'])
         assert.isTrue(poll.success, poll.output)
         assert.notInclude(poll.stderr, 'applies it now')
         assert.include(poll.stderr, 're-reads the config and applies it')
-        yield* mao(source, ['config', 'set', 'plugins.load', 'once', '--scope', 'project'])
+        yield* notre(source, ['config', 'set', 'plugins.load', 'once', '--scope', 'project'])
 
-        const get = yield* mao(source, ['config', 'get', 'server.port'])
+        const get = yield* notre(source, ['config', 'get', 'server.port'])
         assert.include(get.stdout, 'source  installation')
         assert.include(get.stdout, 'default 7340')
 
-        const invalid = yield* mao(source, ['config', 'set', 'runs.pollIntervalMillis', '1'])
+        const invalid = yield* notre(source, ['config', 'set', 'runs.pollIntervalMillis', '1'])
         assert.isFalse(invalid.success)
         assert.include(invalid.failure?.message, 'between 10 and 3600000')
-        const refused = yield* mao(source, ['config', 'set', 'server.port', '1', '--scope', 'project'])
+        const refused = yield* notre(source, ['config', 'set', 'server.port', '1', '--scope', 'project'])
         assert.include(refused.failure?.message, 'cannot be set at the project scope')
-        const typo = yield* mao(source, ['config', 'get', 'sever.port'])
+        const typo = yield* notre(source, ['config', 'get', 'sever.port'])
         // One key, the nearest: `server.port`, whose last segment is the typo's, then the command that answers with it. A
         // `portals.*` row or a shortlist of near misses is not what "sever.port" meant, so neither reads as a suggestion.
-        assert.include(typo.failure?.hint, 'Did you mean server.port? `mao config search server.port`')
+        assert.include(typo.failure?.hint, 'Did you mean server.port? `notre config search server.port`')
 
-        const diff = yield* mao(source, ['config', 'diff'])
+        const diff = yield* notre(source, ['config', 'diff'])
         assert.include(diff.stdout, '  server.port = 8080  [installation]  default 7340')
         // The project is not trusted, so its value is listed but does not load: the row keeps the value in effect and the
         // two facts that do not fit beside it hang under it, wrapped, instead of running off the terminal.
-        assert.include(diff.stdout, '  plugins.load = watch  [default]\n    default watch\n    project sets once, not loaded until `mao trust`\n')
+        assert.include(diff.stdout, '  plugins.load = watch  [default]\n    default watch\n    project sets once, not loaded until `notre trust`\n')
         const diffJson = yield* runCliIn({ home: source.home, project: source.project, args: ['config', 'diff', '--json'] })
         const groups = decode(Schema.Struct({ groups: Schema.Array(DiffGroup), count: Schema.Int }), diffJson.stdout)
         assert.strictEqual(groups.count, 4)
 
-        const search = yield* mao(source, ['config', 'search', 'poll', '--modified'])
+        const search = yield* notre(source, ['config', 'search', 'poll', '--modified'])
         assert.match(search.stdout, /^runs\.pollIntervalMillis +250 +installation$/mu, 'the hit names the layer that answers')
 
         const exportFile = path.join(source.root, 'maocode-config.json')
-        const exported = yield* mao(source, ['config', 'export', '--out', exportFile])
+        const exported = yield* notre(source, ['config', 'export', '--out', exportFile])
         assert.include(exported.stderr, 'secrets are exported as references only: secret:CLI_TOKEN')
         const document = decode(ConfigExport, yield* fs.readFileString(exportFile))
         assert.deepStrictEqual(document.secrets, ['CLI_TOKEN'])
         const share = yield* runCliIn({ home: source.home, project: source.project, args: ['config', 'export', '--share', '--plugin', 'runs'] })
-        assert.match(share.stdout.trim(), /^mao1\.[A-Za-z0-9_-]+$/u)
+        assert.match(share.stdout.trim(), /^notre1\.[A-Za-z0-9_-]+$/u)
 
-        const preview = yield* mao(target, ['config', 'import', exportFile])
+        const preview = yield* notre(target, ['config', 'import', exportFile])
         assert.include(preview.stdout, 'set    server.port = 8080  [installation]')
         assert.include(preview.stderr, 'missing secrets: NOTRECODE_SECRET_CLI_TOKEN')
         assert.isFalse(yield* fs.exists(path.join(target.home, 'config.json')), 'a preview writes nothing')
-        const unattended = yield* mao(target, ['config', 'import', exportFile, '--apply'])
+        const unattended = yield* notre(target, ['config', 'import', exportFile, '--apply'])
         assert.include(unattended.failure?.hint, '--apply --yes')
-        const applied = yield* mao(target, ['config', 'import', exportFile, '--apply', '--yes'])
+        const applied = yield* notre(target, ['config', 'import', exportFile, '--apply', '--yes'])
         assert.isTrue(applied.success, applied.output)
         const appliedJson = yield* runCliIn({ home: target.home, project: target.project, args: ['config', 'import', share.stdout.trim(), '--json'] })
         assert.isTrue(decode(ImportResult, appliedJson.stdout).changes.every(change => change.action === 'unchanged'))
@@ -96,13 +96,13 @@ describe('mao config', () => {
         )
 
         // `config edit`: the editor changes the file; the edit is validated, then written. A broken edit writes nothing.
-        const edited = yield* mao(target, ['config', 'edit'], { EDITOR: "perl -pi -e 's/8080/9090/'" })
+        const edited = yield* notre(target, ['config', 'edit'], { EDITOR: "perl -pi -e 's/8080/9090/'" })
         assert.include(edited.stdout, 'set    server.port = 9090  [installation]  was 8080')
-        const broken = yield* mao(target, ['config', 'edit'], { EDITOR: 'perl -pi -e \'s/9090/"nine"/\'' })
+        const broken = yield* notre(target, ['config', 'edit'], { EDITOR: 'perl -pi -e \'s/9090/"nine"/\'' })
         assert.isFalse(broken.success)
         assert.include(broken.failure?.message, '["server"]["port"]')
         // A refused edit keeps the person's file in its own temp folder and names it: this run removes it once done, or
-        // every run leaves a `mao-config-*` folder in the system temp root for the leak check to find.
+        // every run leaves a `notre-config-*` folder in the system temp root for the leak check to find.
         const kept = /kept in (\S+config\.json)/u.exec(broken.failure?.hint ?? '')?.[1] ?? assert.fail(broken.failure?.hint)
         assert.isTrue(yield* fs.exists(kept), 'the refused edit is kept where the hint says')
         yield* Effect.addFinalizer(() => fs.remove(path.dirname(kept), { recursive: true }).pipe(Effect.ignore))
@@ -111,8 +111,8 @@ describe('mao config', () => {
 
         yield* recordOutput({
           name: 'config-session',
-          command: 'mao config … (one session: two installations, the second imports the first)',
-          text: transcript.join('\n').replace(/\S*mao-config-[A-Za-z0-9]+/gu, '<tmp>/mao-config-XXXXXX'),
+          command: 'notre config … (one session: two installations, the second imports the first)',
+          text: transcript.join('\n').replace(/\S*notre-config-[A-Za-z0-9]+/gu, '<tmp>/notre-config-XXXXXX'),
           replace: [
             [source.root, '<source>'],
             [target.root, '<target>'],
@@ -136,8 +136,8 @@ describe('mao config', () => {
       assert.isTrue(help.success, help.output)
       const text = help.stdout.replace(/\s+/gu, ' ')
       assert.include(text, 'registered settings', 'the summary names what is compared')
-      assert.include(text, 'mao plugins info <id>', 'and the command that shows an installed plugin’s own config')
-      assert.include(text, 'mao plugins permissions <id>', 'and the one that shows its grants')
+      assert.include(text, 'notre plugins info <id>', 'and the command that shows an installed plugin’s own config')
+      assert.include(text, 'notre plugins permissions <id>', 'and the one that shows its grants')
     }),
   )
 
@@ -160,14 +160,14 @@ describe('mao config', () => {
           JSON.stringify({ plugins: { builtin: { threads: { config: { autoArchive: false } } } } }),
         )
         const env = { NOTRECODE_TRUST_ALL: '1' }
-        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
+        const notre = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
 
         // A value wider than the room its column has: cut for the listing, whole through the one-key read.
         const tokens = '[{"token":"secret:CLI_TOKEN","participant":{"id":"me","kind":"human"}}]'
-        const written = yield* mao(['config', 'set', 'server.tokens', tokens])
+        const written = yield* notre(['config', 'set', 'server.tokens', tokens])
         assert.isTrue(written.success, written.output)
 
-        const listing = yield* mao(['config', 'get'])
+        const listing = yield* notre(['config', 'get'])
         assert.isTrue(listing.success, listing.output)
         assert.match(listing.stdout, /^ {3}KEY {2,}VALUE {2,}SOURCE$/mu, 'the listing prints one heading row')
         assert.match(listing.stdout, /^ {3}plugins\.load +watch +default$/mu, 'a setting nobody sets names the default')
@@ -175,19 +175,19 @@ describe('mao config', () => {
         assert.match(listing.stdout, /^\* {2}server\.tokens +\S+… {2}installation$/mu, 'a value wider than its column is cut, not wrapped')
         for (const line of listing.stdout.trimEnd().split('\n')) assert.isAtMost(line.length, 80, `a row fits 80 columns: ${line}`)
         // The whole value is one read away, and the machine document keeps every value unformatted.
-        assert.include((yield* mao(['config', 'get', 'server.tokens'])).stdout, `server.tokens = ${tokens}`)
+        assert.include((yield* notre(['config', 'get', 'server.tokens'])).stdout, `server.tokens = ${tokens}`)
         const rows = decode(
           Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Json, source: Schema.String })) }),
-          (yield* mao(['config', 'get', '--json'])).stdout,
+          (yield* notre(['config', 'get', '--json'])).stdout,
         )
         assert.deepStrictEqual(rows.settings.find(setting => setting.key === 'server.tokens')?.value, JSON.parse(tokens))
         assert.strictEqual(rows.settings.find(setting => setting.key === 'threads.autoArchive')?.source, 'project')
 
-        const typo = yield* mao(['config', 'get', 'sever.port'])
+        const typo = yield* notre(['config', 'get', 'sever.port'])
         assert.isFalse(typo.success)
         assert.include(typo.failure?.message, 'no setting is named sever.port')
         assert.include(typo.failure?.hint, 'Did you mean server.port?', 'one suggestion, the nearest key')
-        assert.include(typo.failure?.hint, 'mao config search server.port', 'and the command that answers with it')
+        assert.include(typo.failure?.hint, 'notre config search server.port', 'and the command that answers with it')
         assert.notInclude(typo.failure?.hint ?? '', '<words>', 'nothing to fill in by hand')
       }),
     // Nine one-shot commands, each booting the runtime on a temp home: 60 s covers a loaded runner.
@@ -204,7 +204,7 @@ describe('mao config', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const notre = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         const lines = (text: string) => text.trimEnd().split('\n')
         /**
          * No line takes more cells than the 80 a pipe, a CI log and a phone terminal give it. A line the machine writes
@@ -217,7 +217,7 @@ describe('mao config', () => {
             if (!exempt.some(prefix => line.startsWith(prefix))) assert.isAtMost(presentation.cellWidth(line), 80, `${command} fits 80 cells: ${line}`)
         }
 
-        const search = yield* mao(['config', 'search', 'poll'])
+        const search = yield* notre(['config', 'search', 'poll'])
         assert.isTrue(search.success, search.output)
         assert.match(search.stdout, /^KEY +VALUE +SOURCE$/mu, 'the hits print under one heading row')
         assert.match(search.stdout, /^runs\.pollIntervalMillis +\S.* +default$/mu, 'a hit names its key, its value and the layer that answered')
@@ -229,13 +229,13 @@ describe('mao config', () => {
         assert.include(search.stderr, 'settings found')
         within(search.stdout, 'config search')
 
-        const none = yield* mao(['config', 'search', 'zzzunmatched'])
+        const none = yield* notre(['config', 'search', 'zzzunmatched'])
         assert.isTrue(none.success, none.output)
         assert.match(none.stdout, /^no setting matches "?zzzunmatched"?/mu, 'an empty search names what it looked for')
-        assert.match(none.stdout, /^next: mao config schema/mu, 'and the one command that lists them')
+        assert.match(none.stdout, /^next: notre config schema/mu, 'and the one command that lists them')
         assert.notInclude(none.stdout, 'no setting matches; ', 'not the one-line shrug it printed before')
 
-        const schema = yield* mao(['config', 'schema', '--plugin', 'runs'])
+        const schema = yield* notre(['config', 'schema', '--plugin', 'runs'])
         assert.isTrue(schema.success, schema.output)
         assert.match(schema.stdout, /^runs — Durable runs: journal, approvals, pins, recovery at boot\.$/mu, 'the plugin heads its own group')
         assert.match(schema.stdout, /^ {2}runs\.enabled +boolean, installation\/project, live/mu, 'one key per line, then what it takes')
@@ -245,24 +245,24 @@ describe('mao config', () => {
         assert.match(keys[enabled + 1] ?? '', /^ {4}\S/u, 'its description hangs under the key, wrapped')
         within(schema.stdout, 'config schema')
 
-        const route = yield* mao(['config', 'schema', '--key', 'agent-loop.modelRoute'])
+        const route = yield* notre(['config', 'schema', '--key', 'agent-loop.modelRoute'])
         assert.include(route.stdout, 'model: string')
         assert.include(route.stdout, 'account: string | null')
         assert.include(route.stdout, 'effort: "low" | "medium" | "high" | null')
         within(route.stdout, 'config schema --key agent-loop.modelRoute')
 
-        const key = yield* mao(['config', 'get', 'server.port'])
+        const key = yield* notre(['config', 'get', 'server.port'])
         assert.match(key.stdout, /^server\.port = 7340$/mu)
         assert.match(key.stdout, /^ {2}source +default$/mu, 'the block aligns its keys in one column')
         assert.match(key.stdout, /^ {2}applies +live; clients of the old address reconnect; scopes installation$/mu)
         within(key.stdout, 'config get <key>')
 
-        const location = yield* mao(['config', 'location'])
+        const location = yield* notre(['config', 'location'])
         assert.isTrue(location.success, location.output)
         assert.match(location.stdout, /^scope +installation$/mu, 'the file location is a key/value block')
         assert.match(location.stdout, /^file +\S.*config\.json$/mu, 'with the path whole, not nested in JSON')
         assert.notInclude(location.stdout, '{', 'no pretty-printed document where a person reads where it lives')
-        assert.match(location.stdout, /^next: mao config get/mu, 'and the command that lists what it holds')
+        assert.match(location.stdout, /^next: notre config get/mu, 'and the command that lists what it holds')
         within(location.stdout, 'config location', ['file  '])
         const locationJson = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['config', 'location', '--json'] })
         assert.include(locationJson.stdout, '"document"', '--json still carries the raw document')

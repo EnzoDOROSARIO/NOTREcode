@@ -2,7 +2,7 @@ import type { HostAddress } from '@maocode/host'
 
 /**
  * The origins this installation itself serves, so a page hosted by it registers tools without an opt-in: the transport's
- * bound address (`server.host:server.port`, `mao serve`'s URL), the LAN addresses a wildcard bind is reachable at, and
+ * bound address (`server.host:server.port`, `notre serve`'s URL), the LAN addresses a wildcard bind is reachable at, and
  * `federation.publicUrl` when set. Those pages are ours; any other origin (another machine's UI, a hosted build, a LAN
  * address this installation does not bind) still needs `webmcp.origins`.
  *
@@ -10,9 +10,9 @@ import type { HostAddress } from '@maocode/host'
  * so the rule is tested without a server.
  */
 export interface ServedOriginsInput {
-  /** `server.host`: the address `mao serve` binds. A wildcard (`0.0.0.0`, `::`) means every local interface. */
+  /** `server.host`: the address `notre serve` binds. A wildcard (`0.0.0.0`, `::`) means every local interface. */
   readonly host: string | undefined
-  /** `server.port`: the port `mao serve` binds. `0` picks one at runtime, which this cannot know: no pattern then. */
+  /** `server.port`: the port `notre serve` binds. `0` picks one at runtime, which this cannot know: no pattern then. */
   readonly port: number | undefined
   /** `federation.publicUrl`: the URL peers reach this installation at (http or https), when configured. */
   readonly publicUrl: string | undefined

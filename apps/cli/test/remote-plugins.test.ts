@@ -3,11 +3,11 @@ import { assert, describe, it } from '@effect/vitest'
 import { Clock, Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { fixedClock } from './clock.ts'
 import { capabilities, cliBuiltins } from '../src/profile.ts'
-import { mao, parityRecorder, remoteParity } from './parity.ts'
+import { notre, parityRecorder, remoteParity } from './parity.ts'
 import { runCliIn, scratch, type Scratch } from './harness.ts'
 
 /**
- * The plugin-manager batch of the remote-cmds plan (B4): every `mao plugins …` / `mao packs …` command that used to
+ * The plugin-manager batch of the remote-cmds plan (B4): every `notre plugins …` / `notre packs …` command that used to
  * call the kernel in this process. Their baselines were recorded from the hand-written commands with
  * `NOTRECODE_RENDER_BASELINE=1`; the generated commands that replace some of them, and the `--remote` paths of the rest,
  * must print the same text.
@@ -27,7 +27,7 @@ const greeterFiles = {
       {
         id: 'greeting',
         title: 'Choose a greeting',
-        hint: 'mao plugins configure greeter \'{"greeting":"hi"}\'',
+        hint: 'notre plugins configure greeter \'{"greeting":"hi"}\'',
         check: { operation: 'plugins.info', input: { id: 'greeter' }, path: 'config.greeting' },
       },
     ],
@@ -87,7 +87,7 @@ const greeterSource = (dirs: Scratch) =>
   })
 
 /**
- * The newest history entry, as `mao plugins history` numbers it. The empty version a fresh home records before any
+ * The newest history entry, as `notre plugins history` numbers it. The empty version a fresh home records before any
  * plugin file exists is not a revert target: `plugins.revert` refuses it, because restoring it deletes every plugin.
  */
 const revertTarget = (history: string) => {
@@ -98,7 +98,7 @@ const revertTarget = (history: string) => {
   return String(entries.findLast(entry => entry.changed)?.id ?? 0)
 }
 
-const setState = (dirs: Scratch, args: ReadonlyArray<string>) => mao(dirs, args)
+const setState = (dirs: Scratch, args: ReadonlyArray<string>) => notre(dirs, args)
 
 /**
  * The built-ins the plugin-manager baselines boot: one enabled built-in with a content-hashed version (`mcp`), one
@@ -218,7 +218,7 @@ describe('the plugin-manager batch prints what the hand-written commands printed
         yield* remote.check('packs-export-save', ['packs', 'export', 'parity-save', '--include', 'plugins', '--save'])
         // Not parity: the generation counter a write reports is the runtime's own (the server has swapped generations
         // since it booted), so the write is asserted on the server instead of compared.
-        const onServer = yield* mao(dirs, ['plugins', 'configure', 'greeter', '{"greeting":"hey"}', '--remote-url', remote.url], remoteEnv)
+        const onServer = yield* notre(dirs, ['plugins', 'configure', 'greeter', '{"greeting":"hey"}', '--remote-url', remote.url], remoteEnv)
         assert.isTrue(onServer.success, onServer.output)
         assert.include(onServer.stdout, 'configured greeter')
         // Asking first happens before the call, so the refusal reads the same on both sides.
@@ -227,15 +227,15 @@ describe('the plugin-manager batch prints what the hand-written commands printed
 
         // A destructive call consumes the state its local twin would need, so the server's side is asserted instead of
         // compared: it answers here, the plugin unloads there, and the files it removed are this home's files.
-        const removed = yield* mao(dirs, ['plugins', 'remove', 'greeter', '--yes', '--remote-url', remote.url], remoteEnv)
+        const removed = yield* notre(dirs, ['plugins', 'remove', 'greeter', '--yes', '--remote-url', remote.url], remoteEnv)
         assert.isTrue(removed.success, removed.output)
         assert.include(removed.stdout, 'removed greeter')
         assert.include(removed.stdout, '-greeter')
-        assert.notInclude((yield* mao(dirs, ['plugins', 'list'])).stdout, 'greeter')
+        assert.notInclude((yield* notre(dirs, ['plugins', 'list'])).stdout, 'greeter')
 
         const packInstalled = yield* setState(dirs, ['packs', 'install', 'coding-default', '--yes'])
         assert.isTrue(packInstalled.success, packInstalled.output)
-        const packRemoved = yield* mao(dirs, ['packs', 'remove', 'coding-default', '--yes', '--remote-url', remote.url], remoteEnv)
+        const packRemoved = yield* notre(dirs, ['packs', 'remove', 'coding-default', '--yes', '--remote-url', remote.url], remoteEnv)
         assert.isTrue(packRemoved.success, packRemoved.output)
         assert.include(packRemoved.stdout, 'removed pack coding-default')
         assert.include(packRemoved.stdout, 'restored plugin checkpoints')
@@ -244,17 +244,17 @@ describe('the plugin-manager batch prints what the hand-written commands printed
         // a file of a source that host never declared (it booted before the install), so it refuses rather than writing
         // a file it does not watch. The refusal crosses the wire as a sentence, with the command that lists what it can
         // restore, never as an encoding of its Schema.
-        const history = yield* mao(dirs, ['plugins', 'history'])
+        const history = yield* notre(dirs, ['plugins', 'history'])
         assert.isTrue(history.success, history.output)
         const target = revertTarget(history.stdout)
         assert.notStrictEqual(target, '0', history.stdout)
-        const refused = yield* mao(dirs, ['plugins', 'revert', target, '--remote-url', remote.url], remoteEnv)
+        const refused = yield* notre(dirs, ['plugins', 'revert', target, '--remote-url', remote.url], remoteEnv)
         assert.isFalse(refused.success, refused.output)
         assert.include(refused.failure?.message ?? '', 'come from sources this host does not watch')
         assert.include(refused.failure?.message ?? '', 'add the source or pick another version')
         assert.include(refused.failure?.hint ?? '', 'plugins.history')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // `mao serve` and two full CLI profiles boot in this process, then one serve-side call per command checked.
+    // `notre serve` and two full CLI profiles boot in this process, then one serve-side call per command checked.
     240_000,
   )
 })

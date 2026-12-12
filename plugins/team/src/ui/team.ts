@@ -46,16 +46,16 @@ import { PanelUrl } from '@maocode/web-plugin/url-state'
 const threadKind = 'thread'
 
 /**
- * `mao://<owner key>/team/<uuid>` split in two: the owner's key as the id holds it (no `did:key:` prefix,
+ * `notre://<owner key>/team/<uuid>` split in two: the owner's key as the id holds it (no `did:key:` prefix,
  * `federation/resources.ts`) and the team's uuid, which is what an invite link is written from.
  */
 const partsOf = (team: string) => {
-  const [owner = '', , id = ''] = team.replace(/^mao:\/\//u, '').split('/')
+  const [owner = '', , id = ''] = team.replace(/^notre:\/\//u, '').split('/')
   return { owner: owner.replace(/^did:key:/u, ''), id }
 }
 
 /**
- * The owner's did a team id carries: `mao://<owner key>/team/<uuid>` holds the key without its `did:key:` prefix, so
+ * The owner's did a team id carries: `notre://<owner key>/team/<uuid>` holds the key without its `did:key:` prefix, so
  * the creator's row reads as the owner, not a member.
  */
 const ownerOf = (team: string): string => `did:key:${partsOf(team).owner}`
@@ -66,13 +66,13 @@ const runOf = (row: TeamFeedRow): string => (row.run === null ? 'idle' : `runnin
 const levelOf = (level: string): string => (level === 'steerable' ? 'steerable' : 'read-only')
 
 /**
- * A team link as `mao://<owner key>/team/<uuid>?at=<the owner's url>#code=<the invite code>`: where the owner answers and
+ * A team link as `notre://<owner key>/team/<uuid>?at=<the owner's url>#code=<the invite code>`: where the owner answers and
  * the code that joins it. Anything else answers a hint naming what to paste instead, so a half-copied line never becomes
  * a call that fails on the owner.
  */
 const parseLink = (text: string): { readonly url: string; readonly code: string } | { readonly hint: string } => {
   const value = text.trim()
-  if (!value.startsWith('mao://')) return { hint: 'A team link starts with `mao://` — paste the whole line your teammate sent, not part of it.' }
+  if (!value.startsWith('notre://')) return { hint: 'A team link starts with `notre://` — paste the whole line your teammate sent, not part of it.' }
   const hash = value.indexOf('#')
   const body = hash === -1 ? value : value.slice(0, hash)
   const query = body.indexOf('?')
@@ -103,7 +103,7 @@ const served = (): string => PageAddress.origin()
  */
 const inviteLink = (invited: { readonly team: string; readonly code: string }, served: string): string => {
   const { owner, id } = partsOf(invited.team)
-  return `mao://${owner}/team/${id}?at=${served}#code=${invited.code}`
+  return `notre://${owner}/team/${id}?at=${served}#code=${invited.code}`
 }
 
 const TeamVisibilityLevel = Schema.Literals(['private', 'team', 'steerable'])
@@ -736,7 +736,7 @@ const joinView = (h: H, model: TeamModel, title: string) =>
       h.div.class(styles.inline).children(
         h.input
           .attr('aria-label', 'Join with a link')
-          .attr('placeholder', 'mao://…/team/…?at=https://…#code=…')
+          .attr('placeholder', 'notre://…/team/…?at=https://…#code=…')
           .attr('type', 'url')
           .value(model.link)
           .on('input', ({ value }) => TeamMessage.Linked({ text: value }))
@@ -897,7 +897,7 @@ export const TeamNoDeps = TeamDef.make({
                     PanelParts.empty(h, {
                       icon: panelIcons.users,
                       title: 'No team yet',
-                      text: 'Make one for a repository with a remote from a terminal with mao team create, then its invite code adds your teammates — or join one with the link a teammate sent.',
+                      text: 'Make one for a repository with a remote from a terminal with notre team create, then its invite code adds your teammates — or join one with the link a teammate sent.',
                     }),
                   )
                 : null,

@@ -50,7 +50,7 @@ export const makeAccountModels = (deps: AccountModelsDeps) => {
     if (!account.enabled)
       return yield* new InvalidAccount({
         message: `the ${account.kind} account ${account.id} is disabled`,
-        hint: `Enable it with \`mao accounts enable ${account.id}\`, then read the catalogue again.`,
+        hint: `Enable it with \`notre accounts enable ${account.id}\`, then read the catalogue again.`,
       })
     if (account.kind === 'claude' || account.kind === 'codex') {
       const agent = account.kind === 'claude' ? 'claude-code' : 'codex'
@@ -61,7 +61,7 @@ export const makeAccountModels = (deps: AccountModelsDeps) => {
     if (account.kind !== 'opencode')
       return yield* new InvalidAccount({
         message: `a ${account.kind} account lists no model catalogue here`,
-        hint: `Choose a claude, codex or opencode account from \`mao accounts list\`.`,
+        hint: `Choose a claude, codex or opencode account from \`notre accounts list\`.`,
       })
     const binary = deps.cli?.binary ?? 'opencode'
     const prefix = deps.cli?.args ?? []
@@ -94,7 +94,7 @@ export const makeAccountModels = (deps: AccountModelsDeps) => {
         account: account.id,
         kind: account.kind,
         message: `${binary} listed no model identifier for ${account.id} (exit ${output.exitCode ?? 'signal'})`,
-        hint: `Sign the account in with \`mao accounts login ${account.id}\` (check it with \`mao accounts status ${account.id}\`), then list the models by hand in that profile: ${ShellCommands.line({ environment, command: [binary, ...args] })}`,
+        hint: `Sign the account in with \`notre accounts login ${account.id}\` (check it with \`notre accounts status ${account.id}\`), then list the models by hand in that profile: ${ShellCommands.line({ environment, command: [binary, ...args] })}`,
       })
     yield* Effect.annotateCurrentSpan({ 'account.id': account.id, 'models.count': found.length })
     const rows: ReadonlyArray<AccountModel> = found.slice(0, maxModels).map(id => ({ id, agent: 'opencode' }))
@@ -104,7 +104,7 @@ export const makeAccountModels = (deps: AccountModelsDeps) => {
   return { models }
 }
 
-const refusal = `accounts.models reads an account's catalogue and may start its official CLI in that profile: ask the person at this machine to run \`mao accounts models --account <id>\`, or grant this caller accounts.models.`
+const refusal = `accounts.models reads an account's catalogue and may start its official CLI in that profile: ask the person at this machine to run \`notre accounts models --account <id>\`, or grant this caller accounts.models.`
 
 /**
  * Reading a catalogue selects an account and starts its CLI: the same reach as `accounts.status`. The person at this

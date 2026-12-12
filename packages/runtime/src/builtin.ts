@@ -27,18 +27,18 @@ export class BuiltinNotInstalled extends Schema.TaggedError<BuiltinNotInstalled>
   packageName: Schema.String,
   hint: Schema.String.pipe(
     Schema.withConstructorDefault(
-      Effect.succeed('Install the full maocode build (`mao upgrade` names the command), or turn this plugin off with `mao plugins disable <id>`.'),
+      Effect.succeed('Install the full maocode build (`notre upgrade` names the command), or turn this plugin off with `notre plugins disable <id>`.'),
     ),
   ),
 }) {}
 
 type BuiltinLoad = (config: never) => Promise<ReadonlyArray<Plugin<RuntimeServices>>>
 
-/** The entries `mao serve --hot` imported afresh since their package's source changed (`hot-plugins.ts`), by built-in id. */
+/** The entries `notre serve --hot` imported afresh since their package's source changed (`hot-plugins.ts`), by built-in id. */
 const reloadedLoads = new Map<string, BuiltinLoad>()
 
 /**
- * `mao serve --hot`: the built-in `id` loads its plugins with `load` from now on (its package's `./builtin` entry imported
+ * `notre serve --hot`: the built-in `id` loads its plugins with `load` from now on (its package's `./builtin` entry imported
  * afresh), or with its own again when `load` is undefined. Answers the load it replaced, so a rejected edit puts it back.
  */
 export const reloadBuiltinLoad = (id: string, load: BuiltinLoad | undefined): BuiltinLoad | undefined => {

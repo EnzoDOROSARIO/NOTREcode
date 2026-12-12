@@ -157,7 +157,7 @@ export interface ReceiptRow {
 }
 
 const storage = (what: string) => (cause: unknown) =>
-  new TaskFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database (mao doctor), then retry.' })
+  new TaskFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database (notre doctor), then retry.' })
 
 export const makeStore = Effect.gen(function* () {
   yield* migrate({ plugin: 'task-collab', migrations })

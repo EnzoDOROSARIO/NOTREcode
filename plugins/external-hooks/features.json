@@ -45,7 +45,7 @@
     {
       "id": "approval",
       "title": "A new hook waits until a person approves it",
-      "summary": "A new or changed hook waits in `mao hooks list` as pending, with its command, its source file and what it runs, until a person runs `mao hooks approve`; hooks.revoke takes the approval back and hooks.history keeps what ran and what it decided.",
+      "summary": "A new or changed hook waits in `notre hooks list` as pending, with its command, its source file and what it runs, until a person runs `notre hooks approve`; hooks.revoke takes the approval back and hooks.history keeps what ran and what it decided.",
       "surfaces": ["cli", "agent"],
       "operations": ["hooks.approve", "hooks.revoke", "hooks.history", "hooks.list"],
       "proof": [

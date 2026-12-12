@@ -5,7 +5,7 @@ page at `/share/<token>` that anyone with the link can read without a maocode ac
 [`@dshfiles/thread-share`](https://github.com/astahmer/dshfiles/tree/main/plugins/%40dshfiles/thread-share) (MIT) — the
 README's behavior spec, ported onto operations; the tunnel (cloudflared / Tailscale Funnel) is a follow-up.
 
-Off by default: publishing a thread outside the installation is opt-in (`mao plugins enable share-links`), and nothing is
+Off by default: publishing a thread outside the installation is opt-in (`notre plugins enable share-links`), and nothing is
 ever shared automatically.
 
 ## What is shared, and what never is
@@ -58,12 +58,12 @@ counted as views.
 
 ## Operations
 
-| Operation           | Kind     | CLI (generated)                                                                            | What it does                                                                                                                                                                        |
-| ------------------- | -------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `shareLinks.create` | mutation | `mao share-links create <thread> [--mode] [--include] [--passphrase] [--expires-in-hours]` | Makes a link; prints `/share/<token>` and says it is shown once.                                                                                                                    |
-| `shareLinks.list`   | query    | `mao share-links list [--thread <id>] [--all]`                                             | The caller's own links (every link for the installation owner), active only unless `--all`; never a token.                                                                          |
-| `shareLinks.revoke` | mutation | `mao share-links revoke <id> --yes`                                                        | Turns a link off at once for every viewer and deletes its snapshot; needs `confirm: true`. Only the link's creator or the installation owner may revoke it (`forbidden` otherwise). |
-| `shareLinks.open`   | mutation | — (`Internal`)                                                                             | The `/share/` route's seam: renders one page, or the same 404, or a 429. The token is the credential, so it is not a tool.                                                          |
+| Operation           | Kind     | CLI (generated)                                                                              | What it does                                                                                                                                                                        |
+| ------------------- | -------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shareLinks.create` | mutation | `notre share-links create <thread> [--mode] [--include] [--passphrase] [--expires-in-hours]` | Makes a link; prints `/share/<token>` and says it is shown once.                                                                                                                    |
+| `shareLinks.list`   | query    | `notre share-links list [--thread <id>] [--all]`                                             | The caller's own links (every link for the installation owner), active only unless `--all`; never a token.                                                                          |
+| `shareLinks.revoke` | mutation | `notre share-links revoke <id> --yes`                                                        | Turns a link off at once for every viewer and deletes its snapshot; needs `confirm: true`. Only the link's creator or the installation owner may revoke it (`forbidden` otherwise). |
+| `shareLinks.open`   | mutation | — (`Internal`)                                                                               | The `/share/` route's seam: renders one page, or the same 404, or a 429. The token is the credential, so it is not a tool.                                                          |
 
 Recorded output: [apps/cli/artifacts/share-links-create.txt](../../apps/cli/artifacts/share-links-create.txt),
 [share-links-list.txt](../../apps/cli/artifacts/share-links-list.txt),
@@ -136,7 +136,7 @@ Every security test was run with its guard removed first, so it is known to fail
 The public page and its passphrase form on the mounted `/share/` route, at 1280 and 390: one plain link with two text
 messages, and one passphrase-protected link where the page shows only its form (not even the thread title). Captured
 against one throwaway scratch instance (`node verification/src/scratch/main.ts up`, the `share-links` built-in enabled, a
-thread with two messages, links made by `mao share-links create`); the token is shown once and never written to the
+thread with two messages, links made by `notre share-links create`); the token is shown once and never written to the
 repository.
 
 | ![](../../apps/web/artifacts/share-links-desktop-01-page.png)       | ![](../../apps/web/artifacts/share-links-phone-01-page.png)       |

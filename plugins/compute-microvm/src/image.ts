@@ -9,8 +9,8 @@ const systemPath = 'PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"'
 /** Bumped when the image layout below changes, so old cache entries are not reused for a different layout. */
 const layoutVersion = 1
 
-/** `mao worker join <url> …` (what the guest init runs) → the bundled worker's `--url <url> …`. */
-const maoWrapper = '#!/bin/sh\nshift 2\nurl=$1\nshift\nexec /opt/maocode/node /opt/maocode/worker.mjs --url "$url" "$@"\n'
+/** `notre worker join <url> …` (what the guest init runs) → the bundled worker's `--url <url> …`. */
+const notreWrapper = '#!/bin/sh\nshift 2\nurl=$1\nshift\nexec /opt/maocode/node /opt/maocode/worker.mjs --url "$url" "$@"\n'
 
 const tools = ['busybox', 'node', 'mke2fs', 'ldd'] as const
 
@@ -86,7 +86,7 @@ const keyMaterial = (input: { readonly recipe: ImageRecipe; readonly inspected: 
     files: (input.recipe.files ?? []).map(file => [file.path, file.content, file.executable === true]),
     worker: input.workerSha,
     init: input.initSha,
-    wrapper: maoWrapper,
+    wrapper: notreWrapper,
     busybox: input.inspected.busyboxSha ?? '',
     node: input.inspected.nodeSha ?? '',
     mke2fs: input.inspected.mke2fsVersion ?? '',
@@ -129,7 +129,7 @@ const build = (input: {
   const uuid = uuidOf(input.hash)
   const files: ReadonlyArray<ImageFile> = [
     { path: '/sbin/init', content: input.init, executable: true },
-    { path: '/usr/local/bin/mao', content: maoWrapper, executable: true },
+    { path: '/usr/local/bin/notre', content: notreWrapper, executable: true },
     ...(input.recipe.files ?? []),
   ]
   return [
@@ -166,4 +166,4 @@ const build = (input: {
 }
 
 /** The image builder's host scripts and cache key, exported for their tests. */
-export const ImageScripts = { inspect, parseInspect, missing, keyMaterial, lookup, build, maoWrapper, uuidOf }
+export const ImageScripts = { inspect, parseInspect, missing, keyMaterial, lookup, build, notreWrapper, uuidOf }

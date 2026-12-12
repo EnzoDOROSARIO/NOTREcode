@@ -359,7 +359,7 @@ const unsupported = (kind: AccountKind) =>
   failed(
     'unsupported',
     `${kind} has no device-code sign-in in its official CLI, so maocode does not synthesize one`,
-    'Run `mao accounts login <id>` in that account’s profile on the target, or provision the account to the machine (`mao accounts provision plan`): the device flow exists only for codex and copilot.',
+    'Run `notre accounts login <id>` in that account’s profile on the target, or provision the account to the machine (`notre accounts provision plan`): the device flow exists only for codex and copilot.',
   )
 
 const runLogin = Effect.fn('provider device login run')(function* (options: DeviceLoginOptions) {

@@ -4,12 +4,12 @@ Open a thread where you stopped reading, not at its end, and see in one row what
 Discord's new-messages line and "Jump to present" bar, Zulip's landing on the first unread message, and Slack Catch
 Up's one-line summary.
 
-On by default: it spends no tokens or money. Turn it off with `mao plugins disable catch-up` (or Settings → Plugins);
+On by default: it spends no tokens or money. Turn it off with `notre plugins disable catch-up` (or Settings → Plugins);
 the thread still opens on its "Since you left" line, without the row.
 
 ## What it adds
 
-1. `catchUp.recap { threadId, after? }` (query; agent tool, MCP tool, `mao catch-up recap <thread>`, palette): turns,
+1. `catchUp.recap { threadId, after? }` (query; agent tool, MCP tool, `notre catch-up recap <thread>`, palette): turns,
    tool calls, edited files, how the newest turn ended (`done`, `failed`, `needs-you`, `running`) and the first line of
    the last answer, after the caller's place (`threads.seen`) or `after`. Counted from the messages, no model; past
    10 000 new messages the counts are a floor (`complete: false`, shown `N+`) and the status and answer stay the newest.

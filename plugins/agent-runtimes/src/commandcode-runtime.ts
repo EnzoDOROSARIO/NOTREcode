@@ -66,7 +66,7 @@ const homeFor = (deps: Platform, kernel: KernelShape, account: string) =>
       return yield* new ExternalAccountUnavailable({
         agent: commandcodeAgentId,
         message: 'the installation home could not be read from runtime.info, so no private Command Code home can be made for this turn',
-        hint: 'Run the turn from a booted installation (`mao agent.run`, the web app or `mao serve`): runtime.info names the home every profile keeps its state under.',
+        hint: 'Run the turn from a booted installation (`notre agent.run`, the web app or `notre serve`): runtime.info names the home every profile keeps its state under.',
       })
     const directory = deps.path.join(home.value.home, 'agent-runtimes', commandcodeProtocolId, account)
     yield* deps.fs.makeDirectory(directory, { recursive: true, mode: 0o700 }).pipe(
@@ -99,7 +99,7 @@ const leaseOf = (
     if (Option.isNone(yield* Effect.option(kernel.operation(accountsListId))))
       return yield* refuse(
         'the Command Code runtime leases an api/commandcode account, and no plugin answers accounts.list',
-        'Turn the ai-accounts plugin on (`mao plugins enable ai-accounts`), then add the account with `mao accounts add --kind api --provider commandcode --secret secret:COMMAND_CODE_API_KEY`.',
+        'Turn the ai-accounts plugin on (`notre plugins enable ai-accounts`), then add the account with `notre accounts add --kind api --provider commandcode --secret secret:COMMAND_CODE_API_KEY`.',
       )
     const listed = yield* kernel
       .invokeEncoded(accountsListId, { kind: 'api' })
@@ -108,7 +108,7 @@ const leaseOf = (
           Effect.fail(
             refuse(
               `accounts.list failed (${tagOf(error)}), so no Command Code account could be leased`,
-              'Run `mao accounts list` to see what the account store holds, fix what it reports, then retry agent.run.',
+              'Run `notre accounts list` to see what the account store holds, fix what it reports, then retry agent.run.',
             ),
           ),
         ),
@@ -124,19 +124,19 @@ const leaseOf = (
     if (keyed.length === 0)
       return yield* refuse(
         'no api account for commandcode is configured, so this turn has no key to run with',
-        'Add one with `mao accounts add --kind api --provider commandcode --secret secret:COMMAND_CODE_API_KEY` after `mao secrets set COMMAND_CODE_API_KEY`; a Command Code turn never falls back to an ambient key or to `cmd login`.',
+        'Add one with `notre accounts add --kind api --provider commandcode --secret secret:COMMAND_CODE_API_KEY` after `notre secrets set COMMAND_CODE_API_KEY`; a Command Code turn never falls back to an ambient key or to `cmd login`.',
       )
     const enabled = keyed.filter(view => view.account.enabled)
     if (enabled.length === 0)
       return yield* refuse(
         `the api account ${ids.join(', ')} for commandcode is disabled`,
-        `Enable it with \`mao accounts enable ${ids[0] ?? '<account>'}\`, or add another account.`,
+        `Enable it with \`notre accounts enable ${ids[0] ?? '<account>'}\`, or add another account.`,
       )
     const local = enabled.filter(view => view.account.host === 'local')
     if (local.length === 0)
       return yield* refuse(
         `the api account ${ids.join(', ')} lives on another host: this runtime requires the account's local profile home`,
-        "Run the turn on this machine: a key is set in the child's environment here, so an account on a fleet worker would need its key there. Add a local account with `mao accounts add --id commandcode-local --kind api --provider commandcode --secret secret:COMMAND_CODE_API_KEY`.",
+        "Run the turn on this machine: a key is set in the child's environment here, so an account on a fleet worker would need its key there. Add a local account with `notre accounts add --id commandcode-local --kind api --provider commandcode --secret secret:COMMAND_CODE_API_KEY`.",
       )
     const usable = local.filter(view => !input.exclude.includes(view.account.id)).sort((a, b) => a.account.priority - b.account.priority)
     if (usable.length === 0)
@@ -149,10 +149,10 @@ const leaseOf = (
     if (keyedAccount === undefined)
       return yield* refuse(
         `the api account ${usable.map(view => view.account.id).join(', ')} stores no secret: reference`,
-        'Add the key with `mao secrets set COMMAND_CODE_API_KEY`, then `mao accounts add --kind api --provider commandcode --secret secret:COMMAND_CODE_API_KEY`.',
+        'Add the key with `notre secrets set COMMAND_CODE_API_KEY`, then `notre accounts add --kind api --provider commandcode --secret secret:COMMAND_CODE_API_KEY`.',
       )
     const secret = keyedAccount.account.secret
-    if (secret === null) return yield* refuse('this Command Code account stores no secret: reference', 'Run `mao accounts list` to inspect it.')
+    if (secret === null) return yield* refuse('this Command Code account stores no secret: reference', 'Run `notre accounts list` to inspect it.')
     const home = yield* homeFor(deps, kernel, keyedAccount.account.id)
     return {
       account: keyedAccount.account.id,

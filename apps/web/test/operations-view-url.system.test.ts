@@ -7,7 +7,7 @@ import { pairedTools } from './paired-page.ts'
 
 /**
  * Two Operations panels keep their own Table | Graph view (golden rule 7) in the address bar, on the real dev app at
- * 1280 and 390 px: the frame asks the page to keep its pick (`mao.url`), the page writes it under that panel's own name
+ * 1280 and 390 px: the frame asks the page to keep its pick (`notre.url`), the page writes it under that panel's own name
  * (`p.compositions.<panel>.view`, the default Table left out), and a reload hands each frame its own view back.
  * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/operations-view-url-<viewport>.png`.
  */

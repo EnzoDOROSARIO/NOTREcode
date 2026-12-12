@@ -7,7 +7,7 @@ import { loadPlugin } from './plugin-loaders.gen.ts'
 /**
  * Review gates and approval envelopes (`reviews.*`, `envelopes.*`). On by default because both cost nothing until used:
  * every gate is `off` unless config turns it on, and an envelope only exists once a human creates one. `mode` is also a
- * thread setting (`mao config set reviews.mode human --thread <id>`). The `envelopes` plugin id is in `approvalIssuers`.
+ * thread setting (`notre config set reviews.mode human --thread <id>`). The `envelopes` plugin id is in `approvalIssuers`.
  */
 export const reviewsBuiltin = (): BuiltinPlugin =>
   builtin({

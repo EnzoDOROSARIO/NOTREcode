@@ -6,8 +6,8 @@ import { servedBundle } from './served-app.ts'
 import { platform } from './dev-session.ts'
 
 /**
- * The owner's browser on the real thing: a built CLI bundle, a zero-config `mao serve` (a fresh home, no
- * `server.expose`, no tokens, so `mao serve` mints its owner credential on loopback), and a home profile `alex` that
+ * The owner's browser on the real thing: a built CLI bundle, a zero-config `notre serve` (a fresh home, no
+ * `server.expose`, no tokens, so `notre serve` mints its owner credential on loopback), and a home profile `alex` that
  * extends `full`. QA (`.tmp/qa-web-2026-11-26.md` #2, #11, #19) found that page refused its own owner reads:
  * Settings › Profiles said no profile applied and listed the `profiles.list` refusal, the thread header carried a red
  * "!" for `agentPresets.list`, and the Plan chip sat at "Plan unavailable" because `todos.get` was not served.
@@ -40,7 +40,7 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
     )
   })
 
-/** `mao serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
+/** `notre serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
 const startServe = (options: { readonly bundle: string; readonly home: string; readonly cwd: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
     const child = yield* spawn({
@@ -55,12 +55,12 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       Stream.filter(candidate => candidate.startsWith('http://')),
       Stream.runHead,
     )
-    if (Option.isNone(line)) return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address`))
+    if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
     return { child, url: line.value }
   })
 
 /** One CLI command against the same home, as the owner at the keyboard (it creates the thread the browser opens). */
-const runMao = (options: {
+const runNotre = (options: {
   readonly bundle: string
   readonly home: string
   readonly env: Readonly<Record<string, string>>
@@ -77,12 +77,12 @@ const runMao = (options: {
       { concurrency: 'unbounded' },
     )
     const code = Number(exit)
-    if (code !== 0) return yield* Effect.die(new Error(`mao ${options.args.join(' ')} exited ${code}: ${stderr}`))
+    if (code !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${code}: ${stderr}`))
     return stdout
   })
 
 /**
- * A one-use login link for the served origin, minted with the owner credential `mao serve` wrote to the scratch home's
+ * A one-use login link for the served origin, minted with the owner credential `notre serve` wrote to the scratch home's
  * secrets (the owner at their own machine: `web.login` is `@admin`, served to that credential).
  */
 const mintOwnerLink = (options: { readonly url: string; readonly home: string }) =>
@@ -152,7 +152,7 @@ const palette = (page: Page, query: string) =>
     await page.press('#palette-input', 'Enter')
   })
 
-describe('web: the owner’s browser on `mao serve`', () => {
+describe('web: the owner’s browser on `notre serve`', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'reads its profile, presets, plan and decisions with no refusal at 1280 and 390 px',
@@ -174,14 +174,14 @@ describe('web: the owner’s browser on `mao serve`', () => {
           const env = { NOTRECODE_PROFILE: 'alex' }
 
           const bundle = yield* servedBundle
-          const serve = yield* Effect.acquireRelease(startServe({ bundle: path.join(bundle, 'mao.mjs'), home, cwd: outside, env }), ({ child }) =>
+          const serve = yield* Effect.acquireRelease(startServe({ bundle: path.join(bundle, 'notre.mjs'), home, cwd: outside, env }), ({ child }) =>
             child.kill().pipe(Effect.ignore),
           )
           const title = 'the owner’s thread'
-          const created = yield* runMao({ bundle: path.join(bundle, 'mao.mjs'), home, env, args: ['threads', 'new', title] })
+          const created = yield* runNotre({ bundle: path.join(bundle, 'notre.mjs'), home, env, args: ['threads', 'new', title] })
           // Its first message: a thread nothing was sent in is an empty draft, folded away from the list's sections.
           const threadId = created.split('\n')[0]?.trim() ?? ''
-          yield* runMao({ bundle: path.join(bundle, 'mao.mjs'), home, env, args: ['threads', 'send', threadId, 'Plan the release.'] })
+          yield* runNotre({ bundle: path.join(bundle, 'notre.mjs'), home, env, args: ['threads', 'send', threadId, 'Plan the release.'] })
 
           const browser = yield* Effect.acquireRelease(
             Effect.promise(() => chromium.launch()),
@@ -262,7 +262,7 @@ describe('web: the owner’s browser on `mao serve`', () => {
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors: no refused read, no unhandled throw')
         }).pipe(Effect.scoped),
-      // Builds the whole web UI inside the CLI bundle, boots a real `mao serve`, signs in, opens a thread and drives
+      // Builds the whole web UI inside the CLI bundle, boots a real `notre serve`, signs in, opens a thread and drives
       // Settings and Activity at two viewports: cross-process work whose build takes the most time on a loaded machine
       // (measured 23-60 s when idle, and the shared checkout runs several agents' suites at once).
       420_000,

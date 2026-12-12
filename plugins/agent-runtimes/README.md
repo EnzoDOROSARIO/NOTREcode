@@ -83,7 +83,7 @@ CLI session). `resume` is the per-runtime switch; to start one new session witho
 
 Vibe's `auth` is `oidc` through the built-in (`agent-runtimes`), the subscription's browser login, which drops
 `MISTRAL_API_KEY` from the turn; `vibeRuntime()` called directly defaults to `cli`, which preserves the CLI's existing
-login and environment. An API-key login needs `cli`: `mao config set agent-runtimes.auth cli` (or
+login and environment. An API-key login needs `cli`: `notre config set agent-runtimes.auth cli` (or
 `vibeRuntime({ auth: 'cli' })`). For the subscription, sign in first with `VIBE_CLI_OIDC_ENABLED=1 vibe --setup` and
 choose browser sign-in.
 
@@ -143,7 +143,7 @@ same CLI session.
 ## The keeper: a CLI turn outlives its server
 
 A local CLI turn on an installation with a home (the built-in entry gives it one) runs under a keeper
-(`src/keeper/keeper-main.ts`; `mao __keeper` from a bundle or a binary), so `mao serve --restart` does not wait for it
+(`src/keeper/keeper-main.ts`; `notre __keeper` from a bundle or a binary), so `notre serve --restart` does not wait for it
 (plans/03-harness.md, zero-downtime restart):
 
 1. The turn starts one small detached process per run and hands it the CLI's command, directory and whole environment
@@ -172,7 +172,7 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
    the old server acknowledged without posting, publishing or recording anything (that rebuilds the session, the step
    count and the model), then applies the rest live. An interrupt (`agent.interrupt`, a stop that is not a handover)
    still stops the CLI through the keeper.
-5. Golden rule 13: a keeper is titled `mao keeper <run> for <home>`, exits once its CLI ended and a server said it is
+5. Golden rule 13: a keeper is titled `notre keeper <run> for <home>`, exits once its CLI ended and a server said it is
    done (after the turn's receipt), and stops its CLI and exits when no server attached for `keeperAttachTimeoutMs`; it removes its record and the
    directories the turn handed it (pictures, an instructions scope). The CLI ledger never records a keeper's CLI, so
    the next boot re-attaches to it rather than stopping it.
@@ -291,8 +291,8 @@ names `-p --output-format json` and the install command.
 **The key.** A turn runs only on an `api/commandcode` account from `@maocode/ai-accounts`:
 
 ```sh
-mao secrets set COMMAND_CODE_API_KEY            # the value stays in the installation
-mao accounts add --kind api --provider commandcode --secret secret:COMMAND_CODE_API_KEY
+notre secrets set COMMAND_CODE_API_KEY            # the value stays in the installation
+notre accounts add --kind api --provider commandcode --secret secret:COMMAND_CODE_API_KEY
 ```
 
 The runtime's own `agent.external.account` contribution leases that account (enabled, `host: local`, not already tried
@@ -361,8 +361,8 @@ the worker cannot report changes it never got to make — so those edits stay on
 
 **A silent remote turn says so.** A turn whose `fleet.exec` stream sends nothing for `agent-runtimes.remoteStallMs`
 (default 1 min) posts one `agent.remote-stall` notice to its thread per silence: "No output from <worker> for 1m: its CLI
-may be waiting on something, or the link to <worker> stalled. Check the worker with `mao fleet workers`, or stop the
-turn." The web, the TUI and `mao threads show` draw the same line. It only reports: the turn keeps running until it
+may be waiting on something, or the link to <worker> stalled. Check the worker with `notre fleet workers`, or stop the
+turn." The web, the TUI and `notre threads show` draw the same line. It only reports: the turn keeps running until it
 answers, is stopped, or hits `remoteTurnTimeoutMs`.
 
 ## Design decisions
@@ -388,8 +388,8 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
    reported. Codex reports tokens only.
 7. **The CLI owns its loop and approvals.** The runtime offers it no `approvalMode` and a nominal `maxSteps` (the CLI
    decides when to stop). Its own permission flags are what `args` is for. maocode's tools reach it through the MCP
-   gateway (`agent-runtimes.mcpGateway`, Claude Code and Codex): `mao mcp serve` with the turn's `MAO_THREAD_ID` and
-   `MAO_RUN_ID`, so each call runs in that thread, under the thread's own approval mode.
+   gateway (`agent-runtimes.mcpGateway`, Claude Code and Codex): `notre mcp serve` with the turn's `NOTRE_THREAD_ID` and
+   `NOTRE_RUN_ID`, so each call runs in that thread, under the thread's own approval mode.
 
 ## Tests
 
@@ -514,7 +514,7 @@ turn that had opened a new session would have posted a second marker with anothe
    before a crash is lost (streamed stdout lines could be forwarded to a live feed).
 4. **Resume failure is manual.** If the stored CLI session was deleted/expired, the turn fails with the CLI's stderr;
    there is no automatic fresh-session retry (which could duplicate work). Run the turn again with `freshSession: true`
-   (`mao ops run agent.run '{"threadId":"<id>","agent":"claude-code","freshSession":true,"wait":true}'`; without `wait` the one-shot `mao` process ends before the CLI starts): with nothing pending it
+   (`notre ops run agent.run '{"threadId":"<id>","agent":"claude-code","freshSession":true,"wait":true}'`; without `wait` the one-shot `notre` process ends before the CLI starts): with nothing pending it
    sends the thread's latest message again, and the next turn resumes the session it created.
 5. **Remote edits come back as a patch, not a merge.** The worker reports the files it changed (compared with the
    snapshot's manifest), and `fleet.exec` applies them three-way, with the manifest hash as the base: untouched paths are

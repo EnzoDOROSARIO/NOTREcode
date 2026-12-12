@@ -22,7 +22,7 @@ export const TeamOptions = Schema.Struct({
   commitTrailers: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        'Stamp `Maocode-Thread: mao://<installation key>/thread/<id>` on the commit a workspace snapshot or integrate writes, so a landed commit links back to its thread. Set false — or run with NOTRECODE_NO_TRAILERS=1 — to leave commits untagged.',
+        'Stamp `Maocode-Thread: notre://<installation key>/thread/<id>` on the commit a workspace snapshot or integrate writes, so a landed commit links back to its thread. Set false — or run with NOTRECODE_NO_TRAILERS=1 — to leave commits untagged.',
       default: true,
     }),
   ),

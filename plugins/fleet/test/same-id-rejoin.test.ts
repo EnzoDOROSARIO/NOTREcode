@@ -47,7 +47,7 @@ const joinWorker = (input: { readonly url: string; readonly token: string; reado
   })
 
 /**
- * The join a restarted worker makes: its own retry schedule, the way `mao worker join` comes back. A request to replace a
+ * The join a restarted worker makes: its own retry schedule, the way `notre worker join` comes back. A request to replace a
  * session that is still answering is refused, and the refusal is what a retry reads as "not yet"; nothing waits on a clock,
  * so the test states the product's rule (an id yields to the next connection) and its bound is the timeout.
  */

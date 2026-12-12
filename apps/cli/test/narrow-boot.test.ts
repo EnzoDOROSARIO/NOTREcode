@@ -45,7 +45,7 @@ const scratch = Effect.gen(function* () {
   return dirs
 })
 
-/** Boots the full runtime once and writes the command manifest, as `mao --help` does on a stale manifest. */
+/** Boots the full runtime once and writes the command manifest, as `notre --help` does on a stale manifest. */
 const writeManifest = withCliRuntime(({ kernel }) => exposedManifest.write(kernel))
 
 const builtinIds = (kernel: KernelShape) => Effect.map(kernel.invoke(runtimeInfo, {}), info => info.plugins.builtin)
@@ -73,7 +73,7 @@ describe('narrowed one-shot query boot', () => {
       const only = yield* bootSetOf('threads.list')
       assert.isDefined(only, 'the manifest records the entries of threads.list')
       assert.includeMembers([...(only ?? [])], ['threads', 'members', 'runs', 'plugin-manager'])
-      // `mao threads list` boots no capability (its exposure says `capabilities: []`).
+      // `notre threads list` boots no capability (its exposure says `capabilities: []`).
       const observe = ({ kernel }: { readonly kernel: KernelShape }) =>
         Effect.all({ ids: builtinIds(kernel), plan: Effect.flatMap(kernel.operation(threadsList.id), operation => kernel.explain(operation)) })
       const full = yield* withCliRuntime(observe, { capabilities: [] })

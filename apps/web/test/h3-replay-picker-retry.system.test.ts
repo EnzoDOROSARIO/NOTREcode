@@ -15,7 +15,7 @@ import { openSession, platform, seeVisible, type Viewport } from './dev-session.
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 
 /** The fixture as the picker receives it: a real file on disk, read by the browser's own `File.text`. */
-const fixturePath = Effect.map(Path.Path, path => path.join(import.meta.dirname, 'fixtures', 'replay', 'thread-turn.maoreplay'))
+const fixturePath = Effect.map(Path.Path, path => path.join(import.meta.dirname, 'fixtures', 'replay', 'thread-turn.notrereplay'))
 
 /** The recording's first waypoint: the state the player stands on once the second file lands. */
 const draft = '1/3 · UpdatedDraft'
@@ -54,7 +54,7 @@ describe('web: replay picker retry', () => {
           yield* seeVisible(page, '#replay-file-error')
           assert.strictEqual(
             yield* Effect.promise(() => page.locator('#replay-file-error').innerText()),
-            'thread-turn.maoreplay could not be read. Choose another .maoreplay file.',
+            'thread-turn.notrereplay could not be read. Choose another .notrereplay file.',
             'the failure names the file and the next step',
           )
           assert.strictEqual(yield* Effect.promise(() => page.locator('#replay-file-error').getAttribute('role')), 'alert')

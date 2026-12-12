@@ -34,7 +34,7 @@ const fixtureCli = [
   'echo "config:${CLAUDE_CONFIG_DIR:-unset}"',
   'echo "key:${ANTHROPIC_API_KEY:-unset}"',
   'echo "auth-token:${ANTHROPIC_AUTH_TOKEN:-unset}"',
-  'echo "given:${MAO_GIVEN:-unset}"',
+  'echo "given:${NOTRE_GIVEN:-unset}"',
   'echo "loader:${LD_PRELOAD:-unset}"',
   'echo "path:${PATH:-unset}"',
   'echo "marker:${NOTRECODE_FLEET_CLAUDE_PROFILE:-unset}"',
@@ -138,7 +138,7 @@ describe('fleet worker claude profile', () => {
                 // The selector is the opaque account id; everything around it is an override that must not reach the CLI.
                 env: {
                   [selectorVariable]: 'account-1',
-                  MAO_GIVEN: 'from-coordinator',
+                  NOTRE_GIVEN: 'from-coordinator',
                   PATH: '/coordinator/bin',
                   LD_PRELOAD: '/coordinator/loader.so',
                   ANTHROPIC_API_KEY: 'coordinator-key',
@@ -310,8 +310,8 @@ describe('fleet worker claude profile', () => {
               worker.kernel.stream(fleetExec, {
                 workerId: 'plain-1',
                 binary: process.execPath,
-                args: ['-e', 'console.log("given:" + process.env.MAO_GIVEN)'],
-                env: { MAO_GIVEN: 'plain' },
+                args: ['-e', 'console.log("given:" + process.env.NOTRE_GIVEN)'],
+                env: { NOTRE_GIVEN: 'plain' },
                 workspace: workspace.root,
                 timeoutMs: 10_000,
               }),

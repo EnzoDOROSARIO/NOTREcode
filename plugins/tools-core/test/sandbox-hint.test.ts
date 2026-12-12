@@ -3,7 +3,7 @@ import { memoryCapHint } from '../src/sandbox.ts'
 
 /**
  * The memory-cap hint is one line appended to a killed command's stderr, and its code spans are commands a person
- * copies: `mao config set tools.sandbox '<json>'` parses the value it is given. A sentence's full stop inside the span
+ * copies: `notre config set tools.sandbox '<json>'` parses the value it is given. A sentence's full stop inside the span
  * travels with the copy and makes the JSON invalid, so the span ends at the command and the sentence ends after it.
  */
 const spansOf = (hint: string) => [...hint.matchAll(/`([^`]+)`/gu)].map(match => match[1] ?? '')
@@ -30,9 +30,9 @@ describe('memory-cap hint', () => {
     assert.isTrue(hint.endsWith('`.'), 'the sentence keeps its full stop, outside the span')
   })
 
-  it('quotes the drop-cap command as the JSON `mao config set` accepts', () => {
+  it('quotes the drop-cap command as the JSON `notre config set` accepts', () => {
     const hint = memoryCapHint(64)
-    const drop = spansOf(hint).find(span => span.startsWith('mao config set tools.sandbox') && !span.includes('<n>'))
+    const drop = spansOf(hint).find(span => span.startsWith('notre config set tools.sandbox') && !span.includes('<n>'))
     assert.isDefined(drop, 'the hint names the command that drops the cap')
     assert.deepStrictEqual(parsed(valueOf(drop ?? '')), { mode: 'enforce' })
   })

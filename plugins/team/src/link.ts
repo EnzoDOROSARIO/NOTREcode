@@ -3,7 +3,7 @@ import { Option, Result, Schema } from 'effect'
 import { TeamFailure } from './contracts.ts'
 
 /**
- * A team link is what a teammate pastes to join: `mao://<owner key>/team/<uuid>?at=<owner url>`. The team id already
+ * A team link is what a teammate pastes to join: `notre://<owner key>/team/<uuid>?at=<owner url>`. The team id already
  * names the owner installation's key, so the link adds no secret; the `?at=` half says where that installation answers,
  * which is the one thing a key cannot carry. It is deliberately not a `ResourceId`: a resource id is the roster's name,
  * a link is a name plus a place to reach it.
@@ -13,7 +13,7 @@ import { TeamFailure } from './contracts.ts'
 const at = '?at='
 
 export interface ParsedTeamLink {
-  /** `mao://<owner key>/team/<uuid>`, as `team.list` shows it. */
+  /** `notre://<owner key>/team/<uuid>`, as `team.list` shows it. */
   readonly team: string
   /** Where the owning installation answers peer calls. */
   readonly url: string
@@ -23,7 +23,7 @@ const unreadable = (link: string, why: string) =>
   new TeamFailure({
     reason: 'invalid',
     message: `${why}: ${link}`,
-    hint: 'A team link looks like `mao://<owner key>/team/<id>?at=<url>`; ask a teammate to print it (`mao team link <team>`), or join the team with its owner url and an invite code (`mao team join <url> <code>`).',
+    hint: 'A team link looks like `notre://<owner key>/team/<id>?at=<url>`; ask a teammate to print it (`notre team link <team>`), or join the team with its owner url and an invite code (`notre team join <url> <code>`).',
   })
 
 export class TeamLink {

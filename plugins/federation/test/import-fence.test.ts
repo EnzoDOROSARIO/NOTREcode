@@ -40,7 +40,7 @@ describe.concurrent('federation: a hosting move whose import reply is lost', () 
     Effect.gen(function* () {
       const path = yield* Path.Path
       const fs = yield* FileSystem.FileSystem
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-import-fence-' })
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-import-fence-' })
       const pathOf = (name: string) => path.join(directory, `${name}.sqlite`)
       const reached = yield* Deferred.make<void>()
       const release = yield* Deferred.make<void>()

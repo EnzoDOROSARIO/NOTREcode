@@ -15,8 +15,8 @@ const Ids = Schema.Struct({
 
 /**
  * The session, in the order a person works: a space, one page, its body, a line appended, a read, the history, a search,
- * then a pin into a fresh thread and that thread's pins. Every spelling is the generated one (`mao help spaces`,
- * `mao help spaces page`), so this is also the proof that the operations reach the CLI.
+ * then a pin into a fresh thread and that thread's pins. Every spelling is the generated one (`notre help spaces`,
+ * `notre help spaces page`), so this is also the proof that the operations reach the CLI.
  */
 const session = (thread: string) =>
   [
@@ -49,30 +49,35 @@ describe('spaces: a CLI session', () => {
         yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ plugins: { builtin: { spaces: { enabled: true } } } }))
         const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NOTRECODE_OPEN: '0' }
         // A fresh process per call: the claim is that the session survives across them, in the home alone.
-        const mao = (args: ReadonlyArray<string>) =>
+        const notre = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
             const child = yield* spawner.spawn(ChildProcess.make(process.execPath, [entry, ...args], { env, extendEnv: true, killSignal: 'SIGKILL' }))
             const [stdout, stderr, code] = yield* Effect.all(
               [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
               { concurrency: 'unbounded' },
             )
-            if (Number(code) !== 0) return yield* Effect.fail(new Error(`mao ${args.join(' ')} exited ${Number(code)}: ${stderr}`))
+            if (Number(code) !== 0) return yield* Effect.fail(new Error(`notre ${args.join(' ')} exited ${Number(code)}: ${stderr}`))
             return stdout
           })
 
-        const thread = (yield* mao(['threads', 'new', 'Rollback run'])).trim()
+        const thread = (yield* notre(['threads', 'new', 'Rollback run'])).trim()
         const outputs: Array<{ readonly args: ReadonlyArray<string>; readonly stdout: string }> = []
-        for (const args of session(thread)) outputs.push({ args, stdout: yield* mao(args) })
+        for (const args of session(thread)) outputs.push({ args, stdout: yield* notre(args) })
 
         // The ids only a JSON answer names: the human output of a write or an append has no renderer, so its row carries
         // them, and a recorded session may not carry an id that changes per run.
         const get = ['spaces', 'get', '--space', 'ops', '--json']
-        const got = yield* mao(get)
+        const got = yield* notre(get)
         const ids = Schema.decodeUnknownSync(Ids)(JSON.parse(got))
         const [page] = ids.pages
         if (page === undefined) return yield* Effect.die(new Error('the space holds the page the session created'))
 
-        const recorded = [...outputs.flatMap(step => [`$ mao ${step.args.join(' ')}`, step.stdout.trimEnd(), '']), `$ mao ${get.join(' ')}`, got.trimEnd(), '']
+        const recorded = [
+          ...outputs.flatMap(step => [`$ notre ${step.args.join(' ')}`, step.stdout.trimEnd(), '']),
+          `$ notre ${get.join(' ')}`,
+          got.trimEnd(),
+          '',
+        ]
           .join('\n')
           .replaceAll(ids.space.id, '<space>')
           .replaceAll(page.id, '<page>')

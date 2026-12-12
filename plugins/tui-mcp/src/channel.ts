@@ -5,7 +5,7 @@ import { TuiUnavailable, tuiCallOp, tuiPairOp, tuiToolsOp } from './contracts.ts
 import { Policies } from './policy.ts'
 
 /**
- * One lease per running terminal. A terminal pairs on the connection that runs it (`mao tui` in-process, or a TUI
+ * One lease per running terminal. A terminal pairs on the connection that runs it (`notre tui` in-process, or a TUI
  * connected to a server), gets a random id and five minutes to live, and only that exact connection can poll or revoke
  * it. The lease is stamped with the kernel generation it was opened in, so a plugin reload ends it, and every call
  * re-checks the live session: a credential that narrowed, a different person or a dropped connection is refused, never
@@ -17,7 +17,7 @@ const ttlMillis = 5 * 60_000
 const maxTerminals = 8
 
 const hint =
-  'Run `mao tui` (or `mao tui --url <server>` for one on a server) and use the pairing id its status line shows. A terminal pairs only while it runs.'
+  'Run `notre tui` (or `notre tui --url <server>` for one on a server) and use the pairing id its status line shows. A terminal pairs only while it runs.'
 
 const unavailable = (message: string) => new TuiUnavailable({ message, hint })
 
@@ -66,7 +66,7 @@ interface Terminal {
 
 /**
  * The person at this terminal. A live authenticated session is checked for every call; the terminal's own process
- * (`mao tui`, `sdk.localConnection`) has no transport to authenticate against, so its invocation is the authority, and an
+ * (`notre tui`, `sdk.localConnection`) has no transport to authenticate against, so its invocation is the authority, and an
  * agent participant is refused either way: an agent asks to drive a terminal, it never becomes one.
  */
 const caller = (operation: string): Effect.Effect<Caller, TuiUnavailable> =>

@@ -74,7 +74,7 @@ export const CurrentInvocation = Context.Reference<Invocation>('maocode/CurrentI
 export const CallerGrant = Context.Reference<ReadonlySet<string> | undefined>('maocode/CallerGrant', { defaultValue: () => undefined })
 
 /**
- * Whether the caller is the installation's owner, as the server knows it: the credential `mao serve` minted, or a
+ * Whether the caller is the installation's owner, as the server knows it: the credential `notre serve` minted, or a
  * browser session speaking for the owner participant. The owner's own session is the person at this machine reached
  * over a transport, so a read that refuses "other participants' rows" to a restricted caller (Activity's decisions and
  * traces) still shows them. False for every other credential: a paired device, a guest or another token stays

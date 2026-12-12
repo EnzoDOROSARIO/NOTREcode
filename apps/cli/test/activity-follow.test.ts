@@ -10,7 +10,7 @@ import { TestClock } from 'effect/testing'
 import { runCliIn, scratch, startCli } from './harness.ts'
 
 /**
- * `mao activity -f` (plans/activity-log.md, lead decision 1): the timeline polled with a cursor (`at|id`), so the rows a
+ * `notre activity -f` (plans/activity-log.md, lead decision 1): the timeline polled with a cursor (`at|id`), so the rows a
  * reader already saw never print twice and a row that appears later prints once. The loop is driven by the test clock;
  * the last case proves the flag reaches the real CLI, which keeps running after its first page.
  */
@@ -24,14 +24,14 @@ const row = (at: number, over: Partial<ActivityEntry> = {}): ActivityEntry => ({
   detail: null,
   thread: null,
   project: null,
-  inspect: 'mao plugins history',
+  inspect: 'notre plugins history',
   ...over,
 })
 
 /** One page of the timeline, as `activity.list` answers it. */
 const page = (entries: ReadonlyArray<ActivityEntry>) => ({ entries, kinds: [{ kind: 'plugin', state: 'ok' as const, count: entries.length, message: null }] })
 
-describe('mao activity -f: the cursor', () => {
+describe('notre activity -f: the cursor', () => {
   it.effect('prints only the entries that appeared after the last one printed, once, on the test clock', () =>
     Effect.gen(function* () {
       const pages = yield* Ref.make([page([row(3), row(2)]), page([row(4), row(3), row(2)])])
@@ -92,16 +92,16 @@ describe('mao activity -f: the cursor', () => {
  * replaces the ISO stamp, the level only prints when it is louder than `info`, and the command is the whole one a reader
  * pastes — never cut, whatever the terminal.
  */
-describe('mao activity: one row', () => {
+describe('notre activity: one row', () => {
   const now = 1_700_000_000_000
 
   it('reads as how long ago, which kind, what happened, then the command that digs in', () => {
     const lines = rowLines({
-      entries: [row(now - 120_000, { kind: 'run', title: 'agent turn completed', inspect: 'mao runs show 6fa197dc' })],
+      entries: [row(now - 120_000, { kind: 'run', title: 'agent turn completed', inspect: 'notre runs show 6fa197dc' })],
       now,
       width: 80,
     })
-    assert.deepStrictEqual(lines, ['2m      run      agent turn completed  next: mao runs show 6fa197dc'])
+    assert.deepStrictEqual(lines, ['2m      run      agent turn completed  next: notre runs show 6fa197dc'])
   })
 
   it('prints the level only when it is warn or error, and then as the word a reader knows', () => {
@@ -114,7 +114,7 @@ describe('mao activity: one row', () => {
   })
 
   it('keeps a long title and the command whole inside 80 cells', () => {
-    const command = 'mao runs show 6fa197dc-0000-4000-8000-000000000000'
+    const command = 'notre runs show 6fa197dc-0000-4000-8000-000000000000'
     const lines = rowLines({
       entries: [row(now - 90_000_000, { kind: 'decision', title: '推奨モデルの切り替えを承認しました 🚀 そのまま続行します', inspect: command })],
       now,
@@ -127,7 +127,7 @@ describe('mao activity: one row', () => {
   it('an empty window says what is empty and names the one read that widens it', () => {
     assert.deepStrictEqual(emptyLines(), [
       'No activity in this window.',
-      'next: mao activity --since 7d — or narrow it to the sources that matter with `mao activity --kinds run,plugin`',
+      'next: notre activity --since 7d — or narrow it to the sources that matter with `notre activity --kinds run,plugin`',
     ])
   })
 })
@@ -139,7 +139,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
  * `activity.list`'s text is one declaration in `@maocode/activity/exposures`, which the CLI, the TUI and the palette all
  * read: an empty window says what it is and names the one command that widens it, rather than stopping the reader.
  */
-describe('mao activity: the empty window', () => {
+describe('notre activity: the empty window', () => {
   it.effect('names the next command in the declaration every channel reads', () =>
     Effect.gen(function* () {
       const declared = activityExposureEntries.find(entry => entry._tag === 'Tool' && entry.operation === 'activity.list')
@@ -148,7 +148,7 @@ describe('mao activity: the empty window', () => {
       if (rendered === undefined) return yield* Effect.die('activity.list declares no text rendering')
       const text = rendered.lines.map(line => line.text).join('\n')
       assert.include(text, 'No activity in this window.')
-      assert.include(text, 'mao activity --since 7d', 'an empty timeline names how to widen the window')
+      assert.include(text, 'notre activity --since 7d', 'an empty timeline names how to widen the window')
       assert.include(text, '--kinds', 'and how to narrow it to the sources that matter')
     }),
   )
@@ -160,7 +160,7 @@ describe('mao activity: the empty window', () => {
       const rendered = renderOutput({ spec, output: page([row(1_700_000_000_000, { title: 'timekeeper active' })]) })
       if (rendered === undefined) return yield* Effect.die('activity.list declares no text rendering')
       const text = rendered.lines.map(line => line.text).join('\n')
-      assert.include(text, 'plugin    timekeeper active  next: mao plugins history', 'the row ends with the command')
+      assert.include(text, 'plugin    timekeeper active  next: notre plugins history', 'the row ends with the command')
       assert.notInclude(text, 'info', 'an info row says nothing about its level')
     }),
   )
@@ -173,7 +173,7 @@ import { Effect } from 'effect'
 export default definePlugin({ id: 'timekeeper', version: '1.0.0', setup: Effect.succeed([]) })
 `
 
-describe('mao activity -f: the CLI', () => {
+describe('notre activity -f: the CLI', () => {
   live(
     'prints its first page, then keeps following instead of exiting',
     () =>
@@ -193,7 +193,7 @@ describe('mao activity -f: the CLI', () => {
         const follow = yield* startCli({ home, project: dirs.project, args: ['activity', '-f', '--interval', '50', '--since', '2h', '--kinds', 'plugin'] })
         const first = yield* follow.nextLine
         assert.include(first, 'timekeeper active', 'the first page is the timeline that already exists')
-        assert.include(first, 'next: mao plugins history', 'the row itself names the command that digs in')
+        assert.include(first, 'next: notre plugins history', 'the row itself names the command that digs in')
         // Still running: `stop` is what ends it, exactly like Ctrl-C on a tail.
         const stopped = yield* follow.stop
         assert.strictEqual(stopped.stderr.trim(), '', 'the row is the whole answer, so stderr carries no second hint')

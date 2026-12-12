@@ -190,7 +190,7 @@ describe.concurrent('usage', () => {
           byModel.map(group => group.key),
           ['scripted/default'],
         )
-        // `mao usage` defaults to the participant, and the turn's model calls run as the agent participant.
+        // `notre usage` defaults to the participant, and the turn's model calls run as the agent participant.
         const byParticipant = usageGroups((yield* run(['usage', '--json'])).stdout)
         assert.deepStrictEqual(
           byParticipant.map(group => group.key),
@@ -240,7 +240,7 @@ describe.concurrent('decisions', () => {
         assert.include(repl.output, 'Ask: fs.write')
         assert.include(repl.output, '\tfs.write\t')
 
-        // The runtime persists verdicts: a fresh `mao decisions` lists the REPL's ask.
+        // The runtime persists verdicts: a fresh `notre decisions` lists the REPL's ask.
         const later = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['decisions'] })
         assert.include(later.stdout, 'Ask: fs.write')
       }),
@@ -309,7 +309,7 @@ describe.concurrent('runs list, kinds and control', () => {
         const failedChat = yield* run(['chat', 'new', 'fails once', '--yes'], failing)
         assert.isFalse(failedChat.success)
         // A server failure asked nobody for approval: the hint names the run and its reason, never "asks for approval again".
-        assert.include(failedChat.output, 'mao runs show')
+        assert.include(failedChat.output, 'notre runs show')
         assert.notInclude(failedChat.output, 'asks for approval again')
         const [failed] = parse<ReadonlyArray<{ runId: string; state: string }>>((yield* run(['runs', 'list', '--json'], {})).stdout)
         assert.strictEqual(failed?.state, 'failed')

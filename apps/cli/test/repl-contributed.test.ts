@@ -11,7 +11,7 @@ import { scratch } from './harness.ts'
 /**
  * A plugin adds a REPL slash command the way it adds one to the web composer: a `ComposerCommand` (ownership-round-2 S3).
  * A name the REPL does not own itself is looked up in `ui.contributions` before it is read as a table command. It runs
- * its operation (`run`, or `terminal` where `run` drives the page) as that operation's `mao` command: the words after
+ * its operation (`run`, or `terminal` where `run` drives the page) as that operation's `notre` command: the words after
  * the name are that command's flags and arguments over the declared input, and `opens` moves the session to the thread
  * the answer names.
  */
@@ -64,7 +64,7 @@ const calls: ReplCalls = {
 
 describe('REPL slash commands plugins contribute', () => {
   it.live(
-    'runs each through its operation’s mao grammar, moves to the thread it opens, and says what it cannot do',
+    'runs each through its operation’s notre grammar, moves to the thread it opens, and says what it cannot do',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -97,7 +97,7 @@ describe('REPL slash commands plugins contribute', () => {
         const text = yield* output.text
         // `/fork` acts on a thread and none is open: nothing runs.
         assert.include(text, '/fork acts on a thread')
-        // `/inbox --status all`: `mao inbox list`'s own flag over the declared input.
+        // `/inbox --status all`: `notre inbox list`'s own flag over the declared input.
         const [inbox, spawn, lost] = calls_
         assert.deepStrictEqual(inbox?.command.path, ['inbox', 'list'])
         assert.strictEqual(inbox?.input, '{"status":"unread"}')
@@ -109,7 +109,7 @@ describe('REPL slash commands plugins contribute', () => {
         // `/lost` ran, but its answer has no thread where `opens` says: a typed error with the way out.
         assert.strictEqual(lost?.command.exposed.operation, 'threads.create')
         assert.include(text, 'its answer has no thread at thread.id')
-        assert.include(text, 'mao threads list')
+        assert.include(text, 'notre threads list')
         assert.strictEqual(calls_.length, 3)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
     20_000,

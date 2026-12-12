@@ -41,31 +41,31 @@ const pinRefusal = (provider: string, view: AccountView): PinRefusal | null => {
     return {
       reason: 'missing-account',
       message: `account ${account.id} lives on worker ${account.host}, not on this installation: its key is never resolved here`,
-      hint: `Pin a local account for ${provider} (mao accounts list shows the host of each one), or run this call on ${account.host} where that account's key lives.`,
+      hint: `Pin a local account for ${provider} (notre accounts list shows the host of each one), or run this call on ${account.host} where that account's key lives.`,
     }
   if (account.provider !== provider)
     return {
       reason: 'missing-account',
       message: `account ${account.id} is managed for provider ${account.provider ?? 'none'}, not ${provider}`,
-      hint: `Pin an account that pays for ${provider}; mao accounts list shows the provider of each one.`,
+      hint: `Pin an account that pays for ${provider}; notre accounts list shows the provider of each one.`,
     }
   if (!account.enabled)
     return {
       reason: 'missing-account',
       message: `account ${account.id} is disabled`,
-      hint: `Enable it with mao accounts enable ${account.id}, then retry, or pin another account.`,
+      hint: `Enable it with notre accounts enable ${account.id}, then retry, or pin another account.`,
     }
   if (view.auth?.state === 'unauthenticated')
     return {
       reason: 'auth',
       message: `account ${account.id} is signed out: ${view.auth.detail}`,
-      hint: `Sign it in again with mao accounts login ${account.id}, then retry, or pin another account.`,
+      hint: `Sign it in again with notre accounts login ${account.id}, then retry, or pin another account.`,
     }
   if (view.quota?.exhausted === true)
     return {
       reason: 'quota',
       message: `account ${account.id} is spent${view.quota.reason === null ? '' : `: ${view.quota.reason}`}`,
-      hint: 'Wait for the plan window to reset, pin another account, or check mao accounts list. A pinned account is never retried as another.',
+      hint: 'Wait for the plan window to reset, pin another account, or check notre accounts list. A pinned account is never retried as another.',
     }
   return null
 }
@@ -86,7 +86,7 @@ const managedView = (request: ModelRequest, account: string) =>
             provider: providerOf(request.model),
             reason: 'missing-account',
             message: `could not read the accounts ai-accounts manages (${error._tag}); not routing the pinned account ${account} on a guess`,
-            hint: 'Check that ai-accounts can read its store (mao accounts list), then retry.',
+            hint: 'Check that ai-accounts can read its store (notre accounts list), then retry.',
           }),
       ),
     ),

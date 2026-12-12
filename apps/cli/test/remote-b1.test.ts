@@ -2,13 +2,13 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { scratch, runCliIn } from './harness.ts'
-import { mao, parityRecorder, remoteParity } from './parity.ts'
+import { notre, parityRecorder, remoteParity } from './parity.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
 /**
- * One config file for both cases: `mao federation id` is an installation identity command, and with federation off it
+ * One config file for both cases: `notre federation id` is an installation identity command, and with federation off it
  * explains how to turn it on instead of printing the did:key. One built-in setting is written, so the scoped
  * `config get` baseline prints a modified row (`*`) beside its defaults. The parity server merges its own `server`
  * section into it.
@@ -53,7 +53,7 @@ const cases: ReadonlyArray<{ readonly name: string; readonly args: ReadonlyArray
 ]
 
 /**
- * The same cases after `mao config set server.port 8081`: a modified setting is where the diff, the one-key detail and
+ * The same cases after `notre config set server.port 8081`: a modified setting is where the diff, the one-key detail and
  * the unset reset print their extra lines, so the baseline covers both states. The one-key detail prints the layer's
  * file, inside the temp home, in a row it wraps at the terminal width (`printsRoot`).
  */
@@ -75,10 +75,10 @@ describe('B1 config and usage commands keep their hand-written output', () => {
         const check = parity.check
         for (const each of cases) yield* check(each.name, each.args)
         // `federation id` prints the did:key this home generated, so the transcript cannot be a baseline: its shape is.
-        const identity = yield* mao(dirs, ['federation', 'id'])
+        const identity = yield* notre(dirs, ['federation', 'id'])
         assert.isTrue(identity.success, identity.output)
         assert.match(identity.stdout, /^did:key:[A-Za-z0-9]+\nhttp:\/\//u)
-        const written = yield* mao(dirs, ['config', 'set', 'server.port', '8081'])
+        const written = yield* notre(dirs, ['config', 'set', 'server.port', '8081'])
         assert.isTrue(written.success, written.output)
         for (const each of afterWrite) yield* check(each.name, each.args, {}, { printsRoot: each.printsRoot === true })
         assert.deepStrictEqual(parity.mismatches, [])
@@ -128,7 +128,7 @@ describe('B1 config and usage commands print the same with --remote-url', () => 
 
         // A write really happens on the server: this home sets a setting, the remote unset resets it there. (`tui.mouse`,
         // not `server.port`: a live-applying port setting would make the running server rebind mid-test.)
-        assert.isTrue((yield* mao(dirs, ['config', 'set', 'tui.mouse', 'false'])).success)
+        assert.isTrue((yield* notre(dirs, ['config', 'set', 'tui.mouse', 'false'])).success)
         const remoteUnset = yield* missing(['config', 'unset', 'tui.mouse', '--remote-url', parity.url])
         assert.isTrue(remoteUnset.success, remoteUnset.output)
         assert.include(remoteUnset.stdout, 'tui.mouse reset: false')
@@ -136,7 +136,7 @@ describe('B1 config and usage commands print the same with --remote-url', () => 
         assert.include(reset.stdout, '"value": true')
         assert.include(reset.stdout, '"modified": false')
       }),
-    // `mao serve` plus two full CLI profiles for each case, all booting the whole installation in this process.
+    // `notre serve` plus two full CLI profiles for each case, all booting the whole installation in this process.
     120_000,
   )
 })

@@ -2,7 +2,7 @@ import { UiSource } from '@maocode/webmcp/ui-source'
 import type { Plugin } from 'vite'
 
 /**
- * Dev server only: every Effect UI element builder (`h.div`, `h.button`, …) gets `data-mao-source="<path>:<line>"` and
+ * Dev server only: every Effect UI element builder (`h.div`, `h.button`, …) gets `data-notre-source="<path>:<line>"` and
  * the `Html.component` name defined around it, so a picked element names the file an agent edits (plans/work/
  * visual-editing.md V3). Effect UI exposes no DOM ↔ instance link, so the definition site is stamped, as React's
  * `_debugSource`, LocatorJS and `vite-plugin-vue-inspector` do. `apply: 'serve'`: a build never runs it.

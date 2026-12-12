@@ -198,7 +198,7 @@ describe('settings plan', () => {
     ])
     const unsupported = itemsOf(settings, { ...emptyCurrent, rules: new Map() }).find(item => item.name === 'claude: NotARule(x)')
     assert.deepInclude(unsupported, { status: 'unsupported', operation: null, input: null })
-    assert.include(unsupported?.reason ?? '', 'mao policies save')
+    assert.include(unsupported?.reason ?? '', 'notre policies save')
   })
 
   it('reports allow and ask entries unsupported: maocode has no allowlist', () => {
@@ -319,7 +319,7 @@ const withKernel = <A, E>(
       const config = yield* loadConfig({ project: null })
       const trust = yield* makeProjectTrust({ home, policy: { default: 'ask', reaskOnChange: true } }).pipe(Effect.provide(Digest.layerWebCrypto))
       const services = Layer.mergeAll(
-        SqlitePlatform.node({ filename: path.join(root, 'mao.db') }),
+        SqlitePlatform.node({ filename: path.join(root, 'notre.db') }),
         NodeServices.layer,
         layerEnvSecrets(),
         Layer.succeed(RuntimeConfig, config),

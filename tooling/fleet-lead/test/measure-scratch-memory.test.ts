@@ -36,11 +36,11 @@ const rollupFile = (row: { rssKb: number; pssKb: number }) =>
   [`Rss:              ${row.rssKb} kB`, `Pss:              ${row.pssKb} kB`, 'Swap:             0 kB'].join('\n')
 
 /** The root the harness recorded, its three descendants, and a process with an identical name that it does not own. */
-const daemon = { pid: 4100, ppid: 1, startTime: 918_273, name: 'mao serve' }
+const daemon = { pid: 4100, ppid: 1, startTime: 918_273, name: 'notre serve' }
 const child = { pid: 4101, ppid: 4100, startTime: 918_300, name: 'node' }
 const vanished = { pid: 4102, ppid: 4100, startTime: 918_310, name: 'sh' }
 const withheld = { pid: 4103, ppid: 4100, startTime: 918_320, name: 'esbuild' }
-const outsider = { pid: 4200, ppid: 1, startTime: 900_000, name: 'mao serve' }
+const outsider = { pid: 4200, ppid: 1, startTime: 900_000, name: 'notre serve' }
 
 /**
  * The requirement, asserted where it is real: `sample` takes a value, so the filesystem it reads through must be in its

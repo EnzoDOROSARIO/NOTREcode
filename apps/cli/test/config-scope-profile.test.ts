@@ -4,7 +4,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { recordOutput, runCliIn, scratch } from './harness.ts'
 
 it.live(
-  'mao config set names the profile that masks an installation write, and without a scope writes the profile that sets the key',
+  'notre config set names the profile that masks an installation write, and without a scope writes the profile that sets the key',
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -16,24 +16,24 @@ it.live(
         JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'alex', config: { plugins: { builtin: { backlog: { enabled: true } } } } }),
       )
       yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ profile: { default: 'alex' } }))
-      const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+      const notre = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
-      const masked = yield* mao(['config', 'set', 'backlog.enabled', 'false', '--scope', 'installation'])
+      const masked = yield* notre(['config', 'set', 'backlog.enabled', 'false', '--scope', 'installation'])
       assert.isTrue(masked.success, masked.output)
       assert.include(masked.stderr, 'the alex profile sets it to true, which wins')
       assert.notInclude(masked.stderr, 'effective value is')
-      const there = yield* mao(['config', 'set', 'backlog.enabled', 'false'])
+      const there = yield* notre(['config', 'set', 'backlog.enabled', 'false'])
       assert.isTrue(there.success, there.output)
       assert.include(there.stdout, `[profile: ${path.join(dirs.home, 'profiles', 'alex.json')}]`)
-      const effective = yield* mao(['config', 'get', 'backlog.enabled'])
+      const effective = yield* notre(['config', 'get', 'backlog.enabled'])
       assert.include(effective.stdout, 'false')
-      const undone = yield* mao(['config', 'undo'])
+      const undone = yield* notre(['config', 'undo'])
       assert.isTrue(undone.success, undone.output)
       assert.include(undone.stdout, `backlog.enabled = true  [profile: ${path.join(dirs.home, 'profiles', 'alex.json')}]`)
 
       yield* recordOutput({
         name: 'config-scope-profile',
-        command: 'mao config set backlog.enabled false --scope installation && mao config set backlog.enabled false && mao config undo',
+        command: 'notre config set backlog.enabled false --scope installation && notre config set backlog.enabled false && notre config undo',
         text: `${masked.output}${there.output}${undone.output}`,
         replace: [[dirs.root, '<tmp>']],
       })

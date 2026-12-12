@@ -33,7 +33,7 @@ export const namespaceOf = (home: string): Effect.Effect<string, never, Path.Pat
 /**
  * Every backend this platform has, in lookup order: the OS keyring first (`keychain` on macOS, `secret-service` on
  * Linux, the Credential Manager row on Windows), then the plain file store every platform has. A platform's keyring
- * that cannot be read reports why, and the chain then falls back to the file, which `mao secrets set` names in its
+ * that cannot be read reports why, and the chain then falls back to the file, which `notre secrets set` names in its
  * output.
  */
 export const defaultBackends = (options: {

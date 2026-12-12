@@ -134,9 +134,9 @@ describe('a paired device deciding a browser sign-in', () => {
           assert.isFalse((yield* client.invoke(devicesSelf, {})).approve)
           const { created, pending } = yield* waitingBrowser(kernel)
           const outcome = yield* Effect.result(client.invoke(webApproveAccess, { id: pending.id }))
-          // The refusal names the recovery path: the owner pairs the device with `mao pair --approve`, or decides here.
+          // The refusal names the recovery path: the owner pairs the device with `notre pair --approve`, or decides here.
           assert.strictEqual(outcome._tag, 'Failure', 'a browser sign-in is an approval a device without --approve cannot make')
-          assert.include(JSON.stringify(outcome), 'mao pair --approve')
+          assert.include(JSON.stringify(outcome), 'notre pair --approve')
           // The browser still waits for a person, and no session exists for anyone.
           assert.strictEqual((yield* kernel.invoke(webRequestStatus, { requestId: created.requestId }))._tag, 'Pending')
           assert.deepStrictEqual(yield* sessions(kernel), [])

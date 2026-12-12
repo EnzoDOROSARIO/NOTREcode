@@ -6,9 +6,9 @@ A child conversation about the current thread: it reads that thread's transcript
 
 ## Use cases
 
-1. **Ask about a long thread without derailing it**: `mao threads side ask <thread> "where should I look?"` puts the question and a bounded transcript into the side thread, and the answer stays there; the parent gains no message.
+1. **Ask about a long thread without derailing it**: `notre threads side ask <thread> "where should I look?"` puts the question and a bounded transcript into the side thread, and the answer stays there; the parent gains no message.
 2. **Check a suspicion first**: open the panel, put a question that would be noise in the thread, and read the answer beside the thread you are reading.
-3. **Keep one answer**: `mao threads side promote <thread> <message>` copies that answer into the thread as a note, attributed to whoever promoted it and marked `side-chat.note`.
+3. **Keep one answer**: `notre threads side promote <thread> <message>` copies that answer into the thread as a note, attributed to whoever promoted it and marked `side-chat.note`.
 
 ## Key settings
 

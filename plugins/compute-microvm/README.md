@@ -16,7 +16,7 @@ A host is this machine (`transport: "local"`) or one reached over ssh through th
 | `docker`       | docker, `image`, and the opt-in `allowPlainDocker: true`                                                                                                  | container (shared kernel) — **WEAK ISOLATION** warning                                  | same                                                 | no                    |
 
 The choice is on the machine: `compute.get` shows `isolation { kind, via, warning }`; a fallback below a microVM says
-why in `warning`, naming what each skipped engine lacks. `mao compute microvm probe` (operation
+why in `warning`, naming what each skipped engine lacks. `notre compute microvm probe` (operation
 `compute.microvm.probe`, a read-only query on every channel) shows per host: OS, KVM, the engine it would use, its
 isolation and whether it can fork.
 
@@ -52,15 +52,15 @@ isolation and whether it can fork.
       `compute-microvm.warm-pool`, closed by the next successful refill) and only meaning the next fork branches cold.
       Releasing the source waits for its running refill, then deletes its pool.
 3. `compute.microvm.probe { host? }` — what each host offers and what each engine still needs. Agent tool, MCP tool,
-   `mao compute microvm probe`, palette action.
+   `notre compute microvm probe`, palette action.
 4. `compute.microvm.image.build { host?, recipe?, rebuild? }` — an ext4 rootfs for Firecracker, built on a host
    (default: the first) under `<homeRoot>/images/<hash>.ext4`: busybox and Node from the host (with the shared
    libraries `ldd` lists), the fleet worker bundled with rolldown (or `workerBundle`) as `/opt/maocode/worker.mjs`
-   behind a `mao` wrapper, the guest init as `/sbin/init`, and the recipe's `files`. The hash covers every input
+   behind a `notre` wrapper, the guest init as `/sbin/init`, and the recipe's `files`. The hash covers every input
    (recipe, worker bundle, guest init, the host's busybox, Node and libraries, the mke2fs version); an image with that
    hash is reused (`cached: true`) unless `rebuild`. Reproducible byte for byte: fixed umask, `SOURCE_DATE_EPOCH` and
    `E2FSPROGS_FAKE_TIME`, filesystem UUID and hash seed from the hash, system directories first on PATH. The answer
-   names the path to set as the host's `rootfsImage`. Agent tool, MCP tool, `mao compute microvm image build`,
+   names the path to set as the host's `rootfsImage`. Agent tool, MCP tool, `notre compute microvm image build`,
    palette action ([recorded](../../apps/cli/artifacts/compute-microvm-image.txt)).
 
 ## Configuration
@@ -81,10 +81,10 @@ isolation and whether it can fork.
             "target": "pi@worker-c.example",
             "kernelImage": "/var/lib/maocode/vmlinux",
             "rootfsImage": "/var/lib/maocode/rootfs.ext4",
-            "image": "ghcr.io/me/mao-worker:1",
+            "image": "ghcr.io/me/notre-worker:1",
             "costMicrosPerHour": 2000
           },
-          { "name": "mac", "transport": "local", "binaries": { "smolvm": "/opt/smolvm/smolvm" }, "image": "ghcr.io/me/mao-worker:1" }
+          { "name": "mac", "transport": "local", "binaries": { "smolvm": "/opt/smolvm/smolvm" }, "image": "ghcr.io/me/notre-worker:1" }
         ]
       }
     }
@@ -117,9 +117,9 @@ The same microVM class on someone else's hardware: one libkrun microVM on
       "microvmCloud": {
         "enabled": true,
         "msb": "/usr/local/bin/msb",
-        "image": "ghcr.io/me/mao-worker@sha256:<64 hex>",
+        "image": "ghcr.io/me/notre-worker@sha256:<64 hex>",
         "apiKey": "secret:MSB_API_KEY",
-        "coordinatorUrl": "wss://mao.example.com/fleet"
+        "coordinatorUrl": "wss://notre.example.com/fleet"
       }
     }
   }
@@ -131,7 +131,7 @@ hint; no child runs, so a bad setting cannot spend anything):
 
 1. `msb` is an **absolute** path to the pinned 0.8.x release — never looked up on PATH, never installed or upgraded here.
    `create` and `start` read `msb --version` and refuse another release.
-2. `image` is an OCI **digest**, `repository@sha256:<64 hex>`, and carries the worker at `/usr/local/bin/mao`. A tag is
+2. `image` is an OCI **digest**, `repository@sha256:<64 hex>`, and carries the worker at `/usr/local/bin/notre`. A tag is
    refused: it can move under the machine between two provisions.
 3. `apiKey` is a `secret:ALIAS` (default `secret:MSB_API_KEY`) resolved **per operation** into the CLI child's
    environment and nowhere else. The child runs with `extendEnv: false` and its own `MSB_HOME`, so no global profile,
@@ -145,7 +145,7 @@ Every call carries `--remote`, so nothing can quietly boot locally. `create` rec
 when `msb inspect --remote` shows the handle label `maocode.compute` equal to this machine id — never a stranger's, and
 never by replacing one (`--replace` is not used). It then runs `create` from the pinned digest and launches the worker
 with `exec --remote --stream --no-tty` on that name, through a fixed wrapper: one shell reads **one token from its
-stdin**, exports it, and execs the quoted argv `/usr/local/bin/mao worker join <coordinatorUrl> --id … --home … --slots
+stdin**, exports it, and execs the quoted argv `/usr/local/bin/notre worker join <coordinatorUrl> --id … --home … --slots
 … --tools …`. No token argument, no token file, no API key on any argv. That `exec` child lives in the plugin's scope:
 it dies with the plugin, and an exit before the worker enrolls is reported to `health.list` instead of only becoming an
 enrollment timeout. Enrollment itself stays the compute plugin's await.
@@ -165,7 +165,7 @@ against Microsandbox's cloud. It stays unproved until the owner:
 
 1. opts in to the spend and supplies `MSB_API_KEY` as a secret on the server;
 2. supplies the pinned `msb` 0.8.x binary and a pinned worker image reachable from the cloud with
-   `/usr/local/bin/mao` in it;
+   `/usr/local/bin/notre` in it;
 3. sees one real remote microVM join, run work and disappear remotely (and pays for it, so it is a deliberate run, not a
    periodic check).
 
@@ -176,11 +176,11 @@ Until then it is a provider an installation must switch on with all of the above
 1. Firecracker (and `jailer`) from the [release archives](https://github.com/firecracker-microvm/firecracker/releases)
    on PATH or in `binaries.firecracker`; the ssh user can open `/dev/kvm` (the `kvm` group or an ACL).
 2. A guest kernel (`vmlinux`; Firecracker's CI kernels work, `CONFIG_IP_PNP` configures eth0 from the boot arguments)
-   and an ext4 rootfs with `mao` (or a `mao` wrapper around Node + the bundled worker) and
+   and an ext4 rootfs with `notre` (or a `notre` wrapper around Node + the bundled worker) and
    [`guest/maocode-guest-init.sh`](guest/maocode-guest-init.sh) as `/sbin/init`: as PID 1 it mounts what it needs,
    reads the enrollment from MMDS V2 (with curl, or one long-running Node `fetch` loop on a busybox-only rootfs),
-   starts `mao worker join` and keeps watching MMDS (every second) for a new document, as a restored copy gets.
-   `mao compute microvm image build` makes such a rootfs (no root needed: `mke2fs -d`); the CP6 check boots one it
+   starts `notre worker join` and keeps watching MMDS (every second) for a new document, as a restored copy gets.
+   `notre compute microvm image build` makes such a rootfs (no root needed: `mke2fs -d`); the CP6 check boots one it
    built on the Pi (CP7).
 3. Network, one of:
    1. **sudo** — passwordless `sudo` for `ip`, `iptables`, `sysctl` (and `jailer`, `kill`, `rm` when jailed). Each
@@ -241,12 +241,12 @@ Until then it is a provider an installation must switch on with all of the above
    restore start (load paused → MMDS → resume, token once); smolvm pool claim (no refill in the fork), refill and batch
    scripts; unconfigured provider and probe fail with hints. Mutation check: making `allowPlainDocker` default to true
    again turns the refusal test red.
-2. `test/guest-init.system.test.ts`: the real guest init outside a VM (fake `curl` serving MMDS from files, fake `mao`
+2. `test/guest-init.system.test.ts`: the real guest init outside a VM (fake `curl` serving MMDS from files, fake `notre`
    and `ip`): starts the worker with the document's token; a new document stops it, moves eth0 to the given address
    and starts the new machine's worker.
 3. `test/image.system.test.ts` (real mke2fs: `NOTRECODE_MKE2FS_PATH`, /sbin or /usr/sbin, else skipped with a log
    line): build, cached by content hash, `rebuild` gives the same sha256, a changed file gives a new hash, `debugfs`
-   reads the init, the `mao` wrapper, the recipe file and the worker back. Mutation check: without the fixed time
+   reads the init, the `notre` wrapper, the recipe file and the worker back. Mutation check: without the fixed time
    variables (and with `SOURCE_DATE_EPOCH` unset in the caller) the rebuilt sha256 differs and the test is red.
 4. `plugins/compute/test/microvm.system.test.ts` (fake hosts behind a fake ssh, real worker processes, 5): Firecracker
    (fake `firecracker` plays the guest) provision → `fleet.run` → release with tap/NAT/slot removed and the cost in
@@ -284,7 +284,7 @@ Until then it is a provider an installation must switch on with all of the above
    results written to `verification/results/`, machine-local).
 
 9. `test/cloud-adapter.system.test.ts` (the managed backend, `microvm-cloud`; a scoped `msb` fixture that records
-   every argv and plays the sandbox, and a **real** `@maocode/fleet/worker-main` behind the image's `mao`): an
+   every argv and plays the sandbox, and a **real** `@maocode/fleet/worker-main` behind the image's `notre`): an
    installation with no secret resolver, a bare-name `msb`, a floating tag or no `coordinatorUrl` is refused with the
    setting named and starts no child at all; the lifecycle argv is pinned (create by name from the digest,
    `exec --remote --stream --no-tty` with the launch wrapper, `stop`/`rm` by exact name, never `--label`); and one
@@ -298,8 +298,8 @@ Recorded CLI output (`NOTRECODE_SCREENSHOTS=1`): [compute-microvm-session.txt](.
 [compute-microvm-fork.txt](../../apps/cli/artifacts/compute-microvm-fork.txt),
 [compute-microvm-probe-real.txt](../../apps/cli/artifacts/compute-microvm-probe-real.txt),
 [compute-microvm-image.txt](../../apps/cli/artifacts/compute-microvm-image.txt) — render specs over real
-in-process sessions, like the compute plugin's (plans/17 CP4). `mao compute microvm image build` is generated from the
-exposure once the runtime loads the plugin (`mao ops exposed --refresh`), like `microvm probe`.
+in-process sessions, like the compute plugin's (plans/17 CP4). `notre compute microvm image build` is generated from the
+exposure once the runtime loads the plugin (`notre ops exposed --refresh`), like `microvm probe`.
 
 ## Open
 

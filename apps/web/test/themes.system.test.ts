@@ -89,9 +89,9 @@ describe('Settings › Appearance themes', () => {
           // Koi Pond in light: its colours at once, its picture behind the conversation, nothing moving.
           yield* Effect.promise(() => page.locator(`${panel} [data-theme-mode="light"]`).click())
           yield* pick(page, 'koi-pond')
-          yield* seePainted(page, '--mao-color-bg', expected('koi-pond', 'light').bg)
-          yield* seePainted(page, '--mao-color-fg-subtle', expected('koi-pond', 'light')['fg-subtle'])
-          yield* seeAttached(page, '#mao-theme-decoration [data-theme-scene="koi-pond"]')
+          yield* seePainted(page, '--notre-color-bg', expected('koi-pond', 'light').bg)
+          yield* seePainted(page, '--notre-color-fg-subtle', expected('koi-pond', 'light')['fg-subtle'])
+          yield* seeAttached(page, '#notre-theme-decoration [data-theme-scene="koi-pond"]')
           yield* seeAttached(page, 'html[data-decorated]')
           yield* Effect.promise(() => page.locator(`${panel} [data-theme-name="koi-pond"]`).scrollIntoViewIfNeeded())
           yield* Effect.promise(() => page.mouse.move(0, 0))
@@ -119,8 +119,8 @@ describe('Settings › Appearance themes', () => {
           // Night Reef in dark: its scene at rest (its reduced-motion rules applied always) while Motion is off.
           yield* Effect.promise(() => page.locator(`${panel} [data-theme-mode="dark"]`).click())
           yield* pick(page, 'night-reef')
-          yield* seePainted(page, '--mao-color-bg', expected('night-reef', 'dark').bg)
-          yield* seeAttached(page, '#mao-theme-decoration img[data-theme-scene="night-reef"][src*="%40media%20all"]')
+          yield* seePainted(page, '--notre-color-bg', expected('night-reef', 'dark').bg)
+          yield* seeAttached(page, '#notre-theme-decoration img[data-theme-scene="night-reef"][src*="%40media%20all"]')
           yield* Effect.promise(() => page.mouse.move(0, 0))
           yield* Effect.promise(() => page.locator('[role="tab"]:has-text("New thread")').first().click())
           yield* seeVisible(page, '[data-thread-panel]', 20_000)
@@ -146,7 +146,7 @@ describe('Settings › Appearance themes', () => {
           yield* Effect.promise(() => page.waitForFunction(() => localStorage.getItem('maocode.theme')?.includes('"fps":15') === true))
           yield* Effect.promise(() => page.locator(`${panel} #setting-web-theme--motion`).scrollIntoViewIfNeeded())
           yield* shoot('03b-motion-frame-rate')
-          yield* seeAttached(page, '#mao-theme-decoration img[data-theme-scene="night-reef"][src*="%40media%20all"]')
+          yield* seeAttached(page, '#notre-theme-decoration img[data-theme-scene="night-reef"][src*="%40media%20all"]')
 
           // A system with no such request: once the choice is saved, a reload paints the scene moving, on a canvas a worker
           // draws over the resting picture (dshfiles' scene stage), and the picture under it stops painting.
@@ -154,10 +154,10 @@ describe('Settings › Appearance themes', () => {
           yield* Effect.promise(() => page.emulateMedia({ reducedMotion: 'no-preference' }))
           yield* Effect.promise(() => page.reload())
           yield* Effect.promise(() => page.waitForFunction(() => document.documentElement.dataset['theme'] === 'night-reef'))
-          yield* seeAttached(page, '#mao-theme-decoration canvas[data-theme-scene-canvas="night-reef"]')
+          yield* seeAttached(page, '#notre-theme-decoration canvas[data-theme-scene-canvas="night-reef"]')
           yield* Effect.promise(() =>
             page.waitForFunction(
-              () => document.querySelector<HTMLElement>('#mao-theme-decoration img[data-theme-scene="night-reef"]')?.style.visibility === 'hidden',
+              () => document.querySelector<HTMLElement>('#notre-theme-decoration img[data-theme-scene="night-reef"]')?.style.visibility === 'hidden',
             ),
           )
           yield* Effect.promise(() => page.emulateMedia({ reducedMotion: 'reduce' }))
@@ -165,11 +165,11 @@ describe('Settings › Appearance themes', () => {
           // Dracula draws its night sky; a built-in theme then takes the decoration down.
           yield* openAppearance(page, desktop)
           yield* pick(page, 'dracula')
-          yield* seeAttached(page, '#mao-theme-decoration > div:first-child')
+          yield* seeAttached(page, '#notre-theme-decoration > div:first-child')
           yield* Effect.promise(() => page.mouse.move(0, 0))
           yield* shoot('04-dracula-dark')
           yield* Effect.promise(() => page.locator(`${panel} [data-theme-name="default"]`).click())
-          yield* seeGone(page, '#mao-theme-decoration')
+          yield* seeGone(page, '#notre-theme-decoration')
           yield* seeGone(page, 'html[data-decorated]')
           yield* Effect.promise(() => page.close())
 

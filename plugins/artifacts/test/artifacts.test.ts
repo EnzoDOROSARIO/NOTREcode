@@ -426,7 +426,7 @@ describe('message attachments', () => {
       const bare = yield* artifactsKernel({ scratch: dir, withArtifacts: false })
       const unhandled = failureOf(yield* Effect.exit(bare.invoke(messagesSend, { thread: thread.id, parts: [], attachments: [{ text: 'x' }] })))
       assert(unhandled._tag === 'MessageAttachmentFailed')
-      assert.include(unhandled.hint, 'mao plugins enable artifacts')
+      assert.include(unhandled.hint, 'notre plugins enable artifacts')
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

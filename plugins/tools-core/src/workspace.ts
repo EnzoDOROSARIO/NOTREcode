@@ -53,7 +53,7 @@ export const makeResolver = Effect.gen(function* () {
       root,
       hint:
         access === 'read'
-          ? `Use a path inside ${root} or inside a folder \`mao config search tools.readRoots\` names (none by default); a hidden folder at its top and .env files stay closed.`
+          ? `Use a path inside ${root} or inside a folder \`notre config search tools.readRoots\` names (none by default); a hidden folder at its top and .env files stay closed.`
           : `Use a path inside ${root}; paths are relative to the workspace root. Only reads reach other folders: ask the user to run this outside the workspace if it is really needed.`,
     })
 

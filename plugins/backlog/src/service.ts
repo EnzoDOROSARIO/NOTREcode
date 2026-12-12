@@ -964,7 +964,7 @@ export const makeBacklog = (options: BacklogOptions) =>
         if (!(yield* operationLoaded(agentRun.id)))
           return yield* new BacklogFailure({
             message: 'no agent loop is loaded',
-            hint: 'enable the agent-loop plugin (mao plugins enable agent-loop), then start the item again',
+            hint: 'enable the agent-loop plugin (notre plugins enable agent-loop), then start the item again',
           })
         const agent = input.agent ?? (actor.kind === 'agent' ? actor.id : 'default')
         const holder: Principal = actor.kind === 'agent' ? actor : { id: agent, kind: 'agent' }
@@ -1020,7 +1020,7 @@ export const makeBacklog = (options: BacklogOptions) =>
                 return yield* new TransitionRefused({
                   id: item.id,
                   message: `b:${item.id} waits: ${host} runs ${running.length} of ${cap} attempts (${running.map(each => `b:${each.id}`).join(', ')})`,
-                  hint: `start it when one reaches review (mao backlog list --status doing), on another host with --host <name> (or execution.workerId), or raise plugins.builtin.backlog.config.slots.${host}`,
+                  hint: `start it when one reaches review (notre backlog list --status doing), on another host with --host <name> (or execution.workerId), or raise plugins.builtin.backlog.config.slots.${host}`,
                 })
             }
             // The slot is held from here on, not once the item is doing: a start that is still creating its thread and
@@ -1050,7 +1050,7 @@ export const makeBacklog = (options: BacklogOptions) =>
               }),
             ).pipe(Effect.ignore),
           )
-        // The board and `mao backlog start` pass no project: the caller's project scope is the attempt's project.
+        // The board and `notre backlog start` pass no project: the caller's project scope is the attempt's project.
         const scoped = (yield* CurrentInvocation).scope.project
         const project = input.project ?? scoped
         const attemptProject =
@@ -1313,7 +1313,7 @@ export const makeBacklog = (options: BacklogOptions) =>
             const thread = item.links.findLast(link => link.type === 'thread' && link.relation === 'attempt')
             if (board.categoryOf(item.status) === 'doing' && attempt !== undefined && runsLoaded) {
               const fetched = yield* Effect.result(kernel.invoke(runsGet, { runId: attempt.target }))
-              // Dogfooding F8: a one-shot `mao backlog start` forked its run and exited before `runs.start` recorded it;
+              // Dogfooding F8: a one-shot `notre backlog start` forked its run and exited before `runs.start` recorded it;
               // the item sat in doing with a run nobody would ever finish. An attempt whose run does not exist failed.
               if (fetched._tag === 'Failure' && fetched.failure._tag === 'RunNotFound') {
                 const reason = `run ${attempt.target} was never recorded (the process that started it ended first)`

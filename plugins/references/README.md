@@ -4,13 +4,13 @@ Named outside directories or git repositories attached to a thread as read-only 
 
 ## Operations
 
-| Operation           | Kind                  | CLI (generated)                                               | What it does                                                                                                     |
-| ------------------- | --------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `references.list`   | query                 | `mao references list [--thread <id>]`                         | Saved references and the ones attached to a thread (the caller's by default).                                    |
-| `references.save`   | mutation              | `mao references save <name> <directory-or-git-url> [--ref …]` | An absolute directory (or `~/…`) is read in place; a git URL is shallow-cloned into `<home>/references/<name>`.  |
-| `references.remove` | mutation, destructive | `mao references remove <name> --confirm`                      | Forgets it and detaches it everywhere; deletes a clone this plugin made, never a directory.                      |
-| `references.attach` | mutation              | `mao references attach <name> [--thread <id>]`                | Attaches it to a thread (the caller's by default): from the next model call it is in that thread's instructions. |
-| `references.detach` | mutation              | `mao references detach <name> [--thread <id>]`                | Detaches it; the saved reference stays.                                                                          |
+| Operation           | Kind                  | CLI (generated)                                                 | What it does                                                                                                     |
+| ------------------- | --------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `references.list`   | query                 | `notre references list [--thread <id>]`                         | Saved references and the ones attached to a thread (the caller's by default).                                    |
+| `references.save`   | mutation              | `notre references save <name> <directory-or-git-url> [--ref …]` | An absolute directory (or `~/…`) is read in place; a git URL is shallow-cloned into `<home>/references/<name>`.  |
+| `references.remove` | mutation, destructive | `notre references remove <name> --confirm`                      | Forgets it and detaches it everywhere; deletes a clone this plugin made, never a directory.                      |
+| `references.attach` | mutation              | `notre references attach <name> [--thread <id>]`                | Attaches it to a thread (the caller's by default): from the next model call it is in that thread's instructions. |
+| `references.detach` | mutation              | `notre references detach <name> [--thread <id>]`                | Detaches it; the saved reference stays.                                                                          |
 
 Plus one `finalize` on `instructions.resolve`: when the call is scoped to a thread with attached references, a document `maocode:references/<thread>` lists each one's absolute path and origin, marked read-only. Recorded output: [apps/cli/artifacts/references-*.txt](../../apps/cli/artifacts/).
 
@@ -24,15 +24,15 @@ Plus one `finalize` on `instructions.resolve`: when the call is scoped to a thre
 | `cloneTimeoutMs`  | `300000`            | How long a clone may take (upstream's 5 minutes).                               |
 | `instructions`    | `true`              | Add attached references to the thread's instructions.                           |
 
-Off by default (`mao plugins enable references`): it migrates a table and adds five tools to every agent.
+Off by default (`notre plugins enable references`): it migrates a table and adds five tools to every agent.
 
 ## Design decisions and deltas from upstream
 
 1. **The prompt seam is `instructions.resolve`**, not a system-prompt registry: attached references are one more instruction document, so `agent.context` shows them (section `instructions`) and `instructions.list`-style tooling can explain them. This needed one change outside the package: the agent loop now asks for instructions **in the thread's scope** (`plugins/agent-loop/src/context.ts`, as it already did for `workspace.root`), so a contribution knows which thread the prompt is for. Proof: `plugins/agent-loop/test/references-context.test.ts` fails without that line.
-2. **Every read goes to SQLite** (two tables, `references_saved`, `references_attached`); upstream kept an in-memory snapshot of its storage domain. A `mao references attach` in another process is in the server's next prompt.
+2. **Every read goes to SQLite** (two tables, `references_saved`, `references_attached`); upstream kept an in-memory snapshot of its storage domain. A `notre references attach` in another process is in the server's next prompt.
 3. **Ids, timestamps and paths are the operation's**, the thread defaults to the caller's scope (`NoThread` with a hint otherwise), errors are `Schema.TaggedError`s with a `hint` (upstream used dshx wire codes).
 4. **git runs through Effect's `ChildProcess`** with `GIT_TERMINAL_PROMPT=0`, one span `references clone` (ref only, no URL); the clone happens before the write, so a slow clone holds no transaction.
-5. The `/reference` slash command is the generated `mao references …` command; a reference is still **not a sandbox grant** (upstream limit kept): a mode that forbids reads outside the workspace still refuses them.
+5. The `/reference` slash command is the generated `notre references …` command; a reference is still **not a sandbox grant** (upstream limit kept): a mode that forbids reads outside the workspace still refuses them.
 
 ## Tests
 

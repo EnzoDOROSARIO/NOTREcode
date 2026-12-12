@@ -2,7 +2,7 @@
 │/┌─ drop.open ──────────────────────────────────────────────────────────────┐ │
 │ │ deploy.sh · 28 B · text/x-shellscript                                    │ │
 │ │                                                                          │ │
-│ │ save it with `mao drop open drp_0123456789abcdeg --save <dir>`: a        │ │
+│ │ save it with `notre drop open drp_0123456789abcdeg --save <dir>`: a        │ │
 │ │ terminal writes no file itself.                                          │ │
 │ │                                                                          │ │
 │ │ A file: this type never opens by itself. Check where it came from, then  │ │

@@ -86,7 +86,7 @@ const threadsOf = (world: { readonly a: Installation; readonly owner: Participan
     const shared = yield* world.a.kernel.invoke(threadsCreate, { title: sharedTitle, project: world.project }).pipe(as(world.owner))
     const hidden = yield* world.a.kernel.invoke(threadsCreate, { title: `Private: paste ${secret} here`, project: world.project }).pipe(as(world.owner))
     yield* world.a.kernel.invoke(teamVisibility, { team: world.team, thread: shared.id, level: 'team' }).pipe(as(world.owner))
-    return { shared, hidden, resource: `mao://${world.a.did.slice('did:key:'.length)}/thread/${shared.id}` }
+    return { shared, hidden, resource: `notre://${world.a.did.slice('did:key:'.length)}/thread/${shared.id}` }
   })
 
 describe('what a teammate never sees', () => {

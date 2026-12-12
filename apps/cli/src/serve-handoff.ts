@@ -11,9 +11,9 @@ import { startSuccessor } from './serve-successor.ts'
 import { serviceUnit } from './serve-unit.ts'
 
 /**
- * A `mao serve` restart that interrupts nothing (plans/03-harness.md "Zero-downtime `mao serve` restart", VISION 7.20).
+ * A `notre serve` restart that interrupts nothing (plans/03-harness.md "Zero-downtime `notre serve` restart", VISION 7.20).
  *
- * The successor (`mao serve --restart`) boots its whole kernel, renames the home's `serve.lock` over with its pid, then
+ * The successor (`notre serve --restart`) boots its whole kernel, renames the home's `serve.lock` over with its pid, then
  * binds: the port is still the old server's, so it sends that pid SIGUSR2 and retries the bind until the old listener is
  * gone (`ServerHandoff` in `@maocode/runtime`). The old server closes its listener (open WebSockets get 1001, and a page
  * reconnects to the same address with its stream cursors), hands its external CLI turns to their keepers
@@ -60,7 +60,7 @@ const drainGate = (draining: Ref.Ref<boolean>) =>
           guard: () =>
             Effect.map(Ref.get(draining), handedOff =>
               handedOff
-                ? Verdict.deny('this `mao serve` handed its port to a successor and starts no new run; call the server at the same address again')
+                ? Verdict.deny('this `notre serve` handed its port to a successor and starts no new run; call the server at the same address again')
                 : Verdict.allow,
             ),
         }),
@@ -115,7 +115,7 @@ const handoffTo = (previous: number) => ({
 
 /**
  * A successor that renamed the lock and then died before it asked for the port (a crash at boot): the lock names a dead
- * pid while this server still serves. Take the lock back, so the home keeps exactly one server and `mao serve` refuses a
+ * pid while this server still serves. Take the lock back, so the home keeps exactly one server and `notre serve` refuses a
  * second one. Runs only while this server holds its port.
  */
 const healLock = (options: { readonly home: string; readonly url: string; readonly out: OutputShape }) =>
@@ -125,7 +125,7 @@ const healLock = (options: { readonly home: string; readonly url: string; readon
     // A successor that failed its boot cleanly removed the lock on its way out; one that crashed left its pid in it.
     if (Option.isSome(holder) && (holder.value === host.pid || (yield* host.isAlive(holder.value)))) return
     yield* served.reclaim(options.home)
-    const who = Option.match(holder, { onNone: () => 'the next `mao serve`', onSome: pid => `the next \`mao serve\` (pid ${String(pid)})` })
+    const who = Option.match(holder, { onNone: () => 'the next `notre serve`', onSome: pid => `the next \`notre serve\` (pid ${String(pid)})` })
     yield* options.out.status(`${who} stopped before it took ${options.url}; this server keeps serving it`)
   }).pipe(
     Effect.catchCause(cause => Effect.logWarning('serve: could not check the successor named in serve.lock', cause)),
@@ -167,9 +167,9 @@ const rollBack = (options: {
     yield* served.reclaim(home)
     yield* served.record({ home, url: options.url, hot: options.hot, version: options.version })
     yield* Ref.set(options.draining, false)
-    titleProcess(`mao serve :${portOf(options.url)}`)
+    titleProcess(`notre serve :${portOf(options.url)}`)
     yield* options.out.status(
-      `the next \`mao serve\` (pid ${String(options.successor)}) died within its probation; ${options.url} is served by this server again`,
+      `the next \`notre serve\` (pid ${String(options.successor)}) died within its probation; ${options.url} is served by this server again`,
     )
     yield* bootRecovery({
       recover: options.kernel
@@ -225,7 +225,7 @@ const whenHandedOff = (options: {
       const next = Option.match(successor, { onNone: () => 'its successor', onSome: pid => `pid ${String(pid)}` })
       yield* Ref.set(options.draining, true)
       yield* options.runtime.release
-      titleProcess(`mao serve :${portOf(options.url)} draining for ${next}`)
+      titleProcess(`notre serve :${portOf(options.url)} draining for ${next}`)
       yield* options.out.status(`handed ${options.url} to ${next}; watching it for ${Duration.format(probation)} before trusting it`)
       const watched = yield* watchSuccessor({ successor, probation })
       if (watched._tag === 'Died') {
@@ -295,12 +295,12 @@ const recoverWhenGone = (options: { readonly kernel: KernelShape; readonly previ
     yield* recover.pipe(
       Effect.repeat({ schedule: Schedule.spaced('1 second'), until: leased => leased === 0 }),
       Effect.timeoutOption(recoverWithin),
-      Effect.catchCause(cause => Effect.logWarning('serve takeover: runs.recover failed; run `mao runs recover`', cause)),
+      Effect.catchCause(cause => Effect.logWarning('serve takeover: runs.recover failed; run `notre runs recover`', cause)),
     )
   }).pipe(Effect.withSpan('serve takeover recover'))
 
 /**
- * `serve.restart` in the `mao serve` process (the runtime plugin defines it everywhere and answers "no server here"
+ * `serve.restart` in the `notre serve` process (the runtime plugin defines it everywhere and answers "no server here"
  * elsewhere): start the successor on the address this server bound, once it is bound: a `--hot` core save made while this
  * server still boots (a successor itself) hands over as soon as it serves. A successor that dies while this server still
  * holds the address (before it asked for it, or rolled back) is published on `servingAgain`. Its services and scope are
@@ -329,7 +329,7 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
     if (unit !== undefined && host.platform === 'darwin')
       return yield* new ServeRestartFailed({
         message: `this server runs under the launchd agent ${unit}, which a successor started from inside it would leave`,
-        hint: 'Run `mao serve --restart` in a terminal: it restarts the agent, which drains this server and starts the next one.',
+        hint: 'Run `notre serve --restart` in a terminal: it restarts the agent, which drains this server and starts the next one.',
       })
     const url = yield* Deferred.await(options.address)
     const started = yield* startSuccessor({ home: options.home, url, previousPid: host.pid, ownerPipe: options.ownerPipe, hot: options.hot })

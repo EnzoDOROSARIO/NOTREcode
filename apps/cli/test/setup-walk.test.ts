@@ -26,7 +26,7 @@ interface Fixture {
   readonly label: string
 }
 
-/** The report a fresh installation answers with: the real titles and action labels, in the order `mao setup` walks them. */
+/** The report a fresh installation answers with: the real titles and action labels, in the order `notre setup` walks them. */
 const freshInstallation: ReadonlyArray<Fixture> = [
   { plugin: 'harness', id: 'trust', title: 'Trust this project', optional: false, status: 'done', label: 'Trust project' },
   { plugin: 'ai-accounts', id: 'adopt-logins', title: 'Use the CLI logins already on this machine', optional: true, label: 'Adopt logins' },
@@ -46,7 +46,7 @@ const stepOf = (fixture: Fixture): Schema.Json => ({
   optional: fixture.optional,
   unattended: 'leave',
   hint: `${fixture.title}: do it by hand.`,
-  command: `mao ${fixture.id}`,
+  command: `notre ${fixture.id}`,
   action: { operation: `${fixture.plugin}.${fixture.id.replaceAll('-', '.')}`, input: {}, label: fixture.label, prompts: [] },
 })
 
@@ -136,7 +136,7 @@ const question = (fixture: Fixture) => `${fixture.title}?`
 const blocking = pending.filter(fixture => !fixture.optional)
 const firstOptional = pending.find(fixture => fixture.optional)
 
-describe('mao setup: the guided walk asks one question per step', () => {
+describe('notre setup: the guided walk asks one question per step', () => {
   /**
    * Two steps whose action offers `Adopt logins` asked `? Adopt logins?` twice, so a person answering the eleventh prompt
    * could not tell which step they were answering.

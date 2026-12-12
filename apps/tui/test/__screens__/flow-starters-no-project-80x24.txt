@@ -4,7 +4,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Starters · 1 ───────────────────────────────────────────────────────────┐ │
-│ │ › No starter task yet no project → `mao setup` picks one                 │ │
+│ │ › No starter task yet no project → `notre setup` picks one                 │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

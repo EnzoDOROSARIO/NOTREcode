@@ -13,13 +13,13 @@ import { serverBind, serverDetach, serverSession } from './server-plugin.ts'
 import { homeKey, listSlots } from './slot.ts'
 
 /**
- * `mao -p "<prompt>" --detach` (VISION 6.10, plans/03-harness.md "Shared kernel for terminal sessions"): the one-shot
+ * `notre -p "<prompt>" --detach` (VISION 6.10, plans/03-harness.md "Shared kernel for terminal sessions"): the one-shot
  * command submits its turn to the running shared server through the same door the thin REPL uses, then exits. The daemon
  * owns the run from that moment — the session detaches before the command returns, so its exit interrupts nothing — and
  * the command prints the thread id plus how to follow it.
  *
  * It never starts a server of its own: a one-shot command that did would leave a daemon behind for one turn. Without a
- * reachable server the refusal names the one next step (`mao server restart`; `mao serve` is the web transport and
+ * reachable server the refusal names the one next step (`notre server restart`; `notre serve` is the web transport and
  * publishes no slot), and dropping the flag runs the turn in-process as before.
  */
 
@@ -75,7 +75,7 @@ const findServer = (options: {
     if (home === undefined)
       return yield* cliErrors.failure(
         '--detach needs a shared server, and neither NOTRECODE_HOME nor HOME names an installation home',
-        'Start one with `mao server restart`, or drop --detach to run the turn in this process.',
+        'Start one with `notre server restart`, or drop --detach to run the turn in this process.',
         'server_unreachable',
       )
     const build = yield* buildKey
@@ -97,7 +97,7 @@ const findServer = (options: {
     }
     return yield* cliErrors.failure(
       '--detach needs a running shared server, and none answers on this machine',
-      'Start one with `mao server restart`, then run the command again; drop --detach to run the turn in this process.',
+      'Start one with `notre server restart`, then run the command again; drop --detach to run the turn in this process.',
       'server_unreachable',
     )
   }).pipe(Effect.mapError(cliErrors.renderError))
@@ -112,7 +112,7 @@ const threadFor = (client: TransportClient, options: Pick<DetachOptions, 'thread
       if (latest === undefined)
         return yield* cliErrors.failure(
           `no thread in ${options.project} to continue`,
-          'Drop -c to start a new thread, or pass --resume <threadId> (`mao threads list`).',
+          'Drop -c to start a new thread, or pass --resume <threadId> (`notre threads list`).',
           'not_found',
         )
       return latest
@@ -139,13 +139,13 @@ const openSession = (client: TransportClient, options: { readonly project: strin
     if (Option.isNone(sessionId))
       return yield* cliErrors.failure(
         'the shared server did not attach this terminal',
-        'Check `mao server status`, or restart it with `mao server restart`.',
+        'Check `notre server status`, or restart it with `notre server restart`.',
         'server_unreachable',
       )
     if (sessionId.value === undefined)
       return yield* cliErrors.failure(
         'the shared server refused this terminal’s session',
-        'Check `mao server status`; a draining server takes no new turn, so run `mao server restart`.',
+        'Check `notre server status`; a draining server takes no new turn, so run `notre server restart`.',
         'server_unreachable',
       )
     return sessionId.value
@@ -183,14 +183,14 @@ export const detachTurn = (options: DetachOptions): Effect.Effect<void, CliFailu
     const project = yield* projectPath
     const resolved = yield* fs.realPath(project).pipe(Effect.option)
     if (Option.isNone(resolved))
-      return yield* cliErrors.failure(`${project} is not a directory`, 'Run `mao` from the project the turn works in.', 'invalid_value')
+      return yield* cliErrors.failure(`${project} is not a directory`, 'Run `notre` from the project the turn works in.', 'invalid_value')
     const env = yield* processEnvironment
     const server = yield* findServer({ project: resolved.value, env })
     const build = yield* buildKey
     const sessionEnv = Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined))
     const submitted = yield* Effect.scoped(
       Effect.gen(function* () {
-        const client = yield* connect(server.url, { token: server.token, client: { kind: 'cli', name: 'mao' }, openTimeout: '30 seconds' }).pipe(
+        const client = yield* connect(server.url, { token: server.token, client: { kind: 'cli', name: 'notre' }, openTimeout: '30 seconds' }).pipe(
           Effect.provide(Socket.layerWebSocketConstructorGlobal),
           Effect.mapError(cliErrors.renderError),
         )
@@ -203,7 +203,7 @@ export const detachTurn = (options: DetachOptions): Effect.Effect<void, CliFailu
       }),
     )
     yield* out.line(`thread ${submitted.threadId}`)
-    yield* out.status(`[detached: the turn runs on the shared server as run ${submitted.runId}; follow it with \`mao threads tail ${submitted.threadId}\`]`)
+    yield* out.status(`[detached: the turn runs on the shared server as run ${submitted.runId}; follow it with \`notre threads tail ${submitted.threadId}\`]`)
   }).pipe(Effect.mapError(cliErrors.renderError))
 
 export const detach = { turn: detachTurn, findServer }

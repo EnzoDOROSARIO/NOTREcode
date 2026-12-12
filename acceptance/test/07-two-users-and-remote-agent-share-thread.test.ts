@@ -5,7 +5,7 @@ import { buildCli, client, installation, platform, serve } from './support/insta
 
 describe('criterion 7: two users and a remote agent in the same thread', () => {
   it.live(
-    'alice, bob and an agent connect to one `mao serve`; each post carries the token-derived author, and alice sees the others live',
+    'alice, bob and an agent connect to one `notre serve`; each post carries the token-derived author, and alice sees the others live',
     () =>
       Effect.gen(function* () {
         const cli = yield* buildCli

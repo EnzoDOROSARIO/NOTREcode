@@ -25,7 +25,7 @@ arrive later belong here verbatim, under their round.
 
 ## Measurements
 
-`node bench/tti/web.ts <built mao.mjs> [runs] [profiles]` (`bench/tti/README.md`): a built `mao serve --port 0` on a
+`node bench/tti/web.ts <built notre.mjs> [runs] [profiles]` (`bench/tti/README.md`): a built `notre serve --port 0` on a
 scratch home, cold = a fresh browser profile, warm = its next visit (HTTP cache and service worker in place), the clock
 stops at the first frame where the composer is laid out and enabled, and a Playwright fill proves it took the text.
 

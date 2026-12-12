@@ -101,7 +101,7 @@ const program = Effect.gen(function* () {
   const scrolls = Number(globalThis.process?.argv[3] ?? '200')
   const here = path.dirname(yield* path.fromFileUrl(new URL(import.meta.url)))
   const repo = path.resolve(here, '../..')
-  const scratch = path.join('/tmp/mao-web-open', `open-${Date.now()}`)
+  const scratch = path.join('/tmp/notre-web-open', `open-${Date.now()}`)
   const home = path.join(scratch, 'home')
   yield* fs.makeDirectory(home, { recursive: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(scratch, { recursive: true })))

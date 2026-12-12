@@ -129,7 +129,7 @@ describe('the starters screen', () => {
         yield* term.press('return')
         const opened = yield* frameMatching(frames, seen => inScreen(seen, 'starters', 1), 'the starters screen without a project')
         assert.include(opened.text, 'No starter task', 'the empty screen says there is no task to offer')
-        assert.include(said(opened), 'mao setup', 'and names the command that picks a project')
+        assert.include(said(opened), 'notre setup', 'and names the command that picks a project')
         assert.include(opened.text, '[esc] close', 'the empty screen still closes with esc')
         yield* snapshot('starters-no-project', opened)
       }),

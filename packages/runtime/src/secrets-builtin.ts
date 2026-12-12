@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 
 /**
- * `secrets.list` (`mao secrets`, Settings › Secrets): the aliases the configuration and plugins reference, the variable
+ * `secrets.list` (`notre secrets`, Settings › Secrets): the aliases the configuration and plugins reference, the variable
  * each reads, whether that variable is set, and where each alias is written. On by default: it costs nothing until
  * called, and its module is imported only when enabled.
  */

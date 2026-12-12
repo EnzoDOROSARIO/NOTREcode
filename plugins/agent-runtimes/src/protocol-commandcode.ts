@@ -112,7 +112,7 @@ const commandcodeArgs = (input: ExternalProtocolArgs) => [
  * refused key, and the exact reason a tool was denied.
  */
 const commandcodeFailureHint =
-  "Check that the account's key resolves (`mao accounts status <account>`), and that the model id is one `cmd --list-models` prints; a headless turn refuses every write and shell call unless the run was started with `--yolo`, which this runtime never passes."
+  "Check that the account's key resolves (`notre accounts status <account>`), and that the model id is one `cmd --list-models` prints; a headless turn refuses every write and shell call unless the run was started with `--yolo`, which this runtime never passes."
 
 /** `cmd -p <prompt> --output-format json [--model <id>] [--resume <session>]`, prompt in argv, no stdin. */
 export const commandcodeProtocol: ExternalProtocol = {

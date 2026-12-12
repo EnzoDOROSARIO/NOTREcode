@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { fill, maoCli, openSession, platform, press, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, press, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * A rate limit in the real app (owner round 52, after Claude Code, Codex and t3code): the scripted model refuses twice.
@@ -35,7 +35,7 @@ describe('web: a rate limit waits with a countdown instead of failing the turn',
             ['config', 'set', 'models.retry', JSON.stringify({ retries: 0 })],
             ['config', 'set', 'agent-loop.modelRetry', JSON.stringify({ maxAttempts: 2, baseDelaySeconds: 90 })],
           ])
-            yield* maoCli(home, args)
+            yield* notreCli(home, args)
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (when: string) => paths.shoot(page, `r52-timeline/ratelimit-${when}-${viewport.width}.png`)

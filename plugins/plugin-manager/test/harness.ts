@@ -138,7 +138,7 @@ export const writeGreeter = (options: {
               title: 'Choose a greeting',
               // Undefined is left out of the JSON: the step then says nothing, as a manifest without the key does.
               firstRun: options.firstRun,
-              hint: 'Set the greeting: mao plugins configure greeter \'{"greeting":"hi"}\'',
+              hint: 'Set the greeting: notre plugins configure greeter \'{"greeting":"hi"}\'',
               check: { operation: 'plugins.info', input: { id: 'greeter' }, path: 'config.greeting' },
               action: {
                 operation: 'plugins.configure',

@@ -27,7 +27,7 @@ describe('a supervisor from another build', () => {
       const failure = yield* Effect.flip(client.call({ op: 'list', input: {}, output: Schema.Unknown }))
       if (failure._tag !== 'SupervisorUnavailable') return assert.fail(`expected SupervisorUnavailable, got ${failure._tag}`)
       assert.include(failure.message, `protocol ${older.protocol}`)
-      assert.include(failure.hint, 'mao processes shutdown')
+      assert.include(failure.hint, 'notre processes shutdown')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

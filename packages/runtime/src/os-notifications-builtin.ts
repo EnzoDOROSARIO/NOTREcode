@@ -26,8 +26,8 @@ const OsNotificationsConfig = Schema.Struct({
 
 /**
  * OS notifications with one-click Approve / Deny for the person at this machine (the installation's participant). Off
- * by default: a popup interrupts the user and spawns a process. `mao plugins enable notification-os` on the machine
- * that runs `mao serve` inside a desktop session; a server with no session degrades to one warning and the inbox.
+ * by default: a popup interrupts the user and spawns a process. `notre plugins enable notification-os` on the machine
+ * that runs `notre serve` inside a desktop session; a server with no session degrades to one warning and the inbox.
  */
 export const osNotificationsBuiltin = (): BuiltinPlugin =>
   builtin({

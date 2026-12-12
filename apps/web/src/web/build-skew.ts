@@ -1,7 +1,7 @@
 import { Effect, Queue, Stream } from 'effect'
 
 /**
- * A page that outlives its build. `mao serve` restarted on a new build serves new content-hashed chunks and none of the
+ * A page that outlives its build. `notre serve` restarted on a new build serves new content-hashed chunks and none of the
  * old ones. The served build describes itself in `/views/manifest.json` (`../view-manifest.ts`): its shell, its
  * stylesheet and each view behind a view table. When the shell is the page's own, the page swaps in place
  * (`build-swap.ts`), the way Vite's HMR stops at a module that accepts its update and Linear or Figma ship a client: the

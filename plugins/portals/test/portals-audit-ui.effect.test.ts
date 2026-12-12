@@ -76,7 +76,7 @@ describe('Portals audit and extend presets', () => {
         .toExist()
         .expect(Locator.text('connected · pat · gateway · 2023-11-14 22:18'))
         .toExist()
-        .expect(Locator.text('__mao_portal'))
+        .expect(Locator.text('__notre_portal'))
         .toBeAbsent()
     }),
   )

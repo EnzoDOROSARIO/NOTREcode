@@ -136,7 +136,7 @@ const callerWritesAsk = (standing: StandingApprovals) =>
               .pipe(Effect.orElseSucceed(() => undefined))
             if (covering === undefined)
               return Verdict.ask(
-                `${operation.id} changes state and MCP callers ask first (approval mode ${mode}). Approve it, let ${name} run it from now on with \`mao mcp approvals grant ${name} ${operation.id}\`, or set full access with \`mao config set approvals.mode full-access\`.`,
+                `${operation.id} changes state and MCP callers ask first (approval mode ${mode}). Approve it, let ${name} run it from now on with \`notre mcp approvals grant ${name} ${operation.id}\`, or set full access with \`notre config set approvals.mode full-access\`.`,
               )
             if ((yield* confirmsInput(operation)) || (yield* markedDestructive(operation.id)))
               return Verdict.ask(
@@ -196,7 +196,7 @@ const personOnly = {
   name: 'person-only',
   guard: () =>
     Effect.map(Effect.service(CurrentInvocation), invocation =>
-      invocation.participant.kind === 'human' ? Verdict.allow : Verdict.deny('only a person signs in to an MCP server; ask the user to run mao mcp login'),
+      invocation.participant.kind === 'human' ? Verdict.allow : Verdict.deny('only a person signs in to an MCP server; ask the user to run notre mcp login'),
     ),
 }
 
@@ -214,7 +214,7 @@ const storeTokens = (kernel: KernelShape, name: string, tokens: Tokens) =>
         new McpLoginFailed({
           name,
           message: `the tokens for ${name} could not be stored (${error._tag})`,
-          hint: 'Check where secrets are stored with `mao secrets backends`, then run `mao mcp login` again.',
+          hint: 'Check where secrets are stored with `notre secrets backends`, then run `notre mcp login` again.',
         }),
     ),
   )
@@ -538,7 +538,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
                 return yield* new McpLoginFailed({
                   name: input.name,
                   message: `${input.name} runs a local command, which has no sign-in`,
-                  hint: `Pass its credentials as environment values: \`mao mcp add ${input.name} --replace --env NAME=secret:ALIAS -- <command>\`.`,
+                  hint: `Pass its credentials as environment values: \`notre mcp add ${input.name} --replace --env NAME=secret:ALIAS -- <command>\`.`,
                 })
               const oauth = yield* Effect.promise(() => import('./oauth.ts'))
               const started = yield* oauth.McpOAuth.start({
@@ -563,7 +563,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
                 return yield* new McpLoginFailed({
                   name: waiting?.name ?? 'unknown',
                   message: 'no sign-in is waiting for this browser answer: it expired after ten minutes, or was already used',
-                  hint: 'Run `mao mcp login <name>` again and finish it in the browser.',
+                  hint: 'Run `notre mcp login <name>` again and finish it in the browser.',
                 })
               const name = waiting.name
               const server = (yield* store.all).find(each => each.name === name)
@@ -634,7 +634,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
             Effect.map(Effect.service(CurrentInvocation), invocation =>
               invocation.participant.kind === 'human'
                 ? Verdict.allow
-                : Verdict.deny('only a person may grant an MCP client standing approval; ask the user to run mao mcp approvals grant'),
+                : Verdict.deny('only a person may grant an MCP client standing approval; ask the user to run notre mcp approvals grant'),
             ),
         }),
         contribute(mcpApprovalsList).impl({

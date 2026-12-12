@@ -8,9 +8,9 @@ A display name, a kind badge, a color and an optional avatar for every identity 
 ## Use cases
 
 1. **Read a thread without decoding ids**: each author line shows the person's name and a small kind badge (agent, device, peer, service), with initials and a stable color when no avatar is set.
-2. **Make the harness call you by your name**: `mao participants set --name "Ada Lovelace" --color green` edits your own profile; `mao participants get` prints it back with the default it falls back to.
-3. **Rename someone in your own view only**: `mao participants nickname agent:librarian Librarian` changes what you see (source `nickname`); the other participant, and every other viewer, keep their own name.
-4. **Name a page of authors in one call**: `mao participants resolve --ids local --ids agent:librarian` answers profiles in the same order, at most 200 ids per call.
+2. **Make the harness call you by your name**: `notre participants set --name "Ada Lovelace" --color green` edits your own profile; `notre participants get` prints it back with the default it falls back to.
+3. **Rename someone in your own view only**: `notre participants nickname agent:librarian Librarian` changes what you see (source `nickname`); the other participant, and every other viewer, keep their own name.
+4. **Name a page of authors in one call**: `notre participants resolve --ids local --ids agent:librarian` answers profiles in the same order, at most 200 ids per call.
 5. **Set an avatar once**: PNG, JPEG or WebP under the size limit, content-addressed by `sha256:`, served back only to a client whose profile still references the hash; a client without it renders initials and color.
 
 ## Key settings

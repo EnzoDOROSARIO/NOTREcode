@@ -12,7 +12,7 @@ const needRemote = (caller: CallerShape) =>
   caller.remote
     ? Effect.void
     : Effect.fail(
-        failure('Page tools need an authenticated server connection.', 'Pass --remote (or --server); `mao webmcp pairings --remote` lists your paired tabs.'),
+        failure('Page tools need an authenticated server connection.', 'Pass --remote (or --server); `notre webmcp pairings --remote` lists your paired tabs.'),
       )
 
 const ToolInput = Schema.fromJsonString(Schema.JsonObject)
@@ -34,7 +34,7 @@ const inputOf = (input: string | undefined) =>
 type PageToolsResult = typeof pageToolsOp.output.Type
 
 /**
- * What `mao page tools` prints: the page it read, how many tools it registered, and then one wrapped entry per tool —
+ * What `notre page tools` prints: the page it read, how many tools it registered, and then one wrapped entry per tool —
  * its name whole, whether it only reads, and what it does. The tab-joined rows this replaced put a whole paragraph on one
  * line, so a description ran off the terminal and the columns could not be lined up by eye.
  */
@@ -46,7 +46,7 @@ export class PageToolsLayout {
         result.page.url,
         ...presentation.emptyState({
           subject: 'no tools on this page',
-          next: { command: 'mao webmcp pairings --remote' },
+          next: { command: 'notre webmcp pairings --remote' },
         }),
       ]
     const writes = tools.filter(tool => !tool.readOnly).length
@@ -65,7 +65,7 @@ export class PageToolsLayout {
   }
 }
 
-/** `mao page tools`: the WebMCP tools the paired tab registered, each with whether it only reads. */
+/** `notre page tools`: the WebMCP tools the paired tab registered, each with whether it only reads. */
 const tools = (pairing: string | undefined) =>
   Effect.gen(function* () {
     const caller = yield* Caller
@@ -77,14 +77,14 @@ const tools = (pairing: string | undefined) =>
       Effect.gen(function* () {
         const settings = yield* CliSettings
         // A terminal that reports no columns (a pipe, or nothing measured one) gets the width these screens are drawn
-        // at, the same rule `mao status` follows.
+        // at, the same rule `notre status` follows.
         const width = settings.width === undefined || settings.width <= 0 ? 80 : settings.width
         for (const line of PageToolsLayout.lines(result, width)) yield* out.line(line)
       }),
     )
   })
 
-/** `mao page call`: one tool on the paired tab, answering the text it returned (`{}` when it returned none). */
+/** `notre page call`: one tool on the paired tab, answering the text it returned (`{}` when it returned none). */
 const call = (options: { readonly tool: string; readonly pairing: string | undefined; readonly input: string | undefined }) =>
   Effect.gen(function* () {
     const caller = yield* Caller
@@ -102,18 +102,18 @@ export const pageToolsCommand = defineCliCommand({
   args: Schema.Struct({}),
   flags: Schema.Struct({
     pairing: Schema.optionalKey(
-      Schema.String.annotate({ description: 'Pairing id of the tab (`mao webmcp pairings` lists yours); omit it when one tab is paired.' }),
+      Schema.String.annotate({ description: 'Pairing id of the tab (`notre webmcp pairings` lists yours); omit it when one tab is paired.' }),
     ),
   }),
   run: ({ flags }) => tools(flags.pairing),
 })
 
 export const pageCallCommand = defineCliCommand({
-  args: Schema.Struct({ tool: Schema.String.annotate({ description: 'Tool name, `mao page tools` lists them.' }) }),
+  args: Schema.Struct({ tool: Schema.String.annotate({ description: 'Tool name, `notre page tools` lists them.' }) }),
   flags: Schema.Struct({
     input: Schema.optionalKey(Schema.String.annotate({ description: 'The tool input as one JSON object, or - for stdin. Defaults to {}.' })),
     pairing: Schema.optionalKey(
-      Schema.String.annotate({ description: 'Pairing id of the tab (`mao webmcp pairings` lists yours); omit it when one tab is paired.' }),
+      Schema.String.annotate({ description: 'Pairing id of the tab (`notre webmcp pairings` lists yours); omit it when one tab is paired.' }),
     ),
   }),
   run: ({ args, flags }) => call({ tool: args.tool, pairing: flags.pairing, input: flags.input }),

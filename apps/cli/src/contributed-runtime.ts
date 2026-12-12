@@ -51,7 +51,7 @@ interface BootOptions {
 }
 
 /**
- * The installation's running `mao serve`, for a command that declared `remote.url`: the address the CLI's own
+ * The installation's running `notre serve`, for a command that declared `remote.url`: the address the CLI's own
  * `--remote-url` or `--server` named, or the one `server.host:server.port` gives, with that server's token resolved here
  * and never sent anywhere else. It is the same resolution and the same wire errors a hand-written command had when it
  * called `invokeServer` itself. The contribution's target is the default, so `server.invoke(operation, input)` reaches
@@ -124,7 +124,7 @@ const installationHere = (options: { readonly remote: boolean }) =>
               exposedPlan
                 .dropped({ operations })
                 .filter(each => ids.includes(each.operation))
-                .map(each => `mao ${each.path} (${each.operation}${each.alias ? ', alias' : ''}) dropped: ${each.reason}; run it with ${each.fallback}`),
+                .map(each => `notre ${each.path} (${each.operation}${each.alias ? ', alias' : ''}) dropped: ${each.reason}; run it with ${each.fallback}`),
             ),
           ),
         ).pipe(Effect.provideContext(context)),
@@ -170,7 +170,7 @@ export const runContribution = (options: {
         return services.installation === undefined ? command : command.pipe(Effect.provideService(CliInstallation, services.installation))
       }
       /**
-       * A booted command's services: this process's or the server's caller, the installation's running `mao serve`, and —
+       * A booted command's services: this process's or the server's caller, the installation's running `notre serve`, and —
        * when the profile booted here — the profile itself, which a command that serves a program on its own stdio reads
        * (`CliKernel`). A command told to run elsewhere gets none, and reading it says which flag to drop.
        */
@@ -195,11 +195,11 @@ export const runContribution = (options: {
         if (wanted !== undefined && !wanted.every(isCapability))
           return yield* cliErrors.failure(
             `${options.entry.plugin} declares an unknown CLI capability`,
-            'Update the plugin or run `mao plugins info` to inspect its requirements.',
+            'Update the plugin or run `notre plugins info` to inspect its requirements.',
           )
         if (wanted !== undefined) boot.capabilities = wanted
         // A server-bound command makes no caller call at all: every call goes through `Server`, whose target the flags
-        // already resolved. Booting here keeps the plugin's own hint when that server cannot be reached (`mao fleet
+        // already resolved. Booting here keeps the plugin's own hint when that server cannot be reached (`notre fleet
         // enroll` says the fleet is off rather than that a token is missing) and costs no remote caller.
         const local = options.target._tag === 'Local' || options.serverBound === true
         // A row that names no capability boots the core profile, so it never imports a model provider, the tools or the
@@ -210,11 +210,11 @@ export const runContribution = (options: {
             ...(boot.pluginLoad === undefined ? {} : { pluginLoad: boot.pluginLoad }),
           })
         // A local boot is this process's own profile, so the command reaches its kernel; a remote one sends its calls to
-        // the installation's `mao serve` and has no kernel of its own to hand out.
+        // the installation's `notre serve` and has no kernel of its own to hand out.
         if (local) return yield* withCliRuntime(services => booted(callerOf(services.kernel), kernelHere(services)), boot)
         return yield* withCaller(options.target, boot, caller => booted(caller, undefined))
       })
-      // A throwaway installation (`mao get-help --join --temporary-home`) is read by the boot itself, so the override wraps it.
+      // A throwaway installation (`notre get-help --join --temporary-home`) is read by the boot itself, so the override wraps it.
       return yield* prepared?.environment === undefined
         ? start
         : start.pipe(Effect.provide(ConfigProvider.layerAdd(ConfigProvider.fromUnknown(prepared.environment), { asPrimary: true })))

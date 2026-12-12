@@ -68,7 +68,7 @@ const sharedThread = (world: { readonly a: Installation; readonly owner: Partici
   Effect.gen(function* () {
     const thread = yield* world.a.kernel.invoke(threadsCreate, { title: 'Team plan', project: world.project }).pipe(as(world.owner))
     yield* world.a.kernel.invoke(teamVisibility, { team: world.team, thread: thread.id, level: 'team' }).pipe(as(world.owner))
-    return { thread, resource: `mao://${world.a.did.slice('did:key:'.length)}/thread/${thread.id}` }
+    return { thread, resource: `notre://${world.a.did.slice('did:key:'.length)}/thread/${thread.id}` }
   })
 
 /**
@@ -150,7 +150,7 @@ describe('a revoked team grant ends the watches it authorized', () => {
         // `b` puts a thread of its own under the team: the grant this installation issues, and the one it must revoke.
         const thread = yield* world.b.kernel.invoke(threadsCreate, { title: 'b plan' }).pipe(as(world.bob))
         yield* world.b.kernel.invoke(teamVisibility, { team: world.team, thread: thread.id, level: 'team' }).pipe(as(world.bob))
-        const resource = `mao://${world.b.did.slice('did:key:'.length)}/thread/${thread.id}`
+        const resource = `notre://${world.b.did.slice('did:key:'.length)}/thread/${thread.id}`
         const ownerFeed = yield* world.a.kernel.invoke(teamFeed, {}).pipe(as(world.owner))
         assert.deepStrictEqual(ownerFeed.problems, [], 'the owner accepts the grant `b` issued')
         assert.isAtLeast(ownerFeed.accepted, 1, 'one signed invitation for the thread `b` shared')

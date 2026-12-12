@@ -15,7 +15,7 @@ const resultLines = {
   ],
 }
 
-/** Evals on every channel: agent tools, MCP tools and `mao evals tasks|estimate|run|results`. */
+/** Evals on every channel: agent tools, MCP tools and `notre evals tasks|estimate|run|results`. */
 export const exposures = whenLoaded(
   exposeTools({
     name: 'evals',
@@ -26,7 +26,7 @@ export const exposures = whenLoaded(
         render: {
           _tag: 'Text',
           lines: [
-            { each: 'tasks', lines: ['{task.id}\t{task.title}\t{source}'], empty: 'no eval tasks: mao evals new <name> writes one' },
+            { each: 'tasks', lines: ['{task.id}\t{task.title}\t{source}'], empty: 'no eval tasks: notre evals new <name> writes one' },
             { each: 'skipped', lines: ['skipped {file}: {reason}'] },
           ],
         },
@@ -35,7 +35,7 @@ export const exposures = whenLoaded(
         _tag: 'Tool',
         operation: evalsNew.id,
         cli: { path: ['evals', 'new'], positional: ['name'] },
-        render: { _tag: 'Text', lines: ['wrote {file}', { status: 'edit it, then: mao evals estimate --tasks {id} …' }] },
+        render: { _tag: 'Text', lines: ['wrote {file}', { status: 'edit it, then: notre evals estimate --tasks {id} …' }] },
       },
       {
         _tag: 'Tool',
@@ -48,7 +48,7 @@ export const exposures = whenLoaded(
               lines: [
                 '{evalId}\t{task}\t{config}\tscore {score|fixed:2}\t{passed}/{runs} passed\t{costEstimated|yes:~}{costMicros} µ$\t{millis} ms\t{model}\ttask {taskHash|head:8} role {roleHash|head:8}',
               ],
-              empty: 'no eval has run yet: mao evals estimate, then mao evals run',
+              empty: 'no eval has run yet: notre evals estimate, then notre evals run',
             },
           ],
         },
@@ -69,7 +69,7 @@ export const exposures = whenLoaded(
       {
         _tag: 'Tool',
         operation: evalsResults.id,
-        render: { _tag: 'Text', lines: ['eval {evalId}{evalId|missing:none yet; mao evals estimate, then mao evals run}', resultLines, summaryLines] },
+        render: { _tag: 'Text', lines: ['eval {evalId}{evalId|missing:none yet; notre evals estimate, then notre evals run}', resultLines, summaryLines] },
       },
     ],
   }),

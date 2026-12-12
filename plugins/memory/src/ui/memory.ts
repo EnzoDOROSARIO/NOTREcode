@@ -449,8 +449,8 @@ const styles = {
   word: css.class({
     color: 'inherit',
     borderRadius: 'xs',
-    '[data-line="removed"] &': { $raw: { backgroundColor: 'color-mix(in srgb, var(--mao-color-danger) 22%, transparent)' } },
-    '[data-line="added"] &': { $raw: { backgroundColor: 'color-mix(in srgb, var(--mao-color-success) 22%, transparent)' } },
+    '[data-line="removed"] &': { $raw: { backgroundColor: 'color-mix(in srgb, var(--notre-color-danger) 22%, transparent)' } },
+    '[data-line="added"] &': { $raw: { backgroundColor: 'color-mix(in srgb, var(--notre-color-success) 22%, transparent)' } },
   }),
   state: css.class({ color: 'fg-muted', fontSize: 'sm' }),
   /** The checkbox's hit area: the box itself is small, the label around it is the 44 px target on a phone. */

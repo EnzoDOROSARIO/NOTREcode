@@ -10,8 +10,8 @@ Durable runs: an agent turn or a workflow survives crashes and restarts, waits f
 
 1. **Approve risky steps from your phone**: a run parks on an approval (`runs.approve` / `runs.reject`) and waits as long as it takes; nothing is lost if the laptop sleeps.
 2. **Recover after a crash**: at the next boot `runs.recover` resumes every interrupted run from its journal, skipping the steps it already committed.
-3. **Replay a run to debug it**: `mao runs replay` re-drives a recorded run against the recorded model answers, so a bug reproduces without spending tokens.
-4. **See what the journal costs before it hurts**: `mao runs storage` counts run rows, the settled runs a prune could delete, and the artifacts run records hold; past 10 000 runs or 512 MiB a weekly health report reaches the inbox with the exact prune command.
+3. **Replay a run to debug it**: `notre runs replay` re-drives a recorded run against the recorded model answers, so a bug reproduces without spending tokens.
+4. **See what the journal costs before it hurts**: `notre runs storage` counts run rows, the settled runs a prune could delete, and the artifacts run records hold; past 10 000 runs or 512 MiB a weekly health report reaches the inbox with the exact prune command.
 
 ## Key settings
 

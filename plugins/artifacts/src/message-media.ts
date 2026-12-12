@@ -94,7 +94,7 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
         if (relative !== undefined && !closed(relative, path.basename(real.value))) return { file: real.value }
       }
       return {
-        refused: `${named} is outside this thread's workspace and the folders pictures are copied from. Ask the agent to save it under the workspace or /tmp, or add its folder with \`mao config set artifacts.namedMedia.extraRoots\`.`,
+        refused: `${named} is outside this thread's workspace and the folders pictures are copied from. Ask the agent to save it under the workspace or /tmp, or add its folder with \`notre config set artifacts.namedMedia.extraRoots\`.`,
       }
     })
 
@@ -107,7 +107,7 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
       if (info.value.type !== 'File') return { refused: `${named} is a ${info.value.type.toLowerCase()}, not a file.` }
       if (Number(info.value.size) > options.maxBytes)
         return {
-          refused: `${named} is ${megabytes(Number(info.value.size))}, over the ${megabytes(options.maxBytes)} a message's pictures may copy: raise it with \`mao config set artifacts.namedMedia.maxBytes\`, or attach a smaller file.`,
+          refused: `${named} is ${megabytes(Number(info.value.size))}, over the ${megabytes(options.maxBytes)} a message's pictures may copy: raise it with \`notre config set artifacts.namedMedia.maxBytes\`, or attach a smaller file.`,
         }
       const chunks = yield* fs.stream(file, { bytesToRead: options.maxBytes + 1 }).pipe(Stream.runCollect, Effect.option)
       if (Option.isNone(chunks)) return { refused: `${where} could not be read on the server: check it is readable by the user maocode runs as.` }
@@ -229,7 +229,7 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
           ...results.flatMap(result => ('_tag' in result ? [] : [result])),
           ...named.slice(options.maxPerMessage).map(each => ({
             path: each,
-            reason: `${each} was not copied: one message copies ${options.maxPerMessage} pictures at most. Raise it with \`mao config set artifacts.namedMedia.maxPerMessage\`.`,
+            reason: `${each} was not copied: one message copies ${options.maxPerMessage} pictures at most. Raise it with \`notre config set artifacts.namedMedia.maxPerMessage\`.`,
           })),
         ]
         const unshownPart: ReadonlyArray<MessagePart> =

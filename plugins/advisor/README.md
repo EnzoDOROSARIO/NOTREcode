@@ -15,7 +15,7 @@ Ask a second model for a review or an opinion on the current step of a thread: `
 | ------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `advisor.ask` | mutation | `{ threadId, question (1–4000 chars), model? }` → `{ advice, model, inputTokens, outputTokens, costMicros, excerptMessages }`. `model` defaults to `plugins.builtin.advisor.config.model`. Spends tokens. |
 
-Every channel from the one exposure ([src/exposures.ts](src/exposures.ts)): an agent tool, an MCP tool, `mao advisor ask <thread> <question> [--model <id>]` and the web palette. The thread id defaults from `MAO_THREAD_ID` inside a thread's turn, so an agent asks about the thread it works in. Errors keep their own tags: `AdvisorNotConfigured` (no model set), `ModelError` (what the provider said, with its retry hint), and the threads `ReadError` (`ThreadNotFound` for an unknown thread).
+Every channel from the one exposure ([src/exposures.ts](src/exposures.ts)): an agent tool, an MCP tool, `notre advisor ask <thread> <question> [--model <id>]` and the web palette. The thread id defaults from `NOTRE_THREAD_ID` inside a thread's turn, so an agent asks about the thread it works in. Errors keep their own tags: `AdvisorNotConfigured` (no model set), `ModelError` (what the provider said, with its retry hint), and the threads `ReadError` (`ThreadNotFound` for an unknown thread).
 
 ## Automatic consult on repeated failures
 
@@ -40,9 +40,9 @@ advisor that speaks up while a turn is stuck instead of waiting to be asked.
   differently.
 
 **Off by default** (`'off'`): it spends tokens on its own, so the installation asks for it
-(`mao config set plugins.builtin.advisor.config.autoConsult repeated-failure`). Both settings sit in the built-in entry
+(`notre config set plugins.builtin.advisor.config.autoConsult repeated-failure`). Both settings sit in the built-in entry
 ([`packages/runtime/src/advisor-builtin.ts`](../../packages/runtime/src/advisor-builtin.ts)) next to `model`, so a profile
-and `mao config set` accept them.
+and `notre config set` accept them.
 
 ## Design
 
@@ -61,15 +61,15 @@ Anyone with `steer` on the thread: its members, its owner, an installation admin
 
 | Field                  | Default | What                                                                                                             |
 | ---------------------- | ------- | ---------------------------------------------------------------------------------------------------------------- |
-| `model`                | —       | The model to call, e.g. `anthropic/claude-opus-4-5` (`mao models list`)                                          |
+| `model`                | —       | The model to call, e.g. `anthropic/claude-opus-4-5` (`notre models list`)                                        |
 | `maxExcerptChars`      | 24000   | Character budget of the thread excerpt (1000–200000)                                                             |
 | `maxOutputTokens`      | 2000    | Output tokens one answer may spend (1–32000)                                                                     |
 | `autoConsult`          | `off`   | `off`, or `repeated-failure`: ask once per turn when one tool keeps failing                                      |
 | `consultTimeoutMillis` | 30000   | How long one automatic consult may take before the step hears nothing; read only with `autoConsult` (100–600000) |
 
 ```bash
-mao plugins enable advisor
-mao config set plugins.builtin.advisor.config.model anthropic/claude-opus-4-5
+notre plugins enable advisor
+notre config set plugins.builtin.advisor.config.model anthropic/claude-opus-4-5
 ```
 
 ## Tests

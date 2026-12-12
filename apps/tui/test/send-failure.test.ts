@@ -238,7 +238,7 @@ describe('a failed send', () => {
 
             // A command that has nothing to do with the send fails while it is in the air: the banner says so, and the
             // prompt stays out, because the send this session owes the person is still the one being written.
-            tui.send({ _tag: 'Failed', message: 'the inbox read failed → run `mao doctor`' })
+            tui.send({ _tag: 'Failed', message: 'the inbox read failed → run `notre doctor`' })
             assert.strictEqual(tui.model.composer.text, '', 'another command’s failure gives no draft back')
             assert.include(tui.model.error, 'the inbox read failed', 'the banner still names what failed')
 

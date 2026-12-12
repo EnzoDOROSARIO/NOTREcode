@@ -13,7 +13,7 @@ const nextPage = (options: {
   readonly order: 'asc' | 'desc' | undefined
   readonly next: number
 }) =>
-  `mao threads messages ${options.thread}${options.limit === undefined ? '' : ` --limit ${options.limit}`}${
+  `notre threads messages ${options.thread}${options.limit === undefined ? '' : ` --limit ${options.limit}`}${
     options.order === 'desc' ? ' --order desc' : ''
   } --cursor ${options.next}`
 
@@ -70,8 +70,8 @@ const messages = (options: {
         if (page.messages.length === 0)
           return yield* out.line(
             options.cursor === undefined
-              ? `no messages yet; post one with \`mao threads send ${thread} "<text>"\``
-              : `no messages on this page; the thread starts over with \`mao threads messages ${thread}\``,
+              ? `no messages yet; post one with \`notre threads send ${thread} "<text>"\``
+              : `no messages on this page; the thread starts over with \`notre threads messages ${thread}\``,
           )
         const names = yield* messageText.authorNames(caller, page.messages)
         for (const message of page.messages) yield* out.line(messageText.line(message, names))
@@ -80,7 +80,7 @@ const messages = (options: {
     )
   })
 
-/** Posts a message as the configured participant without starting a turn (`mao chat` posts and runs one). */
+/** Posts a message as the configured participant without starting a turn (`notre chat` posts and runs one). */
 const send = (options: { readonly thread: string; readonly text: string }) =>
   Effect.gen(function* () {
     const caller = yield* Caller
@@ -90,13 +90,13 @@ const send = (options: { readonly thread: string; readonly text: string }) =>
     const thread = yield* resolved(caller, options.thread)
     const message = yield* caller.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text }] })
     yield* render(message, out.line(`${message.seq}\t${message.id}`))
-    yield* out.status(`posted; no turn started. \`mao chat ${thread} "<text>"\` runs one, \`mao threads steer\` reaches a running one.`)
+    yield* out.status(`posted; no turn started. \`notre chat ${thread} "<text>"\` runs one, \`notre threads steer\` reaches a running one.`)
   })
 
 /**
  * Follows a thread: what is already there after `--cursor`, then each new message as it is posted. Each line (or JSONL
  * element) is one message whose `seq` is the cursor to resume from; Ctrl-C prints that resume command on stderr.
- * `messages.watch` delivers what this process posts at once; another process (a `mao serve`, a second shell) writes
+ * `messages.watch` delivers what this process posts at once; another process (a `notre serve`, a second shell) writes
  * the same database without reaching this process's subscription, so a `messages.list` poll every `pollMs` covers it.
  * Both feed one ordered sink that prints a seq once.
  * `once` is the stop a script or a pipe has, which cannot send Ctrl-C: page `messages.list` until it has no next page,
@@ -146,7 +146,7 @@ const tail = (options: { readonly thread: string; readonly cursor: number | unde
         cursor = page.next
       }
       const last = yield* Ref.get(seen)
-      return yield* out.status(printed === 0 || last === undefined ? 'nothing after the cursor.' : `next: mao threads tail ${thread} --cursor ${last}`)
+      return yield* out.status(printed === 0 || last === undefined ? 'nothing after the cursor.' : `next: notre threads tail ${thread} --cursor ${last}`)
     }
     const watched = caller
       .stream(messagesWatch, watchInput(thread, options.cursor))
@@ -159,7 +159,7 @@ const tail = (options: { readonly thread: string; readonly cursor: number | unde
       Stream.runForEach(print),
       Effect.onInterrupt(() =>
         Effect.flatMap(Ref.get(seen), last =>
-          out.status(last === undefined ? 'stopped before any message.' : `stopped; resume with: mao threads tail ${thread} --cursor ${last}`),
+          out.status(last === undefined ? 'stopped before any message.' : `stopped; resume with: notre threads tail ${thread} --cursor ${last}`),
         ),
       ),
     )
@@ -168,7 +168,7 @@ const tail = (options: { readonly thread: string; readonly cursor: number | unde
 /** Mirrors `messages.list`'s `order` literals; the contract stays the source of truth. */
 const order = Schema.optionalKey(Schema.Literals(['asc', 'desc']).annotate({ description: 'asc (oldest first, default) | desc (newest first).' }))
 const threadArgument = Schema.String.annotate({
-  description: 'Thread id, or its first 8 characters (default: $MAO_THREAD_ID).',
+  description: 'Thread id, or its first 8 characters (default: $NOTRE_THREAD_ID).',
 })
 
 export const listMessages = defineCliCommand({
@@ -178,7 +178,7 @@ export const listMessages = defineCliCommand({
     cursor: Schema.optionalKey(Schema.Int.annotate({ description: 'The `next` of the previous page (a message seq).' })),
     order,
   }),
-  env: { thread: 'MAO_THREAD_ID' },
+  env: { thread: 'NOTRE_THREAD_ID' },
   run: ({ args, flags }) => messages({ thread: args.thread, limit: flags.limit, cursor: flags.cursor, order: flags.order }),
 })
 
@@ -198,6 +198,6 @@ export const tailThread = defineCliCommand({
     pollMs: Schema.optionalKey(Schema.Int.annotate({ description: 'How often to read messages other processes posted, in milliseconds (default 1000).' })),
     once: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Print the messages after --cursor and exit, instead of following the thread.' })),
   }),
-  env: { thread: 'MAO_THREAD_ID' },
+  env: { thread: 'NOTRE_THREAD_ID' },
   run: ({ args, flags }) => tail({ thread: args.thread, cursor: flags.cursor, pollMs: flags.pollMs ?? 1000, once: flags.once ?? false }),
 })

@@ -5,7 +5,7 @@ import { makeServerLinks } from '../src/server-links.ts'
 
 /**
  * A paired machine that goes silent without closing its socket (a suspended laptop, a Tailscale path that drops packets,
- * a frozen `mao serve`): QA 2026-12-11 blackholed cachyos for 31 s and this server's link kept reading `online`, so an
+ * a frozen `notre serve`): QA 2026-12-11 blackholed cachyos for 31 s and this server's link kept reading `online`, so an
  * open fleet thread kept "Working" with no offline line. The link must notice the silence on its own.
  */
 

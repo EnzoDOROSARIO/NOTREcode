@@ -9,7 +9,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 /**
  * The verbs whose handlers a plugin owns: the plugin manager's own commands, and the secrets report the secret stores
- * answer. Each row names its owner, which is what makes `mao` load no module for `--help`, completion or the typo guard,
+ * answer. Each row names its owner, which is what makes `notre` load no module for `--help`, completion or the typo guard,
  * and what makes the command ship with the plugin rather than with the CLI.
  */
 const managed: ReadonlyArray<{ readonly path: string; readonly plugin: string }> = [
@@ -37,16 +37,16 @@ describe('command owners', () => {
   it('names the plugin that owns each management command', () => {
     for (const { path, plugin } of managed) {
       const found = entriesAt(path)
-      assert.strictEqual(found.length, 1, `mao ${path} must have exactly one entry in the command table, not ${found.length}`)
-      assert.strictEqual(found[0]?.plugin, plugin, `mao ${path} belongs to ${plugin}, not the CLI core`)
+      assert.strictEqual(found.length, 1, `notre ${path} must have exactly one entry in the command table, not ${found.length}`)
+      assert.strictEqual(found[0]?.plugin, plugin, `notre ${path} belongs to ${plugin}, not the CLI core`)
     }
   })
 
   it('keeps the plugin history commands in the CLI core, because they only call the plugin host', () => {
     for (const path of ['plugins revert', 'plugins forget']) {
       const found = entriesAt(path)
-      assert.strictEqual(found.length, 1, `mao ${path} must have exactly one entry in the command table, not ${found.length}`)
-      assert.isUndefined(found[0]?.plugin, `mao ${path} is the CLI's own call to the plugin host`)
+      assert.strictEqual(found.length, 1, `notre ${path} must have exactly one entry in the command table, not ${found.length}`)
+      assert.isUndefined(found[0]?.plugin, `notre ${path} is the CLI's own call to the plugin host`)
     }
   })
 

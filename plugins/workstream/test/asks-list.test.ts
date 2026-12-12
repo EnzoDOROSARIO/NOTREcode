@@ -64,7 +64,7 @@ describe('workstream.asks.list', () => {
           ['needs-you'],
         )
         assert.strictEqual(needsYou.rows[0]?.next, 'decide')
-        assert.match(needsYou.rows[0]?.command ?? '', /^mao workstream asks decide aaaa0001 --words/u)
+        assert.match(needsYou.rows[0]?.command ?? '', /^notre workstream asks decide aaaa0001 --words/u)
 
         const found = yield* kernel.invoke(workstreamAsksList, { root: scratch.root, query: 'palette' })
         assert.deepStrictEqual(ids(found.rows), ['cccc0003'])

@@ -21,7 +21,7 @@ const resolveAs = (value: Schema.Json): Plugin<never> =>
     ]),
   })
 
-const threadLink = (did: string, thread: string) => `mao://${did.slice('did:key:'.length)}/thread/${thread}`
+const threadLink = (did: string, thread: string) => `notre://${did.slice('did:key:'.length)}/thread/${thread}`
 const trailerLine = (did: string, thread: string) => `${threadTrailerKey}: ${threadLink(did, thread)}`
 
 /** How many lines of the description carry this trailer: stamped twice would show two. */
@@ -104,7 +104,7 @@ describe('commit links', () => {
       thread: 't1',
       message: 'thread work',
       trailers: [
-        { key: 'Maocode-Thread', value: 'mao://stale/thread/other' },
+        { key: 'Maocode-Thread', value: 'notre://stale/thread/other' },
         { key: 'Co-authored-by', value: 'someone' },
       ],
     }

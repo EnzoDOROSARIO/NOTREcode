@@ -41,7 +41,7 @@ describe('plain chats', () => {
       const refused = yield* Effect.flip(kernel.invoke(fsRead, { path: 'README.md' }).pipe(inThread(chat.id)))
       assert.strictEqual(refused._tag, 'OperationDenied')
       assert.include(refused._tag === 'OperationDenied' ? refused.reason : '', 'Pick a folder for this thread')
-      assert.include(refused._tag === 'OperationDenied' ? refused.reason : '', `mao threads set-project ${chat.id}`)
+      assert.include(refused._tag === 'OperationDenied' ? refused.reason : '', `notre threads set-project ${chat.id}`)
       // Nothing reads the server's folder for it either: the root the prompt and the checkpoint resolve is refused too.
       assert.strictEqual((yield* Effect.flip(kernel.invoke(workspaceRoot, {}).pipe(inThread(chat.id))))._tag, 'OperationDenied')
 

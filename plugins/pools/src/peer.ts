@@ -65,7 +65,7 @@ export class Peers {
   static readonly notFound = (pool: string) =>
     new PoolNotFound({
       pool,
-      hint: "List pools with `mao pools list`; create one with `mao pools create <id>`, or join a peer's with `mao pools join mao://…/pool/<id>` after accepting its invitation.",
+      hint: "List pools with `notre pools list`; create one with `notre pools create <id>`, or join a peer's with `notre pools join notre://…/pool/<id>` after accepting its invitation.",
     })
 
   static readonly refused = (reason: PoolRefused['reason'], message: string, hint: string) => new PoolRefused({ reason, message, hint })

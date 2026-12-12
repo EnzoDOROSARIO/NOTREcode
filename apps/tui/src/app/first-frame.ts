@@ -112,8 +112,8 @@ const firstFrameScreen = (options: {
   const theme = options.theme
   const status = options.channel === 'local' ? '○ connecting' : '○ connecting to that server'
   const room = Math.min(rowsShown, Math.max(0, options.height - 5))
-  Canvas.put(screen, 1, 1, 'mao tui', theme.heading)
-  Canvas.put(screen, 3 + Text.width('mao tui'), 1, status, theme.muted)
+  Canvas.put(screen, 1, 1, 'notre tui', theme.heading)
+  Canvas.put(screen, 3 + Text.width('notre tui'), 1, status, theme.muted)
   if (options.threads.length > 0) {
     Canvas.put(screen, 1, 3, 'threads', theme.faint)
     options.threads.slice(0, room).forEach((thread, index) => {

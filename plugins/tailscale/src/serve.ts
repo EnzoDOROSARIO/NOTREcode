@@ -6,7 +6,7 @@ import { serveHint } from './hints.ts'
 import type { TailscaleSettings } from './options.ts'
 
 /**
- * `tailscale serve` for this installation's `mao serve` only. Three rules hold in every branch: the plugin never runs
+ * `tailscale serve` for this installation's `notre serve` only. Three rules hold in every branch: the plugin never runs
  * `funnel`, it never replaces an entry whose `/` proxies another target, and `stop` removes only an entry that proxies
  * this port. An entry this process added is removed again when the process stops (golden rule 13: nothing outlives its
  * owner); one it found already serving belongs to whoever added it and is left.
@@ -81,7 +81,7 @@ export interface ServeDeps {
   /** The CLI runner with its spawner already provided: every serve call answers with `Kernel` only. */
   readonly runCli: (call: TailscaleCall) => Effect.Effect<TailscaleOutput, TailscaleUnavailable>
   readonly settings: TailscaleSettings
-  /** This installation's `mao serve` port, read per call (`server.port`), so a restart on another port is seen. */
+  /** This installation's `notre serve` port, read per call (`server.port`), so a restart on another port is seen. */
   readonly serverPort: Effect.Effect<number | undefined, never, Kernel>
   /** This machine as the tailnet names it, for the URL a start answers. */
   readonly self: Effect.Effect<Machine, TailscaleUnavailable>
@@ -123,7 +123,7 @@ export const makeServe = (deps: ServeDeps) => {
         return yield* Effect.fail(
           new ServeNotServing({
             message: 'this installation is not serving a page, so there is nothing to put on the tailnet',
-            hint: 'Start it with `mao serve --port 7340`, or set `server.port` to the port it serves on, then retry.',
+            hint: 'Start it with `notre serve --port 7340`, or set `server.port` to the port it serves on, then retry.',
           }),
         )
       const httpsPort = input.httpsPort ?? settings.serveHttpsPort

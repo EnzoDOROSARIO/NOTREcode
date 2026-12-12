@@ -4,7 +4,7 @@ import { Effect, Schema } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
 
 /**
- * The servers this installation paired, from the `web-app` plugin's own config: the one list `mao servers add` writes and
+ * The servers this installation paired, from the `web-app` plugin's own config: the one list `notre servers add` writes and
  * `--server` reads, so a server paired on the CLI also shows in `web.servers` in the web UI. Name, address and a
  * `secret:ALIAS` reference; never a token value.
  *
@@ -17,7 +17,7 @@ export const serversOf = (config: MaocodeConfig): Effect.Effect<ReadonlyArray<We
     Effect.mapError(error =>
       cliErrors.failure(
         `the configured servers are not a list of {name, url, token}: ${error.message}`,
-        "Fix `web-app.servers` with `mao config set web-app.servers '[]'`, then pair the server again with `mao servers add <name> <url> --code <code>`.",
+        "Fix `web-app.servers` with `notre config set web-app.servers '[]'`, then pair the server again with `notre servers add <name> <url> --code <code>`.",
         'config_invalid',
       ),
     ),

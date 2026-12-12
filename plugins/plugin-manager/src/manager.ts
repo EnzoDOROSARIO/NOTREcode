@@ -230,7 +230,7 @@ export const makeManager = (options: ManagerOptions) =>
             new PluginNotFound({
               id,
               message: `no plugin named ${id}`,
-              hint: `\`mao plugins list\` shows every plugin; install one with \`mao plugins install <directory | git URL | npm:package>\`.`,
+              hint: `\`notre plugins list\` shows every plugin; install one with \`notre plugins install <directory | git URL | npm:package>\`.`,
             }),
           ),
         onSome: Effect.succeed,
@@ -274,7 +274,7 @@ export const makeManager = (options: ManagerOptions) =>
               {
                 kind: 'plugin',
                 id: each.id,
-                fix: target === undefined ? `install it: mao plugins install <source of ${each.id}>` : `enable it: mao plugins enable ${each.id}`,
+                fix: target === undefined ? `install it: notre plugins install <source of ${each.id}>` : `enable it: notre plugins enable ${each.id}`,
               },
             ]
           if (each.range === undefined) return []
@@ -289,7 +289,7 @@ export const makeManager = (options: ManagerOptions) =>
               fix:
                 target?.kind === 'builtin'
                   ? `this maocode ships ${each.id} ${found ?? 'unknown'}; update maocode or ask the author of ${known.id} to widen the range`
-                  : `update it: mao plugins update ${each.id} (or install a version matching ${each.range})`,
+                  : `update it: notre plugins update ${each.id} (or install a version matching ${each.range})`,
             },
           ]
         }),
@@ -301,8 +301,8 @@ export const makeManager = (options: ManagerOptions) =>
             id,
             fix:
               provider === undefined
-                ? `install a plugin that serves ${id} (mao plugins list shows what each one exposes)`
-                : `enable ${provider.id}: mao plugins enable ${provider.id}`,
+                ? `install a plugin that serves ${id} (notre plugins list shows what each one exposes)`
+                : `enable ${provider.id}: notre plugins enable ${provider.id}`,
           }
         }),
       ]
@@ -372,7 +372,7 @@ export const makeManager = (options: ManagerOptions) =>
               id: `env:${variable.name}`,
               wanted: 'set',
               found: 'not set',
-              fix: `set ${variable.name} in the environment maocode starts from (or in the shell that runs mao serve)`,
+              fix: `set ${variable.name} in the environment maocode starts from (or in the shell that runs notre serve)`,
             })),
           ...memory,
         ]
@@ -467,7 +467,7 @@ export const makeManager = (options: ManagerOptions) =>
         const url = yield* path.toFileUrl(path.join(directory, known.lock.entry))
         const module = yield* Effect.tryPromise({
           try: () => import(url.href),
-          catch: error => Store.failed(`the entry of ${known.id} could not be imported: ${String(error)}`, `Reinstall it: mao plugins update ${known.id}.`),
+          catch: error => Store.failed(`the entry of ${known.id} could not be imported: ${String(error)}`, `Reinstall it: notre plugins update ${known.id}.`),
         })
         // The export is external data: `Schema.isSchema` is the boundary that decides it is a schema.
         const value: Schema.Json = module[exportName]
@@ -497,11 +497,11 @@ export const makeManager = (options: ManagerOptions) =>
                   : `${known.members.join(', ')} ${known.members.length === 1 ? 'is' : 'are'} enabled but not serving`,
                 ...collected.generation.diagnostics.filter(line => known.members.some(member => line.includes(member))),
                 known.kind === 'builtin'
-                  ? `run \`mao plugins info ${known.id}\` for its setup steps, or \`mao plugins disable ${known.id}\` to stop it loading`
-                  : `run \`mao plugins history\` to see why its file did not load, then \`mao plugins revert\` to serve the version that did`,
+                  ? `run \`notre plugins info ${known.id}\` for its setup steps, or \`notre plugins disable ${known.id}\` to stop it loading`
+                  : `run \`notre plugins history\` to see why its file did not load, then \`notre plugins revert\` to serve the version that did`,
               ]
             : status === 'pending'
-              ? ['this process does not load plugin files (plugins.load is off); it loads in `mao serve` and plugin commands']
+              ? ['this process does not load plugin files (plugins.load is off); it loads in `notre serve` and plugin commands']
               : []
         // Only `local` has a loader today (plans/14 K6): a non-local declaration is shown, never refused.
         const revertedNote = collected.active.reverted[known.id]
@@ -601,7 +601,7 @@ export const makeManager = (options: ManagerOptions) =>
           operations: reach.operations,
           contributions: known.members.flatMap(member => registry.stepsByPlugin.get(member) ?? []),
           ui,
-          cli: (known.manifest.cli ?? []).map(command => ({ command: `mao ${command.path.join(' ')}`, summary: command.summary })),
+          cli: (known.manifest.cli ?? []).map(command => ({ command: `notre ${command.path.join(' ')}`, summary: command.summary })),
           tui: (known.manifest.tui ?? []).map(screen => ({ screen: screen.screen, title: screen.title })),
           settings,
           requires: requiredPlugins(known.manifest).map(required => {
@@ -655,19 +655,19 @@ export const makeManager = (options: ManagerOptions) =>
         if (!declared)
           return yield* Store.failed(
             `${file} is not a screenshot ${known.id} declares`,
-            `Ask for one of the files \`mao plugins info ${known.id} --json\` lists under its manifest's screenshots.`,
+            `Ask for one of the files \`notre plugins info ${known.id} --json\` lists under its manifest's screenshots.`,
           )
         if (known.lock === undefined)
           return yield* Store.failed(
             `${known.id} is a plugin file: only an installed plugin's screenshots are served`,
-            `Its Overview draws its generated anatomy instead: mao plugins anatomy ${known.id}.`,
+            `Its Overview draws its generated anatomy instead: notre plugins anatomy ${known.id}.`,
           )
         const root = yield* fs.realPath(contentRoot(known.id, known.lock))
         const real = yield* fs.realPath(path.join(root, file))
         if (!real.startsWith(`${root}${path.sep}`))
           return yield* Store.failed(
             `${file} of ${known.id} leads outside its package`,
-            `Reinstall the plugin from its source (mao plugins update ${known.id}); a screenshot must be a file inside the package.`,
+            `Reinstall the plugin from its source (notre plugins update ${known.id}); a screenshot must be a file inside the package.`,
           )
         return real
       })
@@ -735,7 +735,7 @@ export const makeManager = (options: ManagerOptions) =>
         if (!(yield* control.projectTrusted))
           return yield* Store.failed(
             'this project is not trusted, so its .notrecode/config.json is not read',
-            'Trust it first: mao trust (or the trust.grant operation).',
+            'Trust it first: notre trust (or the trust.grant operation).',
           )
         return control.files.project
       })
@@ -754,12 +754,12 @@ export const makeManager = (options: ManagerOptions) =>
         if (active?.source === 'builtin')
           return yield* Store.failed(
             `${active.name} is a built-in profile and cannot be edited`,
-            `Create your own from it and use it (\`mao profiles create <name> --extends ${active.name}\`, then \`mao profiles use <name>\`), then try again.`,
+            `Create your own from it and use it (\`notre profiles create <name> --extends ${active.name}\`, then \`notre profiles use <name>\`), then try again.`,
           )
         if (active === undefined || active.source === 'missing' || active.file === null)
           return yield* Store.failed(
             'no profile is active, so there is no profile to save the switch to',
-            'Create one and use it (`mao profiles create <name>`, then `mao profiles use <name>`), or save it for this machine (drop --scope).',
+            'Create one and use it (`notre profiles create <name>`, then `notre profiles use <name>`), or save it for this machine (drop --scope).',
           )
         const file = active.file
         return (edit: (file: string) => Edit): Edit => {
@@ -862,9 +862,9 @@ export const makeManager = (options: ManagerOptions) =>
           if (dependents.length > 0 && input.withDependents !== true)
             return yield* new PluginRequirementsMissing({
               id: known.id,
-              missing: dependents.map(other => ({ kind: 'plugin', id: other.id, fix: `disable it first: mao plugins disable ${other.id}` })),
+              missing: dependents.map(other => ({ kind: 'plugin', id: other.id, fix: `disable it first: notre plugins disable ${other.id}` })),
               message: `${dependents.map(other => other.id).join(', ')} require ${known.id}`,
-              hint: `\`mao plugins disable ${known.id} --with-dependents\` turns them off together (\`mao plugins impact ${known.id}\` lists them), or turn each off first: ${dependents.map(other => `mao plugins disable ${other.id}`).join('; ')}`,
+              hint: `\`notre plugins disable ${known.id} --with-dependents\` turns them off together (\`notre plugins impact ${known.id}\` lists them), or turn each off first: ${dependents.map(other => `notre plugins disable ${other.id}`).join('; ')}`,
             })
           if (dependents.length > 0) return yield* disableWithDependents(collected, known, input.scope)
         }
@@ -876,13 +876,14 @@ export const makeManager = (options: ManagerOptions) =>
               id: known.id,
               issues,
               message: `${known.id} needs a config before it can be enabled: ${describeIssues(issues)}`,
-              hint: `Configure it first (mao plugins configure ${known.id} '<json>'; mao plugins info ${known.id} --json shows the Schema), then enable it.`,
+              hint: `Configure it first (notre plugins configure ${known.id} '<json>'; notre plugins info ${known.id} --json shows the Schema), then enable it.`,
             })
         }
         // An installed plugin loads with what the user granted: enabling needs every requested permission, and `grant` adds to it.
         const lock = known.lock
         const granted = Grants.merge(lock?.grant, input.grant)
-        if (input.enabled && lock !== undefined) yield* checkGrant({ id: known.id, manifest: known.manifest, granted, retry: `mao plugins enable ${known.id}` })
+        if (input.enabled && lock !== undefined)
+          yield* checkGrant({ id: known.id, manifest: known.manifest, granted, retry: `notre plugins enable ${known.id}` })
         const regrant = lock !== undefined && !sameTokens(lock.grant, granted)
         const extra = regrant ? yield* place([{ id: known.id, entry: { ...lock, grant: granted } }]) : []
         const target = yield* switchEdit(input.scope)
@@ -940,14 +941,14 @@ export const makeManager = (options: ManagerOptions) =>
             id: known.id,
             issues: [],
             message: `${known.id} takes no configuration`,
-            hint: `Enable or disable it instead: mao plugins enable ${known.id}.`,
+            hint: `Enable or disable it instead: notre plugins enable ${known.id}.`,
           })
         if (issues.length === 0) return
         return yield* new PluginConfigInvalid({
           id: known.id,
           issues,
           message: `the config of ${known.id} is invalid: ${describeIssues(issues)}`,
-          hint: `\`mao plugins info ${known.id} --json\` shows its configSchema; fix the reported keys and try again.`,
+          hint: `\`notre plugins info ${known.id} --json\` shows its configSchema; fix the reported keys and try again.`,
         })
       })
 
@@ -988,7 +989,7 @@ export const makeManager = (options: ManagerOptions) =>
           if (request.pin !== undefined && request.pin.integrity !== integrity)
             return yield* Store.failed(
               `${manifest.id} fetched from ${Sources.describeSource(parsed)} has ${integrity}, but plugins.lock.json says ${request.pin.integrity}`,
-              'The source changed under the same commit or version (a force-push, a republished package or an edited directory): review it, then `mao plugins update` to accept the new content.',
+              'The source changed under the same commit or version (a force-push, a republished package or an edited directory): review it, then `notre plugins update` to accept the new content.',
             )
           const foreign = manifest.kind === undefined || manifest.kind === 'typescript' ? undefined : manifest.kind
           const declared: LockEntryFields = {
@@ -1056,7 +1057,7 @@ export const makeManager = (options: ManagerOptions) =>
         if (served.size === 0)
           return yield* new PluginOperationFailed({
             message: `${known.id} serves no operation in this generation, so there is nothing to check`,
-            hint: `Enable it first (mao plugins enable ${known.id}); mao plugins info ${known.id} shows why it is not serving.`,
+            hint: `Enable it first (notre plugins enable ${known.id}); notre plugins info ${known.id} shows why it is not serving.`,
           })
         const operations = (yield* collected.kernel.operations).filter(operation => served.has(operation.id))
         const version = collected.generation.plugins.find(plugin => plugin.id === known.id)?.version ?? known.lock?.version ?? '0.0.0'
@@ -1088,7 +1089,7 @@ export const makeManager = (options: ManagerOptions) =>
           requested,
           missing,
           message: `${request.id} asks for permissions that are not granted: ${missing.join(', ')}`,
-          hint: `Review them (mao plugins permissions ${request.id}), then grant them: ${request.retry} ${missing.map(token => `--grant '${token}'`).join(' ')}; the CLI asks for them, --yes accepts them, and every channel takes "grant": [...].`,
+          hint: `Review them (notre plugins permissions ${request.id}), then grant them: ${request.retry} ${missing.map(token => `--grant '${token}'`).join(' ')}; the CLI asks for them, --yes accepts them, and every channel takes "grant": [...].`,
         }),
       )
     }
@@ -1127,16 +1128,16 @@ export const makeManager = (options: ManagerOptions) =>
         if (builtinIds.has(id))
           return yield* Store.failed(
             `${id} is a built-in plugin id`,
-            `Rename the plugin (the "id" of its manifest), or enable the built-in: mao plugins enable ${id}.`,
+            `Rename the plugin (the "id" of its manifest), or enable the built-in: notre plugins enable ${id}.`,
           )
         const collected = yield* collect
         const clash = collected.known.find(each => each.id === id && each.kind === 'hot')
         if (clash !== undefined) return yield* Store.failed(`a plugin file already defines ${id}`, 'Remove that *.plugin.ts file first, or rename the plugin.')
         const enable = input.enable ?? true
-        // A reinstall brings the grant it already had, so `mao plugins install <dir>` never silently drops `trusted`.
+        // A reinstall brings the grant it already had, so `notre plugins install <dir>` never silently drops `trusted`.
         const previous = collected.known.find(each => each.id === id && each.kind === 'installed')?.lock
         const granted = Grants.merge(previous?.grant, input.grant)
-        if (enable) yield* checkGrant({ id, manifest: staged.manifest, granted, retry: `mao plugins install ${input.source}` })
+        if (enable) yield* checkGrant({ id, manifest: staged.manifest, granted, retry: `notre plugins install ${input.source}` })
         const entry: LockEntry = { ...staged.entry, grant: granted }
         if (enable) {
           const missing = yield* unmet(
@@ -1184,7 +1185,7 @@ export const makeManager = (options: ManagerOptions) =>
           return yield* new PluginNotFound({
             id,
             message: `${id} is not an installed plugin`,
-            hint: '`mao plugins list` shows the installed plugins (kind: installed).',
+            hint: '`notre plugins list` shows the installed plugins (kind: installed).',
           })
         return [[id, entry] as const]
       })
@@ -1201,7 +1202,7 @@ export const makeManager = (options: ManagerOptions) =>
               const granted = Grants.merge(entry.grant, input.grant)
               // A new version that asks for more is not loaded until the user grants it again.
               if (collected.known.some(each => each.id === id && each.configured))
-                yield* checkGrant({ id, manifest: staged.manifest, granted, retry: `mao plugins update ${id}` })
+                yield* checkGrant({ id, manifest: staged.manifest, granted, retry: `notre plugins update ${id}` })
               return {
                 id,
                 from: entry.integrity,
@@ -1266,16 +1267,16 @@ export const makeManager = (options: ManagerOptions) =>
             // about built-ins read like two different refusals (QA 2026-11-28, 17).
             message: builtinIds.has(input.id) ? `${input.id} is a built-in plugin, so it cannot be removed` : `${input.id} is not an installed plugin`,
             hint: builtinIds.has(input.id)
-              ? `Disable it instead: mao plugins disable ${input.id}; \`mao plugins list\` shows it as a builtin.`
-              : '`mao plugins list` shows the installed plugins.',
+              ? `Disable it instead: notre plugins disable ${input.id}; \`notre plugins list\` shows it as a builtin.`
+              : '`notre plugins list` shows the installed plugins.',
           })
         const dependents = collected.known.filter(other => other.configured && requiredPlugins(other.manifest).some(each => each.id === input.id))
         if (dependents.length > 0)
           return yield* new PluginRequirementsMissing({
             id: input.id,
-            missing: dependents.map(other => ({ kind: 'plugin', id: other.id, fix: `disable it first: mao plugins disable ${other.id}` })),
+            missing: dependents.map(other => ({ kind: 'plugin', id: other.id, fix: `disable it first: notre plugins disable ${other.id}` })),
             message: `${dependents.map(other => other.id).join(', ')} require ${input.id}`,
-            hint: dependents.map(other => `mao plugins disable ${other.id}`).join('; '),
+            hint: dependents.map(other => `notre plugins disable ${other.id}`).join('; '),
           })
         const { [input.id]: _removed, ...rest } = lock.plugins
         const extra = [{ file: lockFile, previous: yield* Store.snapshot(lockFile) }]
@@ -1328,7 +1329,7 @@ export const makeManager = (options: ManagerOptions) =>
         if (!known)
           return yield* Store.failed(
             `there is no setup step ${input.plugin}/${input.id}`,
-            'List the steps with `mao setup --json` (or onboarding.status) and pass a plugin and id from it.',
+            'List the steps with `notre setup --json` (or onboarding.status) and pass a plugin and id from it.',
           )
         const skipped = input.skipped ?? true
         const key = Onboarding.stepKey(input.plugin, input.id)
@@ -1374,7 +1375,7 @@ export const makeManager = (options: ManagerOptions) =>
         if (network.allowUnenforced) return 'No sandbox: plugins not granted net still have the network (plugins.isolationNetwork.allowUnenforced is set).'
         if (refused.length === 0)
           return 'No sandbox, but no installed plugin needs one yet; a plugin installed without net will be refused until you grant it or set allowUnenforced.'
-        return `No sandbox: ${refused.join(', ')} ${refused.length === 1 ? 'is' : 'are'} refused. Grant net (mao plugins enable <id> --grant net) or set plugins.isolationNetwork.allowUnenforced.`
+        return `No sandbox: ${refused.join(', ')} ${refused.length === 1 ? 'is' : 'are'} refused. Grant net (notre plugins enable <id> --grant net) or set plugins.isolationNetwork.allowUnenforced.`
       }
       return {
         sandbox: present ? 'available' : 'unavailable',
@@ -1444,7 +1445,7 @@ export const makeManager = (options: ManagerOptions) =>
             missing: Grants.missingOf(requested, granted),
             note: Grants.isTrusted(granted)
               ? `granted trusted: runs in-process with full access; to isolate it, reinstall it without --grant trusted`
-              : `runs in its own process with only what is granted; to run it in-process: mao plugins enable ${known.id} --grant trusted`,
+              : `runs in its own process with only what is granted; to run it in-process: notre plugins enable ${known.id} --grant trusted`,
           }
         })
       })

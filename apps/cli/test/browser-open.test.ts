@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { browserOpen } from '../src/browser-open.ts'
 
 /**
- * Opening a URL in the person's browser (`mao serve --open`, `mao setup --web`): the platform opener, `BROWSER` when it
+ * Opening a URL in the person's browser (`notre serve --open`, `notre setup --web`): the platform opener, `BROWSER` when it
  * names one, and one rule for when it happens at all. The command is chosen here so a test never starts a browser; the
  * bundle proof drives the real opener through `BROWSER`.
  */

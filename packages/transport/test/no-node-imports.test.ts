@@ -7,7 +7,7 @@ import { Effect, FileSystem, Path } from 'effect'
  * decision: prefer an Effect platform service.
  */
 const adapters = [
-  // The rollback proof's preload: a CJS file the test writes and every `mao serve` of the scratch home loads, which kills
+  // The rollback proof's preload: a CJS file the test writes and every `notre serve` of the scratch home loads, which kills
   // the successor once the lock or the record names it. `require('fs')` is that child's import, not this file's.
   "apps/cli/test/serve-takeover.system.test.ts: require('fs",
   // The hard bench task set's starting programs: each `fixtures/<task>/test/*.test.js` is the workspace content the eval
@@ -113,7 +113,7 @@ const processReaders = [
   'packages/host/src/node.ts',
   // The name every process maocode starts gives itself: `process.title` and, on Linux, `/proc/self/comm`.
   'packages/host/src/process-name.ts',
-  // The CLI entry answers `mao --version` from argv before it loads any chunk or Effect runtime (warm start).
+  // The CLI entry answers `notre --version` from argv before it loads any chunk or Effect runtime (warm start).
   'apps/cli/src/main.ts',
   // The release build spawns the web UI build with the interpreter running it, before any Effect runtime owns that path.
   'apps/cli/web-assets.ts',
@@ -121,7 +121,7 @@ const processReaders = [
   // `mode`; a test runner's `NODE_ENV=test` would otherwise build a bundle (and a budget) nobody downloads.
   'apps/web/src/build.ts',
   // The supervisor daemon runs itself only when started as `node daemon.ts` (a source checkout); a compiled binary
-  // imports it through `mao __supervisor` instead, before any Effect runtime exists.
+  // imports it through `notre __supervisor` instead, before any Effect runtime exists.
   'plugins/processes/src/supervisor/daemon.ts',
   // The agent runtimes' keeper runs itself the same way when started as `node keeper-main.ts` from a checkout.
   'plugins/agent-runtimes/src/keeper/keeper-main.ts',
@@ -168,7 +168,7 @@ const processReaders = [
   'bench/perf-budgets-2026-11-25/hmr-surfaces.ts',
   'bench/perf-budgets-2026-11-25/hmr.ts',
   'bench/perf-budgets-2026-11-25/rss.ts',
-  // The --hot bench: its arguments and the Node binary it starts `mao serve` with.
+  // The --hot bench: its arguments and the Node binary it starts `notre serve` with.
   'bench/hmr/serve-hot.ts',
   // The thread-open bench takes its seed size and page from `argv`; it runs through the SDK's own Effect services.
   'bench/thread-open/open.ts',
@@ -225,7 +225,7 @@ const processReaders = [
   'bench/schema-compilers/run.ts',
   'bench/schema-compilers/worker.ts',
   'bench/schema-compilers/zod-worker.ts',
-  // The web frame bench spawns `mao` with this Node's own `execPath` and sets the exit code for a failed run: the
+  // The web frame bench spawns `notre` with this Node's own `execPath` and sets the exit code for a failed run: the
   // process it runs in is what it starts from, not a service it forgot to use.
   'bench/web-frame/frame.ts',
   // The disk walk runs over real roots in its own process, outside any Effect runtime: it takes its roots and file ceiling

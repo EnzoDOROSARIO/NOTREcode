@@ -139,7 +139,7 @@ class Client:
             raise Failed(error.code, json.loads(error.read())) from None
 
     def describe(self, operation_ids, token):
-        """The describe document `mao ops describe` prints, over HTTP."""
+        """The describe document `notre ops describe` prints, over HTTP."""
         document = self.request("/invoke/operations.contracts", {"ids": operation_ids}, token)
         if document.get("manifestVersion") != 1 or document.get("encoding") != "effect-canonical-json":
             raise Refused(f"unsupported manifest {document.get('manifestVersion')}/{document.get('encoding')}")
@@ -225,7 +225,7 @@ def main(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Call maocode operations over HTTP from Python.")
-    parser.add_argument("--base-url", required=True, help="the address `mao serve` printed")
+    parser.add_argument("--base-url", required=True, help="the address `notre serve` printed")
     parser.add_argument(
         "--expect",
         action="append",

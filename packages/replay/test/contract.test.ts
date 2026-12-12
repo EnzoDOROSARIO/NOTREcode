@@ -4,7 +4,7 @@ import { Codec, ReplayMalformed, type ReplayUnsupported } from '../src/codec.ts'
 import { type ReplayManifest, ReplayRecord } from '../src/records.ts'
 
 /**
- * The contract a `.maoreplay` travels as: canonical bytes, and a reader that refuses anything but a whole ordered v1
+ * The contract a `.notrereplay` travels as: canonical bytes, and a reader that refuses anything but a whole ordered v1
  * archive. Every refusal below is a case a corrupt, hand-edited or cross-version file can really reach, and each one
  * names its line instead of half-playing.
  */
@@ -54,7 +54,7 @@ const malformedOf = (error: ReplayMalformed | ReplayUnsupported): ReplayMalforme
   return Schema.is(ReplayMalformed)(error) ? error : new ReplayMalformed({ line: 0, reason: 'not malformed', hint: '' })
 }
 
-describe('the .maoreplay codec', () => {
+describe('the .notrereplay codec', () => {
   it('encodes the same records to the same bytes twice, so a fixture digest means something', () => {
     const first = archiveWith([call(0), result(1)])
     const second = archiveWith([call(0), result(1)])

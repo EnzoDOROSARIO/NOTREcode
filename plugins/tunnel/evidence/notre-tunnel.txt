@@ -1,0 +1,15 @@
+$ notre tunnel status --remote
+not reachable from the internet
+tailscale-funnel: Funnel is not allowed on this tailnet yet
+cloudflared: cloudflared is not installed
+
+$ notre tunnel start   # a one-shot command is not the server
+error: this process is not `notre serve`, so a tunnel would stop the moment the command exits
+hint: Start it on the running server: `notre tunnel start --remote`, or Turn on under General access in the web Share menu.
+
+$ notre tunnel start --remote   # this tailnet has not allowed Funnel yet, and cloudflared is not installed
+error: Tailscale Funnel is not turned on for this tailnet yet
+hint: Open https://login.tailscale.com/f/funnel?node=<this machine>, allow Funnel for this machine (one click, as the tailnet admin), then start it again.
+
+$ notre web origin --remote
+only this machine opens the page; `notre tunnel start --remote` makes it reachable

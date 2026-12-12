@@ -9,7 +9,7 @@ export const TunnelStatus = Schema.Struct({
   /** The public origin (`https://box.tail0000.ts.net:8443`, `https://word-word.trycloudflare.com`); null while off. */
   url: Schema.NullOr(Schema.String),
   provider: Schema.NullOr(TunnelProvider),
-  /** The participant that started it: the tunnel is theirs, and it stops with `mao serve`. */
+  /** The participant that started it: the tunnel is theirs, and it stops with `notre serve`. */
   startedBy: Schema.NullOr(Schema.String),
   startedAt: Schema.NullOr(Schema.Int),
   /** Each tunnel this machine has, in the order `auto` tries them: whether it can start now, and the step it needs if not. */
@@ -47,7 +47,7 @@ export const tunnelStart = defineOperation({
   id: 'tunnel.start',
   kind: 'mutation',
   description:
-    'Make this `mao serve` reachable from the internet at a public https URL, until tunnel.stop or until `mao serve` stops: Tailscale Funnel when this machine is on a tailnet, else a cloudflared quick tunnel. Everyone arriving through it must sign in or hold an invitation; it never grants the owner’s access. Already running answers the same URL. Must run inside `mao serve` (`--remote` from the CLI). Runs only when the user asked.',
+    'Make this `notre serve` reachable from the internet at a public https URL, until tunnel.stop or until `notre serve` stops: Tailscale Funnel when this machine is on a tailnet, else a cloudflared quick tunnel. Everyone arriving through it must sign in or hold an invitation; it never grants the owner’s access. Already running answers the same URL. Must run inside `notre serve` (`--remote` from the CLI). Runs only when the user asked.',
   input: Schema.Struct({
     provider: Schema.optionalKey(Schema.Literals(['auto', 'tailscale-funnel', 'cloudflared'])).annotate({
       description: 'Which tunnel: `auto` (default, or the `tunnel.provider` setting) tries the usable ones, Tailscale Funnel first.',

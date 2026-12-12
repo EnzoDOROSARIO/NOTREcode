@@ -114,7 +114,7 @@ export class WatchModel {
       `[thread notice] “${input.title}” (${input.target}) asked a question and waits for the answer.`,
       `question: ${WatchModel.clip(input.question, 400)}`,
       ...(input.choices.length === 0 ? [] : [`choices: ${WatchModel.clip(input.choices.join(', '), 200)}`]),
-      `A person answers it: mao questions list --thread-id ${input.target}, then mao questions answer <id> --selected '["…"]'. Tell the user if they have not seen it.`,
+      `A person answers it: notre questions list --thread-id ${input.target}, then notre questions answer <id> --selected '["…"]'. Tell the user if they have not seen it.`,
       WatchModel.footerOf(input.target),
     ].join('\n')
 

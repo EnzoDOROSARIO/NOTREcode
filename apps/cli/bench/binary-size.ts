@@ -167,9 +167,9 @@ const benchBinarySize = Effect.fn('bench binary-size')(function* () {
         dynamicLeaks = bundle.dynamicOutside
       }
       for (const bytecode of [false, true]) {
-        const outfile = path.join(root, `mao-${label}${bytecode ? '-bytecode' : ''}`)
+        const outfile = path.join(root, `notre-${label}${bytecode ? '-bytecode' : ''}`)
         const binaryBytes = yield* compile({
-          entry: path.join(dist, 'mao.mjs'),
+          entry: path.join(dist, 'notre.mjs'),
           outfile,
           bytecode,
           externals: set === 'core' ? outside.flatMap(name => [name, `${name}/*`]) : [],

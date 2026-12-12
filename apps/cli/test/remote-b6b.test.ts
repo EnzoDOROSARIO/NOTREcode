@@ -5,7 +5,7 @@ import { layerStaticTokens, serve } from '@maocode/transport'
 import { Config, Deferred, Effect, FileSystem, Fiber, Option, Path, Schema, Stream } from 'effect'
 import { ServerCalls } from '../src/remote.ts'
 import { type CliResult, runCliIn, type Scratch, scratch, startCli, withScript } from './harness.ts'
-import { firstId, mao, remoteParity } from './parity.ts'
+import { firstId, notre, remoteParity } from './parity.ts'
 import { writeRecording } from './scrub.ts'
 
 /**
@@ -45,7 +45,7 @@ const transcriptOf = (options: {
 }) =>
   Effect.gen(function* () {
     const args = options.url === undefined ? options.args : [...options.args, '--remote-url', options.url]
-    const head = `$ mao ${shownArgs(options.args)}`
+    const head = `$ notre ${shownArgs(options.args)}`
     if (options.lines === undefined) {
       const result: CliResult = yield* runCliIn({ home: options.dirs.home, project: options.dirs.project, args, env: options.env })
       return scrub(
@@ -90,18 +90,18 @@ const printTwoLines = "printf 'one\\ntwo\\n'"
 /** The state every case reads: a thread with two messages, a finished scripted run, a draft and an exited process. */
 const seed = (dirs: Scratch, env: Readonly<Record<string, string>>) =>
   Effect.gen(function* () {
-    const thread = (yield* mao(dirs, ['threads', 'new', 'tailed thread'], env)).stdout.split('\n')[0] ?? '<none>'
-    for (const text of ['first message', 'second message']) assert.isTrue((yield* mao(dirs, ['threads', 'send', thread, text], env)).success)
+    const thread = (yield* notre(dirs, ['threads', 'new', 'tailed thread'], env)).stdout.split('\n')[0] ?? '<none>'
+    for (const text of ['first message', 'second message']) assert.isTrue((yield* notre(dirs, ['threads', 'send', thread, text], env)).success)
     const scripted = yield* withScript(dirs, [{ text: ['Done.'] }])
-    const chat = yield* mao(dirs, ['chat', 'new', 'watched', '--yes', '--json'], { ...env, ...scripted })
+    const chat = yield* notre(dirs, ['chat', 'new', 'watched', '--yes', '--json'], { ...env, ...scripted })
     assert.isTrue(chat.success, chat.output)
     const runId = /"runId":\s*"([^"]+)"/u.exec(chat.stdout)?.[1] ?? '<none>'
     // Shared drafts are off by default (their setup migrates tables): a case would wait for a line that never comes.
-    assert.isTrue((yield* mao(dirs, ['plugins', 'enable', 'drafts'], env)).success)
-    const draft = firstId((yield* mao(dirs, ['ops', 'run', 'drafts.create', '{"title":"Plan","text":"hello draft"}'], env)).stdout)
+    assert.isTrue((yield* notre(dirs, ['plugins', 'enable', 'drafts'], env)).success)
+    const draft = firstId((yield* notre(dirs, ['ops', 'run', 'drafts.create', '{"title":"Plan","text":"hello draft"}'], env)).stdout)
     assert.notStrictEqual(draft, '<none>', 'drafts.create answered a draft')
-    yield* Effect.addFinalizer(() => Effect.ignore(mao(dirs, ['ops', 'run', 'processes.shutdown', '{"confirm":true}'], env)))
-    assert.isTrue((yield* mao(dirs, ['processes', 'start', 'parity', printTwoLines], env)).success)
+    yield* Effect.addFinalizer(() => Effect.ignore(notre(dirs, ['ops', 'run', 'processes.shutdown', '{"confirm":true}'], env)))
+    assert.isTrue((yield* notre(dirs, ['processes', 'start', 'parity', printTwoLines], env)).success)
     return { thread, runId, draft }
   })
 
@@ -172,9 +172,9 @@ describe('batch B6b streams print the same text locally and over --remote-url', 
           args: ['threads', 'tail', state.thread, '--cursor', '2', '--remote-url', parity.url],
           env,
         })
-        assert.isTrue((yield* mao(dirs, ['threads', 'send', state.thread, 'posted while tailing'], env)).success)
+        assert.isTrue((yield* notre(dirs, ['threads', 'send', state.thread, 'posted while tailing'], env)).success)
         assert.match(yield* tail.nextLine, /\t3\thuman:local\tposted while tailing$/u)
-        assert.include((yield* tail.stop).stderr, `mao threads tail ${state.thread} --cursor 3`)
+        assert.include((yield* tail.stop).stderr, `notre threads tail ${state.thread} --cursor 3`)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Two runs of each case (local and remote), one scripted turn and a server boot: over 2 s at load 30.
     120_000,
@@ -233,7 +233,7 @@ describe('a remote stream ends on the server when the command is interrupted', (
         Effect.provide(layerStaticTokens(new Map([['me-token', { participant: { id: 'me', kind: 'human' }, scope: {} }]]))),
       )
       const first = yield* Deferred.make<number>()
-      const watching = yield* ServerCalls.stream({ url: server.url, token: 'me-token', client: { kind: 'cli', name: 'mao' } }, ticks, {}).pipe(
+      const watching = yield* ServerCalls.stream({ url: server.url, token: 'me-token', client: { kind: 'cli', name: 'notre' } }, ticks, {}).pipe(
         Stream.runForEach(element => Deferred.succeed(first, element)),
         Effect.forkChild,
       )

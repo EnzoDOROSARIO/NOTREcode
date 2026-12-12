@@ -12,7 +12,7 @@ const ownerToken = 'owner-token-5e09'
 
 const LocalSession = Schema.Struct({ token: Schema.String, participant: Schema.Struct({ id: Schema.String, kind: Schema.String }) })
 
-/** What `mao serve` leaves a fresh home on loopback: the minted owner credential and nothing else. */
+/** What `notre serve` leaves a fresh home on loopback: the minted owner credential and nothing else. */
 const ownerConfig = (extra: Readonly<Record<string, Schema.Json>> = {}): Schema.Json => ({
   participant: { id: 'owner', kind: 'human' },
   server: { host: '127.0.0.1', port: 0, tokens: [{ token: 'secret:SERVER_OWNER', participant: { id: 'owner', kind: 'human' } }] },
@@ -286,7 +286,7 @@ describe('browser sign-in on a loopback server', () => {
           const refused = yield* Effect.flip(Effect.scoped(Layer.build(serverLayer(dirs.home))))
           const said = JSON.stringify(refused)
           assert.include(said, 'web-auth', 'the refusal names the plugin that is off')
-          assert.include(said, 'mao plugins enable web-auth')
+          assert.include(said, 'notre plugins enable web-auth')
           assert.include(said, '127.0.0.1')
         }).pipe(Effect.scoped),
       timeout,

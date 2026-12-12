@@ -6,12 +6,12 @@ import { compareVersions } from './install-kind.ts'
 import { capture } from './process.ts'
 
 /**
- * `mao upgrade` for a released binary: the one install kind that can replace itself. Resolves the newest `cli-v*`
+ * `notre upgrade` for a released binary: the one install kind that can replace itself. Resolves the newest `cli-v*`
  * release on the repository — installed only when it is newer than the running version — then downloads this machine's
  * asset, verifies its SHA-256 against the release `SHA256SUMS`
  * (and its provenance with `gh` when the release came from the repository itself), runs it once so a binary that does
  * not start is refused, and only then renames it over the running one. The bytes it replaced stay beside it as
- * `<binary>.previous`, and a record in the LKG store lets `mao upgrade --rollback` put them back.
+ * `<binary>.previous`, and a record in the LKG store lets `notre upgrade --rollback` put them back.
  *
  * Digests and provenance: `releases.verify` (plugins/ai-accounts) is the fleet path for the same rule — a same-origin
  * checksum detects corruption, never proves who built the bytes — so the swap checks the attestation too and records
@@ -44,7 +44,7 @@ const Release = Schema.Struct({
 const ReleaseList = Schema.fromJsonString(Schema.Array(Release))
 
 const Tag = /^cli-v(.+)$/u
-const Version = /^mao (\S+)/mu
+const Version = /^notre (\S+)/mu
 const Hex = /^[0-9a-f]{64}$/u
 
 /** What the swap keeps in the LKG store: enough to name the binary `--rollback` restores. */
@@ -88,7 +88,7 @@ const pickRelease = (options: { readonly list: ReadonlyArray<typeof Release.Type
   const candidates = options.list.flatMap(release => {
     const version = Tag.exec(release.tag_name)?.[1]
     if (version === undefined || release.draft || release.prerelease) return []
-    const asset = release.assets.find(file => file.name === `mao-${options.asset}`)
+    const asset = release.assets.find(file => file.name === `notre-${options.asset}`)
     const sums = release.assets.find(file => file.name === 'SHA256SUMS')
     if (asset === undefined || sums === undefined) return []
     return [{ version, tag: release.tag_name, assetUrl: asset.browser_download_url, sumsUrl: sums.browser_download_url }]
@@ -96,19 +96,19 @@ const pickRelease = (options: { readonly list: ReadonlyArray<typeof Release.Type
   return Option.fromNullishOr([...candidates].sort((left, right) => compareVersions(right.version, left.version))[0])
 }
 
-/** The hash `SHA256SUMS` names for one asset, as the release workflow writes it (`<hash>  mao-<target>`). */
+/** The hash `SHA256SUMS` names for one asset, as the release workflow writes it (`<hash>  notre-<target>`). */
 const expectedDigest = (options: { readonly sums: string; readonly asset: string }): Option.Option<string> =>
   Option.fromNullishOr(
     options.sums
       .split('\n')
       .map(line => line.trim().split(/\s+/u))
-      .find(parts => parts[1] === `mao-${options.asset}` || parts[1] === `*mao-${options.asset}`)?.[0],
+      .find(parts => parts[1] === `notre-${options.asset}` || parts[1] === `*notre-${options.asset}`)?.[0],
   )
 
 const unreachable = (url: string, error: unknown) =>
   cliErrors.failure(
     `cannot read ${url}: ${error instanceof Error ? error.message : String(error)}`,
-    'Check the network and any proxy settings, then run `mao upgrade` again; nothing changed.',
+    'Check the network and any proxy settings, then run `notre upgrade` again; nothing changed.',
   )
 
 const fetchText = (url: string) =>
@@ -119,12 +119,12 @@ const fetchText = (url: string) =>
       Effect.timeoutOption('2 minutes'),
     )
     if (Option.isNone(response))
-      return yield* cliErrors.failure(`reading ${url} took longer than 2 minutes`, 'Check the network, then run `mao upgrade` again; nothing changed.')
+      return yield* cliErrors.failure(`reading ${url} took longer than 2 minutes`, 'Check the network, then run `notre upgrade` again; nothing changed.')
     const body = yield* response.value.text.pipe(Effect.mapError(error => unreachable(url, error)))
     if (response.value.status !== 200)
       return yield* cliErrors.failure(
         `${url} answered HTTP ${String(response.value.status)}`,
-        'The release is incomplete or the origin is wrong; check `NOTRECODE_RELEASE_API`, then run `mao upgrade` again.',
+        'The release is incomplete or the origin is wrong; check `NOTRECODE_RELEASE_API`, then run `notre upgrade` again.',
       )
     return body
   })
@@ -137,7 +137,7 @@ const fetchBytes = (url: string) =>
       Effect.timeoutOption('10 minutes'),
     )
     if (Option.isNone(response))
-      return yield* cliErrors.failure(`downloading ${url} took longer than 10 minutes`, 'Check the network, then run `mao upgrade` again; nothing changed.')
+      return yield* cliErrors.failure(`downloading ${url} took longer than 10 minutes`, 'Check the network, then run `notre upgrade` again; nothing changed.')
     if (response.value.status !== 200)
       return yield* cliErrors.failure(
         `${url} answered HTTP ${String(response.value.status)}`,
@@ -188,7 +188,7 @@ const verifyProvenance = (options: { readonly file: string; readonly repository:
     if (verified.exitCode !== 0)
       return yield* cliErrors.failure(
         `${options.repository} did not attest these bytes: ${`${verified.stdout}${verified.stderr}`.trim().split('\n').slice(-2).join(' · ')}`,
-        'The download is not proven to be a NOTREcode build. Nothing changed: run `gh auth login`, then `mao upgrade` again, or install it by hand from the release page.',
+        'The download is not proven to be a NOTREcode build. Nothing changed: run `gh auth login`, then `notre upgrade` again, or install it by hand from the release page.',
         'not_applied',
       )
     return 'verified' as const
@@ -214,9 +214,9 @@ const recordFile = (store: string) => Effect.map(Effect.service(Path.Path), path
  * running binary, its `.previous` and the record untouched.
  */
 const swapBinary = (options: {
-  /** The running binary: `host.execPath` of a Bun-compiled `mao`. */
+  /** The running binary: `host.execPath` of a Bun-compiled `notre`. */
   readonly target: string
-  /** The LKG store root (`mao lkg status` prints it); the record lives here. */
+  /** The LKG store root (`notre lkg status` prints it); the record lives here. */
   readonly store: string
   readonly platform: string
   readonly arch: string
@@ -225,14 +225,14 @@ const swapBinary = (options: {
   /** `NOTRECODE_RELEASE_REPO`, which names the workflow whose attestation is verified. */
   readonly repository?: string | undefined
   /**
-   * The running version (`mao --version`). A release is installed only when it is newer than this: on the newest release
+   * The running version (`notre --version`). A release is installed only when it is newer than this: on the newest release
    * a swap would rewrite the same bytes and move the running binary to `.previous`, and a dev build ahead of the latest
    * release would be silently downgraded — which the `--from` path already refuses. `undefined` only for a caller with no
-   * running version to compare (a fixture); `mao upgrade` always passes it.
+   * running version to compare (a fixture); `notre upgrade` always passes it.
    */
   readonly current?: string | undefined
   /**
-   * The signature check over the release's `SHA256SUMS`, before any hash it lists is trusted: `mao upgrade` passes the
+   * The signature check over the release's `SHA256SUMS`, before any hash it lists is trusted: `notre upgrade` passes the
    * release key's (`../release-key.ts`). The swap owns the transport, the caller owns which key counts.
    */
   readonly verifySums?: ((input: { readonly sums: string; readonly sumsUrl: string }) => Effect.Effect<unknown, CliFailure>) | undefined
@@ -243,7 +243,7 @@ const swapBinary = (options: {
     if (Option.isNone(asset))
       return yield* cliErrors.failure(
         `NOTREcode publishes no release binary for ${options.platform}/${options.arch}`,
-        `Covered: ${releases.join(', ')}. Run from a checkout instead (\`pnpm install && node apps/cli/src/main.ts setup --web\`), or \`mao upgrade --run\` for this install's own update command.`,
+        `Covered: ${releases.join(', ')}. Run from a checkout instead (\`pnpm install && node apps/cli/src/main.ts setup --web\`), or \`notre upgrade --run\` for this install's own update command.`,
       )
     const apiUrl = options.apiUrl ?? defaultReleaseApi
     const repository = options.repository ?? defaultReleaseRepository
@@ -258,7 +258,7 @@ const swapBinary = (options: {
     const pick = pickRelease({ list, asset: asset.value })
     if (Option.isNone(pick))
       return yield* cliErrors.failure(
-        `no cli-v* release publishes mao-${asset.value} with a SHA256SUMS`,
+        `no cli-v* release publishes notre-${asset.value} with a SHA256SUMS`,
         'Nothing can be verified without a checksum: publish the release (`cli-v*` tag), or install by hand from the release page. Nothing changed.',
       )
     // The newest release is not automatically an upgrade. On it, the swap would rewrite the same bytes and move the
@@ -280,7 +280,7 @@ const swapBinary = (options: {
     const expected = expectedDigest({ sums, asset: asset.value })
     if (Option.isNone(expected) || !Hex.test(expected.value))
       return yield* cliErrors.failure(
-        `SHA256SUMS of ${pick.value.tag} does not list mao-${asset.value} with a lowercase sha256`,
+        `SHA256SUMS of ${pick.value.tag} does not list notre-${asset.value} with a lowercase sha256`,
         'The release is broken, so nothing was installed. Publish it again, or install this version by hand from the release page.',
         'not_applied',
       )
@@ -314,7 +314,7 @@ const swapBinary = (options: {
     if (!writable)
       return yield* cliErrors.failure(
         `cannot write next to ${options.target}: ${path.dirname(options.target)} is read-only`,
-        "A release binary replaces only an install you can write: reinstall it into a directory you own (~/.local/bin), or run this install kind's own command: `mao upgrade --run`.",
+        "A release binary replaces only an install you can write: reinstall it into a directory you own (~/.local/bin), or run this install kind's own command: `notre upgrade --run`.",
         'not_applied',
       )
 
@@ -322,14 +322,14 @@ const swapBinary = (options: {
     const actual = yield* digestHex(bytes)
     if (actual !== expected.value)
       return yield* cliErrors.failure(
-        `the downloaded mao-${asset.value} does not match SHA256SUMS (${actual} is not ${expected.value})`,
-        'Nothing was installed. Run `mao upgrade` again; if it keeps failing the published asset is wrong, so report it.',
+        `the downloaded notre-${asset.value} does not match SHA256SUMS (${actual} is not ${expected.value})`,
+        'Nothing was installed. Run `notre upgrade` again; if it keeps failing the published asset is wrong, so report it.',
         'not_applied',
       )
 
-    // Staged in the target's own directory, so the rename below is atomic on one filesystem: a running `mao` keeps its
+    // Staged in the target's own directory, so the rename below is atomic on one filesystem: a running `notre` keeps its
     // inode, and a failure anywhere above leaves the installed binary alone.
-    const staged = path.join(path.dirname(options.target), `.mao-${Date.now().toString(36)}.staged`)
+    const staged = path.join(path.dirname(options.target), `.notre-${Date.now().toString(36)}.staged`)
     const attestation = yield* Effect.gen(function* () {
       yield* fs.writeFile(staged, bytes)
       yield* fs.chmod(staged, 0o755)
@@ -339,7 +339,7 @@ const swapBinary = (options: {
       const printed = Version.exec(booted.stdout)?.[1]
       if (booted.exitCode !== 0 || printed !== pick.value.version)
         return yield* cliErrors.failure(
-          `mao ${pick.value.version} does not start: ${booted.stderr.trim().split('\n').at(-1) ?? `exit ${booted.exitCode}`}`,
+          `notre ${pick.value.version} does not start: ${booted.stderr.trim().split('\n').at(-1) ?? `exit ${booted.exitCode}`}`,
           'Nothing was installed and the running binary is untouched. Report the broken release, or install another version by hand.',
           'not_applied',
         )
@@ -378,7 +378,7 @@ const swapBinary = (options: {
   }).pipe(Effect.provide(FetchHttpClient.layer))
 
 /**
- * `mao upgrade --rollback`: puts back the binary the last swap replaced, and keeps the one it moves aside as the new
+ * `notre upgrade --rollback`: puts back the binary the last swap replaced, and keeps the one it moves aside as the new
  * previous, so a second `--rollback` returns to it. Three renames in one directory, so no step leaves half a binary.
  */
 const rollbackBinary = (options: { readonly store: string; readonly target?: string | undefined }) =>
@@ -388,7 +388,7 @@ const rollbackBinary = (options: { readonly store: string; readonly target?: str
     if (!(yield* fs.exists(file)))
       return yield* cliErrors.failure(
         `nothing to roll back: ${options.store} holds no release record`,
-        '`mao upgrade` records the binary it replaces, so there is a previous one only after an upgrade of a released binary.',
+        '`notre upgrade` records the binary it replaces, so there is a previous one only after an upgrade of a released binary.',
         'not_applied',
       )
     const record = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ReleaseRecord))(yield* fs.readFileString(file))
@@ -398,7 +398,7 @@ const rollbackBinary = (options: { readonly store: string; readonly target?: str
     if (!(yield* fs.exists(previous)))
       return yield* cliErrors.failure(
         `nothing to roll back: ${previous} is gone`,
-        `Reinstall the version you want from the release page, or promote a stored build: \`mao lkg rollback <id>\`.`,
+        `Reinstall the version you want from the release page, or promote a stored build: \`notre lkg rollback <id>\`.`,
         'not_applied',
       )
     yield* fs.rename(target, aside)
@@ -440,6 +440,6 @@ export class ReleaseSwap {
   static readonly targetOf = targetOf
   /** Installs the newest `cli-v*` release over `target`, or with `apply: false` resolves it and changes nothing. */
   static readonly swap = swapBinary
-  /** `mao upgrade --rollback`: puts back the binary the last swap replaced. */
+  /** `notre upgrade --rollback`: puts back the binary the last swap replaced. */
   static readonly rollback = rollbackBinary
 }

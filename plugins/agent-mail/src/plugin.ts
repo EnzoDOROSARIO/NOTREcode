@@ -62,7 +62,7 @@ interface Target {
   readonly ref: string
 }
 
-/** `agent:<id>`, `thread:<id>`, `run:<id>`, `human:<id>`, a `mao://…/agent/<name>` resource, or a bare agent id. */
+/** `agent:<id>`, `thread:<id>`, `run:<id>`, `human:<id>`, a `notre://…/agent/<name>` resource, or a bare agent id. */
 const parseAddress = (address: string): Target => {
   const remote = ResourceIds.parseAny(address)
   if (remote !== undefined && remote.kind === 'agent') return { to: address, kind: 'remote', ref: address }
@@ -248,7 +248,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             return yield* refused(
               'notAllowed',
               `reply address ${reply.thread} is not an owner-keyed thread resource`,
-              'Send the sender installation’s `mao://…/thread/…` mailbox thread and the invitation that grants it.',
+              'Send the sender installation’s `notre://…/thread/…` mailbox thread and the invitation that grants it.',
             )
           const invitation = decodeInvitation(reply.invitation)
           if (Option.isNone(invitation) || invitation.value.capability.capability.resource !== reply.thread)
@@ -273,7 +273,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const kernel = yield* Kernel
           const self = yield* kernel
             .invoke(installationInfo, {})
-            .pipe(Effect.mapError(failure('installation.info', 'Enable federation (`mao plugins enable federation`) to message a peer’s agent.')))
+            .pipe(Effect.mapError(failure('installation.info', 'Enable federation (`notre plugins enable federation`) to message a peer’s agent.')))
           const threadId = yield* mailboxFor(input.mail.to, `Mailbox · ${input.mail.to}`.slice(0, 200))
           const message = yield* kernel
             .invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: textOf(input.mail) }] })
@@ -436,7 +436,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           if (!input.wake) return delivered
           const self = yield* kernel
             .invoke(installationInfo, {})
-            .pipe(Effect.mapError(failure('installation.info', 'Enable federation (`mao plugins enable federation`) to message a peer’s agent.')))
+            .pipe(Effect.mapError(failure('installation.info', 'Enable federation (`notre plugins enable federation`) to message a peer’s agent.')))
           const thread = ResourceIds.of({ owner: self.did, thread: threadId })
           // The remote loop answers in the mailbox thread; its reply is forwarded to the sender as an answer.
           yield* Effect.forkDetach(
@@ -741,7 +741,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
                 return yield* refused(
                   'unknownRecipient',
                   `no agent ${target.ref} here`,
-                  'List agents with agents.list (mao agents list), or address a thread with thread:<id>.',
+                  'List agents with agents.list (notre agents list), or address a thread with thread:<id>.',
                 )
               return { thread: Option.some(yield* mailboxFor(target.to, `Mailbox · ${target.ref}`.slice(0, 200))), agent: target.ref }
             }

@@ -13,7 +13,7 @@ import type { PortalWsAnswer } from './mux.ts'
 import type { PortalWsFrame } from './wire.ts'
 
 /**
- * The browser gateway `mao serve` runs: one listener per open portal, on its own port (a distinct origin from the
+ * The browser gateway `notre serve` runs: one listener per open portal, on its own port (a distinct origin from the
  * served UI), where a ticket is exchanged for an `HttpOnly` cookie and every request after it is forwarded to the
  * owner's `127.0.0.1:<port>` in process.
  *
@@ -54,10 +54,10 @@ const betweenPorts = (epoch: string) =>
   })
 
 /** The header that carries the move epoch to the app, so a worker from an earlier move refuses the request. */
-const epochHeader = 'x-mao-portal-epoch'
+const epochHeader = 'x-notre-portal-epoch'
 
-/** The cookie one portal's own origin sets: `mao_portal_<id>`, so two gateways on one host never read each other's. */
-const cookieNameOf = (portal: string) => `mao_portal_${portal}`
+/** The cookie one portal's own origin sets: `notre_portal_<id>`, so two gateways on one host never read each other's. */
+const cookieNameOf = (portal: string) => `notre_portal_${portal}`
 
 interface Session {
   readonly portal: string
@@ -86,7 +86,7 @@ export interface PortalGatewayOptions {
 }
 
 export interface PortalGatewayShape {
-  /** A single-use `/__mao_portal/enter?t=…` URL, opening that portal's listener on first use. */
+  /** A single-use `/__notre_portal/enter?t=…` URL, opening that portal's listener on first use. */
   readonly ticketUrl: (request: { readonly portal: string; readonly participant: Participant }) => Effect.Effect<string, PortalRefused>
   /** Ends a portal's listener and forgets its browser sessions: called when the portal closes. */
   readonly close: (portal: string) => Effect.Effect<void>
@@ -243,14 +243,14 @@ export const makePortalGateway = (options: PortalGatewayOptions): Effect.Effect<
         const path = request.url.split('?')[0] ?? ''
         const query = request.url.includes('?') ? new URLSearchParams(request.url.slice(request.url.indexOf('?') + 1)) : new URLSearchParams()
 
-        if (path === '/__mao_portal/enter') {
+        if (path === '/__notre_portal/enter') {
           const ticket = query.get('t')
           if (ticket === null || ticket.length === 0)
             return PortalBrowserResponses.refusal({
               status: 401,
               title: 'This portal needs a fresh link',
               reason: 'the page was opened without a ticket',
-              hint: 'Open the portal from the thread again: `mao portals ticket <id>` prints a one-use URL.',
+              hint: 'Open the portal from the thread again: `notre portals ticket <id>` prints a one-use URL.',
             })
           const redeemed = yield* redeem(yield* hashOf(ticket), portal)
           if (Option.isNone(redeemed))
@@ -277,7 +277,7 @@ export const makePortalGateway = (options: PortalGatewayOptions): Effect.Effect<
             status: 401,
             title: 'This portal needs a fresh link',
             reason: 'the browser holds no portal cookie for it',
-            hint: 'Open the portal from the thread again and follow the one-use URL in this browser: `mao portals ticket <id>` prints one, or ask the portal’s owner to open it again.',
+            hint: 'Open the portal from the thread again and follow the one-use URL in this browser: `notre portals ticket <id>` prints one, or ask the portal’s owner to open it again.',
           })
         const session = (yield* Ref.get(sessions)).get(yield* hashOf(value))
         if (session === undefined)
@@ -330,7 +330,7 @@ export const makePortalGateway = (options: PortalGatewayOptions): Effect.Effect<
             participant: request.participant,
             expiresAt: (yield* options.now) + ticketTtlMillis,
           })
-          return `${listener.origin}/__mao_portal/enter?t=${minted.value}`
+          return `${listener.origin}/__notre_portal/enter?t=${minted.value}`
         }),
       close: portal =>
         Effect.gen(function* () {

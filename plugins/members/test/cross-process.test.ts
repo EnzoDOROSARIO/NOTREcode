@@ -10,7 +10,7 @@ import { alice, bob, open, root } from './harness.ts'
 /** The built-ins membership needs; the rest would only slow two boots down. */
 const builtins = builtinPlugins.filter(entry => ['threads', 'runs', 'members'].includes(entry.id))
 
-/** A runtime on `home`, as `mao serve` and a CLI command each boot one: its own SQLite connection, kernel and bus subscriber. */
+/** A runtime on `home`, as `notre serve` and a CLI command each boot one: its own SQLite connection, kernel and bus subscriber. */
 const runtimeOn = (home: string) =>
   Effect.gen(function* () {
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))

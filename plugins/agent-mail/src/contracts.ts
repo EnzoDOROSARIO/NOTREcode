@@ -23,7 +23,7 @@ export const MailParticipant = Schema.Struct({ id: Schema.String, kind: Schema.S
  * mailbox only needs `thread`, `invitation` and `mail` (no invitation: stays local).
  */
 export const ReplyAddress = Schema.Struct({
-  thread: Schema.NonEmptyString.annotate({ description: "The sender's mailbox thread, as an owner-keyed `mao://…/thread/…` resource." }),
+  thread: Schema.NonEmptyString.annotate({ description: "The sender's mailbox thread, as an owner-keyed `notre://…/thread/…` resource." }),
   invitation: Schema.Json.annotate({ description: 'The sender-signed `capabilities.grant` invitation for that thread (federation invitation JSON).' }),
   mail: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: "The id of the sender's mail this answers." }),
   /** The hop depth of the mail this answers (1 for the first): the receiving installation applies its own maxDepth to it. */
@@ -40,7 +40,7 @@ export const Mail = Schema.Struct({
   from: MailParticipant,
   /** The thread the sender wrote from: where replies go. */
   fromThread: Schema.NullOr(Schema.String),
-  /** Normalized address: `agent:<id>`, `thread:<id>`, `run:<id>`, `human:<id>` or a `mao://…/agent/<name>` resource. */
+  /** Normalized address: `agent:<id>`, `thread:<id>`, `run:<id>`, `human:<id>` or a `notre://…/agent/<name>` resource. */
   to: Schema.String,
   toKind: RecipientKind,
   /** The thread the mail was posted to (null for a human's inbox and before delivery). */
@@ -86,7 +86,7 @@ export const agentsSend = defineOperation({
   id: 'agents.send',
   kind: 'mutation',
   description:
-    'Sends a message to another agent: `to` is `agent:<id>` (its mailbox thread), `thread:<id>`, `run:<id>`, `human:<id>` (their inbox) or a shared agent `mao://…/agent/<name>` of a peer. The message is posted to the recipient’s thread and, with `wake` (default true), its turn reads it at the next model call (a new turn starts when none runs). To answer a message, pass `replyTo` with its id and omit `to`: the reply goes to the thread it came from, or is pushed back to the peer that sent it (its reply address). A shared agent is used two ways: `via: loop` (default) runs its turn over this installation’s thread, `via: peer` sends the mail to the peer’s own mailbox through a plain `peers.call agents.send` carrying a reply address, so the peer’s answer is pushed back here. Follow delivery with agents.mail (queued → delivered → read → answered). Conversations are bounded: too many hops or messages are refused. Runs only when the user or an agent asked.',
+    'Sends a message to another agent: `to` is `agent:<id>` (its mailbox thread), `thread:<id>`, `run:<id>`, `human:<id>` (their inbox) or a shared agent `notre://…/agent/<name>` of a peer. The message is posted to the recipient’s thread and, with `wake` (default true), its turn reads it at the next model call (a new turn starts when none runs). To answer a message, pass `replyTo` with its id and omit `to`: the reply goes to the thread it came from, or is pushed back to the peer that sent it (its reply address). A shared agent is used two ways: `via: loop` (default) runs its turn over this installation’s thread, `via: peer` sends the mail to the peer’s own mailbox through a plain `peers.call agents.send` carrying a reply address, so the peer’s answer is pushed back here. Follow delivery with agents.mail (queued → delivered → read → answered). Conversations are bounded: too many hops or messages are refused. Runs only when the user or an agent asked.',
   input: Schema.Struct({
     to: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'Recipient address; omit when replying (replyTo).' }),
     body: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(20_000)),

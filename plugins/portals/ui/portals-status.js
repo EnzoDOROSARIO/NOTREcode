@@ -27,9 +27,9 @@ const chipStyle = {
   height: '20px',
   padding: '0 4px',
   border: '0',
-  borderRadius: 'var(--mao-radius-sm, 4px)',
+  borderRadius: 'var(--notre-radius-sm, 4px)',
   background: 'transparent',
-  color: 'var(--mao-color-fg-muted)',
+  color: 'var(--notre-color-fg-muted)',
   font: 'inherit',
   fontSize: '12px',
   whiteSpace: 'nowrap',
@@ -39,36 +39,36 @@ const chipStyle = {
 const listStyle = {
   margin: '0',
   boxSizing: 'border-box',
-  boxShadow: 'var(--mao-elevation-popover)',
+  boxShadow: 'var(--notre-elevation-popover)',
   width: 'min(320px, calc(100vw - 16px))',
   maxHeight: '60vh',
   overflow: 'auto',
   padding: '8px 12px',
   listStyle: 'none',
-  border: '1px solid var(--mao-color-border)',
-  borderRadius: 'var(--mao-radius-lg, 6px)',
-  background: 'var(--mao-color-bg-raised)',
-  color: 'var(--mao-color-fg)',
+  border: '1px solid var(--notre-color-border)',
+  borderRadius: 'var(--notre-radius-lg, 6px)',
+  background: 'var(--notre-color-bg-raised)',
+  color: 'var(--notre-color-fg)',
 }
 /** The kit's top-layer `dialog` and positioner draw nothing of their own: the list is the surface. */
 const floatingStyle = { margin: '0', padding: '0', border: '0', background: 'transparent', overflow: 'visible' }
 const rowStyle = { display: 'flex', flexDirection: 'column', gap: '2px', minHeight: '44px', justifyContent: 'center', paddingBlock: '4px' }
-const metaStyle = { color: 'var(--mao-color-fg-muted)', fontSize: '12px', overflowWrap: 'anywhere' }
+const metaStyle = { color: 'var(--notre-color-fg-muted)', fontSize: '12px', overflowWrap: 'anywhere' }
 const actionsStyle = { display: 'flex', flexWrap: 'wrap', gap: '6px', paddingBlock: '2px 6px' }
 const actionStyle = {
   minHeight: '44px',
   minWidth: '44px',
   padding: '0 10px',
-  border: '1px solid var(--mao-color-border)',
-  borderRadius: 'var(--mao-radius-md, 4px)',
-  background: 'var(--mao-color-bg)',
-  color: 'var(--mao-color-fg)',
+  border: '1px solid var(--notre-color-border)',
+  borderRadius: 'var(--notre-radius-md, 4px)',
+  background: 'var(--notre-color-bg)',
+  color: 'var(--notre-color-fg)',
   font: 'inherit',
   cursor: 'pointer',
 }
 /** The confirm step of a close carries the same weight as the close itself: it is the button a person means. */
-const confirmStyle = { ...actionStyle, borderColor: 'var(--mao-color-danger, var(--mao-color-border))', fontWeight: '600' }
-const noticeStyle = { color: 'var(--mao-color-fg-muted)', fontSize: '12px', margin: '4px 0 0', overflowWrap: 'anywhere' }
+const confirmStyle = { ...actionStyle, borderColor: 'var(--notre-color-danger, var(--notre-color-border))', fontWeight: '600' }
+const noticeStyle = { color: 'var(--notre-color-fg-muted)', fontSize: '12px', margin: '4px 0 0', overflowWrap: 'anywhere' }
 
 /** The shapes, the reads and the three actions, with no framework in them. */
 const portals = api => {

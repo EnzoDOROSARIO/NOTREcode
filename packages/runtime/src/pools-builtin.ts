@@ -28,7 +28,7 @@ const PoolsConfig = Schema.Struct({
 
 /**
  * Compute and model capacity pools (`pools.*`). Off by default: nothing is shared until someone asks for it (axiom 4).
- * Enable it with `mao plugins enable pools`; sharing with peers also needs federation (`federation.enabled`).
+ * Enable it with `notre plugins enable pools`; sharing with peers also needs federation (`federation.enabled`).
  */
 export const poolsBuiltin = (): BuiltinPlugin =>
   builtin({

@@ -11,7 +11,7 @@ const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).r
  */
 const tail = (did: string): string => (did.length <= 12 ? did : `…${did.slice(-8)}`)
 
-/** The day a grant lapses: the minute matters to `mao shares list`, the day is what a row has room for. */
+/** The day a grant lapses: the minute matters to `notre shares list`, the day is what a row has room for. */
 const day = (at: number): string => moment(at).slice(0, 10)
 
 /** What a row's keys read: which grant it is, and which half of the screen it came from (`capabilityId` null when held). */
@@ -56,7 +56,7 @@ const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow>
     {
       key: 'nothing-shared',
       label: '○ nothing shared either way',
-      detail: 'share one with `mao agents share <agent> --with <did>`; an invitation another installation sends appears here once `mao accept` stores it',
+      detail: 'share one with `notre agents share <agent> --with <did>`; an invitation another installation sends appears here once `notre accept` stores it',
       section: 'granted here',
       data: { resource: '', capabilityId: null, state: 'offered' },
     },
@@ -68,7 +68,7 @@ const revokeInput = (row: ScreenRow): Schema.Json => {
   const key = keyOf(row)
   if (key.state === 'held') throw new Error(`only its owner can revoke it: this installation holds ${key.resource}, it does not own it`)
   if (key.state === 'revoked') throw new Error('that grant is already revoked: share it again to reverse')
-  if (key.capabilityId === null) throw new Error('share something first: `mao agents share <agent> --with <did>`')
+  if (key.capabilityId === null) throw new Error('share something first: `notre agents share <agent> --with <did>`')
   return { resource: key.resource, capabilityId: key.capabilityId }
 }
 

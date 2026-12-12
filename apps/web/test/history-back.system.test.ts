@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { maoCli, openSession, openThreads, platform, waitStep, type Viewport } from './dev-session.ts'
+import { notreCli, openSession, openThreads, platform, waitStep, type Viewport } from './dev-session.ts'
 
 /**
  * Back draws the place it lands on (owner round 18 #1): the URL and the tab title moved from thread B to thread A, but
@@ -64,11 +64,11 @@ describe('Back and Forward redraw the place they land on', () => {
           const threads: Array<Thread> = []
           for (const name of ['A', 'B']) {
             const title = `History thread ${name}`
-            const created = yield* maoCli(home, ['threads', 'new', title])
+            const created = yield* notreCli(home, ['threads', 'new', title])
             const threadId = created.split('\n')[0]?.trim() ?? ''
             // A thread nothing was sent in is a draft the list folds away; each message is its own, to tell them apart.
             const message = `Message for thread ${name}`
-            yield* maoCli(home, ['threads', 'send', threadId, message])
+            yield* notreCli(home, ['threads', 'send', threadId, message])
             threads.push({ threadId, title, message })
           }
           const [a, b] = threads

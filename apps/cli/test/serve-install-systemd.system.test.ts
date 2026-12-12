@@ -6,7 +6,7 @@ import { serveUnit, type ServiceCommand } from '../src/commands/serve-install.ts
 import { scratch } from './harness.ts'
 
 /**
- * plans/17 SEC3, the Linux half: `mao serve install` writes a systemd user unit, and nothing ever handed one to systemd
+ * plans/17 SEC3, the Linux half: `notre serve install` writes a systemd user unit, and nothing ever handed one to systemd
  * itself. The unit's shape was asserted as text (`serve-install.test.ts`), and the macOS half generates the agent for an
  * argv whose paths hold spaces and `&` for Apple's own parser (`serve-install-launchd.system.test.ts`). Here that argv
  * goes to `systemd-analyze --user verify`: the generator's `ExecStart` quoting must be accepted, and the unquoted form —
@@ -45,7 +45,7 @@ const run = (command: string, args: ReadonlyArray<string>, cwd: string) =>
     }),
   ).pipe(Effect.catchTag('PlatformError', error => Effect.succeed({ stdout: '', stderr: error.message, exitCode: 1 })))
 
-describe.skipIf(analyze === undefined)(`mao serve install: the systemd user unit (${analyze ?? 'no systemd-analyze'})`, () => {
+describe.skipIf(analyze === undefined)(`notre serve install: the systemd user unit (${analyze ?? 'no systemd-analyze'})`, () => {
   it.live(
     'systemd accepts the unit generated for an argv with a space and &, and refuses the unquoted one',
     () =>
@@ -55,9 +55,9 @@ describe.skipIf(analyze === undefined)(`mao serve install: the systemd user unit
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const binary = analyze ?? ''
-          // A path a person can produce (`/opt/mao proof & co`): both characters a naive generator splits on, in the
+          // A path a person can produce (`/opt/notre proof & co`): both characters a naive generator splits on, in the
           // executable, in an argument, in the home and in the working directory.
-          const space = path.join(dirs.root, 'mao proof & co')
+          const space = path.join(dirs.root, 'notre proof & co')
           const bin = path.join(space, 'bin')
           yield* fs.makeDirectory(bin, { recursive: true })
           // `verify` runs its checks against the first word of `ExecStart`, so the executable has to exist: a symlink to
@@ -66,7 +66,7 @@ describe.skipIf(analyze === undefined)(`mao serve install: the systemd user unit
           yield* fs.symlink(globalThis.process.execPath, executable)
           const command: ServiceCommand = {
             executable,
-            args: [path.join(space, 'dist', 'mao bundle.mjs'), 'serve', '--host', '100.64.12.34', '--port', '7340'],
+            args: [path.join(space, 'dist', 'notre bundle.mjs'), 'serve', '--host', '100.64.12.34', '--port', '7340'],
           }
           const text = serveUnit.systemdUnit({
             command,

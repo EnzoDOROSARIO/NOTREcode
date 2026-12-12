@@ -17,7 +17,7 @@ const handWrittenPaths = new Set([...commandTable.map(entry => entry.path), ...O
 const handWrittenRoots = new Set([...commandTable.map(entry => entry.path.split(' ')[0] ?? ''), 'op'])
 /**
  * The command paths that answer without the generated table: the hand-written rows and the rows a plugin's manifest
- * declares (`contributedIndex`), both data this process holds before any boot. A group is not one: `mao threads
+ * declares (`contributedIndex`), both data this process holds before any boot. A group is not one: `notre threads
  * --help` lists the generated verbs below `threads`, `drop` is both a command and a group, and so is a declared path with
  * a declared child (`inbox` and `inbox read`), whose help lists the generated `inbox list` beside it.
  */
@@ -82,9 +82,9 @@ const helpRequested = (args: ReadonlyArray<string>) => args.includes('--help') |
 
 /**
  * Whether a `--help` has to read the table: the root's help lists the groups a generated command opens, `--all` lists
- * every path below them, a hand-written group's help lists the generated verbs under it (`mao threads --help`), and a
+ * every path below them, a hand-written group's help lists the generated verbs under it (`notre threads --help`), and a
  * command only the table knows has only the table to document it. A declared leaf command's own help is the parser's
- * document: `mao status --help` read the manifest, and planned all 271 operations from the snapshot, for nothing.
+ * document: `notre status --help` read the manifest, and planned all 271 operations from the snapshot, for nothing.
  */
 const helpNeedsGenerated = (args: ReadonlyArray<string>) => {
   if (args.includes('--all')) return true
@@ -163,7 +163,7 @@ const groupOf = (args: ReadonlyArray<string>) => {
 }
 
 /**
- * For one argv (`runCli`); `current` for a caller that lists every command (`mao guide commands`, the REPL's `/help`).
+ * For one argv (`runCli`); `current` for a caller that lists every command (`notre guide commands`, the REPL's `/help`).
  * An argv that needs no current table never reaches a generated command (`needsCurrent`), so it reads no manifest at all;
  * only completing an argument does, for the id lists of generated commands. `--help` reads the cached manifest without
  * refreshing it, and only where the table is what gets documented (`helpNeedsGenerated`): a help call boots no runtime

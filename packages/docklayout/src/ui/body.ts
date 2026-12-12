@@ -175,7 +175,7 @@ export interface Registry<R = never> {
    */
   readonly reload: (key: string) => void
   /**
-   * Under `mao serve --hot` only (`import.meta.env.NOTRECODE_HOT`): the drawn instances' Models, so the next body a `reload`
+   * Under `notre serve --hot` only (`import.meta.env.NOTRECODE_HOT`): the drawn instances' Models, so the next body a `reload`
    * loads starts from them. Every other build has none and drops the code that would read it.
    */
   readonly carry: ModelCarry | undefined

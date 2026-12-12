@@ -133,12 +133,12 @@ describe('tailscale.machines', () => {
         assert.strictEqual(failure._tag, 'TailscaleUnavailable')
         assert.strictEqual(failure.reason, 'not-installed')
         assert.include(failure.hint, 'https://tailscale.com/download')
-        assert.include(failure.hint, 'mao config set tailscale.binary')
+        assert.include(failure.hint, 'notre config set tailscale.binary')
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it.live('adds a tailscale finding to `mao doctor`, with the install hint when the program is missing', () =>
+  it.live('adds a tailscale finding to `notre doctor`, with the install hint when the program is missing', () =>
     Effect.scoped(
       Effect.gen(function* () {
         const fake = yield* fakeTailscale({ status: yield* fixture('status.json') })

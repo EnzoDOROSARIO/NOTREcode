@@ -116,7 +116,7 @@ const notFound = (id: string) =>
 
 /**
  * Where a bucket-backed installation writes its objects and the credentials it references, when setup cannot use it: the
- * block as one `mao config set` command, and each credential as a `secret:` reference whose value `mao secrets set`
+ * block as one `notre config set` command, and each credential as a `secret:` reference whose value `notre secrets set`
  * stores. One template for both stores: the `r2` preset's account id stands where the `s3` endpoint does.
  */
 const s3ConfigHint = (kind: 's3' | 'r2') => {
@@ -127,7 +127,7 @@ const s3ConfigHint = (kind: 's3' | 'r2') => {
       ? { accountId: '<account id>', bucket: '<bucket>', accessKeyId: `secret:${accessKeyId}`, secretAccessKey: `secret:${secretAccessKey}` }
       : { endpoint: '<S3 endpoint>', bucket: '<bucket>', accessKeyId: `secret:${accessKeyId}`, secretAccessKey: `secret:${secretAccessKey}` },
   )
-  return `Store the two credentials this bucket references (\`mao secrets set ${accessKeyId}\` and \`mao secrets set ${secretAccessKey}\`: each value is prompted for, never a flag), then write plugins.builtin.artifacts.config.${kind} with \`mao config set artifacts.${kind} '${block}'\`, then retry. A value can also come from NOTRECODE_SECRET_<ALIAS> in the server's environment. The filesystem store stays the default.`
+  return `Store the two credentials this bucket references (\`notre secrets set ${accessKeyId}\` and \`notre secrets set ${secretAccessKey}\`: each value is prompted for, never a flag), then write plugins.builtin.artifacts.config.${kind} with \`notre config set artifacts.${kind} '${block}'\`, then retry. A value can also come from NOTRECODE_SECRET_<ALIAS> in the server's environment. The filesystem store stays the default.`
 }
 
 const aliasOf = (ref: string) => (ref.startsWith('secret:') ? ref.slice('secret:'.length) : ref).toUpperCase()
@@ -230,7 +230,7 @@ const exposures = exposeTools({
           // than `yes`/`no` because formats chain: `yes:pinned|no:expires` would feed the word back through `no`.
           { label: 'KEPT', value: '{pinned|map:true=pinned,false=expires}[[ {expiresAt|time}]]' },
         ],
-        empty: 'no stored files yet; next: mao artifacts put --path <file>',
+        empty: 'no stored files yet; next: notre artifacts put --path <file>',
         // A count of nothing is not a line: the empty state above already said it. `map:0=,*=x|guard` prints nothing but
         // only counts as present for the `[[…]]` around it when there are rows, so the count is dropped for an empty page.
         after: [{ status: '[[{@count|map:0=,*=x|guard}{@count} file(s), {totalBytes} bytes in total]][[; more with --cursor {next}]]' }],
@@ -252,7 +252,7 @@ const exposures = exposeTools({
           { label: 'NAME', value: '{name}' },
           { label: 'THREAD', value: '{threadTitle}' },
         ],
-        empty: 'no pictures or files in these threads yet; next: attach one with mao chat --attach <file>',
+        empty: 'no pictures or files in these threads yet; next: attach one with notre chat --attach <file>',
         after: [{ status: '[[more with --cursor {next}]]' }],
       },
     },
@@ -422,7 +422,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
               reason: 'too-short',
               matches: [],
               message: `artifact id ${resolution.prefix} is too short to name one artifact`,
-              hint: `Pass at least the first ${minIdPrefix} characters \`mao artifacts list\` prints, or the full id.`,
+              hint: `Pass at least the first ${minIdPrefix} characters \`notre artifacts list\` prints, or the full id.`,
             })
           if (resolution._tag === 'Ambiguous')
             return yield* new ArtifactIdInvalid({
@@ -743,7 +743,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                 return yield* new ArtifactRevealRefused({
                   reason: 'no-local-file',
                   message: `the ${store.kind} artifact store keeps no file on this machine for ${artifact.id}`,
-                  hint: 'Download the image instead, or switch to the filesystem store with `mao config set artifacts.store filesystem`.',
+                  hint: 'Download the image instead, or switch to the filesystem store with `notre config set artifacts.store filesystem`.',
                 })
               if (Option.isNone(spawner) || Option.isNone(path) || options.platform === undefined)
                 return yield* new ArtifactRevealRefused({

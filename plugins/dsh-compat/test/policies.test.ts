@@ -46,7 +46,7 @@ describe('DSH policies → native policies', () => {
         converted.unconverted.map(rule => rule.name),
         ['odd tool', 'broken'],
       )
-      assert.include(converted.unconverted[0]?.reason, 'mao policies save')
+      assert.include(converted.unconverted[0]?.reason, 'notre policies save')
       assert.strictEqual(DshPolicies.nativePorts['@dshfiles/policies'], 'policies')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

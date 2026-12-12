@@ -3,7 +3,7 @@
  * server's). Pure, no Effect: the contribution fetches, this decides what one page contains.
  *
  * The cursor is the local store's own keyset (`${updatedAt}:${id}`, split at the first colon), so a cursor ending in a
- * remote id (`mao://…`, `server:…`) round-trips into the local store unchanged.
+ * remote id (`notre://…`, `server:…`) round-trips into the local store unchanged.
  */
 export interface ThreadRow {
   readonly id: string

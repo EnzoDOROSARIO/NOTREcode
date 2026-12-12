@@ -3,10 +3,10 @@ import { chromium, type Locator, type Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { ViewManifests } from '../src/view-manifest.ts'
 import { platform } from './dev-session.ts'
-import { buildWeb, runMao, setupLeft, startOwnedServe } from './served-app.ts'
+import { buildWeb, runNotre, setupLeft, startOwnedServe } from './served-app.ts'
 
 /**
- * A page open on `mao serve` when a new web build is served (`mao-update` then `mao serve --restart`): a build whose shell
+ * A page open on `notre serve` when a new web build is served (`notre-update` then `notre serve --restart`): a build whose shell
  * is the page's own swaps the views that changed in place — no reload, the address, the window's state and the draft
  * kept — and a build whose shell changed, or whose changed view cannot load, swaps nothing and offers the reload ("Reload to continue": the build came from a restarted server).
  *
@@ -163,7 +163,7 @@ interface Opened {
 
 /**
  * Serves `own` from a scratch home, opens the page with a draft in the composer and a marker on its window, then serves
- * `next` through `mao serve --restart`: what the page does next is the test's.
+ * `next` through `notre serve --restart`: what the page does next is the test's.
  */
 const servedThenRestarted = (options: { readonly root: string; readonly own: string; readonly next: string }) =>
   Effect.gen(function* () {
@@ -195,8 +195,8 @@ const servedThenRestarted = (options: { readonly root: string; readonly own: str
     yield* fs.remove(served, { recursive: true })
     yield* fs.copy(options.next, served)
     // The successor runs with this command's environment: the same web directory, which now holds the next build.
-    const restarted = yield* runMao({ bundle: cliEntry, home, cwd: project, args: ['serve', '--restart', '--json'], env })
-    assert.strictEqual(restarted.code, 0, `mao serve --restart: ${restarted.stderr}${restarted.stdout}`)
+    const restarted = yield* runNotre({ bundle: cliEntry, home, cwd: project, args: ['serve', '--restart', '--json'], env })
+    assert.strictEqual(restarted.code, 0, `notre serve --restart: ${restarted.stderr}${restarted.stdout}`)
     return { page, loads: () => loads, url } satisfies Opened
   })
 

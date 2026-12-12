@@ -193,7 +193,7 @@ describe('server profile over loopback', () => {
              * verdict is the transport's exposure check itself, the one this and the two assertions above come from.
              *
              * `@tools` serves what `tools.list` offers minus the @admin family (`grantOf` drops it), the documented
-             * carve-out: an @admin operation is still a `mao` command on this machine (rule 3), while a transport caller
+             * carve-out: an @admin operation is still a `notre` command on this machine (rule 3), while a transport caller
              * needs `@admin` for it. Written down, because it is a permission set — an operation that joins or leaves it
              * is a review event, not something the sweep may absorb by reading `adminOperations` back at run time. An
              * owner-only operation (`ownerOnly`: leftovers' land, abandon and rescue) is refused the same way to every
@@ -327,7 +327,7 @@ describe('server profile over loopback', () => {
           assert.instanceOf(missing, SecretNotFound)
           assert.strictEqual(missing.variable, 'NOTRECODE_SECRET_ALICE')
           assert.include(missing.message, 'secret:ALICE is not stored in any backend')
-          assert.include(missing.hint, 'mao secrets set ALICE')
+          assert.include(missing.hint, 'notre secrets set ALICE')
           assert.include(missing.hint, 'export NOTRECODE_SECRET_ALICE')
         }).pipe(Effect.scoped),
       timeout,
@@ -353,7 +353,7 @@ describe('server profile over loopback', () => {
             assert.include(info.plugins.builtin, 'fleet', 'the coordinator is a built-in of the server profile')
             assert.include(info.plugins.builtin, 'federation', 'federation is loaded as a built-in')
 
-            // fleet.enroll is exposed on the transport when the coordinator is hosted: that is what `mao fleet enroll` calls.
+            // fleet.enroll is exposed on the transport when the coordinator is hosted: that is what `notre fleet enroll` calls.
             const enrollment = yield* client.invoke(fleetEnroll, {})
             assert.match(enrollment.url, /^ws:\/\/[^:]+:\d+$/)
             assert.isAbove(enrollment.expiresInMs, 0)

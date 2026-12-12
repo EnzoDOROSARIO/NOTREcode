@@ -10,7 +10,7 @@ const enabled = (directory: string) => runCliIn({ home: directory, project: dire
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), 60_000)
 
-describe('mao drop', () => {
+describe('notre drop', () => {
   live('refuses an oversize file before any call, and names the setting that raises the limit', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -48,11 +48,11 @@ describe('mao drop', () => {
       const secret = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['drop', 'send', 'phone', '--secret'], stdin: 'sk-the-value' })
       assert.isFalse(secret.success)
       assert.include(secret.failure?.message, 'no target named "phone"')
-      assert.include(secret.failure?.hint, 'mao pair')
+      assert.include(secret.failure?.hint, 'notre pair')
       assert.notInclude(secret.output, 'sk-the-value')
       const typed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['drop', 'send', 'phone', '--secret'], stdin: '' })
       assert.isFalse(typed.success)
-      assert.include(typed.failure?.hint, 'mao pair')
+      assert.include(typed.failure?.hint, 'notre pair')
     }),
   )
 
@@ -64,12 +64,12 @@ describe('mao drop', () => {
       // sentence a reader has to guess a command from (CLI output, second pass).
       const list = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['drop', 'list', '--box', 'inbox'] })
       assert.isTrue(list.success, list.output)
-      assert.strictEqual(list.stdout, 'the inbox holds no drops in this installation\nnext: mao drop <target> <file> — sends one\n')
+      assert.strictEqual(list.stdout, 'the inbox holds no drops in this installation\nnext: notre drop <target> <file> — sends one\n')
       // Both lines fit the 80 columns a phone terminal gives the CLI.
       for (const line of list.stdout.split('\n')) assert.isAtMost(presentation.cellWidth(line), 80, line)
       const targets = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['drop', 'targets'] })
       assert.isTrue(targets.success, targets.output)
-      assert.strictEqual(targets.stdout, 'no drop targets in this installation\nnext: mao pair — pairs a phone or a laptop\n')
+      assert.strictEqual(targets.stdout, 'no drop targets in this installation\nnext: notre pair — pairs a phone or a laptop\n')
       for (const line of targets.stdout.split('\n')) assert.isAtMost(presentation.cellWidth(line), 80, line)
       const json = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['drop', 'list', '--box', 'outbox', '--json'] })
       assert.isTrue(json.success, json.output)
@@ -84,7 +84,7 @@ describe('mao drop', () => {
       const refused = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['drop', 'send', 'nobody', '-'], stdin: 'hello' })
       assert.isFalse(refused.success)
       assert.include(refused.failure?.message, 'no target named "nobody"')
-      assert.include(refused.failure?.hint, 'pair a phone or a laptop with `mao pair`')
+      assert.include(refused.failure?.hint, 'pair a phone or a laptop with `notre pair`')
     }),
   )
 })

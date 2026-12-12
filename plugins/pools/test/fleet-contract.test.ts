@@ -36,7 +36,7 @@ const accountsThatFail = definePlugin({
     contribute(accountsList).impl({
       name: 'fail',
       run: () =>
-        Effect.fail(new AccountStoreFailure({ message: 'the accounts database is locked', hint: 'Wait for the other `mao` process to finish, then retry.' })),
+        Effect.fail(new AccountStoreFailure({ message: 'the accounts database is locked', hint: 'Wait for the other `notre` process to finish, then retry.' })),
     }),
   ]),
 })

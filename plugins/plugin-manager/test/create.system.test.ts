@@ -51,7 +51,7 @@ describe('plugins.create', () => {
           [['notes-demo', 'isolated']],
         )
         assert.notInclude(created.result.next, '--grant trusted')
-        assert.include(created.result.next, 'mao plugins update notes-demo')
+        assert.include(created.result.next, 'notre plugins update notes-demo')
         assert.isTrue(yield* fs.exists(path.join(dirs.home, 'plugins', 'notes-demo', 'notes-demo.plugin.ts')), 'installed through the plugin manager')
 
         const restarted = yield* session({
@@ -85,7 +85,7 @@ describe('plugins.create', () => {
       })
       assert.isNull(outcome.created.tests)
       assert.isNull(outcome.created.activated)
-      assert.include(outcome.created.next, 'mao plugins install')
+      assert.include(outcome.created.next, 'notre plugins install')
       assert.notInclude(outcome.operations, 'quiet.hello', 'nothing is loaded until it is activated')
       assert.include(outcome.refused.message, 'already exists and is not empty')
       assert.strictEqual(yield* fs.readFileString(path.join(directory, 'mine.txt')), 'do not overwrite')

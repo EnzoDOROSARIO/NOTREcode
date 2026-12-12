@@ -144,7 +144,7 @@ describe('runs.start checks a kind against the caller’s grant', () => {
           if (refused._tag !== 'OperationDenied') return
           assert.include(refused.reason, gatedKind)
           assert.include(refused.reason, 'agent.run', 'names the operation to grant')
-          assert.include(refused.reason, 'mao pair --expose agent.run', 'names how to grant it to a device')
+          assert.include(refused.reason, 'notre pair --expose agent.run', 'names how to grant it to a device')
           assert.include(refused.reason, 'server.expose', 'names how to grant it to a token')
           // The refusal happens at admit: nothing was started or journaled.
           assert.deepStrictEqual(yield* kernel.invoke(runsList, {}), [])
@@ -176,7 +176,7 @@ describe('runs.start checks a kind against the caller’s grant', () => {
           assert.strictEqual(refused._tag, 'OperationDenied')
           if (refused._tag !== 'OperationDenied') return
           assert.include(refused.reason, 'agent.run')
-          assert.include(refused.hint ?? '', 'mao pair --expose agent.run')
+          assert.include(refused.hint ?? '', 'notre pair --expose agent.run')
         }),
     }),
   )
@@ -227,7 +227,7 @@ describe('runs.start checks a kind against the caller’s grant', () => {
           if (refused._tag !== 'OperationDenied') return
           assert.include(refused.reason, holdKind)
           assert.include(refused.reason, 'agent.run', 'names the operation to grant')
-          assert.include(refused.reason, 'mao pair --expose agent.run', 'names how to grant it to a device')
+          assert.include(refused.reason, 'notre pair --expose agent.run', 'names how to grant it to a device')
           assert.include(refused.reason, 'server.expose', 'names how to grant it to a token')
           assert.include(refused.hint ?? '', 'operations.explain', 'points at how to inspect the guard')
           // Refused before the run moved: it still waits for its event.
@@ -270,7 +270,7 @@ describe('runs.start checks a kind against the caller’s grant', () => {
           assert.strictEqual(refused._tag, 'OperationDenied')
           if (refused._tag !== 'OperationDenied') return
           assert.include(refused.reason, 'agent.run')
-          assert.include(refused.reason, 'mao pair --expose agent.run')
+          assert.include(refused.reason, 'notre pair --expose agent.run')
           assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'skip-fail' })).state, 'failed')
           assert.strictEqual((yield* skip).state, 'completed')
         }),
@@ -288,7 +288,7 @@ describe('runs.start checks a kind against the caller’s grant', () => {
           if (refused._tag !== 'OperationDenied') return
           assert.include(refused.reason, failKind)
           assert.include(refused.reason, 'agent.run')
-          assert.include(refused.reason, 'mao pair --expose agent.run')
+          assert.include(refused.reason, 'notre pair --expose agent.run')
           assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'compensate-fail' })).compensation?.state, undefined, 'nothing was undone')
           const granted = yield* compensate.pipe(Effect.provideService(CallerGrant, new Set(['runs.compensate', 'agent.run'])))
           assert.strictEqual(granted.compensation?.state, 'done')
@@ -332,7 +332,7 @@ describe('runs.start checks a kind against the caller’s grant', () => {
           assert.strictEqual(parent.state, 'failed')
           assert.include(parent.reason ?? '', gatedKind, 'names the child kind')
           assert.include(parent.reason ?? '', 'agent.run', 'names the operation to grant')
-          assert.include(parent.reason ?? '', 'mao pair --expose agent.run', 'names how to grant it')
+          assert.include(parent.reason ?? '', 'notre pair --expose agent.run', 'names how to grant it')
           // The child was never created: nothing of the owner's was spent.
           assert.deepStrictEqual(yield* kernel.invoke(runsChildren, { runId: 'child-restricted' }), [])
         }),

@@ -531,7 +531,7 @@ describe('the thread list rows', () => {
 
   it.effect('scene: marks a thread from another installation, and leaves a local row as it was', () =>
     Effect.gen(function* () {
-      const remote = 'mao://peer/thread-9'
+      const remote = 'notre://peer/thread-9'
       const s = yield* loadedScene([thread('a', 2), thread(remote, 1)])
       const localRow = Locator.attr('data-thread', 'a')
       const remoteRow = Locator.attr('data-thread', remote)

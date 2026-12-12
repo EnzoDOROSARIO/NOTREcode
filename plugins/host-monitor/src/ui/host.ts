@@ -188,7 +188,7 @@ const ownerWords = {
   harness: 'Agent CLI',
   test: 'Tests',
   worker: 'Worker',
-  mao: 'maocode',
+  notre: 'maocode',
   child: 'Server child',
 } satisfies Record<OwnerKind, string>
 
@@ -196,7 +196,7 @@ const ownerWords = {
 const ownerTones = {
   server: panelClasses.chipAccent,
   supervisor: panelClasses.chipAccent,
-  mao: panelClasses.chipAccent,
+  notre: panelClasses.chipAccent,
   harness: panelClasses.chipSuccess,
   test: panelClasses.chipWarning,
   supervised: panelClasses.chip,
@@ -913,7 +913,7 @@ export const HostNoDeps = HostDef.make({
             : PanelParts.error(h, {
                 message: `${name} is not reachable: ${model.error}`,
                 id: 'host-error',
-                recovery: 'Check that it is online and still shares its host readings (`mao peers list`), or pick This machine.',
+                recovery: 'Check that it is online and still shares its host readings (`notre peers list`), or pick This machine.',
                 action: { label: 'Retry', onPress: HostMessage.Retried() },
               }),
         model.notice === '' ? [] : h.p.attr('id', 'host-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),

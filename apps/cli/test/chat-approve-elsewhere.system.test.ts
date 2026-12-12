@@ -6,15 +6,15 @@ import { scratch } from './harness.ts'
 import { cli, eventually, platform } from './shared-server.ts'
 
 /**
- * qs-2026-12-11 row 3: `mao chat new` on a pipe, in the mode that asks, with a subscription CLI that asks before a
- * Write. The CLI's answer goes through the drive in that `mao chat` process, so it printed `mao runs approve <run> --yes`
+ * qs-2026-12-11 row 3: `notre chat new` on a pipe, in the mode that asks, with a subscription CLI that asks before a
+ * Write. The CLI's answer goes through the drive in that `notre chat` process, so it printed `notre runs approve <run> --yes`
  * and exited 1, its drive ended, and the printed command found a run that had already failed ("the process that asked
  * for this approval ended before anyone answered"). Now the process keeps the turn and waits, and the approval given
  * from a second process reaches the CLI that asked. A fake `claude` (`fake-cli.mjs`) stands in for the official one.
  */
-describe('mao chat on a pipe, a subscription CLI asking before a Write', () => {
+describe('notre chat on a pipe, a subscription CLI asking before a Write', () => {
   it.live(
-    'waits for `mao runs approve` from another process, then finishes the turn with that answer',
+    'waits for `notre runs approve` from another process, then finishes the turn with that answer',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -38,21 +38,21 @@ describe('mao chat on a pipe, a subscription CLI asking before a Write', () => {
           PATH: `${bin}:${globalThis.process?.env.PATH ?? ''}`,
         }
         const node = globalThis.process?.execPath ?? 'node'
-        const mao = (args: ReadonlyArray<string>) =>
+        const notre = (args: ReadonlyArray<string>) =>
           spawner.spawn(ChildProcess.make(node, [cli, ...args], { cwd: dirs.project, env, extendEnv: true, stdin: 'ignore', killSignal: 'SIGKILL' }))
 
-        const chat = yield* mao(['chat', 'new', 'write hello', '--agent', 'claude-code'])
+        const chat = yield* notre(['chat', 'new', 'write hello', '--agent', 'claude-code'])
         const output = yield* Ref.make('')
         const append = (text: string) => Ref.update(output, current => current + text)
         yield* chat.stdout.pipe(Stream.decodeText(), Stream.runForEach(append), Effect.forkScoped)
         yield* chat.stderr.pipe(Stream.decodeText(), Stream.runForEach(append), Effect.forkScoped)
 
         const runId = yield* eventually(
-          Effect.map(Ref.get(output), text => /mao runs approve ([0-9a-f-]{36}) --yes/u.exec(text)?.[1]),
+          Effect.map(Ref.get(output), text => /notre runs approve ([0-9a-f-]{36}) --yes/u.exec(text)?.[1]),
           'the turn to print the command that approves it',
           '90 seconds',
         )
-        const approve = yield* mao(['runs', 'approve', runId, '--yes'])
+        const approve = yield* notre(['runs', 'approve', runId, '--yes'])
         assert.strictEqual(yield* approve.exitCode, 0, 'the second process recorded the approval')
 
         const exit = yield* chat.exitCode
@@ -61,7 +61,7 @@ describe('mao chat on a pipe, a subscription CLI asking before a Write', () => {
         assert.include(text, 'permission:allow', 'the CLI that asked got allow on its stdin')
         assert.notInclude(text, 'stdin is not a terminal', 'the live wait is not refused on a pipe')
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    // Two `mao` boots from sources (the turn and the approval) and one fake CLI turn, on a host a batch shares.
+    // Two `notre` boots from sources (the turn and the approval) and one fake CLI turn, on a host a batch shares.
     180_000,
   )
 })

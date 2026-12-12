@@ -125,7 +125,7 @@ export class SaveStartRoute extends Command.Service<SaveStartRoute>()('picker/Sa
             Effect.map(readStartRoute(client), startRoute =>
               PickerMessage.SavedStartRoute({
                 startRoute,
-                error: 'New threads could not be set: run `mao config set agent-loop.modelRoute --scope installation` on the host instead.',
+                error: 'New threads could not be set: run `notre config set agent-loop.modelRoute --scope installation` on the host instead.',
               }),
             ),
           ),
@@ -151,7 +151,7 @@ export class SaveChains extends Command.Service<SaveChains>()('picker/SaveChains
         client.invoke(configSet, { key: 'models.fallbacks', value: chains.map(chain => [...chain]) }).pipe(
           Effect.as(PickerMessage.SavedChains({ error: '' })),
           Effect.catch(() =>
-            Effect.succeed(PickerMessage.SavedChains({ error: 'The fallbacks could not be saved: run `mao config set models.fallbacks` instead.' })),
+            Effect.succeed(PickerMessage.SavedChains({ error: 'The fallbacks could not be saved: run `notre config set models.fallbacks` instead.' })),
           ),
         )
     }),
@@ -565,7 +565,7 @@ const listed = (model: PickerModel) => {
 const emptyText = (input: { readonly loading: boolean; readonly query: string; readonly fixable: boolean }) => {
   if (input.loading) return 'Loading…'
   if (input.query.trim() !== '') return 'No models or accounts match.'
-  return input.fixable ? 'No model can run yet.' : 'No model can run yet: add an AI account with mao accounts add on the host.'
+  return input.fixable ? 'No model can run yet.' : 'No model can run yet: add an AI account with notre accounts add on the host.'
 }
 
 /** The tag an empty picker carries, as the turn that finds no model fails with it. */
@@ -754,7 +754,7 @@ const PickerNoDeps = PickerDef.make({
                 h.h2.class(classes(styles.title, truncate)).children(blocked.group),
                 h.p.class(styles.headLine).children(blocked.accounts[0]?.unavailable || 'No account'),
                 model.fix === null
-                  ? h.p.class(styles.headLine).children('Sign an account in with mao accounts add on the host.')
+                  ? h.p.class(styles.headLine).children('Sign an account in with notre accounts add on the host.')
                   : h.button
                       .attr('type', 'button')
                       .attr('id', 'picker-signin-button')

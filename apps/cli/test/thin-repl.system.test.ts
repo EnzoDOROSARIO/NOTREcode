@@ -9,7 +9,7 @@ import { scratch } from './harness.ts'
 import { cli, daemonKnobs, eventually, killDaemons, platform, readServer, ws } from './shared-server.ts'
 
 /**
- * The REPL as a thin client (plans/03-harness.md "Shared kernel for terminal sessions", chunk E6): real `mao repl`
+ * The REPL as a thin client (plans/03-harness.md "Shared kernel for terminal sessions", chunk E6): real `notre repl`
  * processes, line mode over piped stdin, on one shared daemon. Every claim here is cross-process, which is why it is a
  * system test: one daemon for two projects, each turn in the terminal's own thread environment, `/project`, the session
  * that ends with a killed terminal interrupting only its own run, and a SIGKILLed daemon recovered by `reconnect()`.
@@ -40,10 +40,10 @@ const spawn = (options: {
     return { handle, pid: Number(handle.pid) }
   })
 
-/** One `mao repl` in line mode (piped stdin): a queue for the lines a person would type, and both output streams. */
+/** One `notre repl` in line mode (piped stdin): a queue for the lines a person would type, and both output streams. */
 const repl = (options: { readonly project: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
-    // Line mode (`mao repl`, piped stdin): the same command a person runs, with the terminal replaced by a pipe.
+    // Line mode (`notre repl`, piped stdin): the same command a person runs, with the terminal replaced by a pipe.
     const spawned = yield* spawn({ args: ['repl'], cwd: options.project, env: options.env, stdin: 'pipe' })
     const lines = yield* Queue.unbounded<string, Cause.Done>()
     const stdout = yield* Ref.make('')
@@ -96,7 +96,7 @@ const reportFootprints = (options: { readonly repls: ReadonlyArray<number>; read
     if (options.daemon !== undefined) yield* Effect.logInfo(`shared daemon ${options.daemon} (2 projects): ${yield* footprint(options.daemon)}`)
   }).pipe(Effect.orElseSucceed(() => undefined))
 
-describe('mao repl as a thin client', () => {
+describe('notre repl as a thin client', () => {
   it.live(
     'two terminals share one daemon: scripted turns, per-thread environments, /project, a killed terminal cancelling only its run, reconnect after SIGKILL',
     () =>
@@ -116,11 +116,11 @@ describe('mao repl as a thin client', () => {
           JSON.stringify([
             // The scripted provider keys its queue by the conversation's first message, so one thread's turns are the
             // consecutive steps of one match: the first terminal's thread probes, answers, then sleeps, then answers.
-            { match: 'probe-one', toolCalls: [{ name: 'shell_run', params: { command: 'printf %s "$MAO_PROBE"' } }] },
+            { match: 'probe-one', toolCalls: [{ name: 'shell_run', params: { command: 'printf %s "$NOTRE_PROBE"' } }] },
             { match: 'probe-one', text: ['one done'] },
             { match: 'probe-one', toolCalls: [{ name: 'shell_run', params: { command: 'sleep 5' } }] },
             { match: 'probe-one', text: ['slow done'] },
-            { match: 'probe-two', toolCalls: [{ name: 'shell_run', params: { command: 'printf %s "$MAO_PROBE"' } }] },
+            { match: 'probe-two', toolCalls: [{ name: 'shell_run', params: { command: 'printf %s "$NOTRE_PROBE"' } }] },
             { match: 'probe-two', text: ['two done'] },
             { match: 'after the crash', text: ['back online'] },
           ]),
@@ -159,10 +159,10 @@ describe('mao repl as a thin client', () => {
 
         // One terminal at a time: the first attach boots pa in the daemon (1–2 s), and a second probe lands while that
         // boot holds the event loop. A person opens terminals one after another, so the test does too.
-        const one = yield* repl({ project: pa, env: { ...common, MAO_PROBE: 'one' } })
+        const one = yield* repl({ project: pa, env: { ...common, NOTRE_PROBE: 'one' } })
         yield* Effect.addFinalizer(() => one.handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds')))
         yield* infoWith(1, 'the first REPL attached a session to the shared daemon')
-        const two = yield* repl({ project: pb, env: { ...common, MAO_PROBE: 'two' } })
+        const two = yield* repl({ project: pb, env: { ...common, NOTRE_PROBE: 'two' } })
         yield* Effect.addFinalizer(() => two.handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds')))
         const info = yield* infoWith(2, 'the second REPL attached a session to the shared daemon')
         for (const terminal of [one, two]) {

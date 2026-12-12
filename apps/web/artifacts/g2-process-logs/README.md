@@ -19,12 +19,12 @@ command (`printf "VITE v8 ready in 240 ms\n"; sleep 600`, so no live output of a
 opened once so the tail is a real read, then its log file made write-only (`chmod 200`, the supervisor still appends,
 every reader is refused) so the next poll is genuinely refused by `processes.logs`.
 
-| File                            | Viewport | Scheme | Theme     | Fixture                 | Actions                                                                       | Settled on                     |
-| ------------------------------- | -------- | ------ | --------- | ----------------------- | ----------------------------------------------------------------------------- | ------------------------------ |
-| `g27-refused-light-desktop.png` | 1280×800 | light  | `default` | `fixture-light-desktop` | palette `Open Processes`, that row's `Logs`, `chmod 200`                      | `[data-logs-error]` on the row |
-| `g27-refused-light-phone.png`   | 390×844  | light  | `default` | `fixture-light-phone`   | the same                                                                      | the same                       |
-| `g27-refused-dark-desktop.png`  | 1280×800 | dark   | `default` | `fixture-dark-desktop`  | the same, after `mao config set web.theme '{"mode":"dark","name":"default"}'` | the same                       |
-| `g27-refused-dark-phone.png`    | 390×844  | dark   | `default` | `fixture-dark-phone`    | the same                                                                      | the same                       |
+| File                            | Viewport | Scheme | Theme     | Fixture                 | Actions                                                                         | Settled on                     |
+| ------------------------------- | -------- | ------ | --------- | ----------------------- | ------------------------------------------------------------------------------- | ------------------------------ |
+| `g27-refused-light-desktop.png` | 1280×800 | light  | `default` | `fixture-light-desktop` | palette `Open Processes`, that row's `Logs`, `chmod 200`                        | `[data-logs-error]` on the row |
+| `g27-refused-light-phone.png`   | 390×844  | light  | `default` | `fixture-light-phone`   | the same                                                                        | the same                       |
+| `g27-refused-dark-desktop.png`  | 1280×800 | dark   | `default` | `fixture-dark-desktop`  | the same, after `notre config set web.theme '{"mode":"dark","name":"default"}'` | the same                       |
+| `g27-refused-dark-phone.png`    | 390×844  | dark   | `default` | `fixture-dark-phone`    | the same                                                                        | the same                       |
 
 Read from each page in the same instance, before the shutter:
 

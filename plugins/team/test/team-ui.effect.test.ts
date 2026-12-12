@@ -29,11 +29,11 @@ import {
 
 const did = (name: string) => `did:key:z${name}`
 const ownerKey = did('owner').slice('did:key:'.length)
-const teamId = `mao://${ownerKey}/team/t1`
-const thread = `mao://${ownerKey}/thread/t-1`
+const teamId = `notre://${ownerKey}/team/t1`
+const thread = `notre://${ownerKey}/thread/t-1`
 /** A second team on the same installation, for the repository `github.com/acme/other`. */
-const otherTeamId = `mao://${ownerKey}/team/t2`
-const otherThread = `mao://${ownerKey}/thread/t-2`
+const otherTeamId = `notre://${ownerKey}/team/t2`
+const otherThread = `notre://${ownerKey}/thread/t-2`
 
 const member = (name: string, over: Partial<TeamMember> = {}): TeamMember => ({
   installation: did(name),
@@ -92,8 +92,8 @@ const row = (over: Partial<TeamFeedRow> = {}): TeamFeedRow => ({
 })
 
 /** A second team on another repository: an installation may hold several, so the panel picks one. */
-const betaId = `mao://${ownerKey}/team/t2`
-const betaThread = `mao://${ownerKey}/thread/t-9`
+const betaId = `notre://${ownerKey}/team/t2`
+const betaThread = `notre://${ownerKey}/thread/t-9`
 
 const beta = (): TeamView => ({
   signed: {
@@ -138,7 +138,7 @@ describe('Team on Effect UI', () => {
       s.resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] }))
         .expect(Locator.attr('id', 'team-empty'))
         .toExist()
-        .expect(Locator.text('mao team create'))
+        .expect(Locator.text('notre team create'))
         .toExist()
         .expect(Locator.attr('data-feed-empty'))
         .toBeAbsent()
@@ -294,7 +294,7 @@ describe('Team on Effect UI', () => {
   it.effect('scene: the invite code is minted, shown once, and copied', () =>
     Effect.gen(function* () {
       // What a teammate pastes into "Join with a link": the whole line, which is what "Join" parses.
-      const link = `mao://${ownerKey}/team/t1?at=${served()}#code=mt_abc123`
+      const link = `notre://${ownerKey}/team/t1?at=${served()}#code=mt_abc123`
       const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ rows: [] }))
         .click(button('Invite'))
@@ -314,7 +314,7 @@ describe('Team on Effect UI', () => {
 
   it.effect('scene: the invite link the panel shows is the one "Join with a link" accepts', () =>
     Effect.gen(function* () {
-      const link = `mao://${ownerKey}/team/t1?at=${served()}#code=mt_abc123`
+      const link = `notre://${ownerKey}/team/t1?at=${served()}#code=mt_abc123`
       // The line the panel shows, typed into the field a teammate uses: it joins with this installation's address and
       // the code, never the bare code an invite used to copy.
       const join = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
@@ -345,7 +345,7 @@ describe('Team on Effect UI', () => {
   it.effect('scene: two panels keep their own owner filter, and one filter changes neither the other nor the feed', () =>
     Effect.gen(function* () {
       const ada = row()
-      const grace = row({ thread: `mao://${ownerKey}/thread/t-2`, title: 'Port the inbox', owner: 'Grace' })
+      const grace = row({ thread: `notre://${ownerKey}/thread/t-2`, title: 'Port the inbox', owner: 'Grace' })
       const first = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       const second = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       first
@@ -460,7 +460,7 @@ describe('Team on Effect UI', () => {
         .resolve(teamUrl.writing, undefined)
         .expect(Locator.attr('data-feed-row', thread))
         .toExist()
-        .type(HtmlLocator.label('Join with a link'), `mao://${ownerKey}/team/t2?at=${served()}#code=mt_beta1`)
+        .type(HtmlLocator.label('Join with a link'), `notre://${ownerKey}/team/t2?at=${served()}#code=mt_beta1`)
         .click(button('Join'))
         .expectExact(JoinWithLink.make({ url: served(), code: 'mt_beta1' }))
         .resolve(JoinWithLink, TeamMessage.Joined({ team: betaId, name: 'beta' }))
@@ -501,7 +501,7 @@ describe('Team on Effect UI', () => {
       s.resolve(LoadTeam, loaded({ teams: [], rows: [] }))
         .expect(HtmlLocator.label('Join with a link'))
         .toExist()
-        .type(HtmlLocator.label('Join with a link'), `mao://${ownerKey}/team/t1?at=https://owner.example:7777#code=mt_abc123`)
+        .type(HtmlLocator.label('Join with a link'), `notre://${ownerKey}/team/t1?at=https://owner.example:7777#code=mt_abc123`)
         .click(button('Join'))
         .expectExact(JoinWithLink.make({ url: 'https://owner.example:7777', code: 'mt_abc123' }))
         .resolve(JoinWithLink, TeamMessage.Joined({ team: teamId, name: 'acme' }))
@@ -519,7 +519,7 @@ describe('Team on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ teams: [], rows: [] }))
-        .type(HtmlLocator.label('Join with a link'), `mao://${ownerKey}/team/t1?at=https://owner.example:7777`)
+        .type(HtmlLocator.label('Join with a link'), `notre://${ownerKey}/team/t1?at=https://owner.example:7777`)
         .click(button('Join'))
         .expect(HtmlLocator.role('alert'))
         .toHaveText('That link carries no invite code: paste the whole line, which ends in `#code=<the code>`.')

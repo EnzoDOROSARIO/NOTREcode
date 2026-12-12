@@ -4,8 +4,8 @@ import { Schema } from 'effect'
 
 const mutates = 'Runs only when the person at this installation asked for it.'
 
-/** A terminal's process name: `terminal:<thread or here>:<id>`, so `mao processes list` shows whose it is. */
-// The pattern check comes first so the description lands on the field, not inside its `allOf` (`mao terminal input --help`).
+/** A terminal's process name: `terminal:<thread or here>:<id>`, so `notre processes list` shows whose it is. */
+// The pattern check comes first so the description lands on the field, not inside its `allOf` (`notre terminal input --help`).
 const TerminalName = Schema.Trimmed.check(Schema.isPattern(/^terminal:/u), Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({
   description: 'The terminal, as `terminal.list` names it.',
 })

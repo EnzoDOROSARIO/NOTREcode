@@ -2,7 +2,7 @@ import type { Exposure } from '@maocode/mcp/contracts'
 import { landingDrop, landingEnqueue, landingHistory, landingQueue, landingReorder } from './contracts.ts'
 
 /**
- * What `landing.*` offers each channel, as data: the agent tool, the MCP tool, the generated `mao landing …` command and
+ * What `landing.*` offers each channel, as data: the agent tool, the MCP tool, the generated `notre landing …` command and
  * the palette action all read these renderings, so a line of the fleet queue reads the same in a terminal and a palette.
  * `landing.queue` is the one a person reads: a numbered line per entry, its bookmark, where it stands, and the lane and
  * lander when it runs. The two writes answer the queue they leave, so a refusal is visible in the same shape as a read.

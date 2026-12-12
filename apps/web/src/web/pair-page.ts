@@ -11,7 +11,7 @@ import { Pairing } from './pair.ts'
 import { buttonClasses } from './ui/button-classes.ts'
 
 /**
- * The page a phone opens from a pairing link (`mao pair`), an Effect UI root of its own. Pairing runs the relay
+ * The page a phone opens from a pairing link (`notre pair`), an Effect UI root of its own. Pairing runs the relay
  * handshake in the browser (WebCrypto X25519, HKDF, AES-GCM, Ed25519), keeps the device key and token in
  * `localStorage` (`pair.ts`), then opens the app through the relay.
  */
@@ -129,7 +129,7 @@ const styles = {
   code: css.class({ fontFamily: 'mono', fontSize: 'xl', fontWeight: 'semibold', letterSpacing: 'open', color: 'fg' }),
 }
 
-/** `did:key:z6Mk…` is long; the head and tail are what a person compares with `mao relay status`. */
+/** `did:key:z6Mk…` is long; the head and tail are what a person compares with `notre relay status`. */
 const shortDid = (did: string) => (did.length > 28 ? `${did.slice(0, 16)}…${did.slice(-8)}` : did)
 
 const linkOf = (props: PairingLink): PairingLink => ({
@@ -179,7 +179,7 @@ export const PairNoDeps = PairDef.make({
               h.p
                 .attr('id', 'pair-sas-note')
                 .class(settingsNote)
-                .children('Compare this code with the installation before it lets this device in; it confirms with `mao devices confirm`.'),
+                .children('Compare this code with the installation before it lets this device in; it confirms with `notre devices confirm`.'),
               Button(h, { props: { type: 'button' }, onPress: PairMessage.Opened() })
                 .attr('id', 'pair-open')
                 .class(buttonClasses.primary)

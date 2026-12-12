@@ -223,7 +223,7 @@ describe('previewing a trigger fire from the triggers screen', () => {
         const said = errorOf(answered)
         assert.notInclude(said, 'SchemaError', 'the answer is the guard’s own sentence, not the decoder talking')
         assert.include(said, 'no trigger', 'it says there is no trigger to preview')
-        assert.include(said, 'mao triggers create', 'and names the command that makes one')
+        assert.include(said, 'notre triggers create', 'and names the command that makes one')
         yield* snapshot('triggers-preview-empty', 'p once with no trigger: the shared guard answers, nothing is previewed', answered)
 
         // Nothing was previewed, nothing was recorded, nothing ran.

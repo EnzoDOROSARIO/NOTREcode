@@ -87,7 +87,7 @@ export const ThreadHolds = ThreadHoldsDef.make({
           .attr('id', id('thread-holds-error'))
           .class(inlineError)
           .attr('role', 'alert')
-          .children(`${model.error} Try again, or read the holds from a terminal with mao threads holds.`)
+          .children(`${model.error} Try again, or read the holds from a terminal with notre threads holds.`)
       if (model.holds.length === 0)
         return h.p.class(settingsNote).children('No plugin reports an archive hold. Queued messages and live runs are weighed on their own.')
       return h.ul

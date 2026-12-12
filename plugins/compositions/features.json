@@ -58,7 +58,7 @@
     {
       "id": "validation",
       "title": "A rejected arrangement stores nothing and keeps serving the old one",
-      "summary": "Every plan is validated against the live registry before it is stored: an unknown operation, slot or override is refused with the reason, nothing is written, and the running generation keeps serving. `mao compositions configure` on a broken plan shows the refusal.",
+      "summary": "Every plan is validated against the live registry before it is stored: an unknown operation, slot or override is refused with the reason, nothing is written, and the running generation keeps serving. `notre compositions configure` on a broken plan shows the refusal.",
       "surfaces": ["cli", "agent"],
       "operations": ["compositions.propose", "compositions.resolve"],
       "proof": [

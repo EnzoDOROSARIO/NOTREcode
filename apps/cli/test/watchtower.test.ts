@@ -60,7 +60,7 @@ describe.concurrent('watchtower', () => {
         const scanId = /^scan (\S+)$/mu.exec(human.stdout)?.[1] ?? '<none>'
         yield* recordOutput({
           name: 'watchtower-scan',
-          command: 'mao watchtower scan --offline --source fixture',
+          command: 'notre watchtower scan --offline --source fixture',
           text: human.output,
           replace: [
             [fixture, '<fixture>'],
@@ -82,7 +82,7 @@ describe.concurrent('watchtower', () => {
 
         const markdown = yield* run(['watchtower', 'report'])
         assert.include(markdown.stdout, 'Fixture')
-        assert.include(markdown.stderr, '`mao watchtower diff`')
+        assert.include(markdown.stderr, '`notre watchtower diff`')
 
         const diffed = yield* run(['watchtower', 'diff', '--json'])
         assert.isTrue(diffed.success, diffed.output)

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Schema } from 'effect'
-import { fill, maoCli, openSession, platform, pressKey, seeAttached, type Viewport } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, pressKey, seeAttached, type Viewport } from './dev-session.ts'
 
 /**
  * One look for every panel (owner round 9: "revisit them all and unify the UX/UI"): every view the new tab's launcher
@@ -28,7 +28,7 @@ const Plugins = Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.S
 const pluginsOffByDefault = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-panels-look-' })
-  const listed = Schema.decodeUnknownSync(Schema.fromJsonString(Plugins))(yield* maoCli(home, ['plugins', 'list', '--json']))
+  const listed = Schema.decodeUnknownSync(Schema.fromJsonString(Plugins))(yield* notreCli(home, ['plugins', 'list', '--json']))
   return listed.flatMap(plugin => (plugin.status === 'disabled' ? [plugin.id] : []))
 })
 

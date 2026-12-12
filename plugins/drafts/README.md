@@ -74,10 +74,10 @@ disagree on binary values and a draft is small next to a portable contract.
 ## Every channel
 
 The eight unary operations are marked with `exposeTools` (`plugin.ts`), so from that one declaration they are agent tools,
-MCP tools, generated `mao drafts …` commands (flags from their Schema, the draft id as the first argument, completed from
+MCP tools, generated `notre drafts …` commands (flags from their Schema, the draft id as the first argument, completed from
 `drafts.list`) and web
 palette actions. `drafts.watch` is a subscription, so like every other watch in the harness it is an `Internal` exposure
-(`tools are unary calls`) and gets the hand-written `mao drafts watch` command plus the client exposure
+(`tools are unary calls`) and gets the hand-written `notre drafts watch` command plus the client exposure
 (`packages/runtime/src/exposure.ts`), so a remote view follows it too.
 
 `drafts.snapshot` and `drafts.remove` stay out of the default client exposure: compaction is a storage detail and removal
@@ -129,7 +129,7 @@ with both null, and nothing reads them for a named draft.
 
 `plugins.builtin.drafts` (`config.json`). The built-in is **on by default** (invite-collab lead decision, 2026-11-26):
 a thread's composer binds to its shared draft once two people watch it, so co-editing needs no command. Its tables
-migrate at setup and it opens no draft until a thread is co-edited; `enabled: false` (or `mao plugins disable drafts`)
+migrate at setup and it opens no draft until a thread is co-edited; `enabled: false` (or `notre plugins disable drafts`)
 turns it off, and nothing else is required.
 
 | Field                | Default | Meaning                                                                                                    |
@@ -169,7 +169,7 @@ const program = Effect.gen(function* () {
 
   // Another editor follows the same draft live.
   const events = kernel.stream(draftsWatch, { draftId: created.draft.id }).pipe(Stream.provideService(CurrentInvocation, invocation))
-}).pipe(Effect.provide(SqlitePlatform.node({ filename: 'mao.db' })), Effect.scoped)
+}).pipe(Effect.provide(SqlitePlatform.node({ filename: 'notre.db' })), Effect.scoped)
 ```
 
 `drafts.watch` declares `resume: { cursor, from }` and `onGenerationChange: 'restart'`: a dropped socket or a plugin
@@ -211,7 +211,7 @@ reload resumes from the last `seq` and re-sends the snapshot, so the client's vi
 
 The CLI channel has recorded evidence next to it: [drafts-session.txt](../../apps/cli/artifacts/drafts-session.txt) is one
 session that enables the built-in, creates a draft linked to a thread message, applies an editor's CRDT delta through
-`mao drafts update`, then shows a second process's `mao drafts watch` printing that snapshot and the delta line, then
+`notre drafts update`, then shows a second process's `notre drafts watch` printing that snapshot and the delta line, then
 compacts and removes it. That is the two-OS-processes case the tests cover with two connections in one process.
 
 **Proven to fail without the fix** (recorded 2026-11-25, this machine): with the compaction trigger in

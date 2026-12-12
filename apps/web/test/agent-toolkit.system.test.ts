@@ -99,7 +99,7 @@ describe('Agent toolkit panel', () => {
             yield* shoot('plugins')
             // MCP: no server is configured in a fresh installation, and the panel names the way to add one.
             yield* Effect.promise(() => page.locator('[data-agent-toolkit] [data-toolkit-tab="mcp"]').click())
-            yield* seeText(page, '[data-agent-toolkit] [data-toolkit-section="mcp"]', 'mao mcp add')
+            yield* seeText(page, '[data-agent-toolkit] [data-toolkit-section="mcp"]', 'notre mcp add')
             yield* Effect.promise(() => page.close())
           }
 

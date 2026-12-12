@@ -4,7 +4,7 @@ import { Effect, Schema } from 'effect'
 import { installationInfo } from '../contracts.ts'
 
 /**
- * What `mao identity` reads of `runtime.info`: the participant local calls run as, the project and its trust report. The
+ * What `notre identity` reads of `runtime.info`: the participant local calls run as, the project and its trust report. The
  * rest of that answer (paths, plugin sources, boot time) is not this command's; a plugin cannot import `@maocode/runtime`
  * (the runtime depends on every built-in: a cycle), so it names the slice it decodes and nothing more.
  */
@@ -51,7 +51,7 @@ const installationOf = (caller: CallerShape) =>
 /**
  * Who local calls run as: the configured participant, this installation's federation did:key when federation is on,
  * and whether the project is trusted. Read-only apart from `installation.info` creating the installation key on first
- * use (the same as `mao federation id`).
+ * use (the same as `notre federation id`).
  */
 const show = () =>
   Effect.gen(function* () {
@@ -84,7 +84,7 @@ const show = () =>
           { key: 'participant', value: `${info.participant.id} (${info.participant.kind})` },
           {
             key: 'federation',
-            value: installation === null ? 'off · `mao config set federation.enabled true` to get a did:key' : `${installation.did} · ${installation.url}`,
+            value: installation === null ? 'off · `notre config set federation.enabled true` to get a did:key' : `${installation.did} · ${installation.url}`,
           },
           { key: 'project', value: info.project ?? '(none)' },
           {
@@ -103,7 +103,7 @@ export const identityCommand = defineCliCommand({
   args: Schema.Struct({}),
   flags: Schema.Struct({}),
   /**
-   * The profile `mao identity` read: the core runtime alone, no plugin files (it reports what an installation is, not what
+   * The profile `notre identity` read: the core runtime alone, no plugin files (it reports what an installation is, not what
    * its plugins do).
    */
   prepare: () => Effect.succeed({ pluginLoad: 'off' as const, value: undefined }),

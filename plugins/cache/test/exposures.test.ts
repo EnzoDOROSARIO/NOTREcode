@@ -31,7 +31,7 @@ const boot = Effect.gen(function* () {
 const tools = (kernel: KernelShape) =>
   kernel.invoke(toolsExposed, {}).pipe(Effect.map(exposed => exposed.filter((entry): entry is ToolExposure => entry._tag === 'Tool')))
 
-/** The `mao` spelling the exposure declares, which is what `exposedPlan` turns into a generated command. */
+/** The `notre` spelling the exposure declares, which is what `exposedPlan` turns into a generated command. */
 const spellingOf = (entry: ToolExposure) => (entry.cli?.path ?? entry.operation.split('.').map(kebab)).join(' ')
 
 const exposureFor = (exposed: ReadonlyArray<ToolExposure>, operation: string) => {
@@ -41,14 +41,14 @@ const exposureFor = (exposed: ReadonlyArray<ToolExposure>, operation: string) =>
 
 const specOf = (exposed: ReadonlyArray<ToolExposure>, operation: string) => exposureFor(exposed, operation).render ?? assert.fail(`${operation} has no render`)
 
-/** What `mao cache get` prints (an entry, or null for a miss) and what `mao cache stats` prints. */
+/** What `notre cache get` prints (an entry, or null for a miss) and what `notre cache stats` prints. */
 const textOf = (spec: RenderSpec, output: CacheEntry | CacheStats | null) =>
   renderOutput({ spec, output })
     ?.lines.map(line => line.text)
     .join('\n') ?? ''
 
 describe('the cache operations as every channel sees them', () => {
-  it.effect('offers get, put, delete, stats and enroll as `mao cache …`, and calls delete destructive', () =>
+  it.effect('offers get, put, delete, stats and enroll as `notre cache …`, and calls delete destructive', () =>
     Effect.gen(function* () {
       const exposed = yield* tools(yield* boot)
       assert.deepStrictEqual(
@@ -59,7 +59,7 @@ describe('the cache operations as every channel sees them', () => {
       assert.deepStrictEqual(
         exposed.map(spellingOf),
         ['cache get', 'cache put', 'cache delete', 'cache stats', 'cache enroll'],
-        'a generated command is spelled from the id alone, so `mao cache stats` is the command a person types',
+        'a generated command is spelled from the id alone, so `notre cache stats` is the command a person types',
       )
       // A spelling that drifted from the id would make a plan or a log name a command that does not exist.
       for (const entry of exposed) assert.strictEqual(spellingOf(entry), entry.operation.split('.').map(kebab).join(' '))
@@ -81,7 +81,7 @@ describe('the cache operations as every channel sees them', () => {
 
       const stats = textOf(specOf(exposed, 'cache.stats'), yield* kernel.invoke(cacheStats, {}))
       assert.include(stats, '1 entries')
-      assert.include(stats, key, 'stats names the newest key, so a person can follow it with `mao cache get`')
+      assert.include(stats, key, 'stats names the newest key, so a person can follow it with `notre cache get`')
       assert.include(stats, '20000', 'the eviction bound is printed: it says what a full cache drops next')
     }).pipe(Effect.scoped),
   )
@@ -91,7 +91,7 @@ describe('the cache operations as every channel sees them', () => {
       const exposed = yield* tools(yield* boot)
       const text = textOf(specOf(exposed, 'cache.get'), null)
       assert.include(text, 'no entry', 'a miss says so')
-      assert.include(text, 'mao cache put', 'and names the command that stores one')
+      assert.include(text, 'notre cache put', 'and names the command that stores one')
     }).pipe(Effect.scoped),
   )
 })

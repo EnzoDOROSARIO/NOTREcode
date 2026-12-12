@@ -29,7 +29,7 @@ type Connection = IncomingMessage['socket']
 
 /**
  * A server whose stop waits only on the requests it is answering. Node's `close` ends the connections idle at that
- * moment and waits on every other one, so a client interrupted mid-call held an in-process `mao serve` for the 4 s undici
+ * moment and waits on every other one, so a client interrupted mid-call held an in-process `notre serve` for the 4 s undici
  * keeps a socket: the connections it had dialed but never sent a request on, and the keep-alive one an answer in flight
  * leaves behind. On stop, a connection that never carried a request is dropped, and an answer written once the server
  * stopped listening says `Connection: close`, so Node ends its connection as soon as it is sent.

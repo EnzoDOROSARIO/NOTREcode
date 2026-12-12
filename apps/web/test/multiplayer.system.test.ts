@@ -7,7 +7,7 @@ import { platform, type Viewport } from './dev-session.ts'
 import { servedBundle, setupLeft } from './served-app.ts'
 
 /**
- * Multiplayer M1 and M2 on the real app: one real `mao serve` (a scratch home, the run's shared bundle), the owner's
+ * Multiplayer M1 and M2 on the real app: one real `notre serve` (a scratch home, the run's shared bundle), the owner's
  * page and a viewer invitation's page on one thread. The viewer's tab heartbeats where it reads; the owner's watching
  * chip names the viewer and the message it is on, offers Hide where I am, and a press on the viewer's row follows it:
  * the frame in her colour says so, and a second press on her avatar (or the owner's own key) stops it. Drawn at 1280 and 390 px.
@@ -46,8 +46,8 @@ const connected = (page: Page) =>
   )
 
 /**
- * A loopback port the OS hands out and takes back again: `mao serve` then binds that exact port, so the invitation link
- * (`invites.create` refuses a loopback origin) names the address `mao serve` really answers on.
+ * A loopback port the OS hands out and takes back again: `notre serve` then binds that exact port, so the invitation link
+ * (`invites.create` refuses a loopback origin) names the address `notre serve` really answers on.
  */
 const tailnetHost = 'mates.tail1234.ts.net'
 const browserArgs = [`--host-resolver-rules=MAP ${tailnetHost} 127.0.0.1`] as const
@@ -72,7 +72,7 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
   })
 
 /**
- * `mao serve` from the run's shared bundle (`served-app.ts`), which carries the page in memory. A source `mao serve`
+ * `notre serve` from the run's shared bundle (`served-app.ts`), which carries the page in memory. A source `notre serve`
  * reads `apps/web/dist` once, on the first request, and other system files rebuild that directory in parallel
  * (`emptyOutDir`): a read that met an emptied or half-written dist kept a page with no `index.html` or no scripts for the
  * server's whole life, and the viewer's browser drew nothing. It binds the config's port, so the invitation's origin is
@@ -106,7 +106,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       Stream.runHead,
     )
     if (Option.isNone(line))
-      return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
+      return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
     return { child, url: line.value }
   })
 
@@ -157,7 +157,7 @@ const openThread = (page: Page, viewport: Viewport, title: string, threadId: str
   })
 
 /**
- * The suite's fixture: one real `mao serve` on a scratch home (an owner token, and a teammate's when asked), a scripted
+ * The suite's fixture: one real `notre serve` on a scratch home (an owner token, and a teammate's when asked), a scripted
  * turn, a one-second presence heartbeat, and a browser whose pages it closes. `shoot` writes `apps/web/artifacts/<name>`
  * under `NOTRECODE_SCREENSHOTS=1`.
  */
@@ -202,7 +202,7 @@ const bootServe = (options: { readonly prefix: string; readonly turns: ReadonlyA
         2,
       )}\n`,
     )
-    const bundle = path.join(yield* servedBundle, 'mao.mjs')
+    const bundle = path.join(yield* servedBundle, 'notre.mjs')
     const serve = yield* Effect.acquireRelease(
       startServe({
         bundle,
@@ -398,7 +398,7 @@ describe('web: multiplayer presence and follow', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors on any page')
         }).pipe(Effect.scoped),
-      // A whole web build, a real `mao serve`, three Chromium contexts and a scripted turn: cross-process, on a loaded machine.
+      // A whole web build, a real `notre serve`, three Chromium contexts and a scripted turn: cross-process, on a loaded machine.
       240_000,
     )
 
@@ -544,7 +544,7 @@ describe('web: multiplayer presence and follow', () => {
           yield* shoot(small, 'thread-replay-phone-03-who.png')
           assert.deepStrictEqual(pageErrors, [], 'no page errors on any page')
         }).pipe(Effect.scoped),
-      // A whole web build, a real `mao serve`, three Chromium contexts and a scripted turn: cross-process, on a loaded machine.
+      // A whole web build, a real `notre serve`, three Chromium contexts and a scripted turn: cross-process, on a loaded machine.
       240_000,
     )
   })

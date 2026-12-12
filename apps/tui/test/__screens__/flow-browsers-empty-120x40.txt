@@ -9,7 +9,7 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │              ┌─ Browsers · 1 ─────────────────────────────────────────────────────────────────────────┐              │
-│              │ › no browser session `mao web login` prints a link, and redeeming it signs a browser … │              │
+│              │ › no browser session `notre web login` prints a link, and redeeming it signs a browser … │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │

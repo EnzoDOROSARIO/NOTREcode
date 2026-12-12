@@ -88,7 +88,7 @@ export const otlpCollector: Check = {
         return yield* new CheckFailure({
           message: `the OTLP collector run exited ${result.exitCode}${noTrace ? ': the spans reached no collector' : ''}`,
           hint: noTrace
-            ? 'The turn ran but Jaeger never saw its trace: check that plugins.builtin.tracing.config.otlp.endpoint points at the collector (`http://127.0.0.1:<port>`, the exporter appends /v1/traces) and that `mao health list` reports no tracing.otlp failure.'
+            ? 'The turn ran but Jaeger never saw its trace: check that plugins.builtin.tracing.config.otlp.endpoint points at the collector (`http://127.0.0.1:<port>`, the exporter appends /v1/traces) and that `notre health list` reports no tracing.otlp failure.'
             : 'Run `pnpm exec vitest run apps/cli/test/otlp-jaeger.system.test.ts --project system` with NOTRECODE_VERIFY_JAEGER_BIN set, and read the failure.',
           evidence: Checks.tail(result.stdout, result.stderr),
         })

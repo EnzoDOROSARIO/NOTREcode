@@ -7,9 +7,9 @@ import type { Jj } from './jj.ts'
 import type { WorkspaceStore } from './store.ts'
 
 /**
- * The commit trailer on a commit an agent makes itself. `trailers.ts` stamps `Maocode-Thread: mao://…` on the commit a
+ * The commit trailer on a commit an agent makes itself. `trailers.ts` stamps `Maocode-Thread: notre://…` on the commit a
  * `workspaces.snapshot` or `workspaces.integrate` writes; a `jj commit` an agent runs through `shell.run` in its thread
- * workspace never passes through either, so it lands untagged and `mao thread-of` cannot resolve it.
+ * workspace never passes through either, so it lands untagged and `notre thread-of` cannot resolve it.
  *
  * jj 0.46 writes that trailer itself when `templates.commit_trailers` names it, and `JJ_CONFIG` takes a `:`-separated
  * path list there — so a shell in a thread workspace starts with an environment that makes jj append the trailer, and
@@ -37,18 +37,18 @@ const noTrailersEnv = 'NOTRECODE_NO_TRAILERS'
 const noTrailersRequested = (value: string | undefined): boolean => value === '1' || value?.toLowerCase() === 'true'
 
 /**
- * `mao://<installation key>/thread/<id>`, the id `plugins/federation` builds with `ResourceIds.of`, so team's
- * `team.resolve` and `mao thread-of` read it back as the link of this thread.
+ * `notre://<installation key>/thread/<id>`, the id `plugins/federation` builds with `ResourceIds.of`, so team's
+ * `team.resolve` and `notre thread-of` read it back as the link of this thread.
  */
 const threadLink = (options: { readonly did: string; readonly thread: string }): string =>
-  `mao://${options.did.slice('did:key:'.length)}/thread/${options.thread}`
+  `notre://${options.did.slice('did:key:'.length)}/thread/${options.thread}`
 
 /**
  * A link safe to write into a TOML string and a jj template string: the installation key is base58 and a thread
  * id is `[A-Za-z0-9_-]+`, so nothing needs escaping. Anything else is refused rather than written into a config every
  * `jj` in that shell reads — a broken `JJ_CONFIG` would break jj itself, not just the trailer.
  */
-const safeLink = /^mao:\/\/[A-Za-z0-9]+\/thread\/[A-Za-z0-9_-]+$/u
+const safeLink = /^notre:\/\/[A-Za-z0-9]+\/thread\/[A-Za-z0-9_-]+$/u
 
 /** A file name per thread: a thread id is arbitrary text, a directory entry is not. */
 const fileName = (thread: string): string => `thread-${thread.replace(/[^A-Za-z0-9._-]+/gu, '-').replace(/^-+|-+$/gu, '') || 'anonymous'}.toml`

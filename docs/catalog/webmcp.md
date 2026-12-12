@@ -4,14 +4,14 @@ screenshots: apps/web/artifacts/page-actions-desktop-01-palette.png, apps/web/ar
 recordings: apps/cli/artifacts/page-cli.txt, apps/cli/artifacts/page-cli-refusal.txt
 ---
 
-WebMCP: you pair a browser tab with its own random id, and an agent — Chrome's, an extension, `mao page tools` / `mao page call`, the `page.tools` / `page.call` operations — calls that tab's exposed operations and the web UI's own actions (open, split or close a panel, open a thread, settings or the palette, type into the message box) as its tools. Every call re-checks the authenticated session, the exposure and the credential ceiling; approvals, reviews and the send stay human. On by default; a browser without WebMCP pays one check.
+WebMCP: you pair a browser tab with its own random id, and an agent — Chrome's, an extension, `notre page tools` / `notre page call`, the `page.tools` / `page.call` operations — calls that tab's exposed operations and the web UI's own actions (open, split or close a panel, open a thread, settings or the palette, type into the message box) as its tools. Every call re-checks the authenticated session, the exposure and the credential ceiling; approvals, reviews and the send stay human. On by default; a browser without WebMCP pays one check.
 
 ## Use cases
 
-1. **Let an agent drive your tab**: click Pair WebMCP in the tab you mean, then `mao page tools --remote --pairing <id>` lists what it registered and `mao page call page.layout.open …` changes it, through the same exposure, guards and approvals as a click.
+1. **Let an agent drive your tab**: click Pair WebMCP in the tab you mean, then `notre page tools --remote --pairing <id>` lists what it registered and `notre page call page.layout.open …` changes it, through the same exposure, guards and approvals as a click.
 2. **Reading and arranging, not deciding**: an agent opens the thread you mean, arranges panels, types a draft or reads `page.state`; approving a tool call, sending the draft and accepting a review stay with you, and a model-supplied `confirm` is refused.
 3. **Test the real app through tools instead of selectors**: a browser test calls `page.layout.open`, `page.palette.open` or `threads.create` with `@maocode/webmcp/driver` and reads `page.state`, so a redesign does not break it.
-4. **A page this installation serves needs no setup**: loopback and every origin this installation itself serves (`mao serve`'s address, a wildcard bind's LAN addresses, `federation.publicUrl`) pair; another origin is added to `webmcp.origins`.
+4. **A page this installation serves needs no setup**: loopback and every origin this installation itself serves (`notre serve`'s address, a wildcard bind's LAN addresses, `federation.publicUrl`) pair; another origin is added to `webmcp.origins`.
 
 ## Key settings
 

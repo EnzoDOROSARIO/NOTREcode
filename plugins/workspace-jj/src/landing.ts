@@ -213,7 +213,7 @@ export const landingContributions = (deps: {
       const row = yield* rowOf(recorded, live, defaultStaleAfterDays)
       if (row.state !== 'ready') return skipped(row.reason === '' ? `It is ${row.state}, not ready.` : row.reason)
       const landed = yield* kernel.invoke(workspacesIntegrate, { thread: input.thread }).pipe(Effect.option)
-      if (landed._tag === 'None') return skipped(`It did not land: run \`mao workspaces integrate ${input.thread}\` to see why.`)
+      if (landed._tag === 'None') return skipped(`It did not land: run \`notre workspaces integrate ${input.thread}\` to see why.`)
       if (landed.value.conflicts.length > 0)
         return { outcome: 'conflicted' as const, note: `${landed.value.conflicts.length} conflicted revision(s) against ${landed.value.base}; nothing moved.` }
       if (!landed.value.baseAdvanced) return skipped(landed.value.note ?? `${landed.value.base} did not move.`)
@@ -271,7 +271,7 @@ export const landingContributions = (deps: {
                     note:
                       'hint' in error && typeof error.hint === 'string'
                         ? error.hint
-                        : `It did not land: run \`mao workspaces integrate ${row.thread}\` to see why.`,
+                        : `It did not land: run \`notre workspaces integrate ${row.thread}\` to see why.`,
                   }),
                 ),
               ),

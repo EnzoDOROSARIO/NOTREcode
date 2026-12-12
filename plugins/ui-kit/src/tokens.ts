@@ -73,7 +73,7 @@ const paintsOf = (conditions: Readonly<Record<string, string>>) =>
   })
 
 const tokenOf = (group: string, name: string, value: Value): KitToken => {
-  const variable = `--${variables[group]?.[name] ?? `mao-${group}-${name}`}`
+  const variable = `--${variables[group]?.[name] ?? `notre-${group}-${name}`}`
   if (typeof value === 'string') return { name, variable, value: resolve(value), paints: [] }
   const paints = paintsOf(value)
   return { name, variable, value: paints[0]?.light ?? '', paints }

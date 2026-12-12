@@ -89,7 +89,7 @@ describe('Update maocode: the checkout it runs from', () => {
         assert.strictEqual(applied.count, 3)
         assert.notStrictEqual(applied.from, applied.to)
         assert.strictEqual(applied.status.behind, 0)
-        assert.include(applied.next.join('\n'), 'mao serve')
+        assert.include(applied.next.join('\n'), 'notre serve')
         assert.strictEqual(yield* git(checkout, 'rev-parse', 'HEAD'), yield* git(checkout, 'rev-parse', 'origin/main'))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
@@ -128,11 +128,11 @@ describe('Update maocode: the checkout it runs from', () => {
         const none = yield* make(null)
         const status = yield* none.status()
         assert.isNull(status.checkout)
-        assert.include(status.unavailable ?? '', 'mao upgrade')
-        assert.strictEqual((yield* Effect.flip(none.apply())).hint, 'Run `mao upgrade` for this kind of install.')
+        assert.include(status.unavailable ?? '', 'notre upgrade')
+        assert.strictEqual((yield* Effect.flip(none.apply())).hint, 'Run `notre upgrade` for this kind of install.')
         // A configured checkout that is not there names the setting that points at it.
         const gone = yield* (yield* make('/nonexistent/maocode')).status()
-        assert.include(gone.unavailable ?? '', 'mao config set plugin-manager.updates')
+        assert.include(gone.unavailable ?? '', 'notre config set plugin-manager.updates')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )
@@ -173,7 +173,7 @@ describe('Update maocode: the checkout it runs from', () => {
         assert.strictEqual(applied.status.behind, 0)
         assert.deepStrictEqual(applied.ran, ['git config maocode.built yes'])
         assert.isNull(applied.problem)
-        assert.deepStrictEqual(applied.next, ['mao serve   # the new build takes the port over; turns in progress finish first'])
+        assert.deepStrictEqual(applied.next, ['notre serve   # the new build takes the port over; turns in progress finish first'])
         assert.strictEqual(yield* git(checkout, 'config', 'maocode.built'), 'yes')
         // The working copy sits on the fetched trunk, empty: jj's own history, not a git fast-forward under it.
         assert.strictEqual(yield* jj(checkout, 'log', '--no-graph', '-r', '@-', '-T', 'commit_id'), yield* git(origin, 'rev-parse', 'HEAD'))
@@ -208,7 +208,7 @@ describe('Update maocode: the checkout it runs from', () => {
         assert.isNull(status.checkout)
         assert.isFalse(status.canApply)
         assert.include(status.unavailable ?? '', 'is not a git checkout')
-        assert.include(status.unavailable ?? '', 'mao config set plugin-manager.updates')
+        assert.include(status.unavailable ?? '', 'notre config set plugin-manager.updates')
         assert.notInclude(status.unavailable ?? '', 'rev-parse')
         const fetched = yield* update.fetch()
         assert.strictEqual(fetched.unavailable, status.unavailable)

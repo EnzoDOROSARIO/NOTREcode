@@ -263,12 +263,12 @@ export NOTRECODE_HOME=$(mktemp -d)                       # a scratch home: nothi
 export NOTRECODE_SHARED_SERVER=off
 MODEL=<provider/low-cost-model>                        # a model you are allowed to spend on, cheapest that answers
 
-T=$(mao threads new --json)                            # a fresh thread: no history to estimate
-mao threads send "$T" "<one short message>"            # the request, posted without starting a turn
-mao ops run agent.context "{\\"threadId\\":\\"$T\\"}" --json > estimate.json
+T=$(notre threads new --json)                            # a fresh thread: no history to estimate
+notre threads send "$T" "<one short message>"            # the request, posted without starting a turn
+notre ops run agent.context "{\\"threadId\\":\\"$T\\"}" --json > estimate.json
 node -e 'const r=require("./estimate.json");if(r.compaction.wouldRun)throw new Error("compaction would rewrite the prompt: use a smaller one")'
-mao ops run agent.run "{\\"threadId\\":\\"$T\\",\\"model\\":\\"$MODEL\\",\\"wait\\":true}" --json > run.json
-mao ops run usage.report "{\\"groupBy\\":\\"thread\\",\\"thread\\":\\"$T\\",\\"model\\":\\"$MODEL\\"}" --json > usage.json
+notre ops run agent.run "{\\"threadId\\":\\"$T\\",\\"model\\":\\"$MODEL\\",\\"wait\\":true}" --json > run.json
+notre ops run usage.report "{\\"groupBy\\":\\"thread\\",\\"thread\\":\\"$T\\",\\"model\\":\\"$MODEL\\"}" --json > usage.json
 # Then write one sample: estimate { model, estimatedTokens, sections[{section,tokens}], through, prefixHash, wouldCompact }
 # from estimate.json, and usage { model, inputTokens, measured, attempts, calls, estimatedCalls, runId, through,
 # prefixHash } from usage.json (calls must be 1, estimatedCalls 0, attempts 1) and the run id run.json returned.

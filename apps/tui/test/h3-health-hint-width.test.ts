@@ -31,8 +31,8 @@ const detail = (entry: { problem: string; hint: string }): string => {
 describe('a health row with a long problem', () => {
   it('the hint leads the row', () => {
     const problem = 'the usage write failed: ' + 'x'.repeat(156)
-    const text = detail({ problem, hint: 'Run `mao doctor`' })
-    assert.isTrue(text.startsWith('Run `mao doctor` — the usage write failed'), `the recovery step comes first: ${text}`)
+    const text = detail({ problem, hint: 'Run `notre doctor`' })
+    assert.isTrue(text.startsWith('Run `notre doctor` — the usage write failed'), `the recovery step comes first: ${text}`)
   })
 
   it('an empty hint shows only the problem', () => {
@@ -47,7 +47,7 @@ const failure: HealthEntry = {
   key: 'usage.record|the usage write failed',
   source: 'usage.record',
   problem: 'the usage write failed: ' + 'x'.repeat(156),
-  hint: 'Run `mao doctor`',
+  hint: 'Run `notre doctor`',
   state: 'failing',
   count: 3,
   firstAt: at - 86_400_000,
@@ -79,7 +79,7 @@ const record = (seen: Seen) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const file = path.join(import.meta.dirname, '..', 'artifacts', 'h3-health-hint.txt')
-    const text = `$ mao tui, scratch home, scripted model; /health at 80x24, one failure whose problem is 178 characters\n${seen.text}\n`
+    const text = `$ notre tui, scratch home, scripted model; /health at 80x24, one failure whose problem is 178 characters\n${seen.text}\n`
     if (artifacts) return yield* fs.writeFileString(file, text)
     assert.strictEqual(yield* fs.readFileString(file), text, 'apps/tui/artifacts/h3-health-hint.txt drifted; refresh it with NOTRECODE_SCREENSHOTS=1')
   })
@@ -118,7 +118,7 @@ live(
         'the health screen',
       )
       // The step that repairs the failure: printed first, so the row's clip lands on the problem instead.
-      assert.include(opened.text, 'Run `mao doctor` — the usage write failed', 'the hint leads the row the long problem would fill')
+      assert.include(opened.text, 'Run `notre doctor` — the usage write failed', 'the hint leads the row the long problem would fill')
       yield* record(opened)
 
       yield* term.press('escape', 'ctrl+q')

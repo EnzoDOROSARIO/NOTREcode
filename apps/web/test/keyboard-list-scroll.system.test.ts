@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { maoCli, openSession, platform, seeVisible } from './dev-session.ts'
+import { notreCli, openSession, platform, seeVisible } from './dev-session.ts'
 
 const viewport = { name: 'desktop', width: 1280, height: 800 }
 
@@ -49,10 +49,10 @@ describe('web: keyboard list scrolling', () => {
         Effect.gen(function* () {
           const { open, home, paths } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
           const models = Array.from({ length: 30 }, (_, index) => `model-${String(index).padStart(2, '0')}`)
-          yield* maoCli(home, ['config', 'set', 'ai-accounts.enabled', 'true'])
-          yield* maoCli(home, ['config', 'set', 'agent-runtimes.enabled', 'true'])
-          yield* maoCli(home, ['config', 'set', 'ai-accounts.cli', JSON.stringify({ copilot: { binary: '/nonexistent/copilot', models } })])
-          yield* maoCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'copilot-1', kind: 'copilot' })])
+          yield* notreCli(home, ['config', 'set', 'ai-accounts.enabled', 'true'])
+          yield* notreCli(home, ['config', 'set', 'agent-runtimes.enabled', 'true'])
+          yield* notreCli(home, ['config', 'set', 'ai-accounts.cli', JSON.stringify({ copilot: { binary: '/nonexistent/copilot', models } })])
+          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'copilot-1', kind: 'copilot' })])
           const page = yield* open(viewport)
           yield* seeVisible(page, '#model-chip', 20_000)
           yield* Effect.promise(() => page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k'))

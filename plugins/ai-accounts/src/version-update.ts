@@ -69,7 +69,7 @@ const redact = (text: string) =>
  * proves it: a Nix store path and a manual install are described, never touched.
  */
 const manualHint = (row: VersionRow, pkg: string | undefined) => {
-  const targetStep = ' `mao harness versions --refresh` looks up the registry version; pass `--version` when the registry is not the answer.'
+  const targetStep = ' `notre harness versions --refresh` looks up the registry version; pass `--version` when the registry is not the answer.'
   switch (row.installOwner) {
     case 'nix':
       return 'The executable resolves inside the Nix store, which maocode never modifies: change the flake input or package pin that installs it, run nixapply, then re-read.'
@@ -86,7 +86,7 @@ const manualHint = (row: VersionRow, pkg: string | undefined) => {
         return `The running copy is not the ${pkg} package (its path does not cross that package): reinstall it with \`npm install --global ${pkg}@<version>\` when that is the install a person wants, or update it the way it was installed.${targetStep}`
       return `No target version is known yet, and maocode only runs the npm package a CLI belongs to.${targetStep} Pass \`--version <version>\` to choose one.`
     default:
-      return `Update it the way it was installed: \`mao harness versions --json\` shows the owner evidence.${targetStep}`
+      return `Update it the way it was installed: \`notre harness versions --json\` shows the owner evidence.${targetStep}`
   }
 }
 
@@ -240,8 +240,8 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
     return created
   }
   /**
-   * An approved plan outlives the process that printed it: `mao harness plan` and `mao harness update` are two runs of
-   * `mao`, and an approval that only lived in memory would make the update unusable from the CLI. It expires, and its
+   * An approved plan outlives the process that printed it: `notre harness plan` and `notre harness update` are two runs of
+   * `notre`, and an approval that only lived in memory would make the update unusable from the CLI. It expires, and its
    * targets are re-resolved before any side effect anyway.
    */
   const remember = (plan: HarnessUpdatePlan, targetVersion: string | undefined) => deps.plans.keep({ plan, targetVersion: targetVersion ?? null })
@@ -385,7 +385,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
           const firstRead = yield* Effect.result(reread)
           if (firstRead._tag === 'Failure') return failed(firstRead.failure.message, firstRead.failure.hint)
           const fresh = firstRead.success.find(row => row.provider === target.provider)
-          if (fresh === undefined) return failed(`The inventory has no ${target.provider} row anymore.`, 'Preview again: `mao harness plan`.')
+          if (fresh === undefined) return failed(`The inventory has no ${target.provider} row anymore.`, 'Preview again: `notre harness plan`.')
           const managers = yield* resolveManagers
           const decision = decide({ row: fresh, targetVersion: input.targetVersion, managers })
           if (decision.state === 'current')
@@ -419,7 +419,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
           if (answer.kind === 'timeout')
             return failed(
               `The installer for ${target.executable} did not finish within ${Math.round(deps.managerTimeoutMs / 1000)} s, so it was stopped.`,
-              `Run \`${decision.argv.join(' ')}\` yourself and watch it, then re-read with \`mao harness versions\`.`,
+              `Run \`${decision.argv.join(' ')}\` yourself and watch it, then re-read with \`notre harness versions\`.`,
             )
           if (answer.kind === 'start-failed') return failed(answer.message, `Run \`${decision.argv.join(' ')}\` yourself, then re-read.`)
           if (answer.exitCode !== 0)
@@ -464,7 +464,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
             })
           return failed(
             `The installer exited 0, but ${target.resolvedPath ?? target.executable} reports ${verified ?? 'no parseable version'} instead of ${target.targetVersion ?? 'the target version'}.`,
-            'Another copy earlier on PATH may be the one that runs: `mao harness versions --json` lists the shadowed copies.',
+            'Another copy earlier on PATH may be the one that runs: `notre harness versions --json` lists the shadowed copies.',
             { exitCode: 0, verifiedVersion: verified },
           )
         }),
@@ -500,7 +500,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
     outcomeOf(target, {
       state: 'cancelled',
       message: `The update was cancelled before ${target.executable} ran; nothing was changed for it.`,
-      hint: 'Run `mao harness update` again with the same plan while it is still valid.',
+      hint: 'Run `notre harness update` again with the same plan while it is still valid.',
     })
 
   const run = Effect.fn('harness update')(function* (input: {
@@ -512,7 +512,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
       return yield* new HarnessUpdatePlanStale({
         planId: input.planId,
         message: 'No plan with that id is pending: it expired, or this installation never printed it.',
-        hint: 'Run `mao harness plan` again and approve the plan it prints: nothing was changed.',
+        hint: 'Run `notre harness plan` again and approve the plan it prints: nothing was changed.',
       })
     const approved = stored.value
     const now = yield* Clock.currentTimeMillis
@@ -520,7 +520,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
       return yield* new HarnessUpdatePlanStale({
         planId: input.planId,
         message: 'The approved plan expired; nothing was changed.',
-        hint: 'Run `mao harness plan` again: a stale approval is not one to act on.',
+        hint: 'Run `notre harness plan` again: a stale approval is not one to act on.',
       })
     const known = new Set(approved.plan.targets.map(target => target.provider))
     const unknown = (input.providers ?? []).filter(provider => !known.has(provider))
@@ -573,7 +573,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
       return yield* new HarnessUpdatePlanStale({
         planId: input.planId,
         message: `This machine changed since the preview: ${drifted.join(', ')}. Nothing was updated.`,
-        hint: 'Run `mao harness plan` again and approve the plan it prints; an approval covers the copies it named.',
+        hint: 'Run `notre harness plan` again and approve the plan it prints; an approval covers the copies it named.',
       })
     const executed = yield* Effect.forEach(active, target => executeOne({ target, targetVersion: approved.targetVersion ?? undefined }), { concurrency: 1 })
     const byProvider = new Map<Provider, HarnessUpdateOutcome>([...busy, ...executed.map(outcome => [outcome.provider, outcome] as const)])

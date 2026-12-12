@@ -71,7 +71,7 @@ describe('comparison report', () => {
       if (feature === undefined) throw new Error(`no catalog feature ${id}`)
       return feature.curated.maocode?.[0]
     }
-    assert.strictEqual(ours('doctor-completions'), 'yes', '`mao doctor` shipped: it cannot be a gap any more')
+    assert.strictEqual(ours('doctor-completions'), 'yes', '`notre doctor` shipped: it cannot be a gap any more')
     assert.strictEqual(ours('traces'), 'yes', 'traces and run inspection shipped: they cannot be a gap any more')
     assert.strictEqual(ours('browser'), 'no', 'the in-app browser (G23) is still missing, so the gap stays')
   })

@@ -43,7 +43,7 @@ export interface ToolchainFixPlan {
   readonly state: 'below' | 'missing'
   readonly choice: StepChoice
   readonly steps: ReadonlyArray<InstallStep>
-  /** The probe that re-reads the row afterwards: the same argv `mao doctor` uses, so a re-check compares like with like. */
+  /** The probe that re-reads the row afterwards: the same argv `notre doctor` uses, so a re-check compares like with like. */
   readonly recheck: ReadonlyArray<string>
 }
 
@@ -64,7 +64,7 @@ const fixableStateOf = (row: ToolRow): 'below' | 'missing' | null => {
   return Toolchain.compareVersions(row.version, row.minimum) < 0 ? 'below' : null
 }
 
-/** The same judgement `mao doctor` makes: an absent optional tool is not a problem, so it gets no plan to run. */
+/** The same judgement `notre doctor` makes: an absent optional tool is not a problem, so it gets no plan to run. */
 const isProblem = (row: ToolRow): boolean => {
   const state = fixableStateOf(row)
   if (state === null) return false
@@ -271,7 +271,7 @@ const runCommand = (deps: { readonly spawner: ProcessSpawner; readonly command: 
 }
 
 /**
- * The fix side of `mao doctor`: which package manager of this machine can raise a too-old or absent tool, what it would
+ * The fix side of `notre doctor`: which package manager of this machine can raise a too-old or absent tool, what it would
  * run, and the argv to run it with. `Toolchain.requirements` stays the one manifest of floors; this module answers only
  * "how", per host, so the doctor check can print a plan and re-check the same row afterwards.
  */
@@ -319,7 +319,7 @@ export class ToolchainFix {
   /** Whether a row is one the doctor reports, so a caller reads who installed only the tools that get a plan. */
   static readonly isProblem = isProblem
 
-  /** The plans of a whole `mao doctor` read: one per row that is a problem and that this host can actually fix. */
+  /** The plans of a whole `notre doctor` read: one per row that is a problem and that this host can actually fix. */
   static readonly plans = (deps: {
     readonly rows: ReadonlyArray<ToolRow>
     readonly managers: ReadonlyArray<PackageManager>

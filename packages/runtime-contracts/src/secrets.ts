@@ -6,7 +6,7 @@ export class SecretNotFound extends Schema.TaggedError<SecretNotFound>()('Secret
   ref: Schema.String,
   variable: Schema.String,
   message: Schema.String,
-  /** The one next step in the user's words: `mao secrets set <alias>`, the export, or a blocked backend's own command. */
+  /** The one next step in the user's words: `notre secrets set <alias>`, the export, or a blocked backend's own command. */
   hint: Schema.String,
 }) {}
 
@@ -51,12 +51,12 @@ class InvalidSecretAlias extends Schema.TaggedError<InvalidSecretAlias>()('Inval
 
 /** The home's `secrets` directory helpers: one 0600 file per alias, and the `secret:ALIAS` reference kept in config. */
 export class HomeSecrets {
-  /** The file one alias is stored in under a secrets directory typed by `mao serve`. */
+  /** The file one alias is stored in under a secrets directory typed by `notre serve`. */
   static readonly file = (options: { readonly directory: string; readonly alias: string }) => `${options.directory.replace(/[\\/]+$/u, '')}/${options.alias}`
 
   /**
    * Writes one secret to `<directory>/<ALIAS>`, owner-readable only. The value never appears in configuration: a config
-   * document keeps the `secret:ALIAS` reference. The server owner token a loopback `mao serve` mints lives here, so a
+   * document keeps the `secret:ALIAS` reference. The server owner token a loopback `notre serve` mints lives here, so a
    * browser login works after a restart without an exported variable.
    */
   static readonly write = (options: { readonly directory: string; readonly alias: string; readonly value: string }) =>
@@ -123,9 +123,9 @@ export const layerEnvSecrets = (
                 variable,
                 message:
                   homeSecrets === undefined
-                    ? `${ref} is not set: export ${variable} in the server's environment, or map the alias with \`mao config edit\` under secrets`
+                    ? `${ref} is not set: export ${variable} in the server's environment, or map the alias with \`notre config edit\` under secrets`
                     : `${ref} is not set: export ${variable} in the server's environment, or write the value to ${homeSecretFile({ directory: homeSecrets, alias })} (mode 0600)`,
-                hint: `Run \`mao secrets set ${alias}\`, or export ${variable} in the server's environment.`,
+                hint: `Run \`notre secrets set ${alias}\`, or export ${variable} in the server's environment.`,
               })
             // Environment first, then the home's own secrets directory, then the backend chain: never instead of the environment.
             const fromChain = () =>

@@ -7,7 +7,7 @@ Web UI preferences shared by every browser of the installation, such as the them
 
 ## Use cases
 
-1. **Pick dark or light once**: set the theme from Settings or `mao config set web.theme`; every browser of the installation follows it.
+1. **Pick dark or light once**: set the theme from Settings or `notre config set web.theme`; every browser of the installation follows it.
 2. **Install the web UI on a phone**: the web app is a PWA; the preferences travel with the installation, not the device.
 3. **Read on a phone at night**: set dark mode once from the laptop; the phone's installed web app opens dark too, because the preference belongs to the installation.
 

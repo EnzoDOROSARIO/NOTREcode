@@ -163,7 +163,7 @@ describe('members', () => {
       const removeRoot = kernel.invoke(membersRemove, { org: 'acme', participant: 'root', confirm: true })
       const sole = yield* Effect.flip(removeRoot.pipe(withInvocation(root)))
       assert.strictEqual(why(sole), 'last-owner')
-      assert.include(JSON.stringify(sole), 'mao members update acme <participant> --role owner')
+      assert.include(JSON.stringify(sole), 'notre members update acme <participant> --role owner')
       const demoted = yield* Effect.flip(kernel.invoke(membersUpdate, { org: 'acme', participant: 'root', role: 'admin' }).pipe(withInvocation(root)))
       assert.strictEqual(why(demoted), 'last-owner')
       const byMember = yield* Effect.flip(removeRoot.pipe(withInvocation(alice)))

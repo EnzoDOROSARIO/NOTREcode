@@ -46,7 +46,7 @@ interface Entry {
   readonly kernel: KernelShape
   readonly runtime: RuntimeShape
   readonly app: MountedApp
-  /** When the runtime booted, so `mao server status` shows it and a config changed since is attributable. */
+  /** When the runtime booted, so `notre server status` shows it and a config changed since is attributable. */
   readonly loadedAt: number
   /** The config files it read at boot (home config, project config, `NOTRECODE_SCRIPTED_MODEL`), stamped. */
   readonly config: ReadonlyArray<ConfigStamp>
@@ -282,7 +282,7 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
       Effect.gen(function* () {
         const plugin = sharedServerPlugin({ project, sessions: options.sessions, host })
         const scope = yield* Scope.fork(daemonScope)
-        // Read per boot, not at daemon start: `mao server reload <project>` is the one action that applies an edited script.
+        // Read per boot, not at daemon start: `notre server reload <project>` is the one action that applies an edited script.
         const scripted = yield* loadScriptedTurns.pipe(
           Effect.catchTag('CliFailure', error =>
             Effect.andThen(
@@ -348,7 +348,7 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
             new ProjectRefused({
               reason: 'boot-failed',
               message: `the shared server could not boot ${project}: ${String(cause)}`,
-              hint: `Run \`mao\` in ${project} to see the configuration error, or set cli.sharedServer off to run in-process.`,
+              hint: `Run \`notre\` in ${project} to see the configuration error, or set cli.sharedServer off to run in-process.`,
             }),
           ),
         ),
@@ -396,7 +396,7 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
               return yield* new ProjectRefused({
                 reason: 'over-cap',
                 message: `the shared server already hosts ${loaded.size} projects, its limit`,
-                hint: `Unload one with \`mao server unload <path>\`, or raise cli.sharedServerMaxProjects.`,
+                hint: `Unload one with \`notre server unload <path>\`, or raise cli.sharedServerMaxProjects.`,
               })
             const entry = yield* bootTracked(project)
             yield* Ref.update(entries, current => new Map(current).set(project, entry))
@@ -463,7 +463,7 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
       })
 
     /**
-     * Closes an entry once nothing uses it any more: `mao server reload` replaces the map first and drains what the old
+     * Closes an entry once nothing uses it any more: `notre server reload` replaces the map first and drains what the old
      * entry still serves, so a request or terminal that was attached when the reload started is never left without a
      * runtime (AGENTS.md architecture rule 6: make before break).
      */

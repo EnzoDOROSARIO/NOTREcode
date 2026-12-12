@@ -208,7 +208,7 @@ describe('pairing methods', () => {
           const { kernel } = yield* installation
           const offer = yield* codeOffer(kernel)
           const code = offer.present[0]?.value ?? ''
-          assert.include(code, 'mao-door-1:')
+          assert.include(code, 'notre-door-1:')
           assert.isTrue(Option.isSome(PairingDoors.parse(code)))
           const events = yield* watching(kernel, offer.id, 'code')
 
@@ -329,7 +329,7 @@ describe('pairing methods', () => {
           assert.strictEqual(read._tag, 'OperationDenied')
           const decided = yield* Effect.flip(device.invoke(pairingDecide, { request: 'req_any', method: 'code', allow: true, confirm: true }))
           assert.strictEqual(decided._tag, 'OperationDenied')
-          const joined = yield* Effect.flip(device.invoke(pairingAccept, { method: 'code', value: 'mao-door-1:x', name: 'x' }))
+          const joined = yield* Effect.flip(device.invoke(pairingAccept, { method: 'code', value: 'notre-door-1:x', name: 'x' }))
           assert.strictEqual(joined._tag, 'OperationDenied')
           assert.deepStrictEqual((yield* kernel.invoke(devicesList, {})).devices.length, 1, 'the attempt changed nothing')
         }),
@@ -352,10 +352,10 @@ describe('pairing methods', () => {
           const device = yield* clientOf(credentials)
           const decided = yield* Effect.flip(device.invoke(pairingDecide, { request: 'req_any', method: 'code', allow: true, confirm: true }))
           assert.strictEqual(decided._tag, 'OperationDenied')
-          assert.include(decided._tag === 'OperationDenied' ? decided.reason : '', 'mao pair --approve')
+          assert.include(decided._tag === 'OperationDenied' ? decided.reason : '', 'notre pair --approve')
           const confirmed = yield* Effect.flip(device.invoke(devicesConfirm, { id: 'dev_any', code: 'ABCD-EFGH' }))
           assert.strictEqual(confirmed._tag, 'OperationDenied')
-          assert.include(confirmed._tag === 'OperationDenied' ? confirmed.reason : '', 'mao pair --approve')
+          assert.include(confirmed._tag === 'OperationDenied' ? confirmed.reason : '', 'notre pair --approve')
         }),
       ),
     20_000,

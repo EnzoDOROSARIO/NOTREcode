@@ -40,20 +40,20 @@ describe('one-shot commands behind a starting server, from the bundle', () => {
           const work = path.join(scratch, 'project')
           yield* fs.makeDirectory(home)
           yield* fs.makeDirectory(work)
-          const mao = (args: ReadonlyArray<string>) =>
+          const notre = (args: ReadonlyArray<string>) =>
             runChild({
               command: 'node',
-              args: [path.join(dist, 'mao.mjs'), ...args],
+              args: [path.join(dist, 'notre.mjs'), ...args],
               cwd: work,
               env: { NOTRECODE_HOME: home, NOTRECODE_PROJECT: work, NOTRECODE_SHARED_SERVER: 'off', NO_COLOR: '1' },
             })
           // A home a server already ran on: a thread in it, and every command run once, so each plugin those commands boot
           // has migrated. A plugin's first migration is a write that rightly waits for the server migrating beside it.
-          const created = yield* mao(['threads', 'new', 'Used home', '--json'])
+          const created = yield* notre(['threads', 'new', 'Used home', '--json'])
           assert.strictEqual(created.exitCode, 0, created.stderr)
           for (const args of commands) {
-            const warmed = yield* mao(args)
-            assert.strictEqual(warmed.exitCode, 0, `mao ${args.join(' ')} failed on an idle home: ${warmed.stderr}`)
+            const warmed = yield* notre(args)
+            assert.strictEqual(warmed.exitCode, 0, `notre ${args.join(' ')} failed on an idle home: ${warmed.stderr}`)
           }
 
           const connections = yield* Ref.make(0)
@@ -89,11 +89,11 @@ describe('one-shot commands behind a starting server, from the bundle', () => {
           yield* Deferred.await(held)
 
           for (const args of commands) {
-            const ran = yield* mao(args)
+            const ran = yield* notre(args)
             assert.isFalse(yield* Deferred.isDone(release), 'the lock was let go before the command answered')
-            assert.strictEqual(ran.exitCode, 0, `mao ${args.join(' ')} failed behind the starting server: ${ran.stderr}`)
-            assert.notMatch(`${ran.stdout}${ran.stderr}`, /database is locked|SQLITE_BUSY/, `mao ${args.join(' ')} waited on the server's lock`)
-            assert.strictEqual(yield* Ref.get(connections), 0, `mao ${args.join(' ')} connected to the starting server unasked`)
+            assert.strictEqual(ran.exitCode, 0, `notre ${args.join(' ')} failed behind the starting server: ${ran.stderr}`)
+            assert.notMatch(`${ran.stdout}${ran.stderr}`, /database is locked|SQLITE_BUSY/, `notre ${args.join(' ')} waited on the server's lock`)
+            assert.strictEqual(yield* Ref.get(connections), 0, `notre ${args.join(' ')} connected to the starting server unasked`)
           }
           yield* Deferred.succeed(release, undefined)
         }),

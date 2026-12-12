@@ -7,7 +7,7 @@ import { operationsList, Runtime, server } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 /**
- * A `mao serve` that handed its port to a successor keeps its kernel to finish its runs, and keeps the trigger supervisor,
+ * A `notre serve` that handed its port to a successor keeps its kernel to finish its runs, and keeps the trigger supervisor,
  * the chat listener and the relay connection until the successor passed its probation (`stopBackground`): a draining
  * server that kept them past that would fire schedules and answer chat messages twice, and one that dropped them at the
  * handoff would serve on without them after a rollback (plans/03-harness.md, zero-downtime restart).

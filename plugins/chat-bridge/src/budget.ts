@@ -63,13 +63,13 @@ const slugLimit = 34
 const digestOf = (binding: string): string => ContentHash.short(binding) + (ContentHash.of(binding, ContentHash.prime) >>> 0).toString(16).padStart(8, '0')
 
 const messages = {
-  paused: (binding: string) => `Chat is paused for ${binding}, so nothing was run. An owner resumes it with \`mao chat resume\`, then mention me again.`,
+  paused: (binding: string) => `Chat is paused for ${binding}, so nothing was run. An owner resumes it with \`notre chat resume\`, then mention me again.`,
   notServed: (binding: string) =>
-    `No chat budget is served here, so this mention cannot be admitted safely: \`chat.bind\` creates the budgets for ${binding} (\`mao budgets status\` lists the ones that exist).`,
+    `No chat budget is served here, so this mention cannot be admitted safely: \`chat.bind\` creates the budgets for ${binding} (\`notre budgets status\` lists the ones that exist).`,
   binding: (spent: number, limit: number) =>
-    `This chat has used ${spent} of ${limit} tokens today; the binding cap resets at 00:00 UTC. An owner can raise it after \`mao chat status\`.`,
+    `This chat has used ${spent} of ${limit} tokens today; the binding cap resets at 00:00 UTC. An owner can raise it after \`notre chat status\`.`,
   speaker: (speaker: string, spent: number, limit: number) =>
-    `${speaker} has used ${spent} of ${limit} tokens today in this chat; the cap resets at 00:00 UTC. An owner can raise it after \`mao chat status\`.`,
+    `${speaker} has used ${spent} of ${limit} tokens today in this chat; the cap resets at 00:00 UTC. An owner can raise it after \`notre chat status\`.`,
 }
 
 /**

@@ -8,7 +8,7 @@ import { servedBundle, setupLeft } from './served-app.ts'
 
 /**
  * Multiplayer permission modes on the real app (owner round 38, D48; D39): the sharer keeps full access, as locally, and
- * the thread's "Who needs approval" setting decides when another person's turn asks. One real `mao serve` whose approval
+ * the thread's "Who needs approval" setting decides when another person's turn asks. One real `notre serve` whose approval
  * mode lets everything run (`approvals.mode: full-access`), Sam at 1280 px and Lee at 390 px. Sam invites Lee from Share
  * as someone who may prompt agents; Sam's own turn writes a file unasked; Lee's turn parks on its write under the
  * default, everyone but the owner, Lee's page reads "Waiting for approval" and Sam allows it; Sam opens the setting from
@@ -44,7 +44,7 @@ const connected = (page: Page) =>
       }),
   )
 
-/** `mao serve` from the run's shared bundle; stdout carries its address, stderr is kept for a refusal. */
+/** `notre serve` from the run's shared bundle; stdout carries its address, stderr is kept for a refusal. */
 const startServe = (options: { readonly bundle: string; readonly home: string; readonly outside: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -78,7 +78,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       Stream.runHead,
     )
     if (Option.isNone(line))
-      return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
+      return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
     return { child, url: line.value }
   })
 
@@ -163,7 +163,7 @@ describe('web: who must approve in a shared thread', () => {
           )
           const serve = yield* Effect.acquireRelease(
             startServe({
-              bundle: path.join(yield* servedBundle, 'mao.mjs'),
+              bundle: path.join(yield* servedBundle, 'notre.mjs'),
               home: serveHome,
               outside,
               env: { NOTRECODE_SECRET_OWNER: ownerToken, NOTRECODE_SCRIPTED_MODEL: scriptFile },
@@ -286,7 +286,7 @@ describe('web: who must approve in a shared thread', () => {
           assert.strictEqual(yield* Effect.promise(() => sam.locator('#approve').count()), 0, 'and nobody was asked')
           assert.deepStrictEqual(pageErrors, [], 'no page errors on either page')
         }).pipe(Effect.scoped),
-      // A whole web build, a real `mao serve`, two Chromium contexts and three scripted turns.
+      // A whole web build, a real `notre serve`, two Chromium contexts and three scripted turns.
       240_000,
     )
   })

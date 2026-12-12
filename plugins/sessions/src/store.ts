@@ -50,7 +50,7 @@ const maxMatchedRows = 2_000
 const storageFailure = (cause: { readonly message: string }) =>
   new SessionsStorageFailure({
     message: `the session index failed: ${cause.message}`,
-    hint: 'Check that the installation database is writable, then rebuild the index with `mao sessions index --rebuild`.',
+    hint: 'Check that the installation database is writable, then rebuild the index with `notre sessions index --rebuild`.',
   })
 
 const SummaryRow = Schema.Struct({
@@ -269,7 +269,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
           if (input.words.length === 0) return noMatches
           const bySource = input.source === undefined ? sql`1 = 1` : sql`i.source = ${input.source}`
           // A thread is in the archive before its first message (creation), so its title is part of the searchable text:
-          // `mao sessions search "sticky scroll"` finds a thread a person created a moment ago. Rank 0 keeps a title
+          // `notre sessions search "sticky scroll"` finds a thread a person created a moment ago. Rank 0 keeps a title
           // match behind a message that matched, which is what a reader expects to read first.
           const titleLikes = input.words.map(word => sql`lower(i.title) LIKE ${`%${word.replace(/[\\%_]/g, match => `\\${match}`)}%`} ESCAPE '\\'`)
           const titled = yield* sql`SELECT i.key AS key, -1 AS seq, i.title AS text, 0 AS rank

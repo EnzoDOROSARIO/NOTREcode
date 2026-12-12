@@ -5,7 +5,7 @@ import { SqlClient } from 'effect/sql'
 import { type BusTransport, EventBuses, EventTopic, type SqliteTransportOptions, sqliteTransport } from '../src/index.ts'
 
 /**
- * What the SQLite bus costs to keep running: reads and CPU of one idle follower (the process `mao serve` keeps), the
+ * What the SQLite bus costs to keep running: reads and CPU of one idle follower (the process `notre serve` keeps), the
  * bytes one event adds, and how long another process's event takes to reach a subscriber. Each window has exactly one
  * follower on its own database file, so nothing else is spending CPU.
  *

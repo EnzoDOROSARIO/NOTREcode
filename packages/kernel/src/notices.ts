@@ -20,8 +20,8 @@ export interface NoticesShape {
 
 /**
  * The notice channel of the process that runs this generation. A plugin raises into it instead of logging a WARNING,
- * so the same fact reads as one human line on a terminal, as a log record under `mao serve`, and as a check in
- * `mao doctor`.
+ * so the same fact reads as one human line on a terminal, as a log record under `notre serve`, and as a check in
+ * `notre doctor`.
  */
 export class Notices extends Context.Service<Notices, NoticesShape>()('maocode/Notices') {}
 

@@ -26,7 +26,7 @@ const turnEnded = (run: { readonly runId: string; readonly state: string }): Sou
 /**
  * `goal.turns`: every agent turn of the goal's thread that ended. Unlike the generic `run` source, which starts "from
  * now" the first time it runs, it first looks at the thread's newest turn: a turn that ended while no supervisor ran
- * (a one-shot `mao goals create`, a restart) still continues the goal. The fire's dedup key (`run:<id>:<state>`) and
+ * (a one-shot `notre goals create`, a restart) still continues the goal. The fire's dedup key (`run:<id>:<state>`) and
  * `goals.continue`'s own bookkeeping make a turn count once.
  */
 export const goalTurnsSource = (store: Store) =>

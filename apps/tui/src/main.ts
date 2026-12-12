@@ -30,14 +30,14 @@ interface LocalTarget {
 const remoteUnreachable = (url: string, error: unknown) =>
   new TuiConnectFailed({
     message: `could not open the remote connection to ${url}: ${String(error)}`,
-    hint: `Check that \`mao serve\` listens on ${url}: \`mao server status\` prints the address it bound, and \`mao serve\` starts one. Then retry, or run \`mao tui\` without \`--url\` to stay in this process.`,
+    hint: `Check that \`notre serve\` listens on ${url}: \`notre server status\` prints the address it bound, and \`notre serve\` starts one. Then retry, or run \`notre tui\` without \`--url\` to stay in this process.`,
   })
 
-/** A local runtime that did not boot: the failing step, and the two ways forward (`mao doctor`, or a server that runs). */
+/** A local runtime that did not boot: the failing step, and the two ways forward (`notre doctor`, or a server that runs). */
 const localUnreachable = (error: unknown) =>
   new TuiConnectFailed({
     message: `could not open the local connection: ${String(error)}`,
-    hint: 'Run `mao doctor` to see why this installation cannot boot its runtime, or pass `--url` to attach the TUI to a server that already runs.',
+    hint: 'Run `notre doctor` to see why this installation cannot boot its runtime, or pass `--url` to attach the TUI to a server that already runs.',
   })
 
 const connectionFor = (options: TuiArguments): Connection => {
@@ -48,7 +48,7 @@ const connectionFor = (options: TuiArguments): Connection => {
       load: Effect.tryPromise({
         try: () =>
           import('@maocode/sdk/client')
-            .then(sdk => sdk.connect(url, { token: options.token ?? '', client: { kind: 'tui', name: 'mao tui' } }))
+            .then(sdk => sdk.connect(url, { token: options.token ?? '', client: { kind: 'tui', name: 'notre tui' } }))
             .then(client => client.effect),
         catch: error => remoteUnreachable(url, error),
       }),

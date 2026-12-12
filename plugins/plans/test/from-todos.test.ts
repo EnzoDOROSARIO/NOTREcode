@@ -56,14 +56,14 @@ describe('plans.fromTodos', () => {
     Effect.gen(function* () {
       const registered = yield* kernel.operations
       const operation = registered.find(each => each.id === 'plans.fromTodos')
-      assert.isDefined(operation, 'the operation the ask names is in the registry, so `mao ops list` prints it')
+      assert.isDefined(operation, 'the operation the ask names is in the registry, so `notre ops list` prints it')
       assert.strictEqual(operation.kind, 'query', 'drafting changes nothing')
       const tool = planExposures.find(each => each._tag === 'Tool' && each.operation === 'plans.fromTodos')
-      assert.isDefined(tool, 'one exposure declaration is what makes it an agent tool, an MCP tool and a `mao` command')
+      assert.isDefined(tool, 'one exposure declaration is what makes it an agent tool, an MCP tool and a `notre` command')
       assert.deepStrictEqual(
         tool?._tag === 'Tool' ? tool.cli?.positional : undefined,
-        [{ field: 'threadId', env: 'MAO_THREAD_ID' }],
-        'the thread is the command’s argument, like the other `mao plans` commands',
+        [{ field: 'threadId', env: 'NOTRE_THREAD_ID' }],
+        'the thread is the command’s argument, like the other `notre plans` commands',
       )
     }),
   )

@@ -7,6 +7,6 @@ Back up the whole installation (database, config, plugins, lockfile, trust, opti
 
 ## Use cases
 
-1. **Move to a new laptop**: `mao backup create` on the old one, `mao backup restore` on the new one.
-2. **Before a risky upgrade**: take a backup; `mao backup preview` shows what a restore would change before anything is overwritten.
+1. **Move to a new laptop**: `notre backup create` on the old one, `notre backup restore` on the new one.
+2. **Before a risky upgrade**: take a backup; `notre backup preview` shows what a restore would change before anything is overwritten.
 3. **Recover from a broken config**: restore last night's archive after an edit left NOTREcode unable to start; the preview lists the files it puts back first.

@@ -2,16 +2,16 @@
 
 Two agent tools for visual references: `tweets.context` reads a public X post (text, photos, quoted post, same-author thread, content-aware video stills) and `animations.frames` reads the timing and key frames of a local video or GIF so an agent can rebuild the animation in code. Every image is stored with `artifacts.put` and listed in the result's `images`, so the artifacts plugin attaches it to the next model request for vision models.
 
-A built-in, **off by default**: its two tools would sit in every agent's tool list, and `tweets.context` sends post ids to a third party. Turn it on with `mao plugins enable tweet-context`.
+A built-in, **off by default**: its two tools would sit in every agent's tool list, and `tweets.context` sends post ids to a third party. Turn it on with `notre plugins enable tweet-context`.
 
 ## Operations
 
-| Operation           | Kind  | Exposed                   | Notes                                                                                                                                                                                                                                                  |
-| ------------------- | ----- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `tweets.context`    | query | tool, MCP, `mao`, palette | `url` (an x.com or twitter.com `/status/<id>` link), `maxFrames` 0–24 (default 12), `startSeconds`/`endSeconds` (0–600) → `{ post, quote?, quoteUnavailable?, threadPosts, threadWarning?, images, untrusted: true }`; fails with `TweetContextFailed` |
-| `animations.frames` | query | tool, MCP, `mao`, palette | `path`, `maxFrames` 0–24 (default 12), `startSeconds`/`endSeconds` (at most 60 s apart) → `{ source, window, timeline, motions, frames, images, warnings, untrusted: true }`; fails with `AnimationFramesFailed`                                       |
+| Operation           | Kind  | Exposed                     | Notes                                                                                                                                                                                                                                                  |
+| ------------------- | ----- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `tweets.context`    | query | tool, MCP, `notre`, palette | `url` (an x.com or twitter.com `/status/<id>` link), `maxFrames` 0–24 (default 12), `startSeconds`/`endSeconds` (0–600) → `{ post, quote?, quoteUnavailable?, threadPosts, threadWarning?, images, untrusted: true }`; fails with `TweetContextFailed` |
+| `animations.frames` | query | tool, MCP, `notre`, palette | `path`, `maxFrames` 0–24 (default 12), `startSeconds`/`endSeconds` (at most 60 s apart) → `{ source, window, timeline, motions, frames, images, warnings, untrusted: true }`; fails with `AnimationFramesFailed`                                       |
 
-`mao tweets context <url>` and `mao animations frames <path>` are generated from the exposures (text renders declared in `src/plugin.ts`). Posts and frames reference images by `uri`; `images` holds each `{ uri, mediaType, name, size }` once, at the top level, because the artifacts plugin looks for images at most three levels deep in a tool result.
+`notre tweets context <url>` and `notre animations frames <path>` are generated from the exposures (text renders declared in `src/plugin.ts`). Posts and frames reference images by `uri`; `images` holds each `{ uri, mediaType, name, size }` once, at the top level, because the artifacts plugin looks for images at most three levels deep in a tool result.
 
 ### tweets.context
 
@@ -36,7 +36,7 @@ Every ffmpeg pass runs through `effect/process` with no stdin, one thread, the `
 | -------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
 | `ffmpeg` | `["ffmpeg"]` | The command that runs ffmpeg, with leading arguments: an absolute path, or `["comma", "ffmpeg"]` to run it from nixpkgs on Nix. |
 
-Without ffmpeg, `tweets.context` still returns the post with a warning, and `animations.frames` fails with `reason: 'ffmpeg-missing'`; both name `brew install ffmpeg`, `apt install ffmpeg` and `mao config set tweet-context.ffmpeg '["comma","ffmpeg"]'`. The config is decoded at plugin setup: a change applies on the next reload.
+Without ffmpeg, `tweets.context` still returns the post with a warning, and `animations.frames` fails with `reason: 'ffmpeg-missing'`; both name `brew install ffmpeg`, `apt install ffmpeg` and `notre config set tweet-context.ffmpeg '["comma","ffmpeg"]'`. The config is decoded at plugin setup: a change applies on the next reload.
 
 ## Observability
 

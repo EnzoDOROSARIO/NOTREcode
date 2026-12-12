@@ -186,7 +186,7 @@ export const teamPlugin = definePlugin({
         return yield* failure(
           'forbidden',
           `this peer call is signed by ${participant.id} but claims to act for ${claimed}`,
-          'A team call is signed by the installation key it names: run the team command on that installation (`mao team feed` there).',
+          'A team call is signed by the installation key it names: run the team command on that installation (`notre team feed` there).',
         )
       })
 
@@ -194,7 +194,11 @@ export const teamPlugin = definePlugin({
       Effect.flatMap(store.team(team), row =>
         Option.isNone(row)
           ? Effect.fail(
-              failure('not-found', `no team ${team} on this installation`, 'List teams with `mao team list`, or join one with `mao team join <url> <code>`.'),
+              failure(
+                'not-found',
+                `no team ${team} on this installation`,
+                'List teams with `notre team list`, or join one with `notre team join <url> <code>`.',
+              ),
             )
           : Effect.succeed(row.value),
       )
@@ -275,7 +279,7 @@ export const teamPlugin = definePlugin({
               return yield* failure(
                 'invalid',
                 `this installation already owns team ${existing.team} for ${repoKey}`,
-                'List it with `mao team list`, invite with `mao team invite <team>`, or join the existing team instead of creating a second one.',
+                'List it with `notre team list`, invite with `notre team invite <team>`, or join the existing team instead of creating a second one.',
               )
             const at = yield* now
             const roster: TeamRoster = {
@@ -359,7 +363,7 @@ export const teamPlugin = definePlugin({
           return yield* failure(
             'unreachable',
             `the roster of ${row.team} does not list the installation that owns it, so ${options.action} cannot be forwarded`,
-            'Ask the owner for a fresh signed roster (`mao team feed`), or join the team again; a roster always names its owner.',
+            'Ask the owner for a fresh signed roster (`notre team feed`), or join the team again; a roster always names its owner.',
           )
         const kernel = yield* Kernel
         const answer = yield* kernel
@@ -406,7 +410,7 @@ export const teamPlugin = definePlugin({
             return yield* failure(
               'invalid',
               'this join names neither a team link nor an owner url with a code',
-              'Pass a link (`mao team link <team>` prints one), or a url with the code `mao team invite` minted.',
+              'Pass a link (`notre team link <team>` prints one), or a url with the code `notre team invite` minted.',
             )
           return { url: input.url, code: input.code }
         }
@@ -485,7 +489,7 @@ export const teamPlugin = definePlugin({
           return yield* failure(
             'invalid',
             `${row.team} names ${row.owner} as its owner, and its roster does not list that installation`,
-            'Refresh the roster with `mao team feed`, or join the team again with its link for a fresh signed copy.',
+            'Refresh the roster with `notre team feed`, or join the team again with its link for a fresh signed copy.',
           )
         return owner.url
       })
@@ -529,7 +533,7 @@ export const teamPlugin = definePlugin({
                 return yield* failure(
                   'forbidden',
                   `${input.team} still has ${roster.members.length} members`,
-                  'Remove the other members first (`mao team remove <team> <member>`); the installation that owns a team ends it once it is alone.',
+                  'Remove the other members first (`notre team remove <team> <member>`); the installation that owns a team ends it once it is alone.',
                 )
             }
             // Forgetting a team takes back every share this installation issued for it, then drops its rows.
@@ -548,19 +552,19 @@ export const teamPlugin = definePlugin({
         const roster = yield* currentRoster(row)
         const target = roster.members.find(member => member.installation === input.member)
         if (target === undefined)
-          return yield* failure('not-found', `${input.member} is not a member of ${input.team}`, 'List the members with `mao team list`.')
+          return yield* failure('not-found', `${input.member} is not a member of ${input.team}`, 'List the members with `notre team list`.')
         if (input.member === local.identity.did)
           return yield* failure(
             'forbidden',
             'the installation that owns the roster cannot remove itself',
-            'Leave the team instead (`mao team leave <team>`); that is only possible once it is the last member.',
+            'Leave the team instead (`notre team leave <team>`); that is only possible once it is the last member.',
           )
         const admins = roster.members.filter(member => member.role === 'admin').length
         if (target.role === 'admin' && admins === 1)
           return yield* failure(
             'invalid',
             `removing ${input.member} would leave ${input.team} with no admin`,
-            'Promote another member to admin first (`mao team promote <team> <member>`), then remove this one.',
+            'Promote another member to admin first (`notre team promote <team> <member>`), then remove this one.',
           )
         const at = yield* now
         const signed = yield* persist({
@@ -584,14 +588,14 @@ export const teamPlugin = definePlugin({
         const roster = yield* currentRoster(row)
         const target = roster.members.find(member => member.installation === input.member)
         if (target === undefined)
-          return yield* failure('not-found', `${input.member} is not a member of ${input.team}`, 'List the members with `mao team list`.')
+          return yield* failure('not-found', `${input.member} is not a member of ${input.team}`, 'List the members with `notre team list`.')
         if (target.role === input.role) return { roster, signature: row.signature }
         const admins = roster.members.filter(member => member.role === 'admin').length
         if (target.role === 'admin' && admins === 1)
           return yield* failure(
             'invalid',
             `the last admin of ${input.team} cannot be demoted`,
-            'Promote another member to admin first (`mao team promote <team> <member>`); a team always has at least one admin.',
+            'Promote another member to admin first (`notre team promote <team> <member>`); a team always has at least one admin.',
           )
         const at = yield* now
         const members = roster.members.map(member => (member.installation === input.member ? { ...member, role: input.role } : member))
@@ -638,7 +642,7 @@ export const teamPlugin = definePlugin({
                 return yield* failure(
                   'not-found',
                   `${input.team} does not share ${wanted}`,
-                  `List the repositories it shares with \`mao team list\`; it shares ${shared.join(', ')}.`,
+                  `List the repositories it shares with \`notre team list\`; it shares ${shared.join(', ')}.`,
                 )
               if (shared.length === 1)
                 return yield* failure(
@@ -710,7 +714,7 @@ export const teamPlugin = definePlugin({
           const codeHash = yield* hashCode(options.code)
           const found = yield* store.invite(codeHash)
           if (Option.isNone(found))
-            return yield* failure('invalid', 'no team invitation matches this code', 'Ask the team owner for a fresh code (`mao team invite <team>`).')
+            return yield* failure('invalid', 'no team invitation matches this code', 'Ask the team owner for a fresh code (`notre team invite <team>`).')
           const invite = found.value
           if (invite.usedAt !== null)
             return yield* failure(
@@ -719,7 +723,7 @@ export const teamPlugin = definePlugin({
               'Every code joins one installation once; ask the team owner for a new one.',
             )
           if (invite.expiresAt <= options.at)
-            return yield* failure('expired', 'this invitation code expired', 'Ask the team owner for a new one (`mao team invite <team>`).')
+            return yield* failure('expired', 'this invitation code expired', 'Ask the team owner for a new one (`notre team invite <team>`).')
           const claim = store
             .useInvite({ codeHash, at: options.at })
             .pipe(
@@ -735,20 +739,20 @@ export const teamPlugin = definePlugin({
           return yield* failure(
             'invalid',
             'this join request names neither a team nor an invite code',
-            'Join with a team link (`mao team join <link>`), or with the owner url and a code (`mao team join <url> <code>`).',
+            'Join with a team link (`notre team join <link>`), or with the owner url and a code (`notre team join <url> <code>`).',
           )
         const row = yield* teamRow(options.team)
         if (!row.own)
           return yield* failure(
             'forbidden',
             `${row.team} is owned by ${row.owner}, not this installation`,
-            'Ask the installation that owns the team to print its link (`mao team link <team>`), and join there.',
+            'Ask the installation that owns the team to print its link (`notre team link <team>`), and join there.',
           )
         if (Roster.policyOf(yield* currentRoster(row)) !== 'open')
           return yield* failure(
             'forbidden',
             `${row.team} takes new members with an invite code, and this join presented none`,
-            'Ask an admin for `mao team invite` — it mints a single-use code, which `mao team join <url> <code>` takes.',
+            'Ask an admin for `notre team invite` — it mints a single-use code, which `notre team join <url> <code>` takes.',
           )
         return { row, claim: undefined }
       })
@@ -766,7 +770,7 @@ export const teamPlugin = definePlugin({
             return yield* failure(
               'forbidden',
               `${installation} is already a member of ${row.team}`,
-              'List the members with `mao team list` on the owning installation.',
+              'List the members with `notre team list` on the owning installation.',
             )
           if (authorized.claim !== undefined) yield* authorized.claim
           const member: TeamMember = {
@@ -795,7 +799,7 @@ export const teamPlugin = definePlugin({
           return yield* failure(
             'forbidden',
             `${installation} is not a member of ${input.team}`,
-            'Ask the team owner for an invite code (`mao team invite <team>`), then join it with `mao team join <url> <code>`.',
+            'Ask the team owner for an invite code (`notre team invite <team>`), then join it with `notre team join <url> <code>`.',
           )
         return { roster, signature: row.signature }
       })
@@ -814,7 +818,7 @@ export const teamPlugin = definePlugin({
     const threadReadFailure =
       (thread: string) => (error: { readonly _tag: string; readonly hint?: string | undefined; readonly message?: string | undefined }) =>
         error._tag === 'ThreadNotFound'
-          ? failure('not-found', `no thread ${thread} on this installation`, 'List the threads with `mao threads list`, then set visibility on one of them.')
+          ? failure('not-found', `no thread ${thread} on this installation`, 'List the threads with `notre threads list`, then set visibility on one of them.')
           : failure(
               'storage',
               `the thread ${thread} could not be read: ${error.message ?? error._tag}`,
@@ -934,7 +938,7 @@ export const teamPlugin = definePlugin({
             return yield* failure(
               'invalid',
               `${input.project} is the repository ${key}, which ${row.team} does not share (it shares ${repos.join(', ')})`,
-              `Set visibility on a clone of ${repos[0]}, or share that repository first: \`mao team repos ${row.team} --add ${input.project}\`.`,
+              `Set visibility on a clone of ${repos[0]}, or share that repository first: \`notre team repos ${row.team} --add ${input.project}\`.`,
             )
           // A joined installation adopts the project it sets visibility on, so the threads it already holds become visible.
           if (row.project === null) yield* store.setProject({ team: row.team, project: input.project })
@@ -979,7 +983,7 @@ export const teamPlugin = definePlugin({
           ),
         )
 
-    /** A thread reference for a comment: a local id or a `mao://` link, refused when it is neither. */
+    /** A thread reference for a comment: a local id or a `notre://` link, refused when it is neither. */
     const commentThreadOf = (thread: string) =>
       ResourceIds.parse(thread) === undefined && !ResourceIds.isThreadId(thread)
         ? Effect.fail(Comments.unreadable(thread))
@@ -1037,7 +1041,7 @@ export const teamPlugin = definePlugin({
           return yield* failure(
             'forbidden',
             `${installation} is not a member of ${input.team}`,
-            'Ask the team owner for an invite code (`mao team invite <team>`), then join it with `mao team join <url> <code>`.',
+            'Ask the team owner for an invite code (`notre team invite <team>`), then join it with `notre team join <url> <code>`.',
           )
         return { rows: yield* myFeedRows(row, roster.members), invitations: [] }
       })
@@ -1184,7 +1188,7 @@ export const teamPlugin = definePlugin({
             member,
             url: urls.get(member) ?? null,
             problem: `${member} did not answer within ${timeoutMs} ms`,
-            hint: 'Check that the machine is running and reachable (`mao status` there), or give it more time with `mao config set team.feedTimeoutMs <ms>`.',
+            hint: 'Check that the machine is running and reachable (`notre status` there), or give it more time with `notre config set team.feedTimeoutMs <ms>`.',
           }),
         })
         let accepted = 0
@@ -1210,7 +1214,7 @@ export const teamPlugin = definePlugin({
           return yield* failure(
             'not-found',
             input.team === undefined ? 'this installation is in no team' : `no team ${input.team} on this installation`,
-            'Create one with `mao team create <project>`, or join one with `mao team join <url> <code>`.',
+            'Create one with `notre team create <project>`, or join one with `notre team join <url> <code>`.',
           )
         const rows: Array<FeedRow> = []
         const problems: Array<TeamFeedProblem> = []
@@ -1244,7 +1248,7 @@ export const teamPlugin = definePlugin({
         const kernel = yield* Kernel
         const cached = yield* kernel
           .invoke(remoteThreadsCached, input.team === undefined ? {} : { team: input.team })
-          .pipe(Effect.mapError(error => failure('storage', `the team feed cache could not be read: ${error.message}`, 'Run `mao team feed` to refresh it.')))
+          .pipe(Effect.mapError(error => failure('storage', `the team feed cache could not be read: ${error.message}`, 'Run `notre team feed` to refresh it.')))
         const rows = cached.flatMap(row =>
           row.team === null ? [] : [{ team: row.team, thread: row.resource, title: row.title, owner: row.owner, run: row.run, fetchedAt: row.fetchedAt }],
         )
@@ -1321,7 +1325,7 @@ export const teamPlugin = definePlugin({
                         teamAudienceUnsupported(
                           'Team',
                           `no team ${teamId} on this installation, so its members cannot be resolved: ${error.message}`,
-                          'List teams with `mao team list`, or join one with `mao team join <url> <code>`.',
+                          'List teams with `notre team list`, or join one with `notre team join <url> <code>`.',
                         ),
                       ),
                     ),
@@ -1347,7 +1351,7 @@ export const teamPlugin = definePlugin({
                       teamAudienceUnsupported(
                         'Team',
                         `${teamId} has no ${asked === undefined ? 'member' : `${asked} member`} to notify`,
-                        'Check the roster with `mao team list`, or drop the role from the audience to reach every member.',
+                        'Check the roster with `notre team list`, or drop the role from the audience to reach every member.',
                       ),
                     )
                   if (TeamAudience.overflow(recipients))
@@ -1376,7 +1380,7 @@ export const teamPlugin = definePlugin({
           ],
         }),
       ),
-      // The commit link: a workspace snapshot or integrate stamps `Maocode-Thread: mao://<this installation>/thread/<id>`.
+      // The commit link: a workspace snapshot or integrate stamps `Maocode-Thread: notre://<this installation>/thread/<id>`.
       ...CommitLinks.contributions({ owner: local.identity.did }),
       whenLoaded(
         exposeTools({

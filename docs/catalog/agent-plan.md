@@ -8,7 +8,7 @@ An agent's step-by-step plan per thread, pinned in the thread header: "Step 2 of
 ## Use cases
 
 1. **See where a long turn is**: the header shows the current step, how many are done and how long each took, so a turn that reads five files does not look stuck.
-2. **Check the plan from a script or a review**: `mao todos get --thread <id>` prints the plan with done / active / pending steps and their timings.
+2. **Check the plan from a script or a review**: `notre todos get --thread <id>` prints the plan with done / active / pending steps and their timings.
 3. **Keep the plan after a crash**: the write is a row, not folded session state, so the plan of an interrupted turn is still there when the run resumes.
 
 ## Key settings

@@ -78,7 +78,7 @@ describe('fleet drain ends the worker it drained', () => {
           // The line names the one next step: this machine comes back only with a fresh enrollment token.
           const lines = Array.from(yield* Queue.takeAll(statuses)).join('\n')
           assert.include(lines, 'drained')
-          assert.include(lines, 'mao fleet enroll --worker-id w1')
+          assert.include(lines, 'notre fleet enroll --worker-id w1')
 
           // The token its session was handed died with the drain, so even a daemon that cannot read the close code —
           // one built before this behaviour — finds its rejoin refused instead of undoing the drain.
@@ -87,7 +87,7 @@ describe('fleet drain ends the worker it drained', () => {
           const denied = yield* Effect.flip(Effect.scoped(runWorker({ url: enrollment.url, token, workerId: 'w1', homeDirectory: refusedHome })))
           assert.strictEqual(denied._tag, 'EnrollmentDenied', 'the rejoin token a completed drain revoked is refused')
           if (denied._tag !== 'EnrollmentDenied') return
-          assert.include(denied.hint, 'mao fleet enroll --worker-id w1')
+          assert.include(denied.hint, 'notre fleet enroll --worker-id w1')
         }),
       ),
     deadline,

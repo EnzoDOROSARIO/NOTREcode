@@ -39,7 +39,7 @@
         ],
         "json": "SecretsReport {secrets[] {alias, variable, state, store, uses[]}, problems[]}",
         "remote": {
-          "localOnly": "lists this machine's configuration and stores; `mao secrets set --remote` stores a key on a server"
+          "localOnly": "lists this machine's configuration and stores; `notre secrets set --remote` stores a key on a server"
         }
       },
       {

@@ -1,9 +1,9 @@
 # @maocode/sdk
 
-Drive maocode from code. The SDK is one more channel beside the `mao` CLI, the MCP server, the web UI and agent tools: it calls the same kernel operations, under the same participants, guards, approvals and exposure rules, with one typed client over two connections.
+Drive maocode from code. The SDK is one more channel beside the `notre` CLI, the MCP server, the web UI and agent tools: it calls the same kernel operations, under the same participants, guards, approvals and exposure rules, with one typed client over two connections.
 
 1. `connectLocal(options?)` boots the runtime in this process, lazily (on the first call), with the runtime's built-ins plus models, the agent loop, instructions and memory.
-2. `connect(url, { token })` dials a server (`mao serve`) over [`@maocode/transport`](../transport/README.md). Browser-safe from `@maocode/sdk/client`.
+2. `connect(url, { token })` dials a server (`notre serve`) over [`@maocode/transport`](../transport/README.md). Browser-safe from `@maocode/sdk/client`.
 
 Both return the same `MaocodeClient`.
 
@@ -71,7 +71,7 @@ Effect programs use `client.effect` (or `localConnection` / `remoteConnection`):
 | `participant()`, `channel`, `close()`     | Who calls run as; `'local'` or `'remote'`; closes the runtime or the socket (`await using` works).                                                                                           |
 | `errorHint({ error, channel })`           | The recovery path for any rejection: the error's own `hint`, or what to change for kernel/transport errors (expose the operation, fix the token, enable the plugin…).                        |
 
-`LocalOptions`: `home` (`NOTRECODE_HOME`), `project` (default: cwd; `null` for none), `env` (config variables such as `NOTRECODE_SECRET_<ALIAS>`, layered over the process environment), `profile: 'server'` (also binds the transport; its address is in `runtime.info`), `server`, `pluginLoad` (default `off`), `capabilities` (subset of `models`, `agent-loop`, `instructions`, `memory`), `scripted` (scripted model turns, made the default model), `builtins`, `plugins`, `platform`. The capability ids are `mao`'s, so one `config.json` (`plugins.builtin.<id>`) configures both.
+`LocalOptions`: `home` (`NOTRECODE_HOME`), `project` (default: cwd; `null` for none), `env` (config variables such as `NOTRECODE_SECRET_<ALIAS>`, layered over the process environment), `profile: 'server'` (also binds the transport; its address is in `runtime.info`), `server`, `pluginLoad` (default `off`), `capabilities` (subset of `models`, `agent-loop`, `instructions`, `memory`), `scripted` (scripted model turns, made the default model), `builtins`, `plugins`, `platform`. The capability ids are `notre`'s, so one `config.json` (`plugins.builtin.<id>`) configures both.
 
 ### Errors
 
@@ -99,7 +99,7 @@ The `--augment` file adds the operations to `OperationRegistry` (`declare module
 ## Design decisions
 
 1. **One core, two channels.** `Connection` (Effect) has `invoke`/`stream` with contract objects and `invokeEncoded`/`streamEncoded` by id. Locally they run `kernel.invoke` / `invokeEncoded` inside a `ManagedRuntime`; remotely the transport client (a by-id call uses a JSON stand-in contract, and the server still decodes with the real one). The Promise client is built once over that interface, so both channels share every method.
-2. **Lazy local boot.** `ManagedRuntime` builds the profile layer on the first call; boot recovery is awaited before any call (as `mao` does), and every call runs as the configured participant scoped to the project, with a fresh correlation id.
+2. **Lazy local boot.** `ManagedRuntime` builds the profile layer on the first call; boot recovery is awaited before any call (as `notre` does), and every call runs as the configured participant scoped to the project, with a fresh correlation id.
 3. **Promise first, Effect underneath**, like the opencode SDK; rejections are `Cause.squash` of the failure, so `instanceof` works. Streams are `AsyncIterable` (Claude Agent SDK, Codex SDK style); `chat` is the `query()` / `thread.run()` equivalent.
 4. **`chat` results come from the thread, not from live events.** Live `agent.events` are in-process and best effort over a socket; the result and the `Message` events come from `messages.list` and the resumable `messages.watch`, so nothing stored is missed. After the run returns, live events get `drain` (default 2 s) to arrive.
 5. **No new operation, no exposure bypass.** The SDK only calls operations; what a remote token reaches is `server.expose`.

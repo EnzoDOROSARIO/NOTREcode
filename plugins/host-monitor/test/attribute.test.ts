@@ -12,16 +12,16 @@ const machine: ReadonlyArray<PsRow> = [
   row(1, 0, '/sbin/launchd'),
   row(500, 1, '/bin/zsh -l'),
   row(501, 500, '/Applications/Zed.app/Contents/MacOS/zed'),
-  row(812, 500, 'mao serve :7340'),
+  row(812, 500, 'notre serve :7340'),
   row(900, 812, '/Users/me/.local/bin/claude --print --output-format stream-json'),
   row(901, 900, '/bin/zsh -c pnpm test'),
   row(950, 812, 'node /repo/node_modules/vitest/vitest.mjs run plugins/x'),
   row(951, 950, 'node /repo/node_modules/tinypool/dist/process.js'),
-  row(960, 812, 'mao plugin codemode'),
-  row(700, 1, 'mao supervisor .notrecode'),
+  row(960, 812, 'notre plugin codemode'),
+  row(700, 1, 'notre supervisor .notrecode'),
   row(701, 700, '/bin/sh -c pnpm run dev'),
   row(702, 701, 'node vite --port 5173'),
-  row(800, 1, 'mao worker emi-1'),
+  row(800, 1, 'notre worker emi-1'),
   row(801, 800, '/usr/bin/codex exec'),
   row(600, 500, '/Users/me/.local/bin/claude'),
   row(610, 500, 'node /other/repo/node_modules/vitest/vitest.mjs run'),
@@ -48,7 +48,7 @@ describe('attributeOwners', () => {
     assert.deepStrictEqual(owners.get(901), { kind: 'harness', label: 'claude', thread: null })
     assert.deepStrictEqual(owners.get(950), { kind: 'test', label: 'vitest', thread: null })
     assert.deepStrictEqual(owners.get(951), { kind: 'test', label: 'vitest', thread: null })
-    assert.deepStrictEqual(owners.get(960), { kind: 'child', label: 'mao plugin codemode', thread: null })
+    assert.deepStrictEqual(owners.get(960), { kind: 'child', label: 'notre plugin codemode', thread: null })
   })
 
   it('names the thread of a harness CLI its runtime recorded, down its tree', () => {
@@ -68,14 +68,14 @@ describe('attributeOwners', () => {
   })
 
   it('names the supervisor and each supervised process with the thread that started it, down its tree', () => {
-    assert.deepStrictEqual(owners.get(700), { kind: 'supervisor', label: 'mao supervisor .notrecode', thread: null })
+    assert.deepStrictEqual(owners.get(700), { kind: 'supervisor', label: 'notre supervisor .notrecode', thread: null })
     assert.deepStrictEqual(owners.get(701), { kind: 'supervised', label: 'dev', thread: 'thread-a' })
     assert.deepStrictEqual(owners.get(702), { kind: 'supervised', label: 'dev', thread: 'thread-a' })
   })
 
   it('names a fleet worker, with what it runs under it', () => {
-    assert.deepStrictEqual(owners.get(800), { kind: 'worker', label: 'mao worker emi-1', thread: null })
-    assert.deepStrictEqual(owners.get(801), { kind: 'worker', label: 'mao worker emi-1', thread: null })
+    assert.deepStrictEqual(owners.get(800), { kind: 'worker', label: 'notre worker emi-1', thread: null })
+    assert.deepStrictEqual(owners.get(801), { kind: 'worker', label: 'notre worker emi-1', thread: null })
   })
 
   it('leaves a harness CLI or a test run the person started themselves unowned', () => {
@@ -144,16 +144,16 @@ describe('threadUsage', () => {
 })
 
 describe('ownerUsage', () => {
-  it('sums each owner once and folds every other installation’s mao process into one row', () => {
-    const rows = [...machine, row(1000, 500, 'mao serve :7341'), row(1001, 1000, '/Users/me/.local/bin/claude'), row(1100, 1, 'mao tui')].map(each => ({
+  it('sums each owner once and folds every other installation’s notre process into one row', () => {
+    const rows = [...machine, row(1000, 500, 'notre serve :7341'), row(1001, 1000, '/Users/me/.local/bin/claude'), row(1100, 1, 'notre tui')].map(each => ({
       ...each,
       cpuPercent: 1,
       memoryBytes: 10,
     }))
     const usage = HostOwners.usage({ rows, owners: HostOwners.attribute({ rows, selfPid: 812, supervised: [], probes: new Set(), harnesses: [] }) })
-    const others = usage.filter(entry => entry.owner.kind === 'mao')
+    const others = usage.filter(entry => entry.owner.kind === 'notre')
     assert.deepStrictEqual(others, [
-      { owner: { kind: 'mao', label: 'Other maocode installations', thread: null }, processes: 3, cpuPercent: 3, memoryBytes: 30 },
+      { owner: { kind: 'notre', label: 'Other maocode installations', thread: null }, processes: 3, cpuPercent: 3, memoryBytes: 30 },
     ])
     assert.deepStrictEqual(
       usage.find(entry => entry.owner.kind === 'server'),

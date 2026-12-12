@@ -75,9 +75,9 @@ export const EvalTask = Schema.Struct({
   prompt: Text,
   files: Schema.optionalKey(Files),
   role: Schema.optionalKey(
-    Schema.NonEmptyString.annotate({ description: 'The role template under test (`mao agents templates`) for a configuration that names none.' }),
+    Schema.NonEmptyString.annotate({ description: 'The role template under test (`notre agents templates`) for a configuration that names none.' }),
   ),
-  skill: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The skill under test (`mao skills list`): its instructions open the prompt.' })),
+  skill: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The skill under test (`notre skills list`): its instructions open the prompt.' })),
   scorers: Schema.Array(Scorer).check(Schema.isMinLength(1)),
   threshold: Schema.optionalKey(
     Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 })).annotate({ description: 'The weighted score a run must reach to pass. Default 1.' }),
@@ -139,7 +139,7 @@ const ApiAccount = Schema.Struct({
 export const EvalAccount = Schema.Union([CliAccount, ApiAccount])
 export type EvalAccount = typeof EvalAccount.Type
 
-/** The `evals.*` settings (`mao config search evals`). */
+/** The `evals.*` settings (`notre config search evals`). */
 export const EvalsOptions = Schema.Struct({
   /** Subscription accounts every real run signs in with, each from a per-run copy of its credential file. */
   accounts: Schema.optionalKey(Schema.Array(EvalAccount)).annotate({
@@ -149,9 +149,9 @@ export const EvalsOptions = Schema.Struct({
   tasks: Schema.optionalKey(Schema.Array(EvalTask)).annotate({
     description: 'The tasks every eval runs, replacing the built-in set whole. Unset: the built-in tasks.',
   }),
-  /** How a run starts maocode in its scratch home: `mao` on PATH by default. */
+  /** How a run starts maocode in its scratch home: `notre` on PATH by default. */
   cli: Schema.optionalKey(Schema.Struct({ command: Schema.NonEmptyString, args: Schema.Array(Schema.String) })).annotate({
-    description: 'The command and arguments a run starts maocode with in its scratch home. Default: `mao` on PATH.',
+    description: 'The command and arguments a run starts maocode with in its scratch home. Default: `notre` on PATH.',
   }),
   /** Where runs make their scratch directories; default: the system temporary directory. */
   scratchRoot: Schema.optionalKey(Schema.NonEmptyString).annotate({

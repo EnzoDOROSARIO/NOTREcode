@@ -35,7 +35,7 @@ export interface ReplCalls {
  * (`commands/repl.ts`). A boot that fails fails the call with the reason the boot gave, so the terminal says what went
  * wrong instead of waiting for a runtime that is not coming.
  *
- * `start` first is what keeps a session that calls before its prompt (`mao "<prompt>"`, `-c`, `--resume <id>`, the picker)
+ * `start` first is what keeps a session that calls before its prompt (`notre "<prompt>"`, `-c`, `--resume <id>`, the picker)
  * off a boot only a prompt would have started: the call would wait on a `Deferred` nothing fills.
  */
 export const pendingCalls = (booted: Deferred.Deferred<ReplCalls, CliFailure>, start: Effect.Effect<void>): ReplCalls => {
@@ -117,7 +117,7 @@ const fromRunEvent = (entry: RunEvent): TurnEvent | undefined => {
       const wait = entry.event.state === 'waiting' ? entry.event.pendingWait : null
       const reason = wait?.reason
       if (wait === null || wait === undefined || reason === undefined) return { type: 'run', state: entry.event.state, reason: entry.event.reason }
-      const retryNow = reason.retryNow === null ? '' : ` Retry now: mao runs signal --event ${reason.retryNow} --run-id ${entry.runId}`
+      const retryNow = reason.retryNow === null ? '' : ` Retry now: notre runs signal --event ${reason.retryNow} --run-id ${entry.runId}`
       return { type: 'run', state: entry.event.state, reason: `${RunWaits.line({ reason, until: wait.until, now: entry.at })}.${retryNow}` }
     }
     case 'Activity':
@@ -221,7 +221,7 @@ const pastWait = (calls: ReplCalls, runId: string, key: string) =>
   })
 
 /**
- * Completes once the wait `key` moved on without this process (`mao runs approve` in another shell, the web card): a
+ * Completes once the wait `key` moved on without this process (`notre runs approve` in another shell, the web card): a
  * prompt still asking about it is then withdrawn instead of holding the terminal on a question nobody needs answered.
  */
 const answeredElsewhere = (calls: ReplCalls, runId: string, key: string) =>
@@ -332,7 +332,7 @@ const interruptRun = (calls: ReplCalls, runId: string, driver: Fiber.Fiber<unkno
 const incompleteTurn = (threadId: string, what: string): CliFailure =>
   cliErrors.failure(
     `${what} stopped before the turn finished, so the rest of its output is missing`,
-    `Follow the turn again with \`mao threads tail ${threadId}\` to read what it wrote.`,
+    `Follow the turn again with \`notre threads tail ${threadId}\` to read what it wrote.`,
   )
 
 /**
@@ -377,7 +377,7 @@ const awaitRecorded = Effect.fn('turn run recorded wait')(function* (calls: Repl
   if (Option.isSome(yield* calls.invoke(runsGet, { runId }).pipe(Effect.option))) return
   return yield* cliErrors.failure(
     `the turn never started: the server accepted the message but recorded no run ${runId.slice(0, 8)} within ${runRecordedWithin}`,
-    'Send it again with `NOTRECODE_SHARED_SERVER=off mao repl` to run it in this terminal, and run `mao server restart` so the shared server starts fresh; `mao server status` names its log.',
+    'Send it again with `NOTRECODE_SHARED_SERVER=off notre repl` to run it in this terminal, and run `notre server restart` so the shared server starts fresh; `notre server status` names its log.',
   )
 })
 
@@ -596,7 +596,7 @@ const attachTurn = <R>(options: {
       onNone: () =>
         cliErrors.failure(
           `the journal of run ${options.runId} ended without a terminal state`,
-          `Inspect it with \`mao runs show ${options.runId}\`, and continue it with \`mao runs resume ${options.runId}\` once the cause is fixed.`,
+          `Inspect it with \`notre runs show ${options.runId}\`, and continue it with \`notre runs resume ${options.runId}\` once the cause is fixed.`,
           'not_found',
         ),
       onSome: ending => Effect.succeed({ cursor: lastSeen, state: ending.state, reason: ending.reason }),

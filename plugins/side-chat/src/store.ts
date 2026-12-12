@@ -32,7 +32,7 @@ export interface SideChatStore {
 }
 
 const failure = (what: string) => (cause: unknown) =>
-  new SideChatFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database (`mao doctor`), then retry.' })
+  new SideChatFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database (`notre doctor`), then retry.' })
 
 const toRecord = (row: Schema.Schema.Type<typeof RecordRow>): SideChatRecord => ({
   parentThread: row.parent_thread,

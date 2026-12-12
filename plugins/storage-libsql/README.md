@@ -5,7 +5,7 @@ A second driver for [`@maocode/storage`](../../packages/storage/README.md): libS
 [plans/work/composition.md](../../plans/work/composition.md) chunk 5: a provider written against the storage port alone,
 selected by config, with no edit to the runtime or to any plugin.
 
-It is not shipped: `packages/runtime/distribution.json` does not list it, so the release bundle and `mao` never load it.
+It is not shipped: `packages/runtime/distribution.json` does not list it, so the release bundle and `notre` never load it.
 A distribution or an embedding host adds it beside SQLite and selects it with `storage.driver`:
 
 ```ts
@@ -38,5 +38,5 @@ recorded run is in the composition plan.
 1. A remote libSQL database (Turso, `libsql://` with an auth token) needs driver options the port does not carry yet:
    `StorageOpenOptions` has a file name, the read-only flag and `synchronous`, and a `storage.libsql` section beside
    `storage.sqlite` would be the place.
-2. `mao` cannot select it: a distribution names its storage drivers in code (`runtimeProfile({ storageDrivers })`), not
+2. `notre` cannot select it: a distribution names its storage drivers in code (`runtimeProfile({ storageDrivers })`), not
    in `distribution.json`.

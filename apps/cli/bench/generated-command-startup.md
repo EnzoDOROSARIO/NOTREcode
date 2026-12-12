@@ -1,4 +1,4 @@
-# generated-command-startup: what the table costs a delivered `mao`
+# generated-command-startup: what the table costs a delivered `notre`
 
 The numbers behind plans/17 row T7 ("generated commands add no measurable startup cost to `--help`, `ops`, completion").
 `bench/generated-table.ts` times the same work **in process, from sources**, where a ~0.5 s type-strip boot swallows both
@@ -18,16 +18,16 @@ statement of `generatedFor.args` returns `generatedCommands.none`, so the table 
     # in tree-b: the one-line patch above, then
     pnpm install --frozen-lockfile && node apps/cli/build.ts --no-web --out-dir /tmp/gcs/none
 
-Both builds produce `mao.mjs` (the Node bundle, `--no-web` so no UI is embedded), `chunks/` (498 files, 11 048 KiB on both
-sides, same 499-module graph) and `mao-bun-bytecode` (109 MiB, the default install artifact). The bytecode binaries are
+Both builds produce `notre.mjs` (the Node bundle, `--no-web` so no UI is embedded), `chunks/` (498 files, 11 048 KiB on both
+sides, same 499-module graph) and `notre-bun-bytecode` (109 MiB, the default install artifact). The bytecode binaries are
 different files (`d842fa4b…` against `6e13dec5…`), so B is really the patched build.
 
-A warm home, one `mao health list --json` on it with artifact A, then:
+A warm home, one `notre health list --json` on it with artifact A, then:
 
     NOTRECODE_HOME=/tmp/gcs/home NOTRECODE_PROJECT=/tmp/gcs/project NOTRECODE_SHARED_SERVER=off \
       node apps/cli/bench/generated-command-startup.ts \
-        --node-a /tmp/gcs/normal/mao.mjs --node-b /tmp/gcs/none/mao.mjs \
-        --bun-a /tmp/gcs/normal/mao-bun-bytecode --bun-b /tmp/gcs/none/mao-bun-bytecode \
+        --node-a /tmp/gcs/normal/notre.mjs --node-b /tmp/gcs/none/notre.mjs \
+        --bun-a /tmp/gcs/normal/notre-bun-bytecode --bun-b /tmp/gcs/none/notre-bun-bytecode \
         --runs 15
 
 Twelve cells: two runtimes × three workloads × two pair orders (`a-first`, `b-first`), fifteen pairs each, so every

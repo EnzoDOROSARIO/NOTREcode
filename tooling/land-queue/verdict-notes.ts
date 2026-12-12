@@ -10,7 +10,7 @@ import { Console, Duration, Effect, FileSystem, Option, Path, Schema, Stdio } fr
  *
  * - `untested`: the changed files no selected `unit` file read. The read set is main-check's traced-reader record
  *   (`reads.json`, `tooling/vitest/trace-reads.ts`), so a data file a test opens at run time counts as read and a source
- *   file only a deferred test would have read counts as untested — the class of escape that landed `mao fleet drain`
+ *   file only a deferred test would have read counts as untested — the class of escape that landed `notre fleet drain`
  *   with no recorded edge to `apps/cli/test/contract.test.ts`.
  * - the test lock: the test files the line deleted, edited or added, and what it newly skipped (added `it.skip`/`todo`
  *   markers net of the ones removed), so a reviewer sees a weakened test without reading the diff.

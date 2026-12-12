@@ -203,8 +203,8 @@ describe('runs.inspect', () => {
       )
       const kernel = yield* makeKernel([makeTracingPlugin({ store: {} }), runsPlugin(), usagePlugin, chatPlugin, chatRun])
       const inspection = yield* kernel.invoke(runsInspect, { runId }).pipe(asBuilder)
-      assert.include(inspection.missing, 'decisions is off: mao plugins enable decisions')
-      assert.include(inspection.missing, 'threads is off: mao plugins enable threads')
+      assert.include(inspection.missing, 'decisions is off: notre plugins enable decisions')
+      assert.include(inspection.missing, 'threads is off: notre plugins enable threads')
       assert.isFalse(inspection.missing.some(entry => entry.includes('ResolutionError')))
     }).pipe(Effect.provide(Layer.mergeAll(memoryUsageStore, decisionRing(), SqliteClient.layer({ filename: ':memory:' })))),
   )

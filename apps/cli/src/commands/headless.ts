@@ -48,7 +48,7 @@ const readPrompt = (prompt: string | undefined) =>
     if (prompt === undefined && (yield* stdio.stdinIsTerminal))
       return yield* cliErrors.failure(
         'no prompt: -p needs the prompt as an argument or on stdin',
-        'Run `mao -p "<prompt>"`, or pipe it: `printf "<prompt>" | mao -p`.',
+        'Run `notre -p "<prompt>"`, or pipe it: `printf "<prompt>" | notre -p`.',
         'missing_required',
       )
     const text = yield* Stream.mkString(Stream.decodeText(stdio.stdin)).pipe(
@@ -144,7 +144,7 @@ const subtypeOf = (state: string) => {
       return 'error_cancelled'
     case 'waitingApproval':
       return 'error_waiting_approval'
-    // An agent turn parks in `waiting` only when a review gate holds it: `mao review list` shows the decision to make.
+    // An agent turn parks in `waiting` only when a review gate holds it: `notre review list` shows the decision to make.
     case 'waiting':
       return 'error_waiting_review'
     default:
@@ -183,7 +183,7 @@ const threadFor = (kernel: KernelShape, options: HeadlessOptions, project: strin
       if (latest === undefined)
         return yield* cliErrors.failure(
           `no thread in ${project} to continue`,
-          'Drop -c to start a new thread, or pass --resume <threadId> (`mao threads list`).',
+          'Drop -c to start a new thread, or pass --resume <threadId> (`notre threads list`).',
           'not_found',
         )
       return latest
@@ -192,9 +192,9 @@ const threadFor = (kernel: KernelShape, options: HeadlessOptions, project: strin
   })
 
 /**
- * `mao -p`: one headless turn (Claude Code's `-p` contract). `text` streams the answer to stdout; `json` prints one
+ * `notre -p`: one headless turn (Claude Code's `-p` contract). `text` streams the answer to stdout; `json` prints one
  * result object; `stream-json` prints one JSON line per event, then the result. The thread and run are durable:
- * `mao -c -p …` continues the same thread, `mao runs show <runId>` inspects the run.
+ * `notre -c -p …` continues the same thread, `notre runs show <runId>` inspects the run.
  */
 export const runHeadless = (options: HeadlessOptions) => {
   if (options.continueLast && options.resume !== undefined)
@@ -395,7 +395,7 @@ const stateFailure = (outcome: TurnOutcome) => {
     return Effect.fail(
       cliErrors.failure(
         `the turn was cancelled${run.reason === null ? '' : `: ${run.reason}`}`,
-        `Continue the thread with \`mao -c -p "<prompt>"\`.`,
+        `Continue the thread with \`notre -c -p "<prompt>"\`.`,
         'cancelled',
       ),
     )
@@ -403,7 +403,7 @@ const stateFailure = (outcome: TurnOutcome) => {
     return Effect.fail(
       cliErrors.failure(
         'the turn is held for review',
-        `Decide it with \`mao review list\`, then \`mao review accept|changes|reject <review>\`; the run continues or ends from there.`,
+        `Decide it with \`notre review list\`, then \`notre review accept|changes|reject <review>\`; the run continues or ends from there.`,
         'not_applied',
       ),
     )
@@ -415,7 +415,7 @@ const stateFailure = (outcome: TurnOutcome) => {
   return Effect.fail(
     cliErrors.failure(
       said.length > 0 ? said : `the turn ended ${run.state}`,
-      classified.length > 0 ? classified : `Run \`mao runs show ${run.runId}\` to see why, or \`mao runs retry ${run.runId}\` to try it again.`,
+      classified.length > 0 ? classified : `Run \`notre runs show ${run.runId}\` to see why, or \`notre runs retry ${run.runId}\` to try it again.`,
     ),
   )
 }

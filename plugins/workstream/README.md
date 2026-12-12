@@ -4,7 +4,7 @@ Work as markdown, with a recap and a changelog computed from what landed ([plans
 One **workstream** per piece of work is the only mandatory layer; phases and plans are optional and many (a plan sits in
 zero, one or many phases); checklist lines are the items. On by default since 2026-12-08 (daily-driver report H2): it
 spends nothing until someone opens the Workstreams panel or asks for the recap, and the panel is one palette action away
-(`Open Workstreams`). `mao plugins disable workstream` switches it off.
+(`Open Workstreams`). `notre plugins disable workstream` switches it off.
 
 ## Work files
 
@@ -72,6 +72,6 @@ lander's tick revision, which the recap skips. A ticked box with no trailer is r
 | `workstream.asks.close`   | mutation | the person's close or decline, with their words; `by: owner` required                                           |
 | `workstream.asks.merge`   | mutation | writes `dupe:` and moves evidence onto the canonical ask                                                        |
 
-Each is an agent tool, an MCP tool, a `mao workstream …` command and a palette row. The recap reads jj directly
+Each is an agent tool, an MCP tool, a `notre workstream …` command and a palette row. The recap reads jj directly
 (`src/repo.ts`, read-only): `vcs.log` and `vcs.show` give first lines and changed paths, not whole descriptions of many
 revisions or file contents at a revision.

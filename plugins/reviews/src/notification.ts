@@ -109,7 +109,7 @@ const publish = Effect.fn('review notice publish')(function* (review: RequestedR
 })
 
 /**
- * Closes a review's inbox row once it is accepted or rejected, wherever that was decided (its card, `mao review`, the
+ * Closes a review's inbox row once it is accepted or rejected, wherever that was decided (its card, `notre review`, the
  * row itself), so the Notifications count drops with it. Like `publish`, nothing happens without a center.
  */
 const resolve = Effect.fn('review notice resolve')(function* (review: { readonly reviewId: string; readonly threadId: string; readonly round: number }) {

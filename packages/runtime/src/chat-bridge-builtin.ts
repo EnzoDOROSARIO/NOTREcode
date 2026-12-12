@@ -22,7 +22,7 @@ const relayOf = Effect.fn('chat-bridge relay resolve')(function* (config: ChatBr
     return {
       _tag: 'Unconfigured',
       problem: 'chat-bridge.transport is relay but no relay address is set',
-      hint: 'Deploy the chat-bridge Worker (packages/chat-bridge-worker/README.md), then `mao config set chat-bridge.relayUrl https://<worker>.workers.dev` and restart `mao serve`.',
+      hint: 'Deploy the chat-bridge Worker (packages/chat-bridge-worker/README.md), then `notre config set chat-bridge.relayUrl https://<worker>.workers.dev` and restart `notre serve`.',
     } as const
   const reference = config.relayToken ?? 'secret:CHAT_BRIDGE_RELAY_TOKEN'
   const token = yield* (yield* Secrets).resolve(reference).pipe(Effect.option)
@@ -30,7 +30,7 @@ const relayOf = Effect.fn('chat-bridge relay resolve')(function* (config: ChatBr
     return {
       _tag: 'Unconfigured',
       problem: `${reference} is not set`,
-      hint: 'Store the Worker’s RELAY_TOKEN with `mao secrets set CHAT_BRIDGE_RELAY_TOKEN`, then restart `mao serve`.',
+      hint: 'Store the Worker’s RELAY_TOKEN with `notre secrets set CHAT_BRIDGE_RELAY_TOKEN`, then restart `notre serve`.',
     } as const
   return { _tag: 'Relay', transport: { url: config.relayUrl, token: token.value } } as const
 })
@@ -106,14 +106,14 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
             // One server per installation home: host and home name it in the bot's single-listener lock.
             const instance = { host: (yield* host.hostname) ?? 'unknown host', home: (yield* PluginControl).home, id: String(host.pid) }
             // Built on first use, not here: a token kept in a secret store is read through the kernel, which does not
-            // answer while this generation is still being set up, so a cold `mao serve` found it "not set".
+            // answer while this generation is still being set up, so a cold `notre serve` found it "not set".
             const build: Effect.Effect<ChatAdapter> = Effect.gen(function* () {
               const reference = config.discordToken ?? 'secret:DISCORD_BOT_TOKEN'
               const token = yield* secrets.resolve(reference).pipe(Effect.option)
               if (token._tag === 'None')
                 return unconfiguredAdapter({
                   problem: `${reference} is not set`,
-                  hint: 'Store the Discord bot token with `mao secrets set DISCORD_BOT_TOKEN`, then restart `mao serve`.',
+                  hint: 'Store the Discord bot token with `notre secrets set DISCORD_BOT_TOKEN`, then restart `notre serve`.',
                 })
               const relay = yield* relayOf(config).pipe(Effect.provideService(Secrets, secrets))
               if (relay._tag === 'Unconfigured') return unconfiguredAdapter(relay)

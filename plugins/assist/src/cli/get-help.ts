@@ -44,11 +44,11 @@ interface GetHelpOptions {
   readonly minutes: number
   /** Answer `a` up front: changes run without asking for the whole session. */
   readonly trustSession: boolean
-  /** The consent screen was answered on the command line (`mao get-help --yes` in a script). */
+  /** The consent screen was answered on the command line (`notre get-help --yes` in a script). */
   readonly yes: boolean
-  /** `link` prints a one-time pairing link; `code` prints a reusable code the helper `mao join`s and reads out. */
+  /** `link` prints a one-time pairing link; `code` prints a reusable code the helper `notre join`s and reads out. */
   readonly method: 'link' | 'code'
-  /** The `mao-invite-1:` line a helper printed: join through its peer link and deliver this host's pairing over it. */
+  /** The `notre-invite-1:` line a helper printed: join through its peer link and deliver this host's pairing over it. */
   readonly join?: string | undefined
   /**
    * With `join`: keep this session's installation in a temporary directory deleted when it ends, never the machine's own
@@ -93,7 +93,7 @@ const requireRelay = (caller: CallerShape) =>
     if ((yield* settingOf(caller, 'relay.enabled')) !== true)
       return yield* failure(
         'the relay is not enabled in this installation',
-        'A help session pairs the helper through this installation’s own relay. Run `mao plugins enable relay`, set relay.url and relay.appUrl, then retry.',
+        'A help session pairs the helper through this installation’s own relay. Run `notre plugins enable relay`, set relay.url and relay.appUrl, then retry.',
       )
     const settings = yield* relayOptionsOf(caller)
     const url = Option.getOrUndefined(Option.flatMap(settings, values => Option.fromUndefinedOr(values.url)))
@@ -101,7 +101,7 @@ const requireRelay = (caller: CallerShape) =>
     if (url === undefined || appUrl === undefined)
       return yield* failure(
         'relay.url and relay.appUrl are not set',
-        'Set them with `mao config set relay.url wss://…` and `mao config set relay.appUrl https://…`, or deploy the relay (deploy/README.md).',
+        'Set them with `notre config set relay.url wss://…` and `notre config set relay.appUrl https://…`, or deploy the relay (deploy/README.md).',
       )
     return { url, appUrl }
   })
@@ -121,8 +121,8 @@ const consentLines = (options: SessionOptions, auditPath: string) => [
     options.join === undefined
       ? options.method === 'link'
         ? 'a one-time pairing link it opens'
-        : 'a pairing code it pastes into `mao join`, then the code its screen shows'
-      : 'the helper ran `mao assist` for this machine: you are on the delivered path, so nothing is printed to share'
+        : 'a pairing code it pastes into `notre join`, then the code its screen shows'
+      : 'the helper ran `notre assist` for this machine: you are on the delivered path, so nothing is printed to share'
   }`,
   `  audit       ${auditPath} (one JSONL line per call; the same lines print here)`,
   '  stop        q then Enter, or Ctrl-C: the helper’s device is revoked and the session ends',
@@ -135,7 +135,7 @@ const consent = (options: SessionOptions, auditPath: string) =>
     yield* out.status(consentLines(options, auditPath).join('\n'))
     if (options.yes) return 'allowed' as const
     const stdio = yield* Stdio.Stdio
-    // A piped `mao get-help` must never read EOF as "yes": it says which flag starts the session unattended.
+    // A piped `notre get-help` must never read EOF as "yes": it says which flag starts the session unattended.
     if (!(yield* stdio.stdinIsTerminal)) return 'unattended' as const
     yield* out.status('Allow a helper to join this session? [Y/n]')
     // The prompt's default answers a closed terminal too; nothing is admitted before the match code is compared below.
@@ -172,7 +172,10 @@ const deviceById = (caller: CallerShape, id: string) =>
     const listed = yield* caller.invoke(devicesList, {})
     const device = listed.devices.find(candidate => candidate.id === id)
     if (device === undefined)
-      return yield* failure(`device ${id} vanished after confirmation`, 'Run `mao devices list` to see the devices this installation holds, then start again.')
+      return yield* failure(
+        `device ${id} vanished after confirmation`,
+        'Run `notre devices list` to see the devices this installation holds, then start again.',
+      )
     return device
   })
 
@@ -186,7 +189,7 @@ const revokeHelper = (args: { readonly caller: CallerShape; readonly deviceId: s
     return yield* args.caller.invoke(devicesRevoke, { id: args.deviceId, confirm: true } as const).pipe(
       Effect.as(true),
       Effect.catch(error =>
-        Effect.as(out.status(`the helper’s device could not be revoked: ${error.message} (run mao devices revoke ${args.deviceId} --yes)`), false),
+        Effect.as(out.status(`the helper’s device could not be revoked: ${error.message} (run notre devices revoke ${args.deviceId} --yes)`), false),
       ),
     )
   })
@@ -204,7 +207,7 @@ export const refuseLinkHelper = (args: { readonly caller: CallerShape; readonly 
 
 /**
  * Waits for the relay to report a device pairing on this session's offer, then compares its code and admits or revokes it.
- * Every method ends here: the link `mao join` opened, the code the owner decided, the pairing a helper delivered.
+ * Every method ends here: the link `notre join` opened, the code the owner decided, the pairing a helper delivered.
  */
 const awaitHelper = (args: {
   readonly caller: CallerShape
@@ -221,7 +224,7 @@ const awaitHelper = (args: {
       Effect.timeoutOption(Deferred.await(args.paired), Duration.seconds(pairingLinkTtlSeconds)),
       Effect.flatMap(Deferred.await(args.serveFailed), message =>
         Effect.fail(
-          failure(`the relay host stopped: ${message}`, 'Check that the relay is reachable from here (mao relay status), then run mao get-help again.'),
+          failure(`the relay host stopped: ${message}`, 'Check that the relay is reachable from here (notre relay status), then run notre get-help again.'),
         ),
       ),
     )
@@ -261,7 +264,7 @@ const admitLink = (args: {
     const out = yield* Output
     const pairing = yield* mintSessionPairing(args.caller, args.options)
     yield* out.status(
-      `pairing link ready for ${args.options.scope} (${args.options.minutes} min, helper admitted only after you compare its code). Send it to the helper: they join with \`mao join <link>\`.`,
+      `pairing link ready for ${args.options.scope} (${args.options.minutes} min, helper admitted only after you compare its code). Send it to the helper: they join with \`notre join <link>\`.`,
     )
     yield* out.line(pairing.link)
     return yield* awaitHelper({ caller: args.caller, options: args.options, paired: args.paired, serveFailed: args.serveFailed, pending: 'the pairing link' })
@@ -285,7 +288,7 @@ const prepareJoinRelay = (invite: Invite) =>
     if (Option.isNone(link))
       return yield* failure(
         'the invite’s peer link is malformed',
-        'Ask the helper for a fresh line: each `mao assist` prints one blob, and a paste that lost characters cannot pair.',
+        'Ask the helper for a fresh line: each `notre assist` prints one blob, and a paste that lost characters cannot pair.',
       )
     const paths = yield* runtimePaths()
     const store = yield* ConfigStores.file({ home: paths.home })
@@ -313,7 +316,7 @@ const prepareJoinRelay = (invite: Invite) =>
 
 /**
  * The delivered path (a host with nothing installed): mint this machine's scoped pairing, hand its link to the helper's
- * running `mao assist` through the invite's peer pairing, then wait for the helper to join. The link is never printed:
+ * running `notre assist` through the invite's peer pairing, then wait for the helper to join. The link is never printed:
  * only the host and the helper ever see it.
  */
 const admitJoined = (args: {
@@ -343,14 +346,14 @@ const admitJoined = (args: {
     if (peerLink === undefined)
       return yield* failure(
         'the invite’s peer link is malformed',
-        'Ask the helper for a fresh line: each `mao assist` prints one blob, and a paste that lost characters cannot pair.',
+        'Ask the helper for a fresh line: each `notre assist` prints one blob, and a paste that lost characters cannot pair.',
       )
     const peer = yield* pairDevice({ link: peerLink, name: 'host' }).pipe(
       Effect.provide(Layer.mergeAll(relayCryptoLayer, Socket.layerWebSocketConstructorGlobal)),
       Effect.mapError(error =>
         failure(
           `could not reach ${args.invite.helper} through the invite's peer link: ${error.message}`,
-          'The line expires after 10 minutes and works once: ask them to run `mao assist` again and send the new line.',
+          'The line expires after 10 minutes and works once: ask them to run `notre assist` again and send the new line.',
         ),
       ),
     )
@@ -369,7 +372,7 @@ const admitJoined = (args: {
         if (delivered._tag === 'Failure')
           return yield* failure(
             `the helper did not accept the session (${delivered.failure._tag})`,
-            `Ask ${args.invite.helper} for a fresh line: an invite is single use and expires in 10 minutes, and the accept happens on their running \`mao assist\`.`,
+            `Ask ${args.invite.helper} for a fresh line: an invite is single use and expires in 10 minutes, and the accept happens on their running \`notre assist\`.`,
           )
       }).pipe(Effect.provide(RelaySocket.layer(peer)), Effect.provide(Socket.layerWebSocketConstructorGlobal)),
     )
@@ -386,7 +389,7 @@ const admitJoined = (args: {
   })
 
 /**
- * The `code` method's host side: a reusable code the helper pastes into `mao join`. The helper's screen then shows the
+ * The `code` method's host side: a reusable code the helper pastes into `notre join`. The helper's screen then shows the
  * match code its own handshake fixed; this machine shows the same one for the owner to compare, and the decision is what
  * creates the device — nothing exists to admit before it.
  */
@@ -402,10 +405,10 @@ const admitCode = (args: { readonly caller: CallerShape; readonly options: Sessi
     if (code === '')
       return yield* failure(
         'the pairing code method offered nothing to show',
-        'Enable the relay on this installation (`mao plugins enable relay`), then run mao get-help again.',
+        'Enable the relay on this installation (`notre plugins enable relay`), then run notre get-help again.',
       )
     yield* out.status(
-      `pairing code ready for ${args.options.scope} (${args.options.minutes} min, helper admitted only after you compare its code). Send the helper this line: they run \`mao join <code>\`.`,
+      `pairing code ready for ${args.options.scope} (${args.options.minutes} min, helper admitted only after you compare its code). Send the helper this line: they run \`notre join <code>\`.`,
     )
     yield* out.line(code)
 
@@ -433,13 +436,16 @@ const admitCode = (args: { readonly caller: CallerShape; readonly options: Sessi
       return Option.none<Device>()
     }
     if (decided.deviceId === null)
-      return yield* failure('the pairing decision created no device', 'Ask the helper for a fresh join (`mao join <code>`), then answer again on this screen.')
+      return yield* failure(
+        'the pairing decision created no device',
+        'Ask the helper for a fresh join (`notre join <code>`), then answer again on this screen.',
+      )
     return Option.some(yield* deviceById(args.caller, decided.deviceId))
   })
 
 /**
  * The host's side of a help session: admit one helper with the chosen pairing method, then guard every call it makes
- * until the host stops. The helper's `mao join` is the other side; `mao get-help --invite` (a host with nothing
+ * until the host stops. The helper's `notre join` is the other side; `notre get-help --invite` (a host with nothing
  * installed) is lane A3.
  */
 const runSession = (args: {
@@ -542,7 +548,7 @@ const runSession = (args: {
   )
 
 /**
- * Everything `mao get-help` must do while no kernel exists yet: refuse a request that cannot work, ask for consent, build
+ * Everything `notre get-help` must do while no kernel exists yet: refuse a request that cannot work, ask for consent, build
  * the session the guard plugin protects, and point the boot at a throwaway installation when the helper's line asked for
  * one. `run` then drives the session inside the profile this returns.
  */
@@ -559,13 +565,13 @@ const prepareHelp = (requested: GetHelpOptions): Effect.Effect<CliPreparation<Pr
         ? undefined
         : (Option.getOrUndefined(Invites.decode(requested.join)) ??
           (yield* failure(
-            'this is not a `mao-invite-1:` line `mao assist` printed',
-            'Ask the helper to run `mao assist` and send the whole line: it starts with `d=$(mktemp -d)` and ends with `get-help --join mao-invite-1:…`. The blob cannot be repaired by hand.',
+            'this is not a `notre-invite-1:` line `notre assist` printed',
+            'Ask the helper to run `notre assist` and send the whole line: it starts with `d=$(mktemp -d)` and ends with `get-help --join notre-invite-1:…`. The blob cannot be repaired by hand.',
           )))
     if (requested.temporaryHome === true && invite === undefined)
       return yield* failure(
         '--temporary-home needs --join',
-        'A temporary installation has no relay of its own: pass the line a helper printed with `mao assist` (--join), or drop --temporary-home to use this installation.',
+        'A temporary installation has no relay of its own: pass the line a helper printed with `notre assist` (--join), or drop --temporary-home to use this installation.',
       )
     // A join decides the scope and lifetime: the host may narrow them on the command line, never widen what it was asked.
     const options: SessionOptions = {
@@ -576,14 +582,14 @@ const prepareHelp = (requested: GetHelpOptions): Effect.Effect<CliPreparation<Pr
     const path = yield* Path.Path
     const project = yield* projectPath
     const now = yield* Clock.currentTimeMillis
-    const auditPath = path.join(project, `mao-get-help-${new Date(now).toISOString().replace(/[:.]/gu, '-')}.log`)
+    const auditPath = path.join(project, `notre-get-help-${new Date(now).toISOString().replace(/[:.]/gu, '-')}.log`)
     const session = yield* makeAssistSession({ scope: options.scope, trustSession: options.trustSession, auditPath })
     const plugins = [assistPlugin({ session })]
     const answer = yield* consent(options, auditPath)
     if (answer === 'unattended')
       return yield* failure(
         'no terminal to ask for consent on',
-        'A piped or scripted `mao get-help` starts nothing unless you pass --yes, because a help session lets someone else act on this machine.',
+        'A piped or scripted `notre get-help` starts nothing unless you pass --yes, because a help session lets someone else act on this machine.',
       )
     if (answer === 'refused') {
       yield* out.status('nothing started: no pairing link was minted and the helper’s access stays closed')
@@ -597,7 +603,7 @@ const prepareHelp = (requested: GetHelpOptions): Effect.Effect<CliPreparation<Pr
     }
     const fs = yield* FileSystem.FileSystem
     // Scoped: the directory (its config, keys and database) is deleted when the session ends, by q, Ctrl-C or a failure.
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-get-help-home-' })
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-get-help-home-' })
     yield* out.status(`this session runs in a temporary installation at ${home}; it is deleted when the session ends`)
     const environment = { NOTRECODE_HOME: home }
     yield* joined.pipe(Effect.provide(ConfigProvider.layerAdd(ConfigProvider.fromUnknown(environment), { asPrimary: true })))
@@ -626,7 +632,7 @@ const scopes = ['read', 'files', 'shell'] as const
 const toggle = (description: string) => Schema.optionalKey(Schema.Boolean.annotate({ description }))
 
 /**
- * `mao get-help`: the host's side of a help session. It is a contribution of `@maocode/assist`, so help, completion and the
+ * `notre get-help`: the host's side of a help session. It is a contribution of `@maocode/assist`, so help, completion and the
  * typo guard read it from the manifest and the module loads only when someone runs it.
  */
 export const getHelpCommand = defineCliCommand({
@@ -650,11 +656,11 @@ export const getHelpCommand = defineCliCommand({
     join: Schema.optionalKey(
       Schema.String.annotate({
         description:
-          'The `mao-invite-1:` line a helper printed with `mao assist`: join through its peer link, deliver this machine’s pairing back, and let the helper in (nothing is printed to share).',
+          'The `notre-invite-1:` line a helper printed with `notre assist`: join through its peer link, deliver this machine’s pairing back, and let the helper in (nothing is printed to share).',
       }),
     ),
     temporaryHome: toggle(
-      'With --join: run the session in a temporary installation deleted when it ends, not this machine’s maocode home. The line `mao assist` prints passes it.',
+      'With --join: run the session in a temporary installation deleted when it ends, not this machine’s maocode home. The line `notre assist` prints passes it.',
     ),
   }),
   prepare: ({ flags }) =>

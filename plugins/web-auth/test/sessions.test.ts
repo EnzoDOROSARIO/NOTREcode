@@ -11,7 +11,7 @@ import { type WebAuthPluginOptions, webAuthPlugin, WebSessions, webExtend, webLo
 /** Alice is the person who mints a login link; the browser redeems it, so its session answers as her. */
 const alice = human('alice')
 const start = 1_000_000
-const invalidHintMarker = 'mao web login'
+const invalidHintMarker = 'notre web login'
 const localOrigin = 'http://localhost:3000'
 const day = 24 * 60 * 60 * 1000
 
@@ -225,7 +225,7 @@ describe('web app sessions', () => {
       const refused = yield* Effect.flip(extend(kernel, bobs.sessionId, 7))
       assert.strictEqual(refused._tag, 'WebFailure', `got ${refused._tag}`)
       if (refused._tag !== 'WebFailure') return
-      assert.include(refused.hint, 'mao web sessions')
+      assert.include(refused.hint, 'notre web sessions')
       const rows = yield* sql<{ readonly expires_at: number }>`SELECT expires_at FROM web_sessions WHERE id = ${bobs.sessionId}`
       assert.strictEqual(rows[0]?.expires_at, start + day, 'bob’s session keeps its expiry')
 
@@ -348,7 +348,7 @@ describe('web app sessions', () => {
 
         const minted = yield* login(kernel)
         assert.isTrue(
-          minted.warnings.some(warning => warning.includes('mao config set server.expose')),
+          minted.warnings.some(warning => warning.includes('notre config set server.expose')),
           'a server that does not expose @ui says the command that fixes it',
         )
       }),

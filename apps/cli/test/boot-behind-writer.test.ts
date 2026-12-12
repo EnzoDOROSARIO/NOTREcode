@@ -20,11 +20,11 @@ interface Seen {
 const writes = /^\s*(INSERT|UPDATE|DELETE|REPLACE|ALTER|DROP|CREATE (?!(TABLE|INDEX|UNIQUE INDEX|TRIGGER|VIEW|VIRTUAL TABLE) IF NOT EXISTS))/i
 
 /**
- * A one-shot command boots every built-in on the home's database while a `mao serve` that is starting (or migrating
+ * A one-shot command boots every built-in on the home's database while a `notre serve` that is starting (or migrating
  * after an update) holds the write lock. node:sqlite waits synchronously on a busy database, 5 s per statement and
  * blocking the whole process, and a transaction on a writable client begins IMMEDIATE, so it takes the lock even to
- * read. A plugin that writes, or reads inside a transaction, at setup or on every guarded call stalls `mao config get`,
- * `mao doctor` or `mao threads list` behind that server. A warm boot must therefore run no write and no transaction.
+ * read. A plugin that writes, or reads inside a transaction, at setup or on every guarded call stalls `notre config get`,
+ * `notre doctor` or `notre threads list` behind that server. A warm boot must therefore run no write and no transaction.
  */
 describe('a one-shot boot behind a writer', () => {
   it.live(

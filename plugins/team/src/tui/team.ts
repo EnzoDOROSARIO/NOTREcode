@@ -6,7 +6,7 @@ import { Schema } from 'effect'
  * The team space in the TUI (`plans/04-federation-multiplayer.md`, chunk F): `team.list` gives the roster of every team this
  * installation is in and `team.feed` the threads of every teammate it may see (never a private one, never a transcript).
  * Two readings, two sections (one pair per team when the installation is in several), and Enter on a feed row opens that
- * thread. The `/team` name is on a local install from the first frame (it runs the same plugins as `mao team`, so the
+ * thread. The `/team` name is on a local install from the first frame (it runs the same plugins as `notre team`, so the
  * screen says how to turn the built-in on), and on a remote connection only while it exposes `team.feed`, so a remote
  * shows no dead screen.
  *
@@ -81,7 +81,7 @@ const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow>
   const listed = [...rosterRows(teams, sections), ...(also === undefined ? [] : feedRows(ScreenSpecs.decode(TeamFeed, also), sections))]
   if (listed.length > 0) return listed
   // No team: one row says the one command that makes one, instead of an empty screen.
-  return [{ key: 'empty', label: 'No team yet', detail: 'mao team create <project>', section: 'roster', data: {} }]
+  return [{ key: 'empty', label: 'No team yet', detail: 'notre team create <project>', section: 'roster', data: {} }]
 }
 
 /** The teams on this installation, their rosters, and the threads of every teammate this one may see. */

@@ -12,29 +12,29 @@ replace, guard, decorate or observe it without callers changing.
 <!-- doc-run -->
 
 ```sh
-mao ops list
+notre ops list
 ```
 
 ## Plugin
 
-A bundle of contributions: operations, guards, settings, commands, panels. The agent loop, storage, the web UI and `mao`
+A bundle of contributions: operations, guards, settings, commands, panels. The agent loop, storage, the web UI and `notre`
 itself are plugins on the same public API as third-party code, and a built-in is one you can switch off.
 
 <!-- doc-run -->
 
 ```sh
-mao plugins list
+notre plugins list
 ```
 
 ## Thread
 
-A durable conversation in a project: messages from people, agents and tools, in order. The REPL, `mao -p` and the web UI
+A durable conversation in a project: messages from people, agents and tools, in order. The REPL, `notre -p` and the web UI
 read and write the same threads, so a turn started in one channel continues in another.
 
 <!-- doc-run -->
 
 ```sh
-mao threads list
+notre threads list
 ```
 
 ## Run
@@ -45,7 +45,7 @@ resumes when someone answers, from any process, so closing the terminal loses no
 <!-- doc-run -->
 
 ```sh
-mao runs list
+notre runs list
 ```
 
 ## Agent, model, account
@@ -57,18 +57,18 @@ as `secret:ALIAS` and resolved server-side.
 <!-- doc-run -->
 
 ```sh
-mao accounts list
+notre accounts list
 ```
 
 ## Workspace
 
 With the workspace built-in, a thread can own a Jujutsu workspace beside the project, so parallel agents edit separate
-checkouts and their file and shell tools resolve inside it. `mao workspaces integrate` lands the work on its base.
+checkouts and their file and shell tools resolve inside it. `notre workspaces integrate` lands the work on its base.
 
 <!-- doc-run -->
 
 ```sh
-mao workspaces list
+notre workspaces list
 ```
 
 ## Profile
@@ -80,7 +80,7 @@ turns on every first-party plugin that makes sense for one person; your own (`al
 <!-- doc-run -->
 
 ```sh
-mao profiles list
+notre profiles list
 ```
 
 ## Project trust
@@ -94,31 +94,31 @@ for trust once after this update; granting it settles the new fingerprint.
 <!-- doc-run -->
 
 ```sh
-mao trust
+notre trust
 ```
 
 ## Installation and home
 
 One installation is one home: `$NOTRECODE_HOME`, `~/.notrecode` by default, holding `config.json`, the SQLite database,
-plugin history and logs. Every command, the web UI and `mao serve` on that home act as the same installation, with its
+plugin history and logs. Every command, the web UI and `notre serve` on that home act as the same installation, with its
 own identity.
 
 <!-- doc-run -->
 
 ```sh
-mao status
+notre status
 ```
 
 ## Server and peers
 
-`mao serve` runs the server profile: the transport other clients connect to, plugin hot reload, and the relay connection
+`notre serve` runs the server profile: the transport other clients connect to, plugin hot reload, and the relay connection
 when one is configured. Peers are other installations you share a thread, an agent or a worker with through signed,
 revocable capabilities.
 
 <!-- doc-run -->
 
 ```sh
-mao serve --help
+notre serve --help
 ```
 
 ## Next

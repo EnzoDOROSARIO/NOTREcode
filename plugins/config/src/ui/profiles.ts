@@ -535,7 +535,7 @@ const diffValue = (row: DiffRow, value: Schema.Json): string => {
   return typeof value === 'string' ? value : JSON.stringify(value)
 }
 
-/** What switching to `name` changes, grouped as `mao profiles diff` groups it (GitHub's compare, VS Code's profile contents). */
+/** What switching to `name` changes, grouped as `notre profiles diff` groups it (GitHub's compare, VS Code's profile contents). */
 const diffView = (h: H, model: ProfilesModel, name: string, comparison: ProfileComparison) =>
   h.li
     .key(`${name}-diff`)

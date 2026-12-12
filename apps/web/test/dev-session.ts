@@ -368,7 +368,7 @@ export const seeAttached = (page: Page, selector: string) =>
   waitStep({ page, step: `see ${selector} attached`, locator: page.locator(selector), state: 'attached' })
 
 /**
- * Reloads a page the dev server built so it talks to another server (a `mao serve`): only the transport's meta tag
+ * Reloads a page the dev server built so it talks to another server (a `notre serve`): only the transport's meta tag
  * changes, so the app under test is the real one. Open the page with `openAt(…, { serviceWorkers: 'block' })`: a
  * worker answers navigations before a Playwright route (playwright#1090).
  */
@@ -388,7 +388,7 @@ export const pointAtServer = (page: Page, wsUrl: string) =>
     // The wide layout shows the connection dot; a phone hides it until its drawer opens, so wait on presence.
     yield* seeAttached(page, '#connection[data-status="connected"]')
     const served = yield* Effect.promise(() => page.locator('meta[name="maocode-ws"]').getAttribute('content'))
-    if (served !== wsUrl) return yield* Effect.die(new Error(`the page talks to ${String(served)}, not this mao serve at ${wsUrl}`))
+    if (served !== wsUrl) return yield* Effect.die(new Error(`the page talks to ${String(served)}, not this notre serve at ${wsUrl}`))
   })
 
 /** Waits for every element `selector` matches to leave the page. */
@@ -430,10 +430,10 @@ const isPhone = (viewport: Viewport) => viewport.width < 768
 const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
 
 /**
- * `mao` on a session's own home, as the CLI beside the running server: for the operations a page may not call (a
+ * `notre` on a session's own home, as the CLI beside the running server: for the operations a page may not call (a
  * plugin's own writes, `threads.link`). Anything but exit 0 is the environment, not the behaviour under test.
  */
-export const maoCli = (home: string, args: ReadonlyArray<string>) =>
+export const notreCli = (home: string, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     return yield* Effect.scoped(
@@ -447,7 +447,7 @@ export const maoCli = (home: string, args: ReadonlyArray<string>) =>
           }),
         )
         const [code, output] = yield* Effect.all([handle.exitCode, handle.all.pipe(Stream.decodeText, Stream.mkString)], { concurrency: 'unbounded' })
-        if (Number(code) !== 0) return yield* Effect.die(new Error(`mao ${args.join(' ')} exited ${code}: ${output}`))
+        if (Number(code) !== 0) return yield* Effect.die(new Error(`notre ${args.join(' ')} exited ${code}: ${output}`))
         return output
       }),
     )

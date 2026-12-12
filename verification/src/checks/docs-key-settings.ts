@@ -9,8 +9,8 @@ import { Commands } from '../command.ts'
  * setting whose default changed left its page describing the old number.
  *
  * This compares the two sources a person reads: the values stated under `## Key settings` in `docs/catalog/*.md`, and
- * the default `mao config schema --json` publishes for that key (the plugin's `config.schema` annotation, which the
- * profile builder and `mao config get` read too). Only literal values are compared — `(default 24)`, `(default on)`,
+ * the default `notre config schema --json` publishes for that key (the plugin's `config.schema` annotation, which the
+ * profile builder and `notre config get` read too). Only literal values are compared — `(default 24)`, `(default on)`,
  * `(default \`web.access-request\`)`, `(default 1 000)` — because prose like "a day by default" has no value to compare.
  * A setting whose schema annotates no default (the plugin decides in code, `settings.stepTiming ?? true`) is reported as
  * unconfirmed rather than failed: there is no source to disagree with, and that gap is the ledger's (b) hand review.
@@ -117,7 +117,7 @@ export class DocsKeySettings {
   }
 }
 
-/** `mao config schema --json`, narrowed to the key and default this check reads. */
+/** `notre config schema --json`, narrowed to the key and default this check reads. */
 const SchemaEntry = Schema.Struct({
   key: Schema.String,
   hasDefault: Schema.Boolean,
@@ -158,7 +158,7 @@ const readDefaults = (options: { readonly repoRoot: string }) =>
     })
     if (result.exitCode !== 0)
       return yield* new CheckFailure({
-        message: `\`mao config schema --json\` exited ${result.exitCode}`,
+        message: `\`notre config schema --json\` exited ${result.exitCode}`,
         hint: 'Run it in the checkout; the pages are compared against what the real CLI publishes.',
         evidence: Checks.tail(result.stdout, result.stderr),
       })
@@ -166,7 +166,7 @@ const readDefaults = (options: { readonly repoRoot: string }) =>
       Effect.mapError(
         error =>
           new CheckFailure({
-            message: `\`mao config schema --json\` did not answer the shape this check reads: ${error.message.slice(0, 300)}`,
+            message: `\`notre config schema --json\` did not answer the shape this check reads: ${error.message.slice(0, 300)}`,
             hint: 'Run `node apps/cli/src/main.ts config schema --json` to see what it answers now.',
           }),
       ),

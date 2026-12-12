@@ -41,7 +41,7 @@ const shared = {
 }
 
 /**
- * This run's one stamp for the `mao` bundle the acceptance project builds: `test.env` reaches the workers, while the
+ * This run's one stamp for the `notre` bundle the acceptance project builds: `test.env` reaches the workers, while the
  * project's `globalSetup` (the file that builds and later removes that bundle) runs in this, the main, process. Both read
  * `NOTRECODE_ACCEPTANCE_RUN`, so it is set here as well as forwarded.
  */
@@ -105,7 +105,7 @@ export default defineConfig({
           ...shared,
           name: 'system',
           hookTimeout: processHookTimeout,
-          // The served web proofs share one `mao` bundle per run (`apps/web/test/served-app.ts`): this gives it a home.
+          // The served web proofs share one `notre` bundle per run (`apps/web/test/served-app.ts`): this gives it a home.
           globalSetup: [leakTeardown, './apps/web/test/served-bundle-global.ts'],
           include: [
             ...system,
@@ -143,7 +143,7 @@ export default defineConfig({
           ...shared,
           name: 'acceptance',
           include: ['acceptance/test/**/*.test.ts'],
-          // One `mao` bundle for the whole run, keyed by this variable: twelve files used to build their own copy, each
+          // One `notre` bundle for the whole run, keyed by this variable: twelve files used to build their own copy, each
           // queued on the web UI's build lock.
           env: { NOTRECODE_ACCEPTANCE_RUN: acceptanceRun },
           globalSetup: ['./acceptance/support/bundle-teardown.ts'],

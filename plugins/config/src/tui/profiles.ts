@@ -31,7 +31,7 @@ const profileOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data).profi
 
 /**
  * Every profile this installation can run, the active one marked, with where its document lives: `profiles.list` is
- * the same read `mao profile list` prints, so the two channels never disagree.
+ * the same read `notre profile list` prints, so the two channels never disagree.
  */
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
   ScreenSpecs.decode(ProfileList, output)

@@ -40,28 +40,28 @@ const memory = (row: { pid: number; ppid: number; startTime: number; name: strin
 
 describe('proc parsers', () => {
   it('reads a stat row whose comm holds spaces and parentheses', () => {
-    expect(parseStat(stat({ pid: 4231, ppid: 1, startTime: 918_273, name: 'mao serve (x)' }))).toStrictEqual({
+    expect(parseStat(stat({ pid: 4231, ppid: 1, startTime: 918_273, name: 'notre serve (x)' }))).toStrictEqual({
       pid: 4231,
       ppid: 1,
       startTime: 918_273,
-      name: 'mao serve (x)',
+      name: 'notre serve (x)',
     })
   })
 
   it('refuses a stat row it cannot read rather than inventing a process', () => {
     expect(parseStat('')).toBeUndefined()
-    expect(parseStat('4231 (mao) S 1')).toBeUndefined()
+    expect(parseStat('4231 (notre) S 1')).toBeUndefined()
     expect(parseStat('not a stat row')).toBeUndefined()
   })
 
   it('reads name, parent and RSS from status, and keeps a missing VmRSS unknown', () => {
-    expect(parseStatus(status({ pid: 4231, ppid: 1, name: 'mao serve', rssKb: 120_000 }))).toStrictEqual({
-      name: 'mao serve',
+    expect(parseStatus(status({ pid: 4231, ppid: 1, name: 'notre serve', rssKb: 120_000 }))).toStrictEqual({
+      name: 'notre serve',
       ppid: 1,
       rssBytes: 120_000 * 1024,
     })
-    expect(parseStatus(status({ pid: 4231, ppid: 1, name: 'mao serve', rssKb: null }))?.rssBytes).toBeNull()
-    expect(parseStatus('Name:\tmao\n')).toBeUndefined()
+    expect(parseStatus(status({ pid: 4231, ppid: 1, name: 'notre serve', rssKb: null }))?.rssBytes).toBeNull()
+    expect(parseStatus('Name:\tnotre\n')).toBeUndefined()
   })
 
   it('keeps a PSS the kernel withheld unknown, never zero', () => {
@@ -83,11 +83,11 @@ describe('proc parsers', () => {
 describe('owned selection', () => {
   // The daemon this harness spawned, its child and grandchild, a process whose display name is identical but which is
   // not in the tree, and the previous holder of the daemon's pid (a reused pid) together with the child that outlived it.
-  const daemon = { pid: 4231, ppid: 1, startTime: 918_273, name: 'mao serve' }
+  const daemon = { pid: 4231, ppid: 1, startTime: 918_273, name: 'notre serve' }
   const child = { pid: 4240, ppid: 4231, startTime: 918_300, name: 'node' }
   const grandchild = { pid: 4241, ppid: 4240, startTime: 918_310, name: 'sh' }
-  const outsider = { pid: 4300, ppid: 1, startTime: 900_000, name: 'mao serve' }
-  const previousDaemon = { pid: 4231, ppid: 1, startTime: 500_000, name: 'mao serve' }
+  const outsider = { pid: 4300, ppid: 1, startTime: 900_000, name: 'notre serve' }
+  const previousDaemon = { pid: 4231, ppid: 1, startTime: 500_000, name: 'notre serve' }
   const previousChild = { pid: 4232, ppid: 4231, startTime: 500_100, name: 'node' }
   const rows = [grandchild, previousChild, outsider, child, previousDaemon, daemon]
 
@@ -102,7 +102,7 @@ describe('owned selection', () => {
     // The name alone cannot separate the two daemons: only the start identity can.
     expect(
       rows
-        .filter(row => row.name === 'mao serve')
+        .filter(row => row.name === 'notre serve')
         .map(row => row.pid)
         .sort(),
     ).toStrictEqual([4231, 4231, 4300])
@@ -116,7 +116,7 @@ describe('owned selection', () => {
 
 describe('totals', () => {
   const rows: ReadonlyArray<ProcessMemory> = [
-    memory({ pid: 4231, ppid: 1, startTime: 918_273, name: 'mao serve', rssKb: 120_000, pssKb: 80_000 }),
+    memory({ pid: 4231, ppid: 1, startTime: 918_273, name: 'notre serve', rssKb: 120_000, pssKb: 80_000 }),
     memory({ pid: 4240, ppid: 4231, startTime: 918_300, name: 'node', rssKb: 60_000, pssKb: 30_000 }),
     // Permission withheld: this process's PSS is unknown, and an unknown is not zero.
     memory({ pid: 4241, ppid: 4240, startTime: 918_310, name: 'sh', rssKb: null, pssKb: null }),
@@ -142,7 +142,7 @@ describe('totals', () => {
 
 describe('report', () => {
   const totals = totalsOf([
-    memory({ pid: 4231, ppid: 1, startTime: 918_273, name: 'mao serve', rssKb: 120_000, pssKb: 80_000 }),
+    memory({ pid: 4231, ppid: 1, startTime: 918_273, name: 'notre serve', rssKb: 120_000, pssKb: 80_000 }),
     memory({ pid: 4240, ppid: 4231, startTime: 918_300, name: 'node', rssKb: null, pssKb: null }),
   ])
 

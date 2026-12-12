@@ -12,7 +12,7 @@ import { makeDiscoveryPlugin } from '../src/plugin.ts'
 const pair = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-discovery-federation-' })
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-discovery-federation-' })
   return yield* Effect.all(
     [
       startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [makeDiscoveryPlugin({ publish: ['agent'] })] }),
@@ -65,7 +65,7 @@ describe('discovery over federation', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-discovery-config-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-discovery-config-' })
         const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite'), plugins: [makeDiscoveryPlugin({ publish: ['compute'] })] })
         const a = yield* startInstallation({
           databasePath: path.join(directory, 'a.sqlite'),

@@ -21,7 +21,7 @@ import {
 } from './cli-output-policy-fixtures.ts'
 
 /**
- * The output inventory: every `mao` verb the CLI generates from an exposed operation has to say what a person sees — a
+ * The output inventory: every `notre` verb the CLI generates from an exposed operation has to say what a person sees — a
  * `render` spec, a row in `rawByDesign` (the JSON is the deliverable) or a row in `pendingReports` (a report still
  * missing, under a ceiling that only goes down). The manifest is the one a default profile boots, so a verb added by a
  * plugin that forgets to declare either lands here as a failure naming its operation id, instead of quietly printing
@@ -41,7 +41,7 @@ const assertBounded = (what: string, text: string) => {
 const handWrittenLeaves = () => {
   const tree = cliTree.handWritten()
   const walk = (path: ReadonlyArray<string>): ReadonlyArray<string> => {
-    const spec = Option.getOrUndefined(CommandSpec.resolve(tree, ['mao', ...path]))
+    const spec = Option.getOrUndefined(CommandSpec.resolve(tree, ['notre', ...path]))
     if (spec === undefined) return []
     const here = path.length > 0 && spec.subcommands.length === 0 ? [path.join(' ')] : []
     return [...here, ...spec.subcommands.flatMap(sub => walk([...path, sub.name]))]
@@ -61,8 +61,8 @@ describe('the CLI output inventory', () => {
           }),
         )
         const output = yield* bufferedOutput
-        // `mao --help` reads the cached manifest and never boots, so a fresh home has no `render` specs to read: boot the
-        // runtime as `mao` does when the manifest is stale, then read back the manifest it wrote.
+        // `notre --help` reads the cached manifest and never boots, so a fresh home has no `render` specs to read: boot the
+        // runtime as `notre` does when the manifest is stale, then read back the manifest it wrote.
         yield* withCliRuntime(({ kernel }) => exposedManifest.write(kernel)).pipe(
           Effect.provide(Layer.mergeAll(environment, output.layer, Stdio.layerTest({ stdin: Stream.empty }))),
           Effect.scoped,
@@ -79,7 +79,7 @@ describe('the CLI output inventory', () => {
         }))
         const coverage = coverageOf(rows)
         assert.deepStrictEqual(
-          coverage.uncovered.map(row => `${row.operation} (\`mao ${row.path}\`, ${row.category})`),
+          coverage.uncovered.map(row => `${row.operation} (\`notre ${row.path}\`, ${row.category})`),
           [],
           'each of these verbs prints the operation’s own JSON with nothing declaring whether that is the answer',
         )
@@ -137,7 +137,7 @@ describe('the CLI output inventory', () => {
           assertBounded(`handWrittenRaw["${commandPath}"].why`, row.why)
           assert.isTrue(
             yield* fs.exists(path.join(artifacts, row.evidence)),
-            `mao ${commandPath} cites ${row.evidence}, which is not recorded: record it with NOTRECODE_SCREENSHOTS=1`,
+            `notre ${commandPath} cites ${row.evidence}, which is not recorded: record it with NOTRECODE_SCREENSHOTS=1`,
           )
         }
         // The escape hatch stays an escape hatch: `--json` on `ops run` is the named operation's own output, not a report.
@@ -151,7 +151,7 @@ describe('the CLI output inventory', () => {
         assert.include(ran.stdout, '"title": "inventory raw"', 'ops run prints the operation output unchanged')
         // A formatter-owned verb draws its declared screen: the empty state is the one thing it prints with nothing to list.
         const empty = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['orgs', 'list'] })
-        assert.include(empty.stdout, 'no organizations', 'mao orgs list draws its declared empty state')
+        assert.include(empty.stdout, 'no organizations', 'notre orgs list draws its declared empty state')
         assert.notInclude(empty.stdout, '"orgs"', 'and does not fall back to the operation JSON')
       }),
     // One in-process CLI boot for `ops run`, a second for `orgs list`.

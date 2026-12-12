@@ -31,7 +31,7 @@ const aliasPlugin = (options: { readonly id: string; readonly operation: string;
   })
 }
 
-/** `<home>/config.json` with a `cli` section, as someone writes it with `mao config set`. */
+/** `<home>/config.json` with a `cli` section, as someone writes it with `notre config set`. */
 const writeCliConfig = (home: string, cli: { readonly aliases?: Readonly<Record<string, string | null>> }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -298,7 +298,7 @@ describe('installation.doctor', () => {
             yield* record('fallback')
             const fallback = yield* queries
             assert.strictEqual(fallback?.status, 'warn')
-            assert.include(fallback?.hint ?? '', 'mao server status')
+            assert.include(fallback?.hint ?? '', 'notre server status')
           }),
         })
       }).pipe(Effect.provide(platform)),
@@ -322,7 +322,7 @@ describe('installation.doctor', () => {
             assert.include(clis?.summary ?? '', 'claude 2.9.0 is newer than 2.1.332')
             assert.include(clis?.summary ?? '', 'codex 0.100.0 is older than 0.174.0')
             assert.notInclude(clis?.summary ?? '', 'opencode')
-            assert.include(clis?.hint ?? '', 'mao harness plan')
+            assert.include(clis?.hint ?? '', 'notre harness plan')
           }),
         })
       }).pipe(Effect.provide(platform)),
@@ -366,7 +366,7 @@ describe('installation.doctor', () => {
             const accounts = report.findings.find(finding => finding.check === 'accounts')
             assert.strictEqual(accounts?.status, 'fail', 'a failed accounts.list is not skipped')
             assert.include(accounts?.summary ?? '', 'the account store is unreadable')
-            assert.include(accounts?.hint ?? '', 'mao accounts list')
+            assert.include(accounts?.hint ?? '', 'notre accounts list')
             assert.strictEqual(report.worst, 'fail')
           }),
         })
@@ -407,7 +407,7 @@ describe('installation.doctor', () => {
             // The store already holds claude-work: only the declared account nobody created is named.
             assert.include(accounts?.summary ?? '', 'codex-alex2')
             assert.notInclude(accounts?.summary ?? '', 'claude-work are not')
-            assert.include(accounts?.hint ?? '', 'mao accounts declare')
+            assert.include(accounts?.hint ?? '', 'notre accounts declare')
           }),
         })
       }).pipe(Effect.provide(platform)),
@@ -429,7 +429,7 @@ describe('installation.doctor', () => {
             const plugins = report.findings.find(finding => finding.check === 'plugins')
             assert.strictEqual(plugins?.status, 'fail', 'a failed plugins.list is not read as nothing unmet')
             assert.include(plugins?.summary ?? '', 'the plugin index is unreadable')
-            assert.include(plugins?.hint ?? '', 'mao plugins list')
+            assert.include(plugins?.hint ?? '', 'notre plugins list')
           }),
         })
       }).pipe(Effect.provide(platform)),
@@ -451,13 +451,13 @@ describe('installation.doctor', () => {
             yield* kernel.invoke(healthReport, {
               source: 'fixture.doctor',
               problem: 'the fixture could not write',
-              hint: 'Run `mao health` and fix the fixture.',
+              hint: 'Run `notre health` and fix the fixture.',
             })
             // The encoded boundary answers JSON: decode it into the report a client reads.
             const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
             const health = report.findings.find(finding => finding.check === 'health')
             assert.strictEqual(health?.status, 'warn')
-            assert.strictEqual(health?.hint, 'Run `mao health` and fix the fixture.')
+            assert.strictEqual(health?.hint, 'Run `notre health` and fix the fixture.')
             assert.strictEqual(report.worst, 'warn')
           }),
         })
@@ -484,7 +484,7 @@ describe('installation.doctor', () => {
             const disk = report.findings.find(finding => finding.check === 'disk')
             assert.strictEqual(disk?.status, 'warn')
             assert.include(disk?.summary ?? '', 'MB')
-            assert.include(disk?.hint ?? '', 'mao runs prune')
+            assert.include(disk?.hint ?? '', 'notre runs prune')
             assert.strictEqual(report.worst, 'warn')
           }),
         })
@@ -535,7 +535,7 @@ describe('installation.doctor', () => {
             const model = report.findings.find(finding => finding.check === 'model')
             assert.strictEqual(model?.status, 'fail', 'a default agent nothing serves cannot answer a turn')
             assert.include(model?.summary ?? '', 'codex')
-            assert.include(model?.hint ?? '', 'mao plugins enable agent-runtimes')
+            assert.include(model?.hint ?? '', 'notre plugins enable agent-runtimes')
           }),
         })
       }).pipe(Effect.provide(platform)),
@@ -577,7 +577,7 @@ describe('installation.doctor', () => {
             const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
             const model = report.findings.find(finding => finding.check === 'model')
             // `recommended` is null because a subscription is not a model: the check used to read that alone and warn
-            // `no model account` while `mao -p` answered through Codex (QA 2026-12-09, finding 3).
+            // `no model account` while `notre -p` answered through Codex (QA 2026-12-09, finding 3).
             assert.strictEqual(model?.status, 'ok')
             assert.strictEqual(model?.summary, 'codex-default (codex) answers via the Codex CLI')
           }),
@@ -610,7 +610,7 @@ describe('installation.doctor', () => {
             assert.strictEqual(warned?.status, 'warn', 'neither plugin keeps the letter, so the doctor names the clash')
             assert.include(warned?.summary ?? '', 'notes.list')
             assert.include(warned?.summary ?? '', 'nectar.list')
-            assert.match(warned?.hint ?? '', /mao config set cli\.aliases '\{"n":"(?:notes|nectar)\.list"\}'/u)
+            assert.match(warned?.hint ?? '', /notre config set cli\.aliases '\{"n":"(?:notes|nectar)\.list"\}'/u)
             // The setting hands the letter to one operation: the clash is settled, and the check says so.
             yield* writeCliConfig(dirs.home, { aliases: { n: 'notes.list' } }).pipe(Effect.provideContext(services))
             const settled = yield* aliases

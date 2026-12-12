@@ -65,17 +65,17 @@ const unknownMembers = (thread: string): DropFailure =>
   failure(
     'forbidden',
     `thread ${thread} could not be checked, so no drop may go through it`,
-    'Enable the threads and members plugins (`mao plugins enable threads members`), then retry.',
+    'Enable the threads and members plugins (`notre plugins enable threads members`), then retry.',
   )
 
 const notFoundThread = (thread: string): DropFailure =>
-  failure('not-found', `no thread ${thread}`, 'List your threads with `mao threads list` and use one of those ids.')
+  failure('not-found', `no thread ${thread}`, 'List your threads with `notre threads list` and use one of those ids.')
 
 const forbiddenQueue = (thread: string): DropFailure =>
   failure(
     'forbidden',
     `you have no queue right on thread ${thread}, so you cannot drop anything into it`,
-    'Ask the thread owner to grant you the queue right (`mao threads share`).',
+    'Ask the thread owner to grant you the queue right (`notre threads share`).',
   )
 
 const forbiddenRecipient = (thread: string, participant: string): DropFailure =>
@@ -338,16 +338,16 @@ export const resolveTarget = (options: {
         return yield* failure(
           'not-found',
           'no paired device is reachable',
-          'Pair a phone or a browser first (`mao pair`), and check that the relay plugin is enabled.',
+          'Pair a phone or a browser first (`notre pair`), and check that the relay plugin is enabled.',
         )
       const device = devices.find(each => each.id === target.deviceId || each.did === target.deviceId)
       if (device === undefined)
-        return yield* failure('not-found', `no device ${target.deviceId}`, 'List the paired devices with `mao devices list` and use one of those ids.')
+        return yield* failure('not-found', `no device ${target.deviceId}`, 'List the paired devices with `notre devices list` and use one of those ids.')
       if (!deviceIsLive(device, options.now))
         return yield* failure(
           'forbidden',
           `device ${device.name} is not confirmed, or no longer reaches this installation`,
-          'Confirm it from the pairing screen, or pair it again with `mao pair`.',
+          'Confirm it from the pairing screen, or pair it again with `notre pair`.',
         )
       if (!deviceMaySend(device, caller))
         return yield* failure(
@@ -380,7 +380,7 @@ export const resolveTarget = (options: {
       return yield* failure(
         'forbidden',
         'an agent may drop to the owner’s devices and to thread participants, not to a bare peer installation',
-        'Send to a thread participant, or ask the user to run it (`mao drop …`).',
+        'Send to a thread participant, or ask the user to run it (`notre drop …`).',
       )
     const recipient = target.participant ?? target.installation
     return { target, recipient, recipientKind: 'peer', label: recipient, online: false, secretCapable: false, thread: null }

@@ -37,7 +37,7 @@ const lockPattern = /^🔒 maocode chat-bridge lock · held by (.+) \((.+)\) · 
 const lockText = (instance: BridgeInstance, until: number) =>
   [
     `🔒 maocode chat-bridge lock · held by ${instance.host} (${instance.home}) · instance ${instance.id} · until <t:${Math.floor(until / 1_000)}:T>`,
-    'Only this maocode server listens to the bot; `mao chat-bridge takeover` on another one moves it there.',
+    'Only this maocode server listens to the bot; `notre chat-bridge takeover` on another one moves it there.',
   ].join('\n')
 
 /** A lock message the bot itself wrote; anyone else's text that looks like one is not a lock. */

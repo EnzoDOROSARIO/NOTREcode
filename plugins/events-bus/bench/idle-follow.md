@@ -102,5 +102,5 @@ worth a second notification mechanism: another fd, another failure mode, another
 - **Not measured: an idle runtime with the real core subscriptions.** The bench drains one bench topic; a real home
   subscribes to threads, messages and run status, and each parked subscriber costs a `PubSub` take, not a statement. That
   is the "two subscribers" row, and it costs the same as zero subscribers.
-- **Not measured: process-level cost.** One `mao serve` also holds its HTTP, storage and plugin fibers; these numbers are
+- **Not measured: process-level cost.** One `notre serve` also holds its HTTP, storage and plugin fibers; these numbers are
   the events bus share only.

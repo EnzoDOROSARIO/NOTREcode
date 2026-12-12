@@ -10,7 +10,7 @@ import type { CliRequirements } from '../src/runtime.ts'
 import { scratch, type Scratch } from './harness.ts'
 
 /**
- * `mao --help` lists commands, not flags: planning all the operations' input schemas (`fieldsOf`) was 166 ms of a 480 ms
+ * `notre --help` lists commands, not flags: planning all the operations' input schemas (`fieldsOf`) was 166 ms of a 480 ms
  * root help, and the screen reads a path, an alias and a summary. The plan the everyday help gets carries no field, and
  * it prints byte for byte what the full plan prints; `--all` and a group's help keep the full plan, because the parser
  * document they print has the flags.
@@ -53,7 +53,7 @@ describe('the root --help plans no flags', () => {
     Effect.gen(function* () {
       const generated = yield* generatedFor.args(['--help'])
       assert.isNotEmpty(generated.commands, 'the root help lists the exposed commands')
-      for (const command of generated.commands) assert.deepStrictEqual(command.fields, [], `mao --help plans no flag for ${command.path.join(' ')}`)
+      for (const command of generated.commands) assert.deepStrictEqual(command.fields, [], `notre --help plans no flag for ${command.path.join(' ')}`)
       const operations = yield* exposedManifest.load({ mode: 'cached', boot: () => Effect.succeed([]) })
       assert.strictEqual(
         helpTiers.render({ generated }),

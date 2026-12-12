@@ -12,10 +12,10 @@ import type { AssistCall, AssistSessionShape } from './session.ts'
  *    the host has not compared the match code.
  *
  * Every other caller is left alone: the guard selects only the operations some scope can expose, and it acts only when
- * the caller is the `did:key` this session admitted. Exposure is the first gate — `mao get-help --scope read` pairs the
+ * the caller is the `did:key` this session admitted. Exposure is the first gate — `notre get-help --scope read` pairs the
  * device with read operations only, so `fs.write` and `shell.run` are refused by the transport before this guard exists.
  *
- * Exposure: this plugin adds no operation. It is not an agent tool, an MCP tool or a `mao` command; `mao get-help` owns
+ * Exposure: this plugin adds no operation. It is not an agent tool, an MCP tool or a `notre` command; `notre get-help` owns
  * the session's lifecycle, and a helper's agent calls the host's operations through the relay transport.
  */
 
@@ -49,7 +49,7 @@ const callOf = (operation: string, caller: string, preview: typeof Preview.Type)
 })
 
 export interface AssistOptions {
-  /** The session `mao get-help` created and drives. */
+  /** The session `notre get-help` created and drives. */
   readonly session: AssistSessionShape
 }
 
@@ -74,7 +74,7 @@ export const assistPlugin = (options: AssistOptions) =>
 
               if (state.status === 'ended') {
                 yield* options.session.record({ ...call, verdict: 'denied', detail: `session ended: ${state.endedBecause ?? 'stopped'}` })
-                return Verdict.deny(`the help session ended (${state.endedBecause ?? 'stopped'}); the host runs \`mao get-help\` again to open a new one`)
+                return Verdict.deny(`the help session ended (${state.endedBecause ?? 'stopped'}); the host runs \`notre get-help\` again to open a new one`)
               }
               if (state.status === 'awaiting-consent') {
                 yield* options.session.record({ ...call, verdict: 'denied', detail: 'match code not compared yet' })
@@ -97,7 +97,7 @@ export const assistPlugin = (options: AssistOptions) =>
               if (answer === 'no') {
                 yield* options.session.record({ ...call, verdict: 'refused' })
                 return Verdict.deny(
-                  `the host refused ${call.operation}${call.summary === '' ? '' : ` (${call.summary})`}: ask them to run it, or to start a new session with \`mao get-help --trust-session\` if they want the helper to act without asking`,
+                  `the host refused ${call.operation}${call.summary === '' ? '' : ` (${call.summary})`}: ask them to run it, or to start a new session with \`notre get-help --trust-session\` if they want the helper to act without asking`,
                 )
               }
               yield* options.session.record({ ...call, verdict: answer === 'always' ? 'trusted' : 'approved' })

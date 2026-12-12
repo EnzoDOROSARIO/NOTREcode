@@ -9,7 +9,7 @@ import type { Feature, GeneratedIndex, GeneratedSurface, UiTarget } from '../fea
 
 /** What the generator may run beyond its default, declared as data (`inputs.json`). */
 export const ProofInputs = Schema.Struct({
-  /** Safe argv (after `mao <path>`) for an operation whose input is required, or for a mutation that is safe to run. */
+  /** Safe argv (after `notre <path>`) for an operation whose input is required, or for a mutation that is safe to run. */
   invoke: Schema.Record(Schema.String, Schema.Struct({ args: Schema.Array(Schema.String), why: Schema.String })),
   /** Operations whose invocation is never recorded (their help still is), with the reason. */
   skip: Schema.Record(Schema.String, Schema.String),

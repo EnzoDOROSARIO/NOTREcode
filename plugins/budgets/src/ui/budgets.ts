@@ -197,7 +197,7 @@ export class ResumeBudget extends Command.Service<ResumeBudget>()('budgets-islan
 
 /**
  * One held run continued on its own: a paused run resumes with `runs.resume`, a refused one retries the call that was
- * refused with `runs.retry` — the two commands `mao budgets status` names for it. The next call is checked against the
+ * refused with `runs.retry` — the two commands `notre budgets status` names for it. The next call is checked against the
  * budget again, so this spends whatever it allows.
  */
 export class ResumeHeldRun extends Command.Service<ResumeHeldRun>()('budgets-island/ResumeHeldRun', {
@@ -261,7 +261,7 @@ const scopeWords = {
 
 /**
  * What the form offers: the budgets it can state in four fields. A quota budget needs an account and a start, a run-time
- * one a run window: those keep the CLI (`mao budgets set`), so the form never offers a choice it cannot save.
+ * one a run window: those keep the CLI (`notre budgets set`), so the form never offers a choice it cannot save.
  */
 
 /** `Spend per month`: a budget named by what it counts and over what window. */

@@ -5,7 +5,7 @@ import { asksOtherBoot } from '../src/shared-server/setting.ts'
 const under = (env: Readonly<Record<string, string>>) => asksOtherBoot.pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env))))
 
 /**
- * Blind council 2026-12-06: `mao tui` attached to the shared daemon under a profile switch, so it drew the daemon's boot
+ * Blind council 2026-12-06: `notre tui` attached to the shared daemon under a profile switch, so it drew the daemon's boot
  * instead of the profile asked for. The REPL, the query path and the TUI now read one rule: `--safe`, a profile and an
  * LKG rollback each ask for another boot than the daemon runs, so that terminal stays in-process.
  */

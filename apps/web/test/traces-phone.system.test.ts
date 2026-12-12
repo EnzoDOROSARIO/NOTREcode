@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem } from 'effect'
-import { fill, maoCli, openSession, openSettings, platform, press, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
+import { fill, notreCli, openSession, openSettings, platform, press, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
  * Settings › Traces on a phone: the span tree indents by 8 px per level, keeps every duration flush right, and never
@@ -42,7 +42,7 @@ describe('web: traces on a phone', () => {
         Effect.gen(function* () {
           const { paths, open, pageErrors, home } = yield* openSession(script)
           // Off by default: tracing's section exists, and a turn records spans, only once the plugin is on.
-          yield* maoCli(home, ['plugins', 'enable', 'tracing'])
+          yield* notreCli(home, ['plugins', 'enable', 'tracing'])
           const fs = yield* FileSystem.FileSystem
           // The captures this order owns, next to the feature: written only under `NOTRECODE_SCREENSHOTS=1`.
           yield* fs.makeDirectory(`${paths.artifacts}/traces`, { recursive: true })

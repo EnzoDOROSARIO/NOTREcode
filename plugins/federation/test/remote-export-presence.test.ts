@@ -146,12 +146,12 @@ describe('federation: a shared thread exports and reads presence on its host', (
         // B keeps no copy: the shared thread is listed from its host, and B stores neither a thread nor a message row.
         const listed = yield* shared.b.kernel.invoke(threadsList, {}).pipe(as(shared.bob))
         assert.deepStrictEqual(
-          listed.threads.filter(thread => !thread.id.startsWith('mao://')).map(thread => thread.id),
+          listed.threads.filter(thread => !thread.id.startsWith('notre://')).map(thread => thread.id),
           [local.id],
           'the read left no local shadow of the shared thread',
         )
         assert.deepStrictEqual(
-          listed.threads.filter(thread => thread.id.startsWith('mao://')).map(thread => thread.id),
+          listed.threads.filter(thread => thread.id.startsWith('notre://')).map(thread => thread.id),
           [shared.resource],
           'the shared thread is listed under its resource id, from its host',
         )

@@ -25,10 +25,10 @@ class ChannelError extends Schema.TaggedError<ChannelError>()('ChannelError', {
 
 /** The recovery path each reason calls for, one entry per reason the channel can fail with. */
 const channelHints = {
-  handshake: 'Check relay.url and that the link or stored device belongs to this installation; pair again with `mao pair` if it moved.',
+  handshake: 'Check relay.url and that the link or stored device belongs to this installation; pair again with `notre pair` if it moved.',
   tampered: 'Something between the device and the installation altered a frame; reconnect, and change relay if it keeps happening.',
   replayed: 'A frame was replayed or lost on the way; reconnect to start a fresh session.',
-  refused: 'Pair this device again with a fresh link from `mao pair`, or ask the owner to check `mao devices list`.',
+  refused: 'Pair this device again with a fresh link from `notre pair`, or ask the owner to check `notre devices list`.',
 } satisfies Record<typeof ChannelErrorReason.Type, string>
 
 /** A channel failure with the recovery path its reason calls for. */
@@ -343,7 +343,7 @@ export const acceptClient = Effect.fn('relay host handshake')(function* (
   if (hello.mode === 'pair') {
     if (hello.pairing === undefined) return yield* channelError('refused', 'pair mode needs a pairing id')
     const secret = yield* options.pairingSecret(hello.pairing)
-    if (secret === undefined) return yield* channelError('refused', 'this pairing link expired or was already used; run mao pair again')
+    if (secret === undefined) return yield* channelError('refused', 'this pairing link expired or was already used; run notre pair again')
     psk = secret
   }
   const own = yield* ephemeral

@@ -276,7 +276,7 @@ describe('Harnesses on Effect UI', () => {
         LoadHarnesses,
         HarnessesMessage.Failed({
           message:
-            'no grant on this machine covers web-dev: it can neither read nor update the CLIs here. — Its owner grants it here: `mao harness grant --recipient web-dev --yes` on this machine, then retry.',
+            'no grant on this machine covers web-dev: it can neither read nor update the CLIs here. — Its owner grants it here: `notre harness grant --recipient web-dev --yes` on this machine, then retry.',
         }),
       )
         // Not a red alert under a button that cannot work: the person did nothing wrong by opening the panel.
@@ -287,10 +287,10 @@ describe('Harnesses on Effect UI', () => {
         .expect(Locator.attr('data-refused-reason'))
         .toHaveText('No grant on this machine covers web-dev: it can neither read nor update the CLIs here.')
         .expect(Locator.attr('data-refused-next'))
-        .toHaveText('Its owner grants it here: mao harness grant --recipient web-dev --yes on this machine, then retry.')
+        .toHaveText('Its owner grants it here: notre harness grant --recipient web-dev --yes on this machine, then retry.')
         .expect(Locator.text('`'))
         .toBeAbsent()
-        .expect(Locator.attr('data-copy-command', 'mao harness grant --recipient web-dev --yes'))
+        .expect(Locator.attr('data-copy-command', 'notre harness grant --recipient web-dev --yes'))
         .toExist()
         .expect(byRole('button', 'Check for updates'))
         .toBeAbsent()
@@ -298,10 +298,10 @@ describe('Harnesses on Effect UI', () => {
         .toBeAbsent()
         .expect(Locator.text('Reading the enrolled machines…'))
         .toBeAbsent()
-        .click(byRole('button', 'Copy mao harness grant --recipient web-dev --yes'))
-        .expectExact(CopyCommand.make({ text: 'mao harness grant --recipient web-dev --yes' }))
-        .resolve(CopyCommand, HarnessesMessage.Copied({ text: 'mao harness grant --recipient web-dev --yes' }))
-        .expect(byRole('button', 'Copy mao harness grant --recipient web-dev --yes'))
+        .click(byRole('button', 'Copy notre harness grant --recipient web-dev --yes'))
+        .expectExact(CopyCommand.make({ text: 'notre harness grant --recipient web-dev --yes' }))
+        .resolve(CopyCommand, HarnessesMessage.Copied({ text: 'notre harness grant --recipient web-dev --yes' }))
+        .expect(byRole('button', 'Copy notre harness grant --recipient web-dev --yes'))
         .toHaveText('Copied')
         .click(byRole('button', 'Check again'))
         .expectExact(LoadHarnesses.make({ refresh: true }))
@@ -336,7 +336,7 @@ describe('Harnesses on Effect UI', () => {
         planId: null,
         targets: [],
         summary: { ready: 0, current: 0, manual: 0, missing: 0 },
-        hint: 'Its owner has not granted this installation (missing): run `mao harness grant --recipient installation:coordinator --yes` on peer-b, then plan again.',
+        hint: 'Its owner has not granted this installation (missing): run `notre harness grant --recipient installation:coordinator --yes` on peer-b, then plan again.',
       })
       const s = yield* HtmlScene.make(HarnessesNoDeps, {})
       s.resolve(LoadHarnesses, HarnessesMessage.Loaded({ plan: planOf([current]), fleet: fleetOf([ready, ungranted]), fleetError: '' }))

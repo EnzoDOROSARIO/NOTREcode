@@ -34,7 +34,7 @@
         "path": [
           "get-help"
         ],
-        "summary": "Start a help session on this machine: a scoped, expiring helper device pairs through this installation’s relay, you compare its match code, and every call it makes is logged (reads run, changes wait for your y / a / n). --scope read|files|shell (default files; shell only when asked for), --method link|code, --minutes, --trust-session. --join takes the line a helper printed with `mao assist` (nothing is printed to share; the helper’s request is the scope, narrowed only by --scope).",
+        "summary": "Start a help session on this machine: a scoped, expiring helper device pairs through this installation’s relay, you compare its match code, and every call it makes is logged (reads run, changes wait for your y / a / n). --scope read|files|shell (default files; shell only when asked for), --method link|code, --minutes, --trust-session. --join takes the line a helper printed with `notre assist` (nothing is printed to share; the helper’s request is the scope, narrowed only by --scope).",
         "module": "./cli/get-help",
         "export": "getHelpCommand",
         "operations": [

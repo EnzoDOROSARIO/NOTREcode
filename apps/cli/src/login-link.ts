@@ -9,13 +9,13 @@ export type LoginLink = typeof webLogin.output.Type
 /** `21:58` for a link's expiry: the local clock the person reads, not a timestamp. */
 export const clockOf = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
 
-/** The line `mao web login` prints and `mao serve` prints after a restart or a takeover: `web UI: <link>  (one use, expires 21:58)`. */
+/** The line `notre web login` prints and `notre serve` prints after a restart or a takeover: `web UI: <link>  (one use, expires 21:58)`. */
 export const loginLinkLine = (link: LoginLink) => `web UI: ${link.link}  (one use, expires ${clockOf(link.expiresAt)})`
 
 /**
- * A one-use login link for the `mao serve` this home runs, minted by that server over its own HTTP surface with the owner
- * credential this installation holds: what `mao serve` prints when it finds one already running, and what
- * `mao serve --restart` prints once the next server serves. Neither boots a kernel of its own — a second runtime on one
+ * A one-use login link for the `notre serve` this home runs, minted by that server over its own HTTP surface with the owner
+ * credential this installation holds: what `notre serve` prints when it finds one already running, and what
+ * `notre serve --restart` prints once the next server serves. Neither boots a kernel of its own — a second runtime on one
  * home would run its triggers and schedules twice, and the running server already has the store the code belongs in.
  *
  * `None` when that server answers no link (sign-in off, the web-auth built-in disabled) or this shell cannot reach it.

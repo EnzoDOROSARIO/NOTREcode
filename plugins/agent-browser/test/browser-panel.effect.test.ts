@@ -227,7 +227,7 @@ describe('the thread browser panel on Effect UI', () => {
       const s = yield* opened(BrowserPanelMessage.Failed({ message: 'BrowserRefused: the thread browser is off — Turn it on', off: true }))
       s.expect(Locator.attr('data-browser-empty', 'off')).toExist()
       s.expect(Locator.text('The thread browser is off')).toExist()
-      s.expect(Locator.text('mao plugins enable agent-browser', { exact: false })).toExist()
+      s.expect(Locator.text('notre plugins enable agent-browser', { exact: false })).toExist()
       s.expect(Locator.attr('role', 'alert')).toBeAbsent()
       s.expect(Locator.text('BrowserRefused', { exact: false })).toBeAbsent()
     }),

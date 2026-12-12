@@ -117,7 +117,7 @@ interface ApprovalPolicy {
 
 /**
  * The one-shot approval policy: `--yes` approves, a terminal asks `y/n`. Anywhere else a parked native turn fails fast
- * with the explicit opt-ins instead of hanging: its run stays parked, so `mao runs approve` still answers it. A live
+ * with the explicit opt-ins instead of hanging: its run stays parked, so `notre runs approve` still answers it. A live
  * wait (an agent CLI that asked mid-turn) cannot stay parked without this process: the CLI's answer goes through the
  * drive that asked, here, so this process says how to answer it elsewhere and waits for that answer instead of exiting
  * and failing the run. The default mode stays `ask`: a headless run is never loosened on its own.
@@ -133,20 +133,20 @@ const oneShotDecide =
         const out = yield* Output
         yield* out.status(`approval needed: ${pending.reason}`)
         yield* out.status(
-          `waiting for an answer from another terminal or the web: \`mao runs approve ${run.runId} --yes\` or \`mao runs reject ${run.runId}\` (Ctrl-C stops the turn)`,
+          `waiting for an answer from another terminal or the web: \`notre runs approve ${run.runId} --yes\` or \`notre runs reject ${run.runId}\` (Ctrl-C stops the turn)`,
         )
         return 'elsewhere' as const
       }
       if (!terminal)
         return yield* cliErrors.failure(
           `the run needs approval for a tool call (${pending.reason}), but stdin is not a terminal`,
-          `Opt in explicitly: re-run with --permission-mode auto-edit (file edits run, shell still asks) or --yes (approves every call of this run); keep it for this thread's later turns with \`mao config set approvals.mode auto-edit --thread ${run.threadId}\`; approve this parked call with \`mao runs approve ${run.runId} --yes\` (runs approve cannot ask on a pipe either).`,
+          `Opt in explicitly: re-run with --permission-mode auto-edit (file edits run, shell still asks) or --yes (approves every call of this run); keep it for this thread's later turns with \`notre config set approvals.mode auto-edit --thread ${run.threadId}\`; approve this parked call with \`notre runs approve ${run.runId} --yes\` (runs approve cannot ask on a pipe either).`,
         )
       const out = yield* Output
       // The turn's `[approval needed: …]` line already named the call: the question follows it, not a second copy.
       const approved = yield* Prompt.run(Prompt.Confirm({ message: 'Approve this call?', initial: false })).pipe(
         Effect.catchTag('QuitError', () => Effect.succeed(false)),
-        // The call was answered on another surface (the web, `mao runs approve`): the question is taken back and the turn
+        // The call was answered on another surface (the web, `notre runs approve`): the question is taken back and the turn
         // goes on printing here.
         Effect.onInterrupt(() => out.status(`${eraseLine}[answered elsewhere]`)),
       )

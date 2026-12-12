@@ -251,7 +251,7 @@ describe('declarative composition files', () => {
       const denied = yield* Effect.flip(kernel.invoke(farewell, { name: 'bob' }))
       assert.deepStrictEqual([denied._tag, denied._tag === 'OperationDenied' ? denied.reason : ''], ['OperationDenied', 'nobody leaves'])
       const untrusted = yield* kernel.invoke(compositionsResolve, {})
-      assert.include(untrusted.sources.find(source => source.scope === 'project')?.why ?? '', 'mao trust grant')
+      assert.include(untrusted.sources.find(source => source.scope === 'project')?.why ?? '', 'notre trust grant')
 
       yield* Ref.set(trusted, true)
       yield* kernel.refresh({ strict: true })

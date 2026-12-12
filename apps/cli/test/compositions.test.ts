@@ -18,13 +18,13 @@ const contributed = (
 const Proposal = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
 const Hooks = Schema.fromJsonString(Schema.Struct({ hooks: Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String, event: Schema.String })) }))
 
-describe('mao operations configure and mao compositions: configuring operations from the command line', () => {
+describe('notre operations configure and notre compositions: configuring operations from the command line', () => {
   it.live(
     'configure reorders and disables, explain shows it, history and diff list it, a proposal is approved, rollback restores',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         const replace = [
           [dirs.home, '<home>'],
           [dirs.project, '<project>'],
@@ -32,12 +32,15 @@ describe('mao operations configure and mao compositions: configuring operations 
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult, extra: ReadonlyArray<readonly [string, string]> = []) =>
           recordOutput({
             name,
-            command: extra.reduce((text, [from, to]) => text.replaceAll(from, to), `mao ${args.map(arg => (/[\s"]/u.test(arg) ? `'${arg}'` : arg)).join(' ')}`),
+            command: extra.reduce(
+              (text, [from, to]) => text.replaceAll(from, to),
+              `notre ${args.map(arg => (/[\s"]/u.test(arg) ? `'${arg}'` : arg)).join(' ')}`,
+            ),
             text: `${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`}`,
             replace: [...replace, ...extra],
           })
         const explain = (operation: string) =>
-          Effect.flatMap(mao('operations', 'explain', '--operation', operation, '--json'), result => Schema.decodeUnknownEffect(Explanation)(result.stdout))
+          Effect.flatMap(notre('operations', 'explain', '--operation', operation, '--json'), result => Schema.decodeUnknownEffect(Explanation)(result.stdout))
 
         const configureArgs = [
           'operations',
@@ -50,7 +53,7 @@ describe('mao operations configure and mao compositions: configuring operations 
           '--message',
           'review comments first, no mention pings',
         ]
-        const configured = yield* mao(...configureArgs)
+        const configured = yield* notre(...configureArgs)
         assert.isTrue(configured.success, configured.output)
         assert.match(configured.stdout, /^composition v1 · generation \d+$/mu)
         assert.include(configured.stdout, 'prepare  reviews/review-comments  (arranged:composition store v1, band:policy')
@@ -64,17 +67,17 @@ describe('mao operations configure and mao compositions: configuring operations 
         assert.strictEqual(contributed(plan, 'reviews/review-comments')?.placedBy[0], 'arranged:composition store v1')
         assert.deepInclude(plan.skipped, { contribution: 'inbox/mentions', why: 'disabled by composition store v1: quiet week' })
 
-        const history = yield* mao('compositions', 'history')
+        const history = yield* notre('compositions', 'history')
         assert.match(history.stdout, /^v1\s+human:\S+\s+2\s+review comments first, no mention pings$/mu)
         yield* record('compositions-history', ['compositions', 'history'], history)
-        const diff = yield* mao('compositions', 'diff', '--from', '0')
+        const diff = yield* notre('compositions', 'diff', '--from', '0')
         assert.include(diff.stdout, 'contributions.inbox/mentions@*.enabled: null → false')
         yield* record('compositions-diff', ['compositions', 'diff', '--from', '0'], diff)
-        const resolved = yield* mao('compositions', 'resolve')
+        const resolved = yield* notre('compositions', 'resolve')
         assert.include(resolved.stdout, '    band = "policy"  ← store v1')
         yield* record('compositions-resolve', ['compositions', 'resolve'], resolved)
 
-        const invalid = yield* mao('operations', 'configure', '--changes', JSON.stringify([{ contribution: 'inbox/mentions', band: 'policy' }]))
+        const invalid = yield* notre('operations', 'configure', '--changes', JSON.stringify([{ contribution: 'inbox/mentions', band: 'policy' }]))
         assert.isFalse(invalid.success)
         assert.include(invalid.failure?.message ?? '', 'only prepare, around and finalize take a band')
         yield* record(
@@ -91,21 +94,21 @@ describe('mao operations configure and mao compositions: configuring operations 
           '--changes',
           JSON.stringify([{ contribution: 'inbox/mentions', reset: true }]),
         ]
-        const proposed = yield* mao(...proposeArgs, '--json')
+        const proposed = yield* notre(...proposeArgs, '--json')
         assert.isTrue(proposed.success, proposed.output)
         const id = (yield* Schema.decodeUnknownEffect(Proposal)(proposed.stdout)).id
-        const shown = yield* mao('compositions', 'proposals')
+        const shown = yield* notre('compositions', 'proposals')
         assert.match(shown.stdout, new RegExp(`^${id}\\s+pending`, 'mu'))
         yield* record('compositions-proposals', ['compositions', 'proposals'], shown, [[id, '<proposal>']])
         const approveArgs = ['compositions', 'approve', id, '--yes']
-        const approved = yield* mao(...approveArgs)
+        const approved = yield* notre(...approveArgs)
         assert.isTrue(approved.success, approved.output)
         assert.match(approved.stdout, /approved by human:\S+: composition v2/u)
         yield* record('compositions-approve', approveArgs, approved, [[id, '<proposal>']])
         assert.isFalse((yield* explain('messages.send')).skipped.some(each => each.contribution === 'inbox/mentions'))
 
         const rollbackArgs = ['compositions', 'rollback', '--to', '0', '--yes']
-        const rolled = yield* mao(...rollbackArgs)
+        const rolled = yield* notre(...rollbackArgs)
         assert.isTrue(rolled.success, rolled.output)
         assert.include(rolled.stdout, 'restored v0 as v3')
         yield* record('compositions-rollback', rollbackArgs, rolled)
@@ -126,15 +129,18 @@ describe('mao operations configure and mao compositions: configuring operations 
         const dirs = yield* scratch
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult, extra: ReadonlyArray<readonly [string, string]> = []) =>
           recordOutput({
             name,
-            command: extra.reduce((text, [from, to]) => text.replaceAll(from, to), `mao ${args.map(arg => (/[\s"]/u.test(arg) ? `'${arg}'` : arg)).join(' ')}`),
+            command: extra.reduce(
+              (text, [from, to]) => text.replaceAll(from, to),
+              `notre ${args.map(arg => (/[\s"]/u.test(arg) ? `'${arg}'` : arg)).join(' ')}`,
+            ),
             text: `${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`}`,
             replace: [[dirs.home, '<home>'], [dirs.project, '<project>'], ...extra],
           })
-        // Every caller's tool calls run the hooks here (a person's `mao ops run` is the tool call), not only agents'.
+        // Every caller's tool calls run the hooks here (a person's `notre ops run` is the tool call), not only agents'.
         yield* fs.writeFileString(
           path.join(dirs.home, 'config.json'),
           JSON.stringify({ plugins: { builtin: { 'external-hooks': { config: { sources: ['claude'], participants: 'all' } } } } }),
@@ -160,14 +166,14 @@ describe('mao operations configure and mao compositions: configuring operations 
           }),
         )
         // A project whose .claude/ declares hooks loads them only once it is trusted; each hook still needs its approval.
-        const untrusted = yield* mao('hooks', 'list')
+        const untrusted = yield* notre('hooks', 'list')
         assert.isTrue(untrusted.success, untrusted.output)
-        assert.include(untrusted.output, 'mao trust grant')
-        const trusted = yield* mao('trust', '--yes')
+        assert.include(untrusted.output, 'notre trust grant')
+        const trusted = yield* notre('trust', '--yes')
         assert.isTrue(trusted.success, trusted.output)
-        const pending = yield* mao('hooks', 'list')
+        const pending = yield* notre('hooks', 'list')
         assert.isTrue(pending.success, pending.output)
-        const hooks = yield* Effect.flatMap(mao('hooks', 'list', '--json'), result => Schema.decodeUnknownEffect(Hooks)(result.stdout))
+        const hooks = yield* Effect.flatMap(notre('hooks', 'list', '--json'), result => Schema.decodeUnknownEffect(Hooks)(result.stdout))
         const id = hooks.hooks[0]?.id ?? ''
         assert.deepStrictEqual(
           hooks.hooks.map(hook => [hook.status, hook.event]),
@@ -177,19 +183,19 @@ describe('mao operations configure and mao compositions: configuring operations 
         yield* record('hooks-list-pending', ['hooks', 'list'], pending, [[id, '<hook>']])
 
         const call = ['ops', 'run', 'shell.run', JSON.stringify({ command: 'echo DROP TABLE users' })]
-        const beforeApproval = yield* mao(...call)
+        const beforeApproval = yield* notre(...call)
         assert.isTrue(beforeApproval.success, 'a pending hook does not run')
 
         const approveArgs = ['hooks', 'approve', id, '--yes']
-        const approved = yield* mao(...approveArgs)
+        const approved = yield* notre(...approveArgs)
         assert.isTrue(approved.success, approved.output)
         yield* record('hooks-approve', approveArgs, approved, [[id, '<hook>']])
 
-        const blocked = yield* mao(...call)
+        const blocked = yield* notre(...call)
         assert.isFalse(blocked.success)
         assert.include(blocked.failure?.message ?? '', 'DROP statements are blocked by the team hook')
         yield* record('hooks-blocked', call, blocked, [[id, '<hook>']])
-        const allowed = yield* mao('ops', 'run', 'shell.run', JSON.stringify({ command: 'echo hello' }))
+        const allowed = yield* notre('ops', 'run', 'shell.run', JSON.stringify({ command: 'echo hello' }))
         assert.isTrue(allowed.success, allowed.output)
         assert.include(allowed.stdout, 'hello')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

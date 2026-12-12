@@ -3,9 +3,9 @@
  *
  *   node bench/perf-budgets-2026-11-25/rss.ts [runs=5]
  *
- * 1. `one-shot`: the peak memory of `mao --version` (no runtime boot) and `mao threads list --json` (booting the plugin
+ * 1. `one-shot`: the peak memory of `notre --version` (no runtime boot) and `notre threads list --json` (booting the plugin
  *    host), read from `/usr/bin/time -l`'s "maximum resident set size" and "peak memory footprint".
- * 2. `idle`: a booted `mao --profile minimal repl` waiting on stdin. Boot work continues after the prompt is printed
+ * 2. `idle`: a booted `notre --profile minimal repl` waiting on stdin. Boot work continues after the prompt is printed
  *    (RSS grew between 1 s and 10 s after it, measured 2026-11-25), so the sample is taken at prompt + 3 s, reading both
  *    `ps -o rss=` and `footprint -p`; the stdin pipe stays open so the REPL does not treat input as ended.
  *
@@ -15,14 +15,14 @@
  *
  * Variants: the bundle runs the way its shebang does (`node --max-semi-space-size=2`, the V8 young-generation cap that
  * takes idle footprint from 144–148 MB to 83–85), the same bundle with Node's default flags for comparison, and the Bun
- * bytecode binary. `MAO_PERF_NODE_FLAGS` appends V8 flags to the shebang's line, so one invocation compares a candidate
+ * bytecode binary. `NOTRE_PERF_NODE_FLAGS` appends V8 flags to the shebang's line, so one invocation compares a candidate
  * flag with the shipped one; that row carries no budget, since only the shipped line has one.
  *
- *   MAO_PERF_NODE_FLAGS=--optimize-for-size node bench/perf-budgets-2026-11-25/rss.ts 20
+ *   NOTRE_PERF_NODE_FLAGS=--optimize-for-size node bench/perf-budgets-2026-11-25/rss.ts 20
  *
  * Appends JSON lines to `results/rss.jsonl`.
  *
- * The artifacts are built by `node apps/cli/build.ts --out-dir /tmp/mao-perf-budgets-2026-11-25/dist` and live outside
+ * The artifacts are built by `node apps/cli/build.ts --out-dir /tmp/notre-perf-budgets-2026-11-25/dist` and live outside
  * the repo.
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
@@ -83,10 +83,10 @@ const program = Effect.gen(function* () {
   const node = (yield* Host).execPath
   const runs = Number(globalThis.process?.argv[2] ?? '5')
   const here = path.dirname(yield* path.fromFileUrl(new URL(import.meta.url)))
-  const work = '/tmp/mao-perf-budgets-2026-11-25/work'
-  const dist = path.resolve(globalThis.process?.env?.MAO_PERF_DIST ?? '/tmp/mao-perf-budgets-2026-11-25/dist')
-  const bundle = path.join(dist, 'mao.mjs')
-  const binary = path.join(dist, 'mao-bun-bytecode')
+  const work = '/tmp/notre-perf-budgets-2026-11-25/work'
+  const dist = path.resolve(globalThis.process?.env?.NOTRE_PERF_DIST ?? '/tmp/notre-perf-budgets-2026-11-25/dist')
+  const bundle = path.join(dist, 'notre.mjs')
+  const binary = path.join(dist, 'notre-bun-bytecode')
   const home = path.join(work, 'rss-home')
   const project = path.join(work, 'rss-project')
   yield* fs.makeDirectory(home, { recursive: true })
@@ -106,9 +106,9 @@ const program = Effect.gen(function* () {
       yield* fs.writeFileString(results, `${line}\n`, { flag: 'a' })
     })
 
-  // `MAO_PERF_NODE_FLAGS` adds flags after the shebang's own, so one invocation compares a candidate with the shipped
+  // `NOTRE_PERF_NODE_FLAGS` adds flags after the shebang's own, so one invocation compares a candidate with the shipped
   // line. A run with extra flags names them and carries no budget: the ceilings belong to what ships.
-  const extraFlags = (globalThis.process?.env?.MAO_PERF_NODE_FLAGS ?? '').split(/\s+/u).filter(word => word !== '')
+  const extraFlags = (globalThis.process?.env?.NOTRE_PERF_NODE_FLAGS ?? '').split(/\s+/u).filter(word => word !== '')
   const shippedFlags = ['--max-semi-space-size=2', ...extraFlags]
   const variants: ReadonlyArray<Variant> = [
     {
@@ -144,9 +144,9 @@ const program = Effect.gen(function* () {
       const footprint = footprintStats(samples)
       const rss = rssStats(samples)
       const budget = variant.budget === undefined ? undefined : variant.budget[oneShot.budget]
-      verdicts.push(`mao ${oneShot.name} · ${variant.name}: footprint ${footprint.medianMb} MB → ${verdict(footprint.medianMb, budget)}`)
+      verdicts.push(`notre ${oneShot.name} · ${variant.name}: footprint ${footprint.medianMb} MB → ${verdict(footprint.medianMb, budget)}`)
       yield* record({
-        entry: `mao ${oneShot.name} (one-shot, time -l)`,
+        entry: `notre ${oneShot.name} (one-shot, time -l)`,
         variant: variant.name,
         runs,
         footprintMb: footprint.medianMb,
@@ -169,11 +169,11 @@ const program = Effect.gen(function* () {
           ChildProcess.make(command[0] ?? '', [...command.slice(1), '--profile', 'minimal', 'repl'], { env, extendEnv: true, stdin: 'pipe', stdout: 'ignore' }),
         )
         yield* Effect.addFinalizer(() => Effect.ignore(handle.kill({ killSignal: 'SIGKILL' })))
-        // The REPL prints its banner and `mao › ` prompt on stderr once it is booted: that is the idle signal, not a sleep.
+        // The REPL prints its banner and `notre › ` prompt on stderr once it is booted: that is the idle signal, not a sleep.
         // The prompt is written without a trailing newline, so match the stream's text chunks, not split lines.
         const ready = yield* handle.stderr.pipe(
           Stream.decodeText(),
-          Stream.takeUntil(text => text.includes('mao ›') || text.includes('maocode REPL')),
+          Stream.takeUntil(text => text.includes('notre ›') || text.includes('maocode REPL')),
           Stream.runDrain,
           Effect.timeoutOption('60 seconds'),
         )
@@ -191,9 +191,9 @@ const program = Effect.gen(function* () {
     const footprint = footprintStats(samples)
     const rss = rssStats(samples)
     const budget = variant.budget?.idleMb
-    verdicts.push(`mao --profile minimal repl idle · ${variant.name}: footprint ${footprint.medianMb} MB → ${verdict(footprint.medianMb, budget)}`)
+    verdicts.push(`notre --profile minimal repl idle · ${variant.name}: footprint ${footprint.medianMb} MB → ${verdict(footprint.medianMb, budget)}`)
     yield* record({
-      entry: 'mao --profile minimal repl idle memory (prompt + 3 s)',
+      entry: 'notre --profile minimal repl idle memory (prompt + 3 s)',
       variant: variant.name,
       runs,
       footprintMb: footprint.medianMb,

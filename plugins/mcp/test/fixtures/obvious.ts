@@ -25,8 +25,8 @@ export const obviousDeny = defineOperation({
   output: Schema.String,
 })
 
-const denied = 'Run it yourself from a terminal: `mao ops run obvious.deny`.'
-const missing = 'Add the note first: `mao tool obvious.add note=<text>`.'
+const denied = 'Run it yourself from a terminal: `notre ops run obvious.deny`.'
+const missing = 'Add the note first: `notre tool obvious.add note=<text>`.'
 
 /** Three failures an MCP agent meets, each with its own recovery path: a hinted failure, a denied call, an invalid input. */
 export const obviousPlugin = definePlugin({

@@ -206,7 +206,7 @@ export const migrateHome = (options: { readonly user: string; readonly interacti
       : Effect.fail(
           new MigrationFailed({
             message: `Your installation is still at ${options.user}/.maocode.`,
-            hint: 'Run `mao` once in a terminal to move it to ~/.notrecode, or set NOTRECODE_HOME.',
+            hint: 'Run `notre` once in a terminal to move it to ~/.notrecode, or set NOTRECODE_HOME.',
           }),
         )
     ).pipe(Effect.catchTag('MigrationFailed', report)),

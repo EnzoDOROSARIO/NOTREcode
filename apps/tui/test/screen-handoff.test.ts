@@ -103,7 +103,7 @@ describe('the handoff screen', () => {
         const empty = yield* frameMatching(frames, seen => inScreen(seen) && keysOf(seen).length >= 2, 'the handoff screen')
         assert.include(empty.text, 'Handoff · this thread ·', 'the first section is this thread’s own handoffs')
         assert.strictEqual(keysOf(empty)[0], 'handoff:none', 'nothing was handed off yet: the row says so before the agents')
-        assert.include(empty.text, 'mao threads handoff', 'the empty row names the command that makes the first handoff')
+        assert.include(empty.text, 'notre threads handoff', 'the empty row names the command that makes the first handoff')
         assert.include(keysOf(empty), 'agent:default', 'the agents are the targets the screen offers')
         assert.include(empty.text, '[b] Preview the brief', 'the brief is one key away')
         assert.include(empty.text, '[h] Hand off twice', 'the handoff asks for a second press')

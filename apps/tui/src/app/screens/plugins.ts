@@ -106,7 +106,7 @@ const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow>
       plugin.status === 'failed' ? ` · ${plugin.diagnostics[0] ?? 'not serving'}` : ''
     }`,
     section: plugin.status,
-    // The terminal offers no Disable for a core plugin or one that hosts it (owner r26 #6): `mao plugins disable` still does.
+    // The terminal offers no Disable for a core plugin or one that hosts it (owner r26 #6): `notre plugins disable` still does.
     data: { id: plugin.id, locked: plugin.core === true || plugin.hosts?.includes('tui') === true },
   }))
   // Newest first: the version a person goes back to is under the one serving now.

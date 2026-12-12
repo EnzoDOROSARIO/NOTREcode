@@ -3,10 +3,10 @@ import { Schema } from 'effect'
 export const DockerComputeOptions = Schema.Struct({
   /** Absolute path of the docker CLI (`/usr/local/bin/docker`). A bare name is refused: PATH lookups are not trusted here. */
   dockerPath: Schema.optionalKey(Schema.String),
-  /** The image a machine runs when its spec names none. It must contain the worker (`mao`, or node plus the fleet package). */
+  /** The image a machine runs when its spec names none. It must contain the worker (`notre`, or node plus the fleet package). */
   image: Schema.optionalKey(Schema.String),
   /**
-   * The container's command, as words; `{url}` becomes the coordinator URL. Default `["mao", "worker", "join", "{url}"]`;
+   * The container's command, as words; `{url}` becomes the coordinator URL. Default `["notre", "worker", "join", "{url}"]`;
    * the adapter appends `--id`, `--home`, `--slots`, `--tools`, `--labels`.
    */
   command: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),

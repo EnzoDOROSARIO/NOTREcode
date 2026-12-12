@@ -116,7 +116,7 @@ export type AttentionItem = typeof AttentionItem.Type
 
 /**
  * One answer a row waiting on a tool offers instead of Approve and Reject, as that tool's `ApprovalView` declares it with
- * the run filled in: the words, what a press runs (`page.*` or an operation id) and the `mao` line a terminal prints.
+ * the run filled in: the words, what a press runs (`page.*` or an operation id) and the `notre` line a terminal prints.
  */
 export const InboxAnswer = Schema.Struct({
   label: Schema.String,
@@ -350,7 +350,7 @@ export const inboxMarkRead = defineOperation({
   description:
     'Mark inbox rows read. Unknown ids, or ids of another participant, fail with `InboxItemNotFound` and nothing changes. Runs only when the user asked.',
   // A non-empty array, spelled so the JSON Schema keeps `items` and no `prefixItems`: the CLI reads that as
-  // `mao inbox read <id…>` (a variadic argument, repeatable as `--ids`), while a tuple-narrowed array would make the ids
+  // `notre inbox read <id…>` (a variadic argument, repeatable as `--ids`), while a tuple-narrowed array would make the ids
   // one `--ids` JSON flag. The rule is the same one `SeenIds` needs to move to when its write verbs get their spelling.
   input: Schema.Struct({ ids: Schema.Array(Schema.String).check(Schema.isMinLength(1)) }),
   output: Schema.Struct({ marked: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),

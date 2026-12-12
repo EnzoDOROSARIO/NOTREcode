@@ -8,12 +8,12 @@ import { cliErrors } from '../errors.ts'
 import { Output, type OutputShape } from '../output.ts'
 
 /**
- * `mao serve install`: the no-root VPS path. A release binary plus a systemd **user** unit (a launchd agent on macOS),
+ * `notre serve install`: the no-root VPS path. A release binary plus a systemd **user** unit (a launchd agent on macOS),
  * written with this binary and the host/port the installation already uses. The VPS trial had to hand-write that unit,
  * and two of its findings live only in the unit: systemd's default `KillMode=control-group` kills the detached process
- * supervisor on every `mao serve` restart (F2), and a linger-less user unit stops at logout and never starts at boot (F10).
+ * supervisor on every `notre serve` restart (F2), and a linger-less user unit stops at logout and never starts at boot (F10).
  *
- * `mao serve` drains on SIGTERM/SIGINT and exits 0, so a plain `Restart=on-failure` unit needs no `SuccessExitStatus`.
+ * `notre serve` drains on SIGTERM/SIGINT and exits 0, so a plain `Restart=on-failure` unit needs no `SuccessExitStatus`.
  */
 
 /** The service manager this platform has, or `undefined` where maocode ships no unit for it. */
@@ -50,7 +50,7 @@ const systemdArgument = (argument: string): string =>
 const systemdUnit = (options: ServiceUnitOptions): string => {
   const execStart = [options.command.executable, ...options.command.args].map(systemdArgument).join(' ')
   return `[Unit]
-Description=maocode server (mao serve on ${options.host}:${options.port})
+Description=maocode server (notre serve on ${options.host}:${options.port})
 After=network-online.target
 
 [Service]
@@ -63,7 +63,7 @@ Environment=NOTRECODE_SERVE_UNIT=${labelOf('systemd')}
 ExecStart=${execStart}
 Restart=on-failure
 RestartSec=5
-# A takeover (\`mao serve\` meeting another build) starts the next server inside this unit; the old one hands it the main
+# A takeover (\`notre serve\` meeting another build) starts the next server inside this unit; the old one hands it the main
 # pid with systemd-notify once it passed its probation, so the unit keeps supervising the server that serves.
 NotifyAccess=all
 # F2: a restart must not kill the detached process supervisor (or the dev servers it runs). They live in this unit's
@@ -158,7 +158,7 @@ const InstallationHints = Schema.Struct({
   server: Schema.optionalKey(Schema.Struct({ host: Schema.optionalKey(Schema.String), port: Schema.optionalKey(Schema.Int) })),
 })
 
-/** The host/port `mao serve` would bind with no flags, and the home the unit pins: the config the install reads. */
+/** The host/port `notre serve` would bind with no flags, and the home the unit pins: the config the install reads. */
 const serverHints = Effect.gen(function* () {
   const paths = yield* runtimePaths({ project: null })
   const store = yield* ConfigStores.file({ home: paths.home })
@@ -206,8 +206,8 @@ const notStartedFailure = (input: { readonly flavor: ServiceFlavor; readonly url
       ? `systemd: maocode-serve.service is installed but ${input.problem}`
       : `launchd: com.maocode.serve is loaded but ${input.problem}`,
     input.flavor === 'systemd'
-      ? `Read why with \`${journalCommand}\`, then \`systemctl --user status maocode-serve.service\`; fix what it reports and re-run \`mao serve install --now\`.`
-      : `Read why with \`launchctl print gui/$(id -u)/com.maocode.serve\` and the agent's log at ${input.logFile}; fix what it reports and re-run \`mao serve install --now\`.`,
+      ? `Read why with \`${journalCommand}\`, then \`systemctl --user status maocode-serve.service\`; fix what it reports and re-run \`notre serve install --now\`.`
+      : `Read why with \`launchctl print gui/$(id -u)/com.maocode.serve\` and the agent's log at ${input.logFile}; fix what it reports and re-run \`notre serve install --now\`.`,
   )
 
 const serviceArgs = (resolved: { readonly host: string; readonly port: number }, profile: string | undefined) => [
@@ -235,7 +235,7 @@ const profileProblem = (input: { readonly home: string; readonly project: string
     return found.some(Boolean) ? null : `no profile is named ${input.profile}`
   })
 
-/** `mao serve install`: resolve the address, write the unit, report linger, act only when `--now`/`--remove` asks. */
+/** `notre serve install`: resolve the address, write the unit, report linger, act only when `--now`/`--remove` asks. */
 export const installServe = (options: InstallOptions) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -245,8 +245,8 @@ export const installServe = (options: InstallOptions) =>
     const flavor = flavorOf(host.platform)
     if (flavor === undefined)
       return yield* failure(
-        `mao serve install writes a systemd user unit or a launchd agent, and this is ${host.platform}`,
-        'On another OS, run `mao serve` under its own supervisor; the command it must run is `mao serve --host <address> --port <port>`.',
+        `notre serve install writes a systemd user unit or a launchd agent, and this is ${host.platform}`,
+        'On another OS, run `notre serve` under its own supervisor; the command it must run is `notre serve --host <address> --port <port>`.',
       )
     const hints = yield* serverHints
     const environment = yield* host.env
@@ -266,7 +266,7 @@ export const installServe = (options: InstallOptions) =>
       if (problem !== null)
         return yield* failure(
           problem,
-          '`mao profile list` shows the profiles this installation has (minimal and full ship with it); pass one of them, or `mao profile create <name>` first, then install again.',
+          '`notre profile list` shows the profiles this installation has (minimal and full ship with it); pass one of them, or `notre profile create <name>` first, then install again.',
         )
     }
     const runnable = currentCommand(host, serviceArgs(resolved, options.profile))
@@ -287,7 +287,7 @@ export const installServe = (options: InstallOptions) =>
           Effect.mapError(error =>
             failure(
               `cannot delete the ${flavor === 'systemd' ? 'unit' : 'agent'} ${file}: ${error.message}`,
-              'Remove it yourself only if `mao serve install` did not write it; then run `mao processes shutdown --yes` in this home.',
+              'Remove it yourself only if `notre serve install` did not write it; then run `notre processes shutdown --yes` in this home.',
             ),
           ),
         )
@@ -312,7 +312,7 @@ export const installServe = (options: InstallOptions) =>
     if (options.profile !== undefined) yield* out.line(`profile: serve starts with --profile ${options.profile}`)
     if (resolved.host === '0.0.0.0' || resolved.host === '::')
       yield* out.status(
-        `address: ${resolved.host} is a wildcard, which a browser cannot open: pass --host <the address this machine is reached at> so \`mao web login\` has an origin to mint for`,
+        `address: ${resolved.host} is a wildcard, which a browser cannot open: pass --host <the address this machine is reached at> so \`notre web login\` has an origin to mint for`,
       )
     yield* lingerReport({ flavor, host, out })
     const tokens = yield* installationTokens
@@ -320,7 +320,7 @@ export const installServe = (options: InstallOptions) =>
     // unit "will refuse the bind" was false. Only a bind nobody can reach still refuses.
     if (tokens === 0 && !OwnerTokens.isConnectableHost(resolved.host))
       yield* out.status(
-        `credentials: server.tokens is empty and ${resolved.host} is neither loopback nor a tailnet address; \`mao serve\` refuses that bind. Run \`mao serve --host 127.0.0.1\` once to mint the owner token, then start the unit.`,
+        `credentials: server.tokens is empty and ${resolved.host} is neither loopback nor a tailnet address; \`notre serve\` refuses that bind. Run \`notre serve --host 127.0.0.1\` once to mint the owner token, then start the unit.`,
       )
     if (options.now && options.directory === undefined) yield* start({ flavor, file, home: hints.home, host: resolved.host, port: resolved.port, out })
     if (!options.now && options.directory === undefined)
@@ -447,11 +447,11 @@ const disable = (input: { readonly flavor: ServiceFlavor; readonly out: OutputSh
 /** The failure `install --remove` exits with when the detached supervisor outlived the unit it started under. */
 const supervisorNotStoppedFailure = (result: { readonly code: number; readonly output: string }) =>
   failure(
-    `mao serve install --remove removed the unit, but the process supervisor is still running (exit ${result.code}): ${result.output.trim()}`,
-    'Stop it with `mao processes shutdown --yes` in this home, then check the list with `mao ps`.',
+    `notre serve install --remove removed the unit, but the process supervisor is still running (exit ${result.code}): ${result.output.trim()}`,
+    'Stop it with `notre processes shutdown --yes` in this home, then check the list with `notre ps`.',
   )
 
-/** `mao processes shutdown --yes` through this binary: the detached supervisor outlives `mao serve` (F2's fix). */
+/** `notre processes shutdown --yes` through this binary: the detached supervisor outlives `notre serve` (F2's fix). */
 const stopSupervisor = (input: { readonly host: HostShape; readonly out: OutputShape }) =>
   Effect.gen(function* () {
     const command = currentCommand(input.host, ['processes', 'shutdown', '--yes'])

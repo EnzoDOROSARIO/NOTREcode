@@ -2,10 +2,10 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Locator, type Page } from '@playwright/test'
 import { Deferred, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { platform } from './dev-session.ts'
-import { runMao, servedBundle, setupLeft, startOwnedServe } from './served-app.ts'
+import { runNotre, servedBundle, setupLeft, startOwnedServe } from './served-app.ts'
 
 /**
- * A page open on this machine's server stays the same page when `mao serve --restart` hands the port to a new server: no
+ * A page open on this machine's server stays the same page when `notre serve --restart` hands the port to a new server: no
  * reload, the composer's draft and the address kept, and what happens after the handoff reaches it once. The loopback
  * page signs in with the server's per-process `/web/local` credential, which the new server does not know: the page
  * asks for the new one when its reconnect is refused, instead of reloading onto it.
@@ -35,7 +35,7 @@ declare global {
 describe('web: a page survives a server takeover', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'mao serve --restart under an open page: no reload, the draft kept, and a thread created after it listed once',
+      'notre serve --restart under an open page: no reload, the draft kept, and a thread created after it listed once',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -45,7 +45,7 @@ describe('web: a page survives a server takeover', () => {
           const project = path.join(scratch, 'project')
           for (const directory of [home, project]) yield* fs.makeDirectory(directory, { recursive: true })
           yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify(setupLeft({}), null, 2)}\n`)
-          const bundle = path.join(yield* servedBundle, 'mao.mjs')
+          const bundle = path.join(yield* servedBundle, 'notre.mjs')
           const serve = yield* startOwnedServe({
             bundle,
             home,
@@ -93,8 +93,8 @@ describe('web: a page survives a server takeover', () => {
             }),
           )
 
-          const restarted = yield* runMao({ bundle, home, cwd: project, args: ['serve', '--restart', '--json'] })
-          assert.strictEqual(restarted.code, 0, `mao serve --restart: ${restarted.stderr}${restarted.stdout}`)
+          const restarted = yield* runNotre({ bundle, home, cwd: project, args: ['serve', '--restart', '--json'] })
+          assert.strictEqual(restarted.code, 0, `notre serve --restart: ${restarted.stderr}${restarted.stdout}`)
           const after = 'created after the restart'
           yield* createThread(after)
           yield* seen(page.getByText(after, { exact: true }).first(), 'the thread created after the restart')
@@ -112,7 +112,7 @@ describe('web: a page survives a server takeover', () => {
             'the thread created after the restart is listed once',
           )
         }).pipe(Effect.scoped),
-      // Builds the CLI bundle with the web UI (shared across the system run), boots two `mao serve` and a browser.
+      // Builds the CLI bundle with the web UI (shared across the system run), boots two `notre serve` and a browser.
       300_000,
     )
   })

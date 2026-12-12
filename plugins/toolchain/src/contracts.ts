@@ -66,7 +66,7 @@ const FixPlan = Schema.Struct({
   state: Schema.Literals(['below', 'missing']),
   choice: StepChoice,
   steps: Schema.Array(FixStep),
-  /** The probe that reads the tool again afterwards: the argv `mao doctor` runs. */
+  /** The probe that reads the tool again afterwards: the argv `notre doctor` runs. */
   recheck: Schema.Array(Schema.String),
 })
 
@@ -112,7 +112,7 @@ export const toolchainRequirements = defineOperation({
   id: 'toolchain.requirements',
   kind: 'query',
   description:
-    "The developer tools this installation drives on its host (node, pnpm, git, jj): for each, the oldest version it works with, whether it is required, why, and how to upgrade it, after the floors the project's package.json raises (`engines.node` as `>=x.y.z`, `packageManager` as `pnpm@x.y.z`). The table `mao doctor`'s tools check holds this machine to. Spawns nothing. Reads only.",
+    "The developer tools this installation drives on its host (node, pnpm, git, jj): for each, the oldest version it works with, whether it is required, why, and how to upgrade it, after the floors the project's package.json raises (`engines.node` as `>=x.y.z`, `packageManager` as `pnpm@x.y.z`). The table `notre doctor`'s tools check holds this machine to. Spawns nothing. Reads only.",
   input: Schema.Struct({}),
   output: ToolchainRequirements,
 })
@@ -132,7 +132,7 @@ export const toolchainUpgrade = defineOperation({
   description:
     'Raises one developer tool (node, pnpm, git, jj) to at least the floor toolchain.requirements names, through a package manager this host already has: the manager toolchain.plan chose (the one that installed the tool, else the first in a fixed order that needs no root), or the one `manager` names. Never runs a shell, a downloaded script or sudo: a step that writes the system tree is refused with the command to run yourself. Without `apply` it previews the step and changes nothing; with it, and once the installation turns `doctor.toolchainUpgrade` on, it runs the step and proves the result by reading the version again. A person at this installation runs it: agents and remote callers are refused. Runs only when the user asked.',
   input: Schema.Struct({
-    tool: Schema.NonEmptyString.annotate({ description: 'The tool to raise, as `mao toolchain requirements` lists it: node, pnpm, git or jj.' }),
+    tool: Schema.NonEmptyString.annotate({ description: 'The tool to raise, as `notre toolchain requirements` lists it: node, pnpm, git or jj.' }),
     manager: Schema.optionalKey(PackageManagerName).annotate({
       description:
         'The package manager to raise it with; default the one toolchain.plan chose: the one that installed the tool, else the first that needs no root.',

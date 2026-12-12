@@ -101,7 +101,10 @@ describe('threads', () => {
       assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('threads.create', { title: '' })))._tag, 'InvalidInput')
       assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('threads.create', { title: ' padded ' })))._tag, 'InvalidInput')
       const missing = yield* Effect.flip(kernel.invoke(threadsGet, { thread: 'nope' }))
-      assert.isTrue(missing._tag === 'ThreadNotFound' && missing.hint.includes('mao threads list --all'), 'the hint names the command that lists every thread')
+      assert.isTrue(
+        missing._tag === 'ThreadNotFound' && missing.hint.includes('notre threads list --all'),
+        'the hint names the command that lists every thread',
+      )
       const encoded = yield* Effect.flip(kernel.invokeEncoded('messages.send', { thread: 'nope', parts: [{ _tag: 'Text', text: 'hi' }] }))
       assert.deepInclude(encoded, { _tag: 'OperationFailed', operationId: 'messages.send' })
     }).pipe(Effect.provide(database)),
@@ -190,7 +193,7 @@ describe('a thread id read accepts the prefix a list prints', () => {
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin])
       const missing = yield* Effect.flip(kernel.invoke(threadsGet, { thread: 'deadbeef' }))
-      assert.include(missing._tag === 'ThreadNotFound' ? missing.hint : '', 'mao threads list --all')
+      assert.include(missing._tag === 'ThreadNotFound' ? missing.hint : '', 'notre threads list --all')
     }).pipe(Effect.provide(database)),
   )
 

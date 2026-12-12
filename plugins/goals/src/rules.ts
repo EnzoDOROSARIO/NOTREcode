@@ -88,7 +88,7 @@ const agentMayComplete = (goal: { readonly phase: string; readonly reason: { rea
 const stallMessage = (input: { readonly idleRounds: number; readonly failure: string | null }) =>
   input.failure === null
     ? `${input.idleRounds} rounds in a row produced no new messages, evidence or diff`
-    : `${input.idleRounds} rounds in a row produced nothing new; the last one failed: ${input.failure.slice(0, 300)}. Check the model route (mao models list) before resuming`
+    : `${input.idleRounds} rounds in a row produced nothing new; the last one failed: ${input.failure.slice(0, 300)}. Check the model route (notre models list) before resuming`
 
 /** The goal state machine's pure decisions, in one place: the round prompt, what a round produced, the stall and block rules. */
 export class GoalRules {

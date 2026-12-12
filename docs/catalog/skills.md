@@ -8,7 +8,7 @@ Skills are folders with a SKILL.md: installed per user or per project, listed an
 ## Use cases
 
 1. **Teach agents your release process**: drop a `release` skill in `.agents/skills/`; agents find it when a task mentions releasing.
-2. **Install a skill pack**: packs bring skills with them; `mao skills list` shows what is installed and where.
+2. **Install a skill pack**: packs bring skills with them; `notre skills list` shows what is installed and where.
 3. **Keep a skill to one repository**: a skill under the project's `.agents/skills/` is found only in that project's threads, so a client's conventions never leak into another project.
 
 ## Key settings

@@ -5,37 +5,37 @@
 # Placeholders: <home>, <project>, <id> (a thread, run or message id), <time>, <ms>; `…` cuts an output past 40 lines.
 
 # docs/start/quick-start.md
-$ mao setup
+$ notre setup
 setup: 2 blocking, 9 recommended, 5 ready
 blocking    harness/model-source	Connect a model
-  next: mao accounts adopt
+  next: notre accounts adopt
 blocking    harness/approvals	Choose what agents may do unasked
-  next: mao config set approvals.mode ask
+  next: notre config set approvals.mode ask
 # exit 1
 error: setup is not complete: 2 required steps left
-hint: Do the next one: mao accounts adopt. Run `mao setup` on a terminal to be walked through them in order, or `mao --json setup` for the whole list.
-$ mao -p "What does this project do?"
+hint: Do the next one: notre accounts adopt. Run `notre setup` on a terminal to be walked through them in order, or `notre --json setup` for the whole list.
+$ notre -p "What does this project do?"
 # exit 1
 error: AgentModelMissing (agent default)
-hint: Run `mao setup` to connect a model, or `mao config set agent-loop.defaultModel <provider/model>` (`mao models list` shows the ids); a call may also pass model.
-$ mao threads list
+hint: Run `notre setup` to connect a model, or `notre config set agent-loop.defaultModel <provider/model>` (`notre models list` shows the ids); a call may also pass model.
+$ notre threads list
 <id>	<time>	What does this project do?
-$ mao guide start
+$ notre guide start
 Getting started, five minutes, no account needed to look around: a first message names how to connect a model.
 
-  mao setup                          trust, a login or API key, the default model, approvals (--yes unattended)
-  mao                                the REPL: type a message, press Enter
-  mao chat "<prompt>"                one turn on a new thread, streamed here
-  mao -p "<prompt>"                 one headless turn, then exit
-  mao serve                          the web UI at its address, with a one-use login link (mao web login mints more)
-  mao pair                           a phone or another device (needs a relay: relay.url and relay.appUrl)
-  mao share <thread> --with <did>    another installation (needs federation enabled)
+  notre setup                          trust, a login or API key, the default model, approvals (--yes unattended)
+  notre                                the REPL: type a message, press Enter
+  notre chat "<prompt>"                one turn on a new thread, streamed here
+  notre -p "<prompt>"                 one headless turn, then exit
+  notre serve                          the web UI at its address, with a one-use login link (notre web login mints more)
+  notre pair                           a phone or another device (needs a relay: relay.url and relay.appUrl)
+  notre share <thread> --with <did>    another installation (needs federation enabled)
 
 From a checkout, build the served page first: node apps/web/src/build.ts (a release binary carries it).
 Full pages: docs/start/quick-start.md and docs/start/concepts.md in the checkout.
 
 # docs/start/concepts.md
-$ mao ops list
+$ notre ops list
 accounts.add	mutation	Adds an AI account. Subscription kinds get an isolated CLI profile directory (mode 0700); API keys store only a secret:ALIAS reference. Does not sign in: call accounts.login next. Runs only when the user asked.
 accounts.adopt	mutation	Adds an account for each detected CLI login no account uses yet (all, or `kinds`), on the CLI's own default profile: maocode runs the official CLI as it already is, never copies or reads its tokens, and never deletes that profile. Remove one with accounts.remove. Runs only when the user asked.
 accounts.clearRefusal	mutation	Lifts the hold a provider's quota refusal put on an account (accounts.markRefused), for a plan topped up or reset early: routing may try it again now. A plan window the last quota read saw spent still holds until its reset. Reverse with accounts.markRefused. Runs only when the user asked.
@@ -77,7 +77,7 @@ agents.events	query	An agent’s history, newest first: created, edited (which f
 agents.get	query	One configured agent; `tools[].available` says which allowed operations are loaded.
 agents.list	query	The configured agents (always including the default one) with their model, system prompt, tools and approval mode. `includeModels: true` also reads each external agent CLI's own model catalog (`modelChoices`), which starts that CLI once per profile: it costs process time, spends no tokens, and a plain list never does it.
 …
-$ mao plugins list
+$ notre plugins list
 ● threads               builtin  0.3.0           enabled Threads, messages and…
 ● runs                  builtin  0.2.0           enabled Durable runs: journal,…
 ● inbox                 builtin  0.1.0           enabled Attention inbox: appro…
@@ -119,27 +119,27 @@ $ mao plugins list
 ● artifacts             builtin  0.1.0           enabled Files and images as co…
 ○ share-links           builtin  -               disabled Read-only public link…
 …
-$ mao threads list
+$ notre threads list
 <id>	<time>	What does this project do?
-$ mao runs list
+$ notre runs list
 no run matches here
-next: mao runs start --kind <kind> — `mao runs kinds` names the kinds this home registers
-$ mao accounts list
-no accounts; `mao setup` adopts the CLI logins it finds, or add one with `mao accounts add --kind <kind>`.
-$ mao workspaces list
-no thread workspaces yet; `mao chat new "<text>" --workspace` creates one with its thread.
-$ mao profiles list
+next: notre runs start --kind <kind> — `notre runs kinds` names the kinds this home registers
+$ notre accounts list
+no accounts; `notre setup` adopts the CLI logins it finds, or add one with `notre accounts add --kind <kind>`.
+$ notre workspaces list
+no thread workspaces yet; `notre chat new "<text>" --workspace` creates one with its thread.
+$ notre profiles list
 PROFILE    SOURCE   ADDS
   full     builtin  +8 plugins
   minimal  builtin  no plugin switches
 active: minimal (the defaults)
 base: release — the built-ins every profile and the project set over
   packages/runtime/distribution.json
-next: mao profiles show <name> — every setting it changes
-$ mao trust
+next: notre profiles show <name> — every setting it changes
+$ notre trust
 trusted	nothing-to-load	<project>	already trusted
-$ mao status
-! needs an account — nothing answers yet: run mao accounts adopt, or mao setup to add one
+$ notre status
+! needs an account — nothing answers yet: run notre accounts adopt, or notre setup to add one
 
 Installation
   mode      local
@@ -154,15 +154,15 @@ Model & approvals
   model     none — nothing answers yet
   approvals ask: a change waits for you
 
-· nothing runs here · elsewhere not checked (mao servers list, mao harness peers)
-$ mao serve --help
+· nothing runs here · elsewhere not checked (notre servers list, notre harness peers)
+$ notre serve --help
 DESCRIPTION
   Serve the transport (WebSocket + HTTP) and print its URL and the web login link. With no server.tokens, a loopback or tailnet bind mints the owner token itself; a public bind refuses with the one-line fix.
 
 --json: {url, wsUrl} once bound
 
 USAGE
-  mao serve <subcommand> [flags]
+  notre serve <subcommand> [flags]
 
 FLAGS
   --port integer    Port to bind instead of server.port from config.
@@ -178,4 +178,4 @@ GLOBAL FLAGS
   --verbose        Also show the run's own trace on stderr ([run activity …], queued/running); a normal turn shows only its answer.
 
 SUBCOMMANDS
-  install    Install `mao serve` as a systemd user unit (a launchd agent on macOS) that runs this binary on the current host and port. --now enables and starts it, --remove disables and deletes it and stops the process supervisor, --dir writes the unit beside you instead of into the service directory. Prints whether linger is on and the one command to turn it on.
+  install    Install `notre serve` as a systemd user unit (a launchd agent on macOS) that runs this binary on the current host and port. --now enables and starts it, --remove disables and deletes it and stops the process supervisor, --dir writes the unit beside you instead of into the service directory. Prints whether linger is on and the one command to turn it on.

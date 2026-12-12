@@ -102,9 +102,9 @@ describe('reference pages', () => {
     const page = ReferencePages.operations(withExposed)
     // No aggregate count: a line every stack rewrote is a conflict every stack had to resolve by hand.
     assert.notInclude(page, '4 operations;')
-    assert.include(page, "Each one's full input and output JSON Schema: `mao ops describe <id>`")
-    assert.include(page, 'mutation · exposed · **destructive** · `mao notes rm`')
-    assert.include(page, 'query · exposed · `mao notes list` · render: Table')
+    assert.include(page, "Each one's full input and output JSON Schema: `notre ops describe <id>`")
+    assert.include(page, 'mutation · exposed · **destructive** · `notre notes rm`')
+    assert.include(page, 'query · exposed · `notre notes list` · render: Table')
     assert.include(page, 'mutation · internal: a boot step')
     assert.include(page, 'subscription · resource')
     assert.include(page, '| `confirm` | `--yes` | boolean | yes | Set by --yes. |')
@@ -117,16 +117,16 @@ describe('reference pages', () => {
   it('commands: generated commands are marked and what each one calls is listed', () => {
     const page = ReferencePages.commands(registry)
     assert.notInclude(page, '3 commands,')
-    assert.include(page, '`mao <command> --help` shows the flags')
+    assert.include(page, '`notre <command> --help` shows the flags')
     // The Alias column sits between the command and its summary; this row declares no shorthand.
-    assert.include(page, '| `mao notes list` (generated) |  | Lists notes. | `notes.list` | Note[] |')
-    assert.include(page, '| `mao guide` |  | Read the guide. | print a chapter |')
+    assert.include(page, '| `notre notes list` (generated) |  | Lists notes. | `notes.list` | Note[] |')
+    assert.include(page, '| `notre guide` |  | Read the guide. | print a chapter |')
   })
 
   it('config: type, default, scopes, apply mode and environment variable per setting', () => {
     const page = ReferencePages.config(registry)
     assert.notInclude(page, 'settings in')
-    assert.include(page, '`mao config set <key> <value> [--scope project | --scope thread --thread <id>]`')
+    assert.include(page, '`notre config set <key> <value> [--scope project | --scope thread --thread <id>]`')
     assert.include(page, '| `notes.max` | integer | `100` | installation, project | live |  | Keep at most this many. |')
     assert.include(page, '| `notes.mode` | "a" \\| "b" |  | installation | restart | `NOTES_MODE` | How. |')
   })

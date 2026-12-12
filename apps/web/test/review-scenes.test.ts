@@ -89,7 +89,7 @@ describe('Review scenes', () => {
     const diff = answerOf(kernelFor('reviews-thread-diff-empty').client.invoke(reviewsThreadDiff, diffInput))
     assert.strictEqual(diff.source, 'none')
     assert.deepStrictEqual(diff.files, [])
-    assert.include(diff.note ?? '', 'mao workspaces create')
+    assert.include(diff.note ?? '', 'notre workspaces create')
   })
 
   it('the error scene fails reviews.threadDiff with the message the panel shows, as the kernel’s own failure', () => {

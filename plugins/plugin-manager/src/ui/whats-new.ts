@@ -17,7 +17,7 @@ import { ChangeNote, NoteCursor, pluginsWhatsNew, pluginsWhatsNewAck } from '../
  *
  * The notes are authored under `docs/catalog/changes`, not derived from what a boot loaded, and reading is once per
  * plugin: the panel asks when it is drawn and stores nothing itself — the cursor lives in the installation's home, so a
- * restart, the CLI's `mao plugins whats-new` and an agent's `plugins.whatsNew` all see the same position.
+ * restart, the CLI's `notre plugins whats-new` and an agent's `plugins.whatsNew` all see the same position.
  */
 
 export const WhatsNewMessage = UiSchema.TaggedEnum({

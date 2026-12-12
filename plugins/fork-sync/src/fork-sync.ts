@@ -18,7 +18,7 @@ const field = '\u001f'
 const record = '\u001e'
 /** The changelog lists this many upstream revisions; `behind` still counts every one. */
 const listed = 200
-const restart = 'mao serve   # the new build takes the port over; turns in progress finish first'
+const restart = 'notre serve   # the new build takes the port over; turns in progress finish first'
 const hint = 'Check that git (and jj for a jj checkout) is installed and that the checkout is a repository, then try again.'
 
 const failed = (message: string, next = hint) => new ForkSyncFailed({ message, hint: next })
@@ -193,7 +193,7 @@ const makeForkSync = Effect.fn('fork sync make')(function* (config: ForkSyncConf
   })
 
   const notCheckout =
-    'This maocode does not run from a checkout, so there is no fork to sync. Point it at one with `mao config set fork-sync.checkout <directory>`.'
+    'This maocode does not run from a checkout, so there is no fork to sync. Point it at one with `notre config set fork-sync.checkout <directory>`.'
 
   /** The checkout, or why there is none in the person's words. */
   const located = Effect.gen(function* () {
@@ -218,8 +218,8 @@ const makeForkSync = Effect.fn('fork sync make')(function* (config: ForkSyncConf
       }
       if (known === null || known.exitCode !== 0) {
         const next = upstream.present
-          ? `${upstream.remote}/${config.branch} is not fetched yet: \`mao fork fetch\` fetches it.`
-          : `Upstream is not a remote here yet: \`mao fork fetch\` adds ${url} as ${upstream.remote} and fetches it.`
+          ? `${upstream.remote}/${config.branch} is not fetched yet: \`notre fork fetch\` fetches it.`
+          : `Upstream is not a remote here yet: \`notre fork fetch\` adds ${url} as ${upstream.remote} and fetches it.`
         return { ...offStatus(next), ...base } satisfies ForkStatus
       }
       const up = known.stdout

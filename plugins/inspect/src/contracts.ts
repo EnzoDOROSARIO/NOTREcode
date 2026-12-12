@@ -92,7 +92,7 @@ export const inspectMode = defineOperation({
   id: 'inspect.mode',
   kind: 'query',
   description:
-    'Whether inspect mode draws an outline around every region item (`inspect.outlines`). The page reads it again on every generation; `mao config set inspect.outlines true` turns it on. Read-only.',
+    'Whether inspect mode draws an outline around every region item (`inspect.outlines`). The page reads it again on every generation; `notre config set inspect.outlines true` turns it on. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({ outlines: Schema.Boolean }),
 })

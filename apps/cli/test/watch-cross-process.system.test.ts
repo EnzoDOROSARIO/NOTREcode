@@ -10,16 +10,16 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 const main = new URL('../src/main.ts', import.meta.url)
 
 /**
- * plans/17 R2: two OS processes on one home. `mao serve` subscribes to `threads.watch` and `inbox.watch` as a token
- * participant and never polls them; a second `mao` creates a thread and mentions that participant. Both watches wake on
+ * plans/17 R2: two OS processes on one home. `notre serve` subscribes to `threads.watch` and `inbox.watch` as a token
+ * participant and never polls them; a second `notre` creates a thread and mentions that participant. Both watches wake on
  * the sqlite event bus, so a write from one process carries to the other's live subscription.
  *
- * The second side is two `mao` invocations: no single command creates a thread and writes an inbox row. The CLI write
+ * The second side is two `notre` invocations: no single command creates a thread and writes an inbox row. The CLI write
  * that writes one is the mention tap `messages.send` observes (plugins/inbox/src/plugin.ts).
  */
-describe('threads.watch and inbox.watch across mao processes', () => {
+describe('threads.watch and inbox.watch across notre processes', () => {
   it.live(
-    'a thread and a mention written by a second mao wake both watches on a mao serve on the same home',
+    'a thread and a mention written by a second notre wake both watches on a notre serve on the same home',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -40,7 +40,7 @@ describe('threads.watch and inbox.watch across mao processes', () => {
           }),
         )
         const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NOTRECODE_SECRET_T: 'token' }
-        const mao = (args: ReadonlyArray<string>) =>
+        const notre = (args: ReadonlyArray<string>) =>
           spawner.spawn(ChildProcess.make(process.execPath, [entry, ...args], { env, extendEnv: true, killSignal: 'SIGKILL' }))
         const lines = (child: ChildProcessSpawner.ChildProcessHandle, onLine: (line: string) => Effect.Effect<unknown>) =>
           Effect.forkScoped(child.stdout.pipe(Stream.decodeText, Stream.splitLines, Stream.runForEach(onLine)))
@@ -50,19 +50,19 @@ describe('threads.watch and inbox.watch across mao processes', () => {
             Effect.timeoutOption('15 seconds'),
             Effect.map(options =>
               Option.getOrElse(options, () => {
-                assert.fail(`${what} did not wake within 15 s of the write from the second mao`)
+                assert.fail(`${what} did not wake within 15 s of the write from the second notre`)
               }),
             ),
           )
 
-        const serve = yield* mao(['serve', '--port', '0'])
+        const serve = yield* notre(['serve', '--port', '0'])
         const wsUrl = yield* Deferred.make<string>()
         yield* lines(serve, line => (line.startsWith('ws://') ? Deferred.succeed(wsUrl, line) : Effect.void))
         const url = yield* Deferred.await(wsUrl).pipe(
           Effect.timeoutOption('15 seconds'),
           Effect.map(options =>
             Option.getOrElse(options, () => {
-              assert.fail('`mao serve` did not print its ws:// line within 15 s')
+              assert.fail('`notre serve` did not print its ws:// line within 15 s')
             }),
           ),
         )
@@ -96,13 +96,13 @@ describe('threads.watch and inbox.watch across mao processes', () => {
         assert.strictEqual(yield* next(inbox, 'the inbox.watch snapshot'), 'snapshot')
 
         const printed = yield* Queue.unbounded<string>()
-        const created = yield* mao(['threads', 'new', 'across two processes'])
+        const created = yield* notre(['threads', 'new', 'across two processes'])
         yield* lines(created, line => Queue.offer(printed, line))
         const id = yield* next(printed, '`threads new` printed the thread id')
         assert.strictEqual(Number(yield* created.exitCode), 0)
         assert.strictEqual(yield* next(threads, 'threads.watch'), id)
 
-        const sent = yield* mao(['threads', 'send', id, '@alice look at the seam'])
+        const sent = yield* notre(['threads', 'send', id, '@alice look at the seam'])
         assert.strictEqual(Number(yield* sent.exitCode), 0)
         assert.strictEqual(yield* next(inbox, 'inbox.watch'), 'mentioned:Mentioned in across two processes')
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor))),

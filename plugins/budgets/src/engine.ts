@@ -158,7 +158,7 @@ export const makeEngine = (options: EngineOptions) => {
   })
   /**
    * Read only on the way to a refusal, never on an allowed call: a budget another process set or removed since the
-   * definitions were cached (`mao budgets set` beside a server, then Retry) drops the cache, and the caller decides again.
+   * definitions were cached (`notre budgets set` beside a server, then Retry) drops the cache, and the caller decides again.
    */
   const definitionsMoved = Effect.gen(function* () {
     const latest = (yield* store.revision).definitions
@@ -471,7 +471,7 @@ export const makeEngine = (options: EngineOptions) => {
     `budget ${budget.id} (${budget.scope}${budget.scope === 'installation' ? '' : ` ${key}`}): ${spent}${BudgetWindows.unit(budget)} of ${budget.limit}${BudgetWindows.unit(budget)} spent in ${BudgetWindows.words(budget)}`
 
   const recovery = (budget: Budget) =>
-    `Raise it with \`mao budgets set ${budget.id} --limit <n>\` or allow one call with \`mao budgets override ${budget.id}\`; held runs continue with \`mao budgets resume ${budget.id}\`.`
+    `Raise it with \`notre budgets set ${budget.id} --limit <n>\` or allow one call with \`notre budgets override ${budget.id}\`; held runs continue with \`notre budgets resume ${budget.id}\`.`
 
   /**
    * Who an alert goes to. A budget scoped to one participant, agent, trigger, thread or run belongs to the person it
@@ -737,7 +737,7 @@ export const makeEngine = (options: EngineOptions) => {
       Effect.catchCause(cause =>
         Effect.as(
           Effect.logWarning('budget check failed', cause),
-          Verdict.deny('the budget check failed; check the installation database, or disable the budgets plugin (mao plugins disable budgets).'),
+          Verdict.deny('the budget check failed; check the installation database, or disable the budgets plugin (notre plugins disable budgets).'),
         ),
       ),
     )
@@ -822,7 +822,7 @@ export const makeEngine = (options: EngineOptions) => {
 
   /**
    * Resumes what a budget held: paused runs continue, refused (failed) ones retry. Driven in the background. The
-   * definitions are read again first: a limit another process raised (`mao budgets set` beside a server) would otherwise
+   * definitions are read again first: a limit another process raised (`notre budgets set` beside a server) would otherwise
    * refuse the resumed call against the cached one.
    */
   const resume = (input: {

@@ -30,7 +30,7 @@ const echoPortal = (admit: (portal: string) => boolean): RelayPortalServer => ({
       : Effect.fail(
           new PortalChannelRefused({
             reason: `no open portal ${portal} on this installation`,
-            hint: 'Open the portal from the thread (mao portals open) and use the link it prints.',
+            hint: 'Open the portal from the thread (notre portals open) and use the link it prints.',
           }),
         ),
   serve: channel =>
@@ -133,7 +133,7 @@ const readRecords = <E>(channel: { readonly next: Effect.Effect<Uint8Array, E> }
 
 describe('relay portal channel', () => {
   // A loopback relay, a real installation, its encrypted channel, a registered portal server and 300 request/response
-  // records: the pages a browser loads through `mao portals attach`, at the size one muxed record carries.
+  // records: the pages a browser loads through `notre portals attach`, at the size one muxed record carries.
   it.live(
     'carries 300 portal records through the relay and keeps the installation connected',
     () =>
@@ -211,7 +211,7 @@ describe('relay portal channel', () => {
           const { device, pairing } = yield* installationWithPortal({ relay })
           const refused = yield* openPortal({ pairing, device, portal: 'ptl_live' })
           assert.strictEqual(refused.answer._tag, 'Refused')
-          assert.include(refused.answer._tag === 'Refused' ? refused.answer.reason : '', 'mao plugins enable portals')
+          assert.include(refused.answer._tag === 'Refused' ? refused.answer.reason : '', 'notre plugins enable portals')
         }),
       ),
     20_000,

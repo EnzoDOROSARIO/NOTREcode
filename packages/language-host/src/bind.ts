@@ -117,7 +117,7 @@ const callbacksFor =
           operationId: request.operation,
           reason: `${options.plugin} runs confined and its grant does not list ${request.operation}`,
           by: `language-host/${options.plugin}`,
-          hint: `Add "${request.operation}" to capabilities.access.operations in ${options.plugin}'s maocode.plugin.json, then grant it: mao plugins enable ${options.plugin} --grant operation:${request.operation}`,
+          hint: `Add "${request.operation}" to capabilities.access.operations in ${options.plugin}'s maocode.plugin.json, then grant it: notre plugins enable ${options.plugin} --grant operation:${request.operation}`,
         })
         return { error: yield* Codec.encodeFailure(undefined, denied) } satisfies CallbackReply
       }

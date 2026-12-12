@@ -29,7 +29,7 @@ describe('web: thread panel scroll', () => {
           const { open, paths } = yield* openSession(JSON.stringify([{ text: [transcript] }]))
           const page = yield* open(viewport)
           yield* Effect.promise(async () => {
-            const composer = page.locator(`${activeGroup} mao-composer-editor`).first()
+            const composer = page.locator(`${activeGroup} notre-composer-editor`).first()
             await composer.fill('Long thread')
             await composer.press('Enter')
             await page.getByText('Paragraph 60. Reading an earlier reply.', { exact: true }).waitFor()

@@ -8,10 +8,10 @@ import { MaintenanceChannelFailure, MaintenancePeers, type MaintenancePeerOperat
 
 /**
  * The second carrier to enrolled machines: the federation peer channel every paired installation already answers on, for
- * a machine whose enrollment names no `mao serve` address and no token. A call is a signed, resource-free `peers.ask`, so
+ * a machine whose enrollment names no `notre serve` address and no token. A call is a signed, resource-free `peers.ask`, so
  * the peer sees the principal its own federation app authenticated — the calling installation's did — and its grant check
  * compares a real caller. Nothing here runs an installer elsewhere: the peer runs its own `harness.update`, after its own
- * grant check. Neither side needs a listening WebSocket server or a `mao serve` token.
+ * grant check. Neither side needs a listening WebSocket server or a `notre serve` token.
  *
  * A peer is not the owner of the machine it asks, whatever the transport: a signed peer request arrives with no owner
  * session and no token grant, so the two operations a peer reaches here check the grant themselves, against the caller
@@ -40,7 +40,7 @@ const GrantsAnswer = Schema.Struct({ machineId: Schema.String, grants: Schema.Ar
 
 /** The one sentence that fixes a refusal: the grant command for a missing or foreign row, then what each verdict means. */
 const grantHint = (input: { readonly verdict: GrantVerdict; readonly recipient: string }) => {
-  const grant = `mao harness grant --recipient ${input.recipient} --yes`
+  const grant = `notre harness grant --recipient ${input.recipient} --yes`
   const answers = {
     missing: `Its owner grants it on this machine: \`${grant}\`, then retry.`,
     foreign: `Its owner grants it on this machine: \`${grant}\`, then retry.`,
@@ -65,7 +65,7 @@ const asPeerFacing = (operation: string, error: unknown): PeerFacingError => {
   if (known !== undefined) return known
   return new HarnessUpdateUnavailable({
     message: `this machine could not answer ${operation}.`,
-    hint: 'Run it on that machine (`mao harness plan`, then `mao harness update`) to see why: a machine that cannot answer its own update is not updated.',
+    hint: 'Run it on that machine (`notre harness plan`, then `notre harness update`) to see why: a machine that cannot answer its own update is not updated.',
   })
 }
 
@@ -83,7 +83,7 @@ const requireGranted = (input: { readonly providers?: ReadonlyArray<string> | un
         () =>
           new HarnessUpdateUnavailable({
             message: 'this machine could not read its own maintenance grants, so nothing was planned or updated.',
-            hint: 'Run `mao harness grants` on that machine: a store that cannot answer is not one to act on.',
+            hint: 'Run `notre harness grants` on that machine: a store that cannot answer is not one to act on.',
           }),
       ),
     )
@@ -214,7 +214,7 @@ const ofPeerError = (peer: MaintenancePeer, operation: MaintenancePeerOperation,
       peer,
       'refused',
       'this installation cannot sign a peer call: no federation channel answers here.',
-      'Enable the federation plugin (`mao plugins enable federation`), pair that machine, then plan again.',
+      'Enable the federation plugin (`notre plugins enable federation`), pair that machine, then plan again.',
     )
   // `PeerCallFailed` carries the host's own typed error: the peer answered and declined, in its own words.
   const inner = typeof decoded.error === 'object' && decoded.error !== null ? decoded.error : undefined
@@ -244,7 +244,7 @@ const call = (
         peer,
         'unreachable',
         `${peer.peerId} is enrolled without an address, and no pairing says where it answers, so nothing was sent to it.`,
-        `Pair it again (\`mao pair\`, then \`mao harness peer-enroll --peer-id ${peer.peerId} --kind ${peer.kind} --principal ${peer.principal} --machine-id ${peer.machineId} --yes\`), or enroll the address its \`mao serve\` listens on.`,
+        `Pair it again (\`notre pair\`, then \`notre harness peer-enroll --peer-id ${peer.peerId} --kind ${peer.kind} --principal ${peer.principal} --machine-id ${peer.machineId} --yes\`), or enroll the address its \`notre serve\` listens on.`,
       )
     const input = yield* Schema.decodeUnknownEffect(Schema.Json)(request.input).pipe(
       Effect.mapError(() =>

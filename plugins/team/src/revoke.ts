@@ -28,7 +28,7 @@ const revoked = (thread: string, reason: string) =>
     operationId: messagesWatch.id,
     reason,
     by: 'team',
-    hint: `Ask the team owner for the level again (\`mao team feed\`, then the owner sets visibility on ${thread}); a removal or a downgrade revokes it.`,
+    hint: `Ask the team owner for the level again (\`notre team feed\`, then the owner sets visibility on ${thread}); a removal or a downgrade revokes it.`,
   })
 
 /** Whether the grant row still stands at `at`: the same row (a new level issues a new capability id) and not expired. */

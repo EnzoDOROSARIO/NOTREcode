@@ -114,7 +114,7 @@ export const localComputePlugin = (options: LocalComputeOptions = {}) =>
           notConfigured({
             ...info(options.costMicrosPerHour ?? 0),
             configured: false,
-            hint: `nodePath must be an absolute path, got ${nodePath}; set fleet.compute.local.nodePath (mao config edit).`,
+            hint: `nodePath must be an absolute path, got ${nodePath}; set fleet.compute.local.nodePath (notre config edit).`,
           }),
         )
       const tools = options.tools ?? ['node']

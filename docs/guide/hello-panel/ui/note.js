@@ -22,9 +22,9 @@ export default api => {
           padding: '16px',
           border: '0',
           resize: 'none',
-          background: 'var(--mao-color-bg)',
-          color: 'var(--mao-color-fg)',
-          font: '14px/1.6 var(--mao-font-mono, ui-monospace, monospace)',
+          background: 'var(--notre-color-bg)',
+          color: 'var(--notre-color-fg)',
+          font: '14px/1.6 var(--notre-font-mono, ui-monospace, monospace)',
           outline: 'none',
         }),
   })

@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import type { CliResult, Scratch } from './harness.ts'
-import { mao, parityRecorder, remoteParity } from './parity.ts'
+import { notre, parityRecorder, remoteParity } from './parity.ts'
 
 /**
  * The admin batch of the remote-cmds plan (B7): the hand-written commands that must ask, merge flags over current state
@@ -24,7 +24,7 @@ const greeterFiles = {
       {
         id: 'greeting',
         title: 'Choose a greeting',
-        hint: 'mao plugins info greeter',
+        hint: 'notre plugins info greeter',
         check: { operation: 'plugins.info', input: { id: 'greeter' }, path: 'config.greeting' },
       },
     ],
@@ -118,7 +118,7 @@ const packPath = (dirs: Scratch) => dirs.file('parity-pack.json')
 
 const writePack = (dirs: Scratch) => dirs.write('parity-pack.json', JSON.stringify(packDocument))
 
-const setState = (dirs: Scratch, args: ReadonlyArray<string>) => mao(dirs, args)
+const setState = (dirs: Scratch, args: ReadonlyArray<string>) => notre(dirs, args)
 
 describe('the admin batch prints what the hand-written commands printed', () => {
   it.live(
@@ -200,12 +200,12 @@ describe('the same admin commands over --remote-url print what the local ones pr
         const source = yield* pluginSource(dirs, 'greeter', greeterFiles)
         const vault = yield* pluginSource(dirs, 'vault', vaultFiles)
         yield* writePack(dirs)
-        const run = (args: ReadonlyArray<string>) => mao(dirs, args, tokenEnv)
+        const run = (args: ReadonlyArray<string>) => notre(dirs, args, tokenEnv)
         // A budget exists before the server boots, so both sides read the same definition.
         const seeded = yield* run(['budgets', 'set', 'daily', '--scope', 'installation', '--metric', 'calls', '--window', 'day', '--limit', '5'])
         assert.isTrue(seeded.success, seeded.output)
         const parity = yield* remoteParity(dirs, { expose: ['@default', '@admin'], env: tokenEnv })
-        const over = (args: ReadonlyArray<string>) => mao(dirs, [...args, '--remote-url', parity.url], tokenEnv)
+        const over = (args: ReadonlyArray<string>) => notre(dirs, [...args, '--remote-url', parity.url], tokenEnv)
         const check = parity.check
 
         // The flags merge over the stored definition, so both sides update the same budget and print the same line.
@@ -266,7 +266,7 @@ describe('the same admin commands over --remote-url print what the local ones pr
         const preview = yield* over(['packs', 'preview', packPath(dirs)])
         assert.include(preview.stdout, 'update pack parity-pack@1.0.0')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // `mao serve` plus two full CLI profiles boot in this process, then one serve-side call per case checked.
+    // `notre serve` plus two full CLI profiles boot in this process, then one serve-side call per case checked.
     300_000,
   )
 
@@ -279,19 +279,19 @@ describe('the same admin commands over --remote-url print what the local ones pr
         // The installation's default exposure: plugins.install/update/enable/disable and packs.install/update are @admin,
         // because a plugin runs with this installation's authority.
         const parity = yield* remoteParity(dirs, { expose: ['@default'], env: tokenEnv })
-        const refused = (args: ReadonlyArray<string>) => mao(dirs, [...args, '--remote-url', parity.url], tokenEnv)
+        const refused = (args: ReadonlyArray<string>) => notre(dirs, [...args, '--remote-url', parity.url], tokenEnv)
         for (const args of [
           ['plugins', 'enable', 'greeter'],
           ['plugins', 'install', `${dirs.root}/greeter`, '--grant', 'trusted'],
           ['packs', 'install', packPath(dirs), '--yes'],
         ] as const) {
           const result = yield* refused(args)
-          assert.isFalse(result.success, `mao ${args.join(' ')} on a @default token: ${result.output}`)
+          assert.isFalse(result.success, `notre ${args.join(' ')} on a @default token: ${result.output}`)
           assert.include(result.failure?.message ?? '', 'refused', 'the refusal names the operation and who refused it')
           assert.include(result.failure?.hint ?? '', 'server.expose', 'the hint says how to allow it')
         }
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // One `mao serve` and three refusals: over 2 s at load 30.
+    // One `notre serve` and three refusals: over 2 s at load 30.
     120_000,
   )
 })

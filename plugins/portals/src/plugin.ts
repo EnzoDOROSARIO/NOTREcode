@@ -95,7 +95,7 @@ const refused = (reason: PortalRefusedReason, message: string, hint: string) => 
 /** What a link to another installation waits on: the relay, dialing the address `relay.url` names. */
 const relayNeed = { plugin: 'relay', setting: 'relay.url' } as const
 
-const ATTACH_HINT = 'Retry `mao portals attach <link>`; if it keeps failing, open the portal again on the owner installation.'
+const ATTACH_HINT = 'Retry `notre portals attach <link>`; if it keeps failing, open the portal again on the owner installation.'
 
 /** The installation key and the crypto its loader needs, built once per generation for `portals.attach`. */
 const attachCrypto = Layer.merge(SecureRandom.layerWebCrypto, Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))).pipe(
@@ -121,7 +121,7 @@ const storeFailure = (message: string) =>
 const notFound = (id: string) =>
   new PortalNotFound({
     id,
-    hint: 'List the portals with `mao portals list <thread>`; the id looks like `ptl_…`.',
+    hint: 'List the portals with `notre portals list <thread>`; the id looks like `ptl_…`.',
   })
 
 /** What a caller sees of a portal: a reader without `manage` never learns the owner's port or process name. */
@@ -263,7 +263,7 @@ export interface PortalsPluginOptions extends PortalsOptionsType {
   /** Test and host injection: a fixed clock. Omitted uses `Clock.currentTimeMillis`. */
   readonly now?: Effect.Effect<number> | undefined
   /**
-   * The browser gateway `mao serve` runs: one listener per open portal. `false` disables it (a CLI process mints no
+   * The browser gateway `notre serve` runs: one listener per open portal. `false` disables it (a CLI process mints no
    * gateway ticket); the runtime passes the served host so a phone or a guest can reach the listener.
    */
   readonly gateway?: { readonly bindHost?: string | undefined; readonly urlHost?: string | undefined } | false | undefined
@@ -301,12 +301,12 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
       // Attaching signs a relay channel as this installation; the key is the same one every other plugin signs with.
       const attachIdentity = options.identity ?? Option.getOrUndefined(yield* loadInstallationIdentity.pipe(Effect.provide(attachCrypto), Effect.option))
       /**
-       * The direct carriers this installation can dial with `mao portals attach` (`carrier-lan`, `carrier-iroh`), read per
+       * The direct carriers this installation can dial with `notre portals attach` (`carrier-lan`, `carrier-iroh`), read per
        * attach so enabling one applies to the next. Empty when no carrier plugin is part of this kernel: the attach then
        * takes the relay the link names, exactly as before.
        */
       /**
-       * The direct carriers this installation can dial with `mao portals attach` (`carrier-lan`, `carrier-iroh`), read per
+       * The direct carriers this installation can dial with `notre portals attach` (`carrier-lan`, `carrier-iroh`), read per
        * attach from the registry the composition root provides so enabling one applies to the next. `undefined` when no
        * carrier plugin is part of this kernel: the attach then takes the relay the link names, exactly as before.
        */
@@ -338,7 +338,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
             return yield* refused(
               'members-off',
               `${invocation.participant.id} is not this installation's owner, and membership is off`,
-              'Ask the installation owner to open the portal, or turn membership on with `mao orgs create <id>`.',
+              'Ask the installation owner to open the portal, or turn membership on with `notre orgs create <id>`.',
             )
           }
           return yield* kernel.invoke(threadsAccess, { thread }).pipe(
@@ -354,7 +354,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
                   return refused(
                     'members-off',
                     `membership is not answering, so nobody but the owner may open a portal`,
-                    'Retry; if it keeps failing, check that the members plugin is healthy (`mao doctor`).',
+                    'Retry; if it keeps failing, check that the members plugin is healthy (`notre doctor`).',
                   )
                 default:
                   return storeFailure(`the thread access could not be checked (${error._tag})`)
@@ -370,8 +370,8 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           if (held.includes(right)) return held
           const hint =
             right === 'manage'
-              ? `Ask a thread manager to do it, or have the thread shared with you: \`mao threads share ${thread} --with ${invocation.participant.id} --rights manage\`.`
-              : `Ask a thread manager to share the thread with you: \`mao threads share ${thread} --with ${invocation.participant.id} --rights read\`.`
+              ? `Ask a thread manager to do it, or have the thread shared with you: \`notre threads share ${thread} --with ${invocation.participant.id} --rights manage\`.`
+              : `Ask a thread manager to share the thread with you: \`notre threads share ${thread} --with ${invocation.participant.id} --rights read\`.`
           return yield* refused('forbidden', `${invocation.participant.id} needs the ${right} right on thread ${thread} to do this`, hint)
         })
 
@@ -389,14 +389,14 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
             return yield* refused(
               'invalid',
               'no port to open',
-              'Pass the dev server port (`mao portals open <thread> --port 5173`), or name a `process` whose exported port carries the portal.',
+              'Pass the dev server port (`notre portals open <thread> --port 5173`), or name a `process` whose exported port carries the portal.',
             )
           const loaded = yield* kernel.operations
           if (!loaded.some(operation => operation.id === processesList.id))
             return yield* refused(
               'invalid',
               `the process ${input.process} cannot be resolved: the processes plugin is not loaded`,
-              'Run `mao plugins enable processes`, or pass the port with `--port`.',
+              'Run `notre plugins enable processes`, or pass the port with `--port`.',
             )
           const processes = yield* kernel
             .invoke(processesList, {})
@@ -406,7 +406,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
             return yield* refused(
               'invalid',
               `no process ${input.process}`,
-              'List the processes with `mao processes list`, start it, or pass the port with `--port`.',
+              'List the processes with `notre processes list`, start it, or pass the port with `--port`.',
             )
           const named = Object.entries(found.ports).find(([name]) => name === input.portName) ?? Object.entries(found.ports)[0]
           if (named === undefined)
@@ -458,7 +458,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
             return yield* refused(
               'reserved',
               `port ${port} belongs to maocode's own server or transport`,
-              "Open the portal on the app's dev server port instead: `mao portals open <thread> --port <dev port>`.",
+              "Open the portal on the app's dev server port instead: `notre portals open <thread> --port <dev port>`.",
             )
           const ttlSeconds = input.ttlSeconds ?? settings.defaultTtlSeconds
           if (ttlSeconds > settings.maxTtlSeconds)
@@ -568,13 +568,13 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
                 refused(
                   'invalid',
                   `the runtime profile could not be read (${error._tag})`,
-                  'Retry; if it keeps failing, restart `mao serve` so the runtime plugin answers `runtime.info`, because a link minted by a process that cannot read it would be dead.',
+                  'Retry; if it keeps failing, restart `notre serve` so the runtime plugin answers `runtime.info`, because a link minted by a process that cannot read it would be dead.',
                 ),
               ),
             )
           const profile = typeof info === 'object' && info !== null && 'profile' in info ? info.profile : undefined
           if (profile === 'server') return
-          return yield* refused('invalid', `${what} only runs in \`mao serve\`, not in this command’s process`, hint)
+          return yield* refused('invalid', `${what} only runs in \`notre serve\`, not in this command’s process`, hint)
         })
 
       const ticket = (input: { readonly id: string }) =>
@@ -586,11 +586,11 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
             return yield* refused(
               'invalid',
               'the browser gateway is disabled on this installation',
-              'Open the portal over the relay instead: `mao portals link <id>` prints the link `mao portals attach` uses.',
+              'Open the portal over the relay instead: `notre portals link <id>` prints the link `notre portals attach` uses.',
             )
           yield* requireServingProcess(
             'the browser gateway',
-            'Start `mao serve` and open the portal from the web UI or an agent there (`mao portals ticket <id> --remote` from the CLI), or serve it on a paired installation with `mao portals attach <link>`.',
+            'Start `notre serve` and open the portal from the web UI or an agent there (`notre portals ticket <id> --remote` from the CLI), or serve it on a paired installation with `notre portals attach <link>`.',
           )
           const portal = yield* portalById(input.id, at)
           yield* requireRight(kernel, portal.thread, 'read')
@@ -613,7 +613,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
             return yield* new PortalRefused({
               reason: 'invalid',
               message: 'another installation cannot reach this one: the relay plugin is not loaded',
-              hint: 'Run `mao plugins enable relay` and set `relay.url`, then mint the link again. A browser viewer can use `mao portals ticket` instead.',
+              hint: 'Run `notre plugins enable relay` and set `relay.url`, then mint the link again. A browser viewer can use `notre portals ticket` instead.',
               needs: [relayNeed],
             })
           const status = yield* kernel
@@ -623,7 +623,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
                 refused(
                   'invalid',
                   `the relay status could not be read (${error._tag})`,
-                  'Retry; if it keeps failing, check that the relay plugin is healthy (`mao doctor`), then mint the link again.',
+                  'Retry; if it keeps failing, check that the relay plugin is healthy (`notre doctor`), then mint the link again.',
                 ),
               ),
             )
@@ -632,7 +632,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
             return yield* new PortalRefused({
               reason: 'invalid',
               message: 'another installation cannot reach this one: relay.url is not set',
-              hint: 'Set `relay.url` in the plugin config (`mao plugins configure relay`) and hold the connection with `mao serve`, then mint the link again.',
+              hint: 'Set `relay.url` in the plugin config (`notre plugins configure relay`) and hold the connection with `notre serve`, then mint the link again.',
               needs: [relayNeed],
             })
           return {
@@ -678,7 +678,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
             return yield* refused(
               'invalid',
               'no restore receipt can be checked: the processes plugin is not loaded',
-              'Enable it with `mao plugins enable processes`, restore the service with `processes.scratchRestore`, then move the route with its receipt.',
+              'Enable it with `notre plugins enable processes`, restore the service with `processes.scratchRestore`, then move the route with its receipt.',
             )
           const entries = yield* kernel
             .invoke(processesScratchList, {})
@@ -698,7 +698,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
             return yield* refused(
               'invalid',
               `the portal ${portal.id} moved while this call ran`,
-              'Read the portal again (`mao portals list <thread>`) and move the route from the generation it shows.',
+              'Read the portal again (`notre portals list <thread>`) and move the route from the generation it shows.',
             )
           yield* record({ portal: portal.id, thread: portal.thread, at, kind: 'moved', participant: invocation.participant.id, carrier: null })
           // The portal itself stays exactly as it was, gateway listener and browser sessions included: each request
@@ -736,7 +736,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
         if (error._tag === 'KernelNotReady')
           return new PortalChannelRefused({
             reason: error.message,
-            hint: 'Retry in a moment: `mao portals attach` reconnects once the installation is up.',
+            hint: 'Retry in a moment: `notre portals attach` reconnects once the installation is up.',
           })
         const refusal = carrierRefusal(error)
         return new PortalChannelRefused({ reason: refusal.message, hint: refusal.hint })
@@ -816,7 +816,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           if (portal.publicUrl !== undefined && portal.publicUrl !== null) return portal
           yield* requireServingProcess(
             'a public link',
-            'Start `mao serve` and publish from there, or from an agent in that server: a tunnel started by a one-shot command stops when the command exits.',
+            'Start `notre serve` and publish from there, or from an agent in that server: a tunnel started by a one-shot command stops when the command exits.',
           )
           const tunnel = yield* tunnels.start({
             portal: portal.id,
@@ -945,7 +945,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
                   refused(
                     'invalid',
                     'this installation has no key yet, so it cannot attach as a paired installation',
-                    'Run any maocode command once so the installation key is created, then retry `mao portals attach`.',
+                    'Run any maocode command once so the installation key is created, then retry `notre portals attach`.',
                   ),
                 )
               : attachPortal({ socket: webSocket, identity: attachIdentity, carriers: attachCarriers })(input).pipe(

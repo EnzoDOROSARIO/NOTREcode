@@ -21,7 +21,7 @@ import { ThemeCards } from '../src/web/views/theme-cards.ts'
 /**
  * The full-page setup flow (`?setup`, owner round 34 item 12; Raycast's and Linear's first run): the first-run card's
  * steps one per screen, with the page's welcome, theme and closing screens around them, a progress bar, Back, Skip and
- * the arrow keys. It reads and writes through the same `onboarding.*` steps as `mao setup`.
+ * the arrow keys. It reads and writes through the same `onboarding.*` steps as `notre setup`.
  */
 
 const step = (over: Partial<OnboardingStepStatus> & Pick<OnboardingStepStatus, 'plugin' | 'id' | 'title'>): OnboardingStepStatus => ({
@@ -185,7 +185,7 @@ describe('the setup page', () => {
     }),
   )
 
-  it.effect('scene: a step screen has one action: it runs the step with the answer, the call the card and mao setup make, then moves on', () =>
+  it.effect('scene: a step screen has one action: it runs the step with the answer, the call the card and notre setup make, then moves on', () =>
     Effect.gen(function* () {
       const s = yield* opened('harness/approvals')
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))

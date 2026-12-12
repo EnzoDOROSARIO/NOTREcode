@@ -78,7 +78,7 @@ export class AskSignOut extends Command.Service<AskSignOut>()('sessions-island/A
         askPerson<typeof SessionsMessage.Type>(dialogs, {
           plugin: 'web-auth',
           title: 'Sign out this device?',
-          body: 'Its next call is refused, and only a fresh `mao web login` link signs it back in.',
+          body: 'Its next call is refused, and only a fresh `notre web login` link signs it back in.',
           confirmLabel: 'Sign out',
           tone: 'danger',
           yes: SessionsMessage.SignOut({ id }),
@@ -214,7 +214,7 @@ export const SessionsNoDeps = SessionsDef.make({
               .attr('role', 'status')
               .class(settingsNote)
               .children(
-                'This device is signed out. This page shows the sign-in screen within five seconds; sign in again there, or mint a fresh link from the server’s terminal with mao web login.',
+                'This device is signed out. This page shows the sign-in screen within five seconds; sign in again there, or mint a fresh link from the server’s terminal with notre web login.',
               )
           : [],
         model.current === null

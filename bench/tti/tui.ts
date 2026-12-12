@@ -79,7 +79,7 @@ def gone(pids, seconds):
 
 def stop(pids):
     """SIGTERM every pid, then wait for the processes to leave: a daemon outliving killpg is the leak this closes. A
-    daemon holding a loaded project does not exit on a drain, so the same 5 s grace mao server stop uses, then SIGKILL."""
+    daemon holding a loaded project does not exit on a drain, so the same 5 s grace notre server stop uses, then SIGKILL."""
     for pid in pids:
         try:
             os.kill(pid, signal.SIGTERM)
@@ -98,7 +98,7 @@ for mode, cached in [(mode, cached) for mode in ('off', 'auto') for cached in (F
     load_before = os.getloadavg()[0]
     samples = []
     for index in range(runs):
-        with tempfile.TemporaryDirectory(prefix='mao-tti-') as root:
+        with tempfile.TemporaryDirectory(prefix='notre-tti-') as root:
             if cached:
                 os.makedirs(os.path.join(root, 'tui'), exist_ok=True)
                 with open(os.path.join(root, 'tui', 'first-frame.json'), 'w', encoding='utf-8') as handle:
@@ -155,11 +155,11 @@ for mode, cached in [(mode, cached) for mode in ('off', 'auto') for cached in (F
                 leftovers = [server for server in pids if alive(server)]
             samples.append({'firstFrameMs': round(first, 1), 'inputAcceptedMs': round(accepted, 1), 'servers': len(pids), 'leftovers': len(leftovers)})
             if leftovers:
-                failures.append('mao tui ' + mode + ' sample ' + str(index) + ' left ' + str(len(leftovers)) + ' server process(es) running after the sample (pids ' + ', '.join(str(server) for server in leftovers) + ')')
+                failures.append('notre tui ' + mode + ' sample ' + str(index) + ' left ' + str(len(leftovers)) + ' server process(es) running after the sample (pids ' + ', '.join(str(server) for server in leftovers) + ')')
             if cached and CACHED_TITLE.encode() not in output:
-                failures.append('mao tui ' + mode + ' cached sample ' + str(index) + ' painted none of the three cached threads: ' + entry + ' does not paint <home>/tui/first-frame.json before it boots (apps/tui/src/app/first-frame.ts, apps/tui/src/main.ts)')
+                failures.append('notre tui ' + mode + ' cached sample ' + str(index) + ' painted none of the three cached threads: ' + entry + ' does not paint <home>/tui/first-frame.json before it boots (apps/tui/src/app/first-frame.ts, apps/tui/src/main.ts)')
     load_after = os.getloadavg()[0]
-    print(json.dumps({'surface': 'mao tui', 'entry': entry, 'mode': mode, 'cached': cached, 'samples': samples, 'median': {'firstFrameMs': round(statistics.median(sample['firstFrameMs'] for sample in samples), 1), 'inputAcceptedMs': round(statistics.median(sample['inputAcceptedMs'] for sample in samples), 1)}, 'load': [round(load_before, 2), round(load_after, 2)]}), flush=True)
+    print(json.dumps({'surface': 'notre tui', 'entry': entry, 'mode': mode, 'cached': cached, 'samples': samples, 'median': {'firstFrameMs': round(statistics.median(sample['firstFrameMs'] for sample in samples), 1), 'inputAcceptedMs': round(statistics.median(sample['inputAcceptedMs'] for sample in samples), 1)}, 'load': [round(load_before, 2), round(load_after, 2)]}), flush=True)
 
 for failure in failures:
     print('row failed: ' + failure, file=sys.stderr, flush=True)

@@ -10,12 +10,12 @@ import { cliErrors, type CliFailure } from './errors.ts'
  * it, so this module imports none of them. `./remote.ts` resolves the installation's own server and calls through here.
  */
 
-/** Where a local CLI command reaches the installation's running `mao serve`, and the token it authenticates with. */
+/** Where a local CLI command reaches the installation's running `notre serve`, and the token it authenticates with. */
 export interface ServerTarget {
   readonly url: string
   readonly token: string
   /**
-   * The name `mao servers add` paired it under, when a pairing resolved the address: the server is another machine, so
+   * The name `notre servers add` paired it under, when a pairing resolved the address: the server is another machine, so
    * a failure names the pairing the reader can repair rather than "the installation's server".
    */
   readonly server?: string
@@ -25,7 +25,7 @@ export interface ServerTarget {
    */
   readonly client: ClientInfo
   /**
-   * Where `url` came from: a flag the caller passed, the address this home's running `mao serve` recorded, or the
+   * Where `url` came from: a flag the caller passed, the address this home's running `notre serve` recorded, or the
    * configured `server.host:server.port`. A failure names the source, so a reader knows whether to start the server,
    * pass the printed address, or look at another installation entirely. Absent on a target a thin client already holds.
    */
@@ -47,24 +47,24 @@ const encodeClient = Schema.encodeSync(Schema.fromJsonString(ClientInfo))
  * one is another machine, so its name and the pairing commands that repair it are the only useful next step (QA remote
  * 2026-12-01: the paired case said "the installation's server … or pass --url", a flag no command takes). An address
  * that came from `server.host:server.port` says so: on a fleet host another installation's server may answer there, and
- * the fix is the address a `mao serve --port 0` printed, not a setting this reader never chose.
+ * the fix is the address a `notre serve --port 0` printed, not a setting this reader never chose.
  */
 const unreachable = (target: ServerTarget) => (error: { readonly message: string }) => {
   if (target.server !== undefined)
     return cliErrors.failure(
       `could not reach the paired server ${target.server} at ${target.url}: ${error.message}`,
-      `Check that \`mao serve\` is running there and still bound to that address: \`mao servers list\` shows every pairing, and \`mao servers add ${target.server} <url> --replace\` points this one at a new address once its \`mao web login\` prints a code. This machine cannot start it.`,
+      `Check that \`notre serve\` is running there and still bound to that address: \`notre servers list\` shows every pairing, and \`notre servers add ${target.server} <url> --replace\` points this one at a new address once its \`notre web login\` prints a code. This machine cannot start it.`,
       'server_unreachable',
     )
   if (target.addressFrom === 'config')
     return cliErrors.failure(
-      `could not reach the installation's server at ${target.url} (server.host:server.port; no running mao serve of ${target.home ?? 'this installation'} recorded another address): ${error.message}`,
-      'Start it with `mao serve`, or pass the address a `mao serve --port 0` printed with --remote-url <address> (--server <name> for a paired one).',
+      `could not reach the installation's server at ${target.url} (server.host:server.port; no running notre serve of ${target.home ?? 'this installation'} recorded another address): ${error.message}`,
+      'Start it with `notre serve`, or pass the address a `notre serve --port 0` printed with --remote-url <address> (--server <name> for a paired one).',
       'server_unreachable',
     )
   return cliErrors.failure(
     `could not reach the installation's server at ${target.url}: ${error.message}`,
-    'Start it with `mao serve` on that address (config server.host/server.port).',
+    'Start it with `notre serve` on that address (config server.host/server.port).',
     'server_unreachable',
   )
 }
@@ -73,7 +73,11 @@ const unreachable = (target: ServerTarget) => (error: { readonly message: string
 const toJson = (operationId: string, value: unknown): Effect.Effect<Schema.Json, CliFailure> =>
   Schema.decodeUnknownEffect(Schema.Json)(value).pipe(
     Effect.mapError(error =>
-      cliErrors.failure(`${operationId} input is not JSON: ${error.message}`, `Check the value against \`mao ops describe ${operationId}\`.`, 'invalid_value'),
+      cliErrors.failure(
+        `${operationId} input is not JSON: ${error.message}`,
+        `Check the value against \`notre ops describe ${operationId}\`.`,
+        'invalid_value',
+      ),
     ),
   )
 
@@ -104,7 +108,7 @@ const post = (target: ServerTarget, operationId: string, input: Schema.Json): Ef
     return yield* Effect.fail(
       cliErrors.failure(
         `${operationId} failed with HTTP ${response.status}: ${JSON.stringify(body).slice(0, 300)}`,
-        'The server and this command must run the same version; restart `mao serve` and retry.',
+        'The server and this command must run the same version; restart `notre serve` and retry.',
       ),
     )
   }).pipe(Effect.provide(FetchHttpClient.layer))
@@ -127,7 +131,7 @@ export const invokeServer = <O, I>(
   input: I,
   /**
    * How a wire failure renders. A generated command or a caller-less handler names what failed without the operation id
-   * (`ThreadNotFound (thread nope)`); `ops run` and `mao tool` keep the id they were told to call (`renderWireError`),
+   * (`ThreadNotFound (thread nope)`); `ops run` and `notre tool` keep the id they were told to call (`renderWireError`),
    * exactly as their local call does.
    */
   options: { readonly renderError?: (error: WireError) => CliFailure } = {},
@@ -139,7 +143,7 @@ export const invokeServer = <O, I>(
         Effect.mapError(error =>
           cliErrors.failure(
             `${operation.id} answered a value this CLI cannot decode: ${error.message}`,
-            'The server and this command must run the same version; restart `mao serve` and retry.',
+            'The server and this command must run the same version; restart `notre serve` and retry.',
           ),
         ),
       ),

@@ -281,7 +281,7 @@ const decideView = CompositionsDef.fragment((h, model: CompositionsModel, propos
     : h.p
         .attr('data-decide-note', proposal.id)
         .class(styles.note)
-        .children(`Only a person may decide this: this session acts as an agent. Run \`mao compositions approve ${proposal.id} --yes\` on the host.`),
+        .children(`Only a person may decide this: this session acts as an agent. Run \`notre compositions approve ${proposal.id} --yes\` on the host.`),
 )
 
 /** One proposal: its status and reason, its field diff and re-planned operations, and the decision when it is open. */
@@ -455,7 +455,7 @@ export const CompositionsNoDeps = CompositionsDef.make({
                     PanelParts.empty(h, {
                       icon: panelIcons.list,
                       title: 'No proposal yet',
-                      text: 'Ask the agent for a change to how the pieces are composed, or propose one from a terminal with mao compositions propose.',
+                      text: 'Ask the agent for a change to how the pieces are composed, or propose one from a terminal with notre compositions propose.',
                     }),
                   )
                 : []

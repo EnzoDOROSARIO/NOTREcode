@@ -40,7 +40,7 @@ export const PluginRequires = Schema.Struct({
 })
 export type PluginRequires = typeof PluginRequires.Type
 
-/** One unmet requirement, as `mao doctor` and `plugins list` list it: what was wanted, what was found, and the fix. */
+/** One unmet requirement, as `notre doctor` and `plugins list` list it: what was wanted, what was found, and the fix. */
 export const UnmetRequirement = Schema.Struct({
   kind: Schema.Literals(['binary', 'package']),
   name: Schema.String,

@@ -6,8 +6,8 @@ import { makeNodeHttpServer } from '../src/node-server.ts'
 
 /**
  * Node's `close` ends only the connections idle when it is called and waits on every other one until its client drops
- * it. An interrupted `mao status --server` left both kinds behind -- connections undici had dialed but never sent a
- * request on, and the keep-alive connection of an answer still in flight -- and an in-process `mao serve` took the 4 s
+ * it. An interrupted `notre status --server` left both kinds behind -- connections undici had dialed but never sent a
+ * request on, and the keep-alive connection of an answer still in flight -- and an in-process `notre serve` took the 4 s
  * undici idles a socket to stop, past a 2 s hook. A stopping server waits on the requests it answers, never on a client.
  */
 describe('a Node server stopping with a request in flight', () => {

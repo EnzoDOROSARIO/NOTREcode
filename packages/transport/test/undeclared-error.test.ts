@@ -36,7 +36,7 @@ describe('an error the operation declares no Schema for', () => {
         assert.strictEqual(same._tag, 'ProtocolError')
         assert.include(same.message, 'the store is closed', 'the server error is in the message, not swallowed')
         assert.notInclude(same.hint ?? '', 'upgrade', 'matching contract fingerprints rule a version mismatch out')
-        assert.include(same.hint ?? '', 'mao traces list --operation notes.get --errors', 'the hint says where the failure is recorded')
+        assert.include(same.hint ?? '', 'notre traces list --operation notes.get --errors', 'the hint says where the failure is recorded')
 
         // A version-1 server sends no fingerprints: the client cannot tell, so a mismatch stays a possible cause.
         const legacy = yield* connect(server.wsUrl, { token: 'alice-token', protocol: { min: 1, max: 1 } })

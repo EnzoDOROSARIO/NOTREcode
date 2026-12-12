@@ -255,7 +255,7 @@ describe('web.search', () => {
       assert(missing._tag === 'WebSearchUnavailable')
       assert.strictEqual(missing.message, 'no web search provider is configured')
       assert.include(missing.hint, 'secret:BRAVE')
-      assert.include(missing.hint, 'mao web providers')
+      assert.include(missing.hint, 'notre web providers')
       assert.include(missing.hint, 'web-tools.search')
       assert.notInclude(missing.hint, 'config.json')
       const listed = yield* kernel.invoke(webProviders, {})

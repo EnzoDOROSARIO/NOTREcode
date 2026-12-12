@@ -88,8 +88,8 @@ ${options.description}
 Scaffolded by \`plugins.create\`. Operations: \`${options.operation}\` (\`src/contract.ts\`, implemented in \`src/impl.ts\`, wired in \`src/plugin.ts\`).
 
 1. Test: \`vitest run --root .\` (the scaffold linked \`node_modules\` to the maocode it was created with).
-2. Activate: \`mao plugins install <this directory>\` (isolated with what the manifest declares; add \`--grant trusted\` to run it in-process); after an edit, \`mao plugins update ${options.id}\`.
-3. Try it: \`mao ops run ${options.operation} '{"name":"Ada"}'\`.
+2. Activate: \`notre plugins install <this directory>\` (isolated with what the manifest declares; add \`--grant trusted\` to run it in-process); after an edit, \`notre plugins update ${options.id}\`.
+3. Try it: \`notre ops run ${options.operation} '{"name":"Ada"}'\`.
 `,
   }
 }
@@ -187,7 +187,7 @@ export const scaffold = Effect.fn('plugin scaffold')(function* (options: {
   if (existing.length > 0)
     return yield* failed(
       `${directory} already exists and is not empty`,
-      `Pick another id or pass an empty \`directory\`; to reload an existing plugin after editing it, run \`mao plugins update ${input.id}\`.`,
+      `Pick another id or pass an empty \`directory\`; to reload an existing plugin after editing it, run \`notre plugins update ${input.id}\`.`,
     )
   const provider = input.template === 'provider'
   const operation = provider ? providerTemplateOperation(input.id) : (input.operation ?? `${input.id}.hello`)

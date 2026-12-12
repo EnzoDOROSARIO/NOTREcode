@@ -46,7 +46,7 @@ const databaseFile = Effect.gen(function* () {
 
 /**
  * The app a portal carries. It answers with a counter it keeps in `data/counter` beside its cwd — the declared data of a
- * move — and, once it is started for a move epoch (`MAO_SCRATCH_EPOCH`), it refuses any request that carries another
+ * move — and, once it is started for a move epoch (`NOTRE_SCRATCH_EPOCH`), it refuses any request that carries another
  * epoch: that is what makes a stale route a refusal instead of a wrong answer.
  */
 const appSource = `
@@ -60,13 +60,13 @@ const program = Effect.gen(function* () {
   const path = yield* Path.Path
   const port = Number(process.env['NOTRECODE_PORT_HTTP'])
   // Only a service started for a move is fenced; the one that ran before the move answers any epoch.
-  const epoch = process.env['MAO_SCRATCH_EPOCH'] ?? ''
+  const epoch = process.env['NOTRE_SCRATCH_EPOCH'] ?? ''
   const counter = path.join(process.cwd(), 'data', 'counter')
   const server = yield* makeNodeHttpServer({ port, host: '127.0.0.1' })
   yield* server.serve(
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
-      const saw = request.headers['x-mao-portal-epoch'] ?? null
+      const saw = request.headers['x-notre-portal-epoch'] ?? null
       if (epoch !== '' && saw !== epoch) return HttpServerResponse.text(JSON.stringify({ refused: 'stale epoch', saw, epoch }), { status: 403 })
       const previous = Number((yield* fs.readFileString(counter).pipe(Effect.orElseSucceed(() => '0'))).trim()) || 0
       const count = previous + 1
@@ -133,7 +133,7 @@ const AppAnswer = Schema.Struct({
 const decodeAnswer = Schema.decodeUnknownSync(AppAnswer)
 
 const cookieOf = (response: Response) => {
-  const header = response.headers.getSetCookie().find(value => value.startsWith('mao_portal_'))
+  const header = response.headers.getSetCookie().find(value => value.startsWith('notre_portal_'))
   assert.isDefined(header, 'the ticket exchange sets the portal cookie')
   return header.split(';')[0] ?? ''
 }
@@ -257,7 +257,7 @@ describe('a portal follows the service it carries', () => {
         name: 'counter',
         kind: 'restartable',
         data: ['data'],
-        recipe: { command, env: { MAO_SCRATCH_EPOCH: 'move-1' }, readiness: { port: 'http', withinMs: 20_000 } },
+        recipe: { command, env: { NOTRE_SCRATCH_EPOCH: 'move-1' }, readiness: { port: 'http', withinMs: 20_000 } },
       })
       const parked = yield* kernel.invoke(processesScratchPark, { name: 'counter', epoch: 'move-1' })
       assert.isTrue(parked.stopped, 'a park leaves nothing of the process group running')
@@ -298,7 +298,7 @@ describe('a portal follows the service it carries', () => {
       assert.strictEqual(body.saw, 'move-1', 'the gateway names the move epoch it forwarded under')
 
       // The worker there is fenced to its own epoch: a request that still names the earlier route is refused.
-      const stale = yield* Effect.promise(() => fetch(`http://127.0.0.1:${portB}/`, { headers: { 'x-mao-portal-epoch': '' } }))
+      const stale = yield* Effect.promise(() => fetch(`http://127.0.0.1:${portB}/`, { headers: { 'x-notre-portal-epoch': '' } }))
       assert.strictEqual(stale.status, 403)
       assert.strictEqual(decodeAnswer(yield* Effect.promise(() => stale.json())).refused, 'stale epoch')
 
@@ -351,7 +351,7 @@ describe('a portal follows the service it carries', () => {
         // A recipe that starts and never listens: the restore must stop it and report the blocker, not a move.
         recipe: {
           command: `'${globalThis.process.execPath}' -e "setTimeout(() => {}, 60000)"`,
-          env: { MAO_SCRATCH_EPOCH: 'move-2' },
+          env: { NOTRE_SCRATCH_EPOCH: 'move-2' },
           readiness: { port: 'http', withinMs: 1_000 },
         },
       })
@@ -377,7 +377,7 @@ describe('a portal follows the service it carries', () => {
         name: 'opaque',
         kind: 'restartable',
         data: ['data'],
-        recipe: { command, env: { MAO_SCRATCH_EPOCH: 'move-2' }, readiness: { port: 'http', withinMs: 20_000 } },
+        recipe: { command, env: { NOTRE_SCRATCH_EPOCH: 'move-2' }, readiness: { port: 'http', withinMs: 20_000 } },
       })
       const ready = yield* kernel.invoke(processesScratchRestore, { name: 'opaque', epoch: 'move-2', root: appA, ports: { http: portB } })
       assert.strictEqual(ready.port, portB)

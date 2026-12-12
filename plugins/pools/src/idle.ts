@@ -88,7 +88,7 @@ export class IdleSharing {
           reason === 'owner-running'
             ? `${options.pool} is idle-only and its owner is running ${host.ownerRuns} on this machine`
             : `${options.pool} is idle-only and this machine's load is ${host.load.toFixed(2)} per core (threshold ${threshold})`,
-        hint: `Wait for the owner's work to finish and take a lease again (\`mao pools lease ${options.pool}\`), or lease another offer (\`mao pools offers ${options.pool}\`).`,
+        hint: `Wait for the owner's work to finish and take a lease again (\`notre pools lease ${options.pool}\`), or lease another offer (\`notre pools offers ${options.pool}\`).`,
       }
     })
 
@@ -122,7 +122,7 @@ export class IdleSharing {
       notice: {
         holder: request.lease.holder,
         message: `${request.lease.pool} took ${request.lease.offer} back: its owner started a run on the machine`,
-        hint: `Requeue once the owner's run ends: \`mao pools lease ${request.lease.pool}\` takes an offer again, and nothing was charged for this preemption.`,
+        hint: `Requeue once the owner's run ends: \`notre pools lease ${request.lease.pool}\` takes an offer again, and nothing was charged for this preemption.`,
       },
     }
   }

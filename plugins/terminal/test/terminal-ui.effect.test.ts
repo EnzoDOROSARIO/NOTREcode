@@ -116,13 +116,13 @@ describe('the terminal panel', () => {
       s.resolve(
         OpenTerminal,
         TerminalMessage.Failed({
-          message: 'only the owner of this installation can use its terminals — Open the page as the owner (`mao serve` prints the owner’s link).',
+          message: 'only the owner of this installation can use its terminals — Open the page as the owner (`notre serve` prints the owner’s link).',
           outdated: false,
         }),
       )
         .expect(Locator.text('Only the owner of this installation can use its terminals'))
         .toExist()
-        .expect(Locator.text('Open the page as the owner (mao serve prints the owner’s link).'))
+        .expect(Locator.text('Open the page as the owner (notre serve prints the owner’s link).'))
         .toExist()
         // A refused terminal is settled: nothing still says it is opening.
         .expect(Locator.attr('aria-busy', 'true'))

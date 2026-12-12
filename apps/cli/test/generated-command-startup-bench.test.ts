@@ -32,7 +32,7 @@ const verbose = (label: string) => `#!/bin/sh\necho "${label}: a generated table
 
 /** Prints the opt-in boot table on stderr only when `NOTRECODE_BOOT_TRACE=1`, like the real bundle (`start.ts`). */
 const traced = (label: string) =>
-  `#!/bin/sh\nif [ -n "\${NOTRECODE_BOOT_TRACE:-}" ]; then echo "mao boot phases (ms) · NOTRECODE_BOOT_TRACE=1" >&2; fi\necho "${label}: a generated table of 351 rows"\n`
+  `#!/bin/sh\nif [ -n "\${NOTRECODE_BOOT_TRACE:-}" ]; then echo "notre boot phases (ms) · NOTRECODE_BOOT_TRACE=1" >&2; fi\necho "${label}: a generated table of 351 rows"\n`
 
 const nodeScript = (label: string) => `console.log(${JSON.stringify(`${label}: a generated table of 351 rows`)})\n`
 
@@ -57,10 +57,10 @@ const fixture = (
         if (mode !== undefined) yield* fs.chmod(file, mode)
         return file
       })
-    const nodeA = yield* write('mao-a.mjs', nodeScript('A'))
-    const nodeB = yield* write('mao-b.mjs', nodeScript('B').replace('351 rows', 'no rows'))
-    const bunA = yield* write('mao-bun-a', executable('A'), 0o755)
-    const bunB = yield* write('mao-bun-b', executable('B').replace('351 rows', 'no rows'), 0o755)
+    const nodeA = yield* write('notre-a.mjs', nodeScript('A'))
+    const nodeB = yield* write('notre-b.mjs', nodeScript('B').replace('351 rows', 'no rows'))
+    const bunA = yield* write('notre-bun-a', executable('A'), 0o755)
+    const bunB = yield* write('notre-bun-b', executable('B').replace('351 rows', 'no rows'), 0o755)
     const plan = yield* Result.match(
       parsePlan(['--node-a', nodeA, '--node-b', nodeB, '--bun-a', bunA, '--bun-b', bunB, '--runs', String(options.pairs ?? 1)]),
       {
@@ -117,20 +117,20 @@ describe('the generated-command startup bench', () => {
     const plan = Result.getOrThrow(
       parsePlan([
         '--node-a',
-        'dist-a/mao.mjs',
+        'dist-a/notre.mjs',
         '--node-b',
-        'dist-b/mao.mjs',
+        'dist-b/notre.mjs',
         '--bun-a',
-        'dist-a/mao-bun',
+        'dist-a/notre-bun',
         '--bun-b',
-        'dist-b/mao-bun',
+        'dist-b/notre-bun',
         '--runs',
         '15',
         '--boot-trace',
       ]),
     )
-    assert.deepStrictEqual(plan.artifacts.node, { a: 'dist-a/mao.mjs', b: 'dist-b/mao.mjs' })
-    assert.deepStrictEqual(plan.artifacts.bun, { a: 'dist-a/mao-bun', b: 'dist-b/mao-bun' })
+    assert.deepStrictEqual(plan.artifacts.node, { a: 'dist-a/notre.mjs', b: 'dist-b/notre.mjs' })
+    assert.deepStrictEqual(plan.artifacts.bun, { a: 'dist-a/notre-bun', b: 'dist-b/notre-bun' })
     assert.strictEqual(plan.pairs, 15)
     assert.strictEqual(plan.bootTrace, true)
 
@@ -228,12 +228,12 @@ describe('the generated-command startup bench', () => {
   /** The two artifact shapes: a Node bundle is a file the runtime starts, a Bun artifact is the executable itself. */
   it('asks each runtime for the one invocation its artifact needs', () => {
     const plan = Result.getOrThrow(
-      parsePlan(['--node-a', 'normal/mao.mjs', '--node-b', 'none/mao.mjs', '--bun-a', 'normal/mao-bun', '--bun-b', 'none/mao-bun']),
+      parsePlan(['--node-a', 'normal/notre.mjs', '--node-b', 'none/notre.mjs', '--bun-a', 'normal/notre-bun', '--bun-b', 'none/notre-bun']),
     )
     const help = cellOf({ runtime: 'node', workload: '--help', order: 'a-first' })
-    assert.deepStrictEqual(invocationOf(plan, help, 'a'), { command: 'node', args: ['normal/mao.mjs', '--help'] })
+    assert.deepStrictEqual(invocationOf(plan, help, 'a'), { command: 'node', args: ['normal/notre.mjs', '--help'] })
     assert.deepStrictEqual(invocationOf(plan, { ...help, runtime: 'bun' }, 'b'), {
-      command: 'none/mao-bun',
+      command: 'none/notre-bun',
       args: ['--help'],
     })
   })

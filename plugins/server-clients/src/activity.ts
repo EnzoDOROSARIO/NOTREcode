@@ -26,7 +26,7 @@ const sessionEntry = (session: HistorySession): ActivityEntry => ({
   ].join(' · '),
   thread: null,
   project: null,
-  inspect: 'mao server history',
+  inspect: 'notre server history',
 })
 
 const scanSessions = (input: typeof activityScan.input.Type) =>

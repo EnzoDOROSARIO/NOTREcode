@@ -20,7 +20,7 @@ import { PromptMutation, promptsList, promptsRemove, promptsSave, SavedPrompt } 
  * matcher ranks, the text of one prompt, a Copy, the form that saves a new one and a Remove that asks first.
  *
  * An Effect UI island (`effect-ui/island.ts`), contributed by the plugin's own `ui-metadata.ts`: every read and write is
- * one of the plugin's operations, so a person, an agent and `mao tool prompts.*` work on the same rows.
+ * one of the plugin's operations, so a person, an agent and `notre tool prompts.*` work on the same rows.
  *
  * Three rules this view keeps, because a prompt is text a person will paste into a composer:
  *

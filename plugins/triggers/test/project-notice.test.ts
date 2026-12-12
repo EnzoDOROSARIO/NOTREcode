@@ -32,7 +32,7 @@ describe('the untrusted-project trigger notice', () => {
         assert.isTrue(Option.isSome(first), 'the untrusted project is reported')
         const notice = Option.getOrThrow(first)
         assert.include(notice.line, noticeOf)
-        assert.include(notice.line, 'mao trust')
+        assert.include(notice.line, 'notre trust')
         assert.strictEqual(notice.line.split('\n').length, 1, 'one line: what did not load, then the command that loads it')
         assert.notInclude(notice.line, 'WARN')
         assert.isTrue(notice.id.endsWith(dirs.dir), `the id names the project it is remembered by, got ${notice.id}`)

@@ -90,7 +90,7 @@ export class ArtifactIdInvalid extends Schema.TaggedError<ArtifactIdInvalid>()('
 }) {}
 
 const ArtifactAddress = Schema.String.annotate({
-  description: 'The full artifact id, or any unique prefix of at least 8 characters that `mao artifacts list` prints.',
+  description: 'The full artifact id, or any unique prefix of at least 8 characters that `notre artifacts list` prints.',
 })
 
 /** Exactly one source: a file path on the server, an http(s) URL the server fetches, base64 (or a data: URL), or text. */
@@ -119,7 +119,7 @@ export const artifactsPut = defineOperation({
   id: 'artifacts.put',
   kind: 'mutation',
   description:
-    'Store a file as a content-addressed artifact from exactly one of `path` (read on the server; refused for remote callers, and limited to the workspace for agents), `url` (fetched by the server; public addresses only), `base64` or `text`; returns its id and `artifact:` URI. Storing the same bytes again returns the same artifact. To show the user instead of telling them — charts, mockups, tables, diagrams — store `text` with `mediaType: "text/html"` (self-contained: inline every style, script and image as data:, no network) and `thread`: the web timeline draws it as a sandboxed card whose CSS can read the page theme as `--mao-color-bg`, `--mao-color-bg-raised`, `--mao-color-bg-muted`, `--mao-color-fg`, `--mao-color-fg-muted`, `--mao-color-border`, `--mao-color-border-strong`, `--mao-color-accent`, `--mao-color-accent-subtle`, `--mao-color-success`, `--mao-color-warning`, `--mao-color-danger`, `--mao-font-sans` and `--mao-font-mono`; leave the page background to the theme. `"text/vnd.mermaid"` draws a diagram instead. Runs only when the user asked, to show the user a page or diagram that explains the work, or to keep a file a tool produced (a screenshot).',
+    'Store a file as a content-addressed artifact from exactly one of `path` (read on the server; refused for remote callers, and limited to the workspace for agents), `url` (fetched by the server; public addresses only), `base64` or `text`; returns its id and `artifact:` URI. Storing the same bytes again returns the same artifact. To show the user instead of telling them — charts, mockups, tables, diagrams — store `text` with `mediaType: "text/html"` (self-contained: inline every style, script and image as data:, no network) and `thread`: the web timeline draws it as a sandboxed card whose CSS can read the page theme as `--notre-color-bg`, `--notre-color-bg-raised`, `--notre-color-bg-muted`, `--notre-color-fg`, `--notre-color-fg-muted`, `--notre-color-border`, `--notre-color-border-strong`, `--notre-color-accent`, `--notre-color-accent-subtle`, `--notre-color-success`, `--notre-color-warning`, `--notre-color-danger`, `--notre-font-sans` and `--notre-font-mono`; leave the page background to the theme. `"text/vnd.mermaid"` draws a diagram instead. Runs only when the user asked, to show the user a page or diagram that explains the work, or to keep a file a tool produced (a screenshot).',
   input: ArtifactPutInput,
   output: Artifact,
   error: Schema.Union([ArtifactRejected, ArtifactStorageFailure]),
@@ -274,7 +274,7 @@ export const MediaItem = Schema.Struct({
 export type MediaItem = typeof MediaItem.Type
 
 export const MediaInput = Schema.Struct({
-  thread: Schema.optionalKey(Schema.String).annotate({ description: 'One thread id, as `mao threads list` prints it; omit for every thread.' }),
+  thread: Schema.optionalKey(Schema.String).annotate({ description: 'One thread id, as `notre threads list` prints it; omit for every thread.' }),
   kinds: Schema.optionalKey(Schema.Array(MediaKind)).annotate({ description: 'Keep only these kinds: image, screenshot, card, file. Omit for all.' }),
   sender: Schema.optionalKey(MediaSender).annotate({ description: 'Keep only what people (`person`) or agents (`agent`) sent. Omit for both.' }),
   limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2000 }))).annotate({

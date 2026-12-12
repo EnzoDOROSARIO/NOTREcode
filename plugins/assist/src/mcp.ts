@@ -6,7 +6,7 @@ import type { AssistTool } from './contracts.ts'
 import type { AssistSessionRecord } from './sessions.ts'
 
 /**
- * `mao assist mcp <session>`: the host's granted operations as an MCP server on stdin/stdout, so the helper's own agent
+ * `notre assist mcp <session>`: the host's granted operations as an MCP server on stdin/stdout, so the helper's own agent
  * (maocode, Claude Code, Codex, anything that speaks MCP) can use the tools of the machine being helped.
  *
  * The list is exactly the delivery's: the bridge never reads the helper's own registry, so a tool the host did not grant
@@ -30,7 +30,7 @@ const described = (error: WireError | ClientError): string => {
     case 'PlanDrift':
       return 'the host changed while this call was pinned; call the tool again'
     case 'Unauthenticated':
-      return `the host refused this session: ${error.reason}. The session ended or was revoked; run \`mao assist\` again for a new one`
+      return `the host refused this session: ${error.reason}. The session ended or was revoked; run \`notre assist\` again for a new one`
     case 'Disconnected':
       return 'the connection to the host dropped; call the tool again'
     case 'ProtocolError':
@@ -75,7 +75,7 @@ const mcpTool = (tool: AssistTool) => {
 }
 
 const serverInfo = {
-  name: 'mao-assist',
+  name: 'notre-assist',
   version: '0.1.0',
   instructions:
     "The operations the host of this help session granted. Reads run on the host and are logged there; every change asks the host first. The list is the host's grant, never more.",

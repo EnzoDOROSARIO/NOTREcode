@@ -122,7 +122,7 @@ describe('the pairing screen', () => {
         yield* term.type('/pairing')
         yield* term.press('return')
         const opened = yield* frameMatching(frames, answered, 'the pairing screen')
-        assert.strictEqual(opened.model.overlay._tag, 'Screen', '`/pairing` opens the screen (`mao pairing requests` is the same read)')
+        assert.strictEqual(opened.model.overlay._tag, 'Screen', '`/pairing` opens the screen (`notre pairing requests` is the same read)')
         assert.include(opened.text, 'Pairing · waiting for you · 4', 'the requests come first, with every row counted')
         assert.include(opened.text, '› ● Ada', 'the joiner reading out a code comes first')
         assert.include(opened.text, 'code · match code K7QM-2XFD', 'the code the person compares is on the row')
@@ -196,7 +196,7 @@ describe('the pairing screen', () => {
         )
         assert.include(denied.text, 'Pairing · waiting for you · 3', 'the empty row plus the two methods left')
         assert.include(denied.text, 'No pairing request is waiting', 'with none left the screen names the one command that makes one')
-        assert.include(denied.text, 'mao pairing offer code')
+        assert.include(denied.text, 'notre pairing offer code')
         yield* snapshot('pairing-empty', denied)
 
         // A method row is not a request: answering it names the row to pick instead of sending a call.

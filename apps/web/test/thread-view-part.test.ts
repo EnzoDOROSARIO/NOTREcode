@@ -419,7 +419,7 @@ describe('thread view author names', () => {
     })
     const agent = send(guest.model, {
       _tag: 'ReceivedNames',
-      profiles: [{ participant: 'agent:default', name: 'Mao', kind: 'agent', initials: 'M', color: 'green' }],
+      profiles: [{ participant: 'agent:default', name: 'Notre', kind: 'agent', initials: 'M', color: 'green' }],
     })
     assert.deepStrictEqual(Object.keys(agent.model.names).sort(), ['agent:default', 'guest:inv_abc:1'], 'each line keeps the name its author was given')
     assert.strictEqual(agent.model.names['guest:inv_abc:1']?.name, 'Bea')

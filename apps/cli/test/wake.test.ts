@@ -13,7 +13,7 @@ const linesOf = (text: string) => text.split('\n').filter(line => line !== '')
 /** Lines a person's 80-cell terminal has to wrap or cut, because the command laid them out wider than it has. */
 const overWide = (text: string) => linesOf(text).filter(line => presentation.cellWidth(line) > 80)
 
-describe('mao wake / mao triggers', () => {
+describe('notre wake / notre triggers', () => {
   it.live(
     'wake a thread on a timer, a PR, a script and a webhook; list, dry-run, fire, run and read the history',
     () =>
@@ -22,53 +22,53 @@ describe('mao wake / mao triggers', () => {
         yield* dir.writeFile(`${dir.root}/script.json`, modelScript)
         const env = { NOTRECODE_SCRIPTED_MODEL: `${dir.root}/script.json`, NOTRECODE_SECRET_GH_HOOK: 'unused-in-this-test' }
         const transcript: Array<string> = []
-        const mao = (...args: ReadonlyArray<string>) =>
+        const notre = (...args: ReadonlyArray<string>) =>
           Effect.tap(runCliIn({ home: dir.home, project: dir.project, args, env }), result =>
             Effect.sync(() =>
               transcript.push(
-                `$ mao ${args.map(arg => (/\s/.test(arg) ? `'${arg}'` : arg)).join(' ')}\n${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n`}`,
+                `$ notre ${args.map(arg => (/\s/.test(arg) ? `'${arg}'` : arg)).join(' ')}\n${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n`}`,
               ),
             ),
           )
 
-        const created = yield* mao('threads', 'new', 'deploy watch')
+        const created = yield* notre('threads', 'new', 'deploy watch')
         assert.isTrue(created.success, created.output)
         const thread = /[0-9a-f-]{36}/.exec(created.stdout)?.[0] ?? ''
 
-        const timer = yield* mao('wake', thread, 'on', 'timer', '30m', '--message', 'Check the deploy.')
+        const timer = yield* notre('wake', thread, 'on', 'timer', '30m', '--message', 'Check the deploy.')
         assert.isTrue(timer.success, timer.output)
         assert.match(timer.stdout, /^✓ created trigger trg_\w+$/m)
         assert.match(timer.stdout, /^source\s+timer · after 30 minutes \(once\)$/m)
         assert.match(timer.stdout, new RegExp(`^wakes\\s+${thread}$`, 'm'))
-        assert.match(timer.stdout, /^next\s+mao triggers history trg_\w+$/m)
+        assert.match(timer.stdout, /^next\s+notre triggers history trg_\w+$/m)
         const timerId = /(trg_\w+)/.exec(timer.stdout)?.[1] ?? ''
 
-        const pr = yield* mao('wake', thread, 'on', 'pr', 'astahmer/maocode#12', '--event', 'merged')
+        const pr = yield* notre('wake', thread, 'on', 'pr', 'astahmer/maocode#12', '--event', 'merged')
         assert.match(pr.stdout, /^source\s+github\.pr · PR astahmer\/maocode#12 merged \(once\)$/m)
-        const checks = yield* mao('wake', thread, 'on', 'script', './check.sh')
+        const checks = yield* notre('wake', thread, 'on', 'script', './check.sh')
         assert.match(checks.stdout, /^source\s+script · script \.\/check\.sh$/m)
-        const hook = yield* mao('wake', thread, 'on', 'webhook', 'github', '--secret', 'secret:GH_HOOK', '--event', 'pull_request.closed')
-        assert.match(hook.stdout, /^deliveries\s+POST <mao serve address>\/hooks\/trg_/m)
+        const hook = yield* notre('wake', thread, 'on', 'webhook', 'github', '--secret', 'secret:GH_HOOK', '--event', 'pull_request.closed')
+        assert.match(hook.stdout, /^deliveries\s+POST <notre serve address>\/hooks\/trg_/m)
 
-        const invalid = yield* mao('wake', thread, 'on', 'pr', 'maocode#12')
+        const invalid = yield* notre('wake', thread, 'on', 'pr', 'maocode#12')
         assert.isFalse(invalid.success)
         assert.match(invalid.failure?.message ?? '', /owner\/repo#number/)
         assert.match(invalid.failure?.hint ?? '', /astahmer\/maocode#12/, 'the error says how to fix it')
 
-        const listed = yield* mao('triggers', 'list')
+        const listed = yield* notre('triggers', 'list')
         assert.lengthOf(listed.stdout.trim().split('\n'), 5, 'a header and one row per trigger')
         assert.match(listed.stdout, /^ID\s+STATE\s+SOURCE\s+FIRES\s+WHAT FIRES IT$/m)
 
-        const dry = yield* mao('triggers', 'fire', timerId, '--dry-run')
+        const dry = yield* notre('triggers', 'fire', timerId, '--dry-run')
         assert.match(dry.stdout, /^dryRun · trg_\w+ · would fire on timer: test fire$/m)
-        const fired = yield* mao('triggers', 'fire', timerId, '--summary', 'manual check')
+        const fired = yield* notre('triggers', 'fire', timerId, '--summary', 'manual check')
         assert.match(fired.stdout, /^fired · trg_\w+ · timer: manual check$/m)
 
-        const quick = yield* mao('wake', thread, 'on', 'timer', '200ms', '--message', 'Second look.')
+        const quick = yield* notre('wake', thread, 'on', 'timer', '200ms', '--message', 'Second look.')
         const quickId = /(trg_\w+)/.exec(quick.stdout)?.[1] ?? ''
         const supervisor = yield* startCli({ home: dir.home, project: dir.project, args: ['triggers', 'run'], env })
         const fireLine = yield* supervisor.nextLine
-        // The fire above only started the agent's turn: that one-shot command, like `mao wake`, exits mid-turn, and only a
+        // The fire above only started the agent's turn: that one-shot command, like `notre wake`, exits mid-turn, and only a
         // process that recovers runs (this supervisor; a narrowed read never does) finishes it. Keep the supervisor up until
         // a read sees the answer, instead of racing its exit on a slow machine.
         yield* runCliIn({ home: dir.home, project: dir.project, args: ['threads', 'messages', thread], env }).pipe(
@@ -76,16 +76,16 @@ describe('mao wake / mao triggers', () => {
           Effect.timeout('10 seconds'),
         )
         yield* supervisor.stop
-        transcript.push(`$ mao triggers run   # Ctrl-C after the first fire\n${fireLine}\n`)
+        transcript.push(`$ notre triggers run   # Ctrl-C after the first fire\n${fireLine}\n`)
         assert.match(fireLine, new RegExp(`✓ fired ${quickId} · timer: 200 ms elapsed`))
 
-        const history = yield* mao('triggers', 'history')
+        const history = yield* notre('triggers', 'history')
         assert.match(history.stdout, /^FIRED\s+OUTCOME\s+TRIGGER\s+WHY$/m)
         assert.match(history.stdout, /fired/)
-        const messages = yield* mao('threads', 'messages', thread)
+        const messages = yield* notre('threads', 'messages', thread)
         assert.match(messages.output, /automation:trigger:trg_\w+\tCheck the deploy\./, 'the wake message is posted by the trigger')
         assert.match(messages.output, /On it: the deploy check is green\./, 'and the agent answered it')
-        const sources = yield* mao('triggers', 'sources')
+        const sources = yield* notre('triggers', 'sources')
         assert.match(sources.stdout, /^SOURCE\s+WHAT FIRES IT$/m)
         assert.match(sources.stdout, /^timer {2,}\S/m)
         assert.match(sources.stdout, /^github\.pr {2,}\S/m)
@@ -103,20 +103,20 @@ describe('mao wake / mao triggers', () => {
   )
 
   it.live(
-    'the REPL runs the trigger supervisor while it is open: a due timer wakes the thread without mao serve',
+    'the REPL runs the trigger supervisor while it is open: a due timer wakes the thread without notre serve',
     () =>
       Effect.gen(function* () {
         const dir = yield* scratch
         yield* dir.writeFile(`${dir.root}/script.json`, modelScript)
         const env = { NOTRECODE_SCRIPTED_MODEL: `${dir.root}/script.json` }
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dir.home, project: dir.project, args, env })
-        const thread = /[0-9a-f-]{36}/.exec((yield* mao('threads', 'new', 'repl wake')).stdout)?.[0] ?? ''
-        const timer = yield* mao('wake', thread, 'on', 'timer', '1ms', '--message', 'Wake from the REPL.')
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dir.home, project: dir.project, args, env })
+        const thread = /[0-9a-f-]{36}/.exec((yield* notre('threads', 'new', 'repl wake')).stdout)?.[0] ?? ''
+        const timer = yield* notre('wake', thread, 'on', 'timer', '1ms', '--message', 'Wake from the REPL.')
         const id = /(trg_\w+)/.exec(timer.stdout)?.[1] ?? ''
         // A REPL that stays open (no input yet); nothing else supervises.
         const repl = yield* startCli({ home: dir.home, project: dir.project, args: ['repl', '--resume', thread], env, keepOpen: true })
         // Another invocation reads the shared history until the REPL's supervisor recorded the fire.
-        const fired = yield* mao('triggers', 'history', id).pipe(
+        const fired = yield* notre('triggers', 'history', id).pipe(
           Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: result => /fired {2,}trg_\w+ {2,}timer: /u.test(result.stdout) }),
           Effect.timeout('10 seconds'),
         )
@@ -137,33 +137,33 @@ describe('mao wake / mao triggers', () => {
     () =>
       Effect.gen(function* () {
         const dir = yield* scratch
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dir.home, project: dir.project, args })
-        const created = yield* mao('threads', 'new', 'column check')
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dir.home, project: dir.project, args })
+        const created = yield* notre('threads', 'new', 'column check')
         const thread = /[0-9a-f-]{36}/.exec(created.stdout)?.[0] ?? ''
-        const woke = yield* mao('wake', thread, 'on', 'timer', '30m', '--message', 'Check the deploy.')
+        const woke = yield* notre('wake', thread, 'on', 'timer', '30m', '--message', 'Check the deploy.')
         const trigger = /(trg_\w+)/.exec(woke.stdout)?.[1] ?? ''
         assert.notStrictEqual(trigger, '', woke.output)
 
-        const sources = yield* mao('triggers', 'sources')
+        const sources = yield* notre('triggers', 'sources')
         assert.match(sources.stdout, /^SOURCE\s+WHAT FIRES IT$/m)
         assert.notMatch(sources.stdout, /\t/u, 'a value is never separated by a tab')
         assert.deepStrictEqual(overWide(sources.stdout), [], 'every source description fits the terminal it is drawn for')
         assert.isAtLeast(linesOf(sources.stdout).length, 3)
 
-        const listed = yield* mao('triggers', 'list')
+        const listed = yield* notre('triggers', 'list')
         assert.match(listed.stdout, /^ID\s+STATE\s+SOURCE\s+FIRES\s+WHAT FIRES IT$/m)
         assert.deepStrictEqual(overWide(listed.stdout), [])
 
         // The trigger was created and never fired: the history is empty, and says what would fill it.
-        const empty = yield* mao('triggers', 'history', trigger)
-        assert.strictEqual(empty.stdout, `nothing has fired yet; next: mao triggers fire ${trigger} --dry-run\n`)
+        const empty = yield* notre('triggers', 'history', trigger)
+        assert.strictEqual(empty.stdout, `nothing has fired yet; next: notre triggers fire ${trigger} --dry-run\n`)
 
-        const draft = yield* mao('drafts', 'create', '--title', 'Release notes', '--text', 'Ship the release notes.\n')
+        const draft = yield* notre('drafts', 'create', '--title', 'Release notes', '--text', 'Ship the release notes.\n')
         assert.isTrue(draft.success, draft.output)
         const draftId = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/u.exec(draft.stdout)?.[0] ?? ''
         assert.notStrictEqual(draftId, '', draft.output)
 
-        const listed2 = yield* mao('drafts', 'list')
+        const listed2 = yield* notre('drafts', 'list')
         assert.match(listed2.stdout, /^DRAFT\s+EDITORS\s+UPDATED$/m)
         assert.match(listed2.stdout, /^Release notes\s+\S+\s+\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/m)
         assert.notMatch(listed2.stdout, /\t/u)

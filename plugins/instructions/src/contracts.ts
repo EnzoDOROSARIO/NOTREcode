@@ -113,5 +113,5 @@ export const instructionsList = defineOperation({
   error: InstructionsError,
 })
 
-/** The instruction operations a CLI may call, in one list: what `mao ops list` shows for this plugin. */
+/** The instruction operations a CLI may call, in one list: what `notre ops list` shows for this plugin. */
 export const operations = [instructionsResolve, instructionsList] as const

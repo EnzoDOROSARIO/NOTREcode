@@ -245,7 +245,7 @@ export const checkpointsDiff = defineOperation({
     'What changed since a checkpoint, a message or an agent turn: the changed files with line counts, the bounded unified patch, and the messages posted after it. `since` resolves to the checkpoint taken at or before that message (the turn it started) or turn; `maxBytes` bounds the patch. Read-only.',
   input: Schema.Struct({
     checkpointId: Schema.optionalKey(CheckpointId),
-    /** The thread a `since.message` belongs to; required with `since.message` (the CLI falls back to MAO_THREAD_ID). */
+    /** The thread a `since.message` belongs to; required with `since.message` (the CLI falls back to NOTRE_THREAD_ID). */
     threadId: Schema.optionalKey(ThreadId),
     since: Schema.optionalKey(DiffSince),
     maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 5_000_000 }))).annotate({

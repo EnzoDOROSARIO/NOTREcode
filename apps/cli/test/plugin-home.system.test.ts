@@ -55,7 +55,7 @@ export default definePlugin({
 
 describe('a plugin dropped in the installation home', () => {
   it.live(
-    'its public-API imports resolve under the built bundle and the compiled binary: `mao tools` lists it and `mao ops run` calls it',
+    'its public-API imports resolve under the built bundle and the compiled binary: `notre tools` lists it and `notre ops run` calls it',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -86,9 +86,9 @@ describe('a plugin dropped in the installation home', () => {
               assert.deepStrictEqual(JSON.parse(called.stdout), { text: 'hi Ada from the installation' })
             })
 
-          yield* sees(globalThis.process.execPath, [path.join(dist, 'mao.mjs')])
-          // The same bundle Bun compiles is what the binary embeds; `mao-bun-bytecode` is absent when bun is not on PATH.
-          const binary = path.join(dist, 'mao-bun-bytecode')
+          yield* sees(globalThis.process.execPath, [path.join(dist, 'notre.mjs')])
+          // The same bundle Bun compiles is what the binary embeds; `notre-bun-bytecode` is absent when bun is not on PATH.
+          const binary = path.join(dist, 'notre-bun-bytecode')
           if (yield* fs.exists(binary)) yield* sees(binary, [])
           else yield* Effect.logWarning('bun is not on PATH, so the compiled binary was not built: this run checked the Node bundle only')
         }),

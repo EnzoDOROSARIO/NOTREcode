@@ -115,7 +115,7 @@ describe('a turn stream failing mid-turn fails the command', () => {
             emit: record(events),
           })
           .pipe(Effect.exit)
-        assert.include(failureOf(exit).hint, `mao threads tail ${threadId}`)
+        assert.include(failureOf(exit).hint, `notre threads tail ${threadId}`)
         // The delta read before the failure is still rendered, and the turn never reported its own end: the transcript
         // was truncated, not discarded, and nothing in the output says the answer is complete.
         assert.deepStrictEqual(events[0], { type: 'delta', text: 'Partial answer' })
@@ -130,7 +130,7 @@ describe('a turn stream failing mid-turn fails the command', () => {
       Effect.gen(function* () {
         const events: Array<TurnEvent> = []
         const exit = yield* turns.attach({ kernel: kernel(), threadId, runId, after: undefined, emit: record(events) }).pipe(Effect.exit)
-        assert.include(failureOf(exit).hint, `mao threads tail ${threadId}`)
+        assert.include(failureOf(exit).hint, `notre threads tail ${threadId}`)
         assert.deepStrictEqual(events[0], { type: 'delta', text: 'Partial answer' })
         assert.isFalse(events.some(event => event.type === 'turn_finish'))
       }),

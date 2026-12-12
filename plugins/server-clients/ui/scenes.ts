@@ -83,7 +83,7 @@ const history = {
         transport: 'websocket',
         participant: { id: 'remote-cli', kind: 'human', installation: null },
         via: 'token',
-        client: { kind: 'cli', name: 'mao', host: 'cachyos' },
+        client: { kind: 'cli', name: 'notre', host: 'cachyos' },
         remoteAddress: '100.64.0.9',
         remote: true,
         openedAt: openedAt - 3_600_000,

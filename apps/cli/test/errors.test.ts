@@ -14,7 +14,7 @@ import { errorHint } from '@maocode/runtime-contracts/error-hints'
 import { cliErrors } from '../src/errors.ts'
 
 /**
- * `mao status`, `mao threads list` and `mao runs show` all boot the plugin set, so a rejected generation reaches them
+ * `notre status`, `notre threads list` and `notre runs show` all boot the plugin set, so a rejected generation reaches them
  * before any command runs. The promise of the hint ("Fix each listed resolution error, each carries its own hint") is
  * only kept if the list is printed.
  */
@@ -55,16 +55,16 @@ describe('an input failure names the command, not the operation', () => {
   it('uses the operation description instead of guessing a command', () => {
     for (const operationId of ['runs.retry', 'threads.create']) {
       const failure = render(new InvalidInput({ operationId, by: 'boundary', message: 'Expected string' }))
-      assert.include(failure.hint, `mao ops describe ${operationId}`)
-      assert.notInclude(failure.hint, 'mao chat')
-      assert.notInclude(failure.hint, 'mao threads create')
-      assert.notInclude(failure.hint, 'mao runs retry')
+      assert.include(failure.hint, `notre ops describe ${operationId}`)
+      assert.notInclude(failure.hint, 'notre chat')
+      assert.notInclude(failure.hint, 'notre threads create')
+      assert.notInclude(failure.hint, 'notre runs retry')
     }
   })
 
   it('names the hand-written command that stands in for the operation', () => {
     const failure = render(new InvalidInput({ operationId: 'runtime.info', by: 'boundary', message: 'Expected string' }))
-    assert.include(failure.hint, 'mao status --help')
+    assert.include(failure.hint, 'notre status --help')
   })
 
   it('keeps a hint the operation wrote itself', () => {
@@ -75,8 +75,8 @@ describe('an input failure names the command, not the operation', () => {
 
 /**
  * A recovery path is something a person types, and `approvals.setMode` is an operation id: the registry's spelling, not a
- * command, and `mao approvals` refuses it as an unknown group. A peer built before the wire carried a `hint` sends none,
- * so the CLI's own wording must land on a command that exists — `mao runs approve` for the parked call, `mao config set
+ * command, and `notre approvals` refuses it as an unknown group. A peer built before the wire carried a `hint` sends none,
+ * so the CLI's own wording must land on a command that exists — `notre runs approve` for the parked call, `notre config set
  * approvals.mode` for the thread's mode (OO4).
  */
 describe('an approval refusal names a command a person can run', () => {
@@ -87,14 +87,14 @@ describe('an approval refusal names a command a person can run', () => {
   it('a denial without a server hint names the command that changes the mode', () => {
     const failure = cliErrors.renderError(refused(undefined))
     assert.notInclude(failure.hint, 'approvals.setMode')
-    assert.include(failure.hint, 'mao config set approvals.mode')
+    assert.include(failure.hint, 'notre config set approvals.mode')
   })
 
   it('a parked call without a server hint names the same two commands', () => {
     const failure = cliErrors.renderError(parked(undefined))
     assert.notInclude(failure.hint, 'approvals.setMode')
-    assert.include(failure.hint, 'mao runs approve')
-    assert.include(failure.hint, 'mao config set approvals.mode')
+    assert.include(failure.hint, 'notre runs approve')
+    assert.include(failure.hint, 'notre config set approvals.mode')
   })
 
   it('keeps the wording a peer sent, and the classification either way', () => {
@@ -127,17 +127,17 @@ class ItemsNotFound extends Schema.TaggedError<ItemsNotFound>()('ItemsNotFound',
 }) {}
 
 /**
- * `mao inbox read <id…>` used to name the missing id by hand (`no inbox item named nope`). Its command is generated now,
+ * `notre inbox read <id…>` used to name the missing id by hand (`no inbox item named nope`). Its command is generated now,
  * so the one renderer says it: a tagged error's scalar field and its list of ids, kept to one line and bounded.
  */
 describe('a tagged error names the subjects it was given', () => {
-  const render = (ids: ReadonlyArray<string>) => cliErrors.renderError(new ItemsNotFound({ ids, hint: 'Run mao inbox --status all' }))
+  const render = (ids: ReadonlyArray<string>) => cliErrors.renderError(new ItemsNotFound({ ids, hint: 'Run notre inbox --status all' }))
 
   it('prints the ids, not only the tag', () => {
     const failure = render(['nope', 'gone'])
     assert.strictEqual(failure.message, 'ItemsNotFound (ids nope, gone)')
     assert.strictEqual(failure.code, 'not_found')
-    assert.strictEqual(failure.hint, 'Run mao inbox --status all')
+    assert.strictEqual(failure.hint, 'Run notre inbox --status all')
   })
 
   it('keeps a long list to one line: three ids and how many more', () => {

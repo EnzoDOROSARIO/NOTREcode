@@ -42,7 +42,7 @@ export interface ProfileServiceOptions {
   readonly packs: Effect.Effect<Schema.Json | null>
 }
 
-const sharePrefix = 'maoprofile1.'
+const sharePrefix = 'notreprofile1.'
 
 /** How large one embedded snapshot may be, in JSON bytes: a pinned profile is settings, not a payload. */
 const maxImportBytes = 256 * 1024
@@ -96,7 +96,7 @@ const sharedRefusalMessage = (problem: SharedProblem) => {
 const importInvalid = (message: string) =>
   new ConfigImportInvalid({
     message,
-    hint: 'Pass the JSON `mao profiles export` printed (a notrecode.profile document), or its whole maoprofile1. share string.',
+    hint: 'Pass the JSON `notre profiles export` printed (a notrecode.profile document), or its whole notreprofile1. share string.',
   })
 
 /**
@@ -142,7 +142,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       distributionFile: distributionProfile.file,
     }).pipe(
       // A composition problem reaches this channel whole: the hint names the file to change and what to write, and the
-      // family stays small, so `mao profiles show` never answers with a raw Schema message.
+      // family stays small, so `notre profiles show` never answers with a raw Schema message.
       Effect.catchTags({
         UserProfileProblem: problem =>
           Effect.flatMap(available(project), names =>
@@ -232,7 +232,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
           const broken: ProfileRow = {
             id: name,
             name,
-            description: `cannot be read: \`mao profiles get ${name}\` shows why`,
+            description: `cannot be read: \`notre profiles get ${name}\` shows why`,
             source: homeNames.has(name) ? 'home' : 'project',
             file: null,
             extends: null,
@@ -344,7 +344,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         return yield* new ProfileRefused({
           name: '',
           message: 'storing a profile in the project needs a trusted project',
-          hint: 'Run it inside the project after `mao trust`, or pass --place home to keep it in your home.',
+          hint: 'Run it inside the project after `notre trust`, or pass --place home to keep it in your home.',
         })
       return chosen
     })
@@ -423,7 +423,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         return yield* new ProfileRefused({
           name: input.name,
           message: `${input.entry} is not <origin>=<share>`,
-          hint: `Pass --imports team=<the share string \`mao profiles export --resolved <name>\` printed there>, once per installation.`,
+          hint: `Pass --imports team=<the share string \`notre profiles export --resolved <name>\` printed there>, once per installation.`,
         })
       if (!Schema.is(ProfileName)(origin))
         return yield* new ProfileRefused({
@@ -440,7 +440,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         return yield* new ProfileRefused({
           name: input.name,
           message: `${decoded.name} is not a resolved export: it still composes ${decoded.extends ?? decoded.use?.join(', ') ?? 'other snapshots'}`,
-          hint: `Export it resolved there (\`mao profiles export --resolved ${decoded.name}\`), and pass that share.`,
+          hint: `Export it resolved there (\`notre profiles export --resolved ${decoded.name}\`), and pass that share.`,
         })
       // Only what a snapshot is made of travels: no parents, no imports, no appearance — pinned settings and references.
       if (!isJsonObject(raw)) return yield* importInvalid('a share string holds a JSON object and this one does not')
@@ -515,7 +515,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       return yield* new ProfileRefused({
         name: input.name,
         message: `${entry} names a snapshot this profile does not embed`,
-        hint: `Pass --imports ${origin}=<the share \`mao profiles export --resolved ${parsed.name.slice(parsed.name.indexOf('/') + 1)}\` printed there>, and re-run.`,
+        hint: `Pass --imports ${origin}=<the share \`notre profiles export --resolved ${parsed.name.slice(parsed.name.indexOf('/') + 1)}\` printed there>, and re-run.`,
       })
     }
     const unused = Object.keys(embedded).filter(key => !entries.some(entry => UserProfiles.parseExtendsEntry(entry).name === key))
@@ -574,7 +574,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       ...(input.packs === undefined || input.packs.length === 0 ? {} : { packs: input.packs }),
       ...(input.layout === undefined ? {} : { layout: input.layout }),
       ...(input.theme === undefined ? {} : { theme: input.theme }),
-      ...(packed.outside.length === 0 ? {} : { notes: [`Not built in, install with \`mao packs install\`: ${packed.outside.join(', ')}`] }),
+      ...(packed.outside.length === 0 ? {} : { notes: [`Not built in, install with \`notre packs install\`: ${packed.outside.join(', ')}`] }),
     }
     const composed = (document: JsonObject) => {
       const withUse = use === undefined ? document : ConfigDocument.setAt(document, ['use'], [...use])
@@ -601,7 +601,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       document,
       replaced: Option.isSome(existing),
       diff: yield* diffRows(resolved, null),
-      hint: `Try it once with \`mao --profile ${input.name} …\`; make it your default with \`mao profiles use ${input.name}\`.${place === 'project' ? ' Commit the file so collaborators see it.' : ''}`,
+      hint: `Try it once with \`notre --profile ${input.name} …\`; make it your default with \`notre profiles use ${input.name}\`.${place === 'project' ? ' Commit the file so collaborators see it.' : ''}`,
     }
     return result
   })
@@ -626,7 +626,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     const projectPath = projectOf(input)
     const project = yield* loadedProject(projectPath)
     if (input.clear !== true && input.name === undefined)
-      return yield* new ProfileRefused({ name: '', message: 'name a profile, or pass --clear', hint: '`mao profiles list` shows them.' })
+      return yield* new ProfileRefused({ name: '', message: 'name a profile, or pass --clear', hint: '`notre profiles list` shows them.' })
     if (input.thisProject === true && projectPath === null)
       return yield* new ProfileRefused({
         name: input.name ?? '',
@@ -658,7 +658,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
           ? `NOTRECODE_PROFILE=${overridden} still wins in this process; unset it to use ${name ?? 'the defaults'}.`
           : name === null
             ? 'Back to the defaults (minimal).'
-            : `${name} applies from now on${input.thisProject === true ? ' in this project' : ''}; \`mao profiles use --clear\` returns to the defaults.`,
+            : `${name} applies from now on${input.thisProject === true ? ' in this project' : ''}; \`notre profiles use --clear\` returns to the defaults.`,
     }
   })
 
@@ -717,7 +717,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     if (input.apply === true && input.confirm !== true)
       return yield* new ConfigConfirmationRequired({
         message: 'saving an imported profile writes a file and needs confirm: true',
-        hint: 'Preview it first without apply, then re-run with apply: true and confirm: true (`mao profiles import <share> --apply --confirm`).',
+        hint: 'Preview it first without apply, then re-run with apply: true and confirm: true (`notre profiles import <share> --apply --confirm`).',
       })
     const name = input.name ?? decoded.name
     yield* refuseReserved(name)
@@ -769,8 +769,8 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       unknownBuiltins,
       hint:
         input.apply === true
-          ? `Saved. Try it with \`mao --profile ${name} …\`, or \`mao profiles use ${name}\`.`
-          : `Nothing was written. ${replaces ? `It replaces the ${name} profile at ${store.location(target)}. ` : ''}Re-run with apply and confirm (\`mao profiles import <share> --apply --confirm\`).`,
+          ? `Saved. Try it with \`notre --profile ${name} …\`, or \`notre profiles use ${name}\`.`
+          : `Nothing was written. ${replaces ? `It replaces the ${name} profile at ${store.location(target)}. ` : ''}Re-run with apply and confirm (\`notre profiles import <share> --apply --confirm\`).`,
     }
   })
 
@@ -790,7 +790,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         name: input.name,
         available: yield* available(project),
         message: `no stored profile is named ${input.name}${input.place === undefined ? '' : ` in the ${input.place}`}`,
-        hint: '`mao profiles list` shows where each one lives.',
+        hint: '`notre profiles list` shows where each one lives.',
       })
     const target = targetOf(input.name, place, project)
     yield* store.remove(target)
@@ -813,7 +813,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       file: store.location(target),
       cleared: cleared.map(path => path.join('.')),
       hint: stillThere
-        ? `Another ${input.name} profile still exists; \`mao profiles list\` shows it.`
+        ? `Another ${input.name} profile still exists; \`notre profiles list\` shows it.`
         : cleared.length > 0
           ? 'Your default was this profile: back to the defaults (minimal).'
           : 'Removed.',
@@ -849,7 +849,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         name: input.name,
         available: yield* available(project),
         message: `no stored profile is named ${input.name}${input.place === undefined ? '' : ` in the ${input.place}`}`,
-        hint: '`mao profiles list` shows where each one lives; `mao profiles create` writes a new one.',
+        hint: '`notre profiles list` shows where each one lives; `notre profiles create` writes a new one.',
       })
     const from = targetOf(input.name, place, project)
     const to = targetOf(name, place, project)

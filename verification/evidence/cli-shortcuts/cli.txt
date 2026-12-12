@@ -3,63 +3,63 @@
 # Refreshed by hand when the shorthand table changes; see verification/README.md.
 
 # The build declares the letters; this installation has no overrides yet.
-$ mao t n dogfood round 2
+$ notre t n dogfood round 2
 <id>
 dogfood round 2
 [exit 0]
 
-$ mao t l --limit 2
+$ notre t l --limit 2
 <id>	<date>	dogfood round 2
 [exit 0]
 
 # cli.shortcuts repoints s (status) at the inbox.
-$ mao config get cli.shortcuts
+$ notre config get cli.shortcuts
 cli.shortcuts = {"s":"inbox"}
   source   installation
   default  {}
   applies  live, without a restart; scopes installation
   installation {"s":"inbox"}  (<scratch>/home/config.json)
-  Letters typed in place of a command word: {"s": "inbox"} makes `mao s` run `mao inbox`, and {"threads.l": "threads list"} reaches a verb inside a group as `mao t l`. A key that does not fit its command is refused with the spelling that would; `mao guide commands` lists the effective table.
+  Letters typed in place of a command word: {"s": "inbox"} makes `notre s` run `notre inbox`, and {"threads.l": "threads list"} reaches a verb inside a group as `notre t l`. A key that does not fit its command is refused with the spelling that would; `notre guide commands` lists the effective table.
 [exit 0]
 
-$ mao s
-nothing unread; `mao inbox --status all` shows the items already read.
+$ notre s
+nothing unread; `notre inbox --status all` shows the items already read.
 [exit 0]
 
-$ mao --help
-mao: one harness for people and agents
+$ notre --help
+notre: one harness for people and agents
 
 USAGE
-  mao <command> [flags] [<prompt>]
-  mao -p "<prompt>"    one headless turn: prints the answer and exits
-  mao "<prompt>"       the REPL, on a terminal
-  mao t l              shorthand: a word in (parentheses) is its one-letter alias
+  notre <command> [flags] [<prompt>]
+  notre -p "<prompt>"    one headless turn: prints the answer and exits
+  notre "<prompt>"       the REPL, on a terminal
+  notre t l              shorthand: a word in (parentheses) is its one-letter alias
 
 EVERYDAY
   accounts     AI accounts (subscription CLIs and API keys), with their last known auth status and…
 [exit 0]
 
 # A group-scoped key reaches a verb inside its group, and nowhere else.
-$ mao t z scoped key
+$ notre t z scoped key
 <id>
 scoped key
 [exit 0]
 
-$ mao t t --limit 2
+$ notre t t --limit 2
 <id>	<date>	scoped key
 <id>	<date>	dogfood round 2
 [exit 0]
 
-$ mao z
+$ notre z
 error: unknown command "z"
-hint: Run `mao --help` for the commands. To send it as a prompt: mao -p "z" (one headless turn, prints the answer) or mao chat "z" (a turn on a new thread); mao repl opens a session.
+hint: Run `notre --help` for the commands. To send it as a prompt: notre -p "z" (one headless turn, prints the answer) or notre chat "z" (a turn on a new thread); notre repl opens a session.
 [exit 2]
 
 # A key that does not fit is refused, with the spelling that would work.
-$ mao status
-warning: the shortcut "l" is ignored: a shortcut is repointed, not removed: write `l` with the command you want this letter to run. Fix it with `mao config edit cli.shortcuts`.
-warning: the shortcut "ops" is ignored: a key is one lower-case letter (`s`), or a group and one (`threads.n`). Fix it with `mao config edit cli.shortcuts`.
-warning: the shortcut "q" is ignored: `threads list` answers under `threads`, so write this key as `threads.q`. Fix it with `mao config edit cli.shortcuts`.
+$ notre status
+warning: the shortcut "l" is ignored: a shortcut is repointed, not removed: write `l` with the command you want this letter to run. Fix it with `notre config edit cli.shortcuts`.
+warning: the shortcut "ops" is ignored: a key is one lower-case letter (`s`), or a group and one (`threads.n`). Fix it with `notre config edit cli.shortcuts`.
+warning: the shortcut "q" is ignored: `threads list` answers under `threads`, so write this key as `threads.q`. Fix it with `notre config edit cli.shortcuts`.
 maocode local · boot <n> ms
 home    <scratch>/home
 who     local (human)
@@ -70,7 +70,7 @@ builtins threads, runs, inbox, notification-routing, mcp, usage, decisions, heal
 [exit 0]
 
 # Completion and guide list the letters that apply.
-$ mao __complete -- t 
+$ notre __complete -- t 
 steer
 interrupt
 remote
@@ -83,7 +83,7 @@ new
 n
 [exit 0]
 
-$ mao guide commands threads --json
+$ notre guide commands threads --json
 [
   {
     "path": "threads steer",

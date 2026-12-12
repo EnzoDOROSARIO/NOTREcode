@@ -56,7 +56,7 @@ describe('the shared remote foundation', () => {
         assert.notStrictEqual(here.profile, 'server')
         yield* server.stop
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // `mao serve` boots the whole CLI profile in this process, then one local and one remote call.
+    // `notre serve` boots the whole CLI profile in this process, then one local and one remote call.
     120_000,
   )
 
@@ -73,7 +73,7 @@ describe('the shared remote foundation', () => {
         yield* parity.check('threads-list-all', ['threads', 'list', '--all', '--limit', '1'])
         assert.deepStrictEqual(parity.mismatches, [])
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // `mao serve` plus six CLI boots, each opening this home's SQLite file: over 2 s at load 30.
+    // `notre serve` plus six CLI boots, each opening this home's SQLite file: over 2 s at load 30.
     120_000,
   )
 })
@@ -130,7 +130,7 @@ describe('a domain failure reads the same here and on the server', () => {
         assert.strictEqual(there.error.message, here.error.message)
         assert.strictEqual(there.error.hint, here.error.hint)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // `mao serve` plus two CLI boots in this process, each opening this home's SQLite file.
+    // `notre serve` plus two CLI boots in this process, each opening this home's SQLite file.
     120_000,
   )
 })

@@ -62,7 +62,7 @@ it is enabled. Its setup probes the binding once and, when it loaded, registers 
 `@maocode/relay`'s `RelayCarriers` for as long as the generation lives. The relay then listens on iroh while
 `relay.serve` runs, lists the iroh reach in `code` offers, and races it on a join: see the relay README's "Path ladder".
 `IrohUnavailable` becomes the relay's `CarrierUnavailable` and `IrohCarrierFailed` its `CarrierDialFailed`, each with
-its hint. Enable it with `mao plugins enable carrier-iroh`; `mao config set carrier-iroh.relays '[]'` keeps n0 out.
+its hint. Enable it with `notre plugins enable carrier-iroh`; `notre config set carrier-iroh.relays '[]'` keeps n0 out.
 
 ## Platforms
 
@@ -93,7 +93,7 @@ endpoint is closed once the relay won.
    still succeed through the relay when the prompt is dismissed (plan §10.6).
 3. **No bundler swap is wired yet.** `src/native.ts` is still the single module a per-target build replaces with a
    `require` of the embedded platform package (the trick the iroh PoC proved with a compiled Bun binary); no released
-   `mao` bundle embeds it yet.
+   `notre` bundle embeds it yet.
 4. **Resumed sessions still use the relay.** The race covers the `code` join (pairing); a device's later sessions
    (`RelaySocket`) dial the relay until its credentials carry the reach.
 

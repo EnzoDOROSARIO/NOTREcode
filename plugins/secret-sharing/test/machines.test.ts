@@ -48,7 +48,7 @@ describe('secrets.machines', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-secret-machines-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-secret-machines-' })
         const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [sharing()] })
         const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite'), plugins: [sharing(), listsItself] })
 

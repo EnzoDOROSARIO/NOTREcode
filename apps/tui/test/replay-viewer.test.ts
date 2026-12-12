@@ -14,7 +14,7 @@ import { makeTestTerminal } from './harness.ts'
 const archiveOf = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  return yield* fs.readFileString(path.join(import.meta.dirname, '__replay__', 'tui-session.maoreplay'))
+  return yield* fs.readFileString(path.join(import.meta.dirname, '__replay__', 'tui-session.notrereplay'))
 })
 
 describe('the TUI replay player', () => {
@@ -24,7 +24,7 @@ describe('the TUI replay player', () => {
         const archive = yield* archiveOf
         const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
         const fiber = yield* Effect.forkScoped(
-          openTuiReplay({ archive, name: 'tui-session.maoreplay', color: '256' }).pipe(Effect.provideService(Terminal.Terminal, term.terminal)),
+          openTuiReplay({ archive, name: 'tui-session.notrereplay', color: '256' }).pipe(Effect.provideService(Terminal.Terminal, term.terminal)),
         )
         // The first frame is the 80x24 TUI the recording started from.
         yield* term.press(viewerControls.quit)
@@ -32,7 +32,7 @@ describe('the TUI replay player', () => {
         assert.isAtLeast(viewer.frames.length, 2, 'the committed archive holds the session it recorded')
         const written = term.output.join('')
         assert.include(written, 'threads 0', 'the first frame is the session the recording drew')
-        assert.include(written, ' replay tui-session.maoreplay — frame 1/', 'the title says this is a replay, and where')
+        assert.include(written, ' replay tui-session.notrereplay — frame 1/', 'the title says this is a replay, and where')
         assert.include(written, 'space play/pause', 'the title names the controls')
       }),
     )
@@ -42,7 +42,7 @@ describe('the TUI replay player', () => {
         const archive = yield* archiveOf
         const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
         const fiber = yield* Effect.forkScoped(
-          openTuiReplay({ archive, name: 'tui-session.maoreplay', color: '256' }).pipe(Effect.provideService(Terminal.Terminal, term.terminal)),
+          openTuiReplay({ archive, name: 'tui-session.notrereplay', color: '256' }).pipe(Effect.provideService(Terminal.Terminal, term.terminal)),
         )
         yield* term.press(viewerControls.last, viewerControls.first, viewerControls.next, viewerControls.quit)
         const viewer = yield* Fiber.join(fiber)

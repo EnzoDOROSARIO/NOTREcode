@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { runChild } from '@maocode/kernel-test/child'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { openFolds } from './fixtures/folds.ts'
-import { fill, maoCli, openSession, platform, press, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, press, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * Owner round 13 (R13-I): the new-thread page says where a thread will work, as t3code's run context and DSH's own
@@ -77,7 +77,7 @@ describe('web: where a new thread works', () => {
           })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r13'), { recursive: true })
-          yield* maoCli(session.home, ['projects', 'add', project])
+          yield* notreCli(session.home, ['projects', 'add', project])
           const page = yield* session.openAt(desktop, '/?view=threads')
           yield* seeAttached(page, '#connection[data-status="connected"]')
 
@@ -110,10 +110,10 @@ describe('web: where a new thread works', () => {
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#messages', 'Working in the worktree.')
 
-          const threads = Schema.decodeUnknownSync(Threads)(JSON.parse(yield* maoCli(session.home, ['threads', 'list', '--json'])))
+          const threads = Schema.decodeUnknownSync(Threads)(JSON.parse(yield* notreCli(session.home, ['threads', 'list', '--json'])))
           const thread = threads.threads.find(entry => entry.project === project)
           assert.isDefined(thread, 'the thread records the git folder')
-          const workspaces = Schema.decodeUnknownSync(Workspaces)(JSON.parse(yield* maoCli(session.home, ['workspaces', 'list', '--json'])))
+          const workspaces = Schema.decodeUnknownSync(Workspaces)(JSON.parse(yield* notreCli(session.home, ['workspaces', 'list', '--json'])))
           const workspace = workspaces.find(entry => entry.thread === thread?.id)
           assert.isDefined(workspace, 'the thread has its own workspace')
           assert.strictEqual(workspace?.project, project)
@@ -122,7 +122,7 @@ describe('web: where a new thread works', () => {
           assert.include(yield* git(project, ['worktree', 'list']), workspace?.path ?? '(none)', 'a fresh worktree of that repository')
 
           // The pick is remembered for the folder: a new thread there starts in a new worktree again.
-          const options = JSON.parse(yield* maoCli(session.home, ['workspaces', 'start-options', '--project', project, '--json']))
+          const options = JSON.parse(yield* notreCli(session.home, ['workspaces', 'start-options', '--project', project, '--json']))
           assert.strictEqual(options.mode, 'workspace')
           assert.strictEqual(options.base, 'release')
           assert.deepStrictEqual(session.pageErrors, [])
@@ -147,14 +147,14 @@ describe('web: where a new thread works', () => {
           const session = yield* openSession(JSON.stringify(turns), { devArgs: ['--project', server, '--core-tools'], lastFolder: '' })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r13'), { recursive: true })
-          yield* maoCli(session.home, ['projects', 'add', project])
+          yield* notreCli(session.home, ['projects', 'add', project])
           const page = yield* session.openAt(desktop, '/?view=threads')
           yield* seeAttached(page, '#connection[data-status="connected"]')
           yield* seeText(page, '[data-part="start-bar-row"]', 'No folder')
           yield* fill(page, '#message-draft', 'What does the readme say?')
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#messages', 'I need a folder for that.')
-          const threads = Schema.decodeUnknownSync(Threads)(JSON.parse(yield* maoCli(session.home, ['threads', 'list', '--json'])))
+          const threads = Schema.decodeUnknownSync(Threads)(JSON.parse(yield* notreCli(session.home, ['threads', 'list', '--json'])))
           const thread = threads.threads[0]
           assert.isDefined(thread)
           assert.isNull(thread?.project ?? null, 'a plain chat records no folder, not the server’s own')
@@ -170,7 +170,7 @@ describe('web: where a new thread works', () => {
           yield* Effect.promise(() => page.locator('[data-folder-ask]').first().click())
           yield* Effect.promise(() => page.locator(`[data-folder-option="pick:${project}"]`).click())
           yield* seeVisible(page, `#composer-card [data-project-chip="${project}"]`, 10_000)
-          const after = Schema.decodeUnknownSync(Threads)(JSON.parse(yield* maoCli(session.home, ['threads', 'list', '--json'])))
+          const after = Schema.decodeUnknownSync(Threads)(JSON.parse(yield* notreCli(session.home, ['threads', 'list', '--json'])))
           assert.strictEqual(after.threads.find(entry => entry.id === thread?.id)?.project, project, 'the same thread now works in the folder')
           yield* fill(page, '#message-draft', 'Now read it')
           yield* press(page, '#message-draft', 'Enter')
@@ -194,7 +194,7 @@ describe('web: where a new thread works', () => {
           })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r17'), { recursive: true })
-          yield* maoCli(session.home, ['projects', 'add', project])
+          yield* notreCli(session.home, ['projects', 'add', project])
           const page = yield* session.openAt(desktop, '/?view=threads')
           yield* seeAttached(page, '#connection[data-status="connected"]')
           const row = '[data-part="start-bar-row"]'
@@ -235,13 +235,13 @@ describe('web: where a new thread works', () => {
           yield* fill(page, '#message-draft', 'Finish the fix')
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#messages', 'Working in the fix worktree.')
-          const threads = Schema.decodeUnknownSync(Threads)(JSON.parse(yield* maoCli(session.home, ['threads', 'list', '--json'])))
+          const threads = Schema.decodeUnknownSync(Threads)(JSON.parse(yield* notreCli(session.home, ['threads', 'list', '--json'])))
           assert.deepStrictEqual(
             threads.threads.map(entry => entry.project),
             [tree],
             'the thread works in the existing worktree',
           )
-          const workspaces = Schema.decodeUnknownSync(Workspaces)(JSON.parse(yield* maoCli(session.home, ['workspaces', 'list', '--json'])))
+          const workspaces = Schema.decodeUnknownSync(Workspaces)(JSON.parse(yield* notreCli(session.home, ['workspaces', 'list', '--json'])))
           assert.deepStrictEqual(workspaces, [], 'no new worktree was made')
 
           // The phone's sheet: the same groups, 44 px rows and scope buttons a thumb can hit.
@@ -272,8 +272,8 @@ describe('web: where a new thread works', () => {
           const session = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), { devArgs: ['--project', server, '--core-tools'], lastFolder: '' })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r13'), { recursive: true })
-          yield* maoCli(session.home, ['projects', 'add', project])
-          yield* maoCli(session.home, ['workspaces', 'start-default', 'workspace', '--project', project])
+          yield* notreCli(session.home, ['projects', 'add', project])
+          yield* notreCli(session.home, ['workspaces', 'start-default', 'workspace', '--project', project])
           const page = yield* session.open(phone)
           const row = '[data-part="start-bar-row"]'
           yield* seeVisible(page, `${row} [data-project-chip]`, 15_000)

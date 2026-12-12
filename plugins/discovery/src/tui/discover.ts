@@ -118,7 +118,7 @@ const ordered = (views: ReadonlyArray<Schema.Schema.Type<typeof EntryView>>) =>
 
 /** What the row a fresh installation lists says, and what `r` on it refuses with: publishing is a command, not a key. */
 const NOTHING_PUBLISHED =
-  'nothing is published by this installation yet: allow a kind with `mao config set discovery.publish \'["agent"]\'`, then publish one with `mao tool discovery.publish kind=agent name=… ref=…`'
+  'nothing is published by this installation yet: allow a kind with `notre config set discovery.publish \'["agent"]\'`, then publish one with `notre tool discovery.publish kind=agent name=… ref=…`'
 
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const listed = ScreenSpecs.decode(Listed, output)
@@ -166,7 +166,7 @@ const revokeInput = (row: ScreenRow): Schema.Json => {
     throw new Error('this row is a peer that could not answer, not a publication: pick one of the entries above, or press esc to leave the filter')
   if (key.revokedAt !== null)
     throw new Error(
-      `that ${key.kind} is revoked already: publish it again with \`mao tool discovery.publish kind=${key.kind} name=… ref=…\`; peers drop this one on their next search`,
+      `that ${key.kind} is revoked already: publish it again with \`notre tool discovery.publish kind=${key.kind} name=… ref=…\`; peers drop this one on their next search`,
     )
   return { id: key.id, confirm: true }
 }
@@ -182,7 +182,7 @@ const revokedText = (output: Schema.Json): string => {
 
 /**
  * Public discovery for a terminal: what this installation publishes, `/` searching it and every peer it knows, and `r` —
- * twice — withdrawing one publication. It is the same read `mao discovery list` prints and the same write `mao discovery
+ * twice — withdrawing one publication. It is the same read `notre discovery list` prints and the same write `notre discovery
  * revoke` makes; publishing stays a command. `/discover` and the palette's "Open Discover" row open it.
  */
 const discoverScreen: ScreenSpec = {

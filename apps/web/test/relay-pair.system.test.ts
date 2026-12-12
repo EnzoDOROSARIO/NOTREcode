@@ -20,7 +20,7 @@ const owner = human('owner', { correlationId: 'web-relay' })
 const phone: Viewport = { name: 'phone', width: 390, height: 844 }
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 
-/** A relay on loopback and an installation behind it (threads, runs, inbox, relay), as `mao serve` with the relay on would run. */
+/** A relay on loopback and an installation behind it (threads, runs, inbox, relay), as `notre serve` with the relay on would run. */
 const installationBehindRelay = Effect.gen(function* () {
   const relay = yield* serveRelay({})
   const fs = yield* FileSystem.FileSystem

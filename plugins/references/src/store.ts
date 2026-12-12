@@ -5,7 +5,7 @@ import { Reference, ReferencesStorageFailure } from './contracts.ts'
 
 /**
  * The DSH plugin kept two per-record tables (`references`, `attachments`) in its `dshfiles_references` storage domain;
- * here they are this plugin's SQLite tables. Every read goes to the database, so a `mao references attach` in another
+ * here they are this plugin's SQLite tables. Every read goes to the database, so a `notre references attach` in another
  * process is seen by the server's next prompt.
  */
 export const migrations: ReadonlyArray<Migration> = [

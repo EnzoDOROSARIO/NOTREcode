@@ -7,7 +7,7 @@ tooltip, as DSH draws it.
 
 ## Settings
 
-`plugins.builtin.timestamps.config.show` (per installation; `mao config set` or Settings → Plugins):
+`plugins.builtin.timestamps.config.show` (per installation; `notre config set` or Settings → Plugins):
 
 | Value      | Reads                                                |
 | ---------- | ---------------------------------------------------- |

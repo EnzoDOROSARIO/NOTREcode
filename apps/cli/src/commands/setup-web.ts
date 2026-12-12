@@ -7,10 +7,10 @@ import { served } from '../served.ts'
 import { setupLink } from '../setup-link.ts'
 
 /**
- * `mao setup --web`: the web UI's own setup page, `<server>/?setup`, the same full-page flow Settings › Setup and the
- * first-run card open. With this home's `mao serve` running, it prints that page's link (opening it from a terminal) with
+ * `notre setup --web`: the web UI's own setup page, `<server>/?setup`, the same full-page flow Settings › Setup and the
+ * first-run card open. With this home's `notre serve` running, it prints that page's link (opening it from a terminal) with
  * a one-use login code, so a browser that never signed in lands on setup and not on the sign-in screen, then returns.
- * With none running it starts `mao serve` and announces the setup link instead of the plain login link.
+ * With none running it starts `notre serve` and announces the setup link instead of the plain login link.
  */
 export const setupWeb = Effect.fn('setup web open')(function* (options: { readonly port: number | undefined }) {
   const live = yield* Effect.option(served.requireOrigin)

@@ -104,7 +104,7 @@ describe('routeInteraction', () => {
         guild_id: 'guild-1',
         channel_id: 'thread-1',
         member: { user: { id: 'person-1' } },
-        data: { custom_id: 'mao:run:run-1:approve', component_type: 2 },
+        data: { custom_id: 'notre:run:run-1:approve', component_type: 2 },
       })
       const signed = (signature: string) => verifyInteraction({ publicKey: app.publicKey, signature, timestamp, body, nowMs })
       assert.isFalse(yield* signed(yield* forger.sign(body)), 'a click forged with another key never reaches the object')
@@ -112,7 +112,7 @@ describe('routeInteraction', () => {
       const decision = routeInteraction({ body, choices: none })
       assert.deepStrictEqual(decision._tag === 'Relay' ? decision.event : undefined, {
         _tag: 'Component',
-        component: { id: 'i-3', customId: 'mao:run:run-1:approve', place: 'thread-1', authorId: 'person-1' },
+        component: { id: 'i-3', customId: 'notre:run:run-1:approve', place: 'thread-1', authorId: 'person-1' },
       })
     }).pipe(Effect.provide(crypto)),
   )

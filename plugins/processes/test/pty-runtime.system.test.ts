@@ -35,7 +35,7 @@ const assertSession = (report: typeof Report.Type) => {
   assert.include(report.output, 'both-tty', 'stdin and stdout are a terminal')
 }
 
-describe('the pty adapter in each runtime mao ships on', () => {
+describe('the pty adapter in each runtime notre ships on', () => {
   it.live('Node: a session through @lydell/node-pty', () =>
     Effect.gen(function* () {
       const report = yield* runSession('node')
@@ -45,7 +45,7 @@ describe('the pty adapter in each runtime mao ships on', () => {
   )
 
   // The release binary is Bun: node-pty loads there but never delivers a byte (oven-sh/bun#25822), so this is the
-  // runtime `processes start --terminal` runs in for every installed `mao`.
+  // runtime `processes start --terminal` runs in for every installed `notre`.
   it.live('Bun: the same session, all of it delivered before the exit', context =>
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner

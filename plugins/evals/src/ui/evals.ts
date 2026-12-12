@@ -266,7 +266,7 @@ export const EvalsNoDeps = EvalsDef.make({
                     PanelParts.empty(h, {
                       icon: panelIcons.inbox,
                       title: 'No eval has run yet.',
-                      text: 'Run one with mao evals estimate, then mao evals run.',
+                      text: 'Run one with notre evals estimate, then notre evals run.',
                     }),
                   )
                 : h.ul

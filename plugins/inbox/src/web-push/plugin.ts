@@ -110,7 +110,7 @@ interface Vapid {
 
 const secretHint = (ref: string): string => {
   const alias = ref.startsWith('secret:') ? ref.slice('secret:'.length) : ref
-  return `Export NOTRECODE_SECRET_${alias.toUpperCase()} in the server's environment, or map ${ref} with \`mao config edit\` under secrets, then retry.`
+  return `Export NOTRECODE_SECRET_${alias.toUpperCase()} in the server's environment, or map ${ref} with \`notre config edit\` under secrets, then retry.`
 }
 
 const jwkHint =
@@ -178,7 +178,7 @@ export const webPushPlugin = (options: WebPushOptions) =>
         if (resolve === undefined)
           return yield* new PushNotConfigured({
             message: 'web push has no secret resolver, so the VAPID key cannot be read',
-            hint: `web-push runs inside \`mao serve\`, which resolves ${options.vapidKey}. ${secretHint(options.vapidKey)}`,
+            hint: `web-push runs inside \`notre serve\`, which resolves ${options.vapidKey}. ${secretHint(options.vapidKey)}`,
           })
         if (!/^(mailto:|https:\/\/)/.test(subject))
           return yield* new PushNotConfigured({

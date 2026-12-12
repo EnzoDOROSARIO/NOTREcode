@@ -95,7 +95,7 @@ const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow>
         {
           key: 'empty',
           label: 'No skill yet',
-          detail: 'mao packs install <directory> installs one; i imports the ones another harness keeps',
+          detail: 'notre packs install <directory> installs one; i imports the ones another harness keeps',
           section: 'installed',
           data: {},
         },

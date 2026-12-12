@@ -3,10 +3,10 @@ import { chromium, type Locator, type Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { ViewManifests } from '../src/view-manifest.ts'
 import { platform } from './dev-session.ts'
-import { buildWeb, runMao, setupLeft, startOwnedServe } from './served-app.ts'
+import { buildWeb, runNotre, setupLeft, startOwnedServe } from './served-app.ts'
 
 /**
- * The owner ran `mao-update` then `mao serve`: a newer server took over under his open page, and besides the reload bar
+ * The owner ran `notre-update` then `notre serve`: a newer server took over under his open page, and besides the reload bar
  * the thread list and the thread said "threads.watch: this client's contract (fingerprint …) differs from the server's".
  * A page whose operation contracts no longer match the server's holds those watches, keeps what it drew and offers the
  * one reload in the bar; the reload lands on the new build with the draft back in the composer.
@@ -106,11 +106,17 @@ describe('web: a page older than the server it reconnects to', () => {
           let loads = 0
           page.on('load', () => (loads += 1))
 
-          // `mao-update` then a takeover: the new server reads the newer build at boot.
+          // `notre-update` then a takeover: the new server reads the newer build at boot.
           yield* fs.remove(served, { recursive: true })
           yield* fs.copy(newer, served)
-          const restarted = yield* runMao({ bundle: cliEntry, home, cwd: project, args: ['serve', '--restart', '--json'], env: { NOTRECODE_WEB_DIST: served } })
-          assert.strictEqual(restarted.code, 0, `mao serve --restart: ${restarted.stderr}${restarted.stdout}`)
+          const restarted = yield* runNotre({
+            bundle: cliEntry,
+            home,
+            cwd: project,
+            args: ['serve', '--restart', '--json'],
+            env: { NOTRECODE_WEB_DIST: served },
+          })
+          assert.strictEqual(restarted.code, 0, `notre serve --restart: ${restarted.stderr}${restarted.stdout}`)
 
           const bar = page.locator('#connection-notice[data-status="update"]')
           yield* seen(bar, 'the reload bar')

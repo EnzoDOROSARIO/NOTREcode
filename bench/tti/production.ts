@@ -8,7 +8,7 @@ export const productionServer = (entry: string) =>
     const path = yield* Path.Path
     const host = yield* Host
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-tti-production-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-tti-production-' })
     const turns = path.join(root, 'turns.json')
     yield* fs.writeFileString(turns, JSON.stringify([{ text: ['benchmark'] }]))
     const env = { HOME: root, NOTRECODE_HOME: root, NOTRECODE_SCRIPTED_MODEL: turns, PATH: '/usr/bin:/bin' }

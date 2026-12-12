@@ -3,7 +3,7 @@
 │ │ summarize handoff → default                                              │ │
 │ │ thread <id>                              │ │
 │ │ New thread <id> holds the brief (697     │ │
-│ │ bytes, 0 message(s) left in the source); `mao chat                       │ │
+│ │ bytes, 0 message(s) left in the source); `notre chat                       │ │
 │ │ <id>` runs it.                           │ │
 │ │ ⏎ on the new row opens it                                                │ │
 │ │                                                                          │ │

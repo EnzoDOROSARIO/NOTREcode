@@ -19,10 +19,10 @@ const written = <A, E>(effect: Effect.Effect<A, E>, options: { readonly verbose:
 describe('a log record on a person’s terminal (golden rule 11)', () => {
   it.effect('is one line: the warning, what failed and its hint; no timestamp, fiber id or stack', () =>
     Effect.gen(function* () {
-      const failed = new RelayFailure({ message: 'relay.url is not set', hint: 'Set one with `mao config set relay.url wss://…`.' })
-      const lines = yield* written(Effect.logWarning('the relay connection stopped; restart mao serve', Cause.fail(failed)), { verbose: false })
+      const failed = new RelayFailure({ message: 'relay.url is not set', hint: 'Set one with `notre config set relay.url wss://…`.' })
+      const lines = yield* written(Effect.logWarning('the relay connection stopped; restart notre serve', Cause.fail(failed)), { verbose: false })
       assert.deepStrictEqual(lines, [
-        'warning: the relay connection stopped; restart mao serve (relay.url is not set. Set one with `mao config set relay.url wss://…`.)',
+        'warning: the relay connection stopped; restart notre serve (relay.url is not set. Set one with `notre config set relay.url wss://…`.)',
       ])
     }),
   )

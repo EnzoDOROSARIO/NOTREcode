@@ -39,7 +39,7 @@ describe('Evals panel', () => {
             yield* seeAttached(page, '#evals-panel')
 
             yield* seeVisible(page, '[data-eval-task="create-file"]')
-            assert.include(yield* text(page, '[data-eval-results-empty]'), 'mao evals estimate, then mao evals run')
+            assert.include(yield* text(page, '[data-eval-results-empty]'), 'notre evals estimate, then notre evals run')
             yield* shoot('01-panel')
 
             const name = `usage-docs-${viewport.name}`

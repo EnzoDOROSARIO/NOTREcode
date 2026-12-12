@@ -78,7 +78,7 @@ export interface StartServerOptions extends ServerSettings {
   readonly kernel: KernelShape
   /** The process's connection registry when it tracks clients (the server-clients plugin); absent keeps today's path. */
   readonly connections?: ConnectionRegistry | undefined
-  /** Take the port over from the server that holds it (`mao serve --restart`): see `ServerHandoff`. */
+  /** Take the port over from the server that holds it (`notre serve --restart`): see `ServerHandoff`. */
   readonly handoff?: ServerHandoff | undefined
 }
 
@@ -128,7 +128,7 @@ const tokenTable = (config: MaocodeConfig) =>
       return yield* invalidConfig({
         file: configFile,
         problem: 'server.tokens is empty, so nobody could connect',
-        hint: 'Add a token under server.tokens with `mao config edit` and export the secret it references, or run `mao serve` on a loopback bind: it mints secret:SERVER_OWNER itself.',
+        hint: 'Add a token under server.tokens with `notre config edit` and export the secret it references, or run `notre serve` on a loopback bind: it mints secret:SERVER_OWNER itself.',
       })
     const secrets = yield* Secrets
     const resolved = yield* Effect.forEach(config.server.tokens, token => Effect.map(secrets.resolve(token.token), value => ({ token, value })), {
@@ -159,7 +159,7 @@ interface Live {
    * granted. `server.expose` stays this set's ceiling.
    */
   granted: ReadonlySet<string>
-  /** The installation owner's credential, when `mao serve` minted one on a loopback or tailnet bind: it is served every operation. */
+  /** The installation owner's credential, when `notre serve` minted one on a loopback or tailnet bind: it is served every operation. */
   owner: OwnerAuthority | undefined
   routes: ReadonlyArray<MountedRoute>
   web: WebAppMountShape | undefined
@@ -200,7 +200,7 @@ const noPageServed = (request: HttpServerRequest.HttpServerRequest, path: string
 <body style="font-family: ui-monospace, monospace; max-width: 40rem; margin: 4rem auto; line-height: 1.5">
 <h1>The web UI is turned off</h1>
 <p>This server runs, but the <code>web-app</code> plugin that serves this page is off.</p>
-<p>Turn it on, then reload: <code>mao plugins enable web-app</code></p>
+<p>Turn it on, then reload: <code>notre plugins enable web-app</code></p>
 </body></html>
 `,
         { status: 404, contentType: 'text/html; charset=utf-8' },
@@ -244,7 +244,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
   // One per process: two tabs share it, and a restart hands the page a new one on its next load.
   const localToken = LocalSignIn.mintToken()
   /**
-   * The installation owner's own credential: the token `mao serve` minted, or a browser session speaking for that
+   * The installation owner's own credential: the token `notre serve` minted, or a browser session speaking for that
    * participant. `server.expose` limits what *other* callers may call, so this one is served every operation the local
    * CLI reaches, and hands the kernel no `CallerGrant` — the same standing as a call in this process. A bind anyone can
    * reach has no owner authority at all (`ownerAuthorityOf`).

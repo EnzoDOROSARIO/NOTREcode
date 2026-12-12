@@ -6,7 +6,7 @@ Direct peer-to-peer paths for relay pairing and help sessions: iroh (QUIC with h
 
 ## Use cases
 
-1. **Get help from someone on the same Wi-Fi or across NAT**: `mao get-help` offers an iroh reach beside the relay; the helper's `mao join` connects directly when it can and both screens say `direct (iroh)`.
+1. **Get help from someone on the same Wi-Fi or across NAT**: `notre get-help` offers an iroh reach beside the relay; the helper's `notre join` connects directly when it can and both screens say `direct (iroh)`.
 2. **Keep third parties out**: set `relays` to `[]` and iroh uses LAN and address-known paths only, never n0's public relays; the relay path still works.
 3. **A machine without iroh support (Intel Mac)**: the binding is absent, nothing listens, and pairing falls back to the relay with no error.
 

@@ -84,7 +84,7 @@ describe('Secrets page', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-secret-sharing-ui-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-secret-sharing-ui-' })
         const plugin = makeSecretSharingPlugin()
         const secretsLayer = layerEnvSecrets().pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))))
         const installation = yield* startInstallation({
@@ -139,7 +139,7 @@ describe('Secrets page', () => {
         .expect(Locator.attr('data-share-machines'))
         .toBeAbsent()
         .expect(Locator.attr('data-share-problem'))
-        .toHaveText(/mao federation id/)
+        .toHaveText(/notre federation id/)
         .type(Locator.attr('id', 'share-machine'), worker)
         .type(Locator.attr('id', 'share-label'), 'mini')
         .type(Locator.attr('id', 'share-scope'), 'agent')
@@ -188,7 +188,7 @@ describe('Secrets page', () => {
         .expect(Locator.attr('data-share-machine', 'worker:mini'))
         .toHaveAttribute('aria-pressed', 'true')
         .expect(Locator.attr('data-share-problem'))
-        .toHaveText('Paste the key of mini: run mao federation id on mini to print it.')
+        .toHaveText('Paste the key of mini: run notre federation id on mini to print it.')
         .expect(Locator.attr('id', 'share-machine'))
         .toExist()
         .click(Locator.attr('data-share-machine', peer))

@@ -19,7 +19,7 @@ const stuckRelay = definePlugin({
   ]),
 })
 
-describe('mao get-help: refusing a helper that paired through a link', () => {
+describe('notre get-help: refusing a helper that paired through a link', () => {
   it.effect('a revoke that fails says so with the command that revokes by hand, never "revoked"', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([stuckRelay])
@@ -28,7 +28,7 @@ describe('mao get-help: refusing a helper that paired through a link', () => {
       const screen = yield* output.stderr
       assert.notInclude(screen, 'device is revoked')
       assert.include(screen, 'the device store is locked')
-      assert.include(screen, 'mao devices revoke dev_stuck --yes')
+      assert.include(screen, 'notre devices revoke dev_stuck --yes')
     }),
   )
 })

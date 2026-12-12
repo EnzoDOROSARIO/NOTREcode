@@ -45,7 +45,7 @@ const tarballUrl = /^https?:\/\/[^\s#?]+\.(?:tgz|tar\.gz)(?:[?#]\S*)?$/u
  * Parses what a person types: `npm:<spec>`, a tarball URL, a git URL (`git+…`, `github:owner/repo`, `git@…`, `….git`,
  * `file://…` pointing at a repository) with `#ref`, a local directory (relative to `cwd`), or a bare npm name (`name`,
  * `@scope/name`, `name@range`). A bare word that names an already-installed plugin id is refused with what acts on that
- * installation (`installedHint`), so `mao plugins add backlog` never fetches an npm package of that name; anything else is
+ * installation (`installedHint`), so `notre plugins add backlog` never fetches an npm package of that name; anything else is
  * refused with the forms an install takes.
  */
 const parseSource = (options: {
@@ -77,7 +77,7 @@ const parseSource = (options: {
     if (noSubpath && installedId.test(text) && hint !== undefined && (yield* hint(text)))
       return yield* Store.failed(
         `${text} is already installed`,
-        `Run mao plugins onboarding ${text} to see its setup, or mao plugins update ${text} to update it.`,
+        `Run notre plugins onboarding ${text} to see its setup, or notre plugins update ${text} to update it.`,
       )
     if (noSubpath && npmName.test(text)) return { _tag: 'Npm', spec: text } satisfies PluginSource
     return yield* Store.failed(
@@ -148,7 +148,7 @@ const fetchSource = (options: { readonly source: PluginSource; readonly stage: s
       }
       case 'Standard':
         return yield* Store.failed(
-          `${source.package} comes from the standard pack, which is installed together with the mao binary`,
+          `${source.package} comes from the standard pack, which is installed together with the notre binary`,
           'Reinstall maocode with its installer (install.sh), which installs the binary and its standard pack as one pair.',
         )
     }

@@ -10,27 +10,27 @@
   "distribution": {
     "binary": {
       "darwin-aarch64": {
-        "archive": "https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/0.0.2/mao-darwin-arm64",
+        "archive": "https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/0.0.2/notre-darwin-arm64",
         "sha256": "dcf0f1968f6cd4ca230a3b6b06caebc8001632264ce186aef27a9e735154c4ad",
-        "cmd": "./mao-darwin-arm64",
+        "cmd": "./notre-darwin-arm64",
         "args": ["acp"]
       },
       "darwin-x86_64": {
-        "archive": "https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/0.0.2/mao-darwin-x64",
+        "archive": "https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/0.0.2/notre-darwin-x64",
         "sha256": "a4a3468fa7014534a00d27bfb291fcc0ba65ab39c58fac7d148a00425a3d2925",
-        "cmd": "./mao-darwin-x64",
+        "cmd": "./notre-darwin-x64",
         "args": ["acp"]
       },
       "linux-aarch64": {
-        "archive": "https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/0.0.2/mao-linux-arm64",
+        "archive": "https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/0.0.2/notre-linux-arm64",
         "sha256": "3a4439ee21939c83bdf2a8040b1a5633db50adf2bb3caeaa56e6cb62c7db1926",
-        "cmd": "./mao-linux-arm64",
+        "cmd": "./notre-linux-arm64",
         "args": ["acp"]
       },
       "linux-x86_64": {
-        "archive": "https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/0.0.2/mao-linux-x64",
+        "archive": "https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/0.0.2/notre-linux-x64",
         "sha256": "568617c1bb09d88a7f7bcee12377be917f4ac73a166c4eaa3de966ea5ac72d13",
-        "cmd": "./mao-linux-x64",
+        "cmd": "./notre-linux-x64",
         "args": ["acp"]
       }
     }

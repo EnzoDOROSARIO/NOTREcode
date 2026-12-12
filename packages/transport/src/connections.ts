@@ -319,7 +319,7 @@ const segment = (value: string) => value.replaceAll('|', '%7C')
 
 /**
  * The HTTP key one client's calls share: the same participant, from the same address, as the same kind of client under
- * the same name. The kind and the name are both structural: a CLI and an SDK that both call themselves `mao` from one
+ * the same name. The kind and the name are both structural: a CLI and an SDK that both call themselves `notre` from one
  * address are two clients, not one. `version` stays metadata — an upgrade on the same machine and name is the same
  * client, not a new session — and a call with no client info groups with every other anonymous call from that address.
  */

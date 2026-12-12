@@ -7,7 +7,7 @@ import { leftoversList, OwnedRecord } from '../src/contracts.ts'
 import { leftoversPlugin } from '../src/index.ts'
 
 /**
- * Who started the shared server: a `mao server run` daemon is detached from the terminal that asked for it, so the only
+ * Who started the shared server: a `notre server run` daemon is detached from the terminal that asked for it, so the only
  * record of who wanted it is the ownership ledger. The daemon writes its row with the person whose CLI started it (the
  * login its environment names) — nobody served by a thread — and its own pid, which is what a later `leftovers.list`
  * judges: while that pid lives the row is owned, and once it is dead the row is the leftover nobody came back for.

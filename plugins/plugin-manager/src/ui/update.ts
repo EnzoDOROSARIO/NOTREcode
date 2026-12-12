@@ -304,7 +304,7 @@ const blockedOf = (status: UpdateStatus): string | null => {
   if (status.canApply || status.behind === 0) return null
   if (status.blocked !== null) return status.blocked
   return status.commands.length === 0
-    ? 'This checkout cannot be updated from here: `mao upgrade` updates this kind of install.'
+    ? 'This checkout cannot be updated from here: `notre upgrade` updates this kind of install.'
     : 'This checkout cannot be fast-forwarded from here: update it by hand with the commands below.'
 }
 

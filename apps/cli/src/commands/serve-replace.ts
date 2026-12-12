@@ -16,7 +16,7 @@ import { ServerHttp } from '../server-call.ts'
 import { CliSettings } from '../settings.ts'
 
 /**
- * How long `mao serve` waits for the next server to serve: `server.restartReadyMs`, 2 minutes by default. A host
+ * How long `notre serve` waits for the next server to serve: `server.restartReadyMs`, 2 minutes by default. A host
  * that booted the successor on a loaded machine can take longer, and the wait is a setting rather than a fixed number.
  */
 const readyWithin = Effect.gen(function* () {
@@ -53,14 +53,14 @@ const startUnderUnit = Effect.fn('serve replace unit')(function* (options: { rea
     if (run.exitCode !== 0)
       return yield* cliErrors.failure(
         `launchctl kickstart -k answered ${String(run.exitCode)} for ${options.unit}: ${run.stderr.trim()}`,
-        `Read why with \`launchctl print gui/$(id -u)/${options.unit}\`, fix what it reports, then run \`mao serve --restart\`.`,
+        `Read why with \`launchctl print gui/$(id -u)/${options.unit}\`, fix what it reports, then run \`notre serve --restart\`.`,
       )
     return { previousPid: options.live.pid, nextPid: undefined, url: options.live.url, log: path.join(options.home, 'logs', 'serve.log') }
   }
   const target = yield* thinServerTarget({ url: options.live.url })
   if (Option.isNone(target))
     return yield* cliErrors.failure(
-      `could not resolve credentials for the \`mao serve\` ${options.unit} runs at ${options.live.url}`,
+      `could not resolve credentials for the \`notre serve\` ${options.unit} runs at ${options.live.url}`,
       `Check this home's server.tokens, or restart the unit with \`systemctl --user restart ${options.unit}\`.`,
     )
   return yield* ServerCalls.rendered(target.value, serveRestart, {})
@@ -79,7 +79,7 @@ const serverVersion = Effect.fn('serve restart version')(function* (server: Live
 })
 
 /**
- * `mao serve` meeting another build (or `--restart`): start a successor on this CLI's build that takes the port over while
+ * `notre serve` meeting another build (or `--restart`): start a successor on this CLI's build that takes the port over while
  * the running one finishes its turns, wait until it serves, then print the version change and a one-use link and exit.
  */
 export const replaceServe = Effect.fn('serve replace command')(function* (options: {
@@ -101,7 +101,8 @@ export const replaceServe = Effect.fn('serve replace command')(function* (option
           Effect.mapError(cliErrors.renderError),
         )
       : yield* startUnderUnit({ live: options.live, unit, home })
-  const nextLabel = started.nextPid === undefined ? `the next \`mao serve\` ${unit ?? ''}`.trim() : `the next \`mao serve\` (pid ${String(started.nextPid)})`
+  const nextLabel =
+    started.nextPid === undefined ? `the next \`notre serve\` ${unit ?? ''}`.trim() : `the next \`notre serve\` (pid ${String(started.nextPid)})`
   const within = yield* readyWithin
   const ready = yield* nextServer({ home, previousPid: started.previousPid, nextPid: started.nextPid }).pipe(
     Effect.repeat({ schedule: Schedule.spaced('250 millis'), while: state => state === 'booting' }),
@@ -112,12 +113,12 @@ export const replaceServe = Effect.fn('serve replace command')(function* (option
   if (ready === 'gone')
     return yield* cliErrors.failure(
       `${nextLabel} stopped before it served ${started.url}; pid ${String(started.previousPid)} keeps serving`,
-      `Read why in ${started.log}, fix what it reports, then run \`mao serve --restart\`.`,
+      `Read why in ${started.log}, fix what it reports, then run \`notre serve --restart\`.`,
     )
   if (ready === undefined || ready === 'booting')
     return yield* cliErrors.failure(
       `${nextLabel} did not serve ${started.url} within ${Duration.format(within)}; pid ${String(started.previousPid)} keeps serving`,
-      `Read why in ${started.log}, fix what it reports, or raise server.restartReadyMs (\`mao config set server.restartReadyMs 300000\`), then run \`mao serve --restart\`.`,
+      `Read why in ${started.log}, fix what it reports, or raise server.restartReadyMs (\`notre config set server.restartReadyMs 300000\`), then run \`notre serve --restart\`.`,
     )
   const nextVersion = yield* serverVersion(ready)
   const link = yield* loginLinkFor(home)
@@ -128,11 +129,11 @@ export const replaceServe = Effect.fn('serve replace command')(function* (option
     yield* out.line(`version: ${previousVersion ?? 'unknown'} → ${nextVersion ?? 'unknown'}`)
     yield* out.line(`pid ${String(started.previousPid)} finishes the turns it drives, then exits; its log is ${started.log}`)
     if (Option.isSome(link)) yield* out.line(loginLinkLine(link.value))
-    else yield* out.status(`web UI: ${started.url} — sign in with: mao web login`)
+    else yield* out.status(`web UI: ${started.url} — sign in with: notre web login`)
   }
   if (unit !== undefined && ready.build !== (yield* buildKey))
     yield* out.status(
-      `${unit} runs the build it was installed with, not this CLI's: run \`mao serve install --now\` from this CLI to serve this build under it`,
+      `${unit} runs the build it was installed with, not this CLI's: run \`notre serve install --now\` from this CLI to serve this build under it`,
     )
   if (options.open)
     yield* options.opener({ url: Option.match(link, { onNone: () => started.url, onSome: each => each.link }), asked: true }).pipe(Effect.asVoid)

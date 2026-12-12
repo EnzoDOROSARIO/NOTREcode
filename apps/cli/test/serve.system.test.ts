@@ -14,7 +14,7 @@ const greet = defineOperation({ id: 'greet.say', kind: 'query', input: Schema.St
 export default definePlugin({ id: 'greeter', version: '1.0.0', operations: [greet], setup: Effect.succeed([contribute(greet).impl({ name: 'hi', run: () => Effect.succeed('${label}') })]) })
 `
 
-describe('mao serve', () => {
+describe('notre serve', () => {
   it.live(
     'watches plugin files by default: an edit becomes a new generation without a restart',
     () =>

@@ -243,7 +243,7 @@ describe('Discover marketplace', () => {
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
         .resolve(LoadShot, thumb)
         .click(HtmlLocator.role('button', { name: 'Enable Backlog' }))
-        .resolve(Toggle, DiscoverMessage.FailedWrite({ message: 'backlog needs the key backlog.token: mao plugins configure backlog' }))
+        .resolve(Toggle, DiscoverMessage.FailedWrite({ message: 'backlog needs the key backlog.token: notre plugins configure backlog' }))
         .expect(Locator.inside(Locator.attr('id', 'discover-notice'), Locator.attr('data-tone', 'error')))
         .toExist()
         .expect(Locator.text('backlog needs the key backlog.token'))
@@ -277,7 +277,7 @@ describe('Discover marketplace', () => {
         .toHaveText('A review gate before done')
         .expect(Locator.inside(Locator.attr('id', 'discover-features'), Locator.text('A finished run lands in review.')))
         .toBeAbsent()
-        .expect(Locator.inside(Locator.attr('id', 'discover-technical'), Locator.text('mao backlog')))
+        .expect(Locator.inside(Locator.attr('id', 'discover-technical'), Locator.text('notre backlog')))
         .toExist()
         .expect(Locator.inside(Locator.attr('id', 'discover-technical'), Locator.text('A finished run lands in review.')))
         .toExist()
@@ -422,8 +422,8 @@ describe('Discover marketplace', () => {
                 status: 'todo',
                 optional: false,
                 unattended: 'leave',
-                hint: 'mao setup stores it',
-                command: 'mao setup',
+                hint: 'notre setup stores it',
+                command: 'notre setup',
                 action: null,
               },
             ],
@@ -461,7 +461,7 @@ describe('Discover marketplace', () => {
                 optional: false,
                 unattended: 'leave',
                 hint: 'relay.url is the wss:// address of the relay',
-                command: 'mao config set relay.url wss://<relay host>',
+                command: 'notre config set relay.url wss://<relay host>',
                 action: { operation: 'config.set', input: { key: 'relay.url', value: '{{url}}' }, label: 'Use this relay', prompts: [] },
               },
             ],

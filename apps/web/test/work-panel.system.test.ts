@@ -31,7 +31,7 @@ const viewports: ReadonlyArray<Viewport> = [
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 const cli = `${import.meta.dirname}/../../cli/src/main.ts`
 
-const mao = (options: { readonly home: string; readonly cwd: string; readonly args: ReadonlyArray<string> }) =>
+const notre = (options: { readonly home: string; readonly cwd: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const [code, stdout, stderr] = yield* Effect.scoped(
@@ -50,7 +50,7 @@ const mao = (options: { readonly home: string; readonly cwd: string; readonly ar
         )
       }),
     )
-    if (Number(code) !== 0) return yield* Effect.die(new Error(`mao ${options.args.join(' ')} exited ${Number(code)}: ${stderr}`))
+    if (Number(code) !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${Number(code)}: ${stderr}`))
     return stdout
   })
 
@@ -274,13 +274,13 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
           )
           yield* Effect.promise(() => wide.close())
 
-          const sticky = (yield* decodeThread(yield* mao({ ...at, args: ['threads', 'new', 'Sticky scroll headers', '--json'] }))).id
-          const highlight = (yield* decodeThread(yield* mao({ ...at, args: ['threads', 'new', 'Highlighting pass', '--json'] }))).id
-          const wrap = (yield* decodeThread(yield* mao({ ...at, args: ['threads', 'new', 'Wrap long lines', '--json'] }))).id
-          yield* mao({ ...at, args: ['workstream', 'link', '--thread', sticky, '--nodes', '["tm000004"]', '--root', project] })
-          yield* mao({ ...at, args: ['workstream', 'link', '--thread', highlight, '--nodes', '["pn000001"]', '--root', project] })
+          const sticky = (yield* decodeThread(yield* notre({ ...at, args: ['threads', 'new', 'Sticky scroll headers', '--json'] }))).id
+          const highlight = (yield* decodeThread(yield* notre({ ...at, args: ['threads', 'new', 'Highlighting pass', '--json'] }))).id
+          const wrap = (yield* decodeThread(yield* notre({ ...at, args: ['threads', 'new', 'Wrap long lines', '--json'] }))).id
+          yield* notre({ ...at, args: ['workstream', 'link', '--thread', sticky, '--nodes', '["tm000004"]', '--root', project] })
+          yield* notre({ ...at, args: ['workstream', 'link', '--thread', highlight, '--nodes', '["pn000001"]', '--root', project] })
           // A second item with a thread, so a sheet's Related rows can show the way into one (council round 8).
-          yield* mao({ ...at, args: ['workstream', 'link', '--thread', wrap, '--nodes', '["tm000002"]', '--root', project] })
+          yield* notre({ ...at, args: ['workstream', 'link', '--thread', wrap, '--nodes', '["tm000002"]', '--root', project] })
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)

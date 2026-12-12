@@ -5,7 +5,7 @@ printed its generic `nothing yet`, so a person could not tell a workspace that m
 patch was never read. A third answer, `source: 'none'`, already had its own row and keeps it.
 
 `plugins/reviews/src/tui/review.ts` now draws one row for each: `○ no changed files` with the base it matches, and
-`○ patch omitted` with `mao threads changes <thread> --max-bytes <bytes>` as the way to read the change set anyway. The
+`○ patch omitted` with `notre threads changes <thread> --max-bytes <bytes>` as the way to read the change set anyway. The
 `d` read prints the same fact in full instead of `0 files, +0 −0`: the reason, the command, and the base it was read at.
 The label states the fact and the detail carries the next step, because a screen row's detail column is about 57 columns
 at 80×24 and keeps only what comes first.

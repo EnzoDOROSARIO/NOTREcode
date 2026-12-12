@@ -10,7 +10,7 @@ import { scratch, session } from './harness.ts'
 /**
  * B1 of the daily-driver report (docs/research/daily-driver-web-cli-2026-12-08.md): with the default `ask` approvals, an
  * agent that read a file and then edits it is refused `FileNotRead` (`never-read`) once the edit is approved, because
- * the CLI is one process per command: the turn parks in the first, and `mao runs approve` resumes the run in the second,
+ * the CLI is one process per command: the turn parks in the first, and `notre runs approve` resumes the run in the second,
  * where the read receipt lived only in the first process's memory. The read then comes back from the run journal, never
  * from a live `fs.read`, so the approved edit saw an empty ledger.
  *
@@ -56,7 +56,7 @@ describe('a read receipt across a parked approval', () => {
         }),
       )
 
-      // Boot 2: the approval arrives in a new process, exactly as `mao runs approve` does after `mao chat` exited.
+      // Boot 2: the approval arrives in a new process, exactly as `notre runs approve` does after `notre chat` exited.
       yield* session(
         { ...common, turns: [{ text: ['done'] }] },
         Effect.gen(function* () {

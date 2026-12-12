@@ -40,7 +40,7 @@ chunks carry none of it.
 
 Measured 2026-12-05 on an M4 MacBook (headless Chromium, ANGLE Metal, 1280×800 @2x, 10 s trace): Snow Pines draws at
 30 fps from a 60 Hz worker loop, p95 frame 0.3 ms, worker 0.4 % of a core, GPU process 2.5 %, page main thread under
-20 ms of work. Koi Pond, 2026-12-06 on the bundled CLI (`node apps/cli/build.ts --no-binaries`, the build `mao-update`
+20 ms of work. Koi Pond, 2026-12-06 on the bundled CLI (`node apps/cli/build.ts --no-binaries`, the build `notre-update`
 makes): 60.1 fps, p95 frame 3.1 ms, worker 16 % of a core, GPU process 34 %, page main thread 3 % (it was 22.6 fps at
 its old 24 cap, GPU process 52 %); a hidden tab or reduced motion draws no frame.
 

@@ -6,11 +6,11 @@ import { runCliIn, runMainIn, scratch, withScript } from './harness.ts'
 const decodeRuns = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Struct({ runId: Schema.String, state: Schema.String }))))
 
 /**
- * qs-2026-12-11 row 3: `mao runs retry` on a turn whose delivery is uncertain printed `retrying failed` and exited 0,
+ * qs-2026-12-11 row 3: `notre runs retry` on a turn whose delivery is uncertain printed `retrying failed` and exited 0,
  * though it started nothing. A retry that leaves the run failed is a failed command: it exits non-zero, with the run's
  * reason (which names what to run instead) on the line before the error.
  */
-describe('mao runs retry', () => {
+describe('notre runs retry', () => {
   it.live(
     'exits non-zero with the reason when the retried run fails again',
     () =>

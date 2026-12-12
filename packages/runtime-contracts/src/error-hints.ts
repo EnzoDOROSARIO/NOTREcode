@@ -1,6 +1,6 @@
 import { Option, Schema } from 'effect'
 
-/** Who reads the hint: a person at `mao`, a model over MCP, or a program on the SDK. */
+/** Who reads the hint: a person at `notre`, a model over MCP, or a program on the SDK. */
 export type HintChannel = 'cli' | 'mcp' | 'sdk'
 
 /** The fields a kernel or transport error carries; decoded once, so a class instance and a wire payload read alike. */
@@ -18,8 +18,8 @@ const fieldsOf = Schema.decodeUnknownOption(ErrorFields)
 
 const unexpected = 'Unexpected failure: report it with its stack.'
 
-/** The same step in each channel's words: a `mao` command at a terminal, the operation id for a model or a program. */
-const step = (channel: HintChannel, command: string, operation: string): string => (channel === 'cli' ? `\`mao ${command}\`` : operation)
+/** The same step in each channel's words: a `notre` command at a terminal, the operation id for a model or a program. */
+const step = (channel: HintChannel, command: string, operation: string): string => (channel === 'cli' ? `\`notre ${command}\`` : operation)
 
 /**
  * The recovery path per kernel tag, for a wire error that arrived without one (an older peer). The transport's errors

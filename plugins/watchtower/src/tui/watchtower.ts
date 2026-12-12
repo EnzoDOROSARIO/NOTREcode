@@ -125,7 +125,7 @@ const rows = (output: Schema.Json, also?: Schema.Json, context: ScreenRowsContex
           {
             key: 'gap:more',
             label: `+${missing.length - gaps.length} more gap(s)`,
-            detail: 'the report lists every one: mao watchtower report',
+            detail: 'the report lists every one: notre watchtower report',
             section: 'they have, we don’t',
             data: { source: null },
           },

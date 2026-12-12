@@ -14,7 +14,7 @@ import { Socket } from 'effect/socket'
 
 /**
  * A helper's device reaches `fs.read` by literal grant (as an assist scope grants it), outside the exposure groups the
- * relay's own device guard selects. Revoking it from another kernel on the same database, the way `mao devices revoke`
+ * relay's own device guard selects. Revoking it from another kernel on the same database, the way `notre devices revoke`
  * runs in another process, must refuse its very next call, not the one after the session's periodic re-read.
  */
 const environment = Layer.mergeAll(NodeServices.layer, Socket.layerWebSocketConstructorGlobal, relayCryptoLayer)

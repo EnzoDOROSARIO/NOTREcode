@@ -13,7 +13,7 @@ const sorted = (members: ReadonlyArray<TeamMember>): ReadonlyArray<TeamMember> =
 /** Signing and verifying a team roster: the owner signs, every member verifies against the owner key in the team id. */
 export class Roster {
   /**
-   * The installation that owns a team is the owner key embedded in its id: `mao://<owner key>/team/<uuid>`. So a member
+   * The installation that owns a team is the owner key embedded in its id: `notre://<owner key>/team/<uuid>`. So a member
    * verifies a roster without a directory or a second trust channel, and a peer cannot answer with a roster of its own.
    */
   static readonly ownerOfTeam = (team: string): string | undefined => {
@@ -136,7 +136,7 @@ export const repoRefKey = (options: {
       new TeamFailure({
         reason: 'invalid',
         message: `${options.value} is neither a repository key nor a project path`,
-        hint: 'Pass the project directory (e.g. `/work/api`) or the key `mao team list` shows for a repository (e.g. `github.com/acme/api`).',
+        hint: 'Pass the project directory (e.g. `/work/api`) or the key `notre team list` shows for a repository (e.g. `github.com/acme/api`).',
       }),
     )
   })

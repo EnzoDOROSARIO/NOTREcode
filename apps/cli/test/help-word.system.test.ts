@@ -7,7 +7,7 @@ import { scratch } from './harness.ts'
 import { spawnPty } from './pty.ts'
 
 /**
- * `mao help`, the word, on a terminal (QA 2026-11-26): it opened the REPL, created a thread titled "help" and failed on
+ * `notre help`, the word, on a terminal (QA 2026-11-26): it opened the REPL, created a thread titled "help" and failed on
  * the missing model. It is the global --help flag, prints the help and exits.
  */
 
@@ -37,7 +37,7 @@ const killSlotDaemon = (home: string) =>
     }
   }).pipe(Effect.ignore)
 
-describe('mao help', () => {
+describe('notre help', () => {
   it.live(
     'prints the help and exits instead of starting a thread',
     () =>
@@ -54,12 +54,12 @@ describe('mao help', () => {
           }),
           session => session.handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds')),
         )
-        const help = yield* terminal.waitFor('USAGE', 'mao help printed the help')
-        assert.notInclude(help, 'NOTREcode REPL', 'mao help did not open the REPL')
-        assert.notInclude(help, 'new thread with your first message', 'mao help did not offer to start a thread')
+        const help = yield* terminal.waitFor('USAGE', 'notre help printed the help')
+        assert.notInclude(help, 'NOTREcode REPL', 'notre help did not open the REPL')
+        assert.notInclude(help, 'new thread with your first message', 'notre help did not offer to start a thread')
         // The help itself is the command that exits; a cold source checkout boots the runtime for its generated groups once.
         const exit = yield* terminal.exitWithin('90 seconds')
-        assert.isTrue(Option.isSome(exit), 'mao help exited after printing the help')
+        assert.isTrue(Option.isSome(exit), 'notre help exited after printing the help')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     150_000,
   )

@@ -24,7 +24,7 @@
     {
       "id": "off-and-unexposed",
       "title": "Off by default, and never reachable from a client token",
-      "summary": "A default profile loads the advisor but leaves it disabled, so nothing spends on a second model until the installation enables it. The built-in sits in no exposure group: a default client token, a UI token or an admin token cannot reach advisor.ask, only a caller inside the installation (an agent or `mao advisor ask`) can.",
+      "summary": "A default profile loads the advisor but leaves it disabled, so nothing spends on a second model until the installation enables it. The built-in sits in no exposure group: a default client token, a UI token or an admin token cannot reach advisor.ask, only a caller inside the installation (an agent or `notre advisor ask`) can.",
       "surfaces": ["server"],
       "operations": ["advisor.ask"],
       "proof": [

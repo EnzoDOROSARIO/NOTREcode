@@ -179,11 +179,11 @@ const program = Effect.gen(function* () {
     return index < 0 ? fallback : (args[index + 1] ?? fallback)
   }
   const profile = flag('--profile', 'minimal')
-  const dist = path.resolve(flag('--dist', `/tmp/mao-forge-${profile}-${Date.now()}`))
+  const dist = path.resolve(flag('--dist', `/tmp/notre-forge-${profile}-${Date.now()}`))
   if (yield* fs.exists(dist)) return yield* Effect.die(new Error(`output already exists: ${dist}; choose a fresh --dist directory`))
   const here = path.dirname(yield* path.fromFileUrl(new URL(import.meta.url)))
   const repo = path.resolve(here, '../..')
-  const baseline = path.resolve(flag('--baseline', `/tmp/mao-forge-2026-11-28/baseline`))
+  const baseline = path.resolve(flag('--baseline', `/tmp/notre-forge-2026-11-28/baseline`))
   const work = path.resolve(flag('--work-dir', `${dist}-resolve`))
   const home = path.join(work, 'home')
   const project = path.join(work, 'project')
@@ -191,7 +191,7 @@ const program = Effect.gen(function* () {
   yield* fs.makeDirectory(project, { recursive: true })
   const node = (yield* Host).execPath
   const statusText = yield* spawner.string(
-    ChildProcess.make(node, [path.join(baseline, 'mao.mjs'), '--profile', profile, 'status', '--json'], {
+    ChildProcess.make(node, [path.join(baseline, 'notre.mjs'), '--profile', profile, 'status', '--json'], {
       cwd: project,
       env: { NOTRECODE_HOME: home, NOTRECODE_PROJECT: project, NODE_NO_WARNINGS: '1' },
       extendEnv: true,
@@ -261,14 +261,14 @@ const program = Effect.gen(function* () {
       platform: 'node',
       transform: {
         define: {
-          'globalThis.MAO_BUILD_ID': JSON.stringify(`forge-${profile}`),
-          'globalThis.MAO_SOURCE_COMMIT': 'undefined',
+          'globalThis.NOTRE_BUILD_ID': JSON.stringify(`forge-${profile}`),
+          'globalThis.NOTRE_SOURCE_COMMIT': 'undefined',
         },
       },
       external: [...bundleExternals],
       plugins: [profilePlugin],
       logLevel: 'warn',
-      output: { dir: dist, entryFileNames: 'mao.mjs', format: 'esm', minify: true, codeSplitting: true, chunkFileNames: 'chunks/[name]-[hash].mjs' },
+      output: { dir: dist, entryFileNames: 'notre.mjs', format: 'esm', minify: true, codeSplitting: true, chunkFileNames: 'chunks/[name]-[hash].mjs' },
     }),
   )
   const buildDurationMs = (yield* Clock.currentTimeMillis) - buildStarted

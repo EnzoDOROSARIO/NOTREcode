@@ -8,11 +8,11 @@ import { served } from '../src/served.ts'
 import { runCliIn, scratch } from './harness.ts'
 
 /**
- * `mao setup --web` is a link to the web UI's own setup page (`<server>/?setup`), never a second setup app: the running
- * `mao serve` of this home answers it, and the link carries a one-use login code so a browser that never signed in lands
+ * `notre setup --web` is a link to the web UI's own setup page (`<server>/?setup`), never a second setup app: the running
+ * `notre serve` of this home answers it, and the link carries a one-use login code so a browser that never signed in lands
  * on the setup page instead of the sign-in screen.
  */
-describe('mao setup --web', () => {
+describe('notre setup --web', () => {
   it('puts ?setup before the login fragment, so the code still never reaches a server log', () => {
     assert.strictEqual(setupLink.url('http://127.0.0.1:7340/#login=abc'), 'http://127.0.0.1:7340/?setup#login=abc')
     assert.strictEqual(setupLink.url('http://127.0.0.1:7340'), 'http://127.0.0.1:7340/?setup')
@@ -33,7 +33,7 @@ describe('mao setup --web', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        // A `mao serve` of this home, as `served` reads one: an address recorded by a live pid that answers /health.
+        // A `notre serve` of this home, as `served` reads one: an address recorded by a live pid that answers /health.
         const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
         yield* Effect.forkScoped(server.serve(Effect.succeed(HttpServerResponse.text('ok'))))
         const origin = HttpServer.formatAddress(server.address)

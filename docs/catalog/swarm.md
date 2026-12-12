@@ -15,7 +15,7 @@ are refused before anything starts.
 ## Use cases
 
 1. **A fan-out with a join**: two independent tasks plus a writing join that assembles their changes:
-   `mao swarm plan --version-value 1 --repository /path/to/repo --landing swarm/demo --base <commit> --spec '…' --tasks '[{"key":"api","prompt":"…","own":["src/api.ts"]},{"key":"web","prompt":"…","own":["src/web.ts"]}]'`.
+   `notre swarm plan --version-value 1 --repository /path/to/repo --landing swarm/demo --base <commit> --spec '…' --tasks '[{"key":"api","prompt":"…","own":["src/api.ts"]},{"key":"web","prompt":"…","own":["src/web.ts"]}]'`.
 2. **A stale packet is refused**: the landing bookmark moved past the commit the packet pinned, so the plan names the
    live tip and the re-plan that fixes it.
 3. **A conflict the planner catches**: two tasks that own `src/api.ts` fail with the paths named, not a merge conflict.

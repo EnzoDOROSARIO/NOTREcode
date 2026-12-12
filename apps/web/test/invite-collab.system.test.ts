@@ -8,7 +8,7 @@ import { servedBundle, setupLeft } from './served-app.ts'
 import { stopSupervisorOnClose } from './scratch-supervisor.ts'
 
 /**
- * Two browsers, one thread, one real `mao serve` (plan invite-collab C8): the owner at 1280 px invites one person named
+ * Two browsers, one thread, one real `notre serve` (plan invite-collab C8): the owner at 1280 px invites one person named
  * Bea from Share in the thread's header (name, role, Invite), and a second browser context at 390 px opens the link with no account and lands in
  * the same thread. Both composers bind to the thread's one shared draft, text typed in either field reaches the other
  * with a named caret, the guest's Send lands in the owner's timeline as Bea, the guest's `@guest` ceiling refuses an
@@ -20,7 +20,7 @@ import { stopSupervisorOnClose } from './scratch-supervisor.ts'
  *
  * The invitation's origin is a tailnet name, the only plain-http origin `invites.create` builds a browser link on
  * (`plugins/invites/src/plugin.ts` `reachableOrigin`), mapped to this machine's loopback for Chromium. The port comes
- * from a server this test binds and releases, so `publicUrl` names the port `mao serve` really serves.
+ * from a server this test binds and releases, so `publicUrl` names the port `notre serve` really serves.
  *
  * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/invite-{desktop,phone}-0{1-invite,2-joined,3-typing,4-revoked}.png`.
  */
@@ -32,7 +32,7 @@ const guestViewport = { width: 390, height: 844 }
 const tailnetHost = 'mates.tail1234.ts.net'
 const browserArgs = [`--host-resolver-rules=MAP ${tailnetHost} 127.0.0.1`] as const
 
-/** A loopback port the OS hands out and takes back again: `mao serve` then binds that exact port. */
+/** A loopback port the OS hands out and takes back again: `notre serve` then binds that exact port. */
 const reservePort: Effect.Effect<number> = Effect.scoped(
   NodeSocketServer.make({ host: '127.0.0.1', port: 0 }).pipe(Effect.map(server => (server.address._tag === 'InetAddressV4' ? server.address.port : 0))),
 ).pipe(Effect.orDie)
@@ -53,7 +53,7 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
   })
 
 /**
- * `mao serve` from the run's shared bundle (`served-app.ts`), which carries the page in memory: a source `mao serve` reads
+ * `notre serve` from the run's shared bundle (`served-app.ts`), which carries the page in memory: a source `notre serve` reads
  * `apps/web/dist` once, on the first request, while other system files rebuild it (`emptyOutDir`), and a read that met an
  * emptied dist kept a blank page for the server's whole life. stdout carries its address; stderr is drained so the server
  * never blocks on a pipe.
@@ -79,7 +79,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       Stream.filter(candidate => candidate.startsWith('http://')),
       Stream.runHead,
     )
-    if (Option.isNone(line)) return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address`))
+    if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
     return { child, url: line.value }
   })
 
@@ -257,7 +257,7 @@ describe('web: two browsers, one invitation', () => {
           yield* fs.writeFileString(scriptFile, JSON.stringify([{ text: ['Noted.'] }]))
           const ownerToken = `owner-${crypto.randomUUID()}`
           // The bundle first: a build or a wait between releasing the port and binding it would leave the port to anyone.
-          const bundle = path.join(yield* servedBundle, 'mao.mjs')
+          const bundle = path.join(yield* servedBundle, 'notre.mjs')
           // A failed step still stops the home's supervisor before its scratch directory is removed.
           yield* stopSupervisorOnClose({ home: serveHome, cli: bundle })
           const port = yield* reservePort
@@ -458,7 +458,7 @@ describe('web: two browsers, one invitation', () => {
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors on either page')
         }).pipe(Effect.scoped),
-      // Justified: the run's shared bundle (built here or awaited), a real `mao serve`, two Chromium contexts and the presence heartbeat before the
+      // Justified: the run's shared bundle (built here or awaited), a real `notre serve`, two Chromium contexts and the presence heartbeat before the
       // share binds; the work is cross-process and the machine may be loaded.
       240_000,
     )

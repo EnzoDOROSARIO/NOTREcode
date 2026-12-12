@@ -10,12 +10,12 @@ short. Nothing about the run was wrong; the machine simply stopped executing.
 
 The plugin observes four operations, so it never changes what they do:
 
-| Operation    | What the machine is doing                                           |
-| ------------ | ------------------------------------------------------------------- |
-| `runs.drive` | a durable run this process drives: an agent turn, a `mao serve` run |
-| `fleet.run`  | a shell command on a fleet worker                                   |
-| `fleet.exec` | a program streamed on a fleet worker                                |
-| `tests.run`  | a test run split across workers, and the shards it waits on         |
+| Operation    | What the machine is doing                                             |
+| ------------ | --------------------------------------------------------------------- |
+| `runs.drive` | a durable run this process drives: an agent turn, a `notre serve` run |
+| `fleet.run`  | a shell command on a fleet worker                                     |
+| `fleet.exec` | a program streamed on a fleet worker                                  |
+| `tests.run`  | a test run split across workers, and the shards it waits on           |
 
 A call in flight is one holder. The count is a reference count: two runs at once hold one assertion, and the last
 release gives it back. `plugins.builtin.keep-awake.config.watched` names another set (each entry an operation id and the
@@ -35,12 +35,12 @@ Every child watches maocode's pid, so a `SIGKILL`ed maocode cannot leave a machi
 `idle` already covers the display on Linux: the desktop session sees the inhibitor and stops dimming and blanking.
 A platform with none of them (`kind: none`), or one whose tool is not installed, records the failure and the work
 carries on: keeping a machine awake is best effort, never a reason to refuse work. It is never a warning a one-shot
-command prints: `mao doctor` adds an `inhibitor` finding with the fix, `keepAwake.status` carries the same text, and the
+command prints: `notre doctor` adds an `inhibitor` finding with the fix, `keepAwake.status` carries the same text, and the
 log entry sits below the level a person sees.
 
 ## The status query
 
-`keepAwake.status` (`mao keep-awake status`, the MCP tool and the palette) answers, on every channel:
+`keepAwake.status` (`notre keep-awake status`, the MCP tool and the palette) answers, on every channel:
 
 ```json
 {
@@ -55,13 +55,13 @@ log entry sits below the level a person sees.
 
 `subject` is the run, worker or thread id from the call's input, and nothing else from that input: a fleet command's
 text and a test run's paths never reach the status. `unavailable` says why the platform tool could not start, with the
-fix to apply; `mao doctor` reports the same failure as its `inhibitor` finding.
+fix to apply; `notre doctor` reports the same failure as its `inhibitor` finding.
 
 ## Settings
 
 `plugins.builtin.keep-awake.config` (installation or project layer), on by default:
 
-1. `mode`: `auto` (default) holds only while the watched work runs, so a one-shot `mao threads list` holds nothing; `on`
+1. `mode`: `auto` (default) holds only while the watched work runs, so a one-shot `notre threads list` holds nothing; `on`
    holds for the whole process (a machine left to serve); `off` never holds, while the status still reports what runs.
 2. `keepDisplayAwake`: macOS `-d`, Windows `ES_DISPLAY_REQUIRED`. Default false.
 3. `systemSleepOnAc`: macOS `-s` only, which macOS applies on AC power. Default false.
@@ -70,7 +70,7 @@ fix to apply; `mao doctor` reports the same failure as its `inhibitor` finding.
 
 ## Scope
 
-The plugin covers work started through operations on a machine whose runtime loads it, which is `mao serve` and every
-one-shot command that drives a run, a fleet command or a test run. A worker daemon (`mao worker join`) boots no plugins,
+The plugin covers work started through operations on a machine whose runtime loads it, which is `notre serve` and every
+one-shot command that drives a run, a fleet command or a test run. A worker daemon (`notre worker join`) boots no plugins,
 so it holds nothing itself yet; the coordinator that sends it work does, and a worker machine needs its own inhibitor
 path in the fleet worker (see VISION 11.33, `missing:`).

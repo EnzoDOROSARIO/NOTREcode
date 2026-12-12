@@ -1,7 +1,7 @@
 # @maocode/ui-kit
 
 The UI kit panel: every shared component of the web UI in its variants and states, and every design token, searchable,
-without a Storybook build. Off by default (`mao plugins enable ui-kit`); once on, **UI kit** opens from the palette and the
+without a Storybook build. Off by default (`notre plugins enable ui-kit`); once on, **UI kit** opens from the palette and the
 rail's `+`, and `kit.catalog` joins the tool list.
 
 ## Declaring a component
@@ -41,7 +41,7 @@ nothing of its own.
 | Foot    | The last actions the examples fired                                                                                  |
 
 Search, selection, scheme, theme and width live in the address per panel; a phone shows the list, then one item with
-**← All**. The scheme switch repaints by setting the semantic `--mao-*` variables on the preview, so a popover or dialog
+**← All**. The scheme switch repaints by setting the semantic `--notre-*` variables on the preview, so a popover or dialog
 an example opens in the top layer keeps the page's scheme, and 390 px narrows the preview without the page's phone media
 rules (Ladle's choice: the browser's device mode shows those).
 

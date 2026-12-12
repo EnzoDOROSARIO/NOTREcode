@@ -26,7 +26,7 @@ const setFolder = (client: typeof KernelClient.Service, request: { readonly thre
 
 /**
  * The thread settings a new thread's composer drafted (its tools), written on it before its first turn, as
- * `mao config set --thread` does.
+ * `notre config set --thread` does.
  */
 const settle = (
   client: typeof KernelClient.Service,

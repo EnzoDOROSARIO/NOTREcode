@@ -89,7 +89,7 @@ const ask = (options: AdvisorOptions) => (input: typeof advisorAsk.input.Type) =
     if (model === undefined)
       return yield* new AdvisorNotConfigured({
         message: 'No advisor model is configured.',
-        hint: 'Set plugins.builtin.advisor.config.model to a model id from `mao models list`, or pass model.',
+        hint: 'Set plugins.builtin.advisor.config.model to a model id from `notre models list`, or pass model.',
       })
 
     const kernel = yield* Kernel

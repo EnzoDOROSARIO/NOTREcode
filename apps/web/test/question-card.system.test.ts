@@ -48,8 +48,8 @@ const script = JSON.stringify([
  */
 const agentTools = '[{"id":"default","tools":["questions.ask"]}]'
 
-/** One `mao` command on the session's home: the same installation the browser drives. */
-const mao = (options: { readonly home: string; readonly args: ReadonlyArray<string> }) =>
+/** One `notre` command on the session's home: the same installation the browser drives. */
+const notre = (options: { readonly home: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     return yield* Effect.scoped(
@@ -73,14 +73,14 @@ const mao = (options: { readonly home: string; readonly args: ReadonlyArray<stri
 
 /** A command that must work: anything else is the environment, not the behavior under test. */
 const works = (options: { readonly home: string; readonly args: ReadonlyArray<string> }) =>
-  Effect.flatMap(mao(options), result =>
+  Effect.flatMap(notre(options), result =>
     result.code === 0
       ? Effect.succeed(result.stdout)
-      : Effect.die(new Error(`mao ${options.args.join(' ')} exited ${result.code}: ${result.stdout}${result.stderr}`)),
+      : Effect.die(new Error(`notre ${options.args.join(' ')} exited ${result.code}: ${result.stdout}${result.stderr}`)),
   )
 
 /**
- * A thread the sidebar lists, picked as a person does. `mao threads new` sends nothing, so its row is in the folded
+ * A thread the sidebar lists, picked as a person does. `notre threads new` sends nothing, so its row is in the folded
  * "Empty drafts" group from the first draw (dogfood 2026-12-04, row 20): opening the group shows it, one press.
  */
 const rowOf = (page: Page, text: string) =>
@@ -162,7 +162,7 @@ describe('web: the question card after leaving the thread and coming back', () =
           const [question] = listed
           if (question === undefined) return yield* Effect.die(new Error('questions list named no question'))
 
-          const second = yield* mao({ home, args: ['questions', 'answer', question.id, '--selected', '["No"]'] })
+          const second = yield* notre({ home, args: ['questions', 'answer', question.id, '--selected', '["No"]'] })
           assert.notStrictEqual(second.code, 0, `a second answer is refused: ${second.stdout}${second.stderr}`)
           assert.include(`${second.stdout}${second.stderr}`, 'already answered', 'the refusal names the answered question')
           yield* seeText(page, card, 'Answered: Yes')

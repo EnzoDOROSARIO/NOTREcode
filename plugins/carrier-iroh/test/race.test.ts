@@ -95,7 +95,7 @@ const installation = (load: () => Promise<Iroh | undefined>) =>
       Effect.forkScoped,
     )
     yield* Deferred.await(connected)
-    /** Owner side of a `code` join: wait for the request, then let it in, as `mao get-help` does after comparing codes. */
+    /** Owner side of a `code` join: wait for the request, then let it in, as `notre get-help` does after comparing codes. */
     const approveNext = (offer: string) =>
       Effect.gen(function* () {
         const requests = yield* kernel
@@ -135,7 +135,7 @@ describe.skipIf(absent)('the carrier race with iroh', () => {
           )
           assert.deepStrictEqual(door.direct, status.direct, 'the code carries the reach the joiner races')
 
-          // The joiner is this same kernel: `pairing.accept` reads the registered iroh carrier exactly as `mao join` does.
+          // The joiner is this same kernel: `pairing.accept` reads the registered iroh carrier exactly as `notre join` does.
           const joining = yield* Effect.forkChild(kernel.invoke(pairingAccept, { method: 'code', value: code, name: 'helper' }))
           const decided = yield* approveNext(offer.id)
           const accepted = yield* Fiber.join(joining)

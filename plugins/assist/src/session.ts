@@ -5,7 +5,7 @@ import type { AssistScope } from './scopes.ts'
 /**
  * The host's live session: who was let in, what the helper's agent is doing, and what the host decided about it.
  *
- * It is deliberately not a service: `mao get-help` creates one, hands it to the `assist` guard plugin before the kernel
+ * It is deliberately not a service: `notre get-help` creates one, hands it to the `assist` guard plugin before the kernel
  * boots, and drives it from the terminal (the consent screen, the live log, the `y`/`a`/`n` answers, the stop key). Tests
  * drive the same object, which is why the guard is testable without a relay or a terminal.
  *
@@ -54,7 +54,7 @@ export type AssistEvent =
 
 export interface AssistSessionOptions {
   readonly scope: AssistScope
-  /** Start in "always this session" (`mao get-help --trust-session`). */
+  /** Start in "always this session" (`notre get-help --trust-session`). */
   readonly trustSession?: boolean | undefined
   /** The JSONL audit file; omitted keeps the live log only. */
   readonly auditPath?: string | undefined

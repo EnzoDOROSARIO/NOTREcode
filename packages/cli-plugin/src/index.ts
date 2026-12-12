@@ -52,8 +52,8 @@ export interface CliSyntax {
   readonly flags: Schema.Json
   /**
    * Argument name (as its Schema field is spelled) → the environment variable that fills it when the caller omits it, so an
-   * agent turn's shell reaches its own thread without a flag (`thread` ← `MAO_THREAD_ID`). The CLI reads it while parsing,
-   * which keeps `mao threads show` refusing a missing thread exactly like a hand-written argument did.
+   * agent turn's shell reaches its own thread without a flag (`thread` ← `NOTRE_THREAD_ID`). The CLI reads it while parsing,
+   * which keeps `notre threads show` refusing a missing thread exactly like a hand-written argument did.
    */
   readonly env?: Readonly<Record<string, string>>
   /**

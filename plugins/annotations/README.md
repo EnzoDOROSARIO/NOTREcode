@@ -23,7 +23,7 @@ Drafts are one person's on one thread, kept in this plugin's SQLite table: a rel
 another participant never sees them. Sending is a `messages.send` contribution: `prepare` adds the sender's drafts as
 quote parts (`@maocode/threads` `quotePartKind`), `finalize` settles them once the message is written, so a failed send
 keeps them. The agent loop gives each quote to the model as a Markdown quote with its comment; the web timeline draws
-them as quote blocks in the sent message; `mao threads messages` prints them.
+them as quote blocks in the sent message; `notre threads messages` prints them.
 
 The web UI is three islands: the timeline layer (`thread.body`: the Annotate button, the comment box, the drafts'
 underlines with a numbered margin pin and one popover each, the reveal), the composer chip (`thread.composer.attachments`,

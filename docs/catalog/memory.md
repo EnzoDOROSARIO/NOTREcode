@@ -7,4 +7,4 @@ Durable notes, ranked search and prompt-ready digests: agents save what a future
 ## Use cases
 
 1. **Stop re-explaining your setup**: a note about your deploy quirks surfaces when a later task touches deploys.
-2. **Search past decisions**: `mao memory search "why sqlite"` finds the note and its thread.
+2. **Search past decisions**: `notre memory search "why sqlite"` finds the note and its thread.

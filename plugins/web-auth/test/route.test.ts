@@ -87,7 +87,7 @@ describe('web sign-in route', () => {
       const replayed = yield* answer(client, loginRequest(url, code, url))
       assert.strictEqual(replayed.status, 401, 'a code works once')
       const refused = yield* decodeRefusal(replayed.body)
-      assert.include(refused.hint, 'mao web login')
+      assert.include(refused.hint, 'notre web login')
     }),
   )
 

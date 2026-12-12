@@ -29,7 +29,7 @@ interface ProcessRecord {
 
 describe('W1 commands against real processes', () => {
   live(
-    'mao processes: start, ps, logs, logs -f, restart and stop drive a real supervisor',
+    'notre processes: start, ps, logs, logs -f, restart and stop drive a real supervisor',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -79,7 +79,7 @@ describe('W1 commands against real processes', () => {
   )
 
   live(
-    'mao workspaces recipe previews the slot, ports, environment and copied files of a new workspace',
+    'notre workspaces recipe previews the slot, ports, environment and copied files of a new workspace',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch

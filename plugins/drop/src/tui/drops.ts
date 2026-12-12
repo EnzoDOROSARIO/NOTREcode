@@ -10,7 +10,7 @@ import { Schema } from 'effect'
  * A sealed secret never shows its value here, and cannot: `drop.list` carries metadata only and `drop.open` answers the
  * envelope, which the terminal would have to decrypt with a key it does not hold. So the row shows the alias the secret
  * is stored under (`secret:DROP_…`) and `a` writes it through `drop.accept`, which decrypts with the installation key and
- * answers only that reference. What a value would say, `mao secrets` says: it names the aliases, never the values.
+ * answers only that reference. What a value would say, `notre secrets` says: it names the aliases, never the values.
  *
  * Both boxes are two reads: the load is the inbox, `also` is the outbox, so one key redraws both. The screen is as live
  * as the contract allows — a screen reads when it opens and again after a key, and has no subscription, so `drop.watch`
@@ -135,7 +135,7 @@ const openedText = (output: Schema.Json): string => {
   if (payload.kind === 'file')
     return [
       `${payload.name} · ${bytes(payload.size)} · ${payload.mediaType}`,
-      `save it with \`mao drop open ${opened.drop.id} --save <dir>\`: a terminal writes no file itself.`,
+      `save it with \`notre drop open ${opened.drop.id} --save <dir>\`: a terminal writes no file itself.`,
       payload.risky ? 'A file: this type never opens by itself. Check where it came from, then open it there.' : null,
     ]
       .filter(line => line !== null)

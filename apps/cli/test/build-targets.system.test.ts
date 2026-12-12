@@ -72,7 +72,7 @@ const waitForExit = (pid: number) => {
 }
 
 const SumsLine = Schema.String.check(
-  Schema.isPattern(/^[0-9a-f]{64}  mao-(darwin-(arm64|x64)|linux-(x64|arm64))$/u, { message: 'a `shasum -a 256` line for one release asset' }),
+  Schema.isPattern(/^[0-9a-f]{64}  notre-(darwin-(arm64|x64)|linux-(x64|arm64))$/u, { message: 'a `shasum -a 256` line for one release asset' }),
 )
 
 /**
@@ -100,7 +100,7 @@ const shutdownSupervisor = (options: {
   })
 
 /**
- * Starts the source CLI's `mao serve` on an ephemeral port and answers the address it printed; leaving the scope kills it.
+ * Starts the source CLI's `notre serve` on an ephemeral port and answers the address it printed; leaving the scope kills it.
  * The built binary's `--remote` path needs a real server to reach, not a stub.
  */
 const serveFromSource = (options: { readonly project: string; readonly home: string; readonly secret: string }) =>
@@ -128,7 +128,7 @@ const serveFromSource = (options: { readonly project: string; readonly home: str
 
 describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release assets', () => {
   it.live(
-    'builds the host target as `mao-<os>-<arch>`, writes SHA256SUMS that verifies, and the binary runs `--version`',
+    'builds the host target as `notre-<os>-<arch>`, writes SHA256SUMS that verifies, and the binary runs `--version`',
     context =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -137,7 +137,7 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
           const digest = yield* Digest.Digest
           const project = yield* path.fromFileUrl(root)
           const dist = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-release-assets-' }), 'dist')
-          const asset = `mao-${hostTarget}`
+          const asset = `notre-${hostTarget}`
 
           const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--targets', hostTarget], {
             cwd: project,
@@ -177,7 +177,7 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
           const version = yield* run(path.join(dist, asset), ['--version'], { cwd: path.dirname(dist), env: { NOTRECODE_HOME: home } })
           assert.strictEqual(version.exitCode, 0, version.stderr)
           // A build made outside a Git checkout has no commit to name, so the stamp is optional here.
-          assert.match(version.stdout, /^mao \d+\.\d+\.\d+(?: \(source [0-9a-f]{12}\))?\n$/u)
+          assert.match(version.stdout, /^notre \d+\.\d+\.\d+(?: \(source [0-9a-f]{12}\))?\n$/u)
 
           // `--remote` boots the core profile, which must open SQLite through this platform's driver: a Bun binary that
           // used the Node driver died with `Failed to open database` (Bun's `node:sqlite` refuses `allowExtension`), so
@@ -198,9 +198,9 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
           const listed = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ threads: Schema.Array(Schema.Unknown) })))(remote.stdout)
           assert.lengthOf(listed.threads, 0)
 
-          // Every lazily imported workspace package must be inside the bundle: a compiled `mao` embeds its modules in
+          // Every lazily imported workspace package must be inside the bundle: a compiled `notre` embeds its modules in
           // `$bunfs` and cannot resolve one at run time. `@maocode/leftovers` was missing, so its setup died on
-          // `import.meta.resolve` and the built-in was excluded: every live config edit of a running `mao serve` then
+          // `import.meta.resolve` and the built-in was excluded: every live config edit of a running `notre serve` then
           // failed with "the new plugin set was not loaded", while the previous plugin set kept serving.
           const binary = path.join(dist, asset)
           const env = (home: string) => ({ NOTRECODE_HOME: home, NOTRECODE_PROJECT: home })
@@ -233,8 +233,8 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
           // Its process kind asks `processes.list`, which starts a supervisor here: shut that one down before moving on.
           yield* shutdownSupervisor({ binary, cwd: path.dirname(dist), home: allHome, env: env(allHome) })
 
-          // A compiled `mao` cannot spawn the supervisor's `.ts` entry, so it runs the same daemon from inside the bundle
-          // (`mao __supervisor --home <home>`): start a process, list it, read its log, stop it, shut the daemon down, and
+          // A compiled `notre` cannot spawn the supervisor's `.ts` entry, so it runs the same daemon from inside the bundle
+          // (`notre __supervisor --home <home>`): start a process, list it, read its log, stop it, shut the daemon down, and
           // leave none behind.
           const processesHome = path.join(path.dirname(dist), 'processes-home')
           yield* fs.makeDirectory(processesHome, { recursive: true })

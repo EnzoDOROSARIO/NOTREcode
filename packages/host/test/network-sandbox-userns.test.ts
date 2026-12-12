@@ -12,7 +12,7 @@ const unshareFixture = (fixture: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-userns-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-userns-' })
     const binary = path.join(directory, 'unshare')
     const script = yield* fs.readFileString(yield* path.fromFileUrl(new URL(`./fixtures/${fixture}`, import.meta.url)), 'utf8')
     yield* fs.writeFileString(binary, script)

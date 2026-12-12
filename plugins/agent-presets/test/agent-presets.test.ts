@@ -146,7 +146,7 @@ describe('agent presets', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const requests: Array<ModelRequest> = []
-        const rule = { tool: 'fs.write', match: 'secret', reason: 'this role never writes secret files', grant: 'run `mao presets set none` on the thread' }
+        const rule = { tool: 'fs.write', match: 'secret', reason: 'this role never writes secret files', grant: 'run `notre presets set none` on the thread' }
         yield* session(
           {
             home: dirs.home,
@@ -173,7 +173,7 @@ describe('agent presets', () => {
             assert.isTrue(yield* dirs.exists(`${dirs.workspace}/plain.txt`), 'a call the rule does not match runs')
             const results = JSON.stringify(requests[0]?.messages ?? [])
             assert.include(results, 'this role never writes secret files')
-            assert.include(results, 'mao presets set none')
+            assert.include(results, 'notre presets set none')
           }),
         )
       }),
@@ -197,7 +197,7 @@ describe('agent presets', () => {
                 toolCalls: [
                   shell('push', 'touch pushed; jj git push --bookmark main'),
                   shell('install', 'touch installed; pnpm add left-pad'),
-                  shell('configure', 'touch configured; mao config set tools.sandbox off'),
+                  shell('configure', 'touch configured; notre config set tools.sandbox off'),
                   shell('secret', 'touch leaked; cat .env'),
                   { id: 'secret-file', name: 'fs_write', params: { path: '.env.local', content: 'KEY=x' } },
                   shell('build', 'touch built'),
@@ -522,7 +522,7 @@ describe('agent presets', () => {
         assert.deepStrictEqual(source(untrusted, 'shared')?.shadows, ['config'])
         assert.strictEqual(source(untrusted, 'reviewer')?.source, 'builtin', 'an untrusted project cannot replace a built-in')
         assert.isUndefined(source(untrusted, 'only-project'))
-        assert.include(untrusted.skipped.map(entry => entry.reason).join('\n'), 'mao trust grant')
+        assert.include(untrusted.skipped.map(entry => entry.reason).join('\n'), 'notre trust grant')
         // Same inputs, same answer.
         assert.deepStrictEqual(yield* listed(true), trusted)
       }),
@@ -538,7 +538,7 @@ describe('agent presets', () => {
           { home: dirs.home, workspace: dirs.workspace, agentLoop: { defaultModel: model }, turns: [] },
           Effect.gen(function* () {
             const kernel = yield* Kernel
-            // One declaration, every channel: the agent and MCP tool list (and from it `mao presets …` and the palette).
+            // One declaration, every channel: the agent and MCP tool list (and from it `notre presets …` and the palette).
             const exposed = (yield* kernel.invoke(toolsList, {})).tools.map(tool => tool.operation).filter(id => id.startsWith('agentPresets.'))
             assert.deepStrictEqual(exposed.toSorted(), operations.map(operation => operation.id).toSorted())
             const created = yield* kernel.invoke(agentPresetsCreate, { preset: preset('docs', { tags: ['writing'] }) })
@@ -622,7 +622,7 @@ describe('agent presets', () => {
   )
 
   live(
-    'a preset edited on disk is read again in the same generation, so a long mao serve needs no restart',
+    'a preset edited on disk is read again in the same generation, so a long notre serve needs no restart',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch

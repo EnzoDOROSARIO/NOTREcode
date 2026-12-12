@@ -9,7 +9,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 /**
  * `npx @maocode/setup`: the same build a release binary is, fetched from the release archive, checked against the
  * release's own `SHA256SUMS`, then run as `setup --web` with this terminal's stdio. It exists for a person who has Node
- * and no `mao`; what it runs is the asset the docs one-liner installs, not a second setup implementation.
+ * and no `notre`; what it runs is the asset the docs one-liner installs, not a second setup implementation.
  *
  * Cached by content hash (`<cache>/setup/<sha256>/<asset>`), so a rerun neither downloads nor re-verifies, and a new
  * release lands in a new directory instead of overwriting a binary another process is running.
@@ -28,10 +28,10 @@ export class SetupBootstrapFailure extends Schema.TaggedError<SetupBootstrapFail
 /** The asset `apps/cli/build.ts --targets` writes and the release workflow uploads; none when this platform has none. */
 const releaseAsset = (platform: string, arch: string): Option.Option<string> => {
   const known = new Map([
-    ['darwin-arm64', 'mao-darwin-arm64'],
-    ['darwin-x64', 'mao-darwin-x64'],
-    ['linux-x64', 'mao-linux-x64'],
-    ['linux-arm64', 'mao-linux-arm64'],
+    ['darwin-arm64', 'notre-darwin-arm64'],
+    ['darwin-x64', 'notre-darwin-x64'],
+    ['linux-x64', 'notre-linux-x64'],
+    ['linux-arm64', 'notre-linux-arm64'],
   ])
   return Option.fromNullishOr(known.get(`${platform}-${arch}`))
 }

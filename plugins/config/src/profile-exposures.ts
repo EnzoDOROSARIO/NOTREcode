@@ -28,7 +28,7 @@ const pluginSwitches = (field: 'enables' | 'disables', sign: '+' | '-') =>
  * What a row adds over the installation: the composition it is built from, the plugins it switches on or off, the approval
  * mode it sets and the project base a same-named home profile covers — each only when the row has it. The old row named
  * every plugin id and the whole description, which is the 176-cell line nobody could read; those live in
- * `mao profiles show <name>` and in `--json`, and this column answers what a listing is for: which profile, from where,
+ * `notre profiles show <name>` and in `--json`, and this column answers what a listing is for: which profile, from where,
  * and how much of a change it is.
  */
 const adds =
@@ -39,14 +39,14 @@ const adds =
   '{shadowed|yes: (under the home profile)}'
 
 /**
- * Every `profiles.*` operation offered as a tool (agents, MCP, `mao profiles …`, the web palette) with how it prints.
+ * Every `profiles.*` operation offered as a tool (agents, MCP, `notre profiles …`, the web palette) with how it prints.
  * Writes say they run only when the user asked; `remove` needs its explicit confirm.
  */
 export const profileExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: profilesList.id,
-    // `mao profile list` / `mao profile use` are the everyday spelling: one word, the same read and the same write.
+    // `notre profile list` / `notre profile use` are the everyday spelling: one word, the same read and the same write.
     cli: { ...cli, aliases: [['profile', 'list']] },
     render: {
       _tag: 'Table',
@@ -58,7 +58,7 @@ export const profileExposures: ReadonlyArray<Exposure> = [
         { label: 'SOURCE', value: '{source}' },
         { label: 'ADDS', value: adds },
       ],
-      empty: 'no user profile is installed; `mao profiles create <name>` writes one',
+      empty: 'no user profile is installed; `notre profiles create <name>` writes one',
       // What the table cannot hold: how the active profile was chosen, the layer under every profile, and the read that
       // spells out a row.
       after: [
@@ -66,7 +66,7 @@ export const profileExposures: ReadonlyArray<Exposure> = [
         '{active|missing:active: minimal (the defaults)}',
         'base: {base.name} — the built-ins every profile and the project set over',
         '  {base.file}',
-        'next: mao profiles show <name> — every setting it changes',
+        'next: notre profiles show <name> — every setting it changes',
       ],
     },
   },

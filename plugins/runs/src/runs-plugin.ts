@@ -185,11 +185,11 @@ const defaultMaxRedrives = 3
  * point, so the harness stops driving it; a person starts it again deliberately, once it is worth another try.
  */
 const redriveCapReason = (input: { readonly runId: string; readonly redrives: number; readonly maxRedrives: number }) =>
-  `stopped redriving: ${input.redrives} restarts did not get it past the same point (maxRedrives ${input.maxRedrives}); read it with \`mao runs show ${input.runId} --json\`, fix what stops it, then run it again with \`mao runs retry ${input.runId}\` — or raise \`plugins.builtin.runs.config.maxRedrives\``
+  `stopped redriving: ${input.redrives} restarts did not get it past the same point (maxRedrives ${input.maxRedrives}); read it with \`notre runs show ${input.runId} --json\`, fix what stops it, then run it again with \`notre runs retry ${input.runId}\` — or raise \`plugins.builtin.runs.config.maxRedrives\``
 
 /** What a run says when the process driving it ended without settling it: nothing will drive it again on its own. */
 const processEndedReason = (runId: string) =>
-  `its process ended while it was running, and nothing drives it any more; run it again with \`mao runs retry ${runId}\``
+  `its process ended while it was running, and nothing drives it any more; run it again with \`notre runs retry ${runId}\``
 
 type LifecycleEvent = Extract<RunEventBody, { readonly _tag: 'Lifecycle' }>
 
@@ -225,18 +225,18 @@ type StartRefusal =
 const startRefusalText = (what: string, refusal: StartRefusal) => {
   if (refusal._tag === 'Unreadable')
     return {
-      reason: `${what} could not be checked against this caller's grant: ${refusal.source} could not be read (${refusal.cause}); retry, and if it keeps failing run \`mao doctor\` on the installation`,
-      hint: `Retry the call. If ${refusal.source} stays unreadable, run \`mao doctor\` on the installation and check the runs database under NOTRECODE_HOME.`,
+      reason: `${what} could not be checked against this caller's grant: ${refusal.source} could not be read (${refusal.cause}); retry, and if it keeps failing run \`notre doctor\` on the installation`,
+      hint: `Retry the call. If ${refusal.source} stays unreadable, run \`notre doctor\` on the installation and check the runs database under NOTRECODE_HOME.`,
     }
   if (refusal._tag === 'OwnerOnly')
     return {
-      reason: `${what} is owner-only: only the installation owner, or a trigger, agent or task the owner started, may start it; no grant, guest or other installation covers it: start it as the owner, with \`mao runs start\` on the installation or from the owner's web session`,
-      hint: 'Start it as the owner: `mao runs start` on the installation, or from the owner’s web session.',
+      reason: `${what} is owner-only: only the installation owner, or a trigger, agent or task the owner started, may start it; no grant, guest or other installation covers it: start it as the owner, with \`notre runs start\` on the installation or from the owner's web session`,
+      hint: 'Start it as the owner: `notre runs start` on the installation, or from the owner’s web session.',
     }
   return refusal._tag === 'Missing'
     ? {
-        reason: `${what} spends ${refusal.startOperation}, which this caller was not granted: grant it with \`mao pair --expose ${refusal.startOperation}\` (or \`--scope ui\`) for a paired device, or add ${refusal.startOperation} to server.expose for a token`,
-        hint: `Grant ${refusal.startOperation} to this caller: \`mao pair --expose ${refusal.startOperation}\` (or \`--scope ui\`) for a paired device, or add it to server.expose for a token.`,
+        reason: `${what} spends ${refusal.startOperation}, which this caller was not granted: grant it with \`notre pair --expose ${refusal.startOperation}\` (or \`--scope ui\`) for a paired device, or add ${refusal.startOperation} to server.expose for a token`,
+        hint: `Grant ${refusal.startOperation} to this caller: \`notre pair --expose ${refusal.startOperation}\` (or \`--scope ui\`) for a paired device, or add it to server.expose for a token.`,
       }
     : {
         reason: `${what} declares no startOperation, so a caller that reached this installation over a server may not start it: the plugin that registers it must name the operation a caller needs (\`startOperation: 'agent.run'\`), or \`startOperation: null\` for a kind any exposed caller may start`,
@@ -369,7 +369,7 @@ const makeEngine = (options: {
     Effect.flatMap(
       journal.loadRun(runId),
       Option.match({
-        onNone: () => Effect.fail(new RunNotFound({ runId, message: `no run ${runId}; \`mao runs list\` shows the runs this installation holds` })),
+        onNone: () => Effect.fail(new RunNotFound({ runId, message: `no run ${runId}; \`notre runs list\` shows the runs this installation holds` })),
         onSome: Effect.succeed,
       }),
     )
@@ -1201,7 +1201,7 @@ const makeEngine = (options: {
           runId: input.runId,
           state: view.state,
           message: `run ${input.runId} was started on different plugins in another process, so this one cannot resume it (expected ${pinned.failure.expected}, found ${pinned.failure.actual})`,
-          hint: 'Approve it in the terminal that started it (its /approve, or a shell with the same environment and plugin files), or cancel it there with `mao runs cancel <id>`; nothing was changed here.',
+          hint: 'Approve it in the terminal that started it (its /approve, or a shell with the same environment and plugin files), or cancel it there with `notre runs cancel <id>`; nothing was changed here.',
         })
       if (pinned._tag === 'Failure') return yield* pinned.failure
       const by = yield* caller
@@ -1640,7 +1640,7 @@ const makeEngine = (options: {
     }).pipe(
       Effect.withSpan('run timeout', { attributes: { runId: run.run_id } }),
       Effect.catchCause(cause =>
-        Effect.logWarning(`run ${run.run_id} timed out but could not be cancelled; cancel it with \`mao runs cancel ${run.run_id}\``, cause),
+        Effect.logWarning(`run ${run.run_id} timed out but could not be cancelled; cancel it with \`notre runs cancel ${run.run_id}\``, cause),
       ),
     )
 
@@ -1674,7 +1674,7 @@ const makeEngine = (options: {
     return Housekeeping.reportHealth({
       source: 'runs.timer',
       problem: `run ${wait.run_id} waits on plugins that changed since it started (PlanDrift), so its timer cannot wake it`,
-      hint: `resume it on the current plugins with \`mao runs resume ${wait.run_id} --re-pin\`, or cancel it with \`mao runs cancel ${wait.run_id}\``,
+      hint: `resume it on the current plugins with \`notre runs resume ${wait.run_id} --re-pin\`, or cancel it with \`notre runs cancel ${wait.run_id}\``,
       status: 'failed',
     })
   }
@@ -1704,7 +1704,7 @@ const makeEngine = (options: {
           settleDriverless(runId, { failRunning: true }).pipe(
             Effect.withSpan('run settle lapsed', { attributes: { runId } }),
             Effect.catchCause(cause =>
-              Effect.logWarning(`run ${runId} lost its process but could not be settled; cancel it with \`mao runs cancel ${runId}\``, cause),
+              Effect.logWarning(`run ${runId} lost its process but could not be settled; cancel it with \`notre runs cancel ${runId}\``, cause),
             ),
           ),
         { concurrency: 8, discard: true },
@@ -1856,7 +1856,7 @@ const makeEngine = (options: {
               operationId: runsReconcile.id,
               by: 'queue-owner',
               reason: `run ${input.runId} is not this caller's to reconcile: it reconciles a ${ownedRunKind} run, started by ${ownedService}, on the thread and project it recorded (run ${row.kind} of thread ${row.thread_id ?? 'none'} in ${row.project ?? 'no project'})`,
-              hint: `Only the queue that started the run recovers it. Read the run with \`mao runs get ${input.runId}\`, or resume it yourself with \`mao runs resume ${input.runId}\`.`,
+              hint: `Only the queue that started the run recovers it. Read the run with \`notre runs get ${input.runId}\`, or resume it yourself with \`notre runs resume ${input.runId}\`.`,
             })
       if (refused !== undefined) return yield* refused
       const state = RunLifecycle.read(row.snapshot).state
@@ -2080,7 +2080,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
                 new RunNotFound({
                   runId: resolution.prefix,
                   message: `run id ${resolution.prefix} is shorter than ${minIdPrefix} characters`,
-                  hint: 'Pass at least the first 8 characters `mao runs list` prints, or the whole run id.',
+                  hint: 'Pass at least the first 8 characters `notre runs list` prints, or the whole run id.',
                 }),
               )
             case 'Ambiguous':
@@ -2094,7 +2094,10 @@ export const runsPlugin = (options: RunsOptions = {}) => {
               )
             case 'None':
               return yield* Effect.fail(
-                new RunNotFound({ runId: resolution.prefix, message: `no run ${resolution.prefix}; \`mao runs list\` shows the runs this installation holds` }),
+                new RunNotFound({
+                  runId: resolution.prefix,
+                  message: `no run ${resolution.prefix}; \`notre runs list\` shows the runs this installation holds`,
+                }),
               )
           }
         })
@@ -2107,7 +2110,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
             new RunNotFound({
               runId: '(none)',
               message: 'no run is waiting for approval',
-              hint: '`mao inbox` lists what needs your decision; a run that already passed its approval is no longer waiting.',
+              hint: '`notre inbox` lists what needs your decision; a run that already passed its approval is no longer waiting.',
             }),
           )
         if (second !== undefined)
@@ -2116,7 +2119,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
               runId: first.run_id,
               state: 'waitingApproval',
               message: `${waiting.length} runs are waiting for approval`,
-              hint: `Name one of them: \`mao runs approve ${first.run_id}\` (\`mao inbox\` lists them all).`,
+              hint: `Name one of them: \`notre runs approve ${first.run_id}\` (\`notre inbox\` lists them all).`,
             }),
           )
         return first.run_id

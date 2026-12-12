@@ -190,7 +190,7 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
         assert.deepInclude(byId.get('claude_team_a'), { action: 'home', kind: 'claude' })
         assert.strictEqual(byId.get('claude_parked')?.enabled, false)
         assert.strictEqual(byId.get('claude_team_b')?.action, 'skipped')
-        assert.include(byId.get('claude_team_b')?.hint ?? '', 'mao accounts add')
+        assert.include(byId.get('claude_team_b')?.hint ?? '', 'notre accounts add')
         assert.deepInclude(byId.get('vibe_desk'), { action: 'home', kind: 'vibe' })
         // OpenCode and Copilot homes are attached only when the owner names one: a Go subscription is not an API key.
         assert.strictEqual(byId.get('go_unmapped')?.action, 'skipped')
@@ -210,7 +210,7 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
         assert.strictEqual(byId.get('codex_personal')?.displayName, 'Codex personal')
         assert.strictEqual(preview.counts.home, 6)
         assert.strictEqual(preview.counts.imported, 0)
-        assert.include(JSON.stringify(preview), 'mao accounts import-from dsh --apply')
+        assert.include(JSON.stringify(preview), 'notre accounts import-from dsh --apply')
         assert.notInclude(JSON.stringify(preview), planted)
         // A preview writes nothing.
         assert.deepStrictEqual(yield* listedAccounts(kernel), [])
@@ -422,7 +422,7 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
         assert.deepInclude(byId.get('opencode-go_mathias'), { action: 'secret', kind: 'api', target: 'secret:MISTRAL_IMPORTED', imported: true })
         assert.deepInclude(byId.get('mistral_work'), { action: 'secret', kind: 'api', target: 'secret:MISTRAL_IMPORTED', imported: true })
         assert.strictEqual(byId.get('opencode-go-alex')?.action, 'skipped')
-        assert.include(byId.get('opencode-go-alex')?.hint ?? '', 'mao secrets set NOT_HELD_ANYWHERE')
+        assert.include(byId.get('opencode-go-alex')?.hint ?? '', 'notre secrets set NOT_HELD_ANYWHERE')
         const accounts = new Map((yield* listedAccounts(kernel)).map(each => [each.account.id, each.account]))
         assert.deepInclude(accounts.get('opencode-go-mathias'), { kind: 'api', provider: 'opencode-go', secret: 'secret:MISTRAL_IMPORTED', enabled: false })
         assert.deepInclude(accounts.get('mistral'), { kind: 'api', provider: 'mistral', enabled: true })
@@ -485,7 +485,7 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
       }),
     )
 
-    it.effect('the import is one exposed tool: the agent tool, the MCP tool and `mao accounts import-from dsh`', () =>
+    it.effect('the import is one exposed tool: the agent tool, the MCP tool and `notre accounts import-from dsh`', () =>
       Effect.gen(function* () {
         const { kernel } = yield* fixture
         const exposed = yield* Schema.decodeUnknownEffect(Schema.Array(ExposedEntry))(yield* kernel.invokeEncoded('tools.exposed', {}))

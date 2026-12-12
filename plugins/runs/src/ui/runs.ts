@@ -34,7 +34,7 @@ import { TextKit } from '@maocode/runtime-contracts/text'
  *
  * One read keeps its reason and adds one step (golden rule 4): a list the kernel could not resolve or refused says the
  * runs plugin is off and prints the command that turns it back on, any other failure points at Refresh, and a trace
- * that failed to open names its run so `mao runs show <id>` reads it without the row.
+ * that failed to open names its run so `notre runs show <id>` reads it without the row.
  *
  * Live narrows the read to the runs nothing has finished yet (`running`, `parked`): what other agents are doing right
  * now. Like Linear's view filter chips, it is one instance's own state, so a Live panel beside an All one stays apart.
@@ -78,7 +78,7 @@ const tracingOff = ({ tag, message }: { tag: string; message: string }) =>
   tag === 'ResolutionError' || (tag === 'OperationDenied' && message.includes('traces.list'))
 
 /** The one command that loads the runs plugin again: its own read is what the list failed to reach. */
-const runsOff = 'the runs plugin is off: turn it on with `mao plugins enable runs`'
+const runsOff = 'the runs plugin is off: turn it on with `notre plugins enable runs`'
 
 /**
  * What a failed list offers next: the turn-on command when the kernel could not resolve or refused `runs.list`, the
@@ -88,7 +88,7 @@ const listStep = ({ tag, message }: { tag: string; message: string }): string =>
   tag === 'ResolutionError' || (tag === 'OperationDenied' && message.includes('runs.list')) ? runsOff : 'Refresh to try again'
 
 /** A trace that failed to open still names its run, so the run is read on the CLI without the panel's row in hand. */
-const traceStep = (runId: string): string => `read the run with \`mao runs show ${runId === '' ? '<id>' : runId}\``
+const traceStep = (runId: string): string => `read the run with \`notre runs show ${runId === '' ? '<id>' : runId}\``
 
 export const RunsMessage = UiSchema.TaggedEnum({
   /** The runs, the titles of the threads they drive (empty when the threads plugin is off), and when the read answered. */
@@ -397,7 +397,7 @@ export const RunsNoDeps = RunsDef.make({
     TraceMissing: ($, { runId }) =>
       $.evolve({
         busy: false,
-        notice: `The store kept no span of this run, and tracing is on: Settings › Traces lists the newest spans, and \`mao runs timeline ${runId}\` reads what the run journaled. (Run ${runId}.)`,
+        notice: `The store kept no span of this run, and tracing is on: Settings › Traces lists the newest spans, and \`notre runs timeline ${runId}\` reads what the run journaled. (Run ${runId}.)`,
       }),
     TraceFailed: ($, { message, tag }) =>
       tracingOff({ message, tag })

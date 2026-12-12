@@ -117,7 +117,7 @@ export interface ConnectOptions {
   readonly token: string
   /**
    * Asked when the server refuses the token on a reconnect, never on the first dial: a server that replaced the one this
-   * client first reached (`mao serve --restart`) may hand out per-process credentials, such as the loopback page's
+   * client first reached (`notre serve --restart`) may hand out per-process credentials, such as the loopback page's
    * `/web/local` token. `Some` dials again with the new token, and streams resume from their cursors as after any drop;
    * `None` ends the client as a refusal does without it.
    */
@@ -215,7 +215,7 @@ const undeclared = (options: { readonly operationId: string; readonly failure: O
   if (!options.contractsMatch) return new ProtocolError({ message })
   return new ProtocolError({
     message,
-    hint: `Both sides run the same contract, so not a version mismatch: retry; if it repeats, see \`mao traces list --operation ${options.operationId} --errors\`.`,
+    hint: `Both sides run the same contract, so not a version mismatch: retry; if it repeats, see \`notre traces list --operation ${options.operationId} --errors\`.`,
   })
 }
 
@@ -494,8 +494,8 @@ export const connect = Effect.fn('client connect')(function* (
       return yield* versionMismatch(
         `the server chose transport protocol ${version}, outside this client's ${range.min}–${range.max}`,
         version < range.min
-          ? 'Upgrade the server (mao upgrade on that installation) to a version that speaks this protocol.'
-          : 'Upgrade the client (mao upgrade, or @maocode/sdk to the server version).',
+          ? 'Upgrade the server (notre upgrade on that installation) to a version that speaks this protocol.'
+          : 'Upgrade the client (notre upgrade, or @maocode/sdk to the server version).',
       )
     negotiated = version
     const limits = first.limits

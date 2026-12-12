@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, maoCli, openSession, platform, pressKey, seeAttached, seeGone, type Viewport, waitStep } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeGone, type Viewport, waitStep } from './dev-session.ts'
 
 /**
  * Inspect (plugins/inspect) on the real page, shaped like the devtools' picker: with inspect mode on, hovering the
@@ -242,7 +242,7 @@ describe('inspect', () => {
         const page = yield* session.open(desktop)
         yield* waitStep({ page, step: 'the Notifications button', locator: page.locator('#open-notifications'), state: 'visible' })
         // Enabled while the page is open, as Discover's Enable does: no reload.
-        yield* maoCli(session.home, ['plugins', 'enable', 'inspect'])
+        yield* notreCli(session.home, ['plugins', 'enable', 'inspect'])
         yield* seeAttached(page, '[data-inspect="off"]')
         yield* paletteRun({ page, text: 'Inspect', value: 'action:panel.open:inspect' })
         yield* waitStep({ page, step: 'the empty Inspect tab', locator: page.locator(panel, { hasText: 'Pick an item' }), state: 'visible' })

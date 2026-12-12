@@ -39,7 +39,7 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
     )
   })
 
-/** `mao serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
+/** `notre serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
 const startServe = (options: { readonly bundle: string; readonly home: string; readonly cwd: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
     const child = yield* spawn({
@@ -61,7 +61,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       Stream.filter(candidate => candidate.startsWith('http://')),
       Stream.runHead,
     )
-    if (Option.isNone(line)) return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address`))
+    if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
     return { child, url: line.value }
   })
 
@@ -113,7 +113,7 @@ const open = (browser: Browser, viewport: (typeof viewports)[number]) =>
 describe('web: the served diagram chunk under a locked-down CSP', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'mao serve answers the Pele chunk from its own origin, the frame allows no host, and the diagram draws with every other host blocked',
+      'notre serve answers the Pele chunk from its own origin, the frame allows no host, and the diagram draws with every other host blocked',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -145,7 +145,7 @@ describe('web: the served diagram chunk under a locked-down CSP', () => {
           const bundle = yield* servedBundle
           const serve = yield* Effect.acquireRelease(
             startServe({
-              bundle: path.join(bundle, 'mao.mjs'),
+              bundle: path.join(bundle, 'notre.mjs'),
               home: serveHome,
               cwd: outside,
               env: { NOTRECODE_SECRET_OWNER: ownerToken, NOTRECODE_SCRIPTED_MODEL: scriptFile },
@@ -259,7 +259,7 @@ describe('web: the served diagram chunk under a locked-down CSP', () => {
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors: no CSP refusal, no unhandled throw')
         }).pipe(Effect.scoped),
-      // Builds the whole web UI into the CLI bundle, boots a real `mao serve` from it outside a checkout, writes a
+      // Builds the whole web UI into the CLI bundle, boots a real `notre serve` from it outside a checkout, writes a
       // scripted turn and draws the diagram in two Chromium contexts; the work is cross-process and the machine may be
       // loaded.
       180_000,

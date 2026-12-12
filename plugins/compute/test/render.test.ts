@@ -14,7 +14,7 @@ const printed = (operation: string, output: unknown, input: unknown) => {
 }
 
 /**
- * Recorded CLI output (golden rule 9) for the `mao compute` commands: the same render specs the hand-written commands,
+ * Recorded CLI output (golden rule 9) for the `notre compute` commands: the same render specs the hand-written commands,
  * the TUI and the web palette use, over a real provision → run → release session. Written to
  * `apps/cli/artifacts/compute-session.txt` only with `NOTRECODE_SCREENSHOTS=1`.
  */
@@ -42,14 +42,14 @@ describe('compute renderings', () => {
         const released = yield* kernel.invoke(computeRelease, { machineId: 'gpu-1', confirm: true })
 
         const session = [
-          ['mao compute providers', printed(computeProviders.id, providers, {})],
+          ['notre compute providers', printed(computeProviders.id, providers, {})],
           [
-            'mao compute provision --provider local --id gpu-1 --labels gpu --cpu 2 --idle-ttl-ms 600000',
+            'notre compute provision --provider local --id gpu-1 --labels gpu --cpu 2 --idle-ttl-ms 600000',
             printed(computeProvision.id, machine, provisionInput),
           ],
-          ['mao compute list', printed(computeList.id, listed, {})],
-          ['mao compute show gpu-1', printed(computeGet.id, shown, { machineId: 'gpu-1' })],
-          ['mao compute release gpu-1 --confirm', printed(computeRelease.id, released, { machineId: 'gpu-1' })],
+          ['notre compute list', printed(computeList.id, listed, {})],
+          ['notre compute show gpu-1', printed(computeGet.id, shown, { machineId: 'gpu-1' })],
+          ['notre compute release gpu-1 --confirm', printed(computeRelease.id, released, { machineId: 'gpu-1' })],
         ]
           .map(([command, text]) => `$ ${command}\n${text}`)
           .join('\n\n')
@@ -57,7 +57,7 @@ describe('compute renderings', () => {
         assert.include(session, 'provisioned gpu-1 on local: ready')
         assert.include(session, 'worker gpu-1')
         assert.include(session, 'labels gpu')
-        assert.include(session, '! provisioning run compute-provision-gpu-1 (mao runs timeline compute-provision-gpu-1)')
+        assert.include(session, '! provisioning run compute-provision-gpu-1 (notre runs timeline compute-provision-gpu-1)')
         assert.include(session, 'released gpu-1 on local: released')
         assert.include(session, 'reason: released on request')
         assert.match(session, /local\s+yes\s+\$1\.00/)

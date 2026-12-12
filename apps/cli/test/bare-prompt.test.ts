@@ -4,9 +4,9 @@ import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { runCliIn, runMainIn, scratch, startCli, withScript } from './harness.ts'
 
 /**
- * A word after `mao` is not a command (owner decision 2026-12-01): `mao "<prompt>"` started a turn, so a command an agent
+ * A word after `notre` is not a command (owner decision 2026-12-01): `notre "<prompt>"` started a turn, so a command an agent
  * guessed, or a person mistyped, created a thread and spent tokens. `cli.barePrompt` names the two behaviours — `explicit`
- * (the default) refuses the words and names the forms that do start a turn, `chat` is the old one — and a bare `mao` with
+ * (the default) refuses the words and names the forms that do start a turn, `chat` is the old one — and a bare `notre` with
  * no words still opens the REPL/TUI this installation configured.
  */
 
@@ -44,7 +44,7 @@ const snapshot = (directory: string): Effect.Effect<ReadonlyArray<string>, unkno
     return yield* walk(directory)
   })
 
-/** The threads one home holds, as `mao threads list --json` prints them: the proof no turn started. */
+/** The threads one home holds, as `notre threads list --json` prints them: the proof no turn started. */
 const threadsOf = (options: { readonly home: string; readonly project: string }) =>
   Effect.gen(function* () {
     const listed = yield* runCliIn({ ...options, args: ['threads', 'list', '--json'], terminal: true })
@@ -54,24 +54,24 @@ const threadsOf = (options: { readonly home: string; readonly project: string })
 
 describe('a bare prompt is not a command', () => {
   live(
-    'refuses `mao some words` with the hint and the explicit forms, and starts no thread',
+    'refuses `notre some words` with the hint and the explicit forms, and starts no thread',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const result = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['fix', 'the', 'tests'], terminal: true })
-        assert.strictEqual(result.exitCode, 2, `mao fix the tests is a usage error: ${result.output}`)
+        assert.strictEqual(result.exitCode, 2, `notre fix the tests is a usage error: ${result.output}`)
         assert.include(result.stderr, 'unknown command "fix"')
-        assert.include(result.stderr, 'mao -p "fix the tests"', 'the hint names the headless form')
-        assert.include(result.stderr, 'mao chat "fix the tests"', 'the hint names the thread form')
-        assert.include(result.stderr, 'mao repl', 'the hint names the session form')
-        assert.notInclude(result.stderr, 'mao -- fix the tests', 'the refused spelling is not offered back')
+        assert.include(result.stderr, 'notre -p "fix the tests"', 'the hint names the headless form')
+        assert.include(result.stderr, 'notre chat "fix the tests"', 'the hint names the thread form')
+        assert.include(result.stderr, 'notre repl', 'the hint names the session form')
+        assert.notInclude(result.stderr, 'notre -- fix the tests', 'the refused spelling is not offered back')
         assert.deepStrictEqual(yield* threadsOf(dirs), [], 'no thread was created')
       }),
     30_000,
   )
 
   live(
-    'refuses a quoted prompt (`mao "…"`) on a terminal as in a pipe, booting nothing on a home whose table is current',
+    'refuses a quoted prompt (`notre "…"`) on a terminal as in a pipe, booting nothing on a home whose table is current',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -79,9 +79,9 @@ describe('a bare prompt is not a command', () => {
         assert.isTrue((yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list'] })).success)
         const before = yield* snapshot(dirs.home)
         const result = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['fix the tests'], terminal: true })
-        assert.strictEqual(result.exitCode, 2, `mao "fix the tests" is a usage error: ${result.output}`)
+        assert.strictEqual(result.exitCode, 2, `notre "fix the tests" is a usage error: ${result.output}`)
         assert.include(result.stderr, 'unknown command "fix the tests"')
-        assert.include(result.stderr, 'mao chat "fix the tests"')
+        assert.include(result.stderr, 'notre chat "fix the tests"')
         assert.deepStrictEqual(yield* snapshot(dirs.home), before, 'the refusal booted no runtime')
         assert.deepStrictEqual(yield* threadsOf(dirs), [], 'no thread was created')
       }),
@@ -95,7 +95,7 @@ describe('a bare prompt is not a command', () => {
         const dirs = yield* scratch
         const scripted = yield* withScript(dirs, [{ text: ['Fixed the tests.'] }])
         const set = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['config', 'set', 'cli.barePrompt', 'chat'] })
-        assert.isTrue(set.success, `mao config set cli.barePrompt chat: ${set.output}`)
+        assert.isTrue(set.success, `notre config set cli.barePrompt chat: ${set.output}`)
         // The REPL keeps the terminal until Ctrl-D, so the turn is awaited by its first printed line and the session stopped.
         const cli = yield* startCli({ home: dirs.home, project: dirs.project, args: ['fix the tests'], env: scripted, terminal: true })
         const answer = yield* cli.nextLine
@@ -107,24 +107,24 @@ describe('a bare prompt is not a command', () => {
   )
 })
 
-describe('mao --help names the explicit forms', () => {
+describe('notre --help names the explicit forms', () => {
   live(
-    'prints `mao chat "<prompt>"`, `mao -p "<prompt>"` and `mao repl` instead of `mao "<prompt>"`',
+    'prints `notre chat "<prompt>"`, `notre -p "<prompt>"` and `notre repl` instead of `notre "<prompt>"`',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const helped = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['--help'], terminal: true })
         assert.isTrue(helped.success, helped.output)
-        assert.include(helped.stdout, 'mao -p "<prompt>"')
-        assert.include(helped.stdout, 'mao chat "<prompt>"')
-        assert.include(helped.stdout, 'mao repl')
-        assert.notInclude(helped.stdout, 'mao "<prompt>"', 'the advertising of a bare prompt is gone')
+        assert.include(helped.stdout, 'notre -p "<prompt>"')
+        assert.include(helped.stdout, 'notre chat "<prompt>"')
+        assert.include(helped.stdout, 'notre repl')
+        assert.notInclude(helped.stdout, 'notre "<prompt>"', 'the advertising of a bare prompt is gone')
       }),
     20_000,
   )
 })
 
-/** `cli.barePrompt` is a Schema-described setting, so `mao config` shows it with its two values and its default. */
+/** `cli.barePrompt` is a Schema-described setting, so `notre config` shows it with its two values and its default. */
 describe('cli.barePrompt is a setting', () => {
   live(
     'reports explicit by default, refuses a third value, and reads back what it was set to',

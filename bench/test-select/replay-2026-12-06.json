@@ -2668,7 +2668,7 @@
         "M apps/tui/src/app/update.ts",
         "M apps/tui/src/app/view.ts",
         "M apps/tui/src/replay/scene.ts",
-        "M apps/tui/test/__replay__/tui-session.maoreplay",
+        "M apps/tui/test/__replay__/tui-session.notrereplay",
         "M apps/tui/test/status-affordances.test.ts",
         "M apps/web/artifacts/capture-stamps.json",
         "M apps/web/artifacts/scene-watchtower-empty-1280-dark.png",
@@ -4385,7 +4385,7 @@
       "commits": 6,
       "changes": 22,
       "paths": [
-        "M apps/tui/test/__replay__/tui-session.maoreplay",
+        "M apps/tui/test/__replay__/tui-session.notrereplay",
         "M apps/tui/test/__screens__/flow-plugins-80x24.txt",
         "M apps/tui/test/__screens__/flow-plugins-armed-80x24.txt",
         "M apps/tui/test/__screens__/flow-plugins-disabled-80x24.txt",
@@ -4852,7 +4852,7 @@
         "A apps/web/artifacts/r45-daily/71-long-thread-scrolled.png",
         "A apps/web/artifacts/r45-daily/72-search-message.png",
         "A apps/web/artifacts/r45-daily/accounts-list.txt",
-        "A apps/web/artifacts/r45-daily/bare-mao.txt",
+        "A apps/web/artifacts/r45-daily/bare-notre.txt",
         "A apps/web/artifacts/r45-daily/doctor-after.txt",
         "A apps/web/artifacts/r45-daily/doctor-fresh.txt",
         "A apps/web/artifacts/r45-daily/instructions-list.txt",
@@ -4866,7 +4866,7 @@
         "M plugins/agent-runtimes/src/protocols.ts",
         "M plugins/agent-runtimes/test/protocols.test.ts"
       ],
-      "answer": "Full added apps/web/artifacts/r45-daily/accounts-list.txt,apps/web/artifacts/r45-daily/bare-mao.txt",
+      "answer": "Full added apps/web/artifacts/r45-daily/accounts-list.txt,apps/web/artifacts/r45-daily/bare-notre.txt",
       "gate": null
     },
     {

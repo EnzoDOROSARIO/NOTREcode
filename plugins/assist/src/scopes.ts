@@ -41,7 +41,7 @@ const scopeSummaries = {
   shell: 'reads files, changes files, runs shell commands, reads process logs and manages processes: your whole user account, not just this project',
 } satisfies Record<AssistScope, string>
 
-/** The scopes' vocabulary and operation sets, in one place: what `mao get-help --scope` and the guard both read. */
+/** The scopes' vocabulary and operation sets, in one place: what `notre get-help --scope` and the guard both read. */
 export class AssistScopes {
   /** The scopes a host can grant, narrowest first (the CLI's `--scope` choices). */
   static readonly all = ['read', 'files', 'shell'] as const

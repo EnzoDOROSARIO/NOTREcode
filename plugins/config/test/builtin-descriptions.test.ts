@@ -23,7 +23,7 @@ const registry = SettingsCatalog.make({ builtins: withConfigBuiltin([...builtinP
 /**
  * A built-in config field's `description` and `default` reach the registry only from the annotated Schema: annotating
  * after a decoding default (`Schema.withDecodingDefaultKey`) puts both on the decoded side, where the JSON Schema the
- * registry reads drops them, and both `mao config search` and the settings `info` fall back to `<plugin> <field>.`.
+ * registry reads drops them, and both `notre config search` and the settings `info` fall back to `<plugin> <field>.`.
  */
 describe('built-in config field descriptions', () => {
   it('keeps the description and the default of a field annotated before its decoding default', () => {
@@ -37,7 +37,7 @@ describe('built-in config field descriptions', () => {
 
   /**
    * Dogfood 2026-12-04 #1: Settings drew `Page actions … Default true.` and `Probe on select … Default true.` as Off,
-   * because only the prose knew the default; the form and `mao config get` read the annotated one.
+   * because only the prose knew the default; the form and `notre config get` read the annotated one.
    */
   it('gives every switch its description calls on by default an annotated default of true', () => {
     const onByDefault = [...registry.byKey.values()]

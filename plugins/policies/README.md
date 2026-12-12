@@ -4,14 +4,14 @@ Deny policies: a call that matches a rule is refused, whatever the approval mode
 
 ## Operations
 
-| Operation         | Kind                  | CLI (generated)                                                                     | What it does                                                                                                                            |
-| ----------------- | --------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `policies.list`   | query                 | `mao policies list`                                                                 | Every rule: covered operation/tool, input pattern, reason, on/off, `config` or `saved`.                                                 |
-| `policies.check`  | query                 | `mao policies check <tool> [--arguments <json>]`                                    | Dry run: would a call of this operation (or agent tool name) with this input be denied, by which rule.                                  |
-| `policies.save`   | mutation              | `mao policies save <name> --tool <glob> [--match <regex>] [--reason …] [--enabled]` | Adds or replaces a saved rule. **Only a person**: an agent call fails `PolicyChangeDenied`. A pattern that does not compile is refused. |
-| `policies.remove` | mutation, destructive | `mao policies remove <name> --confirm`                                              | Deletes a saved rule (person only).                                                                                                     |
+| Operation         | Kind                  | CLI (generated)                                                                       | What it does                                                                                                                            |
+| ----------------- | --------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `policies.list`   | query                 | `notre policies list`                                                                 | Every rule: covered operation/tool, input pattern, reason, on/off, `config` or `saved`.                                                 |
+| `policies.check`  | query                 | `notre policies check <tool> [--arguments <json>]`                                    | Dry run: would a call of this operation (or agent tool name) with this input be denied, by which rule.                                  |
+| `policies.save`   | mutation              | `notre policies save <name> --tool <glob> [--match <regex>] [--reason …] [--enabled]` | Adds or replaces a saved rule. **Only a person**: an agent call fails `PolicyChangeDenied`. A pattern that does not compile is refused. |
+| `policies.remove` | mutation, destructive | `notre policies remove <name> --confirm`                                              | Deletes a saved rule (person only).                                                                                                     |
 
-Each is an agent tool, an MCP tool, a `mao` command and a palette action from one `exposeTools` declaration. Recorded output: [apps/cli/artifacts/policies-*.txt](../../apps/cli/artifacts/) (`dsh-ports-enable`, `policies-save`, `policies-list`, `policies-check`).
+Each is an agent tool, an MCP tool, a `notre` command and a palette action from one `exposeTools` declaration. Recorded output: [apps/cli/artifacts/policies-*.txt](../../apps/cli/artifacts/) (`dsh-ports-enable`, `policies-save`, `policies-list`, `policies-check`).
 
 ## Rules
 
@@ -30,7 +30,7 @@ Each is an agent tool, an MCP tool, a `mao` command and a palette action from on
 | `rules`  | `[]`        | Installation rules (read-only through operations: change them in the configuration).             |
 | `exempt` | `['human']` | Participant kinds policies do not bind: a person running a command is the one who sets policies. |
 
-The built-in entry is **off by default** (`mao plugins enable policies`): an `admit` guard on every operation means no operation compiles to its bare implementation while it is on (AGENTS.md "the fast path stays fast"), and nothing should pay that before it has a rule.
+The built-in entry is **off by default** (`notre plugins enable policies`): an `admit` guard on every operation means no operation compiles to its bare implementation while it is on (AGENTS.md "the fast path stays fast"), and nothing should pay that before it has a rule.
 
 ## Cost per call
 
@@ -54,9 +54,9 @@ The two pieces the design named are there and cost about what they look like —
 call, and the `PRAGMA data_version` that decides whether another process saved a rule is 7.4–11 µs on its own, a SQLite
 round trip inside every guarded call. Together they are ~40 % of the agent path. The rest is the
 `Effect.withSpan('policies check')` the guard wraps itself in, which allocates a span per call to make a refusal visible
-in `mao traces`; the row that isolates it was the noisiest of the run (14.2 µs once, 19.2 µs the next), so read it as
+in `notre traces`; the row that isolates it was the noisiest of the run (14.2 µs once, 19.2 µs the next), so read it as
 "a span per call, several µs" rather than a constant. The five-rule scan adds ~3 µs. A **person** is exempt and stops
-before the SQL at ~13 µs: that is what the default `exempt: ['human']` buys, and the reason a `mao` command a person
+before the SQL at ~13 µs: that is what the default `exempt: ['human']` buys, and the reason a `notre` command a person
 types is cheaper than the same operation called by an agent.
 
 The numbers move with the machine: a second run at load average 8.6 measured 2 475 / 6 953 / 14 197 / 20 969 / 31 027 /
@@ -67,9 +67,9 @@ The numbers move with the machine: a second run at load average 8.6 measured 2 4
 1. **One `admit` on every operation** (`contributeEach`, all operations but `policies.list` / `policies.check`), not a hook on "tool calls": maocode has no separate tool-call seam, and an admit covers agent tools, MCP callers, generated commands and code-mode inner calls alike. Verdicts combine Deny > Ask > Allow, so no approval lets a denied call through (DSH's "monotonic guard").
 2. **Fail closed**, as upstream: a configured pattern that does not compile denies every call of its tool. Saved patterns are checked at save time instead (`PolicyPatternInvalid` with the fix).
 3. **Rules a person can edit from every channel.** Upstream had no write tool ("a rule the agent could lift would not bind it") and edited the settings page. Here `policies.save` / `policies.remove` exist on every channel but refuse non-person callers; configuration rules stay read-only.
-4. **Cross-process**: saved rules are cached and reloaded when SQLite's `PRAGMA data_version` changes, so a `mao policies save` in another process applies to the running server's next call (tested with two kernels on one file).
+4. **Cross-process**: saved rules are cached and reloaded when SQLite's `PRAGMA data_version` changes, so a `notre policies save` in another process applies to the running server's next call (tested with two kernels on one file).
 5. Rules name **maocode** operation ids or tool names; DSH names (`bash`, `apply_patch`) do not exist here: write `shell.run`, `fs.applyPatch`.
-6. Refusal text points at `mao policies list` instead of DSH Settings, and keeps upstream's "no approval or retry can allow this call".
+6. Refusal text points at `notre policies list` instead of DSH Settings, and keeps upstream's "no approval or retry can allow this call".
 
 ## Tests
 

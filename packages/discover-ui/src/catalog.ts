@@ -48,7 +48,7 @@ export interface CatalogPreset {
   readonly disables: ReadonlyArray<string>
 }
 
-/** `catalog.json`: every built-in as the real `mao` serves it. */
+/** `catalog.json`: every built-in as the real `notre` serves it. */
 export interface CatalogData {
   readonly plugins: ReadonlyArray<CatalogPlugin>
   readonly presets: ReadonlyArray<CatalogPreset>

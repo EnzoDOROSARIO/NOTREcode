@@ -127,7 +127,7 @@ describe('the awake screen', () => {
         yield* frameMatching(frames, seen => seen.model.run?.state === 'running' && seen.text.includes('demo.wait'), 'the parked turn')
 
         // The frame below says the machine is held: this machine's inhibitor must start for it, and `keepAwake.status`
-        // names the fix when it cannot (`unavailable` is what `mao doctor` reports as its `inhibitor` finding).
+        // names the fix when it cannot (`unavailable` is what `notre doctor` reports as its `inhibitor` finding).
         const held = Schema.decodeUnknownSync(Status)(yield* connection.invokeEncoded('keepAwake.status', {}))
         assert.strictEqual(held.inhibited, true, 'the sleep inhibitor must start for the held frame; keepAwake.status.unavailable says why it did not')
         assert.deepStrictEqual(

@@ -30,7 +30,7 @@ const database = Layer.unwrap(
   }).pipe(Effect.provide(NodeServices.layer)),
 )
 
-/** A Node relay on loopback, an installation behind it, and every event `mao serve` would print. */
+/** A Node relay on loopback, an installation behind it, and every event `notre serve` would print. */
 const installation = Effect.gen(function* () {
   const relay = yield* serveRelay({})
   const kernel = yield* makeKernelWithBus([
@@ -91,7 +91,7 @@ describe('a device paired for confirmation', () => {
           assert.strictEqual(refused._tag, 'Unauthenticated')
           const reason = refused._tag === 'Unauthenticated' ? refused.reason : ''
           assert.include(reason, 'waiting for its owner')
-          assert.include(reason, 'mao devices confirm')
+          assert.include(reason, 'notre devices confirm')
 
           // A code that differs means someone sat between the two: it lets nothing in.
           const mismatch = yield* Effect.flip(kernel.invoke(devicesConfirm, { id: credentials.deviceId, code: 'ZZZZ-ZZZZ' }))

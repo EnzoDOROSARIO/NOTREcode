@@ -106,7 +106,7 @@ const coordinatorThread = (
     return id
   })
 
-/** The batch the screen works on, started through the same operation `mao best-of start` calls. */
+/** The batch the screen works on, started through the same operation `notre best-of start` calls. */
 const startBatch = (connection: Local, threadId: string) =>
   Effect.gen(function* () {
     const started = yield* connection
@@ -180,7 +180,7 @@ describe('the best-of screen', () => {
         const kept = yield* frameMatching(frames, seen => shows(seen, 'bestof.discard', 'kept candidate 1'), 'the kept attempt')
         assert.include(kept.text, 'bestof.discard', 'the result names the operation it ran')
         assert.include(kept.text, '✗ candidate 2 · shared workspace', 'every attempt it would remove is named, with why it stayed')
-        assert.include(resultText(kept), 'mao workspaces integrate --thread <its thread>', 'the kept attempt names how it lands')
+        assert.include(resultText(kept), 'notre workspaces integrate --thread <its thread>', 'the kept attempt names how it lands')
         yield* snapshot('keep', kept)
 
         // `x` twice cancels the batch: nothing it started keeps going, and every attempt stays as evidence.
@@ -213,7 +213,7 @@ describe('the best-of screen', () => {
         assert.isNull(screenOf(refusedAtOnce)?.confirming ?? null, 'a refused cancel never arms')
         const refusal = screenOf(refusedAtOnce)?.error ?? ''
         assert.include(refusal, 'that fan-out is cancelled already', 'a second cancel of the same batch is refused')
-        assert.include(refusal, 'mao best-of start', 'and names what starts another fan-out')
+        assert.include(refusal, 'notre best-of start', 'and names what starts another fan-out')
 
         // The same rows at a wider terminal: both sizes are the recorded evidence.
         yield* term.resize(120, 40)
@@ -235,7 +235,7 @@ describe('the best-of screen', () => {
         const opened = yield* openBestOf(term, frames)
         yield* snapshot('empty', opened)
         assert.include(opened.text, '○ no fan-out yet', 'the empty list is one row, not a blank panel')
-        assert.include(screenOf(opened)?.rows[0]?.detail ?? '', 'mao best-of start --task', 'the row names the command that fills it')
+        assert.include(screenOf(opened)?.rows[0]?.detail ?? '', 'notre best-of start --task', 'the row names the command that fills it')
 
         // The row names no attempt: every key that would decide something says what to run first instead of a dead end,
         // on the first press, before any confirmation is asked.
@@ -243,7 +243,7 @@ describe('the best-of screen', () => {
         const refused = yield* frameMatching(frames, seen => settled(seen) && (screenOf(seen)?.error ?? '') !== '', 'the refusal')
         assert.isNull(screenOf(refused)?.confirming ?? null, 'a refused keep never arms')
         assert.include(screenOf(refused)?.error ?? '', 'nothing to act on yet', 'keep refuses the row that names no attempt')
-        assert.include(screenOf(refused)?.error ?? '', 'mao best-of start --task', 'and names the command that starts one')
+        assert.include(screenOf(refused)?.error ?? '', 'notre best-of start --task', 'and names the command that starts one')
         yield* snapshot('empty-refused', refused)
 
         yield* term.press('escape', 'ctrl+q')

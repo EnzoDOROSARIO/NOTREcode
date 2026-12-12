@@ -82,7 +82,7 @@ describe('@maocode/design theme', () => {
     expect(painted.info).toBe('#0a6a82')
     expect(painted['info-subtle']).not.toBe(painted.bg)
     expect(ThemeColors.contrastReport(painted).filter(pair => pair.startsWith('info-ink'))).toEqual([])
-    expect(ThemeColors.css({ id: 'koi-pond', light: warmStone.light })).toContain('--mao-color-info:')
+    expect(ThemeColors.css({ id: 'koi-pond', light: warmStone.light })).toContain('--notre-color-info:')
   })
 
   it('reports a pair under its target', () => {
@@ -94,8 +94,8 @@ describe('@maocode/design theme', () => {
     const css = ThemeColors.css({ id: 'koi-pond', light: warmStone.light, dark: warmStone.dark })
     expect(css).toContain(':root[data-theme="koi-pond"][data-scheme="light"]{')
     expect(css).toContain(':root[data-theme="koi-pond"][data-scheme="dark"]{')
-    expect(css).toContain('--mao-color-bg:#fefcfa;')
-    expect(css).toContain('--mao-color-bg-hover:rgb(27 26 25 / 0.06);')
+    expect(css).toContain('--notre-color-bg:#fefcfa;')
+    expect(css).toContain('--notre-color-bg-hover:rgb(27 26 25 / 0.06);')
   })
 
   it('a scheme the theme leaves out keeps the default palette there', () => {

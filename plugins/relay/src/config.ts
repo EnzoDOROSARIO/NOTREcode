@@ -128,7 +128,7 @@ export interface RelayPortalsShape {
 
 /**
  * Where the portals plugin hands its server to the relay. A composition root provides it; without it, a device asking for a
- * portal channel is refused with the hint to enable the plugin (`mao plugins enable portals`).
+ * portal channel is refused with the hint to enable the plugin (`notre plugins enable portals`).
  */
 export class RelayPortals extends Context.Service<RelayPortals, RelayPortalsShape>()('maocode/relay/RelayPortals') {}
 

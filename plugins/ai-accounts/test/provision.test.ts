@@ -140,10 +140,10 @@ describe('enrollment', () => {
       assert.deepStrictEqual(
         refusals.map(found => (found.enrolled ? 'enrolled' : `${found.failure.reason}: ${found.failure.hint}`)),
         [
-          'not-enrolled: Pair the machine first (`mao pair` on it), then check `mao devices list` and use the id it prints.',
-          'not-enrolled: Compare the code on both screens and confirm it (`mao devices confirm <id> --code XXXX-XXXX`), then plan again.',
-          'not-enrolled: Pair it again with a fresh link (`mao pair`), then plan again.',
-          'not-enrolled: Pair it again with a fresh link (`mao pair`), then plan again.',
+          'not-enrolled: Pair the machine first (`notre pair` on it), then check `notre devices list` and use the id it prints.',
+          'not-enrolled: Compare the code on both screens and confirm it (`notre devices confirm <id> --code XXXX-XXXX`), then plan again.',
+          'not-enrolled: Pair it again with a fresh link (`notre pair`), then plan again.',
+          'not-enrolled: Pair it again with a fresh link (`notre pair`), then plan again.',
         ],
       )
     }),

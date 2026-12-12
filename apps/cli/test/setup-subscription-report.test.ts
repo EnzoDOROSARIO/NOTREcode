@@ -19,12 +19,12 @@ const SetupReport = Schema.Struct({ steps: Schema.Array(StepRow) })
 const stepOf = (steps: ReadonlyArray<typeof StepRow.Type>, key: string) => steps.find(step => `${step.plugin}/${step.id}` === key)
 
 /**
- * Quality session (setup, Linux, vibe-linux): `mao setup` reported `ai-accounts/agent-runtimes` ✓ while printing the
+ * Quality session (setup, Linux, vibe-linux): `notre setup` reported `ai-accounts/agent-runtimes` ✓ while printing the
  * prose that asks the user to turn runtimes on, as if they had just done it. On a machine with nothing signed in the check
  * answers an empty list, so the row must say that no subscription work is owed, and the first task is Explain this repo.
  * Both boots on the same pinned environment: the report may not flip between two runs that read the same logins.
  */
-describe('mao setup: a subscription check that found nothing reports no action', () => {
+describe('notre setup: a subscription check that found nothing reports no action', () => {
   live(
     'the done subscription row says no action is needed, and the first task explains the repo',
     () =>

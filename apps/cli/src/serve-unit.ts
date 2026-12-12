@@ -2,7 +2,7 @@ import { captureProcess } from '@maocode/kernel/bounded-output'
 import { Config, Effect, Option } from 'effect'
 
 /**
- * A `mao serve` a service manager runs (`mao serve install`) stays under it across a takeover (owner via the lead,
+ * A `notre serve` a service manager runs (`notre serve install`) stays under it across a takeover (owner via the lead,
  * 2026-12-11): a successor that left the unit would leave it inactive, so a crash or a reboot would bring back the old
  * build, or nothing. The unit names itself in `NOTRECODE_SERVE_UNIT`, which every server it runs records.
  *

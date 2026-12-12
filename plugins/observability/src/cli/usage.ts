@@ -3,7 +3,7 @@ import { Clock, Effect, Schema } from 'effect'
 import { type UsageGroup, type UsageGroupBy, UsageQuery, usageReport } from '../contracts.ts'
 import { emptyUsageLine, usageLine } from '../usage-lines.ts'
 
-/** The groups `mao usage --by` takes, in the order the contract lists them. */
+/** The groups `notre usage --by` takes, in the order the contract lists them. */
 const groupBys = ['participant', 'thread', 'model', 'provider', 'account', 'project', 'hour'] as const
 
 const durationPattern = /^(?<amount>\d+)(?<unit>[smhdw])$/u
@@ -76,7 +76,7 @@ const reportLines = (groups: ReadonlyArray<UsageGroup>, groupBy: UsageGroupBy) =
   return [line(names), ...grid.map(cells => line(cells))]
 }
 
-/** `mao usage` and `mao usage report`: the same report, grouped by participant unless `--by` names another. */
+/** `notre usage` and `notre usage report`: the same report, grouped by participant unless `--by` names another. */
 const report = (options: {
   readonly by?: (typeof groupBys)[number] | undefined
   readonly since?: string | undefined
@@ -100,7 +100,7 @@ const report = (options: {
     )
   })
 
-/** The two `usage` rows share one module: `mao usage` runs the report, `mao usage report` is the same command spelled out. */
+/** The two `usage` rows share one module: `notre usage` runs the report, `notre usage report` is the same command spelled out. */
 export const usageCommand = defineCliCommand({
   args: Schema.Struct({}),
   flags: Schema.Struct({

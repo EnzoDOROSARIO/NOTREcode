@@ -3,7 +3,7 @@ import { DocsKeySettings, docsKeySettings, type RegistryDefault } from '../src/c
 
 /**
  * The pure half of `verification/src/checks/docs-key-settings.ts` (plans/17 DOC4): fixture markdown in, verdict out. The
- * check around it only reads `docs/catalog/*.md` and boots `mao config schema --json` into the same judge.
+ * check around it only reads `docs/catalog/*.md` and boots `notre config schema --json` into the same judge.
  */
 
 const page = (name: string, keySettings: string) => ({

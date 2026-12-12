@@ -1,6 +1,6 @@
 ---
 name: traces-first
-description: Read the stored operation traces before editing code when something is slow, failing or hanging — `mao traces list`, `mao traces get` and `runs.inspect` name the span that owns the time or the error, and the span name leads to the operation or work unit that produces it. Use when a turn, tool call, operation, plugin call or web request is slow or fails without an obvious cause.
+description: Read the stored operation traces before editing code when something is slow, failing or hanging — `notre traces list`, `notre traces get` and `runs.inspect` name the span that owns the time or the error, and the span name leads to the operation or work unit that produces it. Use when a turn, tool call, operation, plugin call or web request is slow or fails without an obvious cause.
 ---
 
 # Traces first
@@ -22,8 +22,8 @@ restart the app behind the user's back. To reproduce a slow path, use the script
 ## 1. Find the trace
 
 ```sh
-mao traces list --run-id <run>                 # one run's traces, newest first
-mao ops run traces.list '{"thread":"<thread>","errors":true,"limit":20}'
+notre traces list --run-id <run>                 # one run's traces, newest first
+notre ops run traces.list '{"thread":"<thread>","errors":true,"limit":20}'
 ```
 
 `traces.list` filters: `runId`, `thread`, `operation` (exact operation id, e.g. `models.invoke`), `correlationId`,
@@ -31,13 +31,13 @@ mao ops run traces.list '{"thread":"<thread>","errors":true,"limit":20}'
 `STARTED MS SPANS ERR ROOT RUN TRACE`; `ROOT` is the root span's name (`op agent.run`), or the earliest span when the
 root was not stored.
 
-`mao runs inspect <run>` is the one-shot join: the run journal timeline, every trace that touched the run as span
+`notre runs inspect <run>` is the one-shot join: the run journal timeline, every trace that touched the run as span
 trees, the guard verdicts recorded under those traces' correlation ids, and the run thread's usage. Start there when
 the slow or failed unit is a run. Recorded output: [runs-inspect.txt](../../../apps/cli/artifacts/runs-inspect.txt).
 
 ## 2. Read the span tree
 
-`mao traces get <trace>` prints the tree depth-first with offset and duration per span and `✗` on a failed one; the
+`notre traces get <trace>` prints the tree depth-first with offset and duration per span and `✗` on a failed one; the
 recorded shape is in [traces-get.txt](../../../apps/cli/artifacts/traces-get.txt). Read it top-down:
 
 1. The **deepest long span** owns the time. `op runs.body` → `run activity` → `op models.invoke` → `model call` →
@@ -46,7 +46,7 @@ recorded shape is in [traces-get.txt](../../../apps/cli/artifacts/traces-get.txt
    in the parent. `runs.inspect`'s timeline and `decisions` name a wait or a denial; a gap with neither is a missing
    span, not proof of speed.
 3. A `✗` span carries identities and counts only — the tracer never records payloads. Take its operation id and
-   correlation id to the code, and check `mao health list` for a background failure from the same source; the span's
+   correlation id to the code, and check `notre health list` for a background failure from the same source; the span's
    `attributes` say which input class it was.
 4. Filters are exact: `operation` matches an operation id, not a substring of the span name. `spans` counts stored
    spans, so a trace cut by retention is partial.
@@ -69,8 +69,8 @@ Search the exact string; a span name is a literal in the plugin that owns it.
    would fail without it — never add a span to every call "just in case".
 2. Browser time (render, long tasks, a slow chunk) has no spans: prove it with [verify-maocode](../verify-maocode/SKILL.md)
    and the shared `performance-optimization` measurement loop.
-3. Tokens and cost over days: `mao usage report`, not traces; the trace store is retention-bounded.
-4. A refusal with no failure: `mao ops run decisions.recent` lists guard verdicts. A `✗` with no refusal is a real
+3. Tokens and cost over days: `notre usage report`, not traces; the trace store is retention-bounded.
+4. A refusal with no failure: `notre ops run decisions.recent` lists guard verdicts. A `✗` with no refusal is a real
    exception.
 5. A store error carries its recovery in `hint` (make `NOTRECODE_HOME` writable, or turn the store off).
 

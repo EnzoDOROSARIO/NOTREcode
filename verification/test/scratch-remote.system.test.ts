@@ -5,8 +5,8 @@ import { Effect, FileSystem, Option, Path, Schedule, Schema, Stream } from 'effe
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * `shot --url` against a real `mao serve` in a temp home: the remote installation is another machine's server, so the
- * capture must authenticate with its token, serve the repo's web app against that transport (a `mao serve` serves no
+ * `shot --url` against a real `notre serve` in a temp home: the remote installation is another machine's server, so the
+ * capture must authenticate with its token, serve the repo's web app against that transport (a `notre serve` serves no
  * page), shoot desktop and phone, and leave nothing behind here. The token never reaches the output.
  */
 
@@ -23,7 +23,7 @@ const config = {
 
 const repoRoot = Effect.map(Path.Path, path => path.resolve(import.meta.dirname, '..', '..'))
 
-/** The `http://…` line `mao serve` prints once bound, read from its stdout. */
+/** The `http://…` line `notre serve` prints once bound, read from its stdout. */
 const startServe = (options: { readonly home: string; readonly user: string }) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
@@ -51,7 +51,7 @@ const startServe = (options: { readonly home: string; readonly user: string }) =
     )
     if (url === undefined) {
       yield* host.signalGroup({ pid: Number(handle.pid), signal: 'SIGKILL' }).pipe(Effect.ignore)
-      return yield* Effect.die('`mao serve` never printed its address')
+      return yield* Effect.die('`notre serve` never printed its address')
     }
     return { url, pid: Number(handle.pid) }
   })
@@ -74,7 +74,7 @@ const stopServe = (pid: number) =>
     return stopped
   })
 
-/** `mao serve` prints its address before the Node server answers; wait on `/health` rather than a fixed sleep. */
+/** `notre serve` prints its address before the Node server answers; wait on `/health` rather than a fixed sleep. */
 const waitHealthy = (url: string) =>
   Effect.tryPromise(() => fetch(`${url}/health`)).pipe(
     Effect.flatMap(response => (response.status === 200 ? Effect.void : Effect.fail(new Error(`HTTP ${response.status}`)))),
@@ -118,7 +118,7 @@ const install = Effect.gen(function* () {
   return { dir, home, user, project, evidence }
 })
 
-describe('shot --url against a real mao serve', () => {
+describe('shot --url against a real notre serve', () => {
   it.live(
     'captures the remote installation at both viewports with its token, and leaves no process behind',
     () =>

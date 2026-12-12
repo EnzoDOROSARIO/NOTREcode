@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { ScreenRegistry } from '../src/app/screens/index.ts'
 
 /**
- * A thin client — `mao tui` attaching to this installation's own daemon — is a `remote` channel and a `local` place: it
+ * A thin client — `notre tui` attaching to this installation's own daemon — is a `remote` channel and a `local` place: it
  * offers what this installation has, so a plugin screen is listed even while its plugin is off, where it says which
  * command turns it on. A server the user chose with `--url` is a `remote` place, and offers only what it exposes.
  *

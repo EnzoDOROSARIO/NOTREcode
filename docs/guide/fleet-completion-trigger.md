@@ -24,10 +24,10 @@ asks for nothing.
 ## Set it up
 
 Configuration is the owner's: creating the trigger records who made it, and `notifications.send` records the row in the
-owner's own inbox. Pick the run ids with `mao runs list` (a batch has one run per order), then create the pilot:
+owner's own inbox. Pick the run ids with `notre runs list` (a batch has one run per order), then create the pilot:
 
 ```sh
-mao triggers create \
+notre triggers create \
   --name 'candidate ready to review' \
   --source.type run \
   --source.config '{"runIds":["run-review"],"states":["waiting","completed"]}' \
@@ -61,12 +61,12 @@ wrote.
 One row per landing in the owner's inbox, correlated to what it is about: `thread` is the run's thread, so the thread's
 unread badge counts it, and `source` is `{ kind: "run", id: <runId> }`, so the row always names the run that finished.
 The row's kind is `notification`, not an approval request: it is a cue to read the review, and `needsYou` stays false.
-Read it with `mao inbox list`, or click it in the web inbox.
+Read it with `notre inbox list`, or click it in the web inbox.
 
 Delivery beyond the inbox (desktop, web push, the terminal) is whatever the owner configured for notifications: it is best
 effort and never changes whether the row was recorded.
 
-Nothing else happens on a fire. No entry appears in `mao integrations list` for the batch's threads, the thread gets no
+Nothing else happens on a fire. No entry appears in `notre integrations list` for the batch's threads, the thread gets no
 message, and no run starts. That is the difference between a hand-back and a landing, and it is what the system test pins:
 wide the `states` list to include failures, or drop `runIds` and the `where` fence together, and it goes red.
 
@@ -75,18 +75,18 @@ wide the `states` list to include failures, or drop `runIds` and the `where` fen
 Landing is the owner's own call, made after reading the candidate:
 
 ```sh
-mao integrations list                       # whatever the pilot's batch queued: nothing, by design
-mao integrations enqueue --thread <thread>  # the owner's separate decision, per candidate worth landing
+notre integrations list                       # whatever the pilot's batch queued: nothing, by design
+notre integrations enqueue --thread <thread>  # the owner's separate decision, per candidate worth landing
 ```
 
-`mao integrations enqueue` needs the `integration-queue` plugin enabled (`mao plugins enable integration-queue`); the
+`notre integrations enqueue` needs the `integration-queue` plugin enabled (`notre plugins enable integration-queue`); the
 notification recipe does not, because it only invokes `notifications.send`.
 
 ## Duplicates and restarts
 
 Each completion's dedup key is the run's own `run:<runId>:<state>` (the `dedupKey` of each row from
-`mao triggers history <id> --json`): a delivery the trigger already acted on is recorded as `deduped` rather than notified
-twice. A restart of `mao serve` re-reads the trigger
+`notre triggers history <id> --json`): a delivery the trigger already acted on is recorded as `deduped` rather than notified
+twice. A restart of `notre serve` re-reads the trigger
 store on the same database, so a run that already reached `waiting` or `completed` does not fire again — the notification
 stays one row, the fire stays one history entry, and the batch is not re-announced after every deploy or crash.
 
@@ -95,6 +95,6 @@ stays one row, the fire stays one history entry, and the batch is not re-announc
 The pilot is one trigger, so it stops the way any trigger does:
 
 ```sh
-mao triggers disable <id>                    # stop firing, keep the record
-mao triggers remove <id> --yes               # delete it; its history stays (mao triggers history <id>)
+notre triggers disable <id>                    # stop firing, keep the record
+notre triggers remove <id> --yes               # delete it; its history stays (notre triggers history <id>)
 ```

@@ -46,7 +46,7 @@ describe('the host audit log', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* fs.makeTempDirectoryScoped({ prefix: 'assist-audit-' })
-      const file = `${path}/mao-get-help.log`
+      const file = `${path}/notre-get-help.log`
       yield* AssistAudit.append(file, entry)
       yield* AssistAudit.append(file, { ...entry, operation: 'shell.run', verdict: 'approved' })
       const lines = (yield* fs.readFileString(file)).trim().split('\n')

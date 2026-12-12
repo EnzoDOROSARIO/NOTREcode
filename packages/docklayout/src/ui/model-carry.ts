@@ -6,7 +6,7 @@ declare global {
   /** The Vite environment the layout reads; the repository has no `vite/client` types. */
   interface ImportMetaEnv {
     /**
-     * `true` in the web build `mao serve --hot` watches (`apps/web/src/build.ts`), a literal `false` in every other build:
+     * `true` in the web build `notre serve --hot` watches (`apps/web/src/build.ts`), a literal `false` in every other build:
      * the model carry below exists only where views are swapped while they are open, and a normal build drops it.
      */
     readonly NOTRECODE_HOT: boolean
@@ -17,7 +17,7 @@ declare global {
   }
 }
 /**
- * A drawn body keeps its state when a new build of its code replaces it (`mao serve --hot`, `build-swap.ts`): the last
+ * A drawn body keeps its state when a new build of its code replaces it (`notre serve --hot`, `build-swap.ts`): the last
  * Model the old instance held is encoded with the old component's model Schema and decoded with the new one's, as the
  * new instance's first Model. When the decode fails (the Model changed shape) the instance starts from
  * its own init and the swap is reported, so the host can say which view started over.

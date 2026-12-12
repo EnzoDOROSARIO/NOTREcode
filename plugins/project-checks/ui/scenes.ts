@@ -122,7 +122,7 @@ export default defineScenes({
       fixtures: [
         {
           operation: 'checks.get',
-          reply: { ok: false, error: 'CheckRunNotFound: no receipt for this tool call — run the checks again with mao checks run' },
+          reply: { ok: false, error: 'CheckRunNotFound: no receipt for this tool call — run the checks again with notre checks run' },
         },
       ],
     },

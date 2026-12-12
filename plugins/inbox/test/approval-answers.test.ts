@@ -11,7 +11,7 @@ import { alice, aliceRef, approve, bob, countsInbox, createThread, database, lis
 
 /**
  * A run waiting on a question its agent asked: the inbox row keeps the tool it waits on, and `inbox.list` hands it the
- * answers that tool's `ApprovalView` declares, filled from the run, so the web row draws them and `mao inbox` prints
+ * answers that tool's `ApprovalView` declares, filled from the run, so the web row draws them and `notre inbox` prints
  * their commands. A tool nobody declares keeps a row with no answers.
  */
 
@@ -27,9 +27,9 @@ const question: ApprovalView = {
       command: 'page.panel.open',
       input: { kind: 'questions.questions', params: { thread: '$threadId' } },
       primary: true,
-      cli: 'mao questions list --thread $threadId',
+      cli: 'notre questions list --thread $threadId',
     },
-    { label: 'Skip', command: 'runs.approve', input: { runId: '$runId' }, quiet: true, cli: 'mao runs approve $runId' },
+    { label: 'Skip', command: 'runs.approve', input: { runId: '$runId' }, quiet: true, cli: 'notre runs approve $runId' },
   ],
 }
 
@@ -145,9 +145,9 @@ describe('a row waiting on a tool that declares its answers', () => {
           input: { kind: 'questions.questions', params: { thread: thread.id } },
           primary: true,
           quiet: false,
-          cli: `mao questions list --thread ${thread.id}`,
+          cli: `notre questions list --thread ${thread.id}`,
         },
-        { label: 'Skip', command: 'runs.approve', input: { runId: run.runId }, primary: false, quiet: true, cli: `mao runs approve ${run.runId}` },
+        { label: 'Skip', command: 'runs.approve', input: { runId: run.runId }, primary: false, quiet: true, cli: `notre runs approve ${run.runId}` },
       ])
     }).pipe(Effect.provide(database)),
   )

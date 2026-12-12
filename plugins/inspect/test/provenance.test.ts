@@ -18,7 +18,7 @@ const person = human('alice', { correlationId: 'inspect-test' })
 const withRuntime = <A, E>(use: Effect.Effect<A, E, Kernel>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-inspect-' })
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-inspect-' })
     const runtime = local({
       project: null,
       pluginLoad: 'off',

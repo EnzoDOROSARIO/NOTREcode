@@ -189,7 +189,7 @@ describe('a thread’s model route', () => {
 })
 
 describe('agent.run’s model field', () => {
-  // QA rerun 2026-12-12 N9: `mao chat new … --model haiku --remote-url` was refused by the input Schema a remote call
+  // QA rerun 2026-12-12 N9: `notre chat new … --model haiku --remote-url` was refused by the input Schema a remote call
   // encodes with, while the same bare id runs in process (agent.run hands it to the one CLI that lists it).
   it('accepts a bare model id as well as provider/model, as agent.run resolves both', () => {
     const decode = Schema.decodeUnknownExit(agentRun.input)

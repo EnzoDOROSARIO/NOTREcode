@@ -45,7 +45,7 @@ const membersOff = () =>
   failure(
     'members-off',
     'membership is not loaded, so an invitation has nothing to grant and no rule to check',
-    'Enable it with `mao plugins enable members` (on by default), then retry.',
+    'Enable it with `notre plugins enable members` (on by default), then retry.',
   )
 
 const forbiddenGuest = () =>
@@ -66,29 +66,29 @@ const forbiddenRead = (thread: string) =>
   failure(
     'forbidden',
     `thread ${thread} is not readable as you, so its invitations are not yours to manage`,
-    'Ask for read access on the thread first (`mao threads share`).',
+    'Ask for read access on the thread first (`notre threads share`).',
   )
 
 const forbiddenOwner = () =>
   failure(
     'forbidden',
     'with no organization, only the installation owner can invite people into a thread',
-    'Create one with `mao orgs create <id>` so a thread’s owner can invite, or ask the installation owner.',
+    'Create one with `notre orgs create <id>` so a thread’s owner can invite, or ask the installation owner.',
   )
 
-const notFoundThread = (thread: string) => failure('not-found', `no thread ${thread}`, 'List the threads with `mao threads list` and use one of those ids.')
+const notFoundThread = (thread: string) => failure('not-found', `no thread ${thread}`, 'List the threads with `notre threads list` and use one of those ids.')
 
 const notFoundInvite = (id: string) =>
-  failure('not-found', `no invitation ${id}`, 'List the thread’s invitations with `mao invites list <thread>` and use one of those ids.')
+  failure('not-found', `no invitation ${id}`, 'List the thread’s invitations with `notre invites list <thread>` and use one of those ids.')
 
 const noOrigin = () =>
   failure(
     'no-origin',
     'no browser-reachable URL is configured, so the invitation link would only open on this machine',
-    'Make this server reachable from the internet with `mao tunnel start --remote` (or Make reachable in the Share menu), name this machine’s tailnet URL (`mao config set web-auth.publicUrl http://<host>.ts.net:<port>`), or pass `--origin <url>` for this invitation.',
+    'Make this server reachable from the internet with `notre tunnel start --remote` (or Make reachable in the Share menu), name this machine’s tailnet URL (`notre config set web-auth.publicUrl http://<host>.ts.net:<port>`), or pass `--origin <url>` for this invitation.',
   )
 
-const storage = (message: string) => failure('storage', message, 'Retry; if it keeps failing, check that the SQLite database is healthy (`mao doctor`).')
+const storage = (message: string) => failure('storage', message, 'Retry; if it keeps failing, check that the SQLite database is healthy (`notre doctor`).')
 
 const invalid = (message: string, hint: string) => failure('invalid', message, hint)
 
@@ -224,9 +224,9 @@ const exposures = exposeTools({
         ],
         // What is empty, where, then the one command that fills it — never a count of nothing beside the wrong next step
         // (the audit read "no invitation." and "0 invitation(s) · revoke one with …" on the same screen).
-        empty: 'no invitations on thread {thread}\nnext: mao invites create <thread> --role member --target person',
+        empty: 'no invitations on thread {thread}\nnext: notre invites create <thread> --role member --target person',
         // The count and the revoke hint belong to a table with rows in it: `unless:0` drops the line when there are none.
-        after: ['[[{@count|unless:0} invitation(s) · revoke one with `mao invites revoke <id> --yes`]]'],
+        after: ['[[{@count|unless:0} invitation(s) · revoke one with `notre invites revoke <id> --yes`]]'],
       },
     },
     {
@@ -240,7 +240,7 @@ const exposures = exposeTools({
       _tag: 'Tool',
       operation: invitesLink.id,
       title: 'Copy an invitation’s link',
-      render: { _tag: 'Text', lines: ['{link|default:no link: the invitation was revoked or expired; create a new one with `mao invites create`}'] },
+      render: { _tag: 'Text', lines: ['{link|default:no link: the invitation was revoked or expired; create a new one with `notre invites create`}'] },
     },
     {
       _tag: 'Tool',
@@ -399,7 +399,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         if (isUnknownOperation(error))
           return invalid(
             'the web-auth built-in is not loaded, so no browser link can be minted',
-            'Enable it with `mao plugins enable web-auth` (on by default), then retry.',
+            'Enable it with `notre plugins enable web-auth` (on by default), then retry.',
           )
         const web = decodeWebFailure(error)
         // `web.guestLogin` only fails with WebFailure while resolving its origin: no origin a browser can open.
@@ -570,7 +570,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               )
             }).pipe(Effect.catch(error => cleanupThenFail({ prefix, thread, cause: error })))
             if (!named)
-              warnings.push('the invited person will show as a guest: the participants plugin is not loaded. `mao plugins enable participants` names them.')
+              warnings.push('the invited person will show as a guest: the participants plugin is not loaded. `notre plugins enable participants` names them.')
           }
           const row = {
             id,
@@ -632,7 +632,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         return failure(
           'storage',
           `invitation ${row.id} was not revoked: its guest grant could not be removed (${messageOf(error)})`,
-          `Retry; nothing else changed. If it keeps failing, remove the grant with \`mao threads unshare ${row.thread} --with ${patternOf(row.id)}\`.`,
+          `Retry; nothing else changed. If it keeps failing, remove the grant with \`notre threads unshare ${row.thread} --with ${patternOf(row.id)}\`.`,
         )
       }
 
@@ -641,12 +641,12 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           return failure(
             'storage',
             `the guest grant of invitation ${row.id} is removed, but its browser sessions could not be ended because web-auth is not loaded`,
-            `Enable it with \`mao plugins enable web-auth\`, then retry \`mao invites revoke ${row.id} --yes\` to end the sessions.`,
+            `Enable it with \`notre plugins enable web-auth\`, then retry \`notre invites revoke ${row.id} --yes\` to end the sessions.`,
           )
         return failure(
           'storage',
           `the guest grant of invitation ${row.id} is removed, but its browser sessions could not be ended (${messageOf(error)})`,
-          `Retry \`mao invites revoke ${row.id} --yes\`; the grant is already gone, so retrying only ends the sessions.`,
+          `Retry \`notre invites revoke ${row.id} --yes\`; the grant is already gone, so retrying only ends the sessions.`,
         )
       }
 

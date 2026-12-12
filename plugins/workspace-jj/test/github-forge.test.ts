@@ -59,12 +59,12 @@ describe('GitHub forge adapter', () => {
       const result = yield* Effect.result(forge.list({}))
       if (result._tag !== 'Failure') assert.fail('a missing token must refuse')
       assert.include(result.failure.message, 'secret:GITHUB is not set')
-      assert.include(result.failure.hint, 'mao secrets set GITHUB')
+      assert.include(result.failure.hint, 'notre secrets set GITHUB')
       assert.deepStrictEqual(replay.requests, [])
     }).pipe(
       Effect.provide(NodeServices.layer),
       Effect.provideService(Secrets, {
-        resolve: ref => Effect.fail(new SecretNotFound({ ref, variable: 'NOTRECODE_SECRET_GITHUB', message: 'not set', hint: 'mao secrets set GITHUB' })),
+        resolve: ref => Effect.fail(new SecretNotFound({ ref, variable: 'NOTRECODE_SECRET_GITHUB', message: 'not set', hint: 'notre secrets set GITHUB' })),
       }),
     ),
   )
@@ -87,7 +87,7 @@ describe('GitHub forge adapter', () => {
       const forge = makeGitHubForge({ owner: 'example', repo: 'project', secret: 'secret:GITHUB', client: replay.client })
       const result = yield* Effect.result(forge.list({}))
       if (result._tag !== 'Failure') assert.fail('a missing secret store must refuse')
-      assert.include(result.failure.hint, 'mao plugins enable secrets')
+      assert.include(result.failure.hint, 'notre plugins enable secrets')
       assert.deepStrictEqual(replay.requests, [])
     }).pipe(Effect.provide(NodeServices.layer)),
   )

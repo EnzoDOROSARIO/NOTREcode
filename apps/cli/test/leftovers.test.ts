@@ -5,7 +5,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type CliResult, recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
 
 /**
- * `mao leftovers` on a scratch installation with one real leftover: a thread workspace whose thread was archived, so
+ * `notre leftovers` on a scratch installation with one real leftover: a thread workspace whose thread was archived, so
  * the workspace owner lists it, the default grace period still leaves it alone, and a removal takes it only while a
  * fresh scan with the same threshold still lists it. Recorded under `apps/cli/artifacts/` with `NOTRECODE_SCREENSHOTS=1`.
  */
@@ -55,7 +55,7 @@ const session = (dirs: Scratch) => {
         // The dimmed second lines (`its thread … was archived on …`) go to stderr, so a transcript keeps both streams.
         const body = [result.stdout.trimEnd(), result.stderr.trimEnd()].filter(part => part !== '').join('\n')
         const rendered = result.failure === undefined ? body : `${body}\nerror: ${result.failure.message}\nhint: ${result.failure.hint}\n`
-        lines.push(`$ mao ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${rendered.trimEnd()}`)
+        lines.push(`$ notre ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${rendered.trimEnd()}`)
         return result
       }),
     text: () => scrub(lines.join('\n\n')),
@@ -72,7 +72,7 @@ const projectRepo = (dirs: Scratch) =>
     yield* git(['commit', '-qm', 'base'], dirs.project)
   })
 
-describe('mao leftovers on a clean installation', () => {
+describe('notre leftovers on a clean installation', () => {
   live(
     'prints `✓ nothing left over` first, with no blank lines from the kinds that have nothing to report',
     () =>
@@ -95,7 +95,7 @@ describe('mao leftovers on a clean installation', () => {
   )
 })
 
-describe('mao leftovers: preview and removal', () => {
+describe('notre leftovers: preview and removal', () => {
   live(
     'lists a workspace whose thread was archived (not before its grace period), removes it, then answers a stale id',
     () =>
@@ -137,7 +137,7 @@ describe('mao leftovers: preview and removal', () => {
         const previewText = transcript.text()
         yield* recordOutput({
           name: 'leftovers-preview',
-          command: 'mao threads new|archive, workspaces create, leftovers (one session)',
+          command: 'notre threads new|archive, workspaces create, leftovers (one session)',
           text: previewText,
           replace: placeholders(previewText, dirs),
         })
@@ -160,7 +160,7 @@ describe('mao leftovers: preview and removal', () => {
         const removeText = transcript.text()
         yield* recordOutput({
           name: 'leftovers-remove',
-          command: 'mao leftovers remove --older-than-days 0 --yes, then leftovers (one session)',
+          command: 'notre leftovers remove --older-than-days 0 --yes, then leftovers (one session)',
           text: removeText,
           replace: placeholders(removeText, dirs),
         })

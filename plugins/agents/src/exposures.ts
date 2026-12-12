@@ -3,7 +3,7 @@ import { exposeTools } from '@maocode/mcp/contracts'
 import { agentsEnable, agentsEvents, agentsRemove, agentsSave, agentsTemplates, agentsThreads } from './contracts.ts'
 
 /**
- * The directory on every channel: agent tools, MCP tools and `mao agents save|remove|enable|threads|events|templates`. Removing is
+ * The directory on every channel: agent tools, MCP tools and `notre agents save|remove|enable|threads|events|templates`. Removing is
  * destructive (it takes `confirm: true`); the reads render one line per row.
  */
 export const exposures = whenLoaded(

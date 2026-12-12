@@ -67,7 +67,7 @@ const notFound = (id: string, presets: ReadonlyArray<{ readonly id: string; read
     hint: `Use one of ${presets
       .filter(preset => preset.active !== 'disabled')
       .map(preset => preset.id)
-      .join(', ')} (mao presets list), or create it with mao presets create.`,
+      .join(', ')} (notre presets list), or create it with notre presets create.`,
   })
 
 const writeFailed = (id: string, message: string, hint: string) => new PresetWriteFailed({ preset: id, message, hint })
@@ -80,11 +80,11 @@ interface Bound {
   readonly selectedBy: PresetResolution['selectedBy']
 }
 
-const clearDefault = 'Or clear the default with mao presets set none.'
+const clearDefault = 'Or clear the default with notre presets set none.'
 /** What a missing preset's refusal offers besides creating it, by who chose it. */
 const presetRecovery = {
-  thread: 'Or follow the default with mao presets set inherit <thread>, or run without a preset with mao presets set none <thread>.',
-  agent: "Or pick another tool preset for the agent in the Agents panel (agents.save), or set the thread's own with mao presets set <id> <thread>.",
+  thread: 'Or follow the default with notre presets set inherit <thread>, or run without a preset with notre presets set none <thread>.',
+  agent: "Or pick another tool preset for the agent in the Agents panel (agents.save), or set the thread's own with notre presets set <id> <thread>.",
   default: clearDefault,
   'opted-out': clearDefault,
   none: clearDefault,
@@ -122,7 +122,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
       const locate = dependencies.locations ?? runtimeLocations
 
       /**
-       * Writes the hidden list through the config plugin, like `mao config set agent-presets.disabled '<json>'`: one
+       * Writes the hidden list through the config plugin, like `notre config set agent-presets.disabled '<json>'`: one
        * setting at the layer that already sets it (or the profile), so a disabled built-in exports with the profile.
        */
       const writeDisabled = (ids: ReadonlyArray<string>) =>
@@ -131,7 +131,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
             return yield* writeFailed(
               [...ids].join(', '),
               'config.set is not loaded, so the hidden list cannot be saved',
-              'Load the config built-in, or run mao presets disable <id> from mao.',
+              'Load the config built-in, or run notre presets disable <id> from notre.',
             )
           const kernel = yield* Kernel
           yield* kernel
@@ -141,7 +141,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
                 writeFailed(
                   [...ids].join(', '),
                   `saving ${disabledSetting} failed: ${error._tag}`,
-                  `Check the setting with mao config get ${disabledSetting}, then retry.`,
+                  `Check the setting with notre config get ${disabledSetting}, then retry.`,
                 ),
               ),
             )
@@ -192,7 +192,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
        * generation while the files still match the stamp it was read from; a write through this plugin clears it and so
        * does any edit on disk. A load is trusted only when the read landed more than `racyWindowMillis` after the newest
        * preset file, else an edit in the same mtime tick as the read hides behind an unchanged timestamp (the rule the
-       * instruction cache applies); an edit a person makes reaches the next call, so a long `mao serve` needs no restart.
+       * instruction cache applies); an edit a person makes reaches the next call, so a long `notre serve` needs no restart.
        */
       let cached: { readonly key: string; readonly stamp: string; readonly readAt: number; readonly loaded: PresetCatalog } | undefined
       const invalidate = Effect.sync(() => {
@@ -224,7 +224,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
               new PresetNotFound({
                 preset: id,
                 known: loaded.presets.filter(preset => preset.active === 'active').map(preset => preset.id),
-                hint: `${id} is disabled: enable it with mao presets enable ${id} (or turn it on in the Agents panel's Tool presets tab).`,
+                hint: `${id} is disabled: enable it with notre presets enable ${id} (or turn it on in the Agents panel's Tool presets tab).`,
               }),
             )
           return Effect.succeed({ found, loaded })
@@ -275,7 +275,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
                 new PresetResolveFailed({
                   preset: '',
                   message: `reading ${presetSetting} failed: ${error.message}`,
-                  hint: 'Check the setting with mao config get agent-presets.preset, then retry.',
+                  hint: 'Check the setting with notre config get agent-presets.preset, then retry.',
                 }),
             ),
           )
@@ -309,13 +309,13 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
             return yield* writeFailed(
               input.preset.id,
               input.where === 'home' ? 'this runtime has no home directory' : 'this runtime has no project',
-              input.where === 'home' ? 'Run it from mao, which knows NOTRECODE_HOME.' : 'Run it inside the project, or write it to the home (where: "home").',
+              input.where === 'home' ? 'Run it from notre, which knows NOTRECODE_HOME.' : 'Run it inside the project, or write it to the home (where: "home").',
             )
           if (input.where === 'project' && !input.locations.projectTrusted)
             return yield* writeFailed(
               input.preset.id,
               'the project is not trusted, so its presets would not load',
-              'Trust it with mao trust grant, or write to the home.',
+              'Trust it with notre trust grant, or write to the home.',
             )
           const encoded = yield* encodePreset(input.preset).pipe(Effect.orDie)
           yield* fs.makeDirectory(target.directory, { recursive: true }).pipe(
@@ -330,7 +330,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
       const written = (id: string) => Effect.map(find(id), ({ found }) => found)
 
       /**
-       * Writes the setting through the config plugin, like `mao config set agent-presets.preset <id> [--thread]`. On a
+       * Writes the setting through the config plugin, like `notre config set agent-presets.preset <id> [--thread]`. On a
        * thread `inherit` removes its value and `none` stores the opt-out; for the default both remove it.
        */
       const writeBinding = (input: { readonly threadId: string | undefined; readonly preset: string }) =>
@@ -342,7 +342,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
             return yield* writeFailed(
               id,
               'config.set is not loaded, so the choice cannot be saved',
-              'Load the config built-in, or run mao config set agent-presets.preset <id>.',
+              'Load the config built-in, or run notre config set agent-presets.preset <id>.',
             )
           const where = input.threadId === undefined ? { scope: 'installation' } : { scope: 'thread', thread: input.threadId }
           const call = unset
@@ -350,7 +350,11 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
             : kernel.invokeEncoded('config.set', { key: presetSetting, value: input.preset, ...where })
           yield* call.pipe(
             Effect.mapError(error =>
-              writeFailed(id, `saving ${presetSetting} failed: ${error._tag}`, 'Check the thread id and the config with mao config get agent-presets.preset.'),
+              writeFailed(
+                id,
+                `saving ${presetSetting} failed: ${error._tag}`,
+                'Check the thread id and the config with notre config get agent-presets.preset.',
+              ),
             ),
           )
         })
@@ -445,7 +449,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
                 return yield* writeFailed(
                   input.preset.id,
                   `${where} already has a preset ${input.preset.id}`,
-                  `Change it with mao presets update ${input.preset.id}.`,
+                  `Change it with notre presets update ${input.preset.id}.`,
                 )
               yield* writeFile({ preset: input.preset, where, locations: loaded.locations })
               yield* invalidate
@@ -493,8 +497,8 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
                   input.id,
                   `${input.id} is a ${found.source} preset, which has no file to remove`,
                   found.source === 'config'
-                    ? `Remove it from plugins.builtin.agent-presets.config.presets, or hide it with mao presets disable ${input.id}.`
-                    : `A built-in preset cannot be removed: hide it with mao presets disable ${input.id}.`,
+                    ? `Remove it from plugins.builtin.agent-presets.config.presets, or hide it with notre presets disable ${input.id}.`
+                    : `A built-in preset cannot be removed: hide it with notre presets disable ${input.id}.`,
                 )
               const file = found.file
               const now = found.shadows[0] ?? null

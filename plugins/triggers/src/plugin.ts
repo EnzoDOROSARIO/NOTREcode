@@ -93,7 +93,7 @@ const testsTally = (output: Json) => {
   return { total: results.length, failed }
 }
 
-const notFound = (id: string) => new TriggerNotFound({ id, hint: 'List triggers with triggers.list (mao triggers list).' })
+const notFound = (id: string) => new TriggerNotFound({ id, hint: 'List triggers with triggers.list (notre triggers list).' })
 
 /** The HTTP status a webhook answers a settled fire with: accepted, deduped, rate limited, failed, and accepted for the rest. */
 const webhookStatus = {
@@ -118,7 +118,7 @@ const noticedUntrusted = new Set<string>()
 
 /** What a person reads when this project's `.notrecode/` is not trusted yet: the fact, then the one command that loads it. */
 const untrustedLine = (project: { readonly directory: string }) =>
-  `project triggers in ${project.directory}/.notrecode are not loaded: the project is not trusted. Run \`mao trust\` to load them; this shows once.`
+  `project triggers in ${project.directory}/.notrecode are not loaded: the project is not trusted. Run \`notre trust\` to load them; this shows once.`
 
 interface Channels {
   readonly fires: PubSub.PubSub<Fire>
@@ -514,7 +514,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         yield* notify
       }).pipe(withProjectParticipant)
 
-      // Before the fork: a one-shot command (`mao threads list`) closes the scope as soon as its query returns, and a
+      // Before the fork: a one-shot command (`notre threads list`) closes the scope as soon as its query returns, and a
       // notice raised from the sync below would race the exit.
       yield* noticeUntrusted
       yield* Effect.forkIn(
@@ -536,7 +536,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             Effect.mapError(error => new InvalidTrigger({ message: error.message, hint: 'Fix the webhook source config with triggers.update.' })),
           )
           if (options.resolveSecret === undefined)
-            return respond(500, 'this runtime resolves no secrets for webhooks; run it through the maocode runtime (mao serve)')
+            return respond(500, 'this runtime resolves no secrets for webhooks; run it through the maocode runtime (notre serve)')
           const secret = yield* Effect.result(options.resolveSecret(config.secret))
           if (secret._tag === 'Failure') return respond(500, `cannot resolve ${config.secret}: ${secret.failure}`)
           const now = yield* Clock.currentTimeMillis

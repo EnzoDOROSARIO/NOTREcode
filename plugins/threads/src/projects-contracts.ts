@@ -105,7 +105,7 @@ export const projectsBrowse = defineOperation({
   id: 'projects.browse',
   kind: 'query',
   description:
-    'The folders under a typed path on the server, for picking a project: `~/dev/` lists that folder, `~/dev/mao` lists `~/dev` filtered to names containing `mao`, and a bare word searches the home folder. Hidden folders show only when the typed name starts with a dot. A local caller or the owner browses anywhere; a remote caller only inside the known projects. Read-only.',
+    'The folders under a typed path on the server, for picking a project: `~/dev/` lists that folder, `~/dev/notre` lists `~/dev` filtered to names containing `notre`, and a bare word searches the home folder. Hidden folders show only when the typed name starts with a dot. A local caller or the owner browses anywhere; a remote caller only inside the known projects. Read-only.',
   input: Schema.Struct({
     path: Schema.optionalKey(Schema.String.annotate({ description: 'The typed path; omitted lists the home folder.' })),
   }),

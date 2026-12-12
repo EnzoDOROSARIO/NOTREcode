@@ -26,13 +26,13 @@ const Access = Schema.Struct({ rights: Schema.Array(Schema.String) })
 const notFound = (id: string) =>
   new CommentNotFound({
     message: `no comment ${id} on this thread`,
-    hint: '`mao comments list <thread>` names the comments of the thread.',
+    hint: '`notre comments list <thread>` names the comments of the thread.',
   })
 
 const anchorUnknown = (thread: string, message: string) =>
   new CommentAnchorUnknown({
     message: `no message ${message} in thread ${thread}`,
-    hint: 'Comment on a message the thread holds: `mao threads messages <thread>` lists them with their ids.',
+    hint: 'Comment on a message the thread holds: `notre threads messages <thread>` lists them with their ids.',
   })
 
 /** The words of a message a discussion shows on top: its text, on one line, cut to the excerpt's length. */
@@ -107,7 +107,7 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
     if (existing.length >= maxCommentsPerThread)
       return yield* new CommentLimit({
         message: `this thread already holds ${String(maxCommentsPerThread)} comments`,
-        hint: 'Resolve the discussions that are done and continue in a new thread, or fork this one (`mao threads fork <thread>`).',
+        hint: 'Resolve the discussions that are done and continue in a new thread, or fork this one (`notre threads fork <thread>`).',
       })
     const message = yield* anchored(request.thread, request.message)
     const parent = request.replyTo === undefined ? null : existing.find(comment => comment.id === request.replyTo)

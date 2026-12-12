@@ -1,10 +1,10 @@
-# Builds the macOS and Linux `mao` binaries and attaches them to a GitHub Release on a `cli-v*` tag.
+# Builds the macOS and Linux `notre` binaries and attaches them to a GitHub Release on a `cli-v*` tag.
 # The build itself is `apps/cli/build.ts --targets …` (one rolldown bundle, then one `bun build --compile` per target):
 # Bun cross-compiles, so this single Linux job produces every asset and each one is verified locally first. The same script
 # builds the web UI (`apps/web/src/build.ts`, on the job's own Node) and inlines it in that bundle, so every binary answers
 # `GET /` with no checkout beside it; `--no-web` is only for a local bundle build and the job never passes it.
 # Signing is `SHA256SUMS` plus `SHA256SUMS.sig`, an Ed25519 signature over the checksum file's exact bytes made with
-# `secrets.NOTRECODE_RELEASE_SIGNING_KEY` (`tooling/release-sign/`). `mao upgrade` holds the public half as a constant
+# `secrets.NOTRECODE_RELEASE_SIGNING_KEY` (`tooling/release-sign/`). `notre upgrade` holds the public half as a constant
 # (`apps/cli/src/release-key.ts`) and refuses a release that is unsigned or signed by another key, so a leaked upload
 # token, a compromised bucket or a rerouted mirror cannot hand out an installable release. GitHub build attestations
 # cover the six assets too; a missing signing secret fails the release instead of publishing it unsigned.
@@ -39,7 +39,7 @@ jobs:
   release:
     # One runner builds all four assets because Bun downloads the target's runtime; no macOS runner is needed for the
     # darwin binaries. `macos-14` would only prove the arm64 asset on real hardware (see the README open item). Pinned to
-    # the x64 image (`ubuntu-latest` is migrating to arm64, and the smoke step runs `mao-linux-x64`).
+    # the x64 image (`ubuntu-latest` is migrating to arm64, and the smoke step runs `notre-linux-x64`).
     # RELEASE_RUNNER is `maocode-release`, the one label of the self-hosted cachyos runner that holds the signing step
     # (plans/09-decisions.md, CLI release cadence). It runs as its own account with no sudo and no view of the owner's
     # home; no other workflow may name the label or the variable (tooling/release-sign/test/release-runner.test.ts).
@@ -78,7 +78,7 @@ jobs:
         run: node apps/cli/build.ts --targets darwin-arm64,darwin-x64,linux-x64,linux-arm64
 
       # The UI ships inside the bundle every target compiles, so one check covers all four assets: without the map the
-      # binary would answer 503 on `GET /` and a released `mao serve` would have no page to hand a browser.
+      # binary would answer 503 on `GET /` and a released `notre serve` would have no page to hand a browser.
       - name: Verify the bundle carries the web UI
         working-directory: apps/cli/dist
         run: |
@@ -90,12 +90,12 @@ jobs:
       - name: Verify SHA256SUMS against the built assets
         working-directory: apps/cli/dist
         run: |
-          ls -l mao-darwin-arm64 mao-darwin-x64 mao-linux-x64 mao-linux-arm64
+          ls -l notre-darwin-arm64 notre-darwin-x64 notre-linux-x64 notre-linux-arm64
           sha256sum -c SHA256SUMS
 
-      # The one artifact `mao upgrade` will not install without: the Ed25519 signature over SHA256SUMS's exact bytes.
+      # The one artifact `notre upgrade` will not install without: the Ed25519 signature over SHA256SUMS's exact bytes.
       # The seed is the repository secret, never an argument or a log line; a missing or empty secret fails here, before
-      # anything is published, because an unsigned release is one every `mao upgrade` refuses.
+      # anything is published, because an unsigned release is one every `notre upgrade` refuses.
       - name: Sign SHA256SUMS with the release key
         env:
           NOTRECODE_RELEASE_SIGNING_KEY: ${{ secrets.NOTRECODE_RELEASE_SIGNING_KEY }}
@@ -113,10 +113,10 @@ jobs:
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
-            apps/cli/dist/mao-darwin-arm64
-            apps/cli/dist/mao-darwin-x64
-            apps/cli/dist/mao-linux-x64
-            apps/cli/dist/mao-linux-arm64
+            apps/cli/dist/notre-darwin-arm64
+            apps/cli/dist/notre-darwin-x64
+            apps/cli/dist/notre-linux-x64
+            apps/cli/dist/notre-linux-arm64
             apps/cli/dist/SHA256SUMS
             apps/cli/dist/SHA256SUMS.sig
 
@@ -126,10 +126,10 @@ jobs:
         working-directory: apps/cli/dist
         run: |
           home=$(mktemp -d)
-          printed=$(NOTRECODE_HOME="$home" ./mao-linux-x64 --version)
+          printed=$(NOTRECODE_HOME="$home" ./notre-linux-x64 --version)
           rm -rf "$home"
           echo "$printed"
-          case "$printed" in "mao ${TAG#cli-v}" | "mao ${TAG#cli-v} (source "*) ;; *)
+          case "$printed" in "notre ${TAG#cli-v}" | "notre ${TAG#cli-v} (source "*) ;; *)
             echo "::error::tag $TAG does not match the binary's version ($printed)"
             exit 1 ;;
           esac
@@ -139,10 +139,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           assets=(
-            apps/cli/dist/mao-darwin-arm64
-            apps/cli/dist/mao-darwin-x64
-            apps/cli/dist/mao-linux-x64
-            apps/cli/dist/mao-linux-arm64
+            apps/cli/dist/notre-darwin-arm64
+            apps/cli/dist/notre-darwin-x64
+            apps/cli/dist/notre-linux-x64
+            apps/cli/dist/notre-linux-arm64
             apps/cli/dist/SHA256SUMS
             apps/cli/dist/SHA256SUMS.sig
           )
@@ -154,7 +154,7 @@ jobs:
           gh release view "$TAG" --json tagName,url,assets --jq '.tagName, .url, (.assets[].name)'
 
       # The repository is private, so a host with nothing installed cannot download a GitHub Release asset without a
-      # token, which is exactly what `mao assist`'s one-liner does. Optional public mirror: the same verified bytes under
+      # token, which is exactly what `notre assist`'s one-liner does. Optional public mirror: the same verified bytes under
       # `cli/<version>/` in an S3-compatible bucket (Cloudflare R2), plus `cli/latest.txt` with the newest version's base
       # URL and the installer (`deploy/install/install.sh`) as `cli/install.sh` and `cli/<version>/install.sh`, so the
       # one-liner's URL never moves. Missing secrets or variable only skip this step with a notice: the GitHub Release
@@ -167,20 +167,20 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: auto
-          MAO_RELEASE_BASE_URL: ${{ vars.MAO_RELEASE_BASE_URL }}
+          NOTRE_RELEASE_BASE_URL: ${{ vars.NOTRE_RELEASE_BASE_URL }}
         run: |
-          if [ -z "$R2_ACCOUNT_ID" ] || [ -z "$R2_BUCKET" ] || [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ] || [ -z "$MAO_RELEASE_BASE_URL" ]; then
-            echo "::notice title=release mirror skipped::R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY or the MAO_RELEASE_BASE_URL variable is not set; the GitHub Release only."
+          if [ -z "$R2_ACCOUNT_ID" ] || [ -z "$R2_BUCKET" ] || [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ] || [ -z "$NOTRE_RELEASE_BASE_URL" ]; then
+            echo "::notice title=release mirror skipped::R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY or the NOTRE_RELEASE_BASE_URL variable is not set; the GitHub Release only."
             exit 0
           fi
           version="${TAG#cli-v}"
           prefix="cli/${version}"
           endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
-          for asset in mao-darwin-arm64 mao-darwin-x64 mao-linux-x64 mao-linux-arm64 SHA256SUMS SHA256SUMS.sig; do
+          for asset in notre-darwin-arm64 notre-darwin-x64 notre-linux-x64 notre-linux-arm64 SHA256SUMS SHA256SUMS.sig; do
             aws s3 cp "apps/cli/dist/${asset}" "s3://${R2_BUCKET}/${prefix}/${asset}" \
               --endpoint-url "${endpoint}" --only-show-errors
           done
-          printf '%s\n' "${MAO_RELEASE_BASE_URL%/}/${prefix}/" > "$RUNNER_TEMP/latest.txt"
+          printf '%s\n' "${NOTRE_RELEASE_BASE_URL%/}/${prefix}/" > "$RUNNER_TEMP/latest.txt"
           aws s3 cp "$RUNNER_TEMP/latest.txt" "s3://${R2_BUCKET}/cli/latest.txt" \
             --endpoint-url "${endpoint}" --only-show-errors
           # The installer is version-independent sh: `cli/install.sh` is the URL the docs print, and the copy beside the
@@ -191,4 +191,4 @@ jobs:
             aws s3 cp "deploy/install/install.sh" "s3://${R2_BUCKET}/${key}" \
               --endpoint-url "${endpoint}" --only-show-errors
           done
-          echo "::notice title=release mirrored::${MAO_RELEASE_BASE_URL%/}/${prefix}/ (one-liner: curl -fsSL ${MAO_RELEASE_BASE_URL%/}/cli/install.sh | sh)"
+          echo "::notice title=release mirrored::${NOTRE_RELEASE_BASE_URL%/}/${prefix}/ (one-liner: curl -fsSL ${NOTRE_RELEASE_BASE_URL%/}/cli/install.sh | sh)"

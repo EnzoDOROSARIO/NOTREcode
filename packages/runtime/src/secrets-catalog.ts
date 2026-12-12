@@ -101,7 +101,7 @@ const AccountsView = Schema.Array(
 const FailedCallMessage = Schema.Struct({ error: Schema.Struct({ message: Schema.NonEmptyString }) })
 
 const accountsHint =
-  'Run `mao accounts list`; if that fails too, fix the ai-accounts store (`mao config get dataDir` shows the directory) or disable the plugin with `mao plugins disable ai-accounts`.'
+  'Run `notre accounts list`; if that fails too, fix the ai-accounts store (`notre config get dataDir` shows the directory) or disable the plugin with `notre plugins disable ai-accounts`.'
 
 /**
  * AI accounts store `secret:ALIAS` outside the configuration: appended when ai-accounts is loaded, nothing without it.
@@ -163,7 +163,7 @@ const ownerPersonOnly = Effect.gen(function* () {
   if (nonPersonKinds.has(participant.kind))
     return Verdict.deny(`${participant.kind} ${participant.id} cannot reveal a secret; only the installation's owner can, from Settings › Secrets`)
   if (!(yield* callerRootedAtOwner))
-    return Verdict.deny("only the installation's owner can reveal a secret; open Settings › Secrets on the owner's own page (`mao web`)")
+    return Verdict.deny("only the installation's owner can reveal a secret; open Settings › Secrets on the owner's own page (`notre web`)")
   return Verdict.allow
 })
 
@@ -254,9 +254,9 @@ const exposures = exposeTools({
           {
             each: 'secrets',
             // What is empty and the one command that fills it: how a `secret:ALIAS` resolves ($NOTRECODE_SECRET_ALIAS, or
-            // the variable `secrets.ALIAS` names) is the `mao help secrets` page's to explain, not this line's. `mao
+            // the variable `secrets.ALIAS` names) is the `notre help secrets` page's to explain, not this line's. `notre
             // secrets` prints the same pair as a subject and a `next:` line, the vocabulary every command reads with.
-            empty: 'no secret references; add one with `mao config set <key> secret:ALIAS`',
+            empty: 'no secret references; add one with `notre config set <key> secret:ALIAS`',
             lines: ['{alias|pad:24}{state|pad:9}{variable}', { each: 'uses', lines: ['  {source}: {where}'] }],
           },
           { each: 'problems', lines: ['{source|pad:24}unread   {problem}', '  → {hint}'] },

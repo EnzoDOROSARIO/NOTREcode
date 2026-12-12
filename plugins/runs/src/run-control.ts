@@ -16,7 +16,7 @@ const hintOf = (error: Error): string | undefined => {
 }
 
 /**
- * A failed run's reason is one line, `<ErrorName>: <detail> — <hint>` (`describe` below): what `runs.get`, `mao runs show`
+ * A failed run's reason is one line, `<ErrorName>: <detail> — <hint>` (`describe` below): what `runs.get`, `notre runs show`
  * and the CLI's failed-turn line print. A page reads it back in parts, so the person sees what went wrong in words, the
  * way out under it, and the error's name and any command to run by hand only when they ask.
  */
@@ -59,7 +59,7 @@ export const RunReason = { format, parse }
 
 /**
  * A run's failure reason, kept to one human line: `ModelError: <message>`, plus the error's hint (where to fix it) so
- * `runs.get`, `mao runs show` and the CLI's failed-turn error line all name a recovery (golden rule 4).
+ * `runs.get`, `notre runs show` and the CLI's failed-turn error line all name a recovery (golden rule 4).
  */
 export const describe = (error: unknown): string => {
   if (!(error instanceof Error)) return String(error)

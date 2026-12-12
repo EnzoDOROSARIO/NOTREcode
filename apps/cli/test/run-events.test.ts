@@ -50,7 +50,7 @@ const environment = (dirs: { readonly home: string; readonly project: string; re
   )
 
 /**
- * A journal follower must not lose lines. `mao chat new` forks a follower over `runs.watch` and interrupts it the moment
+ * A journal follower must not lose lines. `notre chat new` forks a follower over `runs.watch` and interrupts it the moment
  * the run settles, so events it had read but not yet rendered were dropped: on a loaded machine the activity lines of an
  * otherwise identical recording came and went.
  */
@@ -164,7 +164,7 @@ const Record = Schema.fromJsonString(
  * A journal row is the command's result, so `--quiet` — which drops human success output — must drop it for a person and
  * keep it for a script: `--json` is data, and quiet never touches data (plans/13-cli.md, the shared options table).
  */
-describe('mao runs watch: the rows a script needs survive --quiet', () => {
+describe('notre runs watch: the rows a script needs survive --quiet', () => {
   live(
     'a human row prints by default, --json keeps every cursor under --quiet, and quiet alone prints nothing',
     () =>
@@ -296,7 +296,7 @@ describe('a followed run prints one block a person reads', () => {
   })
 })
 
-describe('mao runs watch stops when the run stops', () => {
+describe('notre runs watch stops when the run stops', () => {
   live(
     'a run that already ended prints its block and returns, instead of waiting for events that cannot arrive',
     () =>
@@ -321,7 +321,7 @@ describe('mao runs watch stops when the run stops', () => {
         const [header, ...block] = lines
         yield* recordOutput({
           name: 'runs-watch',
-          command: 'mao runs watch <id>',
+          command: 'notre runs watch <id>',
           text: [(header ?? '').replace(/^run [0-9a-f]{8} · (\S+) · thread [0-9a-f]{8}$/u, 'run <run> · $1 · thread <thread>'), ...block].join('\n'),
           replace: [],
         })

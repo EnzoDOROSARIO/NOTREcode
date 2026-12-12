@@ -6,8 +6,8 @@ import type { PortalWsFrame } from './wire.ts'
 
 /**
  * The viewer's browser side of a portal: a real `HttpServerRequest` turned into the mux's request, and one upgraded
- * WebSocket pumped both ways. Both portal carriers that serve a browser origin (the `mao serve` gateway and
- * `mao portals attach`) use this file, so a browser sees one behavior whichever path carried it.
+ * WebSocket pumped both ways. Both portal carriers that serve a browser origin (the `notre serve` gateway and
+ * `notre portals attach`) use this file, so a browser sees one behavior whichever path carried it.
  */
 
 /** Everything a portal carrier does with a browser request, in one place so the gateway and attach cannot drift. */

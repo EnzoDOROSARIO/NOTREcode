@@ -242,7 +242,7 @@ describe('compute-hetzner against a local Hetzner API stub', () => {
         const noResolver = yield* setup({ resolveSecret: undefined })
         const listed = (yield* noResolver.kernel.invoke(computeProviders, {})).find(provider => provider.provider === 'hetzner')
         assert.isFalse(listed?.configured)
-        assert.include(listed?.hint ?? '', 'mao serve')
+        assert.include(listed?.hint ?? '', 'notre serve')
       }),
     ),
   )

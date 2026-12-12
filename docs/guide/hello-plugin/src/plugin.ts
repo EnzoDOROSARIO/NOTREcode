@@ -50,11 +50,11 @@ export default definePlugin({
             : Effect.fail(
                 new NotMet({
                   name: input.name,
-                  hint: `You never met ${input.name}: run \`mao hello meet ${input.name}\` first, or \`mao hello greet\` to see who is there.`,
+                  hint: `You never met ${input.name}: run \`notre hello meet ${input.name}\` first, or \`notre hello greet\` to see who is there.`,
                 }),
               ),
       }),
-      // One declaration: agent tool, MCP tool, `mao hello …` command and web palette action.
+      // One declaration: agent tool, MCP tool, `notre hello …` command and web palette action.
       exposeTools({
         name: 'hello',
         entries: [

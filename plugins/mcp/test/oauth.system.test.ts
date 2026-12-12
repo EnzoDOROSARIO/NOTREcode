@@ -199,7 +199,7 @@ describe('remote MCP sign-in (OAuth)', () => {
             const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), fileSecrets(directory)])
             const before = yield* kernel.invoke(mcpServersAdd, { server: { name: 'remote', transport: { _tag: 'Http', url: hosted.url } } })
             assert.strictEqual(before.state, 'failed')
-            assert.match(before.error ?? '', /sign in with `mao mcp login remote`/)
+            assert.match(before.error ?? '', /sign in with `notre mcp login remote`/)
 
             const status = yield* signIn(kernel)
             assert.strictEqual(status.state, 'connected', status.error ?? '')

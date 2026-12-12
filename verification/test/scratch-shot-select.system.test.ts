@@ -17,7 +17,7 @@ import { Scratch } from '../src/scratch/instance.ts'
  *
  * Settings opens as a tab by default since fa6801be4; with no dialog open, `--role` searches the whole page, where a
  * phone's tab switcher also names a Usage panel. The instance is set to open Settings over the page
- * (`web.settingsOpensIn overlay`, through the scratch's own `mao`), so the role step is the dialog-scoped one this
+ * (`web.settingsOpensIn overlay`, through the scratch's own `notre`), so the role step is the dialog-scoped one this
  * test is about.
  */
 
@@ -66,7 +66,7 @@ describe('shot by selector and role', () => {
         // Whatever happens next, the instance is stopped: a stray Vite/Chromium is not a test failure to leave behind.
         // In-process, because a finalizer that spawns a new process cannot rely on the closing scope.
         yield* Effect.addFinalizer(() => Scratch.down({ dir: instance.dir, dryRun: false }).pipe(Effect.ignore))
-        const overlay = yield* runScratch({ args: ['mao', '--dir', instance.dir, '--', 'config', 'set', 'web.settingsOpensIn', 'overlay'] })
+        const overlay = yield* runScratch({ args: ['notre', '--dir', instance.dir, '--', 'config', 'set', 'web.settingsOpensIn', 'overlay'] })
         expect(overlay.code, overlay.stderr).toBe(0)
 
         // An ambiguous selector is refused, and the message names the selector and the number that matched.

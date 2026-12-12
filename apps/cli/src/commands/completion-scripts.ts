@@ -5,43 +5,43 @@ const shells = ['bash', 'zsh', 'fish'] as const
 type Shell = (typeof shells)[number]
 
 /**
- * Thin shims: the shell passes the words after `mao` (the last one is the word being completed) and prints what
- * `mao __complete` answers. Nothing is generated ahead of time, so a plugin's operation or a new thread id is
+ * Thin shims: the shell passes the words after `notre` (the last one is the word being completed) and prints what
+ * `notre __complete` answers. Nothing is generated ahead of time, so a plugin's operation or a new thread id is
  * completable as soon as it exists.
  */
 const scripts = {
-  bash: `# mao completion for bash. Install: mao completions bash > ~/.local/share/bash-completion/completions/mao
-_mao_complete() {
+  bash: `# notre completion for bash. Install: notre completions bash > ~/.local/share/bash-completion/completions/notre
+_notre_complete() {
   local IFS=$'\\n'
   local words=("\${COMP_WORDS[@]:1:COMP_CWORD}")
-  COMPREPLY=($(mao __complete -- "\${words[@]}" 2>/dev/null))
+  COMPREPLY=($(notre __complete -- "\${words[@]}" 2>/dev/null))
 }
-complete -o default -F _mao_complete mao
+complete -o default -F _notre_complete notre
 `,
-  zsh: `#compdef mao
-# mao completion for zsh. Install: mao completions zsh > "\${fpath[1]}/_mao" (or any directory on fpath)
-_mao() {
+  zsh: `#compdef notre
+# notre completion for zsh. Install: notre completions zsh > "\${fpath[1]}/_notre" (or any directory on fpath)
+_notre() {
   local -a candidates
-  candidates=("\${(@f)$(mao __complete -- "\${(@)words[2,CURRENT]}" 2>/dev/null)}")
+  candidates=("\${(@f)$(notre __complete -- "\${(@)words[2,CURRENT]}" 2>/dev/null)}")
   if (( \${#candidates} )) && [[ -n "\${candidates[1]}" ]]; then
     compadd -Q -- "\${candidates[@]}"
   else
     _files
   fi
 }
-if [[ "\${funcstack[1]}" = "_mao" ]]; then
-  _mao "$@"
+if [[ "\${funcstack[1]}" = "_notre" ]]; then
+  _notre "$@"
 else
-  compdef _mao mao
+  compdef _notre notre
 fi
 `,
-  fish: `# mao completion for fish. Install: mao completions fish > ~/.config/fish/completions/mao.fish
-function __mao_complete
+  fish: `# notre completion for fish. Install: notre completions fish > ~/.config/fish/completions/notre.fish
+function __notre_complete
   set -l words (commandline -opc)
   set -e words[1]
-  mao __complete -- $words (commandline -ct) 2>/dev/null
+  notre __complete -- $words (commandline -ct) 2>/dev/null
 end
-complete -c mao -f -a '(__mao_complete)'
+complete -c notre -f -a '(__notre_complete)'
 `,
 } satisfies Readonly<Record<Shell, string>>
 

@@ -177,11 +177,11 @@ export const pluginLoaders: PluginLoaders = {
   '@maocode/workflows': () => import('@maocode/workflows'),
 }
 
-/** The packages `mao serve --hot` imported afresh since their source changed (`hot-plugins.ts`); empty otherwise. */
+/** The packages `notre serve --hot` imported afresh since their source changed (`hot-plugins.ts`); empty otherwise. */
 const reloaded: Partial<PluginLoaders> = {}
 
 /**
- * `mao serve --hot`: the next `loadPlugin(name)` answers `load`, the package's edited source imported afresh, or the
+ * `notre serve --hot`: the next `loadPlugin(name)` answers `load`, the package's edited source imported afresh, or the
  * process's own module again when `load` is undefined. Answers the loader it replaced, so a rejected edit puts it back.
  */
 export const reloadPlugin = <Name extends PluginPackageName>(name: Name, load: PluginLoaders[Name] | undefined): PluginLoaders[Name] | undefined => {

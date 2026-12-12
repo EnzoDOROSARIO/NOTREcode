@@ -62,7 +62,7 @@ export const readWaitingQuestion = (options: {
   }).pipe(Effect.orElseSucceed(() => null))
 
 /**
- * The person's answer, through the same `questions.answer` the Questions panel and `mao questions answer` call; succeeds
+ * The person's answer, through the same `questions.answer` the Questions panel and `notre questions answer` call; succeeds
  * with the answer's words ("Concise, short first").
  */
 export const answerWaitingQuestion = (options: {

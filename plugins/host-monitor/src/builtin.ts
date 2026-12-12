@@ -16,14 +16,14 @@ const HostMonitorConfig = Schema.Struct({
     description: 'Draw a small meter beside the CPU, RAM and Disk values in the status bar. Default false: the values alone.',
   }),
   processScope: Schema.optionalKey(Schema.Literals(['maocode', 'all'])).annotate({
-    description: 'Which processes the Host panel and `mao host processes` list first: `maocode` (default) only what maocode runs, `all` every process.',
+    description: 'Which processes the Host panel and `notre host processes` list first: `maocode` (default) only what maocode runs, `all` every process.',
   }),
 })
 type HostMonitorConfig = typeof HostMonitorConfig.Type
 
 /**
  * The `host-monitor` built-in entry, as data (the runtime builds it with its own `builtin()`). On by default: setup
- * starts nothing, and the machine is read only while the Host panel, `mao host metrics` or an agent asks.
+ * starts nothing, and the machine is read only while the Host panel, `notre host metrics` or an agent asks.
  */
 export const hostMonitorBuiltin = {
   id: 'host-monitor',

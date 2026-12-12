@@ -149,7 +149,7 @@ const minute = 60_000
  */
 /**
  * The fleet's channel to enrolled machines: the one an installation already provides (a test, a future pairing channel),
- * else the transport every peer's own `mao serve` answers on. Provided only when absent, so a channel chosen elsewhere is
+ * else the transport every peer's own `notre serve` answers on. Provided only when absent, so a channel chosen elsewhere is
  * never overridden by this default.
  */
 const withFleetChannel = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
@@ -166,11 +166,11 @@ const installationHome = Effect.gen(function* () {
   return Option.map(yield* Config.option(Config.String('HOME')), found => path.join(found, '.notrecode'))
 })
 
-/** The project whose `.notrecode` config may name an account (`NOTRECODE_PROJECT`, else the turn's `MAO_PROJECT`). */
+/** The project whose `.notrecode` config may name an account (`NOTRECODE_PROJECT`, else the turn's `NOTRE_PROJECT`). */
 const projectOf = Effect.gen(function* () {
   const path = yield* Path.Path
   const configured = yield* Config.option(Config.String('NOTRECODE_PROJECT'))
-  const fromTurn = yield* Config.option(Config.String('MAO_PROJECT'))
+  const fromTurn = yield* Config.option(Config.String('NOTRE_PROJECT'))
   return Option.map(
     Option.orElse(configured, () => fromTurn),
     found => path.resolve(found),
@@ -345,7 +345,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       const remoteTurns = decoded.remoteTurns ?? false
 
       /**
-       * The first read of the store reconciles what the active profile declares, once per process: `mao accounts list`,
+       * The first read of the store reconciles what the active profile declares, once per process: `notre accounts list`,
        * doctor and a turn then see the person's own ids. Idempotent; a declaration that cannot be honoured stays
        * reported by `accounts.declare` and doctor instead of failing the read.
        */
@@ -364,7 +364,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                       }),
                 ),
                 Effect.catchCause(cause =>
-                  Effect.logWarning('the accounts this profile declares could not be reconciled; `mao accounts declare` retries', { cause }),
+                  Effect.logWarning('the accounts this profile declares could not be reconciled; `notre accounts declare` retries', { cause }),
                 ),
                 Effect.asVoid,
               ),
@@ -394,7 +394,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         })
 
       /** What a strict refusal says: every account it skipped, and the one reset a caller may wait for. */
-      const codexQuotaRecovery = 'Add another login with `mao accounts add --kind codex`, or choose an available model from `mao models list`.'
+      const codexQuotaRecovery = 'Add another login with `notre accounts add --kind codex`, or choose an available model from `notre models list`.'
 
       const strictRefusal = (
         agent: string,
@@ -792,7 +792,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         owner
           ? Verdict.allow
           : Verdict.deny(
-              "a subscription account is the owner's: only the installation owner, or a trigger, agent or task the owner started, may lease one; a paired device, token, guest or other installation runs on an API key instead (`mao accounts add --kind api`)",
+              "a subscription account is the owner's: only the installation owner, or a trigger, agent or task the owner started, may lease one; a paired device, token, guest or other installation runs on an API key instead (`notre accounts add --kind api`)",
             ),
       )
       const agentIntegration = Object.entries(agents).flatMap(([agent, kind]) => [
@@ -995,7 +995,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               const found = yield* store.get(input.account)
-              if (Option.isNone(found)) return yield* new AccountNotFound({ account: input.account, hint: 'Pick an account `mao accounts list` prints.' })
+              if (Option.isNone(found)) return yield* new AccountNotFound({ account: input.account, hint: 'Pick an account `notre accounts list` prints.' })
               const kind = found.value.account.kind
               yield* store.pin(input.thread, kind, input.release === true ? null : input.account)
               return { thread: input.thread, kind, account: input.account, pinned: input.release !== true }
@@ -1019,7 +1019,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                   ? error
                   : new AccountStoreFailure({
                       message: `read the running turns: ${error._tag}`,
-                      hint: 'Check `mao runs list`, then open the status bar again.',
+                      hint: 'Check `notre runs list`, then open the status bar again.',
                     }),
               ),
             ),

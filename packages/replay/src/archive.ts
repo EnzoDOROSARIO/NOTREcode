@@ -221,7 +221,7 @@ export const recoverArchive = (source: string): Effect.Effect<RecoveryOutcome> =
     )
     if (archive._tag === 'Failure') return archive.failure
     const [manifest, ...rest] = archive.success
-    if (manifest?.kind !== 'manifest') return unrecoverable('the first line is not a .maoreplay v1 manifest')
+    if (manifest?.kind !== 'manifest') return unrecoverable('the first line is not a .notrereplay v1 manifest')
     // The synthetic footer sits at the end: every line before it must be a record.
     const withoutFooter = rest.slice(0, -1)
     const records = withoutFooter.filter(isReplayRecordOf)

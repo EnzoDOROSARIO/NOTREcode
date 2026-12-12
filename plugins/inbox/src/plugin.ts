@@ -387,7 +387,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               reportHealth({
                 source: 'inbox.delivery',
                 problem: 'a delivery plugin failed to send an inbox item',
-                hint: 'The item is still in the inbox (inbox.list); run `mao doctor` for the plugin that delivers it, or `mao plugins enable notification-os` for desktop popups.',
+                hint: 'The item is still in the inbox (inbox.list); run `notre doctor` for the plugin that delivers it, or `notre plugins enable notification-os` for desktop popups.',
                 cause,
               }),
             ),

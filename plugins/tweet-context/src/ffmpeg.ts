@@ -12,7 +12,7 @@ const FfmpegLimits = {
 
 /** What to do when ffmpeg cannot be started: install it, or point the plugin at a command that runs it. */
 export const ffmpegMissingHint =
-  'Install ffmpeg on the server (`brew install ffmpeg`, `apt install ffmpeg`), or run it through Nix with `mao config set tweet-context.ffmpeg \'["comma","ffmpeg"]\'`, then retry.'
+  'Install ffmpeg on the server (`brew install ffmpeg`, `apt install ffmpeg`), or run it through Nix with `notre config set tweet-context.ffmpeg \'["comma","ffmpeg"]\'`, then retry.'
 
 const FfmpegProblem = Schema.Literals(['missing', 'exit', 'output-limit', 'timeout', 'spawn'])
 

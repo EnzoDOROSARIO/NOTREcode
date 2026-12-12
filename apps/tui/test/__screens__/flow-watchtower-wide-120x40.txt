@@ -17,7 +17,7 @@
 │              │   6. Rich artifacts: HTML/mermaid/im… UI/CLI · 1 project has it · maocode: partial     │              │
 │              │   7. Per-session model and reasoning… agent loop · 2 projects have it · maocode: part… │              │
 │              │   8. Desktop and mobile apps          UI/CLI · 2 projects have it · maocode: partial   │              │
-│              │   +1 more gap(s)                      the report lists every one: mao watchtower repo… │              │
+│              │   +1 more gap(s)                      the report lists every one: notre watchtower repo… │              │
 │              │                                                                                        │              │
 │              │ [⏎] Changes since the report  [s] Scan now (fetches every project) twice  [esc] close  │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │

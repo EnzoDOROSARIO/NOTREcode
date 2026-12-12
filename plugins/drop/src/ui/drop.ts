@@ -292,7 +292,7 @@ export class DownloadFile extends Command.Service<DownloadFile>()('drop-island/D
             const stored = Stored(answered)
             // A read that answers no bytes is a broken store, not a download: the panel says so and keeps the row.
             return stored._tag === 'None' || stored.value.base64 === null
-              ? DropMessage.Failed({ message: 'The stored file came back without its bytes: run `mao doctor`, then open the drop again.' })
+              ? DropMessage.Failed({ message: 'The stored file came back without its bytes: run `notre doctor`, then open the drop again.' })
               : DropMessage.Downloaded({ name, href: `data:${stored.value.artifact.mediaType};base64,${stored.value.base64}` })
           }),
           Effect.catch(error => Effect.succeed(DropMessage.Failed({ message: describeError(error) }))),
@@ -874,7 +874,7 @@ const sendView = DropsDef.fragment((h, model: DropModel) => {
               .attr('data-drop-no-targets', '')
               .class(panelClasses.note)
               .children(
-                'No device or installation to send to: pair a phone or a laptop with mao pair, or add an installation with mao peers discover <url> --accept.',
+                'No device or installation to send to: pair a phone or a laptop with notre pair, or add an installation with notre peers discover <url> --accept.',
               )
           : h.ul.class(styles.targets).children(
               ...targets.map((candidate, index) =>
@@ -1210,7 +1210,7 @@ export const DropsNoDeps = DropsDef.make({
                     : PanelParts.empty(h, {
                         icon: panelIcons.inbox,
                         title: 'Nothing sent yet',
-                        text: 'Send one with the drop tool, or from a terminal with mao drop.',
+                        text: 'Send one with the drop tool, or from a terminal with notre drop.',
                       }),
                 )
             : []

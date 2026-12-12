@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { fill, maoCli, openSession, platform, pressKey, seeAttached, seeGone, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeGone, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * DSH's add-account flow (owner round 12, r12-img11 / r12-img13): the AI accounts panel lists only real accounts; its
@@ -54,7 +54,7 @@ const dialog = '[data-add-account-dialog]'
 /** The account ids `accounts.list` answers, so the test sees what the store holds, not what the page draws. */
 const StoredAccounts = Schema.fromJsonString(Schema.Array(Schema.Struct({ account: Schema.Struct({ id: Schema.String }) })))
 const storedAccounts = (home: string) =>
-  maoCli(home, ['ops', 'run', 'accounts.list', '{}']).pipe(
+  notreCli(home, ['ops', 'run', 'accounts.list', '{}']).pipe(
     Effect.flatMap(output => Schema.decodeUnknownEffect(StoredAccounts)(output.trim())),
     Effect.map(views => views.map(view => view.account.id)),
     Effect.orDie,
@@ -67,8 +67,8 @@ describe("web: DSH's add-account flow", () => {
       () =>
         Effect.gen(function* () {
           const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]))
-          yield* maoCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-alex', kind: 'codex', displayName: 'Codex Alex' })])
-          yield* maoCli(home, [
+          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-alex', kind: 'codex', displayName: 'Codex Alex' })])
+          yield* notreCli(home, [
             'ops',
             'run',
             'accounts.observeRateLimits',
@@ -101,7 +101,7 @@ describe("web: DSH's add-account flow", () => {
           yield* press(page, `${dialog} [data-add-mode="subscription"]`)
           yield* Effect.promise(() => page.locator(`${dialog} [data-add-verify]:not([disabled])`).waitFor({ timeout: 20_000 }))
           yield* press(page, `${dialog} [data-add-verify]`)
-          yield* seeText(page, `${dialog} [data-add-error]`, 'mao accounts login')
+          yield* seeText(page, `${dialog} [data-add-error]`, 'notre accounts login')
           yield* press(page, `${dialog} [data-add-cancel]`)
           yield* seeGone(page, dialog)
           assert.deepStrictEqual(yield* storedAccounts(home), ['codex-alex'], 'Cancel removed the prepared accounts')

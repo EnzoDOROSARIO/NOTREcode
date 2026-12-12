@@ -20,7 +20,7 @@ Off by default (`plugins.builtin.best-of.enabled`): a batch spends N model turns
    `force: true` is the explicit opt-out. Threads and runs stay as evidence.
 5. `bestof.get` / `bestof.list` — one batch, or a thread's batches. Read-only.
 
-The same operations are an agent tool, an MCP tool, `mao best-of …` (`start`, `list`, `show`, `compare`, `cancel`,
+The same operations are an agent tool, an MCP tool, `notre best-of …` (`start`, `list`, `show`, `compare`, `cancel`,
 `discard`) and a web palette action, from one `exposeTools` declaration.
 
 ## Settings
@@ -38,6 +38,6 @@ It never lands or merges an attempt: the person picks one, then `workspaces.inte
 lands it. A ranking is evidence, not a decision.
 
 It does not keep turns alive on its own. `agent.run` drives each attempt in the process that started it, so run the
-batch where that process outlives the fan-out: an agent turn, `mao serve`, or a served runtime through `--remote`.
-A one-shot `mao best-of start` exits as soon as the candidates are created, and the turns it started stop with it;
+batch where that process outlives the fan-out: an agent turn, `notre serve`, or a served runtime through `--remote`.
+A one-shot `notre best-of start` exits as soon as the candidates are created, and the turns it started stop with it;
 `bestof.compare` then shows those attempts as `unknown` rather than inventing evidence.

@@ -13,7 +13,7 @@ const editScript = [
   { text: ['Edited.'] },
 ]
 
-describe.concurrent('mao repl (line mode, scripted terminal)', () => {
+describe.concurrent('notre repl (line mode, scripted terminal)', () => {
   live(
     '/new, a message that parks on an approval, /approve, a table command, /exit: the turn completes and stays durable',
     () =>
@@ -71,7 +71,7 @@ describe.concurrent('mao repl (line mode, scripted terminal)', () => {
   )
 
   live(
-    'leaving with a parked turn loses nothing: the run waits, and `mao runs approve` finishes it from another process',
+    'leaving with a parked turn loses nothing: the run waits, and `notre runs approve` finishes it from another process',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -156,7 +156,7 @@ describe.concurrent('mao repl (line mode, scripted terminal)', () => {
         assert.isBelow(result.stderr.indexOf('[steer delivered (now)]'), result.stderr.indexOf('[steer applied (now)]'))
         yield* recordOutput({
           name: 'repl-steer',
-          command: "mao repl  # then: 'Change hello…', '/steer --now keep the trailing newline', '/approve', '/exit'",
+          command: "notre repl  # then: 'Change hello…', '/steer --now keep the trailing newline', '/approve', '/exit'",
           text: result.output,
           replace: [
             [dirs.home, '<home>'],
@@ -185,22 +185,22 @@ describe.concurrent('mao repl (line mode, scripted terminal)', () => {
   })
 })
 
-describe('mao repl on a fresh install', () => {
+describe('notre repl on a fresh install', () => {
   live(
-    'the first message names mao setup as the next step, never answering on the offline demo',
+    'the first message names notre setup as the next step, never answering on the offline demo',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['repl'], lines: ['hello'] })
         assert.isTrue(result.success, result.output)
-        assert.include(result.output, 'Run `mao setup` to connect a model')
+        assert.include(result.output, 'Run `notre setup` to connect a model')
         assert.notInclude(result.output, 'offline fallback')
       }),
     20_000,
   )
 })
 
-describe('mao repl approvals from another terminal', () => {
+describe('notre repl approvals from another terminal', () => {
   live(
     'an approval from another terminal resumes the parked run and this REPL prints its result',
     () =>

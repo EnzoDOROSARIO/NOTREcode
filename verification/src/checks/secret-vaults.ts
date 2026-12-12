@@ -107,7 +107,7 @@ const secret: VaultSpec = {
   title: '`secret get` reads one disposable item from the `secret` CLI',
   read: item => ['get', item],
   env: 'NOTRECODE_VERIFY_SECRET',
-  unlock: 'Run `secret unlock` in the shell that starts `mao serve`, then retry.',
+  unlock: 'Run `secret unlock` in the shell that starts `notre serve`, then retry.',
 }
 
 const op: VaultSpec = {
@@ -118,7 +118,7 @@ const op: VaultSpec = {
   title: '`op read` reads one disposable 1Password item',
   read: item => ['read', item],
   env: 'NOTRECODE_VERIFY_OP',
-  unlock: 'Run `eval $(op signin)` in the shell that starts `mao serve`, then retry.',
+  unlock: 'Run `eval $(op signin)` in the shell that starts `notre serve`, then retry.',
 }
 
 const bw: VaultSpec = {
@@ -129,7 +129,7 @@ const bw: VaultSpec = {
   title: '`bw get password` reads one disposable Bitwarden item',
   read: item => ['get', 'password', item],
   env: 'NOTRECODE_VERIFY_BW',
-  unlock: 'Run `export BW_SESSION=$(bw unlock --raw)` in the shell that starts `mao serve`, then retry.',
+  unlock: 'Run `export BW_SESSION=$(bw unlock --raw)` in the shell that starts `notre serve`, then retry.',
 }
 
 const doppler: VaultSpec = {
@@ -140,7 +140,7 @@ const doppler: VaultSpec = {
   title: '`doppler secrets get --plain` reads one disposable Doppler secret',
   read: item => ['secrets', 'get', item, '--plain'],
   env: 'NOTRECODE_VERIFY_DOPPLER',
-  unlock: 'Run `doppler login` in the shell that starts `mao serve`, then retry.',
+  unlock: 'Run `doppler login` in the shell that starts `notre serve`, then retry.',
 }
 
 /** A verdict as a check's result: the one place a status becomes the report's shape. */

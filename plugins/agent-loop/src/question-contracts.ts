@@ -137,7 +137,7 @@ export class QuestionStorageFailure extends Schema.TaggedError<QuestionStorageFa
 }) {}
 
 /**
- * The id cannot name one question: shorter than the prefix `mao questions list` prints, or a prefix several questions
+ * The id cannot name one question: shorter than the prefix `notre questions list` prints, or a prefix several questions
  * share. `questions.answer` and `questions.get` accept the first 8+ characters of a question id.
  */
 export class QuestionIdInvalid extends Schema.TaggedError<QuestionIdInvalid>()('QuestionIdInvalid', {
@@ -198,7 +198,7 @@ export const questionsAnswer = defineOperation({
     'Answer an open question: `selected` option labels and/or a `custom` text; neither skips it. The waiting agent continues with the answer. An expired question can still be answered: the asking thread gets the answer as a message and its agent is woken. Only a person answers. `fromMessageId` confirms the person’s own chat reply the agent proposed for this question, instead of the choices. Runs only when the user answers.',
   input: Schema.Struct({
     id: Schema.NonEmptyString.annotate({
-      description: 'The full question id, or any unique prefix of at least 8 characters that `mao questions list` prints.',
+      description: 'The full question id, or any unique prefix of at least 8 characters that `notre questions list` prints.',
     }),
     selected: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(maxOptions))),
     custom: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(4_000))),
@@ -219,7 +219,7 @@ export const questionsProposeAnswer = defineOperation({
     'Propose one of the person’s own replies as the answer to an open question, with the choice it reads as. Nothing is answered: the person confirms it, or answers another way, and the question stays open until then. Refused when the message is not the person’s own, is in another thread, or predates the question. Runs only when a reply actually answers a question you asked.',
   input: Schema.Struct({
     id: Schema.NonEmptyString.annotate({
-      description: 'The full question id, or any unique prefix of at least 8 characters that `mao questions list` prints.',
+      description: 'The full question id, or any unique prefix of at least 8 characters that `notre questions list` prints.',
     }),
     messageId: Schema.NonEmptyString.annotate({ description: 'The id of the person’s own message that reads as the answer.' }),
     selected: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(maxOptions))),
@@ -236,7 +236,7 @@ export const questionsWithdraw = defineOperation({
     'Withdraw your own open question when its answer is no longer needed (the turn was cancelled, the answer was found elsewhere): the record keeps the question and its status becomes `withdrawn`, and the waiting call returns without an answer. Refused once the question is answered, skipped or expired. Runs only when you cancel a question you asked.',
   input: Schema.Struct({
     id: Schema.NonEmptyString.annotate({
-      description: 'The full question id, or any unique prefix of at least 8 characters that `mao questions list` prints.',
+      description: 'The full question id, or any unique prefix of at least 8 characters that `notre questions list` prints.',
     }),
     skipped: Schema.optionalKey(
       Schema.Boolean.annotate({
@@ -256,7 +256,7 @@ export const questionsLink = defineOperation({
     'Link a question to the work it was about or that resolved it, by an explicit id: a `commit` or `change` prefix, a jj `revset`, a `pr` number, a `plan` file with an optional `#<row id>`, a `phase`, a checklist item (`check`) or an `ask` id. Nothing is derived from a commit’s trailers: those stay evidence, and only the workstream ledger proves a commit on trunk. The same kind and value twice is the link already there, and the record keeps every link append-only. Runs only when the user asked, or when the work that resolved the question is known.',
   input: Schema.Struct({
     id: Schema.NonEmptyString.annotate({
-      description: 'The full question id, or any unique prefix of at least 8 characters that `mao questions list` prints.',
+      description: 'The full question id, or any unique prefix of at least 8 characters that `notre questions list` prints.',
     }),
     kind: Schema.Literals(['change', 'commit', 'revset', 'pr', 'plan', 'phase', 'check', 'ask']),
     value: Schema.NonEmptyString.annotate({
@@ -277,7 +277,7 @@ export const questionsUnlink = defineOperation({
     'Remove one link from a question, by its kind and value: the person may remove any link, an agent only the ones it added. Refused when the question holds no such link. Runs only when the user asked.',
   input: Schema.Struct({
     id: Schema.NonEmptyString.annotate({
-      description: 'The full question id, or any unique prefix of at least 8 characters that `mao questions list` prints.',
+      description: 'The full question id, or any unique prefix of at least 8 characters that `notre questions list` prints.',
     }),
     kind: Schema.Literals(['change', 'commit', 'revset', 'pr', 'plan', 'phase', 'check', 'ask']),
     value: Schema.NonEmptyString,
@@ -293,7 +293,7 @@ export const questionsGet = defineOperation({
     'One question with its choices, preview and answer: by `id`, or the question a `questions.ask` tool call of a thread asked (`threadId` + `callId`, as the timeline card asks). Read-only.',
   input: Schema.Struct({
     id: Schema.optionalKey(
-      Schema.String.annotate({ description: 'The full question id, or any unique prefix of at least 8 characters that `mao questions list` prints.' }),
+      Schema.String.annotate({ description: 'The full question id, or any unique prefix of at least 8 characters that `notre questions list` prints.' }),
     ),
     threadId: Schema.optionalKey(Schema.String),
     callId: Schema.optionalKey(Schema.String),

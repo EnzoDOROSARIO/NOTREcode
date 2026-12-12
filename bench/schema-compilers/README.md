@@ -433,16 +433,16 @@ boundary validated on every frame, which would justify AOT for that one contract
 
 ### The smallest viable integration
 
-`apps/cli/src/start.ts:1` — the first import of the CLI's full path, which `main.ts` loads lazily so `mao --version`
+`apps/cli/src/start.ts:1` — the first import of the CLI's full path, which `main.ts` loads lazily so `notre --version`
 still answers without loading a chunk:
 
 ```ts
 import 'effect/schema/SchemaJITCompiler/enable'
 ```
 
-Why there, and only there: it covers every Node process (`mao`, `mao serve`, the MCP server, the supervisor) because
+Why there, and only there: it covers every Node process (`notre`, `notre serve`, the MCP server, the supervisor) because
 they all start through that module, and it reaches no browser or workerd bundle because they do not. `main.ts` is not
-the place: it deliberately imports only `version.ts` eagerly, and a bare `mao --version` must load no chunk.
+the place: it deliberately imports only `version.ts` eagerly, and a bare `notre --version` must load no chunk.
 
 What the same commit adds: `apps/cli/test/schema-jit.test.ts`, which decodes the wire contracts through the compiled
 decoders and asserts value, refusal tag and type guard — the guard that fails if a future Effect version's compiled

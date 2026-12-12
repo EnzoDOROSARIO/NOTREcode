@@ -81,7 +81,7 @@ const unavailable = (input: {
   readonly plugin: string
   readonly error: { readonly _tag: string; readonly message: string }
 }): string =>
-  input.error._tag === 'ResolutionError' ? `${input.plugin} is off: mao plugins enable ${input.plugin}` : `${input.operation}: ${input.error.message}`
+  input.error._tag === 'ResolutionError' ? `${input.plugin} is off: notre plugins enable ${input.plugin}` : `${input.operation}: ${input.error.message}`
 
 /**
  * `runs.inspect`: one run joined across the plugins that know about it, each read through the kernel, so a missing

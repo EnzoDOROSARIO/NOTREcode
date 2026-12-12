@@ -182,7 +182,7 @@ describe('a saved reference named `empty`', () => {
         yield* term.press('escape')
         const empty = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('No saved reference yet'), 'the empty screen')
         assert.deepStrictEqual(keysOf(empty), ['empty'], 'the empty state is its own row, and only when nothing is saved')
-        assert.include(empty.text, 'mao references save <name> <dir-or-git-url>', 'an empty screen names the command that saves the first one')
+        assert.include(empty.text, 'notre references save <name> <dir-or-git-url>', 'an empty screen names the command that saves the first one')
         yield* record('sentinel-empty-80x24', empty)
 
         yield* term.type('a')

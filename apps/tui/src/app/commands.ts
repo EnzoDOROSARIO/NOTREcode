@@ -404,7 +404,7 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
           catch: error =>
             new ScreenLoadFailed({
               message: `the ${command.id} screen did not load: ${error instanceof Error ? error.message : String(error)}`,
-              hint: 'Run `mao plugins update`, or disable the plugin that declares it (`mao plugins disable <id>`).',
+              hint: 'Run `notre plugins update`, or disable the plugin that declares it (`notre plugins disable <id>`).',
             }),
         }).pipe(Effect.result)
         if (loaded._tag === 'Failure') return yield* emit({ _tag: 'ScreenFailed', id: command.id, message: describe(loaded.failure) })
@@ -475,7 +475,7 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
             screen: command.screen ?? '',
             at: command.at ?? null,
           })
-        // The exposure's render spec: the same text `mao <group> <verb>` prints; a formatter spec is one more call.
+        // The exposure's render spec: the same text `notre <group> <verb>` prints; a formatter spec is one more call.
         const spec = command.render
         const formatted =
           spec?._tag === 'Formatter'

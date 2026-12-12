@@ -1,15 +1,15 @@
-# Progressive server takeover: can a second `mao serve` take over faster? (2026-12-07)
+# Progressive server takeover: can a second `notre serve` take over faster? (2026-12-07)
 
 Owner, 2026-12-07: "can we get faster: start a 2nd one that progressively takes over, with a handshake, and the old one
 exits once nothing ongoing is left (all transferred)?" Asked as a neutral need (`ask-rephrased`), then a two-round
 council through the official CLIs, read-only, answers verbatim below: Claude Opus 5.5 (Claude A account, `claude -p`),
 GPT 6.2 Sol (`codex exec -s read-only`), DeepSeek 4.1 Flash (OpenCode Go, `briefs/flash-seat.sh`). Round 1 carried no
 word of our design; round 2 showed our default. Decision rows: [plans/03-harness.md](../../plans/03-harness.md)
-("Zero-downtime `mao serve` restart").
+("Zero-downtime `notre serve` restart").
 
 ## What exists (main 74756e87, read in `apps/cli/src/serve-handoff.ts`)
 
-1. `mao serve --takeover` boots its whole kernel first, sends SIGUSR2 to the old pid and retries the bind for 10 s.
+1. `notre serve --takeover` boots its whole kernel first, sends SIGUSR2 to the old pid and retries the bind for 10 s.
 2. The old server closes its listener (WebSockets get 1001, pages resume from their cursors through the SQLite event
    bus), finishes every run it holds a lease on (native and external CLI alike), then exits; at 15 min
    (`NOTRECODE_SERVE_DRAIN_MS`) it interrupts the rest and the successor runs `runs.recover` once the old pid is gone.

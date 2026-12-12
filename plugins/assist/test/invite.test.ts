@@ -9,7 +9,7 @@ import { Invites, type Invite, ReleaseBaseUrl, ReleaseSums, oneLiner } from '../
 
 const invite: Invite = {
   id: 'inv_01',
-  peerLink: 'mao-relay-pair:#relay=wss%3A%2F%2Frelay.test&rv=rv_1&did=did%3Akey%3Azabc&pid=pair_1&sk=secret',
+  peerLink: 'notre-relay-pair:#relay=wss%3A%2F%2Frelay.test&rv=rv_1&did=did%3Akey%3Azabc&pid=pair_1&sk=secret',
   helper: 'alex',
   scope: 'read',
   minutes: 30,
@@ -66,26 +66,26 @@ const runLine = (script: string, marker: string) =>
 describe('help-session invite', () => {
   it('round-trips the blob and refuses a tampered one', () => {
     const encoded = Invites.encode(invite)
-    assert.isTrue(encoded.startsWith('mao-invite-1:'))
+    assert.isTrue(encoded.startsWith('notre-invite-1:'))
     assert.deepStrictEqual(Option.getOrThrow(Invites.decode(encoded)), invite)
-    assert.isTrue(Option.isNone(Invites.decode('mao-invite-1:not-base64url!!')))
-    assert.isTrue(Option.isNone(Invites.decode('mao-relay-pair:#relay=x')))
+    assert.isTrue(Option.isNone(Invites.decode('notre-invite-1:not-base64url!!')))
+    assert.isTrue(Option.isNone(Invites.decode('notre-relay-pair:#relay=x')))
   })
 
   it('needs all four release hashes, because the helper does not know the host’s platform', () => {
-    const text = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'].map(name => `${fakeSum(name)}  mao-${name}`).join('\n')
+    const text = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'].map(name => `${fakeSum(name)}  notre-${name}`).join('\n')
     assert.deepStrictEqual(Object.keys(Option.getOrThrow(ReleaseSums.parse(text))).sort(), ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'])
     assert.isTrue(Option.isNone(ReleaseSums.parse(text.split('\n').slice(0, 2).join('\n'))))
   })
 
   it('the one-liner uses the configured release base, the flag wins over it, and an unset base is this version’s public mirror', () => {
-    const text = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'].map(name => `${fakeSum(name)}  mao-${name}`).join('\n')
+    const text = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'].map(name => `${fakeSum(name)}  notre-${name}`).join('\n')
     const sums = Option.getOrThrow(ReleaseSums.parse(text))
     const encoded = Invites.encode(invite)
     const configured = 'https://releases.example.test/cli/0.0.1/'
 
     const fromSetting = oneLiner({ invite: encoded, baseUrl: ReleaseBaseUrl.resolve({ version: '0.0.1', flag: undefined, setting: configured }), sums })
-    assert.include(fromSetting, 'https://releases.example.test/cli/0.0.1/mao-', 'assist.releaseBaseUrl is where the line downloads from')
+    assert.include(fromSetting, 'https://releases.example.test/cli/0.0.1/notre-', 'assist.releaseBaseUrl is where the line downloads from')
     assert.notInclude(fromSetting, 'r2.dev', 'the configured base replaces the public mirror default')
 
     const fromFlag = oneLiner({
@@ -93,13 +93,13 @@ describe('help-session invite', () => {
       baseUrl: ReleaseBaseUrl.resolve({ version: '0.0.1', flag: 'https://flag.example.test/cli/9.9.9', setting: configured }),
       sums,
     })
-    assert.include(fromFlag, 'https://flag.example.test/cli/9.9.9/mao-', '--release-url wins over the setting')
+    assert.include(fromFlag, 'https://flag.example.test/cli/9.9.9/notre-', '--release-url wins over the setting')
     assert.notInclude(fromFlag, 'releases.example.test')
 
     const fromDefault = oneLiner({ invite: encoded, baseUrl: ReleaseBaseUrl.resolve({ version: '0.0.1', flag: undefined, setting: undefined }), sums })
     assert.include(
       fromDefault,
-      'https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/0.0.1/mao-',
+      'https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/0.0.1/notre-',
       'with nothing configured the line downloads from the public mirror',
     )
   })
@@ -116,8 +116,8 @@ describe('help-session invite', () => {
         const target = assetOf(process.platform, process.arch)
         const targetHash = yield* sha256(bin)
         const text = [
-          `${targetHash}  mao-${target}`,
-          ...['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'].filter(name => name !== target).map(name => `${fakeSum(name)}  mao-${name}`),
+          `${targetHash}  notre-${target}`,
+          ...['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'].filter(name => name !== target).map(name => `${fakeSum(name)}  notre-${name}`),
         ].join('\n')
         const server = yield* releaseServer(bin)
         yield* Ref.set(server.sumsRef, text)

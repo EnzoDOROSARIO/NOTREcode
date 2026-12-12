@@ -17,7 +17,7 @@ import type { KernelClient } from './client.ts'
  */
 
 /** The field's element name. */
-export const composerEditorTag = 'mao-composer-editor'
+export const composerEditorTag = 'notre-composer-editor'
 
 /** The event every edit of the field sends, its `detail` the draft: `{ value }`. */
 export const composerDrafted = 'draft-input'

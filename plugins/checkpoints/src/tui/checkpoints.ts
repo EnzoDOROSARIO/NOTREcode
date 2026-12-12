@@ -60,7 +60,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
 /** A read from a terminal, which changes nothing: the same checkpoint, with the ids this view read. */
 const readOnlyNextStep = (diff: Schema.Schema.Type<typeof CheckpointDiff>, wider: boolean): ReadonlyArray<string> => [
   'read-only next step:',
-  `mao checkpoints diff --thread ${diff.threadId} --checkpoint ${diff.checkpointId}${wider ? ' --max-bytes 5000000' : ''}`,
+  `notre checkpoints diff --thread ${diff.threadId} --checkpoint ${diff.checkpointId}${wider ? ' --max-bytes 5000000' : ''}`,
 ]
 
 /** No file, no message and no cut: the one answer that may say nothing changed. */

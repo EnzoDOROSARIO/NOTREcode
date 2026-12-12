@@ -62,7 +62,7 @@ const activeComposition = 'active composition'
 const offReason = (section: SectionName) =>
   section === 'themes'
     ? 'User themes are not stored as data yet: the theme in use travels as the web.theme setting, and a plugin’s themes with that plugin.'
-    : `${owners[section].plugin} is off here, so nothing of it was read or written: \`mao plugins enable ${owners[section].plugin}\`, then try again.`
+    : `${owners[section].plugin} is off here, so nothing of it was read or written: \`notre plugins enable ${owners[section].plugin}\`, then try again.`
 
 const call = <S extends Schema.Top>(kernel: SectionKernel, operation: string, input: Schema.Json, schema: S) =>
   Effect.flatMap(kernel.invoke(operation, input), output =>
@@ -72,7 +72,7 @@ const call = <S extends Schema.Top>(kernel: SectionKernel, operation: string, in
           new SectionCallFailed({
             operation,
             message: `${operation} answered an unexpected shape: ${error.message}`,
-            hint: `Update maocode so the config plugin and the plugin serving ${operation} are the same version (\`mao upgrade\`), then try again.`,
+            hint: `Update maocode so the config plugin and the plugin serving ${operation} are the same version (\`notre upgrade\`), then try again.`,
           }),
       ),
     ),
@@ -162,7 +162,7 @@ const exportSections = Effect.fn('config export sections')(function* (options: {
     }
     yield* readSection(kernel, section).pipe(
       Effect.catchTag('SectionCallFailed', error =>
-        Effect.sync(() => skipped.push({ section, reason: `${error.message} (\`mao ops run ${error.operation}\`)` })),
+        Effect.sync(() => skipped.push({ section, reason: `${error.message} (\`notre ops run ${error.operation}\`)` })),
       ),
     )
   }
@@ -195,7 +195,7 @@ const planPacks = (kernel: SectionKernel, section: PacksSection) =>
             section: 'packs',
             item: pack.name,
             action: 'skipped',
-            hint: `${pack.name} was saved on the other side and names no source: export it there with \`mao packs export\` and install that file here.`,
+            hint: `${pack.name} was saved on the other side and names no source: export it there with \`notre packs export\` and install that file here.`,
           },
           apply: null,
         }
@@ -234,7 +234,7 @@ const planCompositions = (kernel: SectionKernel, section: CompositionsSection) =
           section: 'compositions',
           item: activeComposition,
           action: 'propose',
-          hint: 'stored as a proposal; nothing runs differently until a person approves it: `mao compositions proposals`, then `mao compositions approve <id> --confirm`',
+          hint: 'stored as a proposal; nothing runs differently until a person approves it: `notre compositions proposals`, then `notre compositions approve <id> --confirm`',
         },
         apply: Effect.flatMap(
           kernel.invoke('compositions.propose', { reason: 'Imported with the configuration (config.import).', document }),
@@ -245,7 +245,7 @@ const planCompositions = (kernel: SectionKernel, section: CompositionsSection) =
               new SectionCallFailed({
                 operation: 'compositions.propose',
                 message: error.message,
-                hint: 'Run `mao compositions proposals` to see what is pending, then try again.',
+                hint: 'Run `notre compositions proposals` to see what is pending, then try again.',
               }),
           ),
         ),
@@ -303,7 +303,7 @@ const planSections = Effect.fn('config import sections')(function* (options: {
         Effect.catchTag('SectionCallFailed', error =>
           Effect.succeed(
             itemsOf(options.sections, name).map(item => ({
-              change: { section: name, item, action: 'skipped' as const, hint: `${error.message} (\`mao ops run ${error.operation}\`)` },
+              change: { section: name, item, action: 'skipped' as const, hint: `${error.message} (\`notre ops run ${error.operation}\`)` },
               apply: null,
             })),
           ),
@@ -319,7 +319,7 @@ const planSections = Effect.fn('config import sections')(function* (options: {
           error =>
             new ConfigImportInvalid({
               message: `${error.operation} refused part of the import: ${error.message}`,
-              hint: `The settings were written; fix what it names and import again (the parts already applied show as unchanged), or run \`mao ops run ${error.operation}\` to see why.`,
+              hint: `The settings were written; fix what it names and import again (the parts already applied show as unchanged), or run \`notre ops run ${error.operation}\` to see why.`,
             }),
         ),
       ),
@@ -340,7 +340,7 @@ const fromKernel = <E extends { readonly message: string }>(current: Effect.Effe
     current.pipe(
       Effect.flatMap(kernel => kernel.invokeEncoded(operation, input)),
       Effect.mapError(
-        error => new SectionCallFailed({ operation, message: error.message, hint: `Run \`mao ops run ${operation}\` to see why it fails, then try again.` }),
+        error => new SectionCallFailed({ operation, message: error.message, hint: `Run \`notre ops run ${operation}\` to see why it fails, then try again.` }),
       ),
     ),
 })

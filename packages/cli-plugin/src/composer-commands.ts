@@ -82,7 +82,7 @@ const opened = (command: ContributedSlash, answer: Schema.Json): Result.Result<s
   return Result.fail(
     new ComposerOpensMissing({
       message: `/${command.slash} ran ${command.operation}, but its answer has no thread at ${command.opens}`,
-      hint: `You are still on this thread; \`mao threads list\` shows where ${command.operation} went. The ${command.plugin} plugin's /${command.slash} should name the answer's thread field in \`opens\`.`,
+      hint: `You are still on this thread; \`notre threads list\` shows where ${command.operation} went. The ${command.plugin} plugin's /${command.slash} should name the answer's thread field in \`opens\`.`,
     }),
   )
 }

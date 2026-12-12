@@ -33,7 +33,7 @@ describe('observer failures', () => {
         const entry = entries.find(each => each.source === 'observer:broken-observer/die')
         assert.isDefined(entry)
         assert.include(entry?.problem ?? '', 'runtime.info')
-        assert.include(entry?.hint ?? '', 'mao plugins disable broken-observer')
+        assert.include(entry?.hint ?? '', 'notre plugins disable broken-observer')
       }).pipe(Effect.scoped, Effect.provide(environment({}))),
     // Boots the local runtime profile with every built-in on a temp home (SQLite files): about 1 s on a loaded laptop.
     10_000,

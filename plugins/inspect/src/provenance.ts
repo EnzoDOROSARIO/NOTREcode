@@ -109,7 +109,7 @@ export const hideItem = Effect.fn('region item hide')(function* (input: { readon
       error =>
         new HideFailed({
           message: `Could not write ${regionsKey}: ${error._tag}`,
-          hint: `Hide it from Settings › Page regions, or run \`mao config set ${regionsKey}\`.`,
+          hint: `Hide it from Settings › Page regions, or run \`notre config set ${regionsKey}\`.`,
         }),
     ),
   )

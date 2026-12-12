@@ -5,7 +5,7 @@ import { capabilities } from '../../../apps/cli/src/capabilities.ts'
 import { cliBuiltins } from '../../../apps/cli/src/profile.ts'
 import { SettingsCatalog } from '../../../plugins/config/src/registry.ts'
 
-/** What `mao config search`, `mao config schema` and the web Settings page read: the CLI's own built-in set. */
+/** What `notre config search`, `notre config schema` and the web Settings page read: the CLI's own built-in set. */
 const settings = (project: string) =>
   SettingsCatalog.make({
     builtins: cliBuiltins({

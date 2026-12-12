@@ -190,7 +190,7 @@ export const turnSummaryContributions = (options: TurnSummaryOptions = {}) =>
     const unavailable = (cause: { readonly _tag: string; readonly message?: string }) =>
       new TurnsUnavailable({
         message: `the turns could not be read: ${cause.message === undefined || cause.message === '' ? cause._tag : cause.message}`,
-        hint: 'Check that the threads and runs plugins are loaded (mao plugins list) and the thread id is right.',
+        hint: 'Check that the threads and runs plugins are loaded (notre plugins list) and the thread id is right.',
       })
 
     const turnsOf = (input: { readonly threadId: string; readonly runId?: string | undefined; readonly limit?: number | undefined }) =>

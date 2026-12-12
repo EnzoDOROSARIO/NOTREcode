@@ -13,11 +13,11 @@ import { runSandbox } from './viewer.ts'
 
 /**
  * `node --run sandbox:tui` (`plans/sandbox.md` §4.6, §5C): the repository-only terminal scene browser. It is deliberately
- * not a `mao tui` flag and not part of `apps/tui/src`: the demo graph costs the shipped CLI nothing, and a scene viewer
+ * not a `notre tui` flag and not part of `apps/tui/src`: the demo graph costs the shipped CLI nothing, and a scene viewer
  * that only a checkout can run never ships a fixture in a release.
  *
  * The terminal is the process's, entered and left by the TUI itself; Esc closes a preview instead of ending input, so the
- * picker gets the keys back. Raw stdin is the same stream `mao tui` reads, so the open screen sees its normal keys.
+ * picker gets the keys back. Raw stdin is the same stream `notre tui` reads, so the open screen sees its normal keys.
  */
 
 // Esc, Ctrl+C and Ctrl+D are the TUI's keys to handle: the terminal's input never ends on one of them.

@@ -66,7 +66,7 @@ describe('compute.microvm.image.build', () => {
             )
           const init = yield* fs.readFileString(path.resolve(import.meta.dirname, '..', 'guest', 'maocode-guest-init.sh'))
           assert.strictEqual(yield* cat('/sbin/init'), init)
-          assert.strictEqual(yield* cat('/usr/local/bin/mao'), ImageScripts.maoWrapper)
+          assert.strictEqual(yield* cat('/usr/local/bin/notre'), ImageScripts.notreWrapper)
           assert.strictEqual(yield* cat('/etc/maocode/hello.conf'), 'region=eu\n')
           assert.strictEqual(yield* cat('/opt/maocode/node'), '#!/bin/sh\necho node stand-in\n')
           assert.include(yield* cat('/opt/maocode/worker.mjs'), 'worker')
@@ -83,7 +83,7 @@ describe('compute.microvm.image.build', () => {
           yield* fs.writeFileString(
             path.resolve(import.meta.dirname, '..', '..', '..', 'apps', 'cli', 'artifacts', 'compute-microvm-image.txt'),
             redact(
-              `$ mao compute microvm image build --recipe '{"sizeMb":64,…}'\n${print(first, { recipe })}\n\n$ mao compute microvm image build --recipe '{"sizeMb":64,…}'\n${print(again, { recipe })}\n`,
+              `$ notre compute microvm image build --recipe '{"sizeMb":64,…}'\n${print(first, { recipe })}\n\n$ notre compute microvm image build --recipe '{"sizeMb":64,…}'\n${print(again, { recipe })}\n`,
             ),
           )
         }

@@ -48,7 +48,7 @@ const strip = (server: string, json: Json): Json =>
 const qualify = (server: string, json: Json): Json =>
   walk(json, (key, value) => {
     if (!idKeys.has(key) || typeof value !== 'string') return qualify(server, value)
-    return value.startsWith('server:') || value.startsWith('mao://') ? value : ServerThreadIds.of(server, value)
+    return value.startsWith('server:') || value.startsWith('notre://') ? value : ServerThreadIds.of(server, value)
   })
 
 const isJson = Schema.is(Schema.Json)
@@ -81,7 +81,7 @@ type Fallback<E> = (failure: { readonly message: string; readonly hint: string }
 
 const unreachable = (server: WebServer) => ({
   message: `${server.name} did not answer`,
-  hint: `Start \`mao serve\` on ${server.name}; the thread opens again once it answers.`,
+  hint: `Start \`notre serve\` on ${server.name}; the thread opens again once it answers.`,
 })
 
 const unreadable = (server: WebServer, operation: string) => ({

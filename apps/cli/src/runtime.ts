@@ -65,11 +65,11 @@ const keptForSecrets: ReadonlyArray<string> = ['secret-stores']
 /**
  * `once` when a plugin source holds a plugin file, or when `withPluginHost` (full-profile commands, which start, wake and
  * drive runs): a run pins every plugin of the generation that started it, the plugin host's own included, so a command
- * booted without it could not wake a run `mao serve` (which always loads it) started, nor the reverse (`PlanDrift`).
+ * booted without it could not wake a run `notre serve` (which always loads it) started, nor the reverse (`PlanDrift`).
  */
 const oneShotPluginLoad = (project: string, options: { readonly withPluginHost: boolean }) =>
   Effect.gen(function* () {
-    // `mao --safe` / `NOTRECODE_SAFE=1`: no plugin files at all, so a broken one cannot stop the recovery command.
+    // `notre --safe` / `NOTRECODE_SAFE=1`: no plugin files at all, so a broken one cannot stop the recovery command.
     if (Option.getOrElse(yield* Config.option(Config.String('NOTRECODE_SAFE')), () => '') !== '') return 'off' as const
     const fs = yield* FileSystem.FileSystem
     const { config } = yield* diskConfig({ project })
@@ -90,7 +90,7 @@ const oneShotPluginLoad = (project: string, options: { readonly withPluginHost: 
 /**
  * Who owns the fibers a boot starts, which the runtime's profile reads when it composes its built-ins
  * (`packages/runtime/src/profiles.ts` declares `HostLifetime`; the key string is the identity, so a boot names it without
- * importing the whole runtime). A one-shot `mao` command lives for one call: a pump forked into it would die with the
+ * importing the whole runtime). A one-shot `notre` command lives for one call: a pump forked into it would die with the
  * process and leave its target claimed, so such a boot records durably and starts none.
  */
 const HostLifetime = Context.Reference<{ readonly submitOnly?: boolean }>('maocode/runtime/HostLifetime', {
@@ -132,11 +132,11 @@ const boot = <A, E>(
 /**
  * The built-in entries a hand-written command boots: the operations its command-table row names, each with the boot set
  * the shipped snapshot records for it. `None` boots every enabled entry, and it is the answer whenever the derivation is
- * unsure (`./exposed/command-boot.ts`). Read from this process's argv, so a REPL or a bare `mao` narrows nothing.
+ * unsure (`./exposed/command-boot.ts`). Read from this process's argv, so a REPL or a bare `notre` narrows nothing.
  */
 const commandOnlyBuiltins: Effect.Effect<Option.Option<ReadonlyArray<string>>, never, Stdio.Stdio> = Effect.gen(function* () {
   const args = yield* (yield* Stdio.Stdio).args
-  return yield* commandBuiltins({ command: invokedCommand(args), bundled: globalThis.MAO_BUILD_ID !== undefined })
+  return yield* commandBuiltins({ command: invokedCommand(args), bundled: globalThis.NOTRE_BUILD_ID !== undefined })
 })
 
 /**
@@ -224,19 +224,19 @@ export interface CliRuntimeOptions {
   readonly mode?: 'local' | 'server'
   /**
    * This boot lives for one call: a built-in whose pump must outlive the process (the integration queue) records durably
-   * and starts no fiber. Omitted means long-lived, which is `mao serve`, the daemon, the TUI and an embedded kernel.
+   * and starts no fiber. Omitted means long-lived, which is `notre serve`, the daemon, the TUI and an embedded kernel.
    */
   readonly submitOnly?: boolean
-  /** New threads get their JJ workspace in `threads.create` (`mao chat new --workspace`). */
+  /** New threads get their JJ workspace in `threads.create` (`notre chat new --workspace`). */
   readonly autoWorkspace?: boolean
-  /** `mao serve --hot`: a built-in plugin's source saved in this checkout reloads in this process. */
+  /** `notre serve --hot`: a built-in plugin's source saved in this checkout reloads in this process. */
   readonly hot?: boolean
-  /** `server.host` / `server.port` override for the transport the server profile binds (`mao serve --port`), and a takeover's handoff. */
+  /** `server.host` / `server.port` override for the transport the server profile binds (`notre serve --port`), and a takeover's handoff. */
   readonly server?: {
     readonly host?: string
     readonly port?: number | undefined
     readonly handoff?: ServerHandoff | undefined
-    /** `serve.restart` in this process: the `mao serve` command starts its successor (`apps/cli/src/serve-handoff.ts`). */
+    /** `serve.restart` in this process: the `notre serve` command starts its successor (`apps/cli/src/serve-handoff.ts`). */
     readonly restart?: Effect.Effect<ServeRestarted, ServeRestartFailed> | undefined
     /** Emits when a successor `restart` started died and this server serves on (`--hot` watches core saves again). */
     readonly servingAgain?: Stream.Stream<void> | undefined
@@ -245,7 +245,7 @@ export interface CliRuntimeOptions {
 
 /**
  * The capability entries under their ids, loading nothing: a core command never needs them, but a config file that
- * configures one (`mao config set models.attemptsPerModel 2`) must not make it fail as an unknown built-in.
+ * configures one (`notre config set models.attemptsPerModel 2`) must not make it fail as an unknown built-in.
  */
 const capabilityPlaceholders: ReadonlyArray<BuiltinPlugin> = [...serverCapabilities, 'sessions', 'ai-accounts', 'agent-runtimes'].map(id => ({
   id,

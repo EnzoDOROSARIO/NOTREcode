@@ -4,7 +4,7 @@ import { Duration, Effect, FileSystem, Option, Path, Schema, Stream } from 'effe
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * VISION §5.11: a local agent turn and the threads it stored keep working with the network cut. Every `mao` call below
+ * VISION §5.11: a local agent turn and the threads it stored keep working with the network cut. Every `notre` call below
  * runs in its own Linux network namespace (`unshare --user --map-root-user --net`), as a fresh process on one scratch
  * home, with the scripted model so no provider is asked for anything. A turn, a thread read, a search or the boot
  * behind them that reached for DNS or HTTP would fail or hang with the network gone, and the step that names it carries
@@ -70,7 +70,7 @@ const checked = (label: string, ceilingMillis: number) => (rawn: Option.Option<O
       outcome.code === 0 ? Effect.succeed(outcome) : Effect.fail(new Error(`\`${label}\` exited ${outcome.code} with no network: ${outcome.stderr.trim()}`)),
   })
 
-/** Each `mao` call: a whole CLI process from source, inside its own namespace, on the scratch home the steps share. */
+/** Each `notre` call: a whole CLI process from source, inside its own namespace, on the scratch home the steps share. */
 const ceilingMillis = 20_000
 
 /**
@@ -121,14 +121,14 @@ describe.skipIf(unavailable !== undefined)(
           yield* fs.writeFileString(second, JSON.stringify([{ text: ['still offline'] }]))
           // One home for every process: nothing else is shared between them.
           const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NOTRECODE_OPEN: '0' }
-          const mao = (args: ReadonlyArray<string>, extra: Readonly<Record<string, string>> = {}) =>
+          const notre = (args: ReadonlyArray<string>, extra: Readonly<Record<string, string>> = {}) =>
             run({
               command: namespace[0],
               args: [...namespace.slice(1), '--', globalThis.process.execPath, entryPath, ...args],
               env: { ...env, ...extra },
               ceilingMillis,
             }).pipe(
-              Effect.flatMap(checked(`mao ${args.join(' ')}`, ceilingMillis)),
+              Effect.flatMap(checked(`notre ${args.join(' ')}`, ceilingMillis)),
               Effect.map(outcome => outcome.stdout),
             )
 
@@ -154,11 +154,11 @@ describe.skipIf(unavailable !== undefined)(
 
           // (b) A local turn: the scripted model, the agent loop, the tool list and the run bookkeeping, none of which
           // should ask the network for anything.
-          const turn = yield* mao(['chat', 'new', 'offline hello'], { NOTRECODE_SCRIPTED_MODEL: first })
+          const turn = yield* notre(['chat', 'new', 'offline hello'], { NOTRECODE_SCRIPTED_MODEL: first })
           assert.include(turn, 'offline answer', 'the turn ran and printed its answer with no network')
 
           // (c) The stored thread, read by another process.
-          const listed = parse(Listed, yield* mao(['threads', 'list', '--json']))
+          const listed = parse(Listed, yield* notre(['threads', 'list', '--json']))
           assert.lengthOf(listed.threads, 1, 'the turn recorded exactly one thread')
           const [thread] = listed.threads
           assert.isDefined(thread)
@@ -166,12 +166,12 @@ describe.skipIf(unavailable !== undefined)(
           assert.strictEqual(thread?.title, 'offline hello')
 
           // (d) Both messages, as a person reads them.
-          const shown = yield* mao(['threads', 'show', id])
+          const shown = yield* notre(['threads', 'show', id])
           assert.include(shown, 'offline hello', 'the prompt is in the thread')
           assert.include(shown, 'offline answer', 'the answer is in the thread')
 
           // (e) Full-text search over those messages.
-          const found = parse(Found, yield* mao(['threads', 'search', 'offline', '--json']))
+          const found = parse(Found, yield* notre(['threads', 'search', 'offline', '--json']))
           assert.includeMembers(
             found.hits.map(hit => hit.thread.id),
             [id],
@@ -179,9 +179,9 @@ describe.skipIf(unavailable !== undefined)(
           )
 
           // (f) A second turn on the same thread, from a third process: the history is read back and appended to.
-          const again = yield* mao(['chat', id, 'again'], { NOTRECODE_SCRIPTED_MODEL: second })
+          const again = yield* notre(['chat', id, 'again'], { NOTRECODE_SCRIPTED_MODEL: second })
           assert.include(again, 'still offline', 'the second turn ran offline too')
-          const after = parse(Shown, yield* mao(['threads', 'show', id, '--json']))
+          const after = parse(Shown, yield* notre(['threads', 'show', id, '--json']))
           assert.lengthOf(after.messages, 4, 'two turns: prompt, answer, prompt, answer')
         }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
       // Six CLI processes from source, each with its own namespace and plugin graph: ~1-3 s apiece. Their own ceiling

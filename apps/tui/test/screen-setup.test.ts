@@ -100,7 +100,7 @@ describe('the setup screen', () => {
         assert.include(shown.text, '! needs setup Trust this project', 'an untrusted project is the first step it asks')
         assert.include(shown.text, 'Explain this repo', 'the checklist ends with the first task')
         assert.include(shown.text, '! needs setup Add an API-key model a', 'the model account it could add')
-        assert.include(shown.text, 'harness · mao trust', "a row names the step's own plugin and the command that finishes it")
+        assert.include(shown.text, 'harness · notre trust', "a row names the step's own plugin and the command that finishes it")
         assert.include(shown.text, '[⏎] Run the step twice  [s] Skip  [o] Offer again  [esc] close', 'every key the screen answers is in the footer')
         yield* snapshot(dirs.root, 'setup', shown)
 
@@ -143,7 +143,7 @@ describe('the setup screen', () => {
         // The picked step's own command is in that list: `first-thread` is the sixth of eight, so read to the end.
         yield* term.press('end')
         // The first task's command runs it from a terminal: Explain this repo (owner round 37).
-        const end = yield* frameMatching(frames, seen => seen.text.includes('next: mao onboarding explain-repo'), "the picked step's command")
+        const end = yield* frameMatching(frames, seen => seen.text.includes('next: notre onboarding explain-repo'), "the picked step's command")
         assert.include(end.text, 'changes nothing', 'the hint says the first task is read-only')
 
         // The same checklist at a wider terminal: both sizes are the recorded evidence.

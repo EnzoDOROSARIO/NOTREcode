@@ -120,7 +120,7 @@ const statusOf = (input: TimelineInput, results: Results, callId: string): ToolS
 
 /**
  * What separates a run's reason from the recovery hint it carries: `plugins/runs/src/run-control.ts` writes a failed
- * run's reason as `<Tag>: <message> — <hint>`, so `runs.get`, `mao runs show` and this row all name a next step.
+ * run's reason as `<Tag>: <message> — <hint>`, so `runs.get`, `notre runs show` and this row all name a next step.
  */
 const hintSeparator = ' — '
 

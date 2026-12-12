@@ -90,7 +90,7 @@ describe('regen', () => {
     180_000,
   )
 
-  // A full registry collection boots the real `mao` ten times: seconds, not the 2 s a pure test gets.
+  // A full registry collection boots the real `notre` ten times: seconds, not the 2 s a pure test gets.
   // The expected pages come from the generator itself, in a second scratch tree: `docs/reference` is gitignored and a
   // fresh checkout has none, so comparing against the worktree would only prove what a docs build left behind.
   it.live(

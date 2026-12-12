@@ -44,7 +44,7 @@ const verdictJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json
 
 /**
  * The decision ring, also written to any `effect/sql` client so `decisions.recent` answers across processes (a one-shot
- * `mao decisions` reads what `mao serve` or the REPL recorded). The kernel's `DecisionLog.record` is synchronous, so a
+ * `notre decisions` reads what `notre serve` or the REPL recorded). The kernel's `DecisionLog.record` is synchronous, so a
  * verdict goes to the in-memory ring at once and to a queue a scoped fiber writes; closing the layer writes what is
  * left before storage closes. The table keeps the newest `capacity` rows.
  */

@@ -194,7 +194,7 @@ const itemText = (output: Schema.Json) => {
   ]
   const comments =
     detail.comments.length === 0
-      ? ['', 'no comment yet: mao backlog comment adds one']
+      ? ['', 'no comment yet: notre backlog comment adds one']
       : detail.comments.flatMap(comment => ['', `  ${comment.author.id}: ${comment.body}`])
   return [...head, ...comments].join('\n')
 }
@@ -219,7 +219,7 @@ const reasonText = (reason: Schema.Schema.Type<typeof ReadinessReason>): string 
 const readyText = (output: Schema.Json) => {
   const readiness = ScreenSpecs.decode(ReadinessList, output)
   const startable = readiness.filter(entry => entry.ready).length
-  if (readiness.length === 0) return 'no open item: mao backlog create adds one'
+  if (readiness.length === 0) return 'no open item: notre backlog create adds one'
   return [
     `${TextKit.plural({ count: readiness.length, one: 'open item' })} · an agent can start ${startable} now`,
     ...readiness.flatMap(entry => [

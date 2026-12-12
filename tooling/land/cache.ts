@@ -13,7 +13,7 @@ import type { Gate, GateOutcome } from './gates.ts'
 /**
  * The land's side of the shared result cache: a gate is turned into a cache task, its key is that task's key, and only a
  * pass a key in `tooling/cache/trusted-keys.json` signed counts. The store is whatever this machine speaks — its own
- * directory, the R2 Worker in `deploy/` or the coordinator `mao serve` hosts — because the wire API is the same
+ * directory, the R2 Worker in `deploy/` or the coordinator `notre serve` hosts — because the wire API is the same
  * Turborepo one (`tooling/cache/store.ts`). A gate never trusts an entry a machine wrote for itself.
  */
 

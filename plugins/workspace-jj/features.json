@@ -4,7 +4,7 @@
     {
       "id": "workspace",
       "title": "One workspace per thread, beside the project",
-      "summary": "Each thread gets its own JJ (or git) workspace beside the project on a branch from `main`, so parallel agents never edit the same checkout; the file and shell tools resolve inside it automatically, and a thread without one says so. Try `mao workspaces create <thread> --base main`, the Workspaces panel, or `/workspaces` in the TUI.",
+      "summary": "Each thread gets its own JJ (or git) workspace beside the project on a branch from `main`, so parallel agents never edit the same checkout; the file and shell tools resolve inside it automatically, and a thread without one says so. Try `notre workspaces create <thread> --base main`, the Workspaces panel, or `/workspaces` in the TUI.",
       "surfaces": ["web", "tui", "cli", "agent"],
       "operations": ["workspaces.create", "workspaces.get", "workspaces.list"],
       "proof": [
@@ -47,7 +47,7 @@
     {
       "id": "landing-board",
       "title": "See every project and what to land",
-      "summary": "The Workspaces panel groups every thread workspace by project: each section folds, its header counts what needs you, is ready, blocked or stale, and lands all ready ones behind a confirmation; each row says what it holds, how far main moved past it, its state and why, with Land, its Review and its thread. A project's Auto lands each thread when it is ready and its checks passed. From a terminal: `mao ops run workspaces.landing`.",
+      "summary": "The Workspaces panel groups every thread workspace by project: each section folds, its header counts what needs you, is ready, blocked or stale, and lands all ready ones behind a confirmation; each row says what it holds, how far main moved past it, its state and why, with Land, its Review and its thread. A project's Auto lands each thread when it is ready and its checks passed. From a terminal: `notre ops run workspaces.landing`.",
       "surfaces": ["web", "agent"],
       "operations": ["workspaces.landing", "workspaces.landAll", "workspaces.autoLand", "workspaces.landReady"],
       "proof": [
@@ -123,7 +123,7 @@
     {
       "id": "integrate",
       "title": "Land a thread's work on main, or see what conflicts",
-      "summary": "Integrate rebases the thread's revisions onto its base, reports the conflicts inside the thread's own range, and advances the base bookmark when it is clean and local; `land: false` stops after the rebase and `expectedBaseCommits` refuses a base that moved. It asks before rebasing; run `mao workspaces integrate <thread>`.",
+      "summary": "Integrate rebases the thread's revisions onto its base, reports the conflicts inside the thread's own range, and advances the base bookmark when it is clean and local; `land: false` stops after the rebase and `expectedBaseCommits` refuses a base that moved. It asks before rebasing; run `notre workspaces integrate <thread>`.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["workspaces.snapshot", "workspaces.integrate"],
       "proof": [
@@ -156,7 +156,7 @@
     {
       "id": "remove",
       "title": "Remove a workspace, refusing unintegrated work",
-      "summary": "Removal needs an explicit confirm, refuses a workspace that still holds unintegrated changes unless forced, and deletes the folder and its record only once; the TUI arms it on the first `x` and runs it on the second. `mao workspaces remove <thread> --yes` does the same.",
+      "summary": "Removal needs an explicit confirm, refuses a workspace that still holds unintegrated changes unless forced, and deletes the folder and its record only once; the TUI arms it on the first `x` and runs it on the second. `notre workspaces remove <thread> --yes` does the same.",
       "surfaces": ["web", "tui", "agent"],
       "operations": ["workspaces.remove"],
       "proof": [
@@ -190,7 +190,7 @@
     {
       "id": "recipe",
       "title": "A recipe prepares every workspace the same way",
-      "summary": "`.notrecode/workspace.json` names the ports, environment and ignored files a new workspace gets: each workspace takes the next free port slot, copies only untracked glob matches, and discards itself when a setup command fails. A match holding a secret (`.env` with values in it, a private key) is withheld and listed, and only `\"allowSecrets\": true` carries it. A project the runtime does not trust keeps its workspace but not its commands: `setup` and `env` are withheld with the `mao trust grant` that loads them, so cloning a repository cannot run its shell. Preview it with `mao workspaces recipe`.",
+      "summary": "`.notrecode/workspace.json` names the ports, environment and ignored files a new workspace gets: each workspace takes the next free port slot, copies only untracked glob matches, and discards itself when a setup command fails. A match holding a secret (`.env` with values in it, a private key) is withheld and listed, and only `\"allowSecrets\": true` carries it. A project the runtime does not trust keeps its workspace but not its commands: `setup` and `env` are withheld with the `notre trust grant` that loads them, so cloning a repository cannot run its shell. Preview it with `notre workspaces recipe`.",
       "surfaces": ["agent"],
       "operations": ["workspaces.recipe", "workspaces.create"],
       "proof": [
@@ -307,7 +307,7 @@
     {
       "id": "history",
       "title": "The VCS graph: a git or jj repository's revision graph, with Fetch, Push and its writes",
-      "summary": "The VCS graph draws DSH's revision history for any git repository, and for a jj one through jj when its backend is on: a quiet git or jj badge in the header (the tab keeps the name VCS graph), one row per revision with DSH's lane graph, workspace badges and one badge per branch or bookmark name (marked when a remote holds it there too, dashed when only a remote does) and tag, its description or a muted \"No changes\", its age and, on hover, its id; on git the uncommitted changes (staged, unstaged, untracked) are the top row with their files and patches. A drop or a menu pick that rebases, abandons or moves a branch, bookmark or tag first shows an inline card under its row saying what moves where, with Cancel (or Escape) and the verb; git offers only what it can do (Set branch…, Set tag…, Revert onto HEAD), leaving out jj's rewrites and Undo rather than dimming them. The Current, main@origin, main and Default chips select their revision, a selected row reads its whole description and files, and Fetch, Push (after a confirmation) and Undo (jj only) run from its toolbar. The graph is laid out on the server (`vcs.log`), so every client draws the same lanes. Its repository is the one picked in its picker, which stays (in the address bar, per panel, through a reload, the phone layout and Back) until Follow focused thread clears it; else the thread the page acts on, followed as focus moves; with no thread focused it reads nothing and says so. Try `mao vcs log`, the rail's VCS graph tab, or the palette's Open VCS graph.",
+      "summary": "The VCS graph draws DSH's revision history for any git repository, and for a jj one through jj when its backend is on: a quiet git or jj badge in the header (the tab keeps the name VCS graph), one row per revision with DSH's lane graph, workspace badges and one badge per branch or bookmark name (marked when a remote holds it there too, dashed when only a remote does) and tag, its description or a muted \"No changes\", its age and, on hover, its id; on git the uncommitted changes (staged, unstaged, untracked) are the top row with their files and patches. A drop or a menu pick that rebases, abandons or moves a branch, bookmark or tag first shows an inline card under its row saying what moves where, with Cancel (or Escape) and the verb; git offers only what it can do (Set branch…, Set tag…, Revert onto HEAD), leaving out jj's rewrites and Undo rather than dimming them. The Current, main@origin, main and Default chips select their revision, a selected row reads its whole description and files, and Fetch, Push (after a confirmation) and Undo (jj only) run from its toolbar. The graph is laid out on the server (`vcs.log`), so every client draws the same lanes. Its repository is the one picked in its picker, which stays (in the address bar, per panel, through a reload, the phone layout and Back) until Follow focused thread clears it; else the thread the page acts on, followed as focus moves; with no thread focused it reads nothing and says so. Try `notre vcs log`, the rail's VCS graph tab, or the palette's Open VCS graph.",
       "surfaces": ["web", "cli", "agent"],
       "evidence": {
         "web": {
@@ -423,7 +423,7 @@
     {
       "id": "start-where",
       "title": "Where a new thread works: in the folder or a new workspace",
-      "summary": "The new-thread page's start bar asks where the thread works (t3code's run context, DSH's own workspace): in the folder, or a new jj workspace or git worktree from a bookmark or branch. The pick is remembered per folder, and sending creates the thread together with its workspace. Try `mao workspaces start-options --project <path>`, `mao workspaces start \"<title>\" --project <path> --base main`, or the start bar under the composer.",
+      "summary": "The new-thread page's start bar asks where the thread works (t3code's run context, DSH's own workspace): in the folder, or a new jj workspace or git worktree from a bookmark or branch. The pick is remembered per folder, and sending creates the thread together with its workspace. Try `notre workspaces start-options --project <path>`, `notre workspaces start \"<title>\" --project <path> --base main`, or the start bar under the composer.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["workspaces.startOptions", "workspaces.startDefault", "workspaces.startThread"],
       "proof": [
@@ -466,7 +466,7 @@
     {
       "id": "clone-repository",
       "title": "Clone a repository as a new project",
-      "summary": "The new-thread page's folder picker offers Clone a repository… (or Clone <url> for a pasted address): a clone URL or a GitHub owner/repo, the new folder and jj or git, then the clone's own progress, and the cloned folder becomes a known project and the page's folder, here or on a paired server. Try `mao projects clone owner/repo ~/dev/repo --vcs jj`.",
+      "summary": "The new-thread page's folder picker offers Clone a repository… (or Clone <url> for a pasted address): a clone URL or a GitHub owner/repo, the new folder and jj or git, then the clone's own progress, and the cloned folder becomes a known project and the page's folder, here or on a paired server. Try `notre projects clone owner/repo ~/dev/repo --vcs jj`.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["projects.clone", "projects.cloneProgress"],
       "proof": [

@@ -5,7 +5,7 @@ import { Schema } from 'effect'
  * read, the shell command, and an address its preview opens on once it runs.
  */
 export const ProjectScript = Schema.Struct({
-  id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u)).annotate({ description: 'A short id, `dev` or `test`: `mao scripts run dev`.' }),
+  id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u)).annotate({ description: 'A short id, `dev` or `test`: `notre scripts run dev`.' }),
   name: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(60)).annotate({ description: 'What its button and palette row read: `Dev server`.' }),
   command: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(4000)).annotate({
     description: "The shell command, run with `/bin/sh -c` in the thread's workspace: `pnpm dev`.",

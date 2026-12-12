@@ -157,7 +157,7 @@ const main = Effect.gen(function* () {
 
   /** One child: `taskset -c <cores> node <bundle> <args>` when pinned, the bare `node` call otherwise. */
   const commandOf = (variant: (typeof variants)[number], args: ReadonlyArray<string>) => {
-    const entry = path.resolve(variant.dist, 'mao.mjs')
+    const entry = path.resolve(variant.dist, 'notre.mjs')
     const cwd = projectOf(variant.label)
     const env = envOf(variant.label)
     return options.pin === ''
@@ -220,7 +220,7 @@ const main = Effect.gen(function* () {
 
   for (const variant of variants) {
     const own = rows.filter(row => row.variant === variant.label)
-    yield* Console.log(`\n${variant.label} (\`${path.resolve(variant.dist, 'mao.mjs')}\`)`)
+    yield* Console.log(`\n${variant.label} (\`${path.resolve(variant.dist, 'notre.mjs')}\`)`)
     yield* Console.log(
       `| command | runs | wall median ms | boot median ms | pre-runtime | plugin resolution | plugin setups (rows) | registry build | DB open |`,
     )
@@ -260,7 +260,7 @@ const main = Effect.gen(function* () {
       runs: options.runs,
       pin: options.pin,
       at: yield* Clock.currentTimeMillis,
-      variants: variants.map(variant => ({ label: variant.label, bundle: path.resolve(variant.dist, 'mao.mjs') })),
+      variants: variants.map(variant => ({ label: variant.label, bundle: path.resolve(variant.dist, 'notre.mjs') })),
       rows,
       paired,
       // The tables are per-run diagnostics; the outputs themselves stay out so the result fits beside the source.

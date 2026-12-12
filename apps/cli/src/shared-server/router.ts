@@ -31,7 +31,7 @@ const refusal = (cause: Cause.Cause<ProjectRefused>) =>
     onNone: () =>
       respond(500, {
         error: 'the shared server could not start that project',
-        hint: 'Run `mao` in the project directory to see the configuration error, or set cli.sharedServer off to run in-process.',
+        hint: 'Run `notre` in the project directory to see the configuration error, or set cli.sharedServer off to run in-process.',
       }),
     onSome: error => respond(statusOf(error), { error: error.message, hint: error.hint }),
   })
@@ -57,7 +57,7 @@ const canonicalProject = (requested: string) =>
     return resolved
   })
 
-/** The daemon-level operations a command with no project of its own may call: `mao server status|stop|restart|reload|unload`. */
+/** The daemon-level operations a command with no project of its own may call: `notre server status|stop|restart|reload|unload`. */
 const daemonOperations = new Set(['server.info', 'server.drain', 'server.reload', 'server.unload'])
 
 const ReloadInput = Schema.Struct({ project: Schema.String, now: Schema.optionalKey(Schema.Boolean) })
@@ -98,7 +98,7 @@ export type SharedServerApp = Effect.Effect<
 
 /**
  * `POST /invoke/<id>` with no `?project=`: the daemon itself answers `server.info`, `server.drain`, `server.reload` and
- * `server.unload`, so `mao server status` reads a live daemon without booting a project for it, and a reload or unload
+ * `server.unload`, so `notre server status` reads a live daemon without booting a project for it, and a reload or unload
  * never needs the project runtime it closes. Any other operation without a project is the 400 it always was.
  */
 const daemonRequest = (options: SharedServerRouterOptions & { readonly request: HttpServerRequest.HttpServerRequest }) =>
@@ -110,7 +110,7 @@ const daemonRequest = (options: SharedServerRouterOptions & { readonly request: 
     if (bearer(options.request.headers.authorization) !== options.token)
       return respond(401, {
         error: `${operation} needs the shared server token`,
-        hint: "Read the token from the slot's `token` file, or run `mao server status` from the installation that owns it.",
+        hint: "Read the token from the slot's `token` file, or run `notre server status` from the installation that owns it.",
       })
     if (operation === 'server.info') return respond(200, yield* options.daemon.info)
     if (operation === 'server.drain') {

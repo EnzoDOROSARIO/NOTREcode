@@ -7,10 +7,10 @@ A read-only public link to one thread: `/share/<token>` is a plain HTML page any
 
 ## Use cases
 
-1. **Show work in progress to someone without an account**: `mao share-links create <thread>` prints `/share/<token>` once; the page refreshes itself every 30 seconds while the agent keeps working, so a reviewer watches the thread instead of a pasted transcript.
+1. **Show work in progress to someone without an account**: `notre share-links create <thread>` prints `/share/<token>` once; the page refreshes itself every 30 seconds while the agent keeps working, so a reviewer watches the thread instead of a pasted transcript.
 2. **Freeze an answer for a bug report or a chat**: create the link with `--mode snapshot` and the page keeps the messages it had at creation; revoking it deletes those entries.
 3. **Send a link that is useless if forwarded**: `--passphrase <text>` makes the page ask for a passphrase, hashed with PBKDF2-SHA256 and granted through an `HttpOnly; SameSite=Strict` cookie scoped to that one link.
-4. **Close a link instead of waiting for it to expire**: `mao share-links revoke <id> --yes` turns it off for every viewer at once; an unknown, expired and revoked link all get the same 404 page, so nobody can probe which links existed.
+4. **Close a link instead of waiting for it to expire**: `notre share-links revoke <id> --yes` turns it off for every viewer at once; an unknown, expired and revoked link all get the same 404 page, so nobody can probe which links existed.
 
 ## Key settings
 

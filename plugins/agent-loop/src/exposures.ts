@@ -4,14 +4,14 @@ import { agentContextInject } from './context-injection-contracts.ts'
 import { agentMode, agentPlanApprove } from './mode-contracts.ts'
 
 /** A thread id argument that falls back to the thread of the agent turn the command runs in. */
-const thread = (field: string) => ({ field, env: 'MAO_THREAD_ID' })
+const thread = (field: string) => ({ field, env: 'NOTRE_THREAD_ID' })
 
 /**
  * Every command boots the full profile: the prompt needs the tools, instructions and memory plugins, approving a plan
  * starts a turn.
  *
- * The context inspector, plan mode and plan approval on every channel: agent tools, MCP tools, `mao context`,
- * `mao mode`, `mao plan approve` and web palette actions, from these entries. `agent.context` keeps its harness entry; the
+ * The context inspector, plan mode and plan approval on every channel: agent tools, MCP tools, `notre context`,
+ * `notre mode`, `notre plan approve` and web palette actions, from these entries. `agent.context` keeps its harness entry; the
  * fields here win.
  */
 export const agentLoopExposures: ReadonlyArray<Exposure> = [
@@ -48,7 +48,7 @@ export const agentLoopExposures: ReadonlyArray<Exposure> = [
       _tag: 'Text',
       lines: [
         '{threadId}\t{mode} mode (was {previous})',
-        '{mode|map:plan=read-only: the agent explores and answers with a plan; approve it with `mao plan approve`,*=}',
+        '{mode|map:plan=read-only: the agent explores and answers with a plan; approve it with `notre plan approve`,*=}',
       ],
     },
   },

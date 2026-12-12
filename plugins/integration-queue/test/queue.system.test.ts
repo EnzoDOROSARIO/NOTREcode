@@ -83,7 +83,7 @@ describe('integration queue (real jj)', () => {
           .filter(message => message.author.id === 'service:integrations')
           .flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
           .join('\n')
-        assert.include(text, 'mao integrations enqueue', 'the thread got the recovery command')
+        assert.include(text, 'notre integrations enqueue', 'the thread got the recovery command')
         // The person who asked also got one neutral notification: the row appears without the queue knowing the inbox.
         const inbox = yield* kernel.invoke(inboxList, { status: 'all' }).pipe(withInvocation(alice))
         const notices = inbox.items.filter(item => item.notification?.kind === queueParkedKind.id)
@@ -124,7 +124,7 @@ describe('integration queue (real jj)', () => {
           .filter(message => message.author.id === 'service:integrations')
           .flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
           .join('\n')
-        assert.include(text, 'mao checks get')
+        assert.include(text, 'notre checks get')
       }).pipe(Effect.provide(platform)),
     60_000,
   )
@@ -154,7 +154,7 @@ describe('integration queue (real jj)', () => {
           .flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
           .join('\n')
         assert.include(text, 'the checks could not run', 'the thread is told the checks crashed')
-        assert.include(text, 'mao integrations enqueue', 'the thread is told how to recover')
+        assert.include(text, 'notre integrations enqueue', 'the thread is told how to recover')
       }).pipe(Effect.provide(platform)),
     60_000,
   )

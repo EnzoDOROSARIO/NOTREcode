@@ -213,7 +213,7 @@ layer(platform, { excludeTestServices: true, timeout: '20 seconds' })('isolated 
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-nowrap-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-nowrap-' })
         // Named `unshare`, so the host probes it the way it probes Linux's real one: here the probe exits non-zero.
         const refused = path.join(root, 'unshare')
         yield* fs.writeFileString(refused, '#!/bin/sh\necho "unshare: write failed /proc/self/uid_map: Operation not permitted" >&2\nexit 1\n')

@@ -32,7 +32,7 @@ const ageOf = (promotedAt: string, now: number) => TextKit.age({ now, at: Date.p
 /** The status block's rows, lined up in one column and wrapped at the 80 cells a pipe and a CI log are readable at. */
 const block = (rows: ReadonlyArray<KeyValue>) => presentation.keyValues(rows, { column: 10, width: 80 })
 
-/** The Node running this command, recorded so the launcher needs nothing from PATH; a Bun-compiled `mao` has none. */
+/** The Node running this command, recorded so the launcher needs nothing from PATH; a Bun-compiled `notre` has none. */
 const nodePath = Effect.map(Effect.service(Host), host => ('Bun' in globalThis ? 'node' : host.execPath))
 
 /** Live data versus a stored build: the migrations the build would not know. */
@@ -75,7 +75,7 @@ const status = () =>
         // A store nobody has pinned says what is missing and the one command that fills it, like any other empty result.
         if (Option.isNone(manifest))
           yield* Effect.forEach(
-            presentation.emptyState({ subject: 'no build is pinned', next: { command: 'mao lkg promote', why: 'builds this checkout and gates it first' } }),
+            presentation.emptyState({ subject: 'no build is pinned', next: { command: 'notre lkg promote', why: 'builds this checkout and gates it first' } }),
             text => out.line(text),
             { discard: true },
           )
@@ -84,12 +84,12 @@ const status = () =>
           // One command, with its target: the newest other stored build, not "work out which id to pass".
           const other = versions.find(version => version.id !== value.id)
           yield* print([
-            { key: 'current', value: `${value.id} · mao ${value.version} · promoted ${ageOf(value.promotedAt, now)}` },
+            { key: 'current', value: `${value.id} · notre ${value.version} · promoted ${ageOf(value.promotedAt, now)}` },
             { key: 'source', value: sourceLine(value) },
             { key: 'checks', value: checksLine(value.checks) },
             ...(other === undefined
               ? []
-              : [{ key: 'rollback', value: `mao lkg rollback ${other.id}   # mao ${other.version}, promoted ${ageOf(other.promotedAt, now)}` }]),
+              : [{ key: 'rollback', value: `notre lkg rollback ${other.id}   # notre ${other.version}, promoted ${ageOf(other.promotedAt, now)}` }]),
           ])
         }
         const newer = Option.isSome(data) ? data.value.newer : []
@@ -103,14 +103,14 @@ const status = () =>
                       ? presentation.statusLabel('ok', { word: `compatible (${data.value.migrations} migrations in ${data.value.database})` })
                       : presentation.statusLabel('error', { word: `NEWER than this build: ${newer.map(row => `${row.plugin}/${row.id}`).join(', ')}` }),
                 },
-                ...(newer.length === 0 ? [] : [{ key: 'next', value: 'mao lkg promote   # pins a build that knows these migrations' }]),
+                ...(newer.length === 0 ? [] : [{ key: 'next', value: 'notre lkg promote   # pins a build that knows these migrations' }]),
               ]
             : []),
           {
             key: 'launcher',
             value: installed
               ? `${presentation.statusLabel('ok', { word: 'installed' })} · ${paths.shim} · autoFallback ${settings.autoFallback ? 'on' : 'off'}`
-              : `${presentation.statusLabel('warning', { word: 'not installed' })} · \`mao lkg install-shim\` · autoFallback ${settings.autoFallback ? 'on' : 'off'}`,
+              : `${presentation.statusLabel('warning', { word: 'not installed' })} · \`notre lkg install-shim\` · autoFallback ${settings.autoFallback ? 'on' : 'off'}`,
           },
           { key: 'store', value: `${paths.root} · ${TextKit.plural({ count: versions.length, one: 'version' })} (keep ${settings.keep})` },
         ])
@@ -130,7 +130,7 @@ const list = () =>
         const now = yield* Clock.currentTimeMillis
         if (versions.length === 0)
           return yield* Effect.forEach(
-            presentation.emptyState({ subject: 'no stored builds', next: { command: 'mao lkg promote', why: 'builds this checkout and gates it first' } }),
+            presentation.emptyState({ subject: 'no stored builds', next: { command: 'notre lkg promote', why: 'builds this checkout and gates it first' } }),
             text => out.line(text),
             { discard: true },
           )
@@ -141,7 +141,7 @@ const list = () =>
             Effect.gen(function* () {
               yield* out.line(`${version.id === current ? '*' : ' '} ${version.id}`)
               const rows: ReadonlyArray<KeyValue> = [
-                { key: 'mao', value: `${version.version} · promoted ${ageOf(version.promotedAt, now)} · ${sourceLine(version)}` },
+                { key: 'notre', value: `${version.version} · promoted ${ageOf(version.promotedAt, now)} · ${sourceLine(version)}` },
               ]
               yield* Effect.forEach(presentation.keyValues(rows, { indent: '  ', column: 3, width: 80 }), text => out.line(text), { discard: true })
             }),
@@ -187,19 +187,19 @@ const promote = (options: {
 
     if (Option.isSome(options.from)) {
       const from = path.resolve(options.from.value)
-      if (!(yield* fs.exists(path.join(from, 'mao.mjs'))))
-        return yield* cliErrors.failure(`${from} holds no mao.mjs`, 'Pass the directory `node apps/cli/build.ts` wrote (apps/cli/dist).', 'invalid_value')
+      if (!(yield* fs.exists(path.join(from, 'notre.mjs'))))
+        return yield* cliErrors.failure(`${from} holds no notre.mjs`, 'Pass the directory `node apps/cli/build.ts` wrote (apps/cli/dist).', 'invalid_value')
       yield* fs.copy(from, dist)
     } else {
       if (Option.isNone(checkout))
         return yield* cliErrors.failure(
           'no NOTREcode checkout to build from',
-          'Run `mao lkg promote` inside a checkout, pass --source <checkout>, or --from <dist directory>.',
+          'Run `notre lkg promote` inside a checkout, pass --source <checkout>, or --from <dist directory>.',
           'missing_required',
         )
       yield* out.status(`building ${checkout.value} …`)
       const built = yield* Checkout.build({ checkout: checkout.value, node, dist, binaries: options.binaries })
-      if (built.exitCode !== 0 || !(yield* fs.exists(path.join(dist, 'mao.mjs'))))
+      if (built.exitCode !== 0 || !(yield* fs.exists(path.join(dist, 'notre.mjs'))))
         return yield* cliErrors.failure(
           `the build failed (exit ${built.exitCode}): ${built.stderr.trim().split('\n').slice(-3).join(' · ')}`,
           `Fix it and run \`node apps/cli/build.ts\` in ${checkout.value} until it passes, then promote again.`,
@@ -208,12 +208,12 @@ const promote = (options: {
 
     const bun = yield* LkgStore.bunBinaryOf(dist)
     // The gate checks one binary and the launcher runs that one; the other would be ~60 MB nobody verified.
-    if (Option.contains(bun, 'mao-bun-bytecode')) yield* fs.remove(path.join(dist, 'mao-bun'), { force: true })
+    if (Option.contains(bun, 'notre-bun-bytecode')) yield* fs.remove(path.join(dist, 'notre-bun'), { force: true })
     const hash = yield* LkgStore.hashTree(dist).pipe(Effect.provide(Digest.layerWebCrypto))
     const versions = yield* LkgStore.listVersions(paths)
     const same = versions.find(version => version.hash === hash)
     if (same !== undefined && Option.contains(current, same.id)) {
-      yield* render({ promoted: false, current: same }, out.line(`already current: ${same.id} (mao ${same.version}) is this exact build`))
+      yield* render({ promoted: false, current: same }, out.line(`already current: ${same.id} (notre ${same.version}) is this exact build`))
       return
     }
 
@@ -243,7 +243,7 @@ const promote = (options: {
     yield* fs.makeDirectory(directory, { recursive: true })
     yield* fs.rename(dist, path.join(directory, 'dist'))
     const builtAt = Option.match(
-      Option.flatMap(yield* Effect.option(fs.stat(path.join(directory, 'dist', 'mao.mjs'))), info => info.mtime),
+      Option.flatMap(yield* Effect.option(fs.stat(path.join(directory, 'dist', 'notre.mjs'))), info => info.mtime),
       {
         onNone: () => '',
         onSome: date => date.toISOString(),
@@ -258,7 +258,7 @@ const promote = (options: {
       promotedAt: yield* nowIso,
       source: Option.isSome(checkout) ? yield* Checkout.describe(checkout.value) : null,
       node,
-      entries: { node: 'dist/mao.mjs', bun: Option.getOrNull(Option.map(bun, name => `dist/${name}`)) },
+      entries: { node: 'dist/notre.mjs', bun: Option.getOrNull(Option.map(bun, name => `dist/${name}`)) },
       migrations: gate.migrations,
       checks: gate.checks,
     }
@@ -270,8 +270,8 @@ const promote = (options: {
     yield* render(
       { promoted: true, current: manifest, previous: Option.getOrNull(current), pruned },
       Effect.gen(function* () {
-        yield* out.line(`promoted ${id} (mao ${gate.version}) · ${checksLine(gate.checks)}`)
-        if (Option.isSome(current) && current.value !== id) yield* out.line(`previous ${current.value} · \`mao lkg rollback\` goes back to it`)
+        yield* out.line(`promoted ${id} (notre ${gate.version}) · ${checksLine(gate.checks)}`)
+        if (Option.isSome(current) && current.value !== id) yield* out.line(`previous ${current.value} · \`notre lkg rollback\` goes back to it`)
         if (pruned.length > 0) yield* out.line(`pruned   ${pruned.join(', ')} (keep ${settings.keep})`)
       }),
     )
@@ -298,7 +298,7 @@ const rollback = (options: { readonly id: Option.Option<string>; readonly force:
           onNone: () => 'no stored build older than the current one',
           onSome: id => `no stored build matches ${id}`,
         }),
-        '`mao lkg list` shows the stored builds; `mao lkg promote` pins a new one.',
+        '`notre lkg list` shows the stored builds; `notre lkg promote` pins a new one.',
         'not_found',
       )
     if (Option.contains(current, target.value.id))
@@ -313,11 +313,11 @@ const rollback = (options: { readonly id: Option.Option<string>; readonly force:
     yield* LkgStore.setCurrent({ paths, id: target.value.id })
     yield* render(
       { current: target.value, previous: Option.getOrNull(current), changed: true },
-      out.line(`current  ${target.value.id} (mao ${target.value.version})${Option.isSome(current) ? ` · was ${current.value}` : ''}`),
+      out.line(`current  ${target.value.id} (notre ${target.value.version})${Option.isSome(current) ? ` · was ${current.value}` : ''}`),
     )
   })
 
-/** Writes the `mao-lkg` launcher into the store, and a copy into `--dir` (default ~/.local/bin) so it is on PATH. */
+/** Writes the `notre-lkg` launcher into the store, and a copy into `--dir` (default ~/.local/bin) so it is on PATH. */
 const installShim = (options: { readonly dir: Option.Option<string> }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -327,7 +327,7 @@ const installShim = (options: { readonly dir: Option.Option<string> }) =>
     const home = Option.getOrElse(yield* Config.option(Config.String('HOME')), () => paths.home)
     const directory = path.resolve(Option.getOrElse(options.dir, () => path.join(home, '.local', 'bin')))
     const script = shimScript({ home: paths.home, root: paths.root })
-    const targets = [paths.shim, path.join(directory, 'mao-lkg')]
+    const targets = [paths.shim, path.join(directory, 'notre-lkg')]
     yield* Effect.forEach(
       targets,
       target =>
@@ -352,7 +352,7 @@ const installShim = (options: { readonly dir: Option.Option<string> }) =>
               : presentation.statusLabel('warning', { word: `${directory} is not on PATH` }),
           },
           ...(onPath ? [] : [{ key: 'next', value: `add ${directory} to PATH` }]),
-          { key: 'run', value: '`mao-lkg <arguments>` runs the last known good build' },
+          { key: 'run', value: '`notre-lkg <arguments>` runs the last known good build' },
         ]
         yield* Effect.forEach(block(rows), text => out.line(text), { discard: true })
       }),
@@ -398,5 +398,5 @@ const configure = (options: {
     )
   })
 
-/** The `mao lkg` commands, grouped so the module has one export. */
+/** The `notre lkg` commands, grouped so the module has one export. */
 export const lkg = { status, list, promote, rollback, installShim, configure }

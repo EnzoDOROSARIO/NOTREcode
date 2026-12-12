@@ -440,7 +440,7 @@ describe('proof and verdict', () => {
       yield* Effect.forEach(['t1', 't2', 't3'], thread => failIn(kernel, thread), { discard: true })
       const [first] = (yield* kernel.invoke(improveReview, {})).proposals
       if (first === undefined) return assert.fail('expected one proposal')
-      assert.deepStrictEqual(first.proof, { before: 'mao improve signals', after: 'pnpm exec vitest run plugins' })
+      assert.deepStrictEqual(first.proof, { before: 'notre improve signals', after: 'pnpm exec vitest run plugins' })
       assert.strictEqual(first.target, 'test')
       assert.strictEqual(first.deletes, 0)
       assert.isNull(first.verdict)

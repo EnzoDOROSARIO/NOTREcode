@@ -7,7 +7,7 @@ import type { PluginPackage } from './imports.ts'
 /**
  * The forge manifest (`dist/forge.json`), chunk 4 of plans/work/composition.md: what one build of `apps/cli/src/main.ts`
  * shipped, read from the bundler's own output rather than from the sources. It records the distribution the build was
- * generated from (by content hash), the entry and the static closure a bare `mao` evaluates, every lazy chunk with its
+ * generated from (by content hash), the entry and the static closure a bare `notre` evaluates, every lazy chunk with its
  * hash and the plugin packages it carries, and — per command row of the generated loader table — the chunks and plugin
  * packages that command loads before its own code runs.
  *

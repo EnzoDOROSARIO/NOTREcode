@@ -28,7 +28,7 @@ a self-hosted runner because hosted CI was blocked.
 1. Guards right before each host:
    1. Lander (m1-perso): `land-remote.txt` is empty and no `land-git.sh` runs there.
    2. No process of the tool being replaced runs there (ignore unrelated matches such as browser extensions).
-   3. Never restart the mao-live tmux on cachyos.
+   3. Never restart the notre-live tmux on cachyos.
    4. Never apply on the owner's Mac unless he asks; his next `nixapply` picks up main. Leave emi alone.
 2. Push the commit as a branch into the host's nixfiles clone, then `nh home switch <clone>?rev=<commit> -c
    <config>` (cachyos `cachyos`, m1-perso `macbook -b hm-backup`). cachyos is Arch with standalone Home Manager,

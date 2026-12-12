@@ -50,7 +50,7 @@ export const makeBuiltinProbation = Effect.fn('builtin probation make')(function
 
   const revert = (id: string, reason: string) =>
     Effect.gen(function* () {
-      const message = `${id} was turned off again: ${reason}. Run \`mao plugins info ${id}\` for what it needs, then \`mao plugins enable ${id}\` once it is fixed.`
+      const message = `${id} was turned off again: ${reason}. Run \`notre plugins info ${id}\` for what it needs, then \`notre plugins enable ${id}\` once it is fixed.`
       yield* Ref.update(reverted, current => ({ ...current, [id]: message }))
       yield* Effect.logWarning(message)
       yield* options.disable(id).pipe(Effect.catchCause(cause => Effect.logWarning(`${id} could not be turned off again: ${String(cause)}`)))

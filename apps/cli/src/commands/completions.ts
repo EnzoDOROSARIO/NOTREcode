@@ -60,7 +60,7 @@ const threadIds = coreIds({ operationId: 'threads.list', input: { limit: 50 }, o
 
 const runIds = coreIds({ operationId: 'runs.list', input: { limit: 50 }, own: { capabilities: [], pluginLoad: 'off' } })
 
-/** Agent ids come from the agent-loop settings; only `mao __complete agents show` boots that one capability. */
+/** Agent ids come from the agent-loop settings; only `notre __complete agents show` boots that one capability. */
 const agentIds = coreIds({ operationId: 'agents.list', input: {}, own: { capabilities: ['agent-loop'], pluginLoad: 'off' } })
 
 const argumentCandidates = (completion: ArgumentCompletion) => {
@@ -176,5 +176,5 @@ const printCandidates = (options: {
     for (const candidate of found) yield* out.line(candidate)
   })
 
-/** The candidates `mao __complete` prints (the scripts that call it are in `completion-scripts.ts`). */
+/** The candidates `notre __complete` prints (the scripts that call it are in `completion-scripts.ts`). */
 export const completions = { printCandidates }

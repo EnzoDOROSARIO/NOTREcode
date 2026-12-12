@@ -21,7 +21,7 @@ export interface HetznerPluginOptions extends HetznerComputeOptions {
 const defaultCostMicrosPerHour = 11_000
 
 const configHint =
-  'Set fleet.compute.hetzner: { "enabled": true, "token": "secret:HCLOUD_TOKEN" } (mao config edit) and export NOTRECODE_SECRET_HCLOUD_TOKEN on the server, then retry.'
+  'Set fleet.compute.hetzner: { "enabled": true, "token": "secret:HCLOUD_TOKEN" } (notre config edit) and export NOTRECODE_SECRET_HCLOUD_TOKEN on the server, then retry.'
 
 const describeInfo = (options: HetznerComputeOptions, configured: boolean, hint: string | null): ProviderInfo => ({
   provider: 'hetzner',
@@ -51,7 +51,7 @@ export const hetznerComputePlugin = (options: HetznerPluginOptions = {}) =>
       if (resolveSecret === undefined)
         return registerAdapter(
           notConfigured(
-            describeInfo(options, false, `no secret resolver: compute-hetzner runs inside \`mao serve\`, which resolves ${tokenRef}. ${configHint}`),
+            describeInfo(options, false, `no secret resolver: compute-hetzner runs inside \`notre serve\`, which resolves ${tokenRef}. ${configHint}`),
           ),
         )
       const http = yield* HttpClient.HttpClient.pipe(Effect.provide(options.http ?? FetchHttpClient.layer))
@@ -93,7 +93,7 @@ export const hetznerComputePlugin = (options: HetznerPluginOptions = {}) =>
             const script = userData({
               machineId: input.machineId,
               install: options.installCommand ?? installNode,
-              command: Shell.withUrl(options.workerCommand ?? ['mao', 'worker', 'join', '{url}'], url),
+              command: Shell.withUrl(options.workerCommand ?? ['notre', 'worker', 'join', '{url}'], url),
               flags: Shell.workerFlags({
                 machineId: input.machineId,
                 home: '.',

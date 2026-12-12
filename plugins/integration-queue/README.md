@@ -21,7 +21,7 @@ Off by default (`plugins.builtin.integration-queue.enabled: true` turns it on; t
 
 ### Operations
 
-All four are exposed: agent tool, MCP tool, generated `mao integrations …` command, web palette action.
+All four are exposed: agent tool, MCP tool, generated `notre integrations …` command, web palette action.
 
 | Id                     | Kind         | What                                                                                                                                                                                                                                                                                                                     |
 | ---------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -90,7 +90,7 @@ base, publication included when it is configured. It is a duration, not a receip
    correlated as `integration:<id>`). Its activities are journaled under a deterministic sequence (`stack:1`, `gate:2`,
    `land:3`, `drop:4`, …), so a crash resumes at the step it stopped at instead of rebasing twice or notifying twice.
    `runs.start` drives synchronously, which is why `enqueue` forks the pump instead of running it on the caller's fiber:
-   a one-shot `mao integrations enqueue` would otherwise exit first.
+   a one-shot `notre integrations enqueue` would otherwise exit first.
 4. **Stack, gate once, land.** `workspaces.stack` stacks the entries in queue order on `merge-queue/staging-<run id>`
    (local, never pushed) and reports each one's conflicts; `checks.run` + `checks.done` then run once, in the last
    entry's workspace, which holds the whole stack (and once more, on its isolated argv, only for a proven watchdog red —
@@ -121,7 +121,7 @@ base, publication included when it is configured. It is a duration, not a receip
    four, and its verdict carries the failing gate, the batch size and the first line the check printed. The entries after
    the culprit are then restacked on what landed (`from` names where each one sits) and gated again, so they still land.
 7. **Parking is a recovery, not a dead end.** A conflict, a failing required check or a moved base settles the entry and
-   posts, as the service in the thread, what to do next: resolve and re-enqueue for a conflict, `mao checks get <id>` for
+   posts, as the service in the thread, what to do next: resolve and re-enqueue for a conflict, `notre checks get <id>` for
    a failing check, enqueue again otherwise. The person behind the requester also gets an inbox notification
    (`source: { kind: 'integration', id }`). It also publishes `integration.parked` on `events.watch` (source
    `plugin:integration-queue`), whatever `notify` says, so one trigger can wake the thread's agent to fix the entry and
@@ -145,27 +145,27 @@ so a trigger can hand an agent exactly that and nothing more:
   "action": {
     "_tag": "Wake",
     "threadId": "{{event.data.data.threadId}}",
-    "message": "Your landing {{event.data.data.entryId}} parked ({{event.data.data.status}}): {{event.data.data.firstLine}}. Fix it in this workspace, snapshot with `mao workspaces snapshot {{event.data.data.threadId}}`, then run `mao integrations enqueue {{event.data.data.threadId}}`."
+    "message": "Your landing {{event.data.data.entryId}} parked ({{event.data.data.status}}): {{event.data.data.firstLine}}. Fix it in this workspace, snapshot with `notre workspaces snapshot {{event.data.data.threadId}}`, then run `notre integrations enqueue {{event.data.data.threadId}}`."
   }
 }
 ```
 
 ```sh
-mao triggers create --input '<the JSON above>'
-mao triggers history <id>     # fired, filtered by where, or rateLimited
+notre triggers create --input '<the JSON above>'
+notre triggers history <id>     # fired, filtered by where, or rateLimited
 ```
 
 The recipe is not created for you: a wake spends model tokens, so it is yours to add. A loop is bounded twice:
 `maxAttempts` (default 2) stops the queue re-enqueuing the same entry, and the trigger's rate limit (30 fires per hour
 unless you set `rateLimit`) stops the waking. Leave `firstLine` in the message: it is the one line that answers "what do
-I fix", and the full check output stays in the thread and `mao checks get <id>`.
+I fix", and the full check output stays in the thread and `notre checks get <id>`.
 
 ## Tests
 
 `pnpm exec vitest run plugins/integration-queue` (77): the exposure test pins all four tool ids; the system tests drive a
 real `jj` repository and the real runs engine — two threads land in order with `batchSize: 1` (the second's check sees the
 first's file, and `startedAt` of the second follows `settledAt` of the first), a conflicted thread parks with
-`mao integrations enqueue` in its thread while a clean sibling lands, a failing check refuses the landing with a `failed`
+`notre integrations enqueue` in its thread while a clean sibling lands, a failing check refuses the landing with a `failed`
 receipt and an unchanged base, a queued entry survives a restart and lands on the next boot, and a queued entry can be
 cancelled once. The batch suite (`test/batch.system.test.ts`) gates with a real check command that is red when one
 entry's file is in the stack: a green batch of four lands in one gate run on a stack that leaves no bookmark behind, a

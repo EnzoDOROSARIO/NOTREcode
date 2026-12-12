@@ -93,11 +93,11 @@ const stale = (name: string, epoch: string, message: string) =>
     name,
     epoch,
     message,
-    hint: "Read the current move with `mao ops run processes.scratchList '{}'`: it names the epoch this installation holds. Park again with a new epoch instead of retrying this one.",
+    hint: "Read the current move with `notre ops run processes.scratchList '{}'`: it names the epoch this installation holds. Park again with a new epoch instead of retrying this one.",
   })
 
 const declarationHint =
-  'Declare it first with `processes.scratchDeclare` (`mao ops describe processes.scratchDeclare` lists its fields): its name, the kind `restartable`, the data paths to carry and a recipe with the command and the port that says it is ready. A `discardable` one is stopped and thrown away on purpose; `blocking` means it must finish or supply a verified adapter before anything moves.'
+  'Declare it first with `processes.scratchDeclare` (`notre ops describe processes.scratchDeclare` lists its fields): its name, the kind `restartable`, the data paths to carry and a recipe with the command and the port that says it is ready. A `discardable` one is stopped and thrown away on purpose; `blocking` means it must finish or supply a verified adapter before anything moves.'
 
 /**
  * A declared path is relative to the workspace the process ran in and may not leave it: an absolute path, a `..`
@@ -506,7 +506,7 @@ export const movableScratchContributions = ({ runtime, fs, path, readinessPollMs
             input.name,
             'readiness-failed',
             `${input.name} never answered on 127.0.0.1:${port} within ${withinMs} ms after the restore`,
-            `Read its log (\`mao processes logs ${input.name}\`) and fix the recipe or that port; nothing has been routed to it.`,
+            `Read its log (\`notre processes logs ${input.name}\`) and fix the recipe or that port; nothing has been routed to it.`,
           )
         }
         const receipt = {

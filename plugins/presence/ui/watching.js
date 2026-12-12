@@ -55,7 +55,7 @@ const othersOf = (view, self) => view.watchers.filter(watcher => watcher.partici
 const distinct = watchers => [...new Map(watchers.map(watcher => [watcher.participant, watcher])).values()]
 
 /** A participant's palette entry (`participants` AvatarColor) as the page's colour: the cursors' and the frame's tints. */
-const toneOf = color => (color === 'green' ? 'var(--mao-color-success)' : color === 'ink' ? 'var(--mao-color-fg)' : 'var(--mao-color-accent)')
+const toneOf = color => (color === 'green' ? 'var(--notre-color-success)' : color === 'ink' ? 'var(--notre-color-fg)' : 'var(--notre-color-accent)')
 /**
  * An agent's tone slot (0-5) as the agent directory paints it: the slot's colour on its tint. No chosen tone hashes its
  * id the way `AgentTones.of` (`plugins/agents/src/ui/agent-glyphs.ts`) does, so a square and the directory's tile agree.
@@ -66,7 +66,7 @@ const agentToneOf = watcher => {
   if (Number.isInteger(agent.tone)) return agent.tone
   return [...agent.id].reduce((hash, char) => (hash * 31 + (char.codePointAt(0) ?? 0)) % 9_973, 7) % 6
 }
-const agentPaint = tone => ({ fill: `var(--mao-color-agent-${tone + 1}-subtle)`, ink: `var(--mao-color-agent-${tone + 1})` })
+const agentPaint = tone => ({ fill: `var(--notre-color-agent-${tone + 1}-subtle)`, ink: `var(--notre-color-agent-${tone + 1})` })
 const glyphStyle = { width: '14px', height: '14px', flex: 'none', backgroundColor: 'currentColor' }
 
 // DSH's scale: 24 px tiles with 6 px corners (the Share sheet's), a 2 px page-coloured ring so an overlap reads, the
@@ -80,11 +80,11 @@ const avatarStyle = ({ color, stale, first, followed, agent, tone = null }) => (
   height: '24px',
   marginLeft: first ? '0' : '-6px',
   padding: '0',
-  border: '2px solid var(--mao-color-bg)',
+  border: '2px solid var(--notre-color-bg)',
   // People are circles, agents 6 px squares (Figma, Docs, Linear; council round 40): the shape tells them apart at 24 px.
-  borderRadius: agent ? 'var(--mao-radius-md, 6px)' : '999px',
-  background: tone !== null ? agentPaint(tone).fill : color === null ? 'var(--mao-color-bg-hover)' : toneOf(color),
-  color: tone !== null ? agentPaint(tone).ink : color === null ? 'var(--mao-color-fg-muted)' : 'var(--mao-color-bg)',
+  borderRadius: agent ? 'var(--notre-radius-md, 6px)' : '999px',
+  background: tone !== null ? agentPaint(tone).fill : color === null ? 'var(--notre-color-bg-hover)' : toneOf(color),
+  color: tone !== null ? agentPaint(tone).ink : color === null ? 'var(--notre-color-fg-muted)' : 'var(--notre-color-bg)',
   font: 'inherit',
   fontSize: '10px',
   fontWeight: '600',
@@ -92,7 +92,7 @@ const avatarStyle = ({ color, stale, first, followed, agent, tone = null }) => (
   opacity: stale ? '0.5' : '1',
   position: 'relative',
   zIndex: followed ? '1' : '0',
-  outline: followed ? `2px solid ${tone !== null ? agentPaint(tone).ink : color === null ? 'var(--mao-color-accent)' : toneOf(color)}` : 'none',
+  outline: followed ? `2px solid ${tone !== null ? agentPaint(tone).ink : color === null ? 'var(--notre-color-accent)' : toneOf(color)}` : 'none',
   outlineOffset: '1px',
 })
 // An agent's status on its square's corner: green while it runs, amber while a person must approve it.
@@ -103,8 +103,8 @@ const activityStyle = activity => ({
   width: '8px',
   height: '8px',
   borderRadius: '999px',
-  border: '2px solid var(--mao-color-bg)',
-  background: activity === 'waiting-approval' ? 'var(--mao-color-warning)' : 'var(--mao-color-success)',
+  border: '2px solid var(--notre-color-bg)',
+  background: activity === 'waiting-approval' ? 'var(--notre-color-warning)' : 'var(--notre-color-success)',
 })
 // The stack is the header's ghost button (Linear's, Google Docs'): the tiles and "+N" in one 28 px face with the header
 // buttons' corners and hover. The button around it is the hit area: 44 px tall on a phone, the face still 28 px.
@@ -116,7 +116,7 @@ const stackStyle = narrow => ({
   padding: '0',
   border: '0',
   background: 'transparent',
-  color: 'var(--mao-color-fg-muted)',
+  color: 'var(--notre-color-fg-muted)',
   font: 'inherit',
   fontSize: '12px',
   cursor: 'pointer',
@@ -128,9 +128,9 @@ const faceStyle = ({ lit, counted }) => ({
   boxSizing: 'border-box',
   height: '28px',
   padding: counted ? '0 6px 0 2px' : '0 2px',
-  borderRadius: 'var(--mao-radius-md, 6px)',
-  background: lit ? 'var(--mao-color-bg-hover)' : 'transparent',
-  color: lit ? 'var(--mao-color-fg)' : 'var(--mao-color-fg-muted)',
+  borderRadius: 'var(--notre-radius-md, 6px)',
+  background: lit ? 'var(--notre-color-bg-hover)' : 'transparent',
+  color: lit ? 'var(--notre-color-fg)' : 'var(--notre-color-fg-muted)',
   fontVariantNumeric: 'tabular-nums',
   whiteSpace: 'nowrap',
   transition: 'background-color 100ms ease, color 100ms ease',
@@ -139,16 +139,16 @@ const faceStyle = ({ lit, counted }) => ({
 const listStyle = {
   boxSizing: 'border-box',
   margin: '0',
-  boxShadow: 'var(--mao-elevation-popover)',
+  boxShadow: 'var(--notre-elevation-popover)',
   width: 'min(320px, 92vw)',
   maxHeight: '60vh',
   overflow: 'auto',
   padding: '8px 12px',
   listStyle: 'none',
-  border: '1px solid var(--mao-color-border)',
-  borderRadius: 'var(--mao-radius-lg, 6px)',
-  background: 'var(--mao-color-bg-raised)',
-  color: 'var(--mao-color-fg)',
+  border: '1px solid var(--notre-color-border)',
+  borderRadius: 'var(--notre-radius-lg, 6px)',
+  background: 'var(--notre-color-bg-raised)',
+  color: 'var(--notre-color-fg)',
 }
 /** The kit's top-layer `dialog` and positioner draw nothing of their own: the list is the surface. */
 const floatingStyle = { margin: '0', padding: '0', border: '0', background: 'transparent', overflow: 'visible' }
@@ -159,7 +159,7 @@ const followStyle = {
   // The kit focuses the first row as the list opens: a quiet tint says where the keys are, not a heavy ring.
   outline: 'none',
   border: '0',
-  borderRadius: 'var(--mao-radius-sm, 4px)',
+  borderRadius: 'var(--notre-radius-sm, 4px)',
   background: 'transparent',
   color: 'inherit',
   font: 'inherit',
@@ -649,7 +649,7 @@ const effectUi = api => {
                       .style({
                         ...rowStyle(watcher.stale),
                         ...followStyle,
-                        background: state.focusedRow === followIdOf(watcher) ? 'var(--mao-color-bg-hover)' : 'transparent',
+                        background: state.focusedRow === followIdOf(watcher) ? 'var(--notre-color-bg-hover)' : 'transparent',
                       })
                       .on('focus', Message.RowFocused({ row: followIdOf(watcher) }))
                       .on('blur', Message.RowFocused({ row: '' }))
@@ -670,7 +670,7 @@ const effectUi = api => {
                           .children(face(watcher)),
                         h.span.style({ flex: '1', overflow: 'hidden', textOverflow: 'ellipsis' }).children(placed(watcher)),
                         h.span
-                          .style({ color: 'var(--mao-color-fg-muted)', fontSize: '12px', whiteSpace: 'nowrap' })
+                          .style({ color: 'var(--notre-color-fg-muted)', fontSize: '12px', whiteSpace: 'nowrap' })
                           .children(
                             activityOf(watcher) !== null
                               ? (activityWords[activityOf(watcher)] ?? activityOf(watcher))
@@ -679,7 +679,7 @@ const effectUi = api => {
                         // The row's own verb (Linear's and Figma's people lists): what a press does, at its end.
                         h.span
                           .attr('data-part', 'follow-verb')
-                          .style({ color: followed(watcher) ? 'var(--mao-color-fg)' : 'var(--mao-color-fg-muted)', fontSize: '12px', whiteSpace: 'nowrap' })
+                          .style({ color: followed(watcher) ? 'var(--notre-color-fg)' : 'var(--notre-color-fg-muted)', fontSize: '12px', whiteSpace: 'nowrap' })
                           .children(followed(watcher) ? 'Following' : 'Follow'),
                       ),
                   ),
@@ -692,7 +692,7 @@ const effectUi = api => {
                     h.li
                       .key('presence-visibility')
                       .attr('data-part', 'presence-visibility')
-                      .style({ ...rowStyle(false), borderTop: '1px solid var(--mao-color-border)', marginTop: '4px' })
+                      .style({ ...rowStyle(false), borderTop: '1px solid var(--notre-color-border)', marginTop: '4px' })
                       .children(
                         h.label.style({ display: 'flex', alignItems: 'center', gap: '8px', minHeight: '44px', width: '100%', cursor: 'pointer' }).children(
                           h.input
@@ -723,7 +723,7 @@ const effectUi = api => {
                 .attr('role', 'status')
                 .style({
                   marginRight: '6px',
-                  color: 'var(--mao-color-fg-muted)',
+                  color: 'var(--notre-color-fg-muted)',
                   fontSize: '12px',
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',

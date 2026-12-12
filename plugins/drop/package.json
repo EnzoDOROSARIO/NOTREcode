@@ -56,7 +56,7 @@
           "send"
         ],
         "alias": "s",
-        "summary": "The same send, named as a verb (`mao drop send <target> <file>`).",
+        "summary": "The same send, named as a verb (`notre drop send <target> <file>`).",
         "module": "./cli/drop",
         "export": "send",
         "operations": [

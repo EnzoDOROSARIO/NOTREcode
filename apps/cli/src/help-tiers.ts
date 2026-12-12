@@ -8,16 +8,16 @@ import type { Generated } from './exposed/commands.ts'
 import { byCodeUnit } from './code-unit-order.ts'
 
 /**
- * Tiered help (QA 2026-11-28: `mao --help` listed 136 lines of commands and overwhelmed the person reading it).
- * `mao --help` prints the everyday commands, one copied example per way in, and then names every group; `mao help
- * <group>` and `mao <group> --help` list one group; `mao --help --all` prints the whole tree, which is what an agent or
+ * Tiered help (QA 2026-11-28: `notre --help` listed 136 lines of commands and overwhelmed the person reading it).
+ * `notre --help` prints the everyday commands, one copied example per way in, and then names every group; `notre help
+ * <group>` and `notre <group> --help` list one group; `notre --help --all` prints the whole tree, which is what an agent or
  * a script wants: the parser's own root document (its flags and its `--json` shape) plus `renderAll`, the paths below a
  * group that the root document cannot show.
  *
  * Which commands are everyday is data, never a list here: a hand-written command says `featured: true` in the command
  * table (or `everydayGroups` for a group), a plugin says it on its manifest row (`PluginCliCommand.featured`) or on the
  * exposure's `cli` block (`CliNaming.featured`). A featured command below a group makes the group everyday
- * (`mao accounts list` → `accounts`), so a plugin marks one entry point rather than a menu.
+ * (`notre accounts list` → `accounts`), so a plugin marks one entry point rather than a menu.
  */
 
 /** One everyday command: the words a person types, and the one line the help prints beside it. */
@@ -57,7 +57,7 @@ const servedRoots = (options: { readonly entries: ReadonlyArray<CommandEntry>; r
  * The group words the command table declares that no command answers to: a plugin that is off contributes none of its
  * commands, so its group is a summary with nothing behind it (`traces` while the tracing plugin is disabled, `layout`
  * with no operation behind its summary at all). A summary describes a command; it is no evidence that one exists, so
- * `mao --help` names only the served ones and `runCli` answers these words with the plugin that declares them.
+ * `notre --help` names only the served ones and `runCli` answers these words with the plugin that declares them.
  */
 const unservedGroupsOf = (options: {
   readonly entries: ReadonlyArray<CommandEntry>
@@ -150,19 +150,19 @@ export const tiersOf = (options: {
 /** The two ways out of the tiered screen and how to read one command's own page. */
 const tail = [
   '',
-  '  mao <path> --help has its flags, an example and its --json shape.',
-  '  mao help <group> lists one group; mao --help --all lists every path.',
-  '  mao ops list --json is the registry agents and scripts read.',
+  '  notre <path> --help has its flags, an example and its --json shape.',
+  '  notre help <group> lists one group; notre --help --all lists every path.',
+  '  notre ops list --json is the registry agents and scripts read.',
 ]
 
-/** One example per way in, spelled out and copied as typed: the tiered screen's proof that `mao` runs at all. */
+/** One example per way in, spelled out and copied as typed: the tiered screen's proof that `notre` runs at all. */
 const tryOut: ReadonlyArray<readonly [string, string]> = [
-  ['mao setup', 'trust, a model, a first thread'],
-  ['mao repl', 'the REPL, on a terminal: a session you keep'],
-  ['mao chat "what is this repo?"', 'one turn on a new thread, streamed here'],
-  ['mao -p "summarise the diff"', 'one headless turn: the answer, then exit'],
-  ['mao serve', 'the web UI at its address, with a login link'],
-  ['mao ops describe threads.list', 'one operation, input to output'],
+  ['notre setup', 'trust, a model, a first thread'],
+  ['notre repl', 'the REPL, on a terminal: a session you keep'],
+  ['notre chat "what is this repo?"', 'one turn on a new thread, streamed here'],
+  ['notre -p "summarise the diff"', 'one headless turn: the answer, then exit'],
+  ['notre serve', 'the web UI at its address, with a login link'],
+  ['notre ops describe threads.list', 'one operation, input to output'],
 ]
 
 /** The `--help` screen: what most people need, then how to reach everything else in one step. */
@@ -173,15 +173,15 @@ export const renderEveryday = (tiers: HelpTiers): string => {
     return alias === undefined ? name : `${name} (${alias})`
   }
   const lines: Array<string> = [
-    'mao: NOTREcode, one harness for people and agents',
+    'notre: NOTREcode, one harness for people and agents',
     '',
     'USAGE',
-    '  mao <command> [flags]',
-    '  mao                  the REPL (or the TUI) on a terminal',
-    '  mao repl             the REPL; -c and --resume continue a thread',
-    '  mao chat "<prompt>"  one turn on a new thread, streamed here',
-    '  mao -p "<prompt>"    one headless turn: prints the answer and exits',
-    '  mao t l              shorthand: (parentheses) mark a one-letter alias',
+    '  notre <command> [flags]',
+    '  notre                  the REPL (or the TUI) on a terminal',
+    '  notre repl             the REPL; -c and --resume continue a thread',
+    '  notre chat "<prompt>"  one turn on a new thread, streamed here',
+    '  notre -p "<prompt>"    one headless turn: prints the answer and exits',
+    '  notre t l              shorthand: (parentheses) mark a one-letter alias',
     '',
     'EVERYDAY',
   ]
@@ -190,7 +190,7 @@ export const renderEveryday = (tiers: HelpTiers): string => {
   lines.push('', 'TRY')
   const tryColumn = Math.max(...tryOut.map(([typed]) => typed.length)) + 2
   for (const [typed, what] of tryOut) lines.push(`  ${typed.padEnd(tryColumn)}${what}`)
-  lines.push('', 'GROUPS  (mao help <group> explains one)', ...wrapNames(tiers.groups.map(spelled), 2))
+  lines.push('', 'GROUPS  (notre help <group> explains one)', ...wrapNames(tiers.groups.map(spelled), 2))
   // A letter two plugins claimed: the class the table kept by neither, the operations that wanted it, and the one setting
   // that hands it to one of them. Help is where someone looks up why a letter does nothing, so it says so here.
   if ((tiers.clashes?.length ?? 0) > 0) {
@@ -198,7 +198,7 @@ export const renderEveryday = (tiers: HelpTiers): string => {
     for (const clash of tiers.clashes ?? [])
       lines.push(
         `  "${clash.letter}" is claimed by ${clash.claims.map(claim => claim.operation).join(' and ')}: neither runs it.`,
-        `  Choose one: mao config set cli.aliases '{"${clash.letter}":"${clash.claims[0]?.operation ?? ''}"}'`,
+        `  Choose one: notre config set cli.aliases '{"${clash.letter}":"${clash.claims[0]?.operation ?? ''}"}'`,
       )
   }
   lines.push(...tail)
@@ -247,13 +247,13 @@ const renderAll = (options: {
   for (const command of options.generated.commands) add(command.path)
   const paths = [...below.values()].sort(byPath).map(words => words.join(' '))
   // A path is copied as printed and read on a phone: one per line, never clipped, and the summary lives one command away.
-  const lines: Array<string> = ['', 'EVERY PATH  (a command below a group; mao <path> --help details one)']
+  const lines: Array<string> = ['', 'EVERY PATH  (a command below a group; notre <path> --help details one)']
   for (const path of paths) lines.push(`  ${path}`)
   if (options.gated.length > 0) {
     lines.push('', 'GATED  (a plugin this installation has off: its commands appear once it is on)')
     for (const gated of options.gated)
       lines.push(
-        `  ${gated.word.padEnd(12)}${gated.plugin === undefined ? 'mao plugins list names the plugin, mao plugins enable <id> turns it on' : `turn it on: mao plugins enable ${gated.plugin}`}`,
+        `  ${gated.word.padEnd(12)}${gated.plugin === undefined ? 'notre plugins list names the plugin, notre plugins enable <id> turns it on' : `turn it on: notre plugins enable ${gated.plugin}`}`,
       )
   }
   lines.push(...tail)
@@ -262,7 +262,7 @@ const renderAll = (options: {
 
 export const helpTiers = {
   /**
-   * The root help requests this screen owns: `mao --help` / `-h` with nothing else (the everyday screen), and the same
+   * The root help requests this screen owns: `notre --help` / `-h` with nothing else (the everyday screen), and the same
    * flags with `--all` (the whole tree, the root document plus `renderAll`). A group's help (`threads --help`) and
    * anything else stays with the parser, which has the real command tree.
    */
@@ -281,7 +281,7 @@ export const helpTiers = {
   unservedGroups: unservedGroupsOf,
   /** The tier `--help --all` adds to the parser's root document: every path below a group, and the gated words. */
   all: renderAll,
-  /** The tiered `mao --help`, from the tables the CLI ships plus the generated plan help already loaded. */
+  /** The tiered `notre --help`, from the tables the CLI ships plus the generated plan help already loaded. */
   render: (options: {
     readonly generated: Generated
     readonly entries?: ReadonlyArray<CommandEntry>
@@ -289,7 +289,7 @@ export const helpTiers = {
     readonly everydayGroups?: ReadonlyArray<string>
     /** The table this invocation reads, so a letter `cli.aliases` repointed prints where it now applies. */
     readonly aliases?: AliasTable | undefined
-    /** The letters two plugins claimed that nobody settled (`mao --help` names each with the key that fixes it). */
+    /** The letters two plugins claimed that nobody settled (`notre --help` names each with the key that fixes it). */
     readonly clashes?: ReadonlyArray<AliasClash> | undefined
   }): string =>
     renderEveryday(

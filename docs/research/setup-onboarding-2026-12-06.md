@@ -1,8 +1,8 @@
-# The `mao setup` web flow against Raycast and Linear onboarding (2026-12-06)
+# The `notre setup` web flow against Raycast and Linear onboarding (2026-12-06)
 
 Owner round 34, item 12: the first run as a real full-page flow, one step per screen, with progress, skip, keyboard and
 back, covering welcome, accounts, first project, recommended plugins, theme and first thread, on the same steps
-`mao setup` walks (`onboarding.status`).
+`notre setup` walks (`onboarding.status`).
 
 ## References
 
@@ -47,7 +47,7 @@ Sources: [first-run walkthrough](https://mvolkmann.github.io/blog/raycast/?v=1.1
 
 ## What none of them do that maocode needs
 
-1. Every screen is an operation's step: the CLI (`mao setup`), the TUI `/setup` and this page walk the same
+1. Every screen is an operation's step: the CLI (`notre setup`), the TUI `/setup` and this page walk the same
    `onboarding.status` report and run the same actions, so a step done on one is done on all.
 2. The first project: a folder on the machine that runs maocode (pick or clone, then trust), which a hosted product
    never asks.

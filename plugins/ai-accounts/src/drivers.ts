@@ -556,7 +556,7 @@ export const quotaProbeFailure = (options: { readonly binary: string; readonly p
   if (reason !== null && /not (logged|signed) in|unauthori[sz]ed|api key/i.test(reason))
     return {
       message,
-      hint: `Sign the account in: \`mao accounts login <id>\` runs its CLI in this profile, then read the usage again (accounts.quota).`,
+      hint: `Sign the account in: \`notre accounts login <id>\` runs its CLI in this profile, then read the usage again (accounts.quota).`,
     }
   return {
     message,

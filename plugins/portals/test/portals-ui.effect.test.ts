@@ -24,7 +24,7 @@ import {
 /**
  * The Portals panel: one thread's portals from `portals.list`, opened on a port or on a process this installation runs
  * (`processes.list`), with the time each has left, an extend and a close behind a confirmation, a ticket that opens the
- * gateway URL in a browser tab and the `mao-portal:` link a teammate attaches. Nothing here opens a listener without a
+ * gateway URL in a browser tab and the `notre-portal:` link a teammate attaches. Nothing here opens a listener without a
  * click, and a refusal keeps the rows it read and says how to recover.
  */
 
@@ -297,13 +297,13 @@ describe('Portals on Effect UI', () => {
         .resolve(LoadProcesses, processes([]))
         .click(inPortal('ptl_a', button('Open in browser')))
         .expectExact(MintTicket.make({ id: 'ptl_a' }))
-        .resolve(MintTicket, PortalsMessage.Ticked({ id: 'ptl_a', url: 'http://127.0.0.1:41234/__mao_portal/enter?t=abc', openedTab: true }))
-        .expect(Locator.text('Opened in a new tab: http://127.0.0.1:41234/__mao_portal/enter?t=abc'))
+        .resolve(MintTicket, PortalsMessage.Ticked({ id: 'ptl_a', url: 'http://127.0.0.1:41234/__notre_portal/enter?t=abc', openedTab: true }))
+        .expect(Locator.text('Opened in a new tab: http://127.0.0.1:41234/__notre_portal/enter?t=abc'))
         .toExist()
     }),
   )
 
-  it.effect('scene: Copy link reads the mao-portal link for a teammate and shows it', () =>
+  it.effect('scene: Copy link reads the notre-portal link for a teammate and shows it', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PortalsNoDeps, {})
       const heard: Array<string> = []
@@ -312,8 +312,8 @@ describe('Portals on Effect UI', () => {
         .resolve(LoadProcesses, processes([]))
         .click(inPortal('ptl_a', button('Copy link')))
         .expectExact(CopyLink.make({ id: 'ptl_a' }))
-        .resolve(CopyLink, PortalsMessage.Linked({ id: 'ptl_a', link: 'mao-portal:ptl_a', copied: true }))
-        .expect(Locator.text('mao-portal:ptl_a'))
+        .resolve(CopyLink, PortalsMessage.Linked({ id: 'ptl_a', link: 'notre-portal:ptl_a', copied: true }))
+        .expect(Locator.text('notre-portal:ptl_a'))
         .toExist()
         // The copied receipt leaves the panel's flow: the page toast says it.
         .expect(Locator.text('Link copied for a teammate.'))

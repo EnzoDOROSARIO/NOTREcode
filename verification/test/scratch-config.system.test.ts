@@ -4,7 +4,7 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
 import { Scratch } from '../src/scratch/instance.ts'
 
 /**
- * `up --config key=value` writes through the real `mao config set` on the scratch home, so each value is decoded by its
+ * `up --config key=value` writes through the real `notre config set` on the scratch home, so each value is decoded by its
  * setting's own Schema. Each case spawns the CLI (a cold boot takes seconds on a loaded machine), hence the timeout.
  */
 const timeout = 120_000
@@ -49,7 +49,7 @@ describe('scratch up --config', () => {
   )
 
   it.effect(
-    'refuses an unknown key by name, with the suggestion `mao config set` makes',
+    'refuses an unknown key by name, with the suggestion `notre config set` makes',
     () =>
       withScratch(state =>
         Effect.gen(function* () {

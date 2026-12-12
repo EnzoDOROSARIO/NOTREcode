@@ -49,7 +49,7 @@ import { TextKit } from '@maocode/runtime-contracts/text'
  * paid by any or one account), then reasoning and tools side by side.
  *
  * Every read is `agents.list`, `models.list`, `accounts.list`, `agentPresets.list`, `agents.threads` or `agents.events`; every change is
- * `agents.save`, `agents.enable` or `agents.remove`, so a person here and an agent or `mao agents …` change the same
+ * `agents.save`, `agents.enable` or `agents.remove`, so a person here and an agent or `notre agents …` change the same
  * agents. Start thread asks the shell for a new thread tab with the agent picked (`OpenPanel { kind: 'thread' }`).
  */
 
@@ -2765,7 +2765,7 @@ export const AgentsNoDeps = AgentsDef.make({
     },
     RemoveConfirmed: ($, { handle }) => $.evolve({ busy: true }).run(RemoveAgent.make({ handle })),
     CancelledRemove: $ => $,
-    // Tool presets: the same write path as `mao presets …`, so the web, the CLI and agents shape one list.
+    // Tool presets: the same write path as `notre presets …`, so the web, the CLI and agents shape one list.
     ClickedPreset: ($, { id }) => {
       const preset = $.model.presetRows.find(row => row.id === id)
       if (preset === undefined) return $.evolve({ presetSelected: '', presetCreating: false })

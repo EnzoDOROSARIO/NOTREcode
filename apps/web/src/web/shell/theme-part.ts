@@ -106,7 +106,7 @@ class SaveTheme extends Command.Service<SaveTheme>()('SaveTheme', { args: { them
           Effect.catch(error =>
             Effect.succeed(
               ThemeMessage.Failed({
-                message: `${describeError(error)} The theme applies to this page only; enable the web built-in (mao plugins enable web) to keep it for every page.`,
+                message: `${describeError(error)} The theme applies to this page only; enable the web built-in (notre plugins enable web) to keep it for every page.`,
               }),
             ),
           ),

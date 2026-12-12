@@ -5,7 +5,7 @@ inspect mode on, long-press it on a phone) and a small 8 px card says where it c
 Borrowed from the browser devtools' element picker (pick, then a card), Figma's layer selection (outline every layer
 while picking) and VS Code's "Inspect Editor Tokens and Scopes" (a small card naming the rule that set a thing).
 
-Code: [plugins/inspect](../../plugins/inspect/README.md), a built-in **off by default** (`mao plugins enable inspect`).
+Code: [plugins/inspect](../../plugins/inspect/README.md), a built-in **off by default** (`notre plugins enable inspect`).
 
 ## What it does
 
@@ -23,7 +23,7 @@ Code: [plugins/inspect](../../plugins/inspect/README.md), a built-in **off by de
 2. **Inspect mode** (palette "Inspect UI" / "Stop inspecting UI", page command `page.inspect.mode { on }`, setting
    `inspect.outlines`): a thin dashed accent outline around every region item, solid on hover; on a touch screen a
    500 ms long press opens the card (the click after it is swallowed).
-3. **One query for every channel**: `ui.provenance { regionId, itemId? }` (`mao ui provenance thread.composer.dock`,
+3. **One query for every channel**: `ui.provenance { regionId, itemId? }` (`notre ui provenance thread.composer.dock`,
    MCP, agent tool), plus `inspect.hide` and `inspect.mode`. The TUI and agents ask the same thing the card shows.
 
 ## Screenshots
@@ -82,13 +82,13 @@ CLI recording: [apps/cli/artifacts/inspect-provenance.txt](../../apps/cli/artifa
 4. **Undo is not exact**: Disable then Undo writes `plugins.builtin.<id>.enabled` twice, so the card then reads
    "on · installation" instead of "on · default". `config.unset` would restore the exact previous layer.
 5. **Mode is installation-wide**: every open page lights up (the setting has no per-page scope).
-6. **Hide has no Undo toast** (only Settings › Page regions or `mao inspect hide … --hidden false`).
+6. **Hide has no Undo toast** (only Settings › Page regions or `notre inspect hide … --hidden false`).
 7. **No guard** against disabling a plugin the page itself needs (web-app, threads): degraded is promised by golden
    rule 1, but the card could warn.
 8. Outlines draw on each item's first-level boxes; an item that renders nothing or only `display: contents` children
    gets no outline, and regions carry no labels.
 9. **No TUI surface** yet (the query is there; no picker in the TUI).
-10. CLI oddity seen while recording: the first one-shot `mao ui provenance thread.composer.dock` listed 3 dock items,
+10. CLI oddity seen while recording: the first one-shot `notre ui provenance thread.composer.dock` listed 3 dock items,
     a later one 4 (`processes.rows` appears after a later generation). Not investigated.
 
 ## Every attempt tried and dropped

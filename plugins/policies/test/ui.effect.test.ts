@@ -112,7 +112,7 @@ describe('Policies panel', () => {
       s.resolve(LoadPolicies, loaded([]))
         .resolve(LoadOperations, operations)
         .expect(Locator.attr('data-policies-empty'))
-        .toHaveText(/The command palette’s “Policies: Save” adds one; from a terminal, mao policies save does the same\./u)
+        .toHaveText(/The command palette’s “Policies: Save” adds one; from a terminal, notre policies save does the same\./u)
     }),
   )
 

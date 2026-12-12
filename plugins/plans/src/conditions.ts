@@ -39,7 +39,7 @@ const checksOutcome = (input: { readonly plan: PlanRunInput; readonly condition:
       return {
         _tag: 'Unavailable',
         reason: 'this installation declares no project checks, so a Checks step has nothing to run',
-        hint: 'Load the project-checks built-in and declare the checks (mao checks list), then continue the plan with plans.extend.',
+        hint: 'Load the project-checks built-in and declare the checks (notre checks list), then continue the plan with plans.extend.',
       } satisfies ConditionOutcome
     const ran = yield* kernel.invoke(
       checksRun,
@@ -52,7 +52,7 @@ const checksOutcome = (input: { readonly plan: PlanRunInput; readonly condition:
     return done.done ? ({ _tag: 'Passed', reason: ran.summary, receiptId } satisfies ConditionOutcome) : failed(`${ran.summary}, but ${done.reason}`, receiptId)
   }).pipe(
     Effect.catch(error => {
-      const hint = 'hint' in error && typeof error.hint === 'string' ? error.hint : 'Read what the checks need with mao checks list, then continue the plan.'
+      const hint = 'hint' in error && typeof error.hint === 'string' ? error.hint : 'Read what the checks need with notre checks list, then continue the plan.'
       return Effect.succeed<ConditionOutcome>({ _tag: 'Unavailable', reason: `the checks could not run: ${describe(error)}`, hint })
     }),
   )
@@ -70,7 +70,7 @@ const judgeOutcome = (input: {
       return {
         _tag: 'Unavailable',
         reason: 'no decision seam is loaded, so a Judge step cannot be judged',
-        hint: 'Load the decide built-in (mao plugins enable decide), then continue the plan with plans.extend.',
+        hint: 'Load the decide built-in (notre plugins enable decide), then continue the plan with plans.extend.',
       } satisfies ConditionOutcome
     const question = {
       question: `Is step "${input.step.key}" of the plan "${input.plan.definition.title}" done?`,
@@ -84,7 +84,7 @@ const judgeOutcome = (input: {
       Effect.succeed<ConditionOutcome>({
         _tag: 'Unavailable',
         reason: `the judge could not answer: ${describe(error)}`,
-        hint: 'A Judge step needs a model: set one with mao models use or agent-loop.defaultModel, then continue the plan with plans.extend.',
+        hint: 'A Judge step needs a model: set one with notre models use or agent-loop.defaultModel, then continue the plan with plans.extend.',
       }),
     ),
   )

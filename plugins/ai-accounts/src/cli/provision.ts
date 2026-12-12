@@ -11,7 +11,7 @@ import {
 } from '../provision-contracts.ts'
 
 /**
- * `mao accounts provision`: the five steps a person takes to put one of this installation's accounts on another machine it
+ * `notre accounts provision`: the five steps a person takes to put one of this installation's accounts on another machine it
  * enrolled, and to see or withdraw what was planned. The commands are thin on purpose — the decision, the credential
  * policy, the digest, the owner check and the agent refusal all live in `accounts.provision.*`, so the same refusal reads
  * the same from the CLI, the web UI and another machine. What this module owns is the person's words: a plan spelled as
@@ -30,7 +30,7 @@ const lifetime = (receipt: ProvisionReceipt) => `in ${minutes(receipt)}`
 
 /** The one line a person copies to approve exactly what they just read. */
 const approveLine = (receipt: { readonly receipt: string; readonly digest: string }) =>
-  `mao accounts provision approve ${receipt.receipt} --digest ${receipt.digest}`
+  `notre accounts provision approve ${receipt.receipt} --digest ${receipt.digest}`
 
 /** What a plan answers: the receipt, what it moves, where it lands, and the approval it waits for. */
 const planBlock = (receipt: ProvisionReceipt) => [
@@ -43,7 +43,7 @@ const planBlock = (receipt: ProvisionReceipt) => [
     { key: 'digest', value: receipt.digest },
     { key: 'policy', value: receipt.note },
   ]),
-  `approve it with \`${approveLine(receipt)}\`; nothing has left this machine until you do, and \`mao accounts provision revoke ${receipt.receipt} --confirm\` withdraws it.`,
+  `approve it with \`${approveLine(receipt)}\`; nothing has left this machine until you do, and \`notre accounts provision revoke ${receipt.receipt} --confirm\` withdraws it.`,
 ]
 
 const stateLine = (receipt: ProvisionReceipt) => {
@@ -54,8 +54,8 @@ const stateLine = (receipt: ProvisionReceipt) => {
 
 /** The next step after a state change, in the one command that takes it. */
 const nextAfter = (receipt: ProvisionReceipt) => {
-  if (receipt.state === 'approved') return `send it with \`mao accounts provision send ${receipt.receipt}\`.`
-  if (receipt.state === 'sent') return 'the machine it was sealed for opens it; read the arrival with `mao accounts provision list`.'
+  if (receipt.state === 'approved') return `send it with \`notre accounts provision send ${receipt.receipt}\`.`
+  if (receipt.state === 'sent') return 'the machine it was sealed for opens it; read the arrival with `notre accounts provision list`.'
   return undefined
 }
 
@@ -109,12 +109,12 @@ const plan = (options: {
     if (options.transfer === 'relay' && options.as !== undefined)
       return yield* failure(
         `a relayed sign-in lands nowhere, so --as ${options.as} has no secret store to name`,
-        'Drop `--as` (`mao accounts provision plan <account> --to <machine> --transfer relay`): the machine runs its provider’s CLI and signs in there itself.',
+        'Drop `--as` (`notre accounts provision plan <account> --to <machine> --transfer relay`): the machine runs its provider’s CLI and signs in there itself.',
       )
     if (options.transfer === 'sealed' && options.as === undefined)
       return yield* failure(
         'a copied key lands in the target secret store, so it needs the alias it lands under',
-        'Name it (`mao accounts provision plan <account> --to <machine> --as MISTRAL_API_KEY`): the target reads `secret:MISTRAL_API_KEY` from then on.',
+        'Name it (`notre accounts provision plan <account> --to <machine> --as MISTRAL_API_KEY`): the target reads `secret:MISTRAL_API_KEY` from then on.',
       )
     const target = { kind: 'device' as const, deviceId: options.to }
     // An omitted `--ttl` is not the same as a value: the plan then takes the contract's own default.
@@ -168,7 +168,7 @@ const send = (options: { readonly receipt: string }) =>
         Effect.catchTag('ProvisionFailure', error =>
           Effect.fail(
             error.reason === 'agent-refused'
-              ? failure(error.message, `${error.hint} The command is the person’s to run: \`mao accounts provision send ${options.receipt}\`.`)
+              ? failure(error.message, `${error.hint} The command is the person’s to run: \`notre accounts provision send ${options.receipt}\`.`)
               : failure(error.message, error.hint),
           ),
         ),
@@ -205,7 +205,7 @@ const list = (options: { readonly state: ProvisionReceipt['state'] | undefined; 
               subject: 'no provisioning receipts',
               scope: 'on this installation',
               next: {
-                command: 'mao accounts provision plan <account> --to <machine> --as <ALIAS>',
+                command: 'notre accounts provision plan <account> --to <machine> --as <ALIAS>',
                 why: 'you read the plan and its digest before anything leaves this machine',
               },
             }))
@@ -234,7 +234,10 @@ const revoke = (options: { readonly receipt: string; readonly confirm: boolean; 
             Effect.catchTag('ProvisionFailure', error =>
               Effect.fail(
                 error.reason === 'agent-refused'
-                  ? failure(error.message, `${error.hint} The command is the person’s to run: \`mao accounts provision revoke ${options.receipt} --confirm\`.`)
+                  ? failure(
+                      error.message,
+                      `${error.hint} The command is the person’s to run: \`notre accounts provision revoke ${options.receipt} --confirm\`.`,
+                    )
                   : failure(error.message, error.hint),
               ),
             ),
@@ -244,16 +247,16 @@ const revoke = (options: { readonly receipt: string; readonly confirm: boolean; 
     : Effect.fail(
         failure(
           `revoking ${options.receipt} withdraws an approval a person gave`,
-          `Run \`mao accounts provision revoke ${options.receipt} --confirm\`; the receipt keeps its record and its reason.`,
+          `Run \`notre accounts provision revoke ${options.receipt} --confirm\`; the receipt keeps its record and its reason.`,
         ),
       )
 
-const receiptArg = Schema.String.annotate({ description: 'Receipt id (`mao accounts provision list` prints it).' })
+const receiptArg = Schema.String.annotate({ description: 'Receipt id (`notre accounts provision list` prints it).' })
 
 export const planCommand = defineCliCommand({
-  args: Schema.Struct({ account: Schema.String.annotate({ description: 'Account id on this machine (`mao accounts list`).' }) }),
+  args: Schema.Struct({ account: Schema.String.annotate({ description: 'Account id on this machine (`notre accounts list`).' }) }),
   flags: Schema.Struct({
-    to: Schema.String.annotate({ description: 'The enrolled machine it goes to, as `mao devices list` prints its id.' }),
+    to: Schema.String.annotate({ description: 'The enrolled machine it goes to, as `notre devices list` prints its id.' }),
     as: Schema.optionalKey(Schema.String.annotate({ description: 'The secret store alias it lands under on that machine (`MISTRAL_API_KEY`).' })),
     transfer: Schema.optionalKey(
       Schema.Literals(['sealed', 'relay']).annotate({

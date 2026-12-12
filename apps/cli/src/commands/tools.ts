@@ -13,12 +13,12 @@ const JsonValue = Schema.fromJsonString(Schema.Json)
 /**
  * The operation ids `tools.list` lists: the one asked for, or every exposed id when `operations` is omitted. The contract
  * is read by `../exposed/manifest.ts` (`listedToolIds`) instead of here: the call goes through the caller, so a `--remote`
- * run asks the server, and `mao tool` stays a command rather than an MCP plugin module.
+ * run asks the server, and `notre tool` stays a command rather than an MCP plugin module.
  */
 const listedIds = exposedManifest.listedToolIds
 
 /**
- * The arguments of `mao tool`: one JSON object (or `-` for stdin), or httpie-style pairs generated from the tool's
+ * The arguments of `notre tool`: one JSON object (or `-` for stdin), or httpie-style pairs generated from the tool's
  * input schema: `key=value` is a string, `key:=<json>` a number, boolean, array or object.
  */
 const inputOf = (args: ReadonlyArray<string>) =>
@@ -50,7 +50,7 @@ const inputOf = (args: ReadonlyArray<string>) =>
   })
 
 /**
- * `mao tool <id> …`: calls an exposed tool; the kernel validates the input against the tool's schema. With `--remote` the
+ * `notre tool <id> …`: calls an exposed tool; the kernel validates the input against the tool's schema. With `--remote` the
  * catalog and the call are both the server's, so a tool it does not expose is refused here exactly as it is there.
  */
 const call = (options: { readonly tool: string; readonly args: ReadonlyArray<string>; readonly target: RemoteTarget }) =>
@@ -62,7 +62,7 @@ const call = (options: { readonly tool: string; readonly args: ReadonlyArray<str
         const close = closestIds(options.tool, yield* listedIds(caller))
         return yield* cliErrors.failure(
           `${options.tool} is not an exposed tool`,
-          `${close.length === 0 ? '' : `Did you mean ${close.join(', ')}? `}\`mao tools\` lists the exposed tools; \`mao ops run <id>\` calls any operation.`,
+          `${close.length === 0 ? '' : `Did you mean ${close.join(', ')}? `}\`notre tools\` lists the exposed tools; \`notre ops run <id>\` calls any operation.`,
           'not_found',
         )
       }

@@ -49,7 +49,7 @@ describe('account id slug', () => {
   it('falls back to the source id when the display name is a sentence about the account or names nothing', () => {
     assert.strictEqual(
       slugOf({
-        displayName: 'DSH account claude_work; Claude Code’s own login, adopted with `mao accounts adopt`',
+        displayName: 'DSH account claude_work; Claude Code’s own login, adopted with `notre accounts adopt`',
         source: 'claude-work',
         account: claude,
       }),

@@ -126,7 +126,7 @@ write or rename outside the workspace, and the recents store on the server (read
 ## 5. Built (2026-12-11)
 
 1. `plugins/tools-core/src/contracts.ts`: `fs.open` and `fs.browseRoots`, both `ownerOnly: true`, in `anyPathOperations`
-   (registered by `toolsCorePlugin` and `capability-builtins`, listed by `node tooling/plugin-contracts` for `mao ops`),
+   (registered by `toolsCorePlugin` and `capability-builtins`, listed by `node tooling/plugin-contracts` for `notre ops`),
    added to `uiOperations` in `packages/runtime/src/exposure.ts` and to no guest list; not in `toolOperations`, so no agent
    (a guest's included) gets them as tools.
 2. `plugins/tools-core/src/fs-tools.ts`: the implementation, one span per read (`file open`, `file browse roots`), the

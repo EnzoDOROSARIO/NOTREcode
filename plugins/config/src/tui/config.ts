@@ -43,7 +43,7 @@ const scopeOf = (setting: Provenance): FileScope | null => {
 
 /**
  * Why `u` cannot write the value on screen, and the one step that changes it instead. The source names itself: the
- * environment is the environment, a profile is a file to edit, a project that does not load is a `mao trust` away, and
+ * environment is the environment, a profile is a file to edit, a project that does not load is a `notre trust` away, and
  * none of them is reported as the others.
  */
 const uneditable = (setting: Provenance): string => {
@@ -53,8 +53,8 @@ const uneditable = (setting: Provenance): string => {
   // A profile or a thread layer holds it: both are changed where they are written, never from a list of files.
   if (owner !== undefined) return `${key} is set by the ${owner.source}${owner.location === null ? '' : ` (${owner.location})`}: change it there`
   const inactive = [...new Set(setting.layers.filter(layer => !layer.active).map(layer => layer.source))]
-  if (inactive.length > 0) return `${key} is set by a ${inactive.join(' and ')} that does not load here: \`mao trust\` loads it`
-  return `${key} is at its default: \`mao config set ${key} <value>\``
+  if (inactive.length > 0) return `${key} is set by a ${inactive.join(' and ')} that does not load here: \`notre trust\` loads it`
+  return `${key} is at its default: \`notre config set ${key} <value>\``
 }
 
 /** What a row's `u` takes: the file scope to unset, or the sentence that says why there is none. */
@@ -71,13 +71,13 @@ const rowOf = (entry: DiffEntry, plugin: string): ScreenRow => ({
   data: unsetData(entry),
 })
 
-/** Every setting that differs from its default, one section per plugin: the list `mao config diff` prints. */
+/** Every setting that differs from its default, one section per plugin: the list `notre config diff` prints. */
 const diffRows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const diff = ScreenSpecs.decode(configDiff.output, output)
   const rows = diff.groups.flatMap(group => group.settings.map(entry => rowOf(entry, group.plugin)))
   if (rows.length > 0) return rows
   // Nothing changed: one row says so and names the command that changes something, instead of an empty box.
-  return [{ key: '', label: 'Everything is at its default', detail: 'mao config set <key> <value>', section: '', data: {} }]
+  return [{ key: '', label: 'Everything is at its default', detail: 'notre config set <key> <value>', section: '', data: {} }]
 }
 
 /** The query's own rows: `config.search` with `modified`, so the filter never lists a setting nobody changed. */
@@ -112,7 +112,7 @@ const unsetInput = (row: ScreenRow): Schema.Json => {
 /**
  * Settings › Config for a terminal: what this installation changed away from the defaults, one row per setting grouped by
  * plugin, `/` narrowing the list through `config.search` and `u` — twice — putting the highlighted key back on its
- * default. It is the same read `mao config diff` prints and the same write `mao config unset` makes: no editor, and
+ * default. It is the same read `notre config diff` prints and the same write `notre config unset` makes: no editor, and
  * nothing a person cannot see first. `/config` and the palette's "Open Config" row open it.
  */
 const configScreen: ScreenSpec = {

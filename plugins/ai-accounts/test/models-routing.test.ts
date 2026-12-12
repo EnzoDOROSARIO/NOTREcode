@@ -151,7 +151,7 @@ describe('models.invoke through API-key accounts', () => {
     }),
   )
 
-  // `mao setup` boots ['sessions', 'ai-accounts'] with no models plugin: the routing contributions must skip, not fail the generation.
+  // `notre setup` boots ['sessions', 'ai-accounts'] with no models plugin: the routing contributions must skip, not fail the generation.
   it.effect('loads beside ai-accounts alone, contributing nothing when models is off', () =>
     Effect.gen(function* () {
       const { kernel } = yield* accountsKernel({ plugins: [aiAccountsModelsPlugin()] })
@@ -221,10 +221,10 @@ describe('models.invoke through API-key accounts', () => {
       assert.match(wrongProvider.message, /key-other/)
       const disabled = yield* refusal('key-off')
       assert.strictEqual(disabled.reason, 'missing-account')
-      assert.match(disabled.hint, /mao accounts enable key-off/)
+      assert.match(disabled.hint, /notre accounts enable key-off/)
       const signedOut = yield* refusal('key-out')
       assert.strictEqual(signedOut.reason, 'auth')
-      assert.match(signedOut.hint, /mao accounts login key-out/)
+      assert.match(signedOut.hint, /notre accounts login key-out/)
       // An id ai-accounts does not manage keeps the settings behaviour: no managed refusal, the provider's own message.
       const unmanaged = yield* refusal('settings-key')
       assert.strictEqual(unmanaged.reason, 'missing-account')

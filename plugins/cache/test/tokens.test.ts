@@ -17,8 +17,8 @@ describe('the cache route tokens', () => {
 
   it('names the two commands that give a writer a key of its own', () => {
     assert.strictEqual(cacheWriteTokenMissing.error, 'this installation configures no cache write token (cache.writeToken), so a fleet write cannot be cached')
-    assert.include(cacheWriteTokenMissing.hint, 'mao secrets set CACHE_WRITE_TOKEN', 'the command that stores a per-machine key')
-    assert.include(cacheWriteTokenMissing.hint, "mao config set cache.writeToken 'secret:CACHE_WRITE_TOKEN'", 'and the one that points the cache at it')
+    assert.include(cacheWriteTokenMissing.hint, 'notre secrets set CACHE_WRITE_TOKEN', 'the command that stores a per-machine key')
+    assert.include(cacheWriteTokenMissing.hint, "notre config set cache.writeToken 'secret:CACHE_WRITE_TOKEN'", 'and the one that points the cache at it')
     assert.notInclude(cacheWriteTokenMissing.hint, 'SERVER_OWNER', 'the owner credential is not offered as the fix')
     assert.notInclude(cacheWriteTokenMissing.hint, 'config edit', 'no JSON edit is asked for')
   })

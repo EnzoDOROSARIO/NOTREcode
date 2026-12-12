@@ -15,7 +15,7 @@ import type { RemoteTarget } from '../remote-flags.ts'
 const pluginHostProfile = { capabilities: [] as const, pluginLoad: 'once' as const }
 
 /**
- * The history entry a revert goes back to, as `mao plugins history` prints it (`#4`) or as its bare number (`4`).
+ * The history entry a revert goes back to, as `notre plugins history` prints it (`#4`) or as its bare number (`4`).
  * Anything else names the command that lists them: the argument used to be an integer, so the plugin id a person
  * reaches for first failed with the parse error rather than a sentence.
  */
@@ -26,7 +26,7 @@ const historyEntryId = (printed: string) =>
     if (Number.isSafeInteger(id) && id > 0) return id
     return yield* cliErrors.failure(
       `${printed} is not a history entry id`,
-      'Run `mao plugins history` and pass the number it prints beside the version: `#4` or `4`.',
+      'Run `notre plugins history` and pass the number it prints beside the version: `#4` or `4`.',
       'invalid_value',
     )
   })

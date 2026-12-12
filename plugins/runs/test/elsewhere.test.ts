@@ -32,15 +32,15 @@ const serversAnswer = {
 const workersAnswer = [{ id: 'builder', cpus: 8, slots: 4, tools: ['node'], platform: 'linux', cachedBlobs: 0, labels: [], outstanding: 2, draining: false }]
 
 /** The owner-keyed resources the cache holds: two shared threads, and one row a team feed listed. */
-const activeShare = 'mao://z6drunning/thread/active'
-const idleShare = 'mao://z6drdle/thread/idle'
-const feedShare = 'mao://z6dteam/thread/feed'
-const refusedShare = 'mao://z6drefused/thread/refused'
-const unreachableShare = 'mao://z6dunreachable/thread/unreachable'
-const hungShare = 'mao://z6dhung/thread/hung'
+const activeShare = 'notre://z6drunning/thread/active'
+const idleShare = 'notre://z6drdle/thread/idle'
+const feedShare = 'notre://z6dteam/thread/feed'
+const refusedShare = 'notre://z6drefused/thread/refused'
+const unreachableShare = 'notre://z6dunreachable/thread/unreachable'
+const hungShare = 'notre://z6dhung/thread/hung'
 /** Two granted threads whose peer lists a run state this check never asked for: a settled one, and one no lifecycle has. */
-const settledShare = 'mao://z6dsettled/thread/settled'
-const futureShare = 'mao://z6dfuture/thread/future'
+const settledShare = 'notre://z6dsettled/thread/settled'
+const futureShare = 'notre://z6dfuture/thread/future'
 
 /**
  * What `federation.remoteThreads.cached` answers here: the rows this installation already holds. Two are shared with
@@ -64,7 +64,7 @@ const probeHost = 'did:key:z6dhost'
 const targets = [
   ...cacheRows.filter(row => row.team === null).map(row => (row.resource === activeShare || row.resource === hungShare ? { ...row, host: probeHost } : row)),
   {
-    resource: 'mao://z6duncached/thread/uncached',
+    resource: 'notre://z6duncached/thread/uncached',
     owner: 'did:key:z6duncached',
     title: 'never cached',
     fetchedAt: 7_000,
@@ -119,9 +119,9 @@ const peersCall = defineOperation({
 })
 
 /** The uncached target's resource, and the two resources the schedule test gives a host window to. */
-const uncachedShare = 'mao://z6duncached/thread/uncached'
-const slowShare = 'mao://z6dslow/thread/slow'
-const fastShare = 'mao://z6dfast/thread/fast'
+const uncachedShare = 'notre://z6duncached/thread/uncached'
+const slowShare = 'notre://z6dslow/thread/slow'
+const fastShare = 'notre://z6dfast/thread/fast'
 
 /** One `peers.call` a probe made, as the fixture saw it. */
 interface PeerCall {
@@ -436,11 +436,11 @@ describe('runs.elsewhere', () => {
             [`shared:did:key:z6drdle:${idleShare}`]: { state: 'idle' },
             [`shared:did:key:z6drefused:${refusedShare}`]: {
               state: 'refused',
-              hint: 'the peer refused this installation’s grant on this thread: `mao sharing list` names what it still holds',
+              hint: 'the peer refused this installation’s grant on this thread: `notre sharing list` names what it still holds',
             },
             [`shared:did:key:z6dunreachable:${unreachableShare}`]: {
               state: 'unreachable',
-              hint: 'the peer did not answer: check it is running `mao serve` and reachable from here',
+              hint: 'the peer did not answer: check it is running `notre serve` and reachable from here',
             },
             [`shared:did:key:z6dhung:${hungShare}`]: {
               state: 'pending',
@@ -650,7 +650,7 @@ describe('one report from every source', () => {
               id: 'server:linux',
               kind: 'server',
               label: 'linux',
-              detail: 'paired server · mao servers list',
+              detail: 'paired server · notre servers list',
               state: 'running',
               hint: null,
               thread: null,

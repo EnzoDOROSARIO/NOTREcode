@@ -61,7 +61,7 @@ const suspectsOf = (input: {
     }),
   )
 
-/** The operation ids the generated SDK table lists: what `mao ops list` exposes on main. */
+/** The operation ids the generated SDK table lists: what `notre ops list` exposes on main. */
 const operationsOf = (generated: string): ReadonlySet<string> => new Set([...generated.matchAll(/^\s+"([^"]+)",$/gmu)].map(match => match[1] ?? ''))
 
 interface DuplicateId {

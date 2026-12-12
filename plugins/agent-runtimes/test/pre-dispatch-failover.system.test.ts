@@ -53,7 +53,7 @@ const accountsOnHosts = (input: {
               return yield* new ExternalAccountUnavailable({
                 agent: request.agent,
                 message: `no account left for this turn: every one of ${hosts.map(entry => entry.account).join(', ')} is excluded`,
-                hint: 'Connect the worker holding one (`mao worker join <url> --token <token>`), or add an account on this machine (accounts.add).',
+                hint: 'Connect the worker holding one (`notre worker join <url> --token <token>`), or add an account on this machine (accounts.add).',
               })
             yield* Ref.update(input.leases, leased => [...leased, holder.account])
             return holder.host === 'local'

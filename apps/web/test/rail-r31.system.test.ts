@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { maoCli, openSession, platform, pressKey, fill, seeAttached, seeGone, seeVisible, type Viewport } from './dev-session.ts'
+import { notreCli, openSession, platform, pressKey, fill, seeAttached, seeGone, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * Rail round 31 (owner, 2026-12-05): the rail's icons as dense as DSH's and VS Code's activity bar, desktop and phone
@@ -65,7 +65,7 @@ describe('rail round 31', () => {
           yield* paths.shoot(page, 'rail-r31/desktop-01-rail.png')
 
           // Traces' plugin turned off: its view leaves the rail; Organize rail greys it with the reason and a Remove.
-          yield* maoCli(home, ['plugins', 'disable', 'tracing'])
+          yield* notreCli(home, ['plugins', 'disable', 'tracing'])
           yield* seeGone(page, `${railItems}[data-tip="Traces"]`)
           yield* organize(page)
           const gone = '[data-rail-organize="left"] [data-rail-row][data-unavailable]'

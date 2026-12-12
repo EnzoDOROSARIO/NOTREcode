@@ -15,7 +15,7 @@ export type KeepAwakeExposureEntry = {
 }
 
 /**
- * `mao keep-awake status`: the inhibitor this machine holds and the work holding it. A status line when nothing holds
+ * `notre keep-awake status`: the inhibitor this machine holds and the work holding it. A status line when nothing holds
  * it, one row per holder otherwise, oldest first.
  */
 export const keepAwakeExposureEntries = [
@@ -37,7 +37,10 @@ export const keepAwakeExposureEntries = [
           lines: ['{label}: {operation}[[ {subject}]]', { status: '  holding since {since|time}' }],
           empty: 'nothing holds it: no run, fleet command or test run is in flight here',
         },
-        { when: '{holders|count|map:0=1,*=}', lines: ['next: mao chat holds it for the length of a turn; mao keep-awake --json has the machine’s own state'] },
+        {
+          when: '{holders|count|map:0=1,*=}',
+          lines: ['next: notre chat holds it for the length of a turn; notre keep-awake --json has the machine’s own state'],
+        },
       ],
     },
   },

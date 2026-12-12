@@ -3,7 +3,7 @@ import { TweetContextConfig } from './config.ts'
 /**
  * The `tweet-context` built-in entry, as data (see `@maocode/drop/builtin`): the runtime builds the registry entry from
  * it, so this module imports no runtime code. Off by default: its two tools would sit in every agent's tool list, and
- * `tweets.context` sends post ids to a third party (FxEmbed). `mao plugins enable tweet-context` turns it on.
+ * `tweets.context` sends post ids to a third party (FxEmbed). `notre plugins enable tweet-context` turns it on.
  */
 export const tweetContextBuiltin = {
   id: 'tweet-context',

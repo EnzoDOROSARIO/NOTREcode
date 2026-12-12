@@ -6,69 +6,69 @@ import { recordOutput, runCliIn, scratch } from './harness.ts'
 
 describe('self-improve: a built-in, on by default, recording only', () => {
   it.live(
-    'records friction on a fresh home, renders it as text, and `mao plugins disable/enable self-improve` switch it',
+    'records friction on a fresh home, renders it as text, and `notre plugins disable/enable self-improve` switch it',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
-        // Dogfooding F4: `mao plugins enable self-improve` answered "no plugin named self-improve".
-        const listed = yield* mao('plugins', 'list')
+        // Dogfooding F4: `notre plugins enable self-improve` answered "no plugin named self-improve".
+        const listed = yield* notre('plugins', 'list')
         assert.match(listed.stdout, /self-improve/u)
 
         // A mutation that fails is friction; the same miss from a query (`runs show`) is a lookup, not recorded. `runs reject`
         // is the generated verb, so the miss reaches the mutation (`runs approve` reads the run first, a query).
-        assert.isFalse((yield* mao('runs', 'reject', 'no-such-run')).success)
-        assert.isFalse((yield* mao('runs', 'show', 'no-such-run')).success)
-        const signals = yield* mao('improve', 'signals')
+        assert.isFalse((yield* notre('runs', 'reject', 'no-such-run')).success)
+        assert.isFalse((yield* notre('runs', 'show', 'no-such-run')).success)
+        const signals = yield* notre('improve', 'signals')
         assert.isTrue(signals.success, signals.output)
         assert.match(signals.stdout, /^HITS\s+THREADS\s+RECURRING\s+KEY$/mu)
         assert.match(signals.stdout, /^1\s+1\s+-\s+failure:runs\.reject:\w+$/mu)
         assert.notInclude(signals.stdout, 'runs.get')
-        yield* recordOutput({ name: 'improve-signals', command: 'mao improve signals', text: signals.output, replace: [] })
+        yield* recordOutput({ name: 'improve-signals', command: 'notre improve signals', text: signals.output, replace: [] })
 
         // No model review by default: nothing recurs yet, and the review says why instead of an empty list.
-        const review = yield* mao('improve', 'review')
+        const review = yield* notre('improve', 'review')
         assert.isTrue(review.success, review.output)
         assert.include(review.stdout, 'no proposals')
         assert.include(review.stderr, 'warning: no signal is recurring yet: 1 key(s)')
-        yield* recordOutput({ name: 'improve-review', command: 'mao improve review', text: review.output, replace: [] })
+        yield* recordOutput({ name: 'improve-review', command: 'notre improve review', text: review.output, replace: [] })
 
         // The loop runs on a trigger only when a person enables it: a fire records why it skipped instead of spending.
-        const retro = yield* mao('improve', 'retro')
+        const retro = yield* notre('improve', 'retro')
         assert.isTrue(retro.success, retro.output)
         assert.include(retro.stdout, 'skipped')
         assert.include(retro.stderr, 'retro.enabled')
-        yield* recordOutput({ name: 'improve-retro', command: 'mao improve retro', text: retro.output, replace: [] })
-        const retros = yield* mao('improve', 'retros')
+        yield* recordOutput({ name: 'improve-retro', command: 'notre improve retro', text: retro.output, replace: [] })
+        const retros = yield* notre('improve', 'retros')
         assert.isTrue(retros.success, retros.output)
         assert.match(retros.stdout, /^AT\s+OUTCOME\s+PROPOSALS\s+MODEL\s+REASON$/mu)
         // REASON is prose in a bounded table: at the 80 columns a pipe has, it ends in `…`, and `--json` carries the
         // whole sentence for a reader or a script that needs the setting name in it.
         assert.match(retros.stdout, /skipped\s+0\s+-\s+the loop runs on a trigger/u)
         for (const line of retros.stdout.split('\n')) assert.isAtMost(presentation.cellWidth(line), 80, line)
-        const retrosJson = yield* mao('improve', 'retros', '--json')
+        const retrosJson = yield* notre('improve', 'retros', '--json')
         assert.isTrue(retrosJson.success, retrosJson.output)
         assert.include(retrosJson.stdout, 'the loop runs on a trigger only when retro.enabled is set')
-        yield* recordOutput({ name: 'improve-retros', command: 'mao improve retros', text: retros.output, replace: [] })
+        yield* recordOutput({ name: 'improve-retros', command: 'notre improve retros', text: retros.output, replace: [] })
 
-        const disabled = yield* mao('plugins', 'disable', 'self-improve')
+        const disabled = yield* notre('plugins', 'disable', 'self-improve')
         assert.isTrue(disabled.success, disabled.output)
-        assert.isFalse((yield* mao('improve', 'signals')).success, 'disabled: its commands are gone')
-        const enabled = yield* mao('plugins', 'enable', 'self-improve')
+        assert.isFalse((yield* notre('improve', 'signals')).success, 'disabled: its commands are gone')
+        const enabled = yield* notre('plugins', 'enable', 'self-improve')
         assert.isTrue(enabled.success, enabled.output)
-        assert.isTrue((yield* mao('improve', 'signals')).success)
+        assert.isTrue((yield* notre('improve', 'signals')).success)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // About ten in-process boots of the full CLI profile on a temp home.
     30_000,
   )
 
-  it.live('`mao accounts list` prints a table, not JSON (dogfooding F19)', () =>
+  it.live('`notre accounts list` prints a table, not JSON (dogfooding F19)', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['accounts', 'list'] })
       assert.isTrue(listed.success, listed.output)
-      assert.include(listed.stdout, 'no accounts; `mao setup` adopts the CLI logins it finds')
+      assert.include(listed.stdout, 'no accounts; `notre setup` adopts the CLI logins it finds')
       assert.notInclude(listed.stdout, '[]')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

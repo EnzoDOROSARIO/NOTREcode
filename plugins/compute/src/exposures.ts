@@ -26,7 +26,7 @@ const machineColumns: Exposure = {
       { label: 'labels', value: '{spec.labels|join:,|default:-}' },
       { label: 'cost', value: '{costMicros|dollars}' },
     ],
-    empty: 'no machines; `mao compute provision --provider local` starts one',
+    empty: 'no machines; `notre compute provision --provider local` starts one',
   },
 }
 
@@ -41,11 +41,11 @@ const machineText = (title: string): RenderSpec => ({
     '[[warning: {isolation.warning}]]',
     '[[labels {spec.labels|join:,}]]',
     'cost {costMicros|dollars} at {costMicrosPerHour|dollars}/h, idle TTL {idleTtlMs} ms',
-    { status: '[[provisioning run {runId} (mao runs timeline {runId})]]' },
+    { status: '[[provisioning run {runId} (notre runs timeline {runId})]]' },
   ],
 })
 
-/** Every channel: agent tool, MCP tool, generated `mao` command and palette action, each with its text rendering. */
+/** Every channel: agent tool, MCP tool, generated `notre` command and palette action, each with its text rendering. */
 export const computeExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
@@ -60,7 +60,7 @@ export const computeExposures: ReadonlyArray<Exposure> = [
         { label: 'can', value: '{capabilities|join:,|default:-}' },
         { label: 'hint', value: '{hint|default:}' },
       ],
-      empty: 'no compute provider is enabled; `mao help compute` names the adapters',
+      empty: 'no compute provider is enabled; `notre help compute` names the adapters',
     },
   },
   { _tag: 'Tool', operation: computeProvision.id, render: machineText('provisioned') },
@@ -79,7 +79,7 @@ export const computeExposures: ReadonlyArray<Exposure> = [
         { label: 'isolation', value: '{isolation.kind|default:-}' },
         { label: 'worker', value: '{workerId|default:-}' },
       ],
-      empty: 'no copies were made; `mao compute fork <machine>` makes one',
+      empty: 'no copies were made; `notre compute fork <machine>` makes one',
     },
   },
   { _tag: 'Internal', operation: computeAdapterCreate.id, reason: 'adapter seam: compute.provision calls it inside its durable run' },
@@ -93,7 +93,7 @@ export const computeExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: computeAdapterFork.id, reason: "adapter seam: compute.fork calls it inside each copy's durable run" },
 ]
 
-/** The text rendering a channel uses for a compute operation's output (the hand-written `mao compute` commands too). */
+/** The text rendering a channel uses for a compute operation's output (the hand-written `notre compute` commands too). */
 export const computeRender = (operation: string): RenderSpec | undefined => {
   const entry = computeExposures.find(exposure => exposure._tag === 'Tool' && exposure.operation === operation)
   return entry?._tag === 'Tool' ? entry.render : undefined

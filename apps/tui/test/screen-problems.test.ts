@@ -207,7 +207,7 @@ describe('the problems screen', () => {
         // A key on that row refuses in a sentence instead of reading a file nothing named.
         yield* term.press('return')
         const refused = yield* frameMatching(frames, seen => seen.text.includes('nothing to read yet'), 'the refusal')
-        assert.include(refused.text, 'mao code diagnostics', 'the refusal names the next step')
+        assert.include(refused.text, 'notre code diagnostics', 'the refusal names the next step')
         yield* snapshot('problems-empty-key', refused)
 
         yield* term.press('escape', 'ctrl+q')

@@ -518,7 +518,7 @@ describe.concurrent('the official CLI lanes a fleet worker qualifies', () => {
               const reason = turn.detail.reason ?? ''
               assert.include(reason, 'cannot ask you about a call from a worker')
               assert.include(reason, 'lives on w1')
-              assert.include(reason, 'mao accounts', 'the recovery path names the command that adds a local account')
+              assert.include(reason, 'notre accounts', 'the recovery path names the command that adds a local account')
               assert.isFalse(yield* fs.exists(record), 'no codex process started for the refused turn')
             }).pipe(Effect.ensuring(Fiber.interrupt(worker.fiber)))
           }),

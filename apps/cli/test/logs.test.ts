@@ -7,7 +7,7 @@ import { bufferedOutput, Output, type OutputShape } from '../src/output.ts'
 import { scratch } from './harness.ts'
 
 /**
- * `mao logs` (plans/activity-log.md chunk E): this home's shared server log, redacted and filtered, with `-f` following
+ * `notre logs` (plans/activity-log.md chunk E): this home's shared server log, redacted and filtered, with `-f` following
  * what the daemon appends. The slot is one this test writes itself, so nothing is spawned and the clock is the test's
  * own: no sleeps, no wall-clock assertions.
  */
@@ -46,7 +46,7 @@ const writeSlot = (home: string, fixture: SlotFixture) =>
     return file
   })
 
-/** The layer a `mao logs` run reads: the scratch home as this invocation's home, and an output sink the test keeps. */
+/** The layer a `notre logs` run reads: the scratch home as this invocation's home, and an output sink the test keeps. */
 const homeLayer = (options: { readonly home: string; readonly project: string }) =>
   Layer.mergeAll(
     NodeServices.layer,
@@ -67,7 +67,7 @@ const run = (options: { readonly home: string; readonly project: string; readonl
 const live = (name: string, test: () => Effect.Effect<void, unknown, Scope.Scope | FileSystem.FileSystem | Path.Path>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
 
-describe('mao logs: the shared server log', () => {
+describe('notre logs: the shared server log', () => {
   live(
     'prints the tail redacted, including a secret-looking value the daemon wrote',
     () =>
@@ -110,7 +110,7 @@ describe('mao logs: the shared server log', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        // Two slots of one home: `mao logs` reads the newest start, so the other one's log is a source it skipped.
+        // Two slots of one home: `notre logs` reads the newest start, so the other one's log is a source it skipped.
         const file = yield* writeSlot(dirs.home, { lines: ['level=info ready', 'level=warn slow'], startedAt: 1_700_000_000_200 })
         yield* writeSlot(dirs.home, { build: 'source-old', lines: ['level=info old build'], startedAt: 1_700_000_000_100 })
         const result = yield* run({ home: dirs.home, project: dirs.project })
@@ -121,7 +121,7 @@ describe('mao logs: the shared server log', () => {
         assert.isAbove(counts, -1, 'the aggregate comes before the rows')
         assert.isAbove(result.stderr.indexOf(file), counts, 'the exact file link follows the counts')
         assert.include(result.stderr, '1 older shared server slot not read', 'the skipped source is named')
-        assert.include(result.stderr, 'mao server status', 'and the command that lists the rest')
+        assert.include(result.stderr, 'notre server status', 'and the command that lists the rest')
       }),
     15_000,
   )
@@ -151,7 +151,7 @@ describe('mao logs: the shared server log', () => {
         const result = yield* run({ home: dirs.home, project: dirs.project })
         assert.isTrue(result.exit._tag === 'Success')
         assert.include(result.stderr, 'the log is empty so far')
-        assert.include(result.stderr, 'mao logs -f')
+        assert.include(result.stderr, 'notre logs -f')
       }),
     15_000,
   )
@@ -165,7 +165,7 @@ describe('mao logs: the shared server log', () => {
         assert.isTrue(result.exit._tag === 'Success', 'nothing is broken: no server has started in this home yet')
         assert.include(result.stdout, 'No shared server')
         // The hint is a diagnostic line: it goes to stderr, so a script never reads it as the command's answer.
-        assert.include(result.stderr, 'mao server status')
+        assert.include(result.stderr, 'notre server status')
       }),
     15_000,
   )
@@ -235,7 +235,7 @@ describe('mao logs: the shared server log', () => {
       )
       assert.strictEqual(error._tag, 'CliFailure')
       if (error._tag !== 'CliFailure') return
-      assert.include(error.hint, 'mao logs <name> --remote')
+      assert.include(error.hint, 'notre logs <name> --remote')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

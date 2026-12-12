@@ -36,7 +36,7 @@ const start = (name: string, options: SecretSharingPluginOptions = {}, env: Reco
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: `mao-secret-sharing-${name}-` })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: `notre-secret-sharing-${name}-` })
     return yield* startInstallation({ databasePath: path.join(directory, `${name}.sqlite`), plugins: [withSecrets(options, env)] })
   })
 
@@ -141,7 +141,7 @@ describe('secret sharing between two machines', () => {
           if (refused._tag !== 'SharingFailure') return assert.fail(refused._tag)
           assert.strictEqual(refused.reason, 'owner-refused')
           assert.include(refused.message, 'no active grant for DISCORD_TOKEN in scope fleet')
-          assert.include(refused.hint, 'mao secrets grants propose DISCORD_TOKEN')
+          assert.include(refused.hint, 'notre secrets grants propose DISCORD_TOKEN')
           const audit = yield* store.kernel.invoke(secretsAudit, {}).pipe(withInvocation(owner))
           assert.deepStrictEqual(
             audit.entries.map(entry => [entry.scope, entry.outcome, entry.reason]),

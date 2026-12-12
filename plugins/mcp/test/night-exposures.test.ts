@@ -1,7 +1,7 @@
 /**
  * Night-review N4: three user-facing queries shipped with no exposure entry, so they reached no channel at all, and the
- * watchtower README documented `mao op run watchtower.runs` as the workaround. One exposure entry is what a generated
- * `mao` command, an MCP tool, an agent tool and a palette action all come from (golden rule 3), so this test reads the
+ * watchtower README documented `notre op run watchtower.runs` as the workaround. One exposure entry is what a generated
+ * `notre` command, an MCP tool, an agent tool and a palette action all come from (golden rule 3), so this test reads the
  * merged built-in exposure list the way `tools.list` does and names the four operations with their channel.
  */
 import { assert, describe, it } from '@effect/vitest'
@@ -21,7 +21,7 @@ const toolOf = (operation: string) => entriesOf(operation).flatMap(each => (each
 const commandOf = (operation: string) => {
   const [entry] = toolOf(operation)
   assert.isDefined(entry)
-  return `mao ${(entry.cli?.path ?? operation.split('.').map(kebab)).join(' ')}`
+  return `notre ${(entry.cli?.path ?? operation.split('.').map(kebab)).join(' ')}`
 }
 
 describe('the night-review operations reach a channel', () => {
@@ -44,10 +44,10 @@ describe('the night-review operations reach a channel', () => {
   })
 
   it('spells each tool command, with the arguments and the render its siblings have', () => {
-    assert.strictEqual(commandOf('runs.simulate'), 'mao runs simulate')
+    assert.strictEqual(commandOf('runs.simulate'), 'notre runs simulate')
     assert.deepStrictEqual(toolOf('runs.simulate')[0]?.cli?.positional, ['workflow', 'seed'])
 
-    assert.strictEqual(commandOf('watchtower.runs'), 'mao watchtower runs')
+    assert.strictEqual(commandOf('watchtower.runs'), 'notre watchtower runs')
     const runs = toolOf('watchtower.runs')[0]
     assert.strictEqual(runs?.render?._tag, 'Table')
     assert.deepStrictEqual(runs?.render?._tag === 'Table' ? runs.render.columns.map(column => column.label) : undefined, [
@@ -58,7 +58,7 @@ describe('the night-review operations reach a channel', () => {
       'ERROR',
     ])
 
-    assert.strictEqual(commandOf('federation.remoteThreads.cached'), 'mao federation threads cached')
+    assert.strictEqual(commandOf('federation.remoteThreads.cached'), 'notre federation threads cached')
     assert.deepStrictEqual(toolOf('federation.remoteThreads.cached')[0]?.cli?.path, ['federation', 'threads', 'cached'])
   })
 

@@ -254,21 +254,21 @@ const readPacket = Effect.fn('packet read')(function* (file: string) {
     Effect.mapError(error =>
       packetRefused(
         `The packet at ${file} is not a preview packet: ${error.message}`,
-        'Print it with `mao plans preview-orders … --json` and pass that file unchanged.',
+        'Print it with `notre plans preview-orders … --json` and pass that file unchanged.',
       ),
     ),
   )
   if (packet.count !== packet.orders.length)
     return yield* packetRefused(
       `The packet at ${file} counts ${packet.count} orders but carries ${packet.orders.length}`,
-      'Re-print the batch with `mao plans preview-orders`: a packet whose count and orders disagree is not the preview’s.',
+      'Re-print the batch with `notre plans preview-orders`: a packet whose count and orders disagree is not the preview’s.',
     )
   const digest = yield* Digest.Digest
   const computed = yield* digest.digestHex(Digest.sha256, encoder.encode(canonicalTextOf(packet)))
   if (computed !== packet.digest)
     return yield* packetRefused(
       `The packet at ${file} does not match its digest: expected ${computed}, found ${packet.digest}`,
-      'Re-print the batch with `mao plans preview-orders` and hand over that file: a hand-edited packet is not the preview’s.',
+      'Re-print the batch with `notre plans preview-orders` and hand over that file: a hand-edited packet is not the preview’s.',
     )
   return packet
 })
@@ -295,7 +295,7 @@ const workspaceRoot = Effect.fn('workspace root')(function* (workspace: string) 
   return yield* answerOf(
     answer,
     `${workspace} is not a JJ workspace`,
-    'Pass the directory of a JJ workspace (a clone or a thread workspace), or create one with `mao workspaces create`.',
+    'Pass the directory of a JJ workspace (a clone or a thread workspace), or create one with `notre workspaces create`.',
   )
 })
 

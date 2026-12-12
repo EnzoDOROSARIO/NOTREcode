@@ -100,8 +100,8 @@ describe('toolkit.describe', () => {
           assert.isNull(report.mcp)
           assert.isNull(report.memory)
           const mcp = report.gaps.find(gap => gap.part === 'mcp')
-          assert.include(mcp?.hint, 'mao plugins enable mcp')
-          assert.include(report.gaps.find(gap => gap.part === 'memory')?.hint, 'mao plugins enable memory')
+          assert.include(mcp?.hint, 'notre plugins enable mcp')
+          assert.include(report.gaps.find(gap => gap.part === 'memory')?.hint, 'notre plugins enable memory')
           assert.isTrue(report.tools.some(tool => tool.name === 'fs_read'))
         }),
       )

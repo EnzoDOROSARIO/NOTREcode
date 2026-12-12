@@ -258,7 +258,7 @@ export const layoutPlugin = (options: LayoutOptions = {}) =>
               if (row === undefined)
                 return yield* new LayoutPresetMissing({
                   message: `no layout preset is named ${input.name}`,
-                  hint: 'List the saved presets with `mao docklayout presets list`, or save the current layout under this name first.',
+                  hint: 'List the saved presets with `notre docklayout presets list`, or save the current layout under this name first.',
                 })
               const document = yield* readDocument(row.document).pipe(Effect.mapError(storageFailure))
               return { name: row.name, document, updatedAt: row.updated_at }
@@ -290,7 +290,7 @@ export const layoutPlugin = (options: LayoutOptions = {}) =>
               if (row === undefined)
                 return yield* new LayoutPresetMissing({
                   message: `no layout preset is named ${input.name}`,
-                  hint: 'List the saved presets with `mao docklayout presets list`, or save the current layout under this name first.',
+                  hint: 'List the saved presets with `notre docklayout presets list`, or save the current layout under this name first.',
                 })
               const device = input.device ?? (yield* savedLayout(undefined)).device
               const updatedAt = yield* Clock.currentTimeMillis

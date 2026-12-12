@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import type { Page } from '@playwright/test'
-import { count, engine, fill, maoCli, openSession, platform, press, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { count, engine, fill, notreCli, openSession, platform, press, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * AT4 (plans/17): the clipboard tests above paste a synthetic `ClipboardEvent`, so they prove the handler and not the
@@ -93,7 +93,7 @@ describe('web: an image pasted from the real clipboard', () => {
           const { paths, home, open, pageErrors } = yield* openSession(script, {
             env: { NOTRECODE_WEB_PLUGINS: `${import.meta.dirname}/fixtures/g2-held-tool.ts`, NOTRECODE_G2_GATE: gate },
           })
-          yield* maoCli(home, ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['g2.hold'] }])])
+          yield* notreCli(home, ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['g2.hold'] }])])
           for (const viewport of viewports) {
             if (yield* fs.exists(gate)) yield* fs.remove(gate)
             const page = yield* open(viewport)

@@ -15,7 +15,7 @@ const coreReadTools: ReadonlyArray<string> = ['fs.read', 'fs.glob', 'fs.grep']
 
 /**
  * The dev app's one agent: the demo tools always offered (and, with `--core-tools`, the read-only file tools), plus the
- * catalog `mao serve`'s default agent has, behind `tools_search`. Naming `tools` alone leaves an agent with no catalog,
+ * catalog `notre serve`'s default agent has, behind `tools_search`. Naming `tools` alone leaves an agent with no catalog,
  * so a scratch instance could never show a plugin's tool call (a whiteboard drawing) the way a real server does.
  */
 export const devAgent = (coreTools: boolean) => ({
@@ -35,7 +35,7 @@ export interface WebProfileOptions {
 }
 
 /**
- * The capabilities the dev app turns on: the ones every server profile does (`mao serve`'s, so the CLI and a scratch
+ * The capabilities the dev app turns on: the ones every server profile does (`notre serve`'s, so the CLI and a scratch
  * page agree on what is enabled), plus the page's own: Settings › Past sessions reads and imports the other harnesses'
  * sessions through `sessions.*`, and Settings › AI accounts calls `ai-accounts.*`. A project is required by the entries
  * that read one, so a run without `--project` loads the rest only.

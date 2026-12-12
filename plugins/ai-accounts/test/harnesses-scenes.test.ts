@@ -70,7 +70,7 @@ describe('Harnesses scenes', () => {
     for (const scene of ['ai-accounts-error-harnesses', 'ai-accounts-phone-harnesses']) {
       const reply = fixtureOf(scene, 'harness.updatePlan')
       assert.isFalse(reply.ok)
-      if (!reply.ok) assert.include(reply.error, '`mao harness grant --recipient web-dev --yes`')
+      if (!reply.ok) assert.include(reply.error, '`notre harness grant --recipient web-dev --yes`')
     }
   })
 

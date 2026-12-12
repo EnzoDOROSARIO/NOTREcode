@@ -24,7 +24,7 @@ const SnapshotMessage = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLe
  */
 const Trailers = Schema.optionalKey(Schema.Array(Trailer).check(Schema.isMaxLength(16))).annotate({
   description:
-    'Git-style trailers to append to the commit description, for example `[{ key: "Maocode-Thread", value: "mao://k/thread/t" }]`. Idempotent: a trailer already present is replaced, never duplicated.',
+    'Git-style trailers to append to the commit description, for example `[{ key: "Maocode-Thread", value: "notre://k/thread/t" }]`. Idempotent: a trailer already present is replaced, never duplicated.',
 })
 
 /** The version control system of one member repository. */
@@ -896,7 +896,7 @@ export const workspacesLanding = defineOperation({
   description:
     'Every thread workspace, grouped by project, with what landing it needs: pending revisions, how far its base moved ahead, and one state (needs-you, ready, blocked, stale, clean) with the reason, plus each project’s counts. Projects that wait on the person come first. `activity` is `unknown` when no runs or questions plugin answered, so a working thread may read as ready. Read-only.',
   input: Schema.Struct({
-    project: Schema.optionalKey(Schema.String).annotate({ description: 'Only this project (its absolute path, as `mao workspaces list` prints it).' }),
+    project: Schema.optionalKey(Schema.String).annotate({ description: 'Only this project (its absolute path, as `notre workspaces list` prints it).' }),
     staleAfterDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 365 }))).annotate({
       description: 'Days without a change after which work the base moved past is stale; 0 turns the rule off. Default 7.',
     }),
@@ -935,7 +935,7 @@ export const workspacesAutoLand = defineOperation({
   kind: 'mutation',
   description: `Turns a project's Auto on or off: on, each of its thread workspaces lands on its base by itself through \`workspaces.integrate\` when an agent's turn ends with the project checks passed on that revision and the workspace is ready (described, conflict-free, no question waiting). A workspace whose checks failed or did not run never lands; each landing leaves an inbox entry with how to take it back. Off by default. ${mutates}`,
   input: Schema.Struct({
-    project: Schema.String.annotate({ description: 'The project (its absolute path, as `mao workspaces list` prints it).' }),
+    project: Schema.String.annotate({ description: 'The project (its absolute path, as `notre workspaces list` prints it).' }),
     enabled: Schema.Boolean,
   }),
   output: Schema.Struct({ project: Schema.String, enabled: Schema.Boolean }),

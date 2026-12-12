@@ -29,8 +29,8 @@ import { frameMatching } from './screen-frames.ts'
 const key = (id: string): Msg => ({ _tag: 'Input', event: { _tag: 'Key', key: { id, text: '' } } })
 const char = (text: string): Msg => ({ _tag: 'Input', event: { _tag: 'Key', key: { id: 'char', text } } })
 
-const teamId = 'mao://z6Mkowner/team/t1'
-const threadResource = 'mao://z6Mkowner/thread/t-1'
+const teamId = 'notre://z6Mkowner/team/t1'
+const threadResource = 'notre://z6Mkowner/thread/t-1'
 
 const tool = (operation: string) => ({
   operation,
@@ -135,7 +135,7 @@ describe('the team screen', () => {
       Slash.rows({ ...model(options), channel: options.channel ?? 'local', place: options.channel ?? 'local', composer: { text: '/', caret: 1 } }).map(
         row => row.name,
       )
-    // A local install runs the same plugins as `mao team`, so the command is there even when the built-in is off: the
+    // A local install runs the same plugins as `notre team`, so the command is there even when the built-in is off: the
     // screen says how to turn it on instead of the command list saying `nothing matches`.
     assert.include(names({ exposed: false }), 'team')
     assert.include(names({ exposed: true }), 'team')

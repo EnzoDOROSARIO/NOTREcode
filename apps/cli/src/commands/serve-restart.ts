@@ -3,9 +3,9 @@ import { type ServiceFlavor, serveUnit } from './serve-install.ts'
 
 /**
  * The step an update owes a machine that serves from a launchd agent or a systemd user unit: restart it, after draining.
- * A unit keeps running the build it started with, so a self-update (`mao upgrade`) or a harness update this
+ * A unit keeps running the build it started with, so a self-update (`notre upgrade`) or a harness update this
  * installation's server depends on reports success while the server still serves the old code (VISION 34: "an updated
- * machine's managed service is not restarted"); `mao serve` drains on SIGTERM and exits 0, so the restart is the whole
+ * machine's managed service is not restarted"); `notre serve` drains on SIGTERM and exits 0, so the restart is the whole
  * hand-over.
  *
  * The order is drain, then restart: fleet work in flight here must finish before the service manager stops the server.
@@ -81,14 +81,14 @@ const noUnitReceipt = (input: { readonly platform: string; readonly unit: Manage
   unit: null,
   problem:
     input.unit === null
-      ? `no launchd agent or systemd user unit manages this machine's mao serve (${input.platform})`
+      ? `no launchd agent or systemd user unit manages this machine's notre serve (${input.platform})`
       : `no ${input.unit.flavor === 'systemd' ? 'systemd user unit' : 'launchd agent'} at ${input.unit.file}`,
-  hint: '`mao serve install --now` writes the unit, and every update restarts it from then on; until then, restart the server yourself with the command its supervisor runs (`mao serve --host <address> --port <port>`).',
+  hint: '`notre serve install --now` writes the unit, and every update restarts it from then on; until then, restart the server yourself with the command its supervisor runs (`notre serve --host <address> --port <port>`).',
 })
 
 /**
  * Drain this machine, then restart the unit that serves it, and report which happened. `drain` is the caller's fleet
- * drain and `run` runs one external command (the same runner `mao serve install` uses); both are passed in so the order
+ * drain and `run` runs one external command (the same runner `notre serve install` uses); both are passed in so the order
  * is observable and the step runs in a test without a live service manager.
  */
 const restartManagedService = <R = never>(options: {
@@ -126,16 +126,16 @@ const receiptLines = (receipt: ServiceRestartReceipt): ReadonlyArray<string> =>
   receipt._tag === 'Restarted'
     ? [
         `service      restarted ${receipt.unit.label} (${flavorName(receipt.unit.flavor)}) after draining`,
-        `next         \`${receipt.command}\`; \`mao server status\` and the served page show the new build`,
+        `next         \`${receipt.command}\`; \`notre server status\` and the served page show the new build`,
       ]
     : [`service      not restarted: ${receipt.problem}`, `next         ${receipt.hint}`]
 
 /**
  * What an update appends to its report once it installed new code: drain, restart the unit that serves this machine, and
  * say which happened — or nothing at all where no unit manages this machine's server. An update on a laptop that runs
- * `mao` in a terminal has no service to restart, and a line about one on every upgrade is noise.
+ * `notre` in a terminal has no service to restart, and a line about one on every upgrade is noise.
  *
- * The drain is the update's own (`Effect.void` here: the update command already finished, and `mao serve` drains on the
+ * The drain is the update's own (`Effect.void` here: the update command already finished, and `notre serve` drains on the
  * SIGTERM the restart sends it), so a fleet drain the caller owns can be added without touching this step.
  */
 const afterUpdate = <R = never>(options: {

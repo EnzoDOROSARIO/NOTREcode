@@ -40,7 +40,7 @@ describe('kit.catalog', () => {
       const radii = catalog.tokens.find(group => group.id === 'radii')
       assert.deepStrictEqual(
         radii?.tokens.find(token => token.name === 'md'),
-        { name: 'md', variable: '--mao-radius-md', value: '4px', paints: [] },
+        { name: 'md', variable: '--notre-radius-md', value: '4px', paints: [] },
       )
       const fg = catalog.tokens.find(group => group.id === 'semantic')?.tokens.find(token => token.name === 'fg')
       assert.deepStrictEqual(

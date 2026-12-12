@@ -9,36 +9,36 @@ import { sharedServerSlots } from './shared-server/attach.ts'
 import { versionLabel } from './version.ts'
 
 /**
- * The address the running `mao serve` bound, recorded at `<home>/servers/served.json` when it starts. A one-shot
- * `mao web login` reads it: a login link minted from the configured `server.host`/`server.port` alone can point at a port
+ * The address the running `notre serve` bound, recorded at `<home>/servers/served.json` when it starts. A one-shot
+ * `notre web login` reads it: a login link minted from the configured `server.host`/`server.port` alone can point at a port
  * nothing listens on (a `--port 0` server, or another process's `--port`), and printing a link that opens nothing is a
- * dead end. The daemon's slot files (`servers/<build>-<envKey>/server.json`) record the shared server, not `mao serve`.
+ * dead end. The daemon's slot files (`servers/<build>-<envKey>/server.json`) record the shared server, not `notre serve`.
  */
 export const ServedAddress = Schema.Struct({
   /** 3 adds `build`; 2 is a record a build without the stamp wrote, still read so an older server is found. */
   schema: Schema.Literals([2, 3]),
-  /** The `mao serve` pid, so an exit removes only its own record. */
+  /** The `notre serve` pid, so an exit removes only its own record. */
   pid: Schema.Int,
   /** `http://host:port`: the bound origin, never a wildcard host (the runtime does not record one). */
   url: Schema.String,
   startedAt: Schema.Number,
   /**
-   * The recovery boot: `mao serve --safe` / `NOTRECODE_SAFE=1` boots core plugins only, with no profile, project config or
-   * plugin file. The record is the boot answer every other reader sees (`mao web login`, a page), so it says which boot
+   * The recovery boot: `notre serve --safe` / `NOTRECODE_SAFE=1` boots core plugins only, with no profile, project config or
+   * plugin file. The record is the boot answer every other reader sees (`notre web login`, a page), so it says which boot
    * this server is: without it a page cannot tell a core-only server from a fully configured one.
    */
   safe: Schema.Boolean,
   /** The way out of safe mode, for whoever reads the record and wonders why nothing installed is running. */
   safeHint: Schema.NullOr(Schema.String),
   /**
-   * The build that wrote the record (`BuildRelation` in `./shared-server/build-id.ts`), so `mao serve` can tell a home it
+   * The build that wrote the record (`BuildRelation` in `./shared-server/build-id.ts`), so `notre serve` can tell a home it
    * already serves from one an older build holds. Absent on a schema-2 record.
    */
   build: Schema.optionalKey(Schema.String),
   hot: Schema.optionalKey(Schema.Boolean),
   /** The version observed at boot, not the current HEAD of a checkout that may have moved. */
   version: Schema.optionalKey(Schema.String),
-  /** The service unit that runs this server (`mao serve install`), which a takeover keeps it under (`./serve-unit.ts`). */
+  /** The service unit that runs this server (`notre serve install`), which a takeover keeps it under (`./serve-unit.ts`). */
   unit: Schema.optionalKey(Schema.String),
 })
 export type ServedAddress = typeof ServedAddress.Type
@@ -51,7 +51,7 @@ const recordFile = (home: string) =>
 
 const configOption = (name: string) => Config.option(Config.String(name)).pipe(Effect.orElseSucceed((): Option.Option<string> => Option.none()))
 
-/** The installation home every `mao` command resolves: `NOTRECODE_HOME`, else `$HOME/.notrecode`. */
+/** The installation home every `notre` command resolves: `NOTRECODE_HOME`, else `$HOME/.notrecode`. */
 export const installationHome: Effect.Effect<string, CliFailure, Path.Path> = Effect.gen(function* () {
   const path = yield* Path.Path
   const explicit = yield* configOption('NOTRECODE_HOME')
@@ -79,7 +79,7 @@ const versionOf = <A, E, R>(read: Effect.Effect<A, E, R>) =>
   )
 
 /**
- * Records the bound address of this `mao serve`: a temporary neighbour named for this pid (two servers recording at once never
+ * Records the bound address of this `notre serve`: a temporary neighbour named for this pid (two servers recording at once never
  * share one) renamed over the path, mode 0600, like the slot files.
  */
 const record = (options: { readonly home: string; readonly url: string; readonly hot?: boolean; readonly version?: string | undefined }) =>
@@ -107,18 +107,18 @@ const record = (options: { readonly home: string; readonly url: string; readonly
     yield* fs.writeFileString(`${file}.${String(host.pid)}.tmp`, JSON.stringify(address), { mode: 0o600 })
     yield* fs.rename(`${file}.${String(host.pid)}.tmp`, file)
   }).pipe(
-    // The record is how another command finds this server (`mao web login`, `mao serve --restart`): a boot that cannot
+    // The record is how another command finds this server (`notre web login`, `notre serve --restart`): a boot that cannot
     // write it still serves, but says so instead of leaving those commands waiting on a file that never appears.
     Effect.catchCause(cause =>
       Effect.logWarning(
-        `served record: ${options.home}/servers/served.json could not be written, so \`mao web login\` and \`mao serve --restart\` will not find this server at ${options.url}; check that ${options.home} is writable`,
+        `served record: ${options.home}/servers/served.json could not be written, so \`notre web login\` and \`notre serve --restart\` will not find this server at ${options.url}; check that ${options.home} is writable`,
         cause,
       ),
     ),
   )
 
 /**
- * Removes this process's record when it stops, and never another `mao serve`'s. The record is read first and left alone
+ * Removes this process's record when it stops, and never another `notre serve`'s. The record is read first and left alone
  * when it names another pid: a successor that recorded itself while this one drained owns the path now, and moving the path
  * aside to compare pids (what this did) made a serving home look serverless for the length of the move, which is the window
  * an HMR breaker's reader found empty. Only a record that still names this pid, or none, is this process's to remove; the
@@ -154,7 +154,7 @@ const forget = (home: string) =>
     yield* fs.remove(taken, { force: true })
   }).pipe(Effect.catchCause(cause => Effect.logWarning("served record: could not remove this server's address file as it stopped", cause)))
 
-/** Whether `url` answers `GET /health`: a recorded address a killed `mao serve` left behind is not a server. */
+/** Whether `url` answers `GET /health`: a recorded address a killed `notre serve` left behind is not a server. */
 const answers = (url: string) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
@@ -172,7 +172,7 @@ const recorded = Effect.fn('served record read')(function* (home: string) {
   return Option.flatMap(text, body => Schema.decodeUnknownOption(Schema.fromJsonString(ServedAddress))(body))
 })
 
-/** The `mao serve` this home runs, as its record names it: what a second one compares its own build with. */
+/** The `notre serve` this home runs, as its record names it: what a second one compares its own build with. */
 export interface LiveServer {
   readonly pid: number
   readonly url: string
@@ -184,7 +184,7 @@ export interface LiveServer {
   readonly unit: string | undefined
 }
 
-/** The live `mao serve` of this home, `None` when none recorded one or it no longer answers. */
+/** The live `notre serve` of this home, `None` when none recorded one or it no longer answers. */
 const liveAddress = (home: string): Effect.Effect<Option.Option<LiveServer>, never, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -194,7 +194,7 @@ const liveAddress = (home: string): Effect.Effect<Option.Option<LiveServer>, nev
     if (Option.isNone(text)) return Option.none<LiveServer>()
     const address = Schema.decodeUnknownOption(Schema.fromJsonString(ServedAddress))(text.value)
     if (Option.isNone(address)) return Option.none<LiveServer>()
-    // A recycled port can answer on the recorded address; the pid says whether this home's `mao serve` still owns it.
+    // A recycled port can answer on the recorded address; the pid says whether this home's `notre serve` still owns it.
     if (!(yield* host.isAlive(address.value.pid))) return Option.none<LiveServer>()
     const url = address.value.url.replace(/\/$/u, '')
     if (!(yield* answers(url))) return Option.none<LiveServer>()
@@ -208,7 +208,7 @@ const liveAddress = (home: string): Effect.Effect<Option.Option<LiveServer>, nev
     })
   }).pipe(Effect.catchCause(() => Effect.succeed(Option.none<LiveServer>())))
 
-/** The live `mao serve` origin of this home, `None` when none recorded one or it no longer answers. */
+/** The live `notre serve` origin of this home, `None` when none recorded one or it no longer answers. */
 const origin = (home: string): Effect.Effect<Option.Option<string>, never, FileSystem.FileSystem | Path.Path> =>
   Effect.map(
     liveAddress(home),
@@ -216,7 +216,7 @@ const origin = (home: string): Effect.Effect<Option.Option<string>, never, FileS
   )
 
 /**
- * The running `mao serve` origin `mao web login` must name. With none live, the call is refused before minting anything: a
+ * The running `notre serve` origin `notre web login` must name. With none live, the call is refused before minting anything: a
  * code whose link opens nothing is worse than a hint that names the command to start.
  */
 const requireOrigin: Effect.Effect<string, CliFailure, FileSystem.FileSystem | Path.Path> = Effect.gen(function* () {
@@ -224,8 +224,8 @@ const requireOrigin: Effect.Effect<string, CliFailure, FileSystem.FileSystem | P
   const live = yield* origin(home)
   if (Option.isSome(live)) return live.value
   return yield* cliErrors.failure(
-    `no \`mao serve\` is running for ${home}, so a login link would open nothing`,
-    'Start it with `mao serve` (it prints the address it serves), then run `mao web login` again.',
+    `no \`notre serve\` is running for ${home}, so a login link would open nothing`,
+    'Start it with `notre serve` (it prints the address it serves), then run `notre web login` again.',
     'server_unreachable',
   )
 })
@@ -234,7 +234,7 @@ const requireOrigin: Effect.Effect<string, CliFailure, FileSystem.FileSystem | P
 const quoted = (name: string) => (/^[\w.-]+$/u.test(name) ? name : `'${name.replaceAll("'", String.raw`'\''`)}'`)
 
 /**
- * The servers this installation paired, by name, read from its own files: a shell whose home runs no `mao serve` still
+ * The servers this installation paired, by name, read from its own files: a shell whose home runs no `notre serve` still
  * knows which paired server records requests, because the pairing is in this installation's config. An unreadable or
  * undecodable config names none — the hint then falls back to the home alone, which is always true. Names only: a token
  * is a reference, and even that never reaches an output.
@@ -246,7 +246,7 @@ const pairedNames: Effect.Effect<ReadonlyArray<string>, never, FileSystem.FileSy
 }).pipe(Effect.catchCause(() => Effect.succeed([] satisfies ReadonlyArray<string>)))
 
 /**
- * What an empty `mao web requests` adds: the home it read and whether that home's `mao serve` is up. A page asks the
+ * What an empty `notre web requests` adds: the home it read and whether that home's `notre serve` is up. A page asks the
  * installation that serves it, so a shell on another home (a systemd unit's `NOTRECODE_HOME`) finds nobody waiting.
  *
  * A home that runs no server but paired one has the answer one flag away, and a person who just installed on their
@@ -255,18 +255,18 @@ const pairedNames: Effect.Effect<ReadonlyArray<string>, never, FileSystem.FileSy
 const whereRequestsWait: Effect.Effect<string, CliFailure, FileSystem.FileSystem | Path.Path> = Effect.gen(function* () {
   const home = yield* installationHome
   const live = yield* origin(home)
-  if (Option.isSome(live)) return `looked in ${home}, whose \`mao serve\` at ${live.value} records every request its page sends.`
+  if (Option.isSome(live)) return `looked in ${home}, whose \`notre serve\` at ${live.value} records every request its page sends.`
   const paired = yield* pairedNames
   /** The command that reads another installation's requests, which is where a page's requests live. */
-  const theirs = 'NOTRECODE_HOME=<its home> mao web requests'
+  const theirs = 'NOTRECODE_HOME=<its home> notre web requests'
   if (paired.length === 0)
-    return `looked in ${home}, where no \`mao serve\` is running: a page asks the installation that serves it. On that machine run \`${theirs}\`, or start one here with \`mao serve\`.`
+    return `looked in ${home}, where no \`notre serve\` is running: a page asks the installation that serves it. On that machine run \`${theirs}\`, or start one here with \`notre serve\`.`
   const first = quoted(paired[0] ?? '')
   const names = paired.map(quoted).join(', ')
-  return `looked in ${home}, where no \`mao serve\` is running, but this installation paired ${first}: run \`mao web requests --server ${first}\` to read the requests that server records (names: ${names}; \`mao servers list\` shows them), or on that machine run \`${theirs}\`.`
+  return `looked in ${home}, where no \`notre serve\` is running, but this installation paired ${first}: run \`notre web requests --server ${first}\` to read the requests that server records (names: ${names}; \`notre servers list\` shows them), or on that machine run \`${theirs}\`.`
 })
 
-/** `<home>/servers/serve.lock`: the pid of the one `mao serve` this home runs. Liveness is checked, never a heartbeat. */
+/** `<home>/servers/serve.lock`: the pid of the one `notre serve` this home runs. Liveness is checked, never a heartbeat. */
 const ServeLock = Schema.Struct({ pid: Schema.Int })
 
 /** The pid the lock names now: after a takeover, the server a draining one handed its port to. */
@@ -297,31 +297,31 @@ const writeLock = (file: string) =>
     )
   })
 
-/** The refusal a second `mao serve` on one home prints: who holds it, where it answers, how to open or stop it. */
-const heldBy = (options: { readonly home: string; readonly pid: number; readonly file: string; readonly maoCommand: string }) =>
+/** The refusal a second `notre serve` on one home prints: who holds it, where it answers, how to open or stop it. */
+const heldBy = (options: { readonly home: string; readonly pid: number; readonly file: string; readonly notreCommand: string }) =>
   Effect.gen(function* () {
     const live = yield* origin(options.home)
-    const elsewhere = 'or serve another installation with `NOTRECODE_HOME=<another directory> mao serve`'
+    const elsewhere = 'or serve another installation with `NOTRECODE_HOME=<another directory> notre serve`'
     if (Option.isSome(live))
       return cliErrors.failure(
-        `\`mao serve\` (pid ${String(options.pid)}) already serves ${options.home} at ${live.value}; two servers on one home would run its triggers and schedules twice`,
-        `Open it with \`${options.maoCommand} web login\`, stop it with \`kill ${String(options.pid)}\`, ${elsewhere}.`,
+        `\`notre serve\` (pid ${String(options.pid)}) already serves ${options.home} at ${live.value}; two servers on one home would run its triggers and schedules twice`,
+        `Open it with \`${options.notreCommand} web login\`, stop it with \`kill ${String(options.pid)}\`, ${elsewhere}.`,
       )
     return cliErrors.failure(
-      `\`mao serve\` (pid ${String(options.pid)}) already holds ${options.home}, and has not recorded an address yet`,
-      `Wait for it to print its address, stop it with \`kill ${String(options.pid)}\`, ${elsewhere}. If pid ${String(options.pid)} is not a \`mao serve\`, remove ${options.file}.`,
+      `\`notre serve\` (pid ${String(options.pid)}) already holds ${options.home}, and has not recorded an address yet`,
+      `Wait for it to print its address, stop it with \`kill ${String(options.pid)}\`, ${elsewhere}. If pid ${String(options.pid)} is not a \`notre serve\`, remove ${options.file}.`,
     )
   })
 
 /**
- * Claims the home for this `mao serve` until the scope closes: one server per installation, because two would both run
+ * Claims the home for this `notre serve` until the scope closes: one server per installation, because two would both run
  * the home's triggers, schedules and recorded address. `wx` on the lock decides a race; a lock whose pid died is removed
  * and claimed once. A lock that cannot be read or decoded refuses (fail closed) and names the file.
  *
- * `takeover` (`mao serve --restart`) claims a home a live server holds: the lock is renamed over with this pid, and the
+ * `takeover` (`notre serve --restart`) claims a home a live server holds: the lock is renamed over with this pid, and the
  * answer is the pid it replaces, which then hands its port over and drains. `None` when nobody held it.
  */
-const claim = (options: { readonly home: string; readonly maoCommand: string; readonly takeover?: boolean }) =>
+const claim = (options: { readonly home: string; readonly notreCommand: string; readonly takeover?: boolean }) =>
   Effect.acquireRelease(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -334,8 +334,8 @@ const claim = (options: { readonly home: string; readonly maoCommand: string; re
       const held = Option.flatMap(text, body => Schema.decodeUnknownOption(Schema.fromJsonString(ServeLock))(body))
       if (Option.isNone(held))
         return yield* cliErrors.failure(
-          `${file} names no \`mao serve\` this command can check, so another one may already serve ${options.home}`,
-          `If no \`mao serve\` runs for this home, remove ${file} and start again.`,
+          `${file} names no \`notre serve\` this command can check, so another one may already serve ${options.home}`,
+          `If no \`notre serve\` runs for this home, remove ${file} and start again.`,
         )
       if ((yield* host.isAlive(held.value.pid)) && options.takeover === true) {
         yield* fs.writeFileString(`${file}.tmp`, JSON.stringify({ pid: host.pid }), { mode: 0o600 })
@@ -349,14 +349,14 @@ const claim = (options: { readonly home: string; readonly maoCommand: string; re
       yield* fs.remove(file, { force: true })
       if (yield* writeLock(file)) return Option.none<number>()
       return yield* cliErrors.failure(
-        `another \`mao serve\` started on ${options.home} at the same moment`,
-        `Run \`${options.maoCommand} web login\` to open the one that won, or stop it and start again.`,
+        `another \`notre serve\` started on ${options.home} at the same moment`,
+        `Run \`${options.notreCommand} web login\` to open the one that won, or stop it and start again.`,
       )
     }).pipe(
       Effect.catchTag('PlatformError', error =>
         Effect.fail(
           cliErrors.failure(
-            `could not claim ${options.home} for this \`mao serve\`: ${error.message}`,
+            `could not claim ${options.home} for this \`notre serve\`: ${error.message}`,
             'Check that the home directory is writable by this user, then start again.',
             'config_invalid',
           ),
@@ -387,9 +387,9 @@ const reclaim = Effect.fn('served lock reclaim')(function* (home: string) {
 })
 
 /**
- * The shared servers another command already started for this home, with their pids and addresses. `mao serve` runs its
+ * The shared servers another command already started for this home, with their pids and addresses. `notre serve` runs its
  * own process and stops with it, so a daemon left over from a terminal session keeps running and keeps the home's
- * triggers and schedules: saying so is the only way a person learns that `kill` on the pid `mao serve` printed does not
+ * triggers and schedules: saying so is the only way a person learns that `kill` on the pid `notre serve` printed does not
  * stop it. A stale slot (its pid is gone) is not named.
  */
 const otherServers = (home: string): Effect.Effect<ReadonlyArray<{ readonly pid: number; readonly url: string }>, never, FileSystem.FileSystem | Path.Path> =>
@@ -420,9 +420,9 @@ const returnLock = (options: { readonly home: string; readonly previous: number 
   }).pipe(Effect.catchCause(() => Effect.void))
 
 /**
- * The served address a one-shot command reads, and the one-server-per-home claim `mao serve` takes, as one namespace.
- * `liveOrigin` is the read a command that only needs the address makes (`mao threads list --remote`): what this home's
- * `mao serve` bound, and `None` when no record, a dead pid or a silent `/health` says none is running.
+ * The served address a one-shot command reads, and the one-server-per-home claim `notre serve` takes, as one namespace.
+ * `liveOrigin` is the read a command that only needs the address makes (`notre threads list --remote`): what this home's
+ * `notre serve` bound, and `None` when no record, a dead pid or a silent `/health` says none is running.
  */
 export const served = {
   home: installationHome,

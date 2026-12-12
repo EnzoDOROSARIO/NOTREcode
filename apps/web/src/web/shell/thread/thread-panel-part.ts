@@ -245,7 +245,7 @@ const FocusDraft = Command.make('FocusDraft', { args: { elementId: Schema.String
 const defaultColumn = 768
 const narrowestColumn = 480
 const widestColumn = 2400
-const columnKey = 'mao.thread.column-width'
+const columnKey = 'notre.thread.column-width'
 const clampColumn = (width: number) => Math.round(Math.min(widestColumn, Math.max(narrowestColumn, width)))
 
 /** The width the last panel chose: a new panel starts there. Storage a browser refuses reads as the default. */
@@ -1295,7 +1295,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
       .class(styles.panel)
       .attr('data-thread-panel', model.threadView.threadId)
       .attr('data-thread-empty', model.threadView.threadId === '' ? 'true' : 'false')
-      .style({ '--mao-conversation-text': `${model.threadView.fontSize}px` })
+      .style({ '--notre-conversation-text': `${model.threadView.fontSize}px` })
       // The whole panel takes a file drop, not only the composer card: the conversation is the larger, easier target.
       .dropTarget({ accepts: ['Files'], dropEffect: 'copy' })
       .on('dragenter', () => inputs.wrap(ThreadPanelMessage.DragEntered()))

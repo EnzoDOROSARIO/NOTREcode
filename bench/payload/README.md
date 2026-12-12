@@ -277,7 +277,7 @@ busy machine.
 ## Not measured here
 
 - **The app itself, and therefore no end-to-end paint.** `browser.ts` decodes with the real `decodeServerFrame` and draws
-  plain rows into one list, not Effect UI, not the thread view, and not through `mao serve`: nothing here is a claim
+  plain rows into one list, not Effect UI, not the thread view, and not through `notre serve`: nothing here is a claim
   about how fast a real tab shows a real thread. What the view costs once a snapshot arrives is
   `bench/steady-state/snapshot-merge.ts` (web 33 ms, TUI 2.5 ms for one 10 000-message snapshot after its one-pass merge),
   and what the operation costs is [`bench/thread-open/open.ts`](../thread-open/open.ts) (time to first data, client

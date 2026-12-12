@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, maoCli, openSession, platform, press, seeText, type Viewport, composerValue } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, press, seeText, type Viewport, composerValue } from './dev-session.ts'
 
 /**
  * Owner rounds 11 and 13 (r11-img1, r13-img14/15): the composer showed `@thread:f10d4d36-… @skill:… @agent:… @file:…` as
@@ -77,12 +77,14 @@ describe('web: picked @ references are chips', () => {
                   '---\nname: release-notes\ndescription: Write release notes by area.\n---\nGroup by area.\n',
                 )
                 // No version control pane: on a phone the dock's view can take the one pane while the person types.
-                yield* maoCli(home, ['plugins', 'disable', 'workspace'])
-                const other = Schema.decodeUnknownSync(Schema.fromJsonString(Created))(yield* maoCli(home, ['threads', 'new', 'Fix the login flow', '--json']))
+                yield* notreCli(home, ['plugins', 'disable', 'workspace'])
+                const other = Schema.decodeUnknownSync(Schema.fromJsonString(Created))(
+                  yield* notreCli(home, ['threads', 'new', 'Fix the login flow', '--json']),
+                )
                 // The person's own thread in that project, opened by its address: a phone's New thread page turning into the thread's
                 // tab is the shell's, not what this proves.
                 const mine = Schema.decodeUnknownSync(Schema.fromJsonString(Created))(
-                  yield* maoCli(home, ['threads', 'new', `Chips on the ${viewport.name}`, '--project', project, '--json']),
+                  yield* notreCli(home, ['threads', 'new', `Chips on the ${viewport.name}`, '--project', project, '--json']),
                 )
                 const page = yield* open(viewport)
                 yield* Effect.promise(() => page.goto(`${new URL(page.url()).origin}/?thread=${mine.id}`))

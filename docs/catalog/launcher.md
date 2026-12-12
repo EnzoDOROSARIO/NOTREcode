@@ -2,7 +2,7 @@
 readme: plugins/launcher/README.md
 ---
 
-A new tab opens a list of the views this page can open: the shell's and every enabled plugin's, with a search. On by default; turn it off (`mao plugins disable launcher`) and a new tab opens a new thread.
+A new tab opens a list of the views this page can open: the shell's and every enabled plugin's, with a search. On by default; turn it off (`notre plugins disable launcher`) and a new tab opens a new thread.
 
 ## Use cases
 

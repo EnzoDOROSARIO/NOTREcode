@@ -15,7 +15,7 @@ import { TextKit } from '@maocode/runtime-contracts/text'
  *
  * Off by default. With `retroThread` unset a recorded event wakes nothing and costs nothing; when a person sets it, a
  * wake spends that thread's own tokens, which is why only a person can turn it on. `improve.review` is unchanged by a
- * wake, and the wake message names `mao improve signals` (a free query), never a review.
+ * wake, and the wake message names `notre improve signals` (a free query), never a review.
  *
  * Two hits can reach the same key at once (one failure is recorded by the call that failed, another by a call running
  * beside it), so the receipt is a claim taken atomically before the wake, never a row written after it: the insert or
@@ -53,7 +53,7 @@ const due = (input: { readonly at: number | undefined; readonly now: number; rea
 const message = (signal: { readonly key: string; readonly hits: number; readonly threads: number }): string =>
   `self-improve: ${signal.key} is recurring (${TextKit.plural({ count: signal.hits, one: 'hit' })} across ${signal.threads} thread${
     signal.threads === 1 ? '' : 's'
-  }). Run \`mao improve signals\` to read it, then decide: a rule, a config default or a fix.`
+  }). Run \`notre improve signals\` to read it, then decide: a rule, a config default or a fix.`
 
 const failureTag = (error: unknown): string =>
   typeof error === 'object' && error !== null && '_tag' in error && typeof error._tag === 'string' ? error._tag : 'Unknown'

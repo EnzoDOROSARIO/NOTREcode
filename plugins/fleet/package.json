@@ -51,7 +51,7 @@
           "fleet",
           "enroll"
         ],
-        "summary": "Issue a short-lived token and print the `mao worker join` command for the other machine.",
+        "summary": "Issue a short-lived token and print the `notre worker join` command for the other machine.",
         "module": "./cli/fleet",
         "export": "fleetEnrollCommand",
         "operations": [
@@ -63,7 +63,7 @@
           "fleet.enroll"
         ],
         "remote": {
-          "url": "the token it prints is the running coordinator's, which `mao serve` hosts: a one-shot command has no coordinator, so the call belongs on the server this installation runs"
+          "url": "the token it prints is the running coordinator's, which `notre serve` hosts: a one-shot command has no coordinator, so the call belongs on the server this installation runs"
         }
       },
       {

@@ -5,12 +5,12 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { eventually } from '../../cli/test/shared-server.ts'
 
 /**
- * `mao tui` in a real terminal multiplexer (plans/17 ledger T-TUI1 and T-TUI4): one `tmux` server of this test's own, two
+ * `notre tui` in a real terminal multiplexer (plans/17 ledger T-TUI1 and T-TUI4): one `tmux` server of this test's own, two
  * panes on two scratch homes at 80x24 and 200x50, keys and mouse reports sent the way a terminal sends them, and the
  * terminal read back after Ctrl+Q. `daemon-attach.system.test.ts` proves the pty; this proves the layer a person actually
  * runs the TUI in, where tmux owns the pty, the size and the mouse and hands all three to the application.
  *
- * Nothing is a fixture: the TUI is this checkout's `mao`, its kernel boots from sources behind the pane, and the model is
+ * Nothing is a fixture: the TUI is this checkout's `notre`, its kernel boots from sources behind the pane, and the model is
  * `NOTRECODE_SCRIPTED_MODEL` (the production model path, no tokens). Frames are asserted, never time: each step waits for
  * the text the frame drew, so a loaded machine costs a longer wait, not a flake.
  */
@@ -39,7 +39,7 @@ const quote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`
  * timer and keeps the pane — the screen the TUI gave back — alive until the test is done reading it.
  *
  * With `pidFile`, the TUI runs behind one more `/bin/sh -c` that writes its own `$$` there and `exec`s the CLI, so the
- * file names the `mao` process itself and a signal sent to it is not stopped by a wrapper shell.
+ * file names the `notre` process itself and a signal sent to it is not stopped by a wrapper shell.
  */
 const paneScript = (options: {
   readonly home: string
@@ -58,7 +58,7 @@ const paneScript = (options: {
     // The pane's text is the evidence; colours would only be escape sequences around it.
     'NO_COLOR=1',
   ].join(' ')
-  // `echo $$ > "$0"; shift; exec "$@"`: the file names the process that ends up running `mao`, not a wrapper's pid.
+  // `echo $$ > "$0"; shift; exec "$@"`: the file names the process that ends up running `notre`, not a wrapper's pid.
   const tui =
     options.pidFile === undefined
       ? `${quote(process.execPath)} ${quote(cli)} tui --color none`
@@ -68,7 +68,7 @@ const paneScript = (options: {
     `${environment} ${tui}`,
     `stty -a > ${quote(options.after)}`,
     `stty size >> ${quote(options.after)}`,
-    `printf 'mao tui exited\\n'`,
+    `printf 'notre tui exited\\n'`,
     `read line`,
   ].join('\n')
 }
@@ -139,7 +139,7 @@ const booted = (mux: Multiplexer, session: string, what: string) =>
   Effect.gen(function* () {
     yield* eventually(
       shown(mux, session, '#{alternate_on}').pipe(Effect.map(value => (value === '1' ? value : undefined))),
-      `${what}: mao tui never entered the alternate screen`,
+      `${what}: notre tui never entered the alternate screen`,
       '120 seconds',
     )
     return yield* drawn(mux, session, 'threads 0', `${what}: the sidebar of a fresh home`)
@@ -182,11 +182,11 @@ const restored = (options: {
     const before = flags(yield* fs.readFileString(options.before))
     const after = yield* fs.readFileString(options.after)
     for (const flag of ['echo', 'icanon', 'isig']) {
-      assert.isTrue(before.has(flag), `${options.what}: the pane's shell did not have ${flag} on before mao tui started`)
-      assert.isTrue(flags(after).has(flag), `${options.what}: ${flag} is still off after mao tui quit, so raw mode was left behind`)
+      assert.isTrue(before.has(flag), `${options.what}: the pane's shell did not have ${flag} on before notre tui started`)
+      assert.isTrue(flags(after).has(flag), `${options.what}: ${flag} is still off after notre tui quit, so raw mode was left behind`)
     }
     for (const flag of ['-echo', '-icanon'])
-      assert.isFalse(flags(after).has(flag), `${options.what}: ${flag} was left on after mao tui quit, so raw mode was left behind`)
+      assert.isFalse(flags(after).has(flag), `${options.what}: ${flag} was left on after notre tui quit, so raw mode was left behind`)
     // The pty the TUI drew into was the multiplexer's own cell grid, not 80x24 scaled into it.
     assert.strictEqual(after.trimEnd().split('\n').at(-1)?.trim(), `${options.rows} ${options.columns}`, `${options.what}: the pty did not keep its size`)
     assert.strictEqual(yield* shown(options.mux, options.session, '#{alternate_on}'), '0', `${options.what}: the alternate screen was still on after quit`)
@@ -206,7 +206,7 @@ const installation = (root: string, name: string) =>
     const project = path.join(directory, 'project')
     const modes = path.join(directory, 'modes')
     for (const created of [home, project, modes]) yield* fs.makeDirectory(created, { recursive: true })
-    // `mao tui` in the default `auto` mode starts this home's shared server, which outlives the pane by its idle window
+    // `notre tui` in the default `auto` mode starts this home's shared server, which outlives the pane by its idle window
     // and then writes into the home: stop it before the temporary root is removed, so nothing writes there afterwards.
     // Each test calls this before `server`, so the stop runs after `kill-server` ended the pane: a TUI still running
     // would start the shared server again.
@@ -246,7 +246,7 @@ const server = (mux: Multiplexer) =>
 
 /**
  * One signal to one pid this test wrote itself (`apps/cli/test/repl-exit-pty.system.test.ts` does the same): never a
- * pattern, so no other `mao` on the box is touched. `-TERM` is what a person's `kill` sends and what `runMain` turns
+ * pattern, so no other `notre` on the box is touched. `-TERM` is what a person's `kill` sends and what `runMain` turns
  * into the interrupt that runs the display's finalizer.
  */
 const killPid = (signal: string, pid: number) =>
@@ -256,14 +256,14 @@ const killPid = (signal: string, pid: number) =>
     yield* child.exitCode
   }).pipe(Effect.ignore)
 
-describe('maotui in tmux', () => {
+describe('notretui in tmux', () => {
   it.live(
     '80x24: Esc closes the keys overlay, the wheel scrolls the transcript back nine rows, a click focuses the sidebar, and Ctrl+Q gives the terminal back',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'mao-tmux-' }))
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notre-tmux-' }))
         const mux: Multiplexer = { socket: path.join(root, 'mux') }
         const tui = yield* installation(root, 'narrow')
         yield* server(mux)
@@ -274,12 +274,12 @@ describe('maotui in tmux', () => {
         const first = yield* booted(mux, 'tui', 'the 80x24 pane')
         assert.strictEqual(yield* shown(mux, 'tui', '#{window_width}x#{window_height}'), '80x24', 'tmux did not give the pane 80x24 columns')
         assert.strictEqual(yield* shown(mux, 'tui', '#{mouse_any_flag}'), '1', 'the TUI never asked the multiplexer for mouse reports')
-        yield* record({ name: 'tmux-80x24-boot', note: '$ mao tui, in tmux at 80x24, on a fresh home (first frame)', text: first })
+        yield* record({ name: 'tmux-80x24-boot', note: '$ notre tui, in tmux at 80x24, on a fresh home (first frame)', text: first })
 
         // Esc closes an overlay: `?` opens the keys of what has focus, Esc gives the frame back.
         yield* send(mux, 'tui', '?', { literal: true })
         const help = yield* drawn(mux, 'tui', 'keys · composer', 'the keys overlay from composer focus')
-        yield* record({ name: 'tmux-80x24-help', note: '$ mao tui, tmux 80x24, `?` with the composer focused', text: help })
+        yield* record({ name: 'tmux-80x24-help', note: '$ notre tui, tmux 80x24, `?` with the composer focused', text: help })
         yield* send(mux, 'tui', 'Escape')
         yield* cleared(mux, 'tui', 'keys · composer', 'the keys overlay after Esc')
         yield* drawn(mux, 'tui', 'threads 0', 'the frame after Esc closed the overlay')
@@ -296,7 +296,7 @@ describe('maotui in tmux', () => {
         const selected = yield* drawn(mux, 'tui', 'alpha mouse gamma', 'the draft edited by a mouse drag')
         yield* record({
           name: 'tmux-80x24-draft-selection',
-          note: '$ mao tui, tmux 80x24, replaced a word first by keyboard and then by mouse drag',
+          note: '$ notre tui, tmux 80x24, replaced a word first by keyboard and then by mouse drag',
           text: selected,
         })
 
@@ -316,7 +316,7 @@ describe('maotui in tmux', () => {
           `the wheel never moved the transcript back nine rows from line ${String(beforeWheel)}`,
           '60 seconds',
         )
-        yield* record({ name: 'tmux-80x24-scrolled', note: '$ mao tui, tmux 80x24, three wheel notches up over the transcript', text: scrolled })
+        yield* record({ name: 'tmux-80x24-scrolled', note: '$ notre tui, tmux 80x24, three wheel notches up over the transcript', text: scrolled })
 
         // A click focuses the panel it lands in: the thread row in the sidebar, which `?` then names.
         yield* send(mux, 'tui', mouseReport(0, 4, 3), { literal: true })
@@ -324,15 +324,15 @@ describe('maotui in tmux', () => {
         yield* send(mux, 'tui', '?', { literal: true })
         const sidebar = yield* drawn(mux, 'tui', 'keys · sidebar', 'the keys overlay from the sidebar the click focused')
         assert.strictEqual(yield* shown(mux, 'tui', '#{cursor_flag}'), '0', 'the sidebar draws no caret, so the frame hid the cursor')
-        yield* record({ name: 'tmux-80x24-sidebar', note: '$ mao tui, tmux 80x24, a click on the sidebar thread row, then `?`', text: sidebar })
+        yield* record({ name: 'tmux-80x24-sidebar', note: '$ notre tui, tmux 80x24, a click on the sidebar thread row, then `?`', text: sidebar })
         yield* send(mux, 'tui', 'Escape')
         yield* cleared(mux, 'tui', 'keys · sidebar', 'the keys overlay after Esc')
 
         // Ctrl+Q: the shell gets the screen, the cursor and the modes back before the process ends.
         yield* send(mux, 'tui', 'C-q')
-        yield* drawn(mux, 'tui', 'mao tui exited', 'the shell after Ctrl+Q')
+        yield* drawn(mux, 'tui', 'notre tui exited', 'the shell after Ctrl+Q')
         const back = yield* restored({ mux, session: 'tui', what: 'the 80x24 pane', before: tui.before, after: tui.after, columns: 80, rows: 24 })
-        yield* record({ name: 'tmux-80x24-restored', note: '$ mao tui, tmux 80x24, after Ctrl+Q: the shell, with typed text echoed again', text: back })
+        yield* record({ name: 'tmux-80x24-restored', note: '$ notre tui, tmux 80x24, after Ctrl+Q: the shell, with typed text echoed again', text: back })
 
         // The shell's `read` returns and the pane ends itself: the server exits with its last session.
         yield* send(mux, 'tui', 'Enter')
@@ -352,7 +352,7 @@ describe('maotui in tmux', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'mao-tmux-wide-' }))
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notre-tmux-wide-' }))
         const mux: Multiplexer = { socket: path.join(root, 'mux') }
         const tui = yield* installation(root, 'wide')
         yield* server(mux)
@@ -364,10 +364,10 @@ describe('maotui in tmux', () => {
         const lines = wide.replace(/\n$/u, '').split('\n')
         assert.lengthOf(lines, 50, 'the frame did not fill 50 rows of the 200x50 pane')
         assert.strictEqual(Math.max(...lines.map(line => line.length)), 200, 'the frame did not fill 200 columns of the 200x50 pane')
-        yield* record({ name: 'tmux-200x50-boot', note: '$ mao tui, in tmux at 200x50 (first frame)', text: wide })
+        yield* record({ name: 'tmux-200x50-boot', note: '$ notre tui, in tmux at 200x50 (first frame)', text: wide })
 
         yield* send(mux, 'tui', 'C-q')
-        yield* drawn(mux, 'tui', 'mao tui exited', 'the shell after Ctrl+Q at 200x50')
+        yield* drawn(mux, 'tui', 'notre tui exited', 'the shell after Ctrl+Q at 200x50')
         yield* restored({ mux, session: 'tui', what: 'the 200x50 pane', before: tui.before, after: tui.after, columns: 200, rows: 50 })
 
         yield* send(mux, 'tui', 'Enter')
@@ -387,11 +387,11 @@ describe('maotui in tmux', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'mao-tmux-term-' }))
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notre-tmux-term-' }))
         const mux: Multiplexer = { socket: path.join(root, 'mux') }
         const tui = yield* installation(root, 'term')
         yield* server(mux)
-        // The pane writes the `mao` pid before it starts, so the signal reaches the TUI itself and nothing else.
+        // The pane writes the `notre` pid before it starts, so the signal reaches the TUI itself and nothing else.
         yield* tmux(
           mux,
           ['new-session', '-d', '-s', 'term', '-x', '80', '-y', '24', '-c', tui.project, '/bin/sh', '-c', paneScript({ ...tui, pidFile: tui.pid })],
@@ -408,9 +408,9 @@ describe('maotui in tmux', () => {
 
         const written = (yield* fs.readFileString(tui.pid)).trim()
         const pid = Number(written)
-        assert.isTrue(Number.isInteger(pid) && pid > 0, `the pane wrote no pid for mao tui: ${JSON.stringify(written)}`)
+        assert.isTrue(Number.isInteger(pid) && pid > 0, `the pane wrote no pid for notre tui: ${JSON.stringify(written)}`)
         yield* killPid('-TERM', pid)
-        yield* drawn(mux, 'term', 'mao tui exited', 'the shell after kill -TERM', '30 seconds')
+        yield* drawn(mux, 'term', 'notre tui exited', 'the shell after kill -TERM', '30 seconds')
         const back = yield* restored({ mux, session: 'term', what: 'after kill -TERM', before: tui.before, after: tui.after, columns: 80, rows: 24 })
         assert.strictEqual(
           yield* shown(mux, 'term', '#{mouse_any_flag}'),
@@ -419,7 +419,7 @@ describe('maotui in tmux', () => {
         )
         yield* record({
           name: 'tmux-80x24-sigterm-restored',
-          note: 'mao tui after kill -TERM: the shell prompt, echo back, mouse reporting off',
+          note: 'notre tui after kill -TERM: the shell prompt, echo back, mouse reporting off',
           text: back,
         })
 

@@ -118,7 +118,7 @@ describe('Brief.build byte budget', () => {
     assert.strictEqual(built.bytes, Brief.bytesOf(built.brief), 'the reported size is the encoded brief')
     assert.include(built.brief, 'Handed off by alice from default to codex (openai/gpt-5).')
     assert.include(built.brief, '`messages.list { thread: "t-1" }`', 'the source pointer survives')
-    assert.include(built.brief, '`mao threads messages t-1`')
+    assert.include(built.brief, '`notre threads messages t-1`')
     assert.include(built.brief, '## Your task', 'the task stays identifiable')
     assert.include(built.brief, 'Continue the work described above.')
     assert.strictEqual(built.throughSeq, 5)
@@ -159,7 +159,7 @@ describe('Brief.build byte budget', () => {
         '# Handoff: Port the parser',
         '',
         'Handed off by alice from default to codex (openai/gpt-5). Source thread `t-1`: 3 message(s) through seq 3.',
-        'The full history stays there: read it with `messages.list { thread: "t-1" }` (`mao threads messages t-1`).',
+        'The full history stays there: read it with `messages.list { thread: "t-1" }` (`notre threads messages t-1`).',
         '',
         '## Original request',
         '',

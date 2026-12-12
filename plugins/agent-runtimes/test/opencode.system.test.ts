@@ -96,7 +96,7 @@ describe.concurrent('opencode run --format json', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const gateway = McpGatewayServers.for({ home: dirs.home, host: { execPath: '/opt/mao', script: undefined } })
+        const gateway = McpGatewayServers.for({ home: dirs.home, host: { execPath: '/opt/notre', script: undefined } })
         const seen = yield* session(
           { ...dirs, mode: 'opencode' },
           Effect.gen(function* () {
@@ -114,8 +114,8 @@ describe.concurrent('opencode run --format json', () => {
             servers: {
               maocode: {
                 type: 'local',
-                command: ['/opt/mao', ...gateway.args],
-                environment: { NOTRECODE_HOME: dirs.home, MAO_THREAD_ID: seen.threadId, MAO_RUN_ID: seen.runId },
+                command: ['/opt/notre', ...gateway.args],
+                environment: { NOTRECODE_HOME: dirs.home, NOTRE_THREAD_ID: seen.threadId, NOTRE_RUN_ID: seen.runId },
                 timeout: { startup: 60_000 },
               },
             },
@@ -152,7 +152,7 @@ describe.concurrent('opencode run --format json', () => {
   )
 
   live(
-    "streams the CLI's answer as text deltas, so `mao chat` prints it and not only the tool lines",
+    "streams the CLI's answer as text deltas, so `notre chat` prints it and not only the tool lines",
     () =>
       withSession('opencode', () =>
         Effect.gen(function* () {

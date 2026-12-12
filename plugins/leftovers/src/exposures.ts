@@ -41,7 +41,7 @@ export const leftoversExposureEntries = [
         },
         // `map:0=,*=1` inverts the count: a line of a `when` block prints when its template renders something, and an
         // empty list must not offer the command that removes what is not there.
-        { when: '{items|count|map:0=,*=1}', lines: ['next: mao leftovers remove <id> --yes'] },
+        { when: '{items|count|map:0=,*=1}', lines: ['next: notre leftovers remove <id> --yes'] },
         // A kind that could not be read is the one thing worth a row when nothing was found: it hides leftovers.
         { each: 'kinds', where: { field: 'state', equals: 'unavailable' }, lines: ['{kind}: no plugin lists it — {message}'] },
         { each: 'kinds', where: { field: 'state', equals: 'failed' }, lines: ['{kind}: could not be read — {message}'] },
@@ -69,7 +69,7 @@ export const leftoversExposureEntries = [
       lines: [
         { each: 'items', lines: ['{id}', { status: '  {outcome}: {title}' }, { status: '  [[  {note}]]' }], empty: 'nothing selected' },
         { when: '{blocked}', lines: ['blocked: {blocked}'] },
-        'next: mao leftovers <land|abandon|rescue|remove> <id> --yes',
+        'next: notre leftovers <land|abandon|rescue|remove> <id> --yes',
       ],
     },
   },

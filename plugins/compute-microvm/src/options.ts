@@ -41,9 +41,9 @@ export const MicrovmHost = Schema.Struct({
    * the bundled `@maocode/compute-microvm/relay-main`). Needed only on a host without passwordless sudo.
    */
   relayCommand: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
-  /** Firecracker: ext4 root filesystem carrying `mao` and `guest/maocode-guest-init.sh`; copied per machine. */
+  /** Firecracker: ext4 root filesystem carrying `notre` and `guest/maocode-guest-init.sh`; copied per machine. */
   rootfsImage: Schema.optionalKey(HostPath),
-  /** smolvm, microsandbox, gVisor and docker: the OCI image a machine boots; it must contain the worker (`mao`). */
+  /** smolvm, microsandbox, gVisor and docker: the OCI image a machine boots; it must contain the worker (`notre`). */
   image: Schema.optionalKey(Schema.String),
   /** `compute.microvm.image.build`: mke2fs (e2fsprogs 1.47+) on the host when it is not on the login PATH or in sbin. */
   mke2fs: Schema.optionalKey(HostPath),
@@ -93,7 +93,7 @@ export const MicrovmComputeOptions = Schema.Struct({
   kvmDevice: Schema.optionalKey(HostPath),
   /** Firecracker: the first two octets of the per-machine /24 tap networks (`<prefix>.<slot>.0/24`). Default `172.30`. */
   networkPrefix: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\d{1,3}\.\d{1,3}$/))),
-  /** The worker command inside an OCI-image machine, as words; `{url}` becomes the coordinator URL. Default `["mao", "worker", "join", "{url}"]`. */
+  /** The worker command inside an OCI-image machine, as words; `{url}` becomes the coordinator URL. Default `["notre", "worker", "join", "{url}"]`. */
   workerCommand: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
   /** The worker's directory inside the machine. Default `/tmp/maocode-worker`. */
   workerHome: Schema.optionalKey(Schema.String),
@@ -118,7 +118,7 @@ export type MicrovmComputeOptions = typeof MicrovmComputeOptions.Type
 export const MicrovmCloudOptions = Schema.Struct({
   /** Absolute path of the pinned `msb` (microsandbox) 0.8.x binary. A bare name is refused: no PATH lookup, no install. */
   msb: Schema.optionalKey(Schema.String.annotate({ description: 'Absolute path of the pinned `msb` 0.8.x binary.' })),
-  /** The immutable OCI image the sandbox boots, as `repository@sha256:<64 hex>`; it must carry `mao` at `/usr/local/bin/mao`. */
+  /** The immutable OCI image the sandbox boots, as `repository@sha256:<64 hex>`; it must carry `notre` at `/usr/local/bin/notre`. */
   image: Schema.optionalKey(Schema.String.annotate({ description: 'An OCI image by digest: `repository@sha256:` and 64 lowercase hex characters.' })),
   /**
    * `secret:ALIAS` of the cloud API key, resolved per operation into the CLI child's `MSB_API_KEY` and nowhere else.

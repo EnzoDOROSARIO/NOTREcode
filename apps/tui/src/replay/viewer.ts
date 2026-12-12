@@ -9,7 +9,7 @@ import { tuiReplay, type TuiReplayRun } from './player.ts'
 import { tuiReplayOperations } from './scene.ts'
 
 /**
- * A `.maoreplay` opened the way a person opens a recording: the TUI's own frames, drawn in full screen, with the
+ * A `.notrereplay` opened the way a person opens a recording: the TUI's own frames, drawn in full screen, with the
  * controls an offline player can offer — play/pause, one frame at a time, jump to the first or last frame, quit. The
  * frames come from `player.ts`, which folds the archive through the real loop, so what the viewer shows is what the
  * session drew, not a reconstruction. Nothing here calls a kernel: `tuiReplay` serves every answer from the archive.
@@ -28,7 +28,7 @@ export const viewerControls = {
 type Signal = 'next' | 'previous' | 'first' | 'last' | 'toggle' | 'quit'
 
 export interface TuiReplayViewerOptions {
-  /** The archive's text (`.maoreplay`), as read from disk. */
+  /** The archive's text (`.notrereplay`), as read from disk. */
   readonly archive: string
   /** What the session is called in the terminal title and the exit line: the path a person opened. */
   readonly name: string

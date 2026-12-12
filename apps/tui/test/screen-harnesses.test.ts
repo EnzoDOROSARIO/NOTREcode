@@ -44,7 +44,7 @@ const config = { plugins: { builtin: { inbox: { enabled: false } } } }
 const fakeClis = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-tui-harnesses-bin-' })
+  const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-tui-harnesses-bin-' })
   const write = (name: string, banner: string) =>
     fs.writeFileString(path.join(bin, name), `#!/bin/sh\nprintf '%s\\n' '${banner}'\n`).pipe(Effect.andThen(fs.chmod(path.join(bin, name), 0o755)))
   yield* write('claude', '2.1.314 (Claude Code)')

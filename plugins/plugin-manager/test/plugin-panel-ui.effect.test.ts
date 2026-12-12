@@ -143,7 +143,7 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
           pitch: 'Deny policies: a call matching a rule is refused whatever the approval mode.',
           useCases: [
             '**Never let an agent force-push**: a rule on `shell.run` refuses it even in full-access mode.',
-            '**Test a rule before saving it**: `mao policies check` says whether a call would be refused.',
+            '**Test a rule before saving it**: `notre policies check` says whether a call would be refused.',
           ],
         }),
         anatomy: anatomy('policies', { operations: ['policies.list', 'policies.check'], contributions: [{ operation: 'tools.call', phase: 'admit' }] }),
@@ -160,7 +160,7 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
         .expect(Locator.inside(Locator.attr('data-plugin-use-case', '0'), Locator.tag('strong')))
         .toHaveText('Never let an agent force-push')
         .expect(Locator.inside(Locator.attr('data-plugin-use-case', '1'), Locator.tag('code')))
-        .toHaveText('mao policies check')
+        .toHaveText('notre policies check')
         .expect(Locator.attr('data-plugin-facts', ''))
         .toExist()
         .expect(Locator.attr('id', 'plugin-anatomy'))
@@ -273,7 +273,7 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
             { plugin: 'ai-accounts', kind: 'slot', id: 'accounts.status', title: 'AI accounts', slot: 'statusbar.items' },
             { plugin: 'ai-accounts', kind: 'settings', id: 'accounts', title: 'Accounts', slot: null },
           ],
-          cli: [{ command: 'mao accounts list', summary: 'List the accounts' }],
+          cli: [{ command: 'notre accounts list', summary: 'List the accounts' }],
           requires: [{ id: 'secrets', range: null, found: '0.1.0', on: true }],
           dependents: { turnsOff: ['fleet'], degrades: ['usage'] },
         }),
@@ -315,7 +315,7 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
         .click(Locator.attr('data-run-operation', 'accounts.list'))
         .emitted(IslandEvents.RunCommand({ command: 'palette.tool', input: { operation: 'accounts.list' } }))
         .expect(Locator.attr('data-plugin-section', 'cli'))
-        .toHaveText('Agent tools and CLI3 agent toolsmao accounts listList the accounts')
+        .toHaveText('Agent tools and CLI3 agent toolsnotre accounts listList the accounts')
         // Changes to other plugins read by the operation they change, each phase in plain words.
         .expect(Locator.attr('data-hook-target', 'runs.start'))
         .toHaveText('runs.startChecks it first · Watches it')

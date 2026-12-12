@@ -15,8 +15,8 @@ const hintless: ReadonlyArray<unknown> = [
   new OperationFailed({ operationId: 'notes.write', error: { _tag: 'NoteMissing' } }),
 ]
 
-/** A step someone can take: a backticked `mao` command, or an operation id a model or program calls. */
-const namesACommand = /`mao [a-z]|\b[a-z]+\.[a-z][A-Za-z]+\b|connectLocal/u
+/** A step someone can take: a backticked `notre` command, or an operation id a model or program calls. */
+const namesACommand = /`notre [a-z]|\b[a-z]+\.[a-z][A-Za-z]+\b|connectLocal/u
 
 describe('errorHint', () => {
   it.each(channels)('names a command for every hintless tag on %s', channel => {
@@ -33,9 +33,9 @@ describe('errorHint', () => {
     expect(errorHint({ error: new OperationDenied({ operationId: 'x.y', reason: 'r', by: 'b', hint: 'Ask Ana.' }), channel: 'mcp' })).toBe('Ask Ana.')
   })
 
-  it('speaks mao commands on the CLI and operation ids elsewhere', () => {
+  it('speaks notre commands on the CLI and operation ids elsewhere', () => {
     const error = new ApprovalRequired({ operationId: 'notes.write', reason: 'writes', by: 'approvals' })
-    expect(errorHint({ error, channel: 'cli' })).toContain('`mao runs approve')
+    expect(errorHint({ error, channel: 'cli' })).toContain('`notre runs approve')
     expect(errorHint({ error, channel: 'mcp' })).toContain('runs.approve')
   })
 

@@ -4,7 +4,7 @@ import type { Writable } from './contracts.ts'
 /**
  * The dev/test side of WebMCP: drives a page through its registered tools the way an agent does (`getTools`, then
  * `executeTool`), instead of CSS selectors. It takes anything with Playwright's `page.evaluate` shape, so a browser
- * test, a DevTools script (`@maocode/webmcp/devtools`), the `mao page` command or an agent harness can use it; the page
+ * test, a DevTools script (`@maocode/webmcp/devtools`), the `notre page` command or an agent harness can use it; the page
  * needs native WebMCP (`--enable-blink-features=WebMCP`) or the MCP-B polyfill.
  */
 export interface Evaluates {
@@ -153,7 +153,7 @@ const inPage = async (request: Request): Promise<typeof Schema.Json.Type> => {
                 new Error(
                   everywhere
                     ? `the page registered no ${request.names.length === 1 ? 'tool' : 'tools'} ${request.names.join(', ')} within ${timeout} ms: check the name with page.state or the page's other tools, and that webmcp is on for its origin`
-                    : `the page registered no tools within ${timeout} ms: is this the maocode web UI, is webmcp on, and does \`mao webmcp page <origin>\` allow its origin?`,
+                    : `the page registered no tools within ${timeout} ms: is this the maocode web UI, is webmcp on, and does \`notre webmcp page <origin>\` allow its origin?`,
                 ),
               ),
             ),

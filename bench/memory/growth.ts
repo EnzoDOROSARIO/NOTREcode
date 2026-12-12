@@ -70,7 +70,7 @@ const turn = (client: ReturnType<typeof connectLocal>, thread: string, index: nu
       }),
   })
 
-/** Subscribes to `threads.watch`, reads its snapshot, and cancels it: the cycle a UI or `mao threads tail` repeats. */
+/** Subscribes to `threads.watch`, reads its snapshot, and cancels it: the cycle a UI or `notre threads tail` repeats. */
 const watchCycle = (client: ReturnType<typeof connectLocal>) =>
   Effect.tryPromise({
     try: async () => {

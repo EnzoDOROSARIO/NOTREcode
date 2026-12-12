@@ -55,7 +55,7 @@ const openRemoteSessions = (registry: Effect.Success<ReturnType<typeof makeConne
     id: 'relay-b',
     transport: 'relay',
     participant: { id: 'bob', kind: 'human' },
-    client: { kind: 'cli', name: 'mao', host: 'worker-a', user: 'bob' },
+    client: { kind: 'cli', name: 'notre', host: 'worker-a', user: 'bob' },
     remoteAddress: 'relay:did:b',
   })
   registry.open({ id: 'web', transport: 'websocket', participant: { id: 'owner', kind: 'human' }, remoteAddress: '127.0.0.1' })
@@ -283,7 +283,7 @@ describe('server clients web surface on Effect UI', () => {
         id: 'c7',
         transport: 'websocket',
         participant: { id: 'alice', kind: 'human' },
-        client: { kind: 'cli', name: 'mao', host: 'laptop' },
+        client: { kind: 'cli', name: 'notre', host: 'laptop' },
         remoteAddress: '100.64.0.7',
         disconnect: () => {
           ended.push('c7')
@@ -291,7 +291,7 @@ describe('server clients web surface on Effect UI', () => {
       })
       const surface = yield* surfaceOf(asOwner(kernel))
       const shown = yield* surface.mount(panel, {})
-      const laptop = yield* appeared(shown, '[data-device-group="live"] [data-server-device]', /mao on laptop/u)
+      const laptop = yield* appeared(shown, '[data-device-group="live"] [data-server-device]', /notre on laptop/u)
       assert.isNull(laptop.querySelector('[data-client-revoke]'), 'a token session has no paired device to revoke')
       click(yield* appeared(laptop, '[data-client-disconnect]', 'Disconnect'))
       yield* Effect.sync(() => ended.length).pipe(
@@ -395,7 +395,7 @@ describe('server clients web surface on Effect UI', () => {
       const asked = yield* Deferred.make<void>()
       const surface = yield* surfaceOf(denied(asked))
       const shown = yield* surface.mount(panel, {})
-      yield* appeared(shown, '[data-server-clients-state="error"]', 'Add "@admin" to server.expose for this token, or run mao server clients on the server.')
+      yield* appeared(shown, '[data-server-clients-state="error"]', 'Add "@admin" to server.expose for this token, or run notre server clients on the server.')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 

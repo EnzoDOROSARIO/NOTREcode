@@ -26,20 +26,20 @@ describe('setup: Explain this repo, the first task', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const env = yield* withScript(dirs, [{ text: ['A small CLI that greets people.'] }])
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
 
-        const started = yield* mao('--json', 'ops', 'run', 'onboarding.explainRepo', JSON.stringify({ wait: true }))
+        const started = yield* notre('--json', 'ops', 'run', 'onboarding.explainRepo', JSON.stringify({ wait: true }))
         assert.isTrue(started.success, started.output)
         const task = decode(Started, started.stdout)
         assert.strictEqual(task.title, 'Explain this repo')
 
-        const listed = yield* mao('--json', 'ops', 'run', 'messages.list', JSON.stringify({ thread: task.id }))
+        const listed = yield* notre('--json', 'ops', 'run', 'messages.list', JSON.stringify({ thread: task.id }))
         assert.isTrue(listed.success, listed.output)
         const texts = decode(Messages, listed.stdout).messages.flatMap(message => message.parts.flatMap(part => (part.text === undefined ? [] : [part.text])))
         assert.match(texts[0] ?? '', /^Explain this repository/u, 'the request is the thread’s first message')
         assert.include(texts.join('\n'), 'A small CLI that greets people.', 'the account answered it')
 
-        const mode = yield* mao('--json', 'ops', 'run', 'agent.mode', JSON.stringify({ threadId: task.id }))
+        const mode = yield* notre('--json', 'ops', 'run', 'agent.mode', JSON.stringify({ threadId: task.id }))
         assert.isTrue(mode.success, mode.output)
         assert.strictEqual(decode(Mode, mode.stdout).mode, 'plan', 'a read-only task: plan mode changes nothing')
       }),

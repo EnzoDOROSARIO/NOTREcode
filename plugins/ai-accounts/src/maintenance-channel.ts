@@ -7,7 +7,7 @@ import type { MaintenancePeer } from './maintenance-contract.ts'
 import { MaintenanceChannelFailure, MaintenancePeers, type MaintenancePeerOperation, type MaintenancePeersShape } from './maintenance.ts'
 
 /**
- * The channel to enrolled machines over the transport every maocode already serves: the peer's `mao serve` address and the
+ * The channel to enrolled machines over the transport every maocode already serves: the peer's `notre serve` address and the
  * token this installation authenticates with there. The peer sees the principal its own channel authenticated, so the
  * fleet's grant check compares a real caller and no input can claim to be someone else. Nothing here runs an installer:
  * the peer runs its own `harness.update`, after its own grant check.
@@ -31,7 +31,7 @@ const failure = (peer: MaintenancePeer, kind: 'unreachable' | 'lost' | 'refused'
   new MaintenanceChannelFailure({ peerId: peer.peerId, kind, message, hint })
 
 const enrolHint = (peer: MaintenancePeer) =>
-  `Enroll it again with the address its \`mao serve\` listens on: \`mao harness peer-enroll --peer-id ${peer.peerId} --kind ${peer.kind} --principal ${peer.principal} --machine-id ${peer.machineId} --url ws://HOST:PORT --token-ref secret:ALIAS --yes\`.`
+  `Enroll it again with the address its \`notre serve\` listens on: \`notre harness peer-enroll --peer-id ${peer.peerId} --kind ${peer.kind} --principal ${peer.principal} --machine-id ${peer.machineId} --url ws://HOST:PORT --token-ref secret:ALIAS --yes\`.`
 
 /** A request the peer received and did not answer is an unknown outcome, never a reason to replay an installer. */
 const lost = (peer: MaintenancePeer, operation: MaintenancePeerOperation) =>
@@ -39,7 +39,7 @@ const lost = (peer: MaintenancePeer, operation: MaintenancePeerOperation) =>
     peer,
     'lost',
     `${peer.peerId} did not answer ${operation}; the call may have run there.`,
-    'Check `mao harness receipts` and that machine itself before retrying: a lost answer is reconciled there, never replayed.',
+    'Check `notre harness receipts` and that machine itself before retrying: a lost answer is reconciled there, never replayed.',
   )
 
 const ofWire = (peer: MaintenancePeer, operation: MaintenancePeerOperation, error: WireError | ClientError): MaintenanceChannelFailure => {
@@ -93,13 +93,13 @@ const call = Effect.fn('maintenance channel call')(function* (request: {
             peer,
             'refused',
             `${peer.peerId} refused the token ${endpoint.tokenRef}: ${error.message}`,
-            `Mint a token there (\`mao serve\` prints the one it accepts), store it as ${endpoint.tokenRef}, then enroll the machine again.`,
+            `Mint a token there (\`notre serve\` prints the one it accepts), store it as ${endpoint.tokenRef}, then enroll the machine again.`,
           )
         : failure(
             peer,
             'unreachable',
             `nothing answered at ${endpoint.url} for ${peer.peerId}: ${error.message}`,
-            `Start \`mao serve\` on ${peer.peerId} at that address (or enroll the address it listens on now), then plan again: an offline machine is never updated through a shell fallback.`,
+            `Start \`notre serve\` on ${peer.peerId} at that address (or enroll the address it listens on now), then plan again: an offline machine is never updated through a shell fallback.`,
           ),
     ),
   )

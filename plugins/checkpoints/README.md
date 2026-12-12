@@ -53,7 +53,7 @@ a blob checkpoint, a binary file, an untracked file of a git member, or a patch 
 and `patchTruncated`. The patch is bounded by `maxBytes` (default 60 000, cut at a file boundary); the jj/git runner
 itself keeps at most 64 KiB of output. A blob checkpoint has no patch: its file list is all it can answer.
 
-The CLI is generated from the contract: `mao checkpoints diff <thread> --since-message <message>`, or
+The CLI is generated from the contract: `notre checkpoints diff <thread> --since-message <message>`, or
 `--since-turn <run>`, adds `--max-bytes` and `--json`. The recorded session is
 [checkpoints-diff.txt](../../apps/cli/artifacts/checkpoints-diff.txt).
 
@@ -79,7 +79,7 @@ const kernel = Effect.gen(function* () {
     conversation: true,
     confirm: true,
   })
-}).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: 'mao.db' })), Effect.scoped))
+}).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: 'notre.db' })), Effect.scoped))
 ```
 
 `options`: `eachTurn` (default `true`; `false` loads the plugin for manual checkpoints without needing `runs`),
@@ -177,7 +177,7 @@ the thread's oldest checkpoints, their file lists and the blobs no other checkpo
   repositories and one git repository) records a `repos` checkpoint with one commit per repository, `checkpoints.diff`
   reports all of them with the repository name as the path prefix (a git member's untracked file has null counts and no
   patch section), and one `checkpoints.rewind { files }` restores all three (`restored`/`removed` per repository).
-- `apps/cli/test/checkpoints.system.test.ts` — the generated `mao checkpoints diff` over two real scripted turns in a
+- `apps/cli/test/checkpoints.system.test.ts` — the generated `notre checkpoints diff` over two real scripted turns in a
   real JJ project (`NOTRECODE_SCREENSHOTS=1` records
   [checkpoints-diff.txt](../../apps/cli/artifacts/checkpoints-diff.txt)): `--since-message` and `--since-turn` show the
   second turn's `+1`/`-1` patch, and the first message reaches back to the first turn.
@@ -198,7 +198,7 @@ the thread's oldest checkpoints, their file lists and the blobs no other checkpo
    (deleting blobs must respect sharing across checkpoints).
 6. **Diff caps.** `checkpoints.diff` reports at most 500 files and 500 messages per call; larger ranges are flagged
    `truncated` instead of paged.
-7. **No UI/CLI surface.** The operations are the contract; a rewind button or `mao checkpoints` command is a separate
+7. **No UI/CLI surface.** The operations are the contract; a rewind button or `notre checkpoints` command is a separate
    slice (the web shell can call the same operations).
 8. **Per-turn cost.** Each turn pays three `jj` commands plus two SQLite reads when JJ is available (a tree walk
    otherwise). `eachTurn: false` turns the automatic seam off and leaves manual checkpoints.

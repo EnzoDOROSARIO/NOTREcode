@@ -9,7 +9,7 @@ import { journalPlugin, journalTool } from './fixtures/journal-formatter.ts'
 
 /**
  * A Formatter render spec in the TUI (`plans/17-verification-debt.md` EX1). The CLI half is proven
- * (`apps/cli/test/generated.test.ts`): `mao journal show e1` prints the lines `journal.render` answered. The terminal's
+ * (`apps/cli/test/generated.test.ts`): `notre journal show e1` prints the lines `journal.render` answered. The terminal's
  * palette rows and slash commands run through `Invoke`, which carries the exposure's render spec; this proves that the
  * `Invoked` message a person reads holds the formatter's lines, not the entry's JSON. The trap is that a swallowed
  * formatter failure prints the encoded output and looks like a working action, so the assertion is the exact text.

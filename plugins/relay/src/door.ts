@@ -28,7 +28,7 @@ export const PairingDoor = Schema.Struct({
 export type PairingDoor = typeof PairingDoor.Type
 
 /** The prefix a pasted door starts with: a link and a code are never mistaken for one. */
-const prefix = 'mao-door-1:'
+const prefix = 'notre-door-1:'
 
 const utf8 = new TextEncoder()
 const fromUtf8 = new TextDecoder()
@@ -36,7 +36,7 @@ const fromUtf8 = new TextDecoder()
 const decodeDoor = Schema.decodeUnknownOption(Schema.fromJsonString(PairingDoor))
 
 export const PairingDoors = {
-  /** `mao-door-1:<base64url of the fields>`: one line a person pastes into `mao join`. */
+  /** `notre-door-1:<base64url of the fields>`: one line a person pastes into `notre join`. */
   format: (door: PairingDoor): string => `${prefix}${Base64Url.encode(utf8.encode(JSON.stringify(door)))}`,
   /** The fields of a pasted door; `None` for anything else, including a door that lost a field. */
   parse: (text: string): Option.Option<PairingDoor> => {

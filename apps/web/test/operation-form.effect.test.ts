@@ -50,9 +50,9 @@ describe('Operation form', () => {
   it.effect('an operation the installation does not have says so with the command that lists them', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(OperationForm, { operation: 'secret.op' })
-      s.resolve(LoadTool, OperationFormMessage.Failed({ message: 'secret.op is not an operation of this installation: run `mao ops list` to see them.' }))
+      s.resolve(LoadTool, OperationFormMessage.Failed({ message: 'secret.op is not an operation of this installation: run `notre ops list` to see them.' }))
         .expect(Locator.attr('role', 'alert'))
-        .toHaveText(/mao ops list/)
+        .toHaveText(/notre ops list/)
     }),
   )
 })

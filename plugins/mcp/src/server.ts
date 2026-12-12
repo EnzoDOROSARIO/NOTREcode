@@ -27,7 +27,7 @@ export interface McpServeOptions {
    */
   readonly onBehalfOf: Participant
   readonly scope?: ScopeChain
-  /** Extra operation ids or `prefix.*` patterns to serve beyond the marked ones (`mao mcp serve --expose`). */
+  /** Extra operation ids or `prefix.*` patterns to serve beyond the marked ones (`notre mcp serve --expose`). */
   readonly include?: ReadonlyArray<string>
   readonly exclude?: ReadonlyArray<string>
   /** On an `Ask` verdict: `elicit` asks the client's user when it supports elicitation (default); `deny` always returns the hint. */
@@ -121,7 +121,7 @@ const notGranted = (operationId: string) =>
       // Not the exposure: the served catalog still lists it. This caller's grant, after its ceiling, does not carry it.
       by: 'credential',
       reason: 'this credential’s grant does not include it',
-      hint: `Ask the installation’s owner for a credential whose grant includes ${operationId}, then reconnect; \`mao ops describe ${operationId}\` shows it at their own CLI.`,
+      hint: `Ask the installation’s owner for a credential whose grant includes ${operationId}, then reconnect; \`notre ops describe ${operationId}\` shows it at their own CLI.`,
     }),
   )
 
@@ -215,9 +215,9 @@ const errorResult = (error: WireError, deferred = false, elicitation = false) =>
   const what = whatOf(error, failed)
   const hintOf = () => {
     if (error._tag === 'ApprovalRequired')
-      return `${elicitation ? 'This client supports elicitation; if prompted, approve in the client.' : 'This client does not support elicitation; connect a client that supports elicitation to approve there.'} The owner can run \`mao tool ${error.operationId}\` in their own CLI.`
+      return `${elicitation ? 'This client supports elicitation; if prompted, approve in the client.' : 'This client does not support elicitation; connect a client that supports elicitation to approve there.'} The owner can run \`notre tool ${error.operationId}\` in their own CLI.`
     if (error._tag === 'InvalidInput')
-      return `${deferred ? `Call tools.describe with ${JSON.stringify({ operations: [error.operationId] })} for its inputSchema` : `Check tools/list for the inputSchema of ${error.operationId}`}; \`mao ops describe ${error.operationId}\` prints it.`
+      return `${deferred ? `Call tools.describe with ${JSON.stringify({ operations: [error.operationId] })} for its inputSchema` : `Check tools/list for the inputSchema of ${error.operationId}`}; \`notre ops describe ${error.operationId}\` prints it.`
     return errorHint({ error, channel: 'mcp' })
   }
   const hint = hintOf()
@@ -476,7 +476,7 @@ export const registrations = (options: McpServeOptions) =>
 
 const serverInfo = { name: 'maocode', version: '0.1.0', instructions: 'maocode harness operations: threads, runs, inbox and the tools plugins expose.' }
 
-/** `mao mcp serve`: the harness as an MCP server on stdin/stdout, for a client that spawns it. */
+/** `notre mcp serve`: the harness as an MCP server on stdin/stdout, for a client that spawns it. */
 export const layerStdio = (options: McpServeOptions) =>
   McpServer.layerStdio({ ...serverInfo, protocols: [McpProtocol.v2025_11_25], registrations: registrations(options) })
 

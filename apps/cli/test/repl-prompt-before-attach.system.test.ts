@@ -5,8 +5,8 @@ import { spawnPty } from './pty.ts'
 import { daemonKnobs, eventually, killDaemons, platform, readServer } from './shared-server.ts'
 
 /**
- * Under `cli.sharedServer: auto` (the default) bare `mao` used to draw nothing until the shared server had spawned,
- * booted this project and attached the terminal: ~2.5 s on the first `mao` of a home, and the 10 s attach timeout when
+ * Under `cli.sharedServer: auto` (the default) bare `notre` used to draw nothing until the shared server had spawned,
+ * booted this project and attached the terminal: ~2.5 s on the first `notre` of a home, and the 10 s attach timeout when
  * the daemon never answered, after which the in-process fallback printed its warning and only then the prompt. The loop
  * now draws its prompt first and attaches (or falls back) behind it.
  *
@@ -48,7 +48,7 @@ describe('the REPL prompt under a shared server', () => {
           }),
           open => open.handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds')),
         )
-        const drawn = yield* session.waitFor('mao › ', 'bare `mao` never drew its prompt', '30 seconds')
+        const drawn = yield* session.waitFor('notre › ', 'bare `notre` never drew its prompt', '30 seconds')
         assert.notInclude(drawn, 'running in-process', 'the prompt waited for the shared server to attach or give up')
         // The attach gives up behind the prompt (the held boot never answers): its warning lands above the line being
         // edited, and the line is drawn again with what was typed.
@@ -56,11 +56,11 @@ describe('the REPL prompt under a shared server', () => {
         const warned = yield* session.waitFor('running in-process', 'the attach never gave up on the held daemon', '60 seconds')
         assert.include(warned, 'warning:')
         yield* eventually(
-          Effect.map(session.text(), text => (text.slice(text.lastIndexOf('running in-process')).includes('mao › half typed') ? true : undefined)),
+          Effect.map(session.text(), text => (text.slice(text.lastIndexOf('running in-process')).includes('notre › half typed') ? true : undefined)),
           'the fallback warning was printed over the line being edited, which was not drawn again',
         )
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    // One PTY `mao` and the daemon it spawns, whose project boot is held open.
+    // One PTY `notre` and the daemon it spawns, whose project boot is held open.
     120_000,
   )
 })

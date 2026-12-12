@@ -207,7 +207,7 @@ images a message only names, and is a deferral below.
    message is posted fixes it.
 6. The visual council's round-5 asks: a compare slider for pairs, a badge on every tile, a phone bottom bar with the
    count between ← and →, a pinned day heading highlighted in the rail, swipe between pictures.
-7. `artifacts.*` is not in the recorded `mao ops list` ids (an open owner question in `tooling/plugin-contracts`), so
+7. `artifacts.*` is not in the recorded `notre ops list` ids (an open owner question in `tooling/plugin-contracts`), so
    `artifacts.media` is not either.
 
 ## Visual council

@@ -85,14 +85,14 @@ describe('sandbox command', () => {
 
 /** The refusal's way out is a command a person copies: it must name a setting the registry knows (`tools.sandbox`). */
 describe('sandbox refusal hint', () => {
-  it.live('names `mao config set tools.sandbox`, the key config.set accepts', () =>
+  it.live('names `notre config set tools.sandbox`, the key config.set accepts', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const root = yield* fs.makeTempDirectoryScoped({ prefix: 'sandbox-hint-' })
       const bound = yield* workspace({ root, tools: { sandbox: { mode: 'enforce', bwrap: '/nonexistent/bwrap' } } })
       const error = yield* Effect.flip(bound.kernel.invoke(shellRun, { command: 'true' }))
       if (error._tag !== 'ShellFailure') return assert.fail(`expected ShellFailure, got ${error._tag}`)
-      assert.include(error.hint, `mao config set tools.sandbox '{"mode":"off"}'`)
+      assert.include(error.hint, `notre config set tools.sandbox '{"mode":"off"}'`)
       assert.notInclude(error.hint, 'plugins.builtin.tools.config')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

@@ -283,16 +283,16 @@ const decide = (options: DecideOptions): Decision => {
     if (right !== undefined && setting.grants.some(grant => grantMatches(grant.participant, options.subject) && grant.rights.includes(right))) return allow
     if (setting.visibility === 'private')
       return deny(
-        `thread ${options.thread.id} is private and ${options.subject} has no ${right ?? 'access'} grant on it; ask its creator or an admin of ${org.id} to run \`mao threads share ${options.thread.id} --with ${options.subject}\``,
+        `thread ${options.thread.id} is private and ${options.subject} has no ${right ?? 'access'} grant on it; ask its creator or an admin of ${org.id} to run \`notre threads share ${options.thread.id} --with ${options.subject}\``,
       )
   }
   if (membership === undefined)
     return deny(
-      `${options.subject} is not a member of organization ${org.id}${project === null ? '' : ` (project ${project})`}; ask an owner or admin to run \`mao members add ${org.id} ${options.subject} --role member\` or to send an invitation (\`mao members invite ${org.id}\`)`,
+      `${options.subject} is not a member of organization ${org.id}${project === null ? '' : ` (project ${project})`}; ask an owner or admin to run \`notre members add ${org.id} ${options.subject} --role member\` or to send an invitation (\`notre members invite ${org.id}\`)`,
     )
   if (patternsOf(options.snapshot, { org: org.id, role: membership.role }).some(pattern => matches(pattern, options.operation))) return allow
   return deny(
-    `role ${membership.role} in ${org.id} does not allow ${options.operation}; ask an owner or admin to change the role (\`mao members update ${org.id} ${options.subject} --role member\`) or to grant ${options.right ?? 'it'} on the thread`,
+    `role ${membership.role} in ${org.id} does not allow ${options.operation}; ask an owner or admin to change the role (\`notre members update ${org.id} ${options.subject} --role member\`) or to grant ${options.right ?? 'it'} on the thread`,
   )
 }
 

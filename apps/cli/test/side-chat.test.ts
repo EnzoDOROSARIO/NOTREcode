@@ -20,11 +20,11 @@ describe('side chat CLI', () => {
           path.join(dirs.home, 'config.json'),
           JSON.stringify({ plugins: { builtin: { 'agent-loop': { config: { defaultModel: 'scripted/default' } } } } }),
         )
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env: { NOTRECODE_SCRIPTED_MODEL: script } })
-        const created = yield* mao('threads', 'new', 'Side chat', '--json')
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env: { NOTRECODE_SCRIPTED_MODEL: script } })
+        const created = yield* notre('threads', 'new', 'Side chat', '--json')
         assert.isTrue(created.success, created.output)
         const thread = Schema.decodeUnknownSync(Created)(created.stdout).id
-        const asked = yield* mao('threads', 'side', 'ask', thread, 'Hello', '--wait', '--json')
+        const asked = yield* notre('threads', 'side', 'ask', thread, 'Hello', '--wait', '--json')
         assert.isTrue(asked.success, asked.output)
         assert.strictEqual(Schema.decodeUnknownSync(Asked)(asked.stdout).state, 'completed')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

@@ -19,7 +19,7 @@ import { runWorker } from '../src/worker.ts'
 import { live, startCluster } from './cluster.ts'
 
 /**
- * `mao fleet enroll --worker-id <id>` is the command every refusal points at: the coordinator's bound-token message, the
+ * `notre fleet enroll --worker-id <id>` is the command every refusal points at: the coordinator's bound-token message, the
  * worker's `EnrollmentDenied` hint and the drained line all print it, so the flag has to exist and has to bind the token
  * it names. This reads what the command sends to a real coordinator kernel and what a real worker can do with the token.
  */
@@ -36,7 +36,7 @@ const textOf = (error: unknown) =>
   typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string' ? error.message : String(error)
 
 /**
- * The `Server` service a command reaches `mao serve` through, forwarding every call to the cluster's real kernel: what the
+ * The `Server` service a command reaches `notre serve` through, forwarding every call to the cluster's real kernel: what the
  * command sends (its input and the address it aims at) is still the command's own.
  */
 const recordingServer = (options: { readonly kernel: KernelShape; readonly calls: Array<ServerCall> }): ServerShape => ({
@@ -45,19 +45,20 @@ const recordingServer = (options: { readonly kernel: KernelShape; readonly calls
       options.calls.push({ operation: operation.id, input, target })
       return yield* options.kernel
         .invoke(operation, input)
-        .pipe(Effect.mapError(error => failure(textOf(error), 'Read the failure above, then run `mao fleet workers`.')))
+        .pipe(Effect.mapError(error => failure(textOf(error), 'Read the failure above, then run `notre fleet workers`.')))
     }),
 })
 
 /** A `Caller` that refuses: `fleet.enroll` is served by the coordinator a server hosts, never by a local kernel. */
 const neverLocal: CallerShape = {
   remote: false,
-  invoke: () => Effect.fail(failure('mao fleet enroll calls operations on the server, not through Caller', 'Run `mao serve` where the fleet is hosted.')),
-  invokeTyped: () => Effect.fail(failure('mao fleet enroll calls operations on the server, not through Caller', 'Run `mao serve` where the fleet is hosted.')),
+  invoke: () => Effect.fail(failure('notre fleet enroll calls operations on the server, not through Caller', 'Run `notre serve` where the fleet is hosted.')),
+  invokeTyped: () =>
+    Effect.fail(failure('notre fleet enroll calls operations on the server, not through Caller', 'Run `notre serve` where the fleet is hosted.')),
   invokeEncoded: () =>
-    Effect.fail(failure('mao fleet enroll calls operations on the server, not through Caller', 'Run `mao serve` where the fleet is hosted.')),
-  stream: () => Stream.fail(failure('mao fleet enroll streams nothing', 'Run `mao fleet workers` to see the fleet.')),
-  streamEncoded: () => Stream.fail(failure('mao fleet enroll streams nothing', 'Run `mao fleet workers` to see the fleet.')),
+    Effect.fail(failure('notre fleet enroll calls operations on the server, not through Caller', 'Run `notre serve` where the fleet is hosted.')),
+  stream: () => Stream.fail(failure('notre fleet enroll streams nothing', 'Run `notre fleet workers` to see the fleet.')),
+  streamEncoded: () => Stream.fail(failure('notre fleet enroll streams nothing', 'Run `notre fleet workers` to see the fleet.')),
 }
 
 /** What the command wrote: stdout and stderr kept apart, as a transcript marks the second with `! ` (artifacts/README). */
@@ -75,9 +76,9 @@ const recordingOutput = (recorded: Recorded): OutputShape => ({
 
 /** Nobody is asked anything: enrollment issues a token, it confirms nothing, and a refusal must not become a question. */
 const neverAsked: (options: ConfirmOptions) => Effect.Effect<boolean, unknown> = () =>
-  Effect.fail(failure('mao fleet enroll confirms nothing', 'Run `mao fleet workers` to see the fleet.'))
+  Effect.fail(failure('notre fleet enroll confirms nothing', 'Run `notre fleet workers` to see the fleet.'))
 
-describe('mao fleet enroll takes --worker-id', () => {
+describe('notre fleet enroll takes --worker-id', () => {
   // 15 s: a real worker over a loopback WebSocket, as the other cluster tests take.
   it.live(
     'binds the token to the id it names, and leaves it reusable without the flag',
@@ -89,7 +90,7 @@ describe('mao fleet enroll takes --worker-id', () => {
           const calls: Array<ServerCall> = []
           const run = (recorded: Recorded, flags: { readonly workerId?: string }) =>
             fleetEnrollCommand
-              .run({ args: {}, flags, prepared: undefined, usage: 'mao fleet enroll' })
+              .run({ args: {}, flags, prepared: undefined, usage: 'notre fleet enroll' })
               .pipe(
                 Effect.provideService(Caller, neverLocal),
                 Effect.provideService(Confirm, neverAsked),
@@ -106,7 +107,7 @@ describe('mao fleet enroll takes --worker-id', () => {
           )
           assert.deepStrictEqual(calls[0]?.input, { workerId: 'emi' }, 'the flag reaches the operation, so the token binds')
           const line = bound.stdout.join('\n')
-          assert.match(line, /^mao worker join \S+ --token \S+ --id emi$/mu)
+          assert.match(line, /^notre worker join \S+ --token \S+ --id emi$/mu)
           assert.match(bound.stderr.join('\n'), /bound to emi, spent by its first join; valid for \d+ s/u)
           const [url, token] = [/join (\S+) --token/u.exec(line)?.[1] ?? '', /--token (\S+)/u.exec(line)?.[1] ?? '']
 
@@ -138,7 +139,7 @@ describe('mao fleet enroll takes --worker-id', () => {
           yield* run(reusable, {})
           assert.deepStrictEqual(calls[1]?.input, {}, 'no flag, no binding: the token stays reusable until it expires')
           const plain = reusable.stdout.join('\n')
-          assert.match(plain, /^mao worker join \S+ --token \S+$/mu)
+          assert.match(plain, /^notre worker join \S+ --token \S+$/mu)
           assert.notInclude(plain, '--id')
           assert.match(reusable.stderr.join('\n'), /the token stays valid for \d+ s; run this again for a fresh one/u)
         }),

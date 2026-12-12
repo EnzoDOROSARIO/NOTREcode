@@ -3,7 +3,7 @@ import { Effect, Option } from 'effect'
 
 /**
  * The approval issuer the kernel gave the mcp plugin's setup, by kernel. The MCP server is a transport started outside
- * any plugin (`mao mcp serve`), so it finds the issuer here when the user approves a call through elicitation. Not
+ * any plugin (`notre mcp serve`), so it finds the issuer here when the user approves a call through elicitation. Not
  * exported from the package: nothing else can reach it.
  */
 const issuers = new WeakMap<KernelShape, ApprovalIssuerShape>()

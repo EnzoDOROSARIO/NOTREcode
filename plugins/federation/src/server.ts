@@ -94,8 +94,8 @@ const incompatible = (supported: ProtocolRange, requested: ProtocolRange) =>
     message: `no federation envelope version in common: this installation serves ${supported.min}–${supported.max}, the request speaks ${requested.min}–${requested.max}`,
     hint:
       requested.min > supported.max
-        ? 'Upgrade the installation you are calling (mao upgrade there), then retry.'
-        : 'Upgrade the calling installation (mao upgrade), then retry.',
+        ? 'Upgrade the installation you are calling (notre upgrade there), then retry.'
+        : 'Upgrade the calling installation (notre upgrade), then retry.',
   })
 
 /**

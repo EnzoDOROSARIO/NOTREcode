@@ -31,7 +31,7 @@ export const ToolExposure = Schema.TaggedStruct('Tool', {
   title: Schema.optionalKey(Schema.String),
   /** How the CLI, the TUI and the web palette show the result as text (`@maocode/runtime-contracts/render`); omitted is pretty JSON. */
   render: Schema.optionalKey(RenderSpec),
-  /** The command-line spelling of the generated `mao` command; without it the path is the id and flags are the fields. */
+  /** The command-line spelling of the generated `notre` command; without it the path is the id and flags are the fields. */
   cli: Schema.optionalKey(CliNaming),
   /** Input field → the exposed list whose rows complete it, and the dotted path to those rows (`backlog.list`, `columns`). */
   complete: Schema.optionalKey(Schema.Record(Schema.String, CompletionSource)),
@@ -93,7 +93,7 @@ export const ToolDescriptor = Schema.Struct({
   description: Schema.String,
   readOnly: Schema.Boolean,
   destructive: Schema.Boolean,
-  /** JSON Schema 2020-12 of the encoded input, the same document `mao ops describe <id>` prints as `input`. */
+  /** JSON Schema 2020-12 of the encoded input, the same document `notre ops describe <id>` prints as `input`. */
   inputSchema: Schema.Json,
   outputSchema: Schema.Json,
   render: Schema.optionalKey(RenderSpec),
@@ -399,7 +399,7 @@ export type StandingApproval = typeof StandingApproval.Type
 export class McpApprovalInvalid extends Schema.TaggedError<McpApprovalInvalid>()('McpApprovalInvalid', {
   message: Schema.String,
   hint: Schema.String.pipe(
-    Schema.withConstructorDefault(Effect.succeed('Pass an operation id (threads.create) or a prefix pattern (threads.*); mao ops list shows the ids.')),
+    Schema.withConstructorDefault(Effect.succeed('Pass an operation id (threads.create) or a prefix pattern (threads.*); notre ops list shows the ids.')),
   ),
 }) {}
 
@@ -431,9 +431,9 @@ export const mcpServersLogin = defineOperation({
   id: 'mcp.servers.login',
   kind: 'mutation',
   description:
-    'Start the OAuth sign-in of a remote (HTTP) MCP server: discovers its authorization server, registers maocode as a client when it allows that, and answers the URL a person opens in a browser; the browser comes back to `redirectUri` with a code for mcp.servers.loginComplete. `mao mcp login <name>` runs both steps with a loopback redirect. Person-only; runs only when the user asked.',
+    'Start the OAuth sign-in of a remote (HTTP) MCP server: discovers its authorization server, registers maocode as a client when it allows that, and answers the URL a person opens in a browser; the browser comes back to `redirectUri` with a code for mcp.servers.loginComplete. `notre mcp login <name>` runs both steps with a loopback redirect. Person-only; runs only when the user asked.',
   input: Schema.Struct({
-    name: Schema.String.annotate({ description: 'The remote MCP server to sign in to, as `mao mcp list` names it.' }),
+    name: Schema.String.annotate({ description: 'The remote MCP server to sign in to, as `notre mcp list` names it.' }),
     redirectUri: Schema.String.annotate({ description: 'Where the browser returns with the code: a loopback URL the caller listens on.' }),
     clientId: Schema.optionalKey(
       Schema.String.annotate({ description: "A client id registered with the server's provider; omitted, maocode registers itself." }),
@@ -462,7 +462,7 @@ export const mcpServersLogout = defineOperation({
   description:
     'Sign out of a remote MCP server: deletes the tokens mcp.servers.loginComplete stored and drops the Authorization header that used them; mcp.servers.login signs in again. Needs an explicit `confirm: true`. Person-only; runs only when the user asked.',
   input: Schema.Struct({
-    name: Schema.String.annotate({ description: 'The remote MCP server to sign out of, as `mao mcp list` names it.' }),
+    name: Schema.String.annotate({ description: 'The remote MCP server to sign out of, as `notre mcp list` names it.' }),
     confirm: Schema.Literal(true),
   }),
   output: Schema.Struct({ name: Schema.String, signedOut: Schema.Boolean }),
@@ -498,7 +498,7 @@ export const mcpServersRemove = defineOperation({
   error: ServersError,
 })
 
-const SwitchInput = Schema.Struct({ name: Schema.String.annotate({ description: 'The MCP server, as `mao mcp list` names it.' }) })
+const SwitchInput = Schema.Struct({ name: Schema.String.annotate({ description: 'The MCP server, as `notre mcp list` names it.' }) })
 
 export const mcpServersDisable = defineOperation({
   id: 'mcp.servers.disable',
@@ -554,10 +554,10 @@ export const mcpApprovalsGrant = defineOperation({
   input: Schema.Struct({
     client: Schema.String.annotate({
       description:
-        'The name the MCP client reports (`clientInfo.name`), as `mao mcp approvals` prints it: exact, without the `mcp:` prefix of its participant id.',
+        'The name the MCP client reports (`clientInfo.name`), as `notre mcp approvals` prints it: exact, without the `mcp:` prefix of its participant id.',
     }),
     operations: Schema.String.annotate({
-      description: 'An operation id (`threads.create`, as `mao ops list` prints it), or a pattern ending in `.*` (`threads.*`).',
+      description: 'An operation id (`threads.create`, as `notre ops list` prints it), or a pattern ending in `.*` (`threads.*`).',
     }),
   }),
   output: StandingApproval,
@@ -582,7 +582,7 @@ export const mcpApprovalsRevoke = defineOperation({
   kind: 'mutation',
   description: 'Withdraw a standing approval: that MCP client asks again before those mutations. Runs only when the user asked.',
   input: Schema.Struct({
-    id: Schema.String.annotate({ description: 'The approval id `mao mcp approvals` prints.' }),
+    id: Schema.String.annotate({ description: 'The approval id `notre mcp approvals` prints.' }),
   }),
   output: Schema.Struct({ id: Schema.String, revoked: Schema.Boolean }),
   error: McpStorageFailure,

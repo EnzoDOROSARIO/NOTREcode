@@ -8,12 +8,12 @@ import { loadPlugin } from './plugin-loaders.gen.ts'
 const DoctorSettings = Schema.Struct({
   toolchainUpgrade: Schema.optionalKey(Schema.Boolean).annotate({
     description:
-      "Let `mao toolchain upgrade <tool> --apply` run the package manager step it previews (never sudo, never a shell). Default false: it only previews, because the step changes this machine's own tools.",
+      "Let `notre toolchain upgrade <tool> --apply` run the package manager step it previews (never sudo, never a shell). Default false: it only previews, because the step changes this machine's own tools.",
   }),
 })
 
 /**
- * `installation.doctor` (`mao doctor`): the installation's health checks with a recovery hint on every warning, and the
+ * `installation.doctor` (`notre doctor`): the installation's health checks with a recovery hint on every warning, and the
  * `toolchain.*` operations behind its `tools` check. On by default: it costs nothing until called, and its modules are
  * imported only when enabled.
  */

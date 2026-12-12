@@ -64,7 +64,7 @@ const signIn = item({
   id: 'inbox-web-access',
   title: 'Someone asks to sign in to 127.0.0.1:3000 · maple-otter',
   body:
-    'A visitor asks to sign in. Match code maple-otter. Approve: `mao approve maple-otter` · deny: `mao deny maple-otter`. ' +
+    'A visitor asks to sign in. Match code maple-otter. Approve: `notre approve maple-otter` · deny: `notre deny maple-otter`. ' +
     'The request expires in five minutes.',
   kind: 'needsApproval',
   needsYou: true,
@@ -90,7 +90,7 @@ const signIn = item({
 const failedRun = item({
   id: 'inbox-run-failed',
   title: 'The run failed: Open a scene by its URL',
-  body: 'The run stopped after 2 steps: the fixture does not match its output. Retry it with `mao runs retry run-scene-1`.',
+  body: 'The run stopped after 2 steps: the fixture does not match its output. Retry it with `notre runs retry run-scene-1`.',
   kind: 'failed',
   needsYou: true,
   createdAt: now - 20 * minute,

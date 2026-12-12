@@ -28,11 +28,11 @@ export type OsNotificationOutcome =
 const defaultKinds: ReadonlyArray<string> = ['web.access-request']
 
 const linuxHint =
-  'notify-send (libnotify) must be installed and reach the desktop session: `mao serve` needs that session’s DBUS_SESSION_BUS_ADDRESS, which a systemd user service in a graphical login has and an ssh shell or a system service does not. Meanwhile approve from `mao web requests` or the web inbox.'
+  'notify-send (libnotify) must be installed and reach the desktop session: `notre serve` needs that session’s DBUS_SESSION_BUS_ADDRESS, which a systemd user service in a graphical login has and an ssh shell or a system service does not. Meanwhile approve from `notre web requests` or the web inbox.'
 const macHint =
-  'Notifications need a logged-in GUI session (not ssh or a root launchd daemon) and permission in System Settings → Notifications; install terminal-notifier 3 or later for Approve and Deny buttons. Meanwhile approve from `mao web requests` or the web inbox.'
+  'Notifications need a logged-in GUI session (not ssh or a root launchd daemon) and permission in System Settings → Notifications; install terminal-notifier 3 or later for Approve and Deny buttons. Meanwhile approve from `notre web requests` or the web inbox.'
 const forwardHint =
-  'The forward command (plugins.builtin.notification-os.config.forward) failed: run it by hand with a test title to see why. Meanwhile approve from `mao web requests` or the web inbox.'
+  'The forward command (plugins.builtin.notification-os.config.forward) failed: run it by hand with a test title to see why. Meanwhile approve from `notre web requests` or the web inbox.'
 
 const keyOf = (input: { readonly producer: string; readonly kind: string; readonly dedupeKey?: string | undefined; readonly eventId?: string | undefined }) =>
   JSON.stringify([input.producer, input.kind, input.dedupeKey ?? input.eventId ?? ''])

@@ -208,7 +208,7 @@ describe('durable waits (awaitTimer, awaitEvent, runs.signal)', () => {
       })
       assert.strictEqual(reported.source, 'runs.timer')
       assert.include(reported.problem, 'run drift-1 waits on plugins that changed since it started (PlanDrift)')
-      assert.include(reported.hint, '`mao runs resume drift-1 --re-pin`')
+      assert.include(reported.hint, '`notre runs resume drift-1 --re-pin`')
     }).pipe(Effect.provide(platform)),
   )
 })

@@ -4,7 +4,7 @@
     {
       "id": "who-is-watching",
       "title": "See who has a thread open right now",
-      "summary": "presence.watch renews the caller's lease and returns the whole view: whether someone attends the thread and each watcher by source (a lease, an open messages.watch, an active run), with kind, channel, since, heartbeat age and stale. presence.list is the public read and presence.leave drops a lease at once. Expired leases are left out and deleted, and the thread header shows \"N watching\"; `mao presence list <thread>` prints the same list.",
+      "summary": "presence.watch renews the caller's lease and returns the whole view: whether someone attends the thread and each watcher by source (a lease, an open messages.watch, an active run), with kind, channel, since, heartbeat age and stale. presence.list is the public read and presence.leave drops a lease at once. Expired leases are left out and deleted, and the thread header shows \"N watching\"; `notre presence list <thread>` prints the same list.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["presence.watch", "presence.list", "presence.leave", "presence.get"],
       "settings": ["presence.ttlMillis", "presence.staleAfterMillis", "presence.heartbeatMillis", "presence.includeRuns", "presence.maxWatchers"],

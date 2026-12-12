@@ -178,7 +178,7 @@ describe('the discover screen', () => {
     'a fresh installation lists one row naming what publishes the first entry, and r on it refuses with that sentence',
     () =>
       Effect.gen(function* () {
-        // Discovery enabled, nothing allowed yet: what `mao plugins enable discovery` alone leaves a person with.
+        // Discovery enabled, nothing allowed yet: what `notre plugins enable discovery` alone leaves a person with.
         const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false }, discovery: { enabled: true } } } })
         const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], scripted: [{ text: ['Ready.'] }] })
         yield* Effect.addFinalizer(() => connection.close)
@@ -206,13 +206,13 @@ describe('the discover screen', () => {
         yield* term.type('r')
         const refused = yield* frameMatching(
           frames,
-          seen => inScreen(seen) && screen(seen)?.error.includes('mao config set discovery.publish') === true,
+          seen => inScreen(seen) && screen(seen)?.error.includes('notre config set discovery.publish') === true,
           'the empty row refusing',
         )
         // The sentence is the row's own, whole on the row's data; the frame crops both it and the refusal line at 80 columns.
         const refusal = screen(refused)?.error ?? ''
-        assert.include(refusal, 'mao config set discovery.publish', 'the refusal names the opt-in that comes first')
-        assert.include(refusal, 'mao tool discovery.publish', 'and the command that publishes one')
+        assert.include(refusal, 'notre config set discovery.publish', 'the refusal names the opt-in that comes first')
+        assert.include(refusal, 'notre tool discovery.publish', 'and the command that publishes one')
         assert.include(refused.text, 'nothing is published by this installation yet', 'the visible part says what is missing')
         assert.isNull(screen(refused)?.confirming, 'a refused action leaves nothing armed')
         yield* snapshot('discover-empty-refused', refused)

@@ -132,7 +132,7 @@ const scenario = (body: (peers: Readonly<Record<string, EndpointPeer>>, jobs: Re
                         { name: 'forbidden', url: peers.forbidden.url, token: 'secret:BUSY' },
                         { name: 'redirected', url: peers.redirected.url, token: 'secret:IDLE' },
                         // The same origin and port, another path: one host group, one window, two rows.
-                        { name: 'redirected-path', url: `${peers.redirected.url}/mao`, token: 'secret:IDLE' },
+                        { name: 'redirected-path', url: `${peers.redirected.url}/notre`, token: 'secret:IDLE' },
                         // Two endpoints that list a state this probe never asked for.
                         { name: 'settled-answer', url: peers.settledAnswer.url, token: 'secret:IDLE' },
                         { name: 'future-answer', url: peers.futureAnswer.url, token: 'secret:IDLE' },
@@ -165,7 +165,7 @@ const scenario = (body: (peers: Readonly<Record<string, EndpointPeer>>, jobs: Re
             { peerId: 'builder', kind: 'worker', machineId: 'm-builder', endpoint: { url: peers.busy.url, tokenRef: 'secret:BUSY' } },
             // One enrolled with no endpoint: it answers `unknown` with what records one, and dials nothing.
             { peerId: 'ghost', kind: 'worker', machineId: 'm-ghost', endpoint: null },
-            // One enrolled the way `mao serve` prints it: ws:// maps to http, and the machine is dialled like a server.
+            // One enrolled the way `notre serve` prints it: ws:// maps to http, and the machine is dialled like a server.
             { peerId: 'wsbox', kind: 'worker', machineId: 'm-wsbox', endpoint: { url: peers.idle.url.replace('http://', 'ws://'), tokenRef: 'secret:IDLE' } },
           ])
           // Composition dials nothing: every server's log is empty until a check runs.
@@ -206,11 +206,11 @@ const scenario = (body: (peers: Readonly<Record<string, EndpointPeer>>, jobs: Re
           assert.deepStrictEqual(answers.get('machine:builder'), { state: 'running' }, 'an enrolled endpoint answers like a paired server')
           const ghost = answers.get('machine:ghost')
           assert.strictEqual(ghost?.state, 'unknown')
-          assert.include(ghost?.hint ?? '', 'mao harness peer-enroll ghost', 'a machine with no endpoint says how to record one')
+          assert.include(ghost?.hint ?? '', 'notre harness peer-enroll ghost', 'a machine with no endpoint says how to record one')
           assert.deepStrictEqual(answers.get('machine:wsbox'), { state: 'idle' }, 'a ws:// enrolled address is probed over http')
           assert.deepStrictEqual(answers.get('server:unset'), {
             state: 'refused',
-            hint: 'its stored token is not set on this machine: `mao secrets list` shows which, then `mao secrets set <ALIAS>`',
+            hint: 'its stored token is not set on this machine: `notre secrets list` shows which, then `notre secrets set <ALIAS>`',
           })
           assert.deepStrictEqual(
             peers.idle.seen.filter(line => line.includes('/invoke/runs.list')).length,
@@ -255,7 +255,7 @@ describe('the runtime Elsewhere probe jobs', () => {
 describe('endpoint normalization', () => {
   it('maps ws(s) to http(s) and keeps one exact origin per endpoint', () => {
     assert.deepStrictEqual(normalizeEndpoint('ws://box:3000/'), { ok: true, endpoint: { origin: 'http://box:3000', url: 'http://box:3000' } })
-    assert.deepStrictEqual(normalizeEndpoint('wss://box/mao'), { ok: true, endpoint: { origin: 'https://box', url: 'https://box/mao' } })
+    assert.deepStrictEqual(normalizeEndpoint('wss://box/notre'), { ok: true, endpoint: { origin: 'https://box', url: 'https://box/notre' } })
     assert.deepStrictEqual(normalizeEndpoint('https://box:8443/base/'), { ok: true, endpoint: { origin: 'https://box:8443', url: 'https://box:8443/base' } })
   })
 

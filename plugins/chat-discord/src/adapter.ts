@@ -45,7 +45,7 @@ export interface DiscordAdapterOptions {
 /** A crashed holder frees the bot after 90 s; a holder renews every 30 s, so two missed renewals still hold. */
 const defaultLease = { ttlMs: 90_000, renewMs: 30_000 }
 
-const standbyHint = 'Stop that server, or run `mao chat-bridge takeover` on this one (a person runs it) to listen from here.'
+const standbyHint = 'Stop that server, or run `notre chat-bridge takeover` on this one (a person runs it) to listen from here.'
 
 const relayDefaults = { pullIntervalMs: 2_000, socketRetryMs: 5 * 60_000 }
 
@@ -116,7 +116,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
             .pipe(
               Effect.catchTag('DiscordRequestFailed', error =>
                 Effect.logWarning(
-                  `the slash commands were not registered on server ${guildId}: ${error.message}; reinvite the bot with the applications.commands scope, then restart mao serve`,
+                  `the slash commands were not registered on server ${guildId}: ${error.message}; reinvite the bot with the applications.commands scope, then restart notre serve`,
                 ),
               ),
             ),

@@ -115,7 +115,7 @@ describe('the tasks screen', () => {
         yield* term.type('c')
         const claimed = yield* frameMatching(frames, seen => shows(seen, 'tasks.claim'), 'the claim')
         assert.include(claimed.text, 'claimed by you until ', 'the claim names the lease and who holds it')
-        assert.include(claimed.text, 'mao tool tasks.contribute', 'the result names the next step')
+        assert.include(claimed.text, 'notre tool tasks.contribute', 'the result names the next step')
         yield* snapshot('tasks-claimed', claimed)
 
         // Back on the screen the row shows the claim it just took.
@@ -198,14 +198,14 @@ describe('the tasks screen', () => {
         // `tasks.claim` input Schema's own complaint about an empty string.
         yield* term.type('c')
         const refused = yield* frameMatching(frames, seen => errorOf(seen).includes('nothing to claim yet'), 'the claim refusal')
-        assert.include(errorOf(refused), 'mao tool backlog.create', 'the refusal names the command that starts a task')
+        assert.include(errorOf(refused), 'notre tool backlog.create', 'the refusal names the command that starts a task')
         assert.notInclude(errorOf(refused), 'Expected a value with a length', 'the Schema error is not what a person reads')
 
         // `v` refuses the same way on its first press, without asking to confirm: nothing contributed to, nothing to verify.
         yield* term.type('v')
         const unverifiable = yield* frameMatching(frames, seen => errorOf(seen).includes('nothing to verify yet'), 'the verify refusal')
         assert.isNull(unverifiable.model.overlay._tag === 'Screen' ? unverifiable.model.overlay.confirming : null, 'a refused verify never arms')
-        assert.include(errorOf(unverifiable), 'mao tool backlog.create', 'the refusal names the command that starts a task')
+        assert.include(errorOf(unverifiable), 'notre tool backlog.create', 'the refusal names the command that starts a task')
 
         yield* term.press('escape', 'ctrl+q')
       }),

@@ -26,10 +26,10 @@ H=$HOME/scratch-home
 mkdir -p "$H/evals"
 cp -R bench/evals/hard-tasks/fixtures "$H/evals/"
 cp bench/evals/hard-tasks/*.eval.json "$H/evals/"
-NOTRECODE_HOME=$H mao evals tasks --json | grep hard-
+NOTRECODE_HOME=$H notre evals tasks --json | grep hard-
 ```
 
-Then name the eight ids in a plan (`tasks`) and run `mao evals run --input …`. Both configurations in a comparison must
+Then name the eight ids in a plan (`tasks`) and run `notre evals run --input …`. Both configurations in a comparison must
 get the same task hashes; `evals.results` records them per row.
 
 ## Proving the set before it spends a token

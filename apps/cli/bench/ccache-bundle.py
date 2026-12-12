@@ -1,10 +1,10 @@
-"""Does Node's module compile cache pay for a shipped `mao` bundle? (r104, 2026-12-08)
+"""Does Node's module compile cache pay for a shipped `notre` bundle? (r104, 2026-12-08)
 
 The 2026-11-27 run (`perf-2026-11-27.md`, "What did not ship" §1) measured a gain and still rejected it for friction
 reasons. This measures three commands a person actually types, with the cache off, primed and cold, and adds the disk and
 post-update evidence the decision needs.
 
-    python3 apps/cli/bench/ccache-bundle.py --bundle dist/mao.mjs --root scratch/run-1 --runs 10
+    python3 apps/cli/bench/ccache-bundle.py --bundle dist/notre.mjs --root scratch/run-1 --runs 10
 
 `--mode feature` times the built-in behavior instead of the environment knob: `off` is `NOTRECODE_COMPILE_CACHE=off`, `warm`
 is the default (which enables `<home>/cache/node-compile/<build id>`) primed, and `cold` deletes that root before each run.
@@ -139,7 +139,7 @@ def main() -> int:
                     shutil.rmtree(cache_root(home) if MODE == "feature" else cold_cache, ignore_errors=True)
                 results[name][variant].append(run_once(node, bundle, primes, environment(root, home, cache), root / "project"))
         codes = {variant: {sample["code"] for sample in samples} for variant, samples in results[name].items()}
-        print(f"\n## mao {name}  exit codes { {k: sorted(v) for k, v in codes.items()} }", flush=True)
+        print(f"\n## notre {name}  exit codes { {k: sorted(v) for k, v in codes.items()} }", flush=True)
         print("| variant | wall median ms | wall min ms | cpu median ms | cpu min ms | stdout B |", flush=True)
         print("| ------- | -------------: | ----------: | ------------: | ---------: | -------: |", flush=True)
         base_cpu = None

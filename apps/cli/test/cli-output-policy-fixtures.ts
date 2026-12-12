@@ -1,5 +1,5 @@
 /**
- * The output policy behind `cli-output-inventory.test.ts`: one row per `mao` verb the CLI generates from an exposed
+ * The output policy behind `cli-output-inventory.test.ts`: one row per `notre` verb the CLI generates from an exposed
  * operation that prints the operation's own JSON, saying whether that JSON is the answer a person wants (a stored
  * document, a patch, a protocol frame, a machine catalog) or a report that is still missing.
  *
@@ -10,7 +10,7 @@
  * Two ledgers, and the difference is what a landing has to do:
  *
  * - `rawByDesign` — the JSON *is* the deliverable (`threads.export` is the document `threads import` reads,
- *   `mao code apply-action` answers a patch, `drafts.cursor` is a CRDT frame). A formatter here would drop what the caller needs.
+ *   `notre code apply-action` answers a patch, `drafts.cursor` is a CRDT frame). A formatter here would drop what the caller needs.
  * - `pendingReports` — a first-party verb a person reads whose human screen is not written yet: the row says what the
  *   screen should show, `pendingCeiling` says how many may remain, and that number only goes down (AGENTS.md: fix the
  *   finding the gate lists; never raise the bound).
@@ -116,7 +116,7 @@ export interface RawByDesign {
 const designRows = {
   'code.actions': {
     raw: 'catalog',
-    why: 'The language server code actions, each with the payload `mao code apply-action` replays: the ids and the edits are the answer.',
+    why: 'The language server code actions, each with the payload `notre code apply-action` replays: the ids and the edits are the answer.',
   },
   'code.applyAction': { raw: 'patch', why: 'It answers the edit that landed, as the language server composed it; `code.diagnostics` reports the result.' },
   'code.rename': { raw: 'patch', why: 'A workspace rename answers the file edits it applied, which is what a caller reads back or replays.' },
@@ -149,7 +149,7 @@ const designRows = {
   },
   'delegation.running': {
     raw: 'catalog',
-    why: 'The running subagents of up to 100 threads, the snapshot the thread list draws under each row; `mao delegation turn-children` reads one turn.',
+    why: 'The running subagents of up to 100 threads, the snapshot the thread list draws under each row; `notre delegation turn-children` reads one turn.',
   },
   'operations.explain': { raw: 'catalog', why: 'An operation’s winning implementation and the contributions around it, as the plan a plugin author diffs.' },
   'operations.options': {
@@ -178,14 +178,14 @@ const designRows = {
   },
   'threads.export': {
     raw: 'document',
-    why: 'The versioned JSON document `mao threads import` accepts; a table would break the round trip the command exists for.',
+    why: 'The versioned JSON document `notre threads import` accepts; a table would break the round trip the command exists for.',
   },
   'tools.call': { raw: 'protocol', why: 'It runs one exposed tool and answers that tool’s own output, whatever shape it is: the pass-through is the point.' },
   'tools.describe': { raw: 'catalog', why: 'Full descriptions and input JSON Schemas of exposed tools, which an agent compiles a call from.' },
   'tools.search': { raw: 'catalog', why: 'A ranked tool index for an agent to pick an id from; the scores and ids are what `tools describe` takes next.' },
   'ui.contributions': {
     raw: 'catalog',
-    why: 'The panel kinds and slot items UI plugins contribute, the manifest the web client and `mao ui` panels mount from.',
+    why: 'The panel kinds and slot items UI plugins contribute, the manifest the web client and `notre ui` panels mount from.',
   },
   'watchtower.featuremap': {
     raw: 'document',
@@ -212,7 +212,7 @@ export interface PendingReport {
  */
 const pendingRows = {
   'accounts.declare': { shows: 'one row per declared account: created, adopted an existing login, or refused and why' },
-  'accounts.disable': { shows: 'the account, and the routing that will no longer use it until `mao accounts enable`' },
+  'accounts.disable': { shows: 'the account, and the routing that will no longer use it until `notre accounts enable`' },
   'accounts.enable': { shows: 'the account back in routing, and the next step if it still needs a sign-in' },
   'accounts.login': { shows: 'whether the provider CLI signed in, and the profile directory it signed in to' },
   'accounts.refresh': { shows: 'which accounts were re-read, and which provider CLI answered or failed and why' },
@@ -229,11 +229,11 @@ const pendingRows = {
   'docklayout.reset': { shows: 'that this device falls back to the default arrangement, and how to load a saved preset instead' },
   'harness.grant': { shows: 'the grant, the machine it allows, and what that machine may ask this installation to do' },
   'harness.grantRevoke': { shows: 'the grant revoked, and that a queued or in-flight remote update is now refused' },
-  'harness.peerEnroll': { shows: 'the machine now enrolled, and that `mao harness plan fleet` lists it with the next step' },
+  'harness.peerEnroll': { shows: 'the machine now enrolled, and that `notre harness plan fleet` lists it with the next step' },
   'harness.peerRemove': { shows: 'the machine no longer coordinated here, and how to re-enroll it' },
   'improve.apply': { shows: 'the proposal applied, the files it changed, and how to undo it' },
   'improve.dismiss': { shows: 'the proposal dismissed, and that its key returns only with new evidence' },
-  'improve.record': { shows: 'the friction event recorded, its id, and that `mao improve review` ranks it' },
+  'improve.record': { shows: 'the friction event recorded, its id, and that `notre improve review` ranks it' },
   'inbox.archive': { shows: 'how many items left the inbox, and the count still needing the caller' },
   'inbox.get': { shows: 'one item as a report: its kind, what it is about, when it arrived, and the one command it takes' },
   'inbox.markSeen': { shows: 'how many items were marked seen, and the count that still needs the caller' },

@@ -27,7 +27,7 @@ export interface TuiOptions {
   /** Where every call goes: `connectLocal(...).effect`, `connect(url, { token })` then `.effect`, or `kernelConnection`. */
   readonly connection: Connection
   /**
-   * What the status line calls the server; defaults to the connection's channel. `mao tui` attached to this
+   * What the status line calls the server; defaults to the connection's channel. `notre tui` attached to this
    * installation's own daemon passes `local`: the transport is remote, the server is not.
    */
   readonly place?: 'local' | 'remote'
@@ -39,7 +39,7 @@ export interface TuiOptions {
    */
   readonly mouse?: boolean
   /**
-   * Raw stdin chunks, read by `mao tui`'s entry points (`processInput`). Tests and embedders leave it out and feed the
+   * Raw stdin chunks, read by `notre tui`'s entry points (`processInput`). Tests and embedders leave it out and feed the
    * `Terminal` service instead; the raw path is what parses kitty, modifyOtherKeys and legacy key sequences.
    */
   readonly input?: Stream.Stream<string>

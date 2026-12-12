@@ -6,7 +6,7 @@ A workflow is a DAG of steps: each step is a prompt handed to its own subagent, 
 
 ## Use cases
 
-1. **A pipeline**: `mao workflows run --steps '[{"id":"apples","prompt":"Count the apples"},{"id":"pears","prompt":"Count the pears, given: {{steps.apples.answer}}","dependsOn":["apples"]}]'` hands the first answer to the second step's subagent.
+1. **A pipeline**: `notre workflows run --steps '[{"id":"apples","prompt":"Count the apples"},{"id":"pears","prompt":"Count the pears, given: {{steps.apples.answer}}","dependsOn":["apples"]}]'` hands the first answer to the second step's subagent.
 2. **A fan-out with a join**: several independent steps run together (bounded by `--concurrency`), then one step embeds all of their answers.
 3. **A partial failure**: one step fails, its dependents report `skipped` with the step that stopped them, and the rest still run — nothing is retried on its own.
 4. **A bad plan, refused early**: a cycle, a repeated id or a prompt that reads an answer it does not depend on fails with `WorkflowInvalid` before any subagent starts.

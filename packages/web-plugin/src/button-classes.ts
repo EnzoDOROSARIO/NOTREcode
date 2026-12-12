@@ -67,8 +67,8 @@ const squareHeader = {
  * A filled button's hover moves its fill away from the page: the inverse fill (the page's ink, inverted) blends toward
  * the surface, the accent blends toward the ink. Tokens only — the preset has no `accent-hover` fill yet.
  */
-const primaryHover = { $raw: { backgroundColor: 'color-mix(in oklab, var(--mao-color-fg) 85%, var(--mao-color-bg))' } } as const
-const accentHover = { $raw: { backgroundColor: 'color-mix(in oklab, var(--mao-color-accent) 90%, var(--mao-color-fg))' } } as const
+const primaryHover = { $raw: { backgroundColor: 'color-mix(in oklab, var(--notre-color-fg) 85%, var(--notre-color-bg))' } } as const
+const accentHover = { $raw: { backgroundColor: 'color-mix(in oklab, var(--notre-color-accent) 90%, var(--notre-color-fg))' } } as const
 /**
  * A filled button's press: its fill a step deeper than at rest and its raised edge gone, as a macOS push button sinks,
  * without the preset's ink wash, which shows nothing on an ink fill (the raised and ghost variants keep the wash). A
@@ -78,12 +78,12 @@ const accentHover = { $raw: { backgroundColor: 'color-mix(in oklab, var(--mao-co
 const primaryPress = {
   backgroundImage: 'none',
   boxShadow: 'none',
-  $raw: { backgroundColor: 'color-mix(in oklab, var(--mao-color-fg) 78%, black)' },
+  $raw: { backgroundColor: 'color-mix(in oklab, var(--notre-color-fg) 78%, black)' },
 } as const
 const accentPress = {
   backgroundImage: 'none',
   boxShadow: 'none',
-  $raw: { backgroundColor: 'color-mix(in oklab, var(--mao-color-accent) 78%, black)' },
+  $raw: { backgroundColor: 'color-mix(in oklab, var(--notre-color-accent) 78%, black)' },
 } as const
 
 /** The raised edge a filled or outlined button carries (DESIGN.md, "Radius and elevation": elevation `control`). */

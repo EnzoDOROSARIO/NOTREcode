@@ -11,17 +11,17 @@ import type { ServerFile, SlotPaths } from '../shared-server/slot.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
- * `mao logs`: the diagnostic log a long-lived process keeps on disk. The shared terminal server's daemon is the one file
+ * `notre logs`: the diagnostic log a long-lived process keeps on disk. The shared terminal server's daemon is the one file
  * the harness itself writes (`<home>/servers/<build>-<envKey>/server.log`, capped to its last 1 MiB at every start), so
  * that is what no argument reads; a process name reads that process's output instead, exactly like
- * `mao processes logs <name>`. Every line goes through the memory plugin's `redactText` before it is printed: a log is
+ * `notre processes logs <name>`. Every line goes through the memory plugin's `redactText` before it is printed: a log is
  * where a token ends up by accident, and the terminal is not the place to learn it.
  *
  * CLI-local rather than an operation: the file belongs to this machine's CLI slot, not to a kernel plugin, and the
  * process output path already is an operation (`processes.logs` / `processes.follow`).
  */
 
-/** Lines a plain `mao logs` prints when `--lines` is omitted: a screenful of a long-running daemon. */
+/** Lines a plain `notre logs` prints when `--lines` is omitted: a screenful of a long-running daemon. */
 const defaultLines = 200
 
 /** How often `-f` reads what was appended. Overridable so a test drives it with `TestClock` instead of waiting. */
@@ -47,7 +47,7 @@ const homeOf = Effect.gen(function* () {
   return home === undefined || home === '' ? undefined : path.join(home, '.notrecode')
 })
 
-/** The slot `mao logs` reads: the daemon of this home that started last, which is the one a terminal would attach to. */
+/** The slot `notre logs` reads: the daemon of this home that started last, which is the one a terminal would attach to. */
 const slotsOf = (home: string) =>
   Effect.gen(function* () {
     const slots = yield* sharedServerSlots.allSlots(home)
@@ -57,7 +57,7 @@ const slotsOf = (home: string) =>
 /** One slot's files and the record a started daemon left. */
 type Slot = { readonly paths: SlotPaths; readonly server: ServerFile }
 
-/** The slots that left a log this run does not read: `mao logs` reads the newest start, and says so when it skips one. */
+/** The slots that left a log this run does not read: `notre logs` reads the newest start, and says so when it skips one. */
 const unreadLogs = (options: { readonly slots: ReadonlyArray<Slot>; readonly read: Slot }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -71,7 +71,7 @@ const noServer = (home: string) =>
     const out = yield* Output
     yield* out.line(`No shared server for ${home}: nothing has started one there yet.`)
     yield* out.status(
-      'hint: run `mao server status` to see this home’s slots, or `mao` once with `cli.sharedServer auto` to start one; `mao serve` logs to its own terminal.',
+      'hint: run `notre server status` to see this home’s slots, or `notre` once with `cli.sharedServer auto` to start one; `notre serve` logs to its own terminal.',
     )
   })
 
@@ -102,7 +102,8 @@ const summaryLine = (options: { readonly total: number; readonly kept: number; r
 /** Nothing to print: name the flag or the command that fills the view instead of leaving a blank screen. */
 const emptyHint = (options: { readonly total: number; readonly kept: number; readonly level: string | undefined }): string | undefined => {
   if (options.kept > 0) return undefined
-  if (options.total === 0) return 'hint: the log is empty so far: it fills on the next start (`mao server restart`), or read it as it grows with `mao logs -f`.'
+  if (options.total === 0)
+    return 'hint: the log is empty so far: it fills on the next start (`notre server restart`), or read it as it grows with `notre logs -f`.'
   return `hint: nothing at or above ${options.level ?? 'info'}: ${TextKit.plural({ count: options.total, one: 'line' })} ${options.total === 1 ? 'is' : 'are'} below it. Add \`--level info\` (or drop \`--level\`) to read ${options.total === 1 ? 'it' : 'them all'}.`
 }
 
@@ -141,13 +142,13 @@ export interface LogsOptions {
 /** `processes.start` defaults `cwd` to the thread's workspace root, which tools-core (and workspace-jj) answer. */
 const processLogProfile = { capabilities: ['tools', 'processes'] } as const
 
-/** `mao logs`: the shared server's redacted tail, or one process's output when a name is given. */
+/** `notre logs`: the shared server's redacted tail, or one process's output when a name is given. */
 const logs = (options: LogsOptions) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const out = yield* Output
     const lines = options.lines ?? defaultLines
-    // A named process reads that process's log, the same read `mao processes logs` runs: the plugin owns it, this command
+    // A named process reads that process's log, the same read `notre processes logs` runs: the plugin owns it, this command
     // only picks which file to read when the name is absent.
     const name = options.process
     if (name !== undefined)
@@ -157,15 +158,15 @@ const logs = (options: LogsOptions) =>
     // The shared server's log is this machine's file: a remote target only makes sense with a process name.
     if (options.target._tag === 'Remote')
       return yield* cliErrors.failure(
-        'mao logs reads this machine’s shared server log, which has no answer on another installation.',
-        'Name a process to read it there (`mao logs <name> --remote`), or drop `--remote` and run `mao logs <name>` on that host.',
+        'notre logs reads this machine’s shared server log, which has no answer on another installation.',
+        'Name a process to read it there (`notre logs <name> --remote`), or drop `--remote` and run `notre logs <name>` on that host.',
         'invalid_value',
       )
     const home = yield* homeOf
     if (home === undefined)
       return yield* cliErrors.failure(
         'No installation home: neither NOTRECODE_HOME nor HOME is set.',
-        'Set NOTRECODE_HOME to the directory `mao` keeps its state in, then run `mao logs` again.',
+        'Set NOTRECODE_HOME to the directory `notre` keeps its state in, then run `notre logs` again.',
         'missing_required',
       )
     const slots = yield* slotsOf(home)
@@ -175,7 +176,7 @@ const logs = (options: LogsOptions) =>
     if (!exists)
       return yield* Effect.gen(function* () {
         yield* out.line(`No log for ${home}’s shared server (${slot.server.build}, pid ${slot.server.pid}) yet.`)
-        yield* out.status('hint: it writes its log on the next start: run `mao server restart`, or `mao server status` to see the slots of this home.')
+        yield* out.status('hint: it writes its log on the next start: run `notre server restart`, or `notre server status` to see the slots of this home.')
       })
     const text = yield* fs
       .readFileString(slot.paths.log)
@@ -183,7 +184,7 @@ const logs = (options: LogsOptions) =>
         Effect.mapError(() =>
           cliErrors.failure(
             `Could not read ${slot.paths.log}.`,
-            'Run `mao server status` to see this home’s slots, or check the file’s permissions; the daemon writes it on its next start.',
+            'Run `notre server status` to see this home’s slots, or check the file’s permissions; the daemon writes it on its next start.',
             'invalid_value',
           ),
         ),
@@ -200,7 +201,7 @@ const logs = (options: LogsOptions) =>
     const unread = yield* unreadLogs({ slots, read: slot })
     if (unread.length > 0)
       yield* out.status(
-        `hint: ${TextKit.plural({ count: unread.length, one: 'older shared server slot' })} not read: this reads the newest start, and \`mao server status\` lists every slot of this home.`,
+        `hint: ${TextKit.plural({ count: unread.length, one: 'older shared server slot' })} not read: this reads the newest start, and \`notre server status\` lists every slot of this home.`,
       )
     if (!options.follow) return
     // Follow from where the printed tail ended, so no line is printed twice.

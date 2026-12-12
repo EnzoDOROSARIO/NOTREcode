@@ -8,14 +8,14 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │              ┌─ Setup · installation · 8 ─────────────────────────────────────────────────────────────┐              │
-│              │   ✓ done Trust this project                     harness · mao trust                    │              │
-│              │   ! needs setup Connect a model                 harness · mao accounts adopt           │              │
-│              │   · unavailable Choose what agents may do unas… harness · mao config set approvals.mo… │              │
+│              │   ✓ done Trust this project                     harness · notre trust                    │              │
+│              │   ! needs setup Connect a model                 harness · notre accounts adopt           │              │
+│              │   · unavailable Choose what agents may do unas… harness · notre config set approvals.mo… │              │
 │              │   ! needs setup Recommended plugins             harness · optional · Enable with ⏎     │              │
-│              │ › ! needs setup Explain this repo               harness · optional · mao onboarding e… │              │
-│              │   ✓ done Network for isolated plugins           harness · mao plugins enable <id> --g… │              │
-│              │   ! needs setup Add an API-key model account    harness · optional · mao accounts add… │              │
-│              │   · unavailable Serve this installation and th… harness · optional · mao serve         │              │
+│              │ › ! needs setup Explain this repo               harness · optional · notre onboarding e… │              │
+│              │   ✓ done Network for isolated plugins           harness · notre plugins enable <id> --g… │              │
+│              │   ! needs setup Add an API-key model account    harness · optional · notre accounts add… │              │
+│              │   · unavailable Serve this installation and th… harness · optional · notre serve         │              │
 │              │                                                                                        │              │
 │              │ [⏎] Run the step twice  [s] Skip  [o] Offer again  [esc] close                         │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │

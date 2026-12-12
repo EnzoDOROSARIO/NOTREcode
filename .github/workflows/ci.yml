@@ -1059,7 +1059,7 @@ jobs:
           path: test-reports/
           if-no-files-found: ignore
 
-  # `plans/17` P1 and AS4 have no Windows proof at all: no machine here ever ran `mao ps`, a detached spawn, a process
+  # `plans/17` P1 and AS4 have no Windows proof at all: no machine here ever ran `notre ps`, a detached spawn, a process
   # group or a help session on Windows. This job is the first look, so it is expected to find things: `continue-on-error`
   # keeps its verdict out of the branch's gate (an expected finding is not a red branch), and it stays out of
   # `cancel-siblings`' `needs` so a red sibling never cancels it before it reports. The files it runs carry those claims:

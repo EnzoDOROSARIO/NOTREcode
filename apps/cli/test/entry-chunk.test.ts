@@ -5,7 +5,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { parseAst } from 'rolldown/parseAst'
 
 /**
- * What a `mao` invocation pays before it can run: the entry chunk it parses and evaluates, then whatever that chunk
+ * What a `notre` invocation pays before it can run: the entry chunk it parses and evaluates, then whatever that chunk
  * imports statically. `src/main.ts` defers the whole CLI (`import('./start.ts')`), so the entry must hold nothing but its
  * own few lines, `version.ts` and `@maocode/host/process-name` — both import-free, so the bundler inlines them.
  *
@@ -14,7 +14,7 @@ import { parseAst } from 'rolldown/parseAst'
  * `import './commands/drop.ts'` to the entry) or in a chunk the entry then parses at start. This reads the bundle the
  * build actually wrote, so it sees the one that ships.
  *
- * The entry is `mao.mjs` either way: `--no-web` only skips embedding the UI's own map, which lives in a chunk.
+ * The entry is `notre.mjs` either way: `--no-web` only skips embedding the UI's own map, which lives in a chunk.
  */
 const root = new URL('../../../', import.meta.url)
 
@@ -66,7 +66,7 @@ describe('the shipped bundle’s entry chunk', () => {
           })
           assert.strictEqual(built.exitCode, 0, `the CLI build failed:\n${built.stdout}\n${built.stderr}`)
 
-          const entry = path.join(dist, 'mao.mjs')
+          const entry = path.join(dist, 'notre.mjs')
           const entryCode = yield* fs.readFileString(entry)
           const entryBytes = Number((yield* fs.stat(entry)).size)
 
@@ -83,12 +83,12 @@ describe('the shipped bundle’s entry chunk', () => {
           assert.deepStrictEqual(
             eager.map(chunk => `${chunk.specifier} (${chunk.bytes} B)`),
             [],
-            'the entry chunk statically imports an emitted chunk, so a `mao --version` parses it: find the static import that reaches it in `src/main.ts` (today only `version.ts` and `@maocode/host/process-name`, both inlined)',
+            'the entry chunk statically imports an emitted chunk, so a `notre --version` parses it: find the static import that reaches it in `src/main.ts` (today only `version.ts` and `@maocode/host/process-name`, both inlined)',
           )
           assert.isAtMost(
             entryBytes,
             entryBudgetBytes,
-            `dist/mao.mjs is ${entryBytes} B, over its ${entryBudgetBytes} B budget: a command or a plugin is reachable through a static import from the entry, and the bundler inlined its graph instead of deferring it to a chunk`,
+            `dist/notre.mjs is ${entryBytes} B, over its ${entryBudgetBytes} B budget: a command or a plugin is reachable through a static import from the entry, and the bundler inlined its graph instead of deferring it to a chunk`,
           )
 
           // The bundle is the code-split one: a check that passes on a single-file bundle proves nothing about chunks.

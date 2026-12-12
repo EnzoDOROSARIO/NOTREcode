@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { connect } from '@maocode/sdk'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
-import { buildCli, installation, jjEnvironment, jjRepository, maoOk, platform, serve } from './support/installation.ts'
+import { buildCli, installation, jjEnvironment, jjRepository, notreOk, platform, serve } from './support/installation.ts'
 
 const token = 'backlog-to-review-token'
 
@@ -98,7 +98,7 @@ describe('criterion 16: a backlog item runs to review on its own', () => {
         const env = { ...jjEnvironment, NOTRECODE_SCRIPTED_MODEL: script, NOTRECODE_SECRET_ME: token }
         yield* where.writeConfig({
           // One human identity: the person who creates, decides and reads is the same one throughout. A trigger is created
-          // over this connection, as the web UI and `mao triggers create --remote` do.
+          // over this connection, as the web UI and `notre triggers create --remote` do.
           server: { tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }], expose: ['@default', 'triggers.create'] },
           plugins: {
             builtin: {
@@ -113,9 +113,9 @@ describe('criterion 16: a backlog item runs to review on its own', () => {
         // The cheapest provider on a fresh home: the scripted one the env var names. Setup writes no
         // `agent-loop.defaultModel` any more (5414f7b0f0: a new thread starts on the connected account's own model), so
         // the setting stays the models plugin's computed default and the turn below is what proves it answers.
-        yield* maoOk(cli, where, ['setup', '--yes'], env)
+        yield* notreOk(cli, where, ['setup', '--yes'], env)
 
-        // One process hosts the day: the trigger supervisor, the agent loop and the review gate all live in `mao serve`.
+        // One process hosts the day: the trigger supervisor, the agent loop and the review gate all live in `notre serve`.
         const served = yield* serve(cli, where, env)
         const client = yield* Effect.promise(() => connect(served.wsUrl, { token }))
         yield* Effect.addFinalizer(() => Effect.promise(() => client.close()))
@@ -220,7 +220,7 @@ describe('criterion 16: a backlog item runs to review on its own', () => {
         const completed = yield* decodeRun(yield* Effect.promise(() => client.call('runs.get', { runId })))
         assert.strictEqual(completed.state, 'completed', 'the accept released the held run')
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    // `mao serve`, a trigger fire, a JJ workspace, one scripted turn and a review decision.
+    // `notre serve`, a trigger fire, a JJ workspace, one scripted turn and a review decision.
     120_000,
   )
 })

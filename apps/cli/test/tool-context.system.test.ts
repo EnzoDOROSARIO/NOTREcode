@@ -7,7 +7,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { recordOutput } from './harness.ts'
 
 /**
- * The tool context each channel costs with the real harness catalog (plans/26-tool-context.md): `mao mcp serve` with the
+ * The tool context each channel costs with the real harness catalog (plans/26-tool-context.md): `notre mcp serve` with the
  * `full` profile lists a small core plus tools.search / tools.describe / tools.call to a client without tool search, and
  * every tool to Claude Code; the web page registers the same small surface on `document.modelContext`. A tool neither
  * lists stays reachable: search finds it, describe gives its schema, tools.call runs it, end to end.
@@ -30,7 +30,7 @@ const Response = Schema.fromJsonString(
 )
 const decodeResponse = Schema.decodeUnknownOption(Response)
 
-/** `mao mcp serve` over stdio as an MCP client named `client`: newline-delimited JSON-RPC, one request at a time. */
+/** `notre mcp serve` over stdio as an MCP client named `client`: newline-delimited JSON-RPC, one request at a time. */
 const mcpSession = (options: { readonly node: string; readonly root: string; readonly env: Readonly<Record<string, string>>; readonly client: string }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -65,7 +65,7 @@ const mcpSession = (options: { readonly node: string; readonly root: string; rea
         const response = yield* Queue.take(responses).pipe(
           Effect.repeat({ until: candidate => candidate.id === id }),
           Effect.timeout('60 seconds'),
-          Effect.catchTag('TimeoutError', () => Effect.die(new Error(`mao mcp serve did not answer ${method} in 60 s`))),
+          Effect.catchTag('TimeoutError', () => Effect.die(new Error(`notre mcp serve did not answer ${method} in 60 s`))),
         )
         if (response.error !== undefined) return yield* Effect.die(new Error(`${method}: ${JSON.stringify(response.error)}`))
         return response.result ?? null
@@ -169,7 +169,7 @@ describe('tool context per channel', () => {
 
           yield* recordOutput({
             name: 'tool-context-mcp',
-            command: 'mao mcp serve (profile full) as an MCP client without tool search, then as claude-code',
+            command: 'notre mcp serve (profile full) as an MCP client without tool search, then as claude-code',
             text: transcript.join('\n\n'),
             replace: [
               [scratch, '<scratch>'],
@@ -177,7 +177,7 @@ describe('tool context per channel', () => {
             ],
           })
         }),
-      // Two real `mao mcp serve` boots with every capability of the full profile (~5 s each on a loaded machine).
+      // Two real `notre mcp serve` boots with every capability of the full profile (~5 s each on a loaded machine).
       120_000,
     )
 
@@ -216,7 +216,7 @@ describe('tool context per channel', () => {
           if (token === null) return yield* Effect.die('The dev fixture did not include its own browser credential')
           const pairing = yield* Effect.promise(() => page.locator('#webmcp-pairing-id').innerText())
           const paired = ['--remote-url', wsUrl.replace(/^ws/u, 'http'), '--pairing', pairing]
-          const mao = (args: ReadonlyArray<string>) =>
+          const notre = (args: ReadonlyArray<string>) =>
             run({
               command: node,
               args: ['apps/cli/src/main.ts', ...args],
@@ -229,7 +229,7 @@ describe('tool context per channel', () => {
               },
             })
 
-          const listed = yield* mao(['page', 'tools', ...paired, '--json'])
+          const listed = yield* notre(['page', 'tools', ...paired, '--json'])
           assert.isTrue(listed.success, listed.output)
           const registered = Schema.decodeUnknownSync(PageTools)(listed.stdout).tools
           const names = registered.map(tool => tool.name)
@@ -244,12 +244,12 @@ describe('tool context per channel', () => {
           assert.notInclude(operations, 'runs.list')
           assert.include(names, 'page.state', 'page actions stay registered')
 
-          const found = yield* mao(['page', 'call', 'tools.search', '--input', '{"query":"durable runs list states"}', ...paired])
+          const found = yield* notre(['page', 'call', 'tools.search', '--input', '{"query":"durable runs list states"}', ...paired])
           assert.isTrue(found.success, found.output)
           assert.include(found.stdout, 'runs.list')
-          const ran = yield* mao(['page', 'call', 'tools.call', '--input', '{"operation":"runs.list","input":{}}', ...paired])
+          const ran = yield* notre(['page', 'call', 'tools.call', '--input', '{"operation":"runs.list","input":{}}', ...paired])
           assert.isTrue(ran.success, `tools.call ran the hidden tool through the page's own connection:\n${ran.output}`)
-          transcript.push(`$ mao page call tools.call --input '{"operation":"runs.list","input":{}}' → ok`)
+          transcript.push(`$ notre page call tools.call --input '{"operation":"runs.list","input":{}}' → ok`)
           yield* recordOutput({
             name: 'tool-context-webmcp',
             command: 'the dev app (default profile) in Chromium with WebMCP: what the page registers',
@@ -262,7 +262,7 @@ describe('tool context per channel', () => {
             ],
           })
         }),
-      // One dev server, one Chromium and three one-shot `mao` boots: real processes and a browser on a loaded machine.
+      // One dev server, one Chromium and three one-shot `notre` boots: real processes and a browser on a loaded machine.
       180_000,
     )
   })

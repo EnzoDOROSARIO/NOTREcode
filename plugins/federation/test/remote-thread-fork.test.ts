@@ -50,7 +50,7 @@ const startGroup = (names: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const fs = yield* FileSystem.FileSystem
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-fork-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-fork-' })
     const installations: Array<Installation> = []
     for (const name of names) installations.push(yield* startFork(path, directory, name))
     return { installations }

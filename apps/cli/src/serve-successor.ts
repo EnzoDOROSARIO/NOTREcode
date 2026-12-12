@@ -60,8 +60,8 @@ export const startSuccessor = Effect.fn('serve restart start')(
   Effect.mapError(
     error =>
       new ServeRestartFailed({
-        message: `the next \`mao serve\` could not be started: ${error.message}`,
-        hint: 'Check that the installation home is writable, then run `mao serve --restart`; the old server keeps serving meanwhile.',
+        message: `the next \`notre serve\` could not be started: ${error.message}`,
+        hint: 'Check that the installation home is writable, then run `notre serve --restart`; the old server keeps serving meanwhile.',
       }),
   ),
 )

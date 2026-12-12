@@ -123,7 +123,7 @@
         {
           "kind": "unit",
           "file": "plugins/triggers/test/activity.test.ts",
-          "test": "one entry per fire: an error when it was rejected, info when it fired, and `mao triggers history --id` as the way in"
+          "test": "one entry per fire: an error when it was rejected, info when it fired, and `notre triggers history --id` as the way in"
         },
         {
           "kind": "unit",

@@ -6,7 +6,7 @@
  * change, by profiling the three registry commands apart on a production Node bundle:
  *
  *     node apps/cli/build.ts --no-binaries --no-web --out-dir /tmp/k7/dist
- *     node apps/cli/bench/ops-registry-profile.ts /tmp/k7/dist/mao.mjs [runs]
+ *     node apps/cli/bench/ops-registry-profile.ts /tmp/k7/dist/notre.mjs [runs]
  *     node apps/cli/bench/ops-registry-profile.ts --count [passes]
  *
  * Each workload is sampled twice: **traced** runs carry `--cpu-prof` and own every attributed microsecond, **untraced**
@@ -344,7 +344,8 @@ const main = Effect.gen(function* () {
   if (argv[0] === '--count') return yield* countContracts(Number(argv[1] ?? 5))
   const entry = argv[0]
   const runs = Number(argv[1] ?? 3)
-  if (entry === undefined) return yield* Effect.die(new Error('usage: node apps/cli/bench/ops-registry-profile.ts <dist/mao.mjs> [runs] — or --count [passes]'))
+  if (entry === undefined)
+    return yield* Effect.die(new Error('usage: node apps/cli/bench/ops-registry-profile.ts <dist/notre.mjs> [runs] — or --count [passes]'))
   if (!(yield* fs.exists(entry))) return yield* Effect.die(new Error(`${entry} does not exist: build it with apps/cli/build.ts`))
   // The children run in the scratch project, so the entry they spawn has to be absolute.
   const bundle = path.resolve(entry)

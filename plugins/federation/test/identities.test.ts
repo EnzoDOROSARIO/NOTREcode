@@ -37,7 +37,7 @@ describe.concurrent('federation identities and owner-keyed resource ids', () => 
       assert.deepStrictEqual(ResourceIds.parseAny(agent), { owner: owner.did, kind: 'agent', id: 'reviewer' })
       assert.isUndefined(ResourceIds.parse(agent), 'an agent id is never routed as a thread')
 
-      for (const malformed of ['thread-1', 'mao:///thread/x', 'mao://not-base58/thread/x', 'mao://zabc/thread/', 'did:key:zabc']) {
+      for (const malformed of ['thread-1', 'notre:///thread/x', 'notre://not-base58/thread/x', 'notre://zabc/thread/', 'did:key:zabc']) {
         assert.isFalse(Schema.is(ResourceId)(malformed))
         assert.isUndefined(ResourceIds.parse(malformed))
       }

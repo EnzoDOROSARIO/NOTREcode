@@ -18,7 +18,7 @@ import { ThemePart } from '../src/web/shell/theme-part.ts'
 
 const dracula = { mode: 'dark', name: 'dracula' } as const
 const builtIn = { mode: 'dark', name: 'default' } as const
-const decoration = () => document.getElementById('mao-theme-decoration')
+const decoration = () => document.getElementById('notre-theme-decoration')
 
 /** Opens to let the held reads answer; `asked` completes once a read is waiting on it. */
 interface Gate {

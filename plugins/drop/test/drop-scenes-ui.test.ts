@@ -115,7 +115,7 @@ describe('the Drops panel from its scenes', () => {
   it.effect('error: the read failure with its recovery, never the empty state', () =>
     Effect.gen(function* () {
       const play = yield* panelOn('drop-error')
-      yield* play.expect(Locator.attr('id', 'drop-error')).toHaveText(/mao doctor/)
+      yield* play.expect(Locator.attr('id', 'drop-error')).toHaveText(/notre doctor/)
       yield* play.expect(Locator.attr('data-drop-empty')).toHaveCount(0)
     }),
   )

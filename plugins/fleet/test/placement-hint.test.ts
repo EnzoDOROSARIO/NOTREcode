@@ -12,7 +12,7 @@ import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * A placed workspace refuses the operations it does not route, and the refusal has to name a recovery a person can
- * actually run: the worker holding the workspace, and a `mao` command the CLI carries. The table is generated from the
+ * actually run: the worker holding the workspace, and a `notre` command the CLI carries. The table is generated from the
  * rows a plugin declares in its manifest (`apps/cli`'s own test proves the table carries them), so the manifest is the
  * list of commands a hint may name.
  */
@@ -23,7 +23,7 @@ const PluginManifest = Schema.Struct({
 
 const decodeManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(PluginManifest))
 
-/** The `mao` command paths this plugin declares, as the words after `mao`. */
+/** The `notre` command paths this plugin declares, as the words after `notre`. */
 const declaredPaths = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -31,9 +31,9 @@ const declaredPaths = Effect.gen(function* () {
   return manifest.maocode.cli.map(row => row.path)
 })
 
-/** Every `mao …` command a hint names, as the words after `mao`. A hint names one in backticks, as a person would type it. */
+/** Every `notre …` command a hint names, as the words after `notre`. A hint names one in backticks, as a person would type it. */
 const namedCommands = (hint: string): ReadonlyArray<ReadonlyArray<string>> =>
-  [...hint.matchAll(/`mao ([^`]+)`/gu)].flatMap(match => (match[1] === undefined ? [] : [match[1].split(' ')]))
+  [...hint.matchAll(/`notre ([^`]+)`/gu)].flatMap(match => (match[1] === undefined ? [] : [match[1].split(' ')]))
 
 /** Whether one named command is a path the plugin declares: the words match a row, and the rest are its args and flags. */
 const declared = (paths: ReadonlyArray<ReadonlyArray<string>>, command: ReadonlyArray<string>) =>
@@ -75,7 +75,7 @@ const placedCluster = Effect.gen(function* () {
 describe('a placed workspace names a recovery that runs', () => {
   // 20 s: a real worker over a loopback WebSocket and one real upload, as the workspace-worker test does.
   it.live(
-    'the refusal names the worker that holds it and a mao command the CLI carries, and no flag it does not take',
+    'the refusal names the worker that holds it and a notre command the CLI carries, and no flag it does not take',
     () =>
       live(
         Effect.gen(function* () {
@@ -95,12 +95,12 @@ describe('a placed workspace names a recovery that runs', () => {
           // The workspace is held by the worker, and the person is told which one.
           assert.include(hint, 'worker-1')
 
-          // The one next step is a command this plugin declares, so `mao` parses it instead of failing as a typo.
+          // The one next step is a command this plugin declares, so `notre` parses it instead of failing as a typo.
           const paths = yield* declaredPaths
           const commands = namedCommands(hint)
           assert.isAtLeast(commands.length, 1)
           for (const command of commands)
-            assert.isTrue(declared(paths, command), `the hint names \`mao ${command.join(' ')}\`, which this plugin declares no row for`)
+            assert.isTrue(declared(paths, command), `the hint names \`notre ${command.join(' ')}\`, which this plugin declares no row for`)
         }),
       ),
     20_000,

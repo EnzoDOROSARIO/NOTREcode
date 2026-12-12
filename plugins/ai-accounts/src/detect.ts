@@ -71,7 +71,7 @@ const detectLogins = <R>(options: {
               profileDir: directory,
               adoptable: false,
               account: null,
-              hint: `signed out; run ${[driver.binary, ...driver.login].join(' ')} then mao accounts adopt.`,
+              hint: `signed out; run ${[driver.binary, ...driver.login].join(' ')} then notre accounts adopt.`,
             }
           }
           return {

@@ -3,15 +3,15 @@
 │ ┌─ Watchtower · watched projects · 11 ─────────────────────────────────────┐ │
 │ │ › t3code                              scanned <date> · stale · 2 new co… │ │
 │ │   OpenCode                            scanned 1h ago · 1 new commit, no… │ │
-│ │   1. Pull requests and code review    deploy · 2 projects have it · mao… │ │
+│ │   1. Pull requests and code review    deploy · 2 projects have it · notre… │ │
 │ │   2. Browser preview / verification   tools · 2 projects have it · maoc… │ │
-│ │   3. Scripted multi-agent workflows … codemode · 1 project has it · mao… │ │
+│ │   3. Scripted multi-agent workflows … codemode · 1 project has it · notre… │ │
 │ │   4. Background agents with attach /… durability · 2 projects have it ·… │ │
 │ │   5. Portable handoff to another age… sessions/threads · 1 project has … │ │
 │ │   6. Rich artifacts: HTML/mermaid/im… UI/CLI · 1 project has it · maoco… │ │
 │ │   7. Per-session model and reasoning… agent loop · 2 projects have it ·… │ │
-│ │   8. Desktop and mobile apps          UI/CLI · 2 projects have it · mao… │ │
-│ │   +1 more gap(s)                      the report lists every one: mao w… │ │
+│ │   8. Desktop and mobile apps          UI/CLI · 2 projects have it · notre… │ │
+│ │   +1 more gap(s)                      the report lists every one: notre w… │ │
 │ │                                                                          │ │
 │ │ [⏎] Changes since the report  [s] Scan now (fetches every project) twic… │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │

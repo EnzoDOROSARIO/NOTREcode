@@ -12,7 +12,7 @@ const parse = <A>(text: string): A => JSON.parse(text)
 
 describe('exposed tools and MCP servers on the CLI', () => {
   live(
-    '`mao tools` lists the exposed tools, `mao tool` calls one with key=value pairs, and an unexposed operation is refused',
+    '`notre tools` lists the exposed tools, `notre tool` calls one with key=value pairs, and an unexposed operation is refused',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -38,7 +38,7 @@ describe('exposed tools and MCP servers on the CLI', () => {
         assert.isTrue(typed.success, typed.output)
         const refused = yield* run(['tool', 'runs.recover'])
         assert.strictEqual(refused.failure?.code, 'not_found')
-        assert.include(refused.failure?.hint ?? '', 'mao tools')
+        assert.include(refused.failure?.hint ?? '', 'notre tools')
         const malformed = yield* run(['tool', 'threads.list', 'includeArchived:=yes'])
         assert.strictEqual(malformed.failure?.code, 'invalid_value')
       }),
@@ -47,7 +47,7 @@ describe('exposed tools and MCP servers on the CLI', () => {
   )
 
   live(
-    '`mao tools` discovers, describes and calls an exposed operation with the documented arguments',
+    '`notre tools` discovers, describes and calls an exposed operation with the documented arguments',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -74,7 +74,7 @@ describe('exposed tools and MCP servers on the CLI', () => {
   )
 
   live(
-    '`mao tools list` is the natural verb for `mao tools`, and `mao tools search` keeps its own subcommand',
+    '`notre tools list` is the natural verb for `notre tools`, and `notre tools search` keeps its own subcommand',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -101,14 +101,14 @@ describe('exposed tools and MCP servers on the CLI', () => {
   )
 
   live(
-    '`mao mcp add` keeps its status inside the terminal width and stacks the whole target under it',
+    '`notre mcp add` keeps its status inside the terminal width and stacks the whole target under it',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         // A local server whose command is wider than the terminal: the block stacks the target instead of one tab-joined
         // row that spills across 80 columns with no header and a guess about which field is which.
-        const command = '/opt/mao-fixtures/an-mcp-server-binary-that-is-not-installed'
+        const command = '/opt/notre-fixtures/an-mcp-server-binary-that-is-not-installed'
         const flags = ['--transport', 'stdio', '--log-level', 'debug']
         const added = yield* run(['mcp', 'add', 'long', '--', command, ...flags])
         assert.isTrue(added.success, added.output)
@@ -137,14 +137,14 @@ describe('exposed tools and MCP servers on the CLI', () => {
   )
 
   live(
-    '`mao mcp list` names the setup step when empty, answers `[]` in JSON, and an add keeps the JSON target verbatim',
+    '`notre mcp list` names the setup step when empty, answers `[]` in JSON, and an add keeps the JSON target verbatim',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         const empty = yield* run(['mcp', 'list'])
         assert.isTrue(empty.success, empty.output)
-        assert.include(empty.stdout, 'mao mcp add')
+        assert.include(empty.stdout, 'notre mcp add')
         const emptyJson = yield* run(['mcp', 'list', '--json'])
         assert.isTrue(emptyJson.success, emptyJson.output)
         assert.deepStrictEqual(parse<ReadonlyArray<unknown>>(emptyJson.stdout), [])
@@ -158,7 +158,7 @@ describe('exposed tools and MCP servers on the CLI', () => {
   )
 
   live(
-    '`mao mcp add/list/refresh/remove` manage a server; one that cannot connect is listed as failed with a hint',
+    '`notre mcp add/list/refresh/remove` manage a server; one that cannot connect is listed as failed with a hint',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -188,7 +188,7 @@ describe('exposed tools and MCP servers on the CLI', () => {
   )
 
   live(
-    '`mao mcp login` names the next step when a server has no provider to sign in to, and `mao mcp logout` says nothing was stored',
+    '`notre mcp login` names the next step when a server has no provider to sign in to, and `notre mcp logout` says nothing was stored',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -197,30 +197,30 @@ describe('exposed tools and MCP servers on the CLI', () => {
         assert.isTrue((yield* run(['mcp', 'add', 'local', '--', 'node', '-e', ''])).success)
         const unreachable = yield* run(['mcp', 'login', 'offline'])
         assert.include(unreachable.failure?.message ?? '', 'names no OAuth authorization server')
-        assert.include(unreachable.failure?.hint ?? '', 'mao mcp login offline --client-id')
+        assert.include(unreachable.failure?.hint ?? '', 'notre mcp login offline --client-id')
         const local = yield* run(['mcp', 'login', 'local'])
         assert.include(local.failure?.message ?? '', 'runs a local command, which has no sign-in')
         assert.include(local.failure?.hint ?? '', '--env NAME=secret:ALIAS')
         const unconfirmed = yield* run(['mcp', 'logout', 'offline'])
         assert.include(unconfirmed.failure?.hint ?? '', '--yes')
         const out = yield* run(['mcp', 'logout', 'offline', '--yes'])
-        assert.strictEqual(out.stdout, 'no sign-in stored for offline; sign in: mao mcp login offline\n')
+        assert.strictEqual(out.stdout, 'no sign-in stored for offline; sign in: notre mcp login offline\n')
         const printed = (result: typeof local) => `error: ${result.failure?.message ?? ''}\nhint: ${result.failure?.hint ?? ''}`
         const text = [
-          '$ mao mcp login offline',
+          '$ notre mcp login offline',
           printed(unreachable),
-          '$ mao mcp login local',
+          '$ notre mcp login local',
           printed(local),
-          '$ mao mcp logout offline --yes',
+          '$ notre mcp logout offline --yes',
           out.output.trimEnd(),
         ].join('\n')
-        yield* recordOutput({ name: 'mcp-login', command: 'mao mcp add offline --url http://127.0.0.1:9/mcp', text, replace: [] })
+        yield* recordOutput({ name: 'mcp-login', command: 'notre mcp add offline --url http://127.0.0.1:9/mcp', text, replace: [] })
       }),
     20_000,
   )
 
   live(
-    '`mao mcp refresh` says what it refreshed, and names the add command when nothing is configured',
+    '`notre mcp refresh` says what it refreshed, and names the add command when nothing is configured',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -229,7 +229,7 @@ describe('exposed tools and MCP servers on the CLI', () => {
         // could not tell it ran.
         const empty = yield* run(['mcp', 'refresh'])
         assert.isTrue(empty.success, empty.output)
-        assert.strictEqual(empty.stdout, 'no MCP servers; next: mao mcp add <name> -- <command>\n')
+        assert.strictEqual(empty.stdout, 'no MCP servers; next: notre mcp add <name> -- <command>\n')
         const added = yield* run(['mcp', 'add', 'offline', '--url', 'http://127.0.0.1:9/mcp'])
         assert.isTrue(added.success, added.output)
         const refreshed = yield* run(['mcp', 'refresh'])
@@ -253,7 +253,7 @@ describe('exposed tools and MCP servers on the CLI', () => {
   )
 
   live(
-    '`mao mcp servers config` prints a fitted table, and `--json` is byte for byte the stored report',
+    '`notre mcp servers config` prints a fitted table, and `--json` is byte for byte the stored report',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -282,7 +282,7 @@ describe('exposed tools and MCP servers on the CLI', () => {
   )
 
   live(
-    '`mao mcp list` prints a table with the failure reason, and `--json` keeps the whole reason',
+    '`notre mcp list` prints a table with the failure reason, and `--json` keeps the whole reason',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch

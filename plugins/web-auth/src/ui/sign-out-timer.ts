@@ -34,7 +34,7 @@ const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).r
 /** `8 hours`, `1 hour`: the window as a person set it. */
 const hours = (count: number): string => (count === 1 ? '1 hour' : `${String(count)} hours`)
 
-const staleSignInHint = 'Sign in again with a fresh link from `mao web login`, and this section can extend the new session.'
+const staleSignInHint = 'Sign in again with a fresh link from `notre web login`, and this section can extend the new session.'
 
 /**
  * The idle window one session lives under (`plugins.builtin.web-auth.config.sessionIdleHours`, when this installation set

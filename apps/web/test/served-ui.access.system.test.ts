@@ -6,7 +6,7 @@ import { platform } from './dev-session.ts'
 import { servedBundle, setupLeft } from './served-app.ts'
 
 /**
- * "Request access" on the served sign-in page, two browser viewports and a real `mao serve`: the visitor asks, the owner
+ * "Request access" on the served sign-in page, two browser viewports and a real `notre serve`: the visitor asks, the owner
  * approves from outside the page (the command the inbox names), and the page signs itself in through the poll. A second
  * round denies the request and proves the page says so and falls back to a login link.
  * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/served-{desktop,phone}-access-0{1-request,2-approved,3-denied}.png`.
@@ -38,8 +38,8 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
   })
 
 /**
- * `mao serve` from the run's shared bundle (`served-app.ts`), which carries this checkout's page in memory. A source
- * `mao serve` reads `apps/web/dist` once, on the first request, while other system files rebuild it (`emptyOutDir`): a
+ * `notre serve` from the run's shared bundle (`served-app.ts`), which carries this checkout's page in memory. A source
+ * `notre serve` reads `apps/web/dist` once, on the first request, while other system files rebuild it (`emptyOutDir`): a
  * read that met an emptied dist kept a blank page for the server's whole life. It prints its address on stdout once bound;
  * stderr is drained so the server never blocks on a pipe.
  */
@@ -57,7 +57,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       Stream.filter(candidate => candidate.startsWith('http://')),
       Stream.runHead,
     )
-    if (Option.isNone(line)) return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address`))
+    if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
     return { child, url: line.value }
   })
 
@@ -100,7 +100,7 @@ const decideFromTheBell = (browser: Browser, url: string, match: string, viewpor
     // The buttons decide this request, so the row speaks to the person holding them (QA 2026-11-28 item 6): the CLI
     // fallback the body carries for the log and the terminal stays out of it.
     const spoken = yield* Effect.promise(() => row.innerText())
-    assert.notInclude(spoken, 'mao approve', 'the row its buttons decide names no CLI command')
+    assert.notInclude(spoken, 'notre approve', 'the row its buttons decide names no CLI command')
     assert.notInclude(spoken, 'NOTRECODE_HOME', 'nor a home path to copy')
     assert.include(spoken, 'Match code', 'the code the owner compares stays')
     if (action === 'Approve') yield* shoot(page, `served-${viewport.name}-access-04-inbox.png`)
@@ -143,7 +143,7 @@ const askForAccess = (page: Page, name: string, home: string) =>
     assert.match(match ?? '', /^[a-z]+-[a-z]+$/u, 'the page shows the two-word match code')
     // The server runs on a non-default home: the page shows the bare command and says so in words, never the path.
     const command = yield* Effect.promise(() => page.locator('#login-approve-command').textContent())
-    assert.strictEqual(command, `mao approve ${match ?? ''}`)
+    assert.strictEqual(command, `notre approve ${match ?? ''}`)
     yield* Effect.promise(() => page.locator('#login-other-home').waitFor({ state: 'visible', timeout: 0 }))
     const html = yield* Effect.promise(() => page.content())
     assert.notInclude(html, home, 'the unauthenticated page never shows the server home path')
@@ -154,8 +154,8 @@ const askForAccess = (page: Page, name: string, home: string) =>
     // An owner on a paired installation approves from their own shell, so the page names that form with the code it shows
     // — and still no alias or path, which this unauthenticated page never learns (QA remote #5).
     const pairedHint = yield* Effect.promise(() => page.locator('#login-paired-approve').textContent())
-    assert.include(pairedHint ?? '', `mao approve ${match ?? ''} --server`, 'the page names the paired form with its own code')
-    assert.include(pairedHint ?? '', 'mao servers list', 'and the command that shows the names')
+    assert.include(pairedHint ?? '', `notre approve ${match ?? ''} --server`, 'the page names the paired form with its own code')
+    assert.include(pairedHint ?? '', 'notre servers list', 'and the command that shows the names')
     assert.notInclude(pairedHint ?? '', home, 'the paired hint carries no home path either')
     return match
   })
@@ -191,7 +191,7 @@ describe('web: requesting access from the sign-in page', () => {
             )}\n`,
           )
           // The page under test is this checkout's, built into this run's bundle: never a stale or half-rebuilt dist.
-          const bundle = path.join(yield* servedBundle, 'mao.mjs')
+          const bundle = path.join(yield* servedBundle, 'notre.mjs')
           const serve = yield* Effect.acquireRelease(startServe({ bundle, home, userHome: scratch }), ({ child }) => child.kill().pipe(Effect.ignore))
           const browser = yield* Effect.acquireRelease(
             Effect.promise(() => chromium.launch()),
@@ -224,7 +224,7 @@ describe('web: requesting access from the sign-in page', () => {
             yield* Effect.promise(() => page.locator('[data-thread-empty="true"]').first().waitFor({ state: 'attached', timeout: 0 }))
             // This server binds loopback, so the browser is on the serving machine and the first-run card is that
             // owner's own shell work: it is drawn (DECIDED 2026-11-30). A browser on another
-            // machine gets the one line naming `mao setup` on the host instead (QA remote #6), which this page never
+            // machine gets the one line naming `notre setup` on the host instead (QA remote #6), which this page never
             // shows — the card's steps stay this machine's, never a remote visitor's.
             yield* Effect.promise(() => page.locator('#onboarding').first().waitFor({ state: 'visible', timeout: 0 }))
             assert.strictEqual(
@@ -262,7 +262,7 @@ describe('web: requesting access from the sign-in page', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors: no CSP refusal, no unhandled throw')
         }).pipe(Effect.scoped),
       // Builds or waits for the run's shared bundle (the web build plus the CLI bundle, which the separate 180 s build
-      // step this file had covered), boots a real `mao serve`, and drives two browsers through two requests each.
+      // step this file had covered), boots a real `notre serve`, and drives two browsers through two requests each.
       240_000,
     )
   })

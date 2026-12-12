@@ -111,7 +111,7 @@ const dshPreview = {
       kind: null,
       account: 'github-copilot_work',
       reason: 'DSH signs this Copilot account in through its own plugin OAuth',
-      hint: 'mao accounts add --id github-copilot_work --kind copilot, then mao accounts login github-copilot_work',
+      hint: 'notre accounts add --id github-copilot_work --kind copilot, then notre accounts login github-copilot_work',
     }),
   ],
   counts: { rows: 3, home: 2, secret: 0, skipped: 1, conflict: 0, imported: 0 },
@@ -161,7 +161,7 @@ describe('Accounts on Effect UI', () => {
       const work = account('claude-work', 'claude')
       const named = {
         ...work,
-        account: { ...work.account, displayName: "DSH account claude_work; Claude Code's own login, adopted with `mao accounts adopt`" },
+        account: { ...work.account, displayName: "DSH account claude_work; Claude Code's own login, adopted with `notre accounts adopt`" },
       }
       s.resolve(
         LoadAccounts,

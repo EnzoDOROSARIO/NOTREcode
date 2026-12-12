@@ -10,8 +10,8 @@ const subscriptionOnly = {
   answering: ['codex-default (codex) answers via the Codex CLI'],
 }
 
-/** The same installation before the fix read `none — nothing answers yet` while `mao -p` answered (QA 2026-12-09). */
-describe('mao status names the subscription that answers (QA 2026-12-09, finding 3)', () => {
+/** The same installation before the fix read `none — nothing answers yet` while `notre -p` answered (QA 2026-12-09). */
+describe('notre status names the subscription that answers (QA 2026-12-09, finding 3)', () => {
   it.effect('the model row and its --json twin name the subscription, not "nothing answers yet"', () =>
     Effect.sync(() => {
       assert.strictEqual(StatusModel.value(subscriptionOnly), 'codex-default (codex) answers via the Codex CLI')

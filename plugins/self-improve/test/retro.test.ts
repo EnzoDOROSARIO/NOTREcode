@@ -97,7 +97,7 @@ describe('retro', () => {
       const fire = yield* kernel.invoke(improveRetro, {})
       assert.strictEqual(fire.outcome, 'skipped')
       assert.include(fire.reason ?? '', 'self-improve-retro')
-      assert.include(fire.reason ?? '', 'mao budgets set self-improve-retro')
+      assert.include(fire.reason ?? '', 'notre budgets set self-improve-retro')
       assert.strictEqual(fire.model, null)
       assert.deepStrictEqual((yield* kernel.invoke(improveProposals, { status: 'all' })).proposals, [])
       const { retros } = yield* kernel.invoke(improveRetros, {})

@@ -5,9 +5,9 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type CliResult, runCliIn, scratch, type Scratch } from './harness.ts'
 
 /**
- * `mao integrations enqueue` from a one-shot command, on an installation that either runs `mao serve` or does not.
+ * `notre integrations enqueue` from a one-shot command, on an installation that either runs `notre serve` or does not.
  *
- * A landing is a durable run plus a claimed target. Forked into a one-shot `mao` process it dies with the process and
+ * A landing is a durable run plus a claimed target. Forked into a one-shot `notre` process it dies with the process and
  * leaves the target claimed, which is what made an unrelated queued entry wait eighteen minutes (web finding 1). So the
  * generated command sends its queue mutations to the installation's live owner — the same authenticated path `--remote`
  * uses — and, with no owner, records the entry durably and says which command starts the pump.
@@ -102,19 +102,19 @@ const preparedThread = (dirs: Scratch, input: { readonly title: string; readonly
     const fs = yield* FileSystem.FileSystem
     const created = yield* run(dirs, ['threads', 'new', input.title])
     const thread = created.stdout.trim().split('\n')[0] ?? ''
-    assert.isNotEmpty(thread, `mao threads new printed nothing: ${created.output}`)
+    assert.isNotEmpty(thread, `notre threads new printed nothing: ${created.output}`)
     const workspace = yield* run(dirs, ['workspaces', 'create', thread])
     const path = workspace.stdout.trim().split('\n')[0] ?? ''
-    assert.isNotEmpty(path, `mao workspaces create printed nothing: ${workspace.output}`)
+    assert.isNotEmpty(path, `notre workspaces create printed nothing: ${workspace.output}`)
     yield* fs.writeFileString(`${path}/${input.file}`, `${input.title}\n`)
     const snapshotted = yield* run(dirs, ['workspaces', 'snapshot', thread, '--message', input.title])
-    assert.strictEqual(snapshotted.success, true, `mao workspaces snapshot failed: ${snapshotted.output}`)
+    assert.strictEqual(snapshotted.success, true, `notre workspaces snapshot failed: ${snapshotted.output}`)
     return { thread, path }
   })
 
-describe('mao integrations: the installation that owns the pump receives the queue mutation', () => {
+describe('notre integrations: the installation that owns the pump receives the queue mutation', () => {
   live(
-    'with no owner, a one-shot enqueue records the entry durably, claims nothing, and names `mao serve`',
+    'with no owner, a one-shot enqueue records the entry durably, claims nothing, and names `notre serve`',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -125,7 +125,7 @@ describe('mao integrations: the installation that owns the pump receives the que
         const queued = yield* run(dirs, ['integrations', 'enqueue', prepared.thread])
         assert.strictEqual(queued.success, true, queued.output)
         assert.include(queued.stdout, 'queued')
-        assert.include(`${queued.stdout}\n${queued.stderr}\n${queued.output}`, 'mao serve', `the answer says which command starts the pump: ${queued.output}`)
+        assert.include(`${queued.stdout}\n${queued.stderr}\n${queued.output}`, 'notre serve', `the answer says which command starts the pump: ${queued.output}`)
 
         const entries = yield* entriesOf(dirs)
         assert.deepStrictEqual(
@@ -133,7 +133,7 @@ describe('mao integrations: the installation that owns the pump receives the que
           ['queued'],
           'the entry is durable and nothing claimed it',
         )
-        assert.include(entries[0]?.note ?? '', 'mao serve')
+        assert.include(entries[0]?.note ?? '', 'notre serve')
       }),
     // A git repository, a jj workspace through the real plugin, and three CLI boots.
     180_000,

@@ -12,7 +12,7 @@ import { triggersPlugin } from '../../../plugins/triggers/src/plugin.ts'
 import { layerEnvSecrets } from '../../../packages/runtime/src/secrets.ts'
 import { type Fire } from '../../../plugins/triggers/src/contracts.ts'
 import { insightsRunsRequest, pipelineRunRequest, ThrottleState } from '../throttle.ts'
-import { ciThrottlePlugin, CiThrottleTickOutput, TICK_OPERATION_ID } from '../mao-throttle.ts'
+import { ciThrottlePlugin, CiThrottleTickOutput, TICK_OPERATION_ID } from '../notre-throttle.ts'
 
 /**
  * The CircleCI throttle on the coordinator: one durable 15-minute timer (the triggers store) invokes `ciThrottle.tick`,
@@ -309,7 +309,7 @@ describe('the hosted CircleCI throttle', () => {
           const tick = tickOf(fired)
           assert.strictEqual(tick.decision, 'held')
           assert.include(tick.reason, 'secret:CIRCLECI_TOKEN')
-          assert.include(tick.recovery ?? '', 'mao secrets set CIRCLECI_TOKEN')
+          assert.include(tick.recovery ?? '', 'notre secrets set CIRCLECI_TOKEN')
           assert.strictEqual(yield* Ref.get(standIn.posts), 0)
           assert.strictEqual(yield* Ref.get(standIn.insightsReads), 0, 'nothing was spawned to read the budget either')
         }),

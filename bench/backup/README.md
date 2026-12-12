@@ -7,11 +7,11 @@ costs — time and peak RSS — and whether the archive restores byte for byte.
 ```sh
 node bench/backup/run.ts                          # generate, back up, restore, compare (one process)
 node bench/backup/run.ts --phase backup           # one phase, its own process and peak
-node bench/backup/run.ts --mb 500 --root /tmp/mao-backup-bench
+node bench/backup/run.ts --mb 500 --root /tmp/notre-backup-bench
 ```
 
 `--phase generate|backup|restore|all` (default `all`), `--mb` is the bytes of generated plugin, skill and pack files
-(default 500), `--root` the directory it writes into (default `/tmp/mao-backup-bench`). Each phase prints one JSON line.
+(default 500), `--root` the directory it writes into (default `/tmp/notre-backup-bench`). Each phase prints one JSON line.
 
 ## The home it generates
 

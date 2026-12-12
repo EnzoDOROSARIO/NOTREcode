@@ -8,7 +8,7 @@ const only = (what: string) =>
   Effect.map(Effect.service(CurrentInvocation), invocation =>
     nonHumanKinds.has(invocation.participant.kind)
       ? Verdict.deny(
-          `${invocation.participant.kind} ${invocation.participant.id} cannot ${what}; ask the user to do it (mao review, or the review card in the thread)`,
+          `${invocation.participant.kind} ${invocation.participant.id} cannot ${what}; ask the user to do it (notre review, or the review card in the thread)`,
         )
       : Verdict.allow,
   )

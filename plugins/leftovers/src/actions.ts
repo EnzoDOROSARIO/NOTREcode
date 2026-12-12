@@ -141,7 +141,7 @@ export const staleMessage = 'The world changed since the preview: review it agai
 /** What a write answers when the caller is not a person. */
 export const refusedToAgent = new LeftoverFailure({
   message: 'only a person may land, abandon, rescue or remove leftovers',
-  hint: 'Ask the person at this installation to decide in the Leftovers panel, or run `mao leftovers` themselves.',
+  hint: 'Ask the person at this installation to decide in the Leftovers panel, or run `notre leftovers` themselves.',
 })
 
 /** The detail of one leftover from its owner's seam, or the reason the row cannot expand. */

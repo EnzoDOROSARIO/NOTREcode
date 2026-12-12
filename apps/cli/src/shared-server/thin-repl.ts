@@ -11,7 +11,7 @@ import { asksOtherBoot, readSharedServerSetting, sharedServerMode } from './sett
 import type { ReplBackend } from './thin-repl-attach.ts'
 
 /**
- * `mao`, `mao -c` and `mao -p` as a thin client (plans/03-harness.md "Shared kernel for terminal sessions", chunk E3): the
+ * `notre`, `notre -c` and `notre -p` as a thin client (plans/03-harness.md "Shared kernel for terminal sessions", chunk E3): the
  * REPL loop over a transport connection to the shared server, one connection per project it touches. No `@maocode/runtime`
  * and no `../runtime.ts` import, so a terminal never boots a kernel; `false` means the caller runs the in-process REPL,
  * exactly as before.
@@ -37,8 +37,8 @@ export const runThinRepl = (options: {
   readonly inProcess: Effect.Effect<InProcessRepl, CliFailure, Scope.Scope | CliRequirements>
 }): Effect.Effect<boolean, CliFailure, CliRequirements> =>
   Effect.gen(function* () {
-    // A REPL attached to the daemon is still the terminal someone typed into: `mao repl` in a process list, not `mao`.
-    titleProcess('mao repl')
+    // A REPL attached to the daemon is still the terminal someone typed into: `notre repl` in a process list, not `notre`.
+    titleProcess('notre repl')
     const out = yield* Output
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path

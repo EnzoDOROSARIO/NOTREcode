@@ -19,7 +19,7 @@ import { services } from './harness.ts'
  * panel's code until it is drawn.
  *
  * What the panel must never get wrong, and what these tests pin: the refusal's own next step is what the panel shows
- * (`mao config set …` with no token, the snapshot command for a dirty workspace), so a person is never left at a dead
+ * (`notre config set …` with no token, the snapshot command for a dirty workspace), so a person is never left at a dead
  * end and never offered Open where it cannot work; the token itself never reaches the page, because the panel calls the
  * operations and never the forge; a branch that already has an open pull request is not opened twice; and two panels of
  * two threads keep their own draft (writing plugins, rule 7).
@@ -139,7 +139,7 @@ describe('Pull request panel on Effect UI', () => {
       if (refused._tag !== 'Failure') assert.fail('an installation without a token must refuse the list')
       const message = refused.failure.message ?? ''
       const hint = refused.failure.hint ?? ''
-      assert.include(hint, 'mao config set workspace.pullRequests.secret secret:GITHUB')
+      assert.include(hint, 'notre config set workspace.pullRequests.secret secret:GITHUB')
       const s = yield* opened(PullRequestMessage.Refused({ threadId: thread, message, hint }))
       s.expect(Locator.attr('data-pull-request-refusal')).toHaveText(message)
       s.expect(Locator.attr('data-pull-request-hint')).toHaveText(hint)
@@ -204,11 +204,11 @@ describe('Pull request panel on Effect UI', () => {
         PullRequestMessage.Refused({
           threadId: thread,
           message: 'The workspace has uncommitted changes.',
-          hint: 'Snapshot them first (`mao workspaces snapshot --message <text>`), then retry: a pull request publishes committed work only.',
+          hint: 'Snapshot them first (`notre workspaces snapshot --message <text>`), then retry: a pull request publishes committed work only.',
         }),
       )
       s.expect(Locator.attr('data-pull-request-refusal')).toHaveText('The workspace has uncommitted changes.')
-      s.expect(Locator.attr('data-pull-request-hint')).toHaveText(/mao workspaces snapshot/)
+      s.expect(Locator.attr('data-pull-request-hint')).toHaveText(/notre workspaces snapshot/)
       s.expect(Locator.attr('id', 'pull-request-title')).toHaveValue('Publish the thread change')
     }).pipe(Effect.provide(services)),
   )

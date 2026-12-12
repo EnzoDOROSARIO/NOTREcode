@@ -14,7 +14,7 @@ import { envKey } from './environment.ts'
 import { homeKey, type ServerFile, type SlotPaths } from './slot.ts'
 
 /**
- * `mao server status|stop|restart|reload|unload`: the commands a person uses on the shared terminal server it never
+ * `notre server status|stop|restart|reload|unload`: the commands a person uses on the shared terminal server it never
  * started by hand (plans/03-harness.md "Shared kernel for terminal sessions", §2.9, §2.11). They read this home's slots,
  * ask a daemon at its own address (`/invoke/server.*` needs no project), and only a reload, an unload or a `stop --now`
  * changes a running daemon; everything else is a read.
@@ -100,7 +100,7 @@ const uptime = (millis: number) => {
   return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`
 }
 
-/** What `mao server status` reports, in a shape `--json` can print. */
+/** What `notre server status` reports, in a shape `--json` can print. */
 export interface ServerStatusReport {
   readonly home: string
   readonly servers: ReadonlyArray<{
@@ -199,7 +199,7 @@ const status = (): Effect.Effect<void, never, CliRequirements> =>
             presentation.emptyState({
               subject: presentation.statusLabel('idle', { word: 'no shared server' }),
               scope: `for ${home}`,
-              next: { command: '`mao server restart`', why: 'starts one now (or run `mao` in a project)' },
+              next: { command: '`notre server restart`', why: 'starts one now (or run `notre` in a project)' },
             }),
           )
           return
@@ -208,14 +208,14 @@ const status = (): Effect.Effect<void, never, CliRequirements> =>
           yield* lines(daemonLines(server, home, width))
           if (!server.reachable) {
             yield* out.line(`  its slot is stale: read ${server.log}`)
-            yield* out.line('  next: `mao server stop --now --yes` signals only that pid')
+            yield* out.line('  next: `notre server stop --now --yes` signals only that pid')
             continue
           }
           for (const project of server.projects) {
             yield* lines(projectLines(project, width))
             // A project keeps the config and scripted-model files it read at boot: name the command that applies an edit.
             if (project.changedConfig.length > 0)
-              yield* out.line(`    config changed since it loaded (${project.changedConfig.join(', ')}): \`mao server reload ${project.project}\``)
+              yield* out.line(`    config changed since it loaded (${project.changedConfig.join(', ')}): \`notre server reload ${project.project}\``)
           }
           if (server.projects.length === 0) yield* out.line('  no project is loaded; the next attach boots one')
         }
@@ -317,7 +317,7 @@ const stop = (options: StopOptions): Effect.Effect<void, CliFailure, CliRequirem
 const noStart = () =>
   cliErrors.failure(
     'the shared server did not start',
-    'Run `mao server status` for what this home holds, read the slot log, or set cli.sharedServer off to always run in-process.',
+    'Run `notre server status` for what this home holds, read the slot log, or set cli.sharedServer off to always run in-process.',
     'server_unreachable',
   )
 
@@ -325,7 +325,7 @@ const started = (options: { readonly pid: number; readonly build: string; readon
   Effect.gen(function* () {
     const out = yield* Output
     yield* out.line(`started pid ${options.pid} (${options.build}) at ${options.url}`)
-    yield* out.line('`mao server stop` drains it; `mao server status` lists the projects it hosts.')
+    yield* out.line('`notre server stop` drains it; `notre server status` lists the projects it hosts.')
   })
 
 /**
@@ -407,7 +407,7 @@ const actOnProject = (options: { readonly operation: 'server.reload' | 'server.u
     if (hosting.length === 0)
       return yield* cliErrors.failure(
         `no shared server hosts ${options.project}`,
-        'Attach to that project first (run `mao` there), or run `mao server status` for the projects this home hosts.',
+        'Attach to that project first (run `notre` there), or run `notre server status` for the projects this home hosts.',
         'not_found',
       )
     const input = options.operation === 'server.reload' && options.now ? { project: options.project, now: true } : { project: options.project }
@@ -420,7 +420,7 @@ const actOnProject = (options: { readonly operation: 'server.reload' | 'server.u
           const hint =
             Schema.is(Schema.Struct({ hint: Schema.String }))(answer.body) && typeof answer.body.hint === 'string'
               ? answer.body.hint
-              : `Read ${daemon.log} for why, or run \`mao server status\`.`
+              : `Read ${daemon.log} for why, or run \`notre server status\`.`
           return yield* cliErrors.failure(
             `${options.operation === 'server.reload' ? 'reload' : 'unload'} of ${options.project} failed with HTTP ${answer.status}`,
             hint,
@@ -464,5 +464,5 @@ const unload = (options: { readonly path: string }): Effect.Effect<void, CliFail
     yield* actOnProject({ operation: 'server.unload', project, now: false })
   })
 
-/** The five commands a person runs on the shared server, as one namespace: `mao server status|stop|restart|reload|unload`. */
+/** The five commands a person runs on the shared server, as one namespace: `notre server status|stop|restart|reload|unload`. */
 export const serverCommands = { status, stop, restart, reload, unload }

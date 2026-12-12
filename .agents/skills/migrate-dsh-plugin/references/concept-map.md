@@ -3,7 +3,7 @@
 Evidence paths are relative to the two checkouts:
 
 - DSH plugins: `~/dev/dshfiles/plugins/@dshfiles/<name>/` (abbreviated `dsh:<name>/…` below).
-- maocode: this repository (abbreviated `mao:…`).
+- maocode: this repository (abbreviated `notre:…`).
 
 The four plugins read for this map: `prompt-stash` (Host API + storage + settings + client),
 `turn-summary` (Host projection + settings + React client), `btw` (client machine + `sessions.fork` ports),
@@ -27,7 +27,7 @@ export default DshxPlugin.make({
 })
 ```
 
-maocode (`mao:plugins/prompt-stash/src/plugin.ts`):
+maocode (`notre:plugins/prompt-stash/src/plugin.ts`):
 
 ```ts
 export const promptStashPlugin = (options: PromptStashOptions = {}) =>
@@ -77,7 +77,7 @@ export class PromptStash extends Context.Service<PromptStash, { snapshot; save; 
 }
 ```
 
-maocode (`mao:plugins/prompt-stash/src/store.ts`, `library.ts`):
+maocode (`notre:plugins/prompt-stash/src/store.ts`, `library.ts`):
 
 1. The domain table becomes `prompt_stash_prompts` + `prompt_stash_library` in a `Migration[]` passed to
    `migrate({ plugin: 'prompt-stash', migrations })`.
@@ -91,7 +91,7 @@ maocode (`mao:plugins/prompt-stash/src/store.ts`, `library.ts`):
    `PromptStorageFailure` with a recovery hint, so the caller knows nothing was written.
 
 Cross-generation state: if a feed must survive a plugin reload, key a module-level `WeakMap` by the shared service — see
-`mao:plugins/threads/src/plugin.ts` (`new WeakMap<SqlClient.SqlClient, Live>()`). A `Ref` created in `setup` is per
+`notre:plugins/threads/src/plugin.ts` (`new WeakMap<SqlClient.SqlClient, Live>()`). A `Ref` created in `setup` is per
 generation, which is what the prompt library wants (it re-reads the table).
 
 ## 3. Events, interceptors and hooks
@@ -121,7 +121,7 @@ In maocode there is no event bus: the kernel knows operations and their contribu
 
 Telemetry (`dsh:agent-telemetry` builds spans in a synchronous coordinator interceptor): in maocode, wrap the unit of
 work with `Effect.fn` + `Effect.withSpan('agent turn', { attributes: … })` or use a `contributeEach`/`observe`
-contribution when one span per operation is wanted. `mao:plugins/observability/src/tracing.ts` is the reference.
+contribution when one span per operation is wanted. `notre:plugins/observability/src/tracing.ts` is the reference.
 
 A Cordis waterfall listener that does not call `next()` silently vetoes everything after it. maocode makes stopping
 explicit: `Verdict.deny/ask` from `admit`, or return a result from `around`.
@@ -145,7 +145,7 @@ const statusTool = defineTool({
 Goal tool (native, `dsh:goal-tool/src/native/index.ts`) also uses `defineTool` with `parameters`/`output` JSON-Schema
 plus a Schemastery `Config` for `blockedAfterConsecutiveRounds`.
 
-maocode: an operation is the tool. `mao:plugins/agent-loop/src/tools.ts`:
+maocode: an operation is the tool. `notre:plugins/agent-loop/src/tools.ts`:
 
 ```ts
 export const toolNameOf = (operationId: string) => operationId.replaceAll(/[^A-Za-z0-9_-]/g, '_').slice(0, 64)
@@ -194,7 +194,7 @@ export const promptStashSettings = defineSettings({
 })
 ```
 
-maocode (`mao:plugins/prompt-stash/src/plugin.ts`):
+maocode (`notre:plugins/prompt-stash/src/plugin.ts`):
 
 ```ts
 export const PromptStashOptions = Schema.Struct({
@@ -209,7 +209,7 @@ Rules:
 1. One Schema, decoded at `setup`; defaults live in the plugin (bounds fall back to the ported `50` / `450 000`).
 2. A settings namespace that must be user-editable in an installation is exposed by the runtime entry:
    `builtin({ id, description, enabledByDefault, config: PromptStashOptions, plugins: config => [promptStashPlugin(config)] })`
-   (`mao:packages/runtime/src/builtins.ts`), i.e. `plugins.builtin.<id>.config`.
+   (`notre:packages/runtime/src/builtins.ts`), i.e. `plugins.builtin.<id>.config`.
 3. `applies: 'live'` becomes "reload the plugin"; dshx's live settings provider has no maocode equivalent yet.
 4. `.role('secret')` fields become `secret:ALIAS` references resolved server-side by `Secrets`; never a config value.
 5. `Schemastery` (`natural()`, `.description()`, `.default()`, `.step()`) does not exist in Effect Schema: use
@@ -223,7 +223,7 @@ dshx/DSH telemetry uses official span APIs through `DshxPlugin.worker` and a coo
 1. `Effect.fn('prompt-stash save')(function* …)` and `Effect.withSpan('storage migrate', { attributes: { plugin } })`
    for units inside the plugin.
 2. `contributeEach`/`observe` or `around` when the span belongs to every call of an operation, with decisions recorded
-   on the span (`planHash`, guard verdicts — `mao:plugins/observability/src/tracing.ts`).
+   on the span (`planHash`, guard verdicts — `notre:plugins/observability/src/tracing.ts`).
 3. Attributes: identities and counts only (`plugin`, `row_count`, `status`), never prompt text.
 
 Logging: `ctx.logger('agent-telemetry')` → `Effect.logWarning`/`Effect.logError` with `Effect.annotateCurrentSpan`.
@@ -232,8 +232,8 @@ Logging: `ctx.logger('agent-telemetry')` → `Effect.logWarning`/`Effect.logErro
 
 | dshx pattern                                                                                                                                                                                       | maocode                                                                                                                                                                |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `defineClient({ slots: [defineSlot('conversation.chat.turnTail', { component })] })` (`dsh:turn-summary/src/client-entry.tsx`)                                                                     | a Foldkit `Bundle` composed by the shell (`mao:apps/web/src/web/main.ts`: `Bundle.compose(…).pipe(Bundle.withChild('…', View, { onOut }))`)                            |
-| Slot props (`turn.data.source(...)`, `openFile`)                                                                                                                                                   | the Bundle's own Model/Message: invoke operations through `KernelClient`, subscribe with `Subscription`, act with `Command` (`mao:apps/web/src/web/views/*.ts`)        |
+| `defineClient({ slots: [defineSlot('conversation.chat.turnTail', { component })] })` (`dsh:turn-summary/src/client-entry.tsx`)                                                                     | a Foldkit `Bundle` composed by the shell (`notre:apps/web/src/web/main.ts`: `Bundle.compose(…).pipe(Bundle.withChild('…', View, { onOut }))`)                          |
+| Slot props (`turn.data.source(...)`, `openFile`)                                                                                                                                                   | the Bundle's own Model/Message: invoke operations through `KernelClient`, subscribe with `Subscription`, act with `Command` (`notre:apps/web/src/web/views/*.ts`)      |
 | `defineLocale` (React i18n)                                                                                                                                                                        | Bundle copy constants; no locale registry yet                                                                                                                          |
 | Command palette entry (`@dshfiles/command-palette`)                                                                                                                                                | operations are listed by the shell; a Bundle exposes its own commands                                                                                                  |
 | xstate side-chat machine (`dsh:btw/src/side-chat-machine.ts`, ports `fork/configure/retain/openPanel/archive`)                                                                                     | XState v6 inside the Bundle (same machine shape), ports become kernel operations; `sessions.fork` has no maocode operation yet — add `threads.fork` before porting btw |

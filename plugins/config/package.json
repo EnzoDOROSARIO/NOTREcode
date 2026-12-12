@@ -140,7 +140,7 @@
           "diff"
         ],
         "alias": "d",
-        "summary": "Show registered settings that differ from their defaults and pending untrusted settings. For installed plugin config, run mao plugins info <id>; for grants, run mao plugins permissions <id>.",
+        "summary": "Show registered settings that differ from their defaults and pending untrusted settings. For installed plugin config, run notre plugins info <id>; for grants, run notre plugins permissions <id>.",
         "module": "./cli/config",
         "export": "diff",
         "operations": [
@@ -197,7 +197,7 @@
           "config",
           "export"
         ],
-        "summary": "A versioned, shareable document of the non-defaults (all, --plugin or --key); secrets only as secret:ALIAS references; --share for a mao1. string.",
+        "summary": "A versioned, shareable document of the non-defaults (all, --plugin or --key); secrets only as secret:ALIAS references; --share for a notre1. string.",
         "module": "./cli/config",
         "export": "exportConfig",
         "operations": [
@@ -216,7 +216,7 @@
           "config",
           "import"
         ],
-        "summary": "Preview an export (file, mao1. string or -) as a diff; --apply writes it after asking (--yes skips), --replace unsets what it does not name.",
+        "summary": "Preview an export (file, notre1. string or -) as a diff; --apply writes it after asking (--yes skips), --replace unsets what it does not name.",
         "module": "./cli/config",
         "export": "importConfig",
         "operations": [

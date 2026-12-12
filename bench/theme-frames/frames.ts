@@ -3,7 +3,7 @@ import { chromium, type Browser } from '@playwright/test'
 /**
  * Frames a theme's decoration draws, measured from a browser trace: `node bench/theme-frames/frames.ts --url <web url>
  * [--seconds 6] [--width 1280 --height 800 --dpr 2] [--cpu 4] [--software] [--shot <file.png>] [--label <text>]`.
- * The page is whatever theme the installation paints (`mao config set web.theme …` first). One JSON line.
+ * The page is whatever theme the installation paints (`notre config set web.theme …` first). One JSON line.
  *
  * Playwright's headless Chromium draws on SwiftShader, a CPU rasteriser: the configuration a Linux Chrome on a
  * blocklisted driver runs, and the default here (`software`). `--gpu` asks for the real GPU (ANGLE Metal on macOS,
@@ -54,7 +54,7 @@ try {
   const session = await context.newCDPSession(page)
   if (cpu > 1) await session.send('Emulation.setCPUThrottlingRate', { rate: cpu })
   const decoration = await page.evaluate(() => {
-    const host = document.getElementById('mao-theme-decoration')
+    const host = document.getElementById('notre-theme-decoration')
     const canvas = host?.querySelector('canvas[data-theme-scene-canvas]') ?? host?.querySelector('canvas')
     return {
       theme: document.documentElement.dataset['theme'] ?? '',

@@ -1,5 +1,5 @@
 /**
- * `mao pair --scope`: named exposure presets for a device, so the owner grants a capability set instead of remembering
+ * `notre pair --scope`: named exposure presets for a device, so the owner grants a capability set instead of remembering
  * operation ids. A value that is not a preset is passed through as an exposure entry (`@default`, `@admin`, an operation
  * id), so `--scope shell.run,fs.write` stays possible.
  *
@@ -114,7 +114,7 @@ const deviceTtl = (expires: string | undefined): { readonly seconds: number | un
   return { seconds: parts.reduce((total, part) => total + Number(part.slice(0, -1)) * (durationUnits.get(part.at(-1) ?? 's') ?? 1), 0) }
 }
 
-/** The `mao pair` grant vocabulary: scope presets to exposure entries, and a device lifetime to seconds. */
+/** The `notre pair` grant vocabulary: scope presets to exposure entries, and a device lifetime to seconds. */
 export class PairOptions {
   static readonly presets = presets
   static readonly exposeOf = exposeOfScope

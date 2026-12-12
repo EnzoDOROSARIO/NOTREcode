@@ -291,7 +291,7 @@ export const makePageChannel = () => {
           own.length === 0
             ? 'No browser tab is paired for you. Open the web UI on this machine (the owner’s loopback tab pairs itself) or click Pair WebMCP.'
             : `${own.length} tabs are paired for you (${own.map(tab => `${tab.id} ${tab.origin}`).join(', ')}): name one with pairing.`,
-        hint: 'Run `mao webmcp pairings` to list your paired tabs, then pass --pairing <id>.',
+        hint: 'Run `notre webmcp pairings` to list your paired tabs, then pass --pairing <id>.',
       })
     })
 

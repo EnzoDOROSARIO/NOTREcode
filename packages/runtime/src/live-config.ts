@@ -117,7 +117,7 @@ const makeResolver =
         return yield* new ConfigResolveFailed({
           key: input.key,
           message: `no setting is named ${input.key}`,
-          hint: '`mao config search <words>` finds a setting; built-in keys are `<plugin>.<field>` and `<plugin>.enabled`.',
+          hint: '`notre config search <words>` finds a setting; built-in keys are `<plugin>.<field>` and `<plugin>.enabled`.',
         })
       const result = <A>(value: A, source: ResolvedSource): ResolvedSetting => ({
         key: input.key,

@@ -11,8 +11,8 @@ import { Commands } from '../command.ts'
  * two runtimes maocode ships (the Node bundle and, when Bun is on PATH, the compiled binary — the default install
  * artifact), so a plan cell can be re-read from a check instead of a hand-run `hyperfine`.
  *
- * Three scenarios per artifact, 20 runs each: `mao --version`, `mao threads list` (a full boot of the plugin host) and
- * the idle REPL (`mao repl` waiting on stdin). Wall time is measured on a plain spawn; peak memory of a one-shot command
+ * Three scenarios per artifact, 20 runs each: `notre --version`, `notre threads list` (a full boot of the plugin host) and
+ * the idle REPL (`notre repl` waiting on stdin). Wall time is measured on a plain spawn; peak memory of a one-shot command
  * comes from `/usr/bin/time` (`peak memory footprint` on macOS, `Maximum resident set size` on Linux), and the idle REPL
  * is sampled at prompt + 3 s — boot work keeps running after the prompt (`bench/perf-budgets-2026-11-25/rss.ts`).
  *
@@ -24,7 +24,7 @@ import { Commands } from '../command.ts'
  * theirs. The warm-start row is `< 50 ms` for the Bun binary (`plans/17` T1) and the Node bundle is recorded as over it
  * (`plans/17` T2: 71.1 ms on the one recorded run, whose row states load 80.29/68.33/44.80, so an upper bound no idle
  * machine has beaten yet), which is also how VISION 16.7 words the claim ("hold only with the compiled binary"), so the
- * Node bundle's warm median is recorded from every run and gated on nothing. `mao threads list`'s wall time and the REPL's
+ * Node bundle's warm median is recorded from every run and gated on nothing. `notre threads list`'s wall time and the REPL's
  * time to prompt have no budget row: they are recorded every run so a regression shows in the history.
  */
 
@@ -38,11 +38,11 @@ type Unit = 'ms' | 'MB'
  * plans/03 has no budget for: it is measured and recorded, never gated.
  */
 export interface Budgets {
-  /** `mao --version`, warm, the budget plans/17 T1 tracks for the compiled binary. */
+  /** `notre --version`, warm, the budget plans/17 T1 tracks for the compiled binary. */
   readonly warmStartMs?: number
-  /** `mao --version`, peak footprint. */
+  /** `notre --version`, peak footprint. */
   readonly versionPeakMb: number
-  /** `mao threads list`, peak footprint. */
+  /** `notre threads list`, peak footprint. */
   readonly threadsListPeakMb: number
   /** The idle REPL, footprint at prompt + 3 s. */
   readonly idleMb: number
@@ -50,7 +50,7 @@ export interface Budgets {
 
 /** One measured median and the budget it is held to: what the comparator decides. */
 export interface Measurement {
-  /** The scenario, named as plans/03 names it (`mao --version`, warm start). */
+  /** The scenario, named as plans/03 names it (`notre --version`, warm start). */
   readonly metric: string
   readonly runtime: Runtime
   readonly median: number
@@ -99,9 +99,9 @@ export class StartupBudgets {
    * plans/03 states none per command, so each row is recorded as history and a change is read against it.
    */
   static readonly generated: ReadonlyArray<GeneratedCommand> = [
-    { metric: 'mao --help, warm start', args: ['--help'] },
-    { metric: 'mao ops, warm start', args: ['ops'] },
-    { metric: 'mao __complete -- ops describe th, warm start', args: ['__complete', '--', 'ops', 'describe', 'th'] },
+    { metric: 'notre --help, warm start', args: ['--help'] },
+    { metric: 'notre ops, warm start', args: ['ops'] },
+    { metric: 'notre __complete -- ops describe th, warm start', args: ['__complete', '--', 'ops', 'describe', 'th'] },
   ]
 
   /**
@@ -248,16 +248,16 @@ export const startupBudgetCheck: Check = {
         timeoutMs: 180_000,
       })
       yield* Checks.requireThat(built.exitCode === 0, `the CLI build exited ${built.exitCode}`, Checks.tail(built.stdout, built.stderr))
-      const binary = path.join(dist, 'mao-bun-bytecode')
+      const binary = path.join(dist, 'notre-bun-bytecode')
       const artifacts: Array<Artifact> = [
         // The bundle runs the way its shebang does: the young-generation cap is where its idle footprint comes from.
-        { runtime: 'node', command: [node, '--max-semi-space-size=2', path.join(dist, 'mao.mjs')] },
+        { runtime: 'node', command: [node, '--max-semi-space-size=2', path.join(dist, 'notre.mjs')] },
       ]
       if (yield* fs.exists(binary).pipe(Effect.orElseSucceed(() => false))) artifacts.push({ runtime: 'bun', command: [binary] })
 
-      // One thread, so `mao threads list` reads a row: a measured command must do its work, not skip it.
+      // One thread, so `notre threads list` reads a row: a measured command must do its work, not skip it.
       const env = { NOTRECODE_HOME: home, NODE_NO_WARNINGS: '1', NODE_COMPILE_CACHE: compileCache }
-      const primed = yield* Commands.run({ command: node, args: [path.join(dist, 'mao.mjs'), 'threads', 'new', 'bench'], cwd: project, env })
+      const primed = yield* Commands.run({ command: node, args: [path.join(dist, 'notre.mjs'), 'threads', 'new', 'bench'], cwd: project, env })
       yield* Checks.requireThat(primed.exitCode === 0, `threads new exited ${primed.exitCode}`, Checks.tail(primed.stdout, primed.stderr))
 
       const timeScenario = (options: {
@@ -274,7 +274,7 @@ export const startupBudgetCheck: Check = {
           for (const [, result] of samples)
             yield* Checks.requireThat(
               result.exitCode === 0,
-              `mao ${options.args.join(' ')} exited ${result.exitCode} on ${StartupBudgets.names[options.artifact.runtime]}`,
+              `notre ${options.args.join(' ')} exited ${result.exitCode} on ${StartupBudgets.names[options.artifact.runtime]}`,
               Checks.tail(result.stdout, result.stderr),
             )
           return round(StartupBudgets.median(samples.map(([duration]) => Duration.toMillis(duration))))
@@ -324,14 +324,14 @@ export const startupBudgetCheck: Check = {
                   error =>
                     new CheckFailure({
                       message: `${StartupBudgets.names[artifact.runtime]} could not start: ${error.message}`,
-                      hint: 'Build it by hand (`node apps/cli/build.ts`) and run `mao repl` to see the failure.',
+                      hint: 'Build it by hand (`node apps/cli/build.ts`) and run `notre repl` to see the failure.',
                     }),
                 ),
               )
             yield* Effect.addFinalizer(() => Effect.ignore(handle.kill({ killSignal: 'SIGKILL' })))
             const ready = yield* handle.stderr.pipe(
               Stream.decodeText(),
-              Stream.takeUntil(text => text.includes('mao ›') || text.includes('maocode REPL')),
+              Stream.takeUntil(text => text.includes('notre ›') || text.includes('maocode REPL')),
               Stream.runDrain,
               Effect.timeoutOption('60 seconds'),
               Effect.mapError(
@@ -345,7 +345,7 @@ export const startupBudgetCheck: Check = {
             if (Option.isNone(ready))
               return yield* new CheckFailure({
                 message: `${StartupBudgets.names[artifact.runtime]} never reached the REPL prompt`,
-                hint: 'Run `mao repl` by hand in a checkout: the prompt is what this check reads as "booted".',
+                hint: 'Run `notre repl` by hand in a checkout: the prompt is what this check reads as "booted".',
               })
             const readyMs = (yield* Clock.currentTimeMillis) - started
             yield* Effect.sleep(idleSettle)
@@ -406,12 +406,12 @@ export const startupBudgetCheck: Check = {
       for (const each of measured) {
         const budget = StartupBudgets.budgets[each.runtime]
         verdicts.push(
-          judged('mao --version, warm start', each.runtime, each.version.medianMs, 'ms', budget.warmStartMs),
-          judged('mao --version, peak memory', each.runtime, each.version.peakMb, 'MB', budget.versionPeakMb),
-          judged('mao threads list, warm start', each.runtime, each.threadsList.medianMs, 'ms'),
-          judged('mao threads list, peak memory', each.runtime, each.threadsList.peakMb, 'MB', budget.threadsListPeakMb),
-          judged('mao repl, time to prompt', each.runtime, each.idle.readyMedianMs, 'ms'),
-          judged('mao repl idle memory', each.runtime, each.idle.footprintMedianMb, 'MB', budget.idleMb),
+          judged('notre --version, warm start', each.runtime, each.version.medianMs, 'ms', budget.warmStartMs),
+          judged('notre --version, peak memory', each.runtime, each.version.peakMb, 'MB', budget.versionPeakMb),
+          judged('notre threads list, warm start', each.runtime, each.threadsList.medianMs, 'ms'),
+          judged('notre threads list, peak memory', each.runtime, each.threadsList.peakMb, 'MB', budget.threadsListPeakMb),
+          judged('notre repl, time to prompt', each.runtime, each.idle.readyMedianMs, 'ms'),
+          judged('notre repl idle memory', each.runtime, each.idle.footprintMedianMb, 'MB', budget.idleMb),
           // plans/17 T7's three, ungated: plans/03 states no budget for one command, so these are the history only.
           ...each.generated.map(command => judged(command.metric, each.runtime, command.medianMs, 'ms')),
         )

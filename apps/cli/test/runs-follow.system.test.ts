@@ -13,11 +13,11 @@ interface Spawned {
 }
 
 /**
- * `mao` as a real process. What `runs follow` adds is only worth anything across the process boundary — one process
+ * `notre` as a real process. What `runs follow` adds is only worth anything across the process boundary — one process
  * follows a run another process started and a third approves — so this file spawns the CLI from source, like
  * `headless.system.test.ts`, instead of calling `runCli` in-process.
  */
-const mao = (options: { readonly args: ReadonlyArray<string>; readonly env: Record<string, string> }) =>
+const notre = (options: { readonly args: ReadonlyArray<string>; readonly env: Record<string, string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const path = yield* Path.Path
@@ -41,7 +41,7 @@ const mao = (options: { readonly args: ReadonlyArray<string>; readonly env: Reco
     )
   })
 
-/** A `mao` still running: every line it printed, the next one it prints, its stderr so far, and its exit code. */
+/** A `notre` still running: every line it printed, the next one it prints, its stderr so far, and its exit code. */
 interface Running {
   readonly lines: Ref.Ref<ReadonlyArray<string>>
   readonly printed: Queue.Queue<string>
@@ -154,7 +154,7 @@ const parkedRun = (printed: Spawned) => {
   return row === undefined ? assert.fail(`no parked run was listed: ${printed.stdout}${printed.stderr}`) : row
 }
 
-const listed = (env: Record<string, string>, state: string) => mao({ args: ['runs', 'list', '--json', '--state', state], env })
+const listed = (env: Record<string, string>, state: string) => notre({ args: ['runs', 'list', '--json', '--state', state], env })
 
 /**
  * Starts the scripted turn and lets it park: with stdin a pipe and no `--yes` the CLI refuses the approval it needs and
@@ -162,15 +162,15 @@ const listed = (env: Record<string, string>, state: string) => mao({ args: ['run
  */
 const park = (dirs: { readonly env: Record<string, string> }) =>
   Effect.gen(function* () {
-    const refused = yield* mao({ args: ['-p', 'run the echo'], env: dirs.env })
+    const refused = yield* notre({ args: ['-p', 'run the echo'], env: dirs.env })
     assert.strictEqual(refused.exitCode, 1, refused.stderr)
-    assert.include(refused.stderr, 'mao runs approve', `the refusal names the way out: ${refused.stderr}`)
+    assert.include(refused.stderr, 'notre runs approve', `the refusal names the way out: ${refused.stderr}`)
     const run = parkedRun(yield* listed(dirs.env, 'waitingApproval'))
     assert.strictEqual(run.state, 'waitingApproval')
     return { run, refused }
   })
 
-describe('mao runs follow and mao runs stop', () => {
+describe('notre runs follow and notre runs stop', () => {
   it.live(
     'follow streams a parked run and exits 0 when another process approves it',
     () =>
@@ -179,10 +179,10 @@ describe('mao runs follow and mao runs stop', () => {
         const { run } = yield* park(dirs)
         // The 8-character prefix `runs list` shows: `runs.get` resolves it, so a follow needs no copy of the full id.
         const following = yield* start({ args: ['runs', 'follow', run.runId.slice(0, 8)], env: dirs.env })
-        const first = yield* next(following, '`mao runs follow`')
+        const first = yield* next(following, '`notre runs follow`')
         assert.include(first, 'waitingApproval', `the parked state is the first thing it prints: ${first}`)
 
-        const approved = yield* mao({ args: ['runs', 'approve', run.runId, '--yes'], env: dirs.env })
+        const approved = yield* notre({ args: ['runs', 'approve', run.runId, '--yes'], env: dirs.env })
         assert.isTrue(approved.stdout.startsWith('approved'), approved.stdout)
 
         assert.strictEqual(yield* ended(following, 'follow'), 0)
@@ -193,7 +193,7 @@ describe('mao runs follow and mao runs stop', () => {
         )
         assert.include(yield* Ref.get(following.stderr), 'completed')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Six `mao` processes from source, plus the runs journal's 1 s cross-process poll.
+    // Six `notre` processes from source, plus the runs journal's 1 s cross-process poll.
     90_000,
   )
 
@@ -204,18 +204,18 @@ describe('mao runs follow and mao runs stop', () => {
         const dirs = yield* workspace
         const { run } = yield* park(dirs)
 
-        const refused = yield* mao({ args: ['runs', 'stop', run.runId], env: dirs.env })
+        const refused = yield* notre({ args: ['runs', 'stop', run.runId], env: dirs.env })
         assert.notStrictEqual(refused.exitCode, 0, refused.stdout)
         assert.include(refused.stderr, 'but nobody can be asked on a pipe', refused.stderr)
         assert.include(refused.stderr, 'Pass --yes', `the refusal names the flag that answers it: ${refused.stderr}`)
         assert.strictEqual(parkedRun(yield* listed(dirs.env, 'waitingApproval')).runId, run.runId, 'a refused stop changes nothing')
 
-        const stopped = yield* mao({ args: ['runs', 'stop', run.runId, '--yes'], env: dirs.env })
+        const stopped = yield* notre({ args: ['runs', 'stop', run.runId, '--yes'], env: dirs.env })
         assert.strictEqual(stopped.exitCode, 0, stopped.stderr)
         assert.strictEqual(parkedRun(yield* listed(dirs.env, 'cancelled')).runId, run.runId)
 
         // Idempotent, and it says so instead of cancelling a run that already ended.
-        const again = yield* mao({ args: ['runs', 'stop', run.runId, '--yes'], env: dirs.env })
+        const again = yield* notre({ args: ['runs', 'stop', run.runId, '--yes'], env: dirs.env })
         assert.strictEqual(again.exitCode, 0, again.stderr)
         assert.include(again.stdout, 'nothing to stop')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -231,23 +231,23 @@ describe('mao runs follow and mao runs stop', () => {
         const dirs = yield* workspace
         const first = yield* park(dirs)
         const following = yield* start({ args: ['runs', 'follow', first.run.runId], env: dirs.env })
-        yield* next(following, '`mao runs follow`')
-        const approved = yield* mao({ args: ['runs', 'approve', first.run.runId, '--yes'], env: dirs.env })
+        yield* next(following, '`notre runs follow`')
+        const approved = yield* notre({ args: ['runs', 'approve', first.run.runId, '--yes'], env: dirs.env })
         yield* ended(following, 'follow')
         const followed = yield* Ref.get(following.lines)
         const second = yield* park(dirs)
-        const refusedStop = yield* mao({ args: ['runs', 'stop', second.run.runId], env: dirs.env })
-        const stopped = yield* mao({ args: ['runs', 'stop', second.run.runId, '--yes'], env: dirs.env })
+        const refusedStop = yield* notre({ args: ['runs', 'stop', second.run.runId], env: dirs.env })
+        const stopped = yield* notre({ args: ['runs', 'stop', second.run.runId, '--yes'], env: dirs.env })
 
         /** One recorded command: its `$` line, then what it wrote on stdout and stderr in that order. */
         const recorded = (command: string, result: Spawned) =>
           [`$ ${command}`, ...[result.stdout, result.stderr].map(text => text.trimEnd()).filter(text => text.length > 0)].join('\n')
         const text = [
-          recorded('NOTRECODE_HOME=<scratch> mao -p "run the echo"   # the shell call parks: stdin is a pipe', first.refused),
-          `$ NOTRECODE_HOME=<scratch> mao runs follow <run>\n${followed.join('\n')}`,
-          recorded('NOTRECODE_HOME=<scratch> mao runs approve <run> --yes   # in another terminal', approved),
-          recorded('NOTRECODE_HOME=<scratch> mao runs stop <run>', refusedStop),
-          recorded('NOTRECODE_HOME=<scratch> mao runs stop <run> --yes', stopped),
+          recorded('NOTRECODE_HOME=<scratch> notre -p "run the echo"   # the shell call parks: stdin is a pipe', first.refused),
+          `$ NOTRECODE_HOME=<scratch> notre runs follow <run>\n${followed.join('\n')}`,
+          recorded('NOTRECODE_HOME=<scratch> notre runs approve <run> --yes   # in another terminal', approved),
+          recorded('NOTRECODE_HOME=<scratch> notre runs stop <run>', refusedStop),
+          recorded('NOTRECODE_HOME=<scratch> notre runs stop <run> --yes', stopped),
         ].join('\n\n')
 
         const file = path.resolve(import.meta.dirname, '..', 'artifacts', 'runs-follow.txt')

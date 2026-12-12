@@ -9,7 +9,7 @@ import { cachePlugin } from '../src/index.ts'
 import { database } from './harness.ts'
 
 /**
- * `mao cache enroll`: this machine's own Ed25519 signing key, generated into the secret store as `secret:CACHE_SIGNING`
+ * `notre cache enroll`: this machine's own Ed25519 signing key, generated into the secret store as `secret:CACHE_SIGNING`
  * and answered as the `trusted-keys.json` line a reviewer commits. Nothing about a machine's authority changes: the key
  * only signs cache entries, and a gate accepts one only when its public half is listed in that file. The seed never
  * leaves the secret store or appears in an answer.
@@ -113,15 +113,15 @@ type Enrollment = typeof cacheEnroll.output.Type
 const refusal = (error: { readonly _tag: string; readonly message?: string | undefined; readonly hint?: string | undefined }) =>
   error._tag === 'CacheEnrollFailure' ? error : assert.fail(`expected a cache enrollment refusal, got ${error._tag}`)
 
-describe('mao cache enroll', () => {
-  it.effect('reaches every channel as `mao cache enroll`, with the machine name as its argument', () =>
+describe('notre cache enroll', () => {
+  it.effect('reaches every channel as `notre cache enroll`, with the machine name as its argument', () =>
     Effect.gen(function* () {
       const { kernel } = yield* boot()
       const exposed = yield* exposedTools(kernel)
       const entry = exposed.find(each => each.operation === cacheEnroll.id)
       // The Red this fixes: `cache.enroll` was in no exposure group, so a machine had no command to enroll with and the
       // owner had to run the tooling keygen by hand and paste a seed into CI.
-      assert.isDefined(entry, `${cacheEnroll.id} reaches no channel: \`mao cache enroll\` is an unknown command`)
+      assert.isDefined(entry, `${cacheEnroll.id} reaches no channel: \`notre cache enroll\` is an unknown command`)
       if (entry === undefined) return
       assert.deepStrictEqual(entry.cli?.path, ['cache', 'enroll'])
       assert.deepStrictEqual(entry.cli?.positional, ['name'], 'the machine name is the argument, so enrolling is one command')
@@ -187,7 +187,7 @@ describe('mao cache enroll', () => {
     Effect.gen(function* () {
       const { kernel } = yield* boot({ store: false })
       const failed = refusal(yield* Effect.flip(kernel.invoke(cacheEnroll, { name: 'vibe-linux' })))
-      assert.include(failed.hint, 'mao plugins enable secret-stores', 'the recovery path is the command that enables a store')
+      assert.include(failed.hint, 'notre plugins enable secret-stores', 'the recovery path is the command that enables a store')
       assert.notInclude(failed.message, 'secrets.set', 'a resolution error is turned into an answer, not forwarded')
     }).pipe(Effect.scoped),
   )
@@ -197,7 +197,7 @@ describe('mao cache enroll', () => {
       // A key stored with no record of its public half: the machine can sign, but no gate could ever accept the entry.
       const { kernel } = yield* boot({ held: { CACHE_SIGNING: '{"version":1,"name":"vibe-linux","seed":"c2VlZA==","publicKey":"cHVi"}' } })
       const failed = refusal(yield* Effect.flip(kernel.invoke(cacheEnroll, { name: 'vibe-linux' })))
-      assert.include(failed.hint, 'mao secrets remove CACHE_SIGNING', 'the fix names the alias to remove, not a JSON edit')
+      assert.include(failed.hint, 'notre secrets remove CACHE_SIGNING', 'the fix names the alias to remove, not a JSON edit')
       assert.notInclude(failed.message, 'c2VlZA==', 'the stored value never appears in the refusal')
     }).pipe(Effect.scoped),
   )

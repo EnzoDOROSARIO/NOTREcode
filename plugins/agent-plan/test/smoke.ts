@@ -56,8 +56,8 @@ interface Ran {
   readonly code: number
 }
 
-/** One `mao` process on the scratch home, exactly as a person runs it. */
-const mao = (dirs: Dirs, args: ReadonlyArray<string>) =>
+/** One `notre` process on the scratch home, exactly as a person runs it. */
+const notre = (dirs: Dirs, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const entry = yield* path.fromFileUrl(cli)
@@ -81,7 +81,7 @@ const mao = (dirs: Dirs, args: ReadonlyArray<string>) =>
   })
 
 /** A command that must succeed: its stderr is the failure a broken boot or a refused operation prints. */
-const ok = (ran: Ran) => (ran.code === 0 ? Effect.succeed(ran) : Effect.die(new Error(`mao exited ${String(ran.code)}:\n${ran.stderr}${ran.stdout}`)))
+const ok = (ran: Ran) => (ran.code === 0 ? Effect.succeed(ran) : Effect.die(new Error(`notre exited ${String(ran.code)}:\n${ran.stderr}${ran.stdout}`)))
 
 const Thread = Schema.Struct({ id: Schema.String })
 
@@ -100,15 +100,15 @@ const program = Effect.gen(function* () {
 
   // The plugin is off by default (references: "policies and references off by default"), so a run of this smoke starts
   // by turning it on, the same first step the recorded dogfood run takes.
-  yield* ok(yield* mao(dirs, ['plugins', 'enable', 'references', '--json']))
-  yield* ok(yield* mao(dirs, ['references', 'save', 'ref', path.join(project, 'ref'), '--description', 'the partner notes', '--json']))
-  const thread = yield* ok(yield* mao(dirs, ['threads', 'new', 'obey the partner notes', '--json'])).pipe(
+  yield* ok(yield* notre(dirs, ['plugins', 'enable', 'references', '--json']))
+  yield* ok(yield* notre(dirs, ['references', 'save', 'ref', path.join(project, 'ref'), '--description', 'the partner notes', '--json']))
+  const thread = yield* ok(yield* notre(dirs, ['threads', 'new', 'obey the partner notes', '--json'])).pipe(
     Effect.flatMap(ran => Schema.decodeUnknownEffect(Schema.fromJsonString(Thread))(ran.stdout)),
   )
-  yield* ok(yield* mao(dirs, ['references', 'attach', 'ref', '--thread', thread.id, '--json']))
+  yield* ok(yield* notre(dirs, ['references', 'attach', 'ref', '--thread', thread.id, '--json']))
 
   // Not `ok`: a failed turn exits 1 and still carries the journal the summary reads, so the verdict is the assertion.
-  const ran = yield* mao(dirs, ['-p', '-r', thread.id, task, '--yes', '--output-format', 'stream-json', '--model', model])
+  const ran = yield* notre(dirs, ['-p', '-r', thread.id, task, '--yes', '--output-format', 'stream-json', '--model', model])
   const events = ran.stdout
     .split('\n')
     .filter(line => line.trim() !== '')

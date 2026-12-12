@@ -48,7 +48,7 @@ const messageWith = (document: ExportedThread, text: string) =>
 
 describe.concurrent('checkpoints CLI', () => {
   live(
-    'mao checkpoints diff --since-message / --since-turn show a turn from the checkpoint it started (recorded session)',
+    'notre checkpoints diff --since-message / --since-turn show a turn from the checkpoint it started (recorded session)',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -119,8 +119,8 @@ describe.concurrent('checkpoints CLI', () => {
 
         yield* recordOutput({
           name: 'checkpoints-diff',
-          command: 'mao checkpoints diff <thread> --since-message <message>',
-          text: `${sinceMessage.stdout.trimEnd()}\n\n$ mao checkpoints diff <thread> --since-turn <turn>\n${sinceTurn.stdout.trimEnd()}\n`,
+          command: 'notre checkpoints diff <thread> --since-message <message>',
+          text: `${sinceMessage.stdout.trimEnd()}\n\n$ notre checkpoints diff <thread> --since-turn <turn>\n${sinceTurn.stdout.trimEnd()}\n`,
           replace: [
             [thread.id, '<thread>'],
             [turnTwo, '<turn>'],
@@ -145,7 +145,7 @@ describe.concurrent('checkpoints CLI', () => {
         // Never a dead end: the fork's thread id is a command a person can paste.
         const forked = /continue in thread ([0-9a-zA-Z-]+)/u.exec(rewound.stdout)?.[1] ?? ''
         assert.isNotEmpty(forked, rewound.stdout)
-        assert.include(rewound.stderr, `mao chat ${forked}`)
+        assert.include(rewound.stderr, `notre chat ${forked}`)
         assert.strictEqual(yield* fs.readFileString(path.join(workspacePath, 'work.txt')), 'turn one\n')
       }),
     180_000,

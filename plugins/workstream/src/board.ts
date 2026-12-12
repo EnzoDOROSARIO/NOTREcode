@@ -95,9 +95,9 @@ const stageTextOf = (input: { readonly stage: BoardStage; readonly attention: Bo
 /** The one command that takes a needing row's next move: what the CLI prints under it, and the TUI's own action. */
 const commandOf = (row: { readonly id: string; readonly attention: BoardRow['attention']; readonly questions: BoardRow['questions'] }) => {
   if (row.attention === null) return null
-  if (row.attention.action === 'close') return `mao workstream asks close ${row.id} --words "…" --apply`
-  if (row.questions.length > 0) return `mao workstream asks decide ${row.id} --option A --apply`
-  return `mao workstream asks decide ${row.id} --words "…" --apply`
+  if (row.attention.action === 'close') return `notre workstream asks close ${row.id} --words "…" --apply`
+  if (row.questions.length > 0) return `notre workstream asks decide ${row.id} --option A --apply`
+  return `notre workstream asks decide ${row.id} --words "…" --apply`
 }
 
 /** The stages a group can name, in the order a board reads them. */

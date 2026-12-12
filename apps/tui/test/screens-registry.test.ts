@@ -41,7 +41,7 @@ describe('the screen registry', () => {
   it('a local install lists every core screen even before tools.list answers, so /portals is never unknown', () => {
     const beforeTools = { channel: 'local', selected: 't1', tools: null } as const
     const listed = ScreenRegistry.entries(beforeTools).map(entry => entry.id)
-    // A local install runs the same plugins as `mao portals` and `mao team`: the screen is there from the first frame,
+    // A local install runs the same plugins as `notre portals` and `notre team`: the screen is there from the first frame,
     // and says how to turn its plugin on when the plugin is off, instead of the command list saying `nothing matches`.
     assert.include(listed, 'portals')
     assert.include(listed, 'team')

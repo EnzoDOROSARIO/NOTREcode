@@ -215,7 +215,7 @@ const unknownNotice = (model: Model, typed: string): string => {
   const hidden = Slash.hiddenScreen(model, word)
   if (hidden === undefined) return `unknown command /${word}: type / for the list, or // to send a message starting with /`
   const missing = hidden.operations.find(operation => !(model.tools ?? []).some(tool => tool.operation === operation)) ?? hidden.operations[0]
-  return `unknown command /${word}: this server does not expose ${missing}, which its screen needs; \`mao ops describe ${missing}\` names the plugin that serves it, or // sends it as a message.`
+  return `unknown command /${word}: this server does not expose ${missing}, which its screen needs; \`notre ops describe ${missing}\` names the plugin that serves it, or // sends it as a message.`
 }
 
 /** Enter in the composer: a new thread, a new turn on an idle thread, or a steer of the running one. */
@@ -294,7 +294,7 @@ const reject = (model: Model): Next =>
 /**
  * A declared answer pressed on the card: its operation runs (Skip's `runs.approve`, which withdraws the question), and
  * a page command that opens the thread's questions loads the TUI's own question card, which is its questions panel. Any
- * other page command has no view here: the notice names its `mao` line instead.
+ * other page command has no view here: the notice names its `notre` line instead.
  */
 const pressAnswer = (model: Model, answer: ApprovalButton): Next => {
   if (!answer.command.startsWith('page.'))
@@ -326,7 +326,7 @@ const revokePairing = (model: Model): Next =>
  */
 const setGoal = (model: Model, action: GoalAction): Next => {
   if (model.selected === null) return stay({ ...model, notice: 'open a thread first: /goal acts on its goal' })
-  if (model.goal === null) return stay({ ...model, notice: 'this thread has no goal: create one with `mao goals create --objective "…"`' })
+  if (model.goal === null) return stay({ ...model, notice: 'this thread has no goal: create one with `notre goals create --objective "…"`' })
   const applies = GoalActions.of(model.goal)
   if (applies !== action)
     return stay({ ...model, notice: `the goal is ${model.goal.phase}: ${applies === null ? 'nothing pauses or resumes it' : `type /goal ${applies}`}` })
@@ -342,9 +342,9 @@ const setGoal = (model: Model, action: GoalAction): Next => {
  */
 const completeGoal = (model: Model, evidence: string): Next => {
   if (model.selected === null) return stay({ ...model, notice: 'open a thread first: /goal acts on its goal' })
-  if (model.goal === null) return stay({ ...model, notice: 'this thread has no goal: create one with `mao goals create --objective "…"`' })
+  if (model.goal === null) return stay({ ...model, notice: 'this thread has no goal: create one with `notre goals create --objective "…"`' })
   if (!GoalActions.canComplete(model.goal))
-    return stay({ ...model, notice: 'the goal is already complete: create a new one with `mao goals create --objective "…"`' })
+    return stay({ ...model, notice: 'the goal is already complete: create a new one with `notre goals create --objective "…"`' })
   if (evidence.length < minEvidenceLength) return stay({ ...model, notice: 'say what proved the goal complete, in a sentence: /goal complete <evidence>' })
   return run({ ...model, notice: 'completing the goal' }, { _tag: 'CompleteGoal', thread: model.selected, evidence })
 }
@@ -643,7 +643,7 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
     const input = ComposerCommands.input(command, model.selected)
     if (input === null) return stay({ ...model, notice: `/${command.slash} acts on a thread: open one first` })
     const tool = action.tool
-    // Words after the name read with `mao`'s grammar for the operation (`SlashArgv`, the REPL's too): its flags, then its
+    // Words after the name read with `notre`'s grammar for the operation (`SlashArgv`, the REPL's too): its flags, then its
     // positionals the declared input leaves open (`/fork 12` is `atSeq`, `/handoff codex` the agent).
     const shape = argvShapeOf(tool)
     const words = argument.split(/\s+/u).filter(word => word !== '')
@@ -798,7 +798,7 @@ type SkeletonValue = string | number | boolean | ReadonlyArray<never> | Record<s
  */
 /**
  * The grammar of a tool's typed words, from its input schema and `cli` naming: each field's flag (renamed by
- * `cli.flags`, with its other spellings) and `cli.positional` in order, as the generated `mao` command reads them.
+ * `cli.flags`, with its other spellings) and `cli.positional` in order, as the generated `notre` command reads them.
  */
 const argvShapeOf = (tool: ToolDescriptor) => {
   const renames = tool.cli?.flags ?? {}

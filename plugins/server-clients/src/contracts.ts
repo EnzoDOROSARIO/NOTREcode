@@ -52,7 +52,7 @@ export const ClientSession = Schema.Struct({
   transport: SessionTransport,
   participant: SessionParticipant,
   via: SessionVia,
-  /** Self-reported and untrusted, shown as given; null for a client that did not say (an old `mao`). */
+  /** Self-reported and untrusted, shown as given; null for a client that did not say (an old `notre`). */
   client: Schema.NullOr(ClientInfo),
   /** The name this browser or device gave itself on this server (`clients.rename`); null shows what the client reports. */
   name: Schema.NullOr(Text(80)),
@@ -99,7 +99,7 @@ export class ServerClientsStorageFailure extends Schema.TaggedError<ServerClient
 const ThreadTitles = Schema.Record(Text(200), Schema.String)
 
 /** The hint a process that runs no server gets instead of an empty list: where to go and what to run. */
-export const notServingHint = 'No server runs in this process; start it with mao serve, then run mao server clients --remote-url <address>'
+export const notServingHint = 'No server runs in this process; start it with notre serve, then run notre server clients --remote-url <address>'
 
 export const serverClients = defineOperation({
   id: 'server.clients',
@@ -199,7 +199,7 @@ export const clientsRename = defineOperation({
   id: 'clients.rename',
   kind: 'mutation',
   description:
-    'Name the browser or device making this call as this server lists it (the clients popover, the Clients panel, mao server clients), instead of what the client reports ("maocode web"). Kept for its browser login or paired device, so other tabs, a reconnect and a server restart keep it; a session on a server token keeps it until it closes (`kept: false`). `null` or an empty name goes back to what the client reports. Runs only when the user asked. @admin.',
+    'Name the browser or device making this call as this server lists it (the clients popover, the Clients panel, notre server clients), instead of what the client reports ("maocode web"). Kept for its browser login or paired device, so other tabs, a reconnect and a server restart keep it; a session on a server token keeps it until it closes (`kept: false`). `null` or an empty name goes back to what the client reports. Runs only when the user asked. @admin.',
   input: Schema.Struct({
     name: Schema.NullOr(Text(80)).annotate({ description: 'The new name, at most 80 characters; null or empty clears it.' }),
   }),

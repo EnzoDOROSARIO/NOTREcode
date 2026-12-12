@@ -124,7 +124,7 @@ describe('host.open', () => {
       const kernel = yield* kernelWith(directories)
       const missing = yield* kernel.invoke(hostOpen, { thread: 't1', path: 'src/a.ts' }).pipe(Effect.flip)
       assert.strictEqual(missing._tag, 'EditorNotFound')
-      if (missing._tag === 'EditorNotFound') assert.include(missing.hint, 'mao host editors')
+      if (missing._tag === 'EditorNotFound') assert.include(missing.hint, 'notre host editors')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
@@ -183,7 +183,7 @@ describe('host.open', () => {
       assert.strictEqual(missing._tag, 'EditorNotFound')
       if (missing._tag === 'EditorNotFound') {
         assert.deepStrictEqual(missing.detected, [])
-        assert.include(missing.hint, 'mao host editors')
+        assert.include(missing.hint, 'notre host editors')
       }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

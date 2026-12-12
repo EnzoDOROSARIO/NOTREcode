@@ -7,7 +7,7 @@ import { DiscoverAnswer, DiscoverListing } from '@maocode/plugin-manager/cli/dis
 import { type CliResult, recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
 
 /**
- * `mao plugins discover` reads `plugins.catalog` (marketplace-plan D2, chunk M5): the built-ins the build carries, this
+ * `notre plugins discover` reads `plugins.catalog` (marketplace-plan D2, chunk M5): the built-ins the build carries, this
  * installation's own switches, and the plugins only the public catalog lists, each with the one command that comes next.
  * Every case drives the real CLI on a scratch home whose index is a static `maocode.catalog.json` served on a local port, so what
  * it prints is what a person reads and nothing reaches the network.
@@ -55,7 +55,7 @@ const installation = (dirs: Scratch) =>
 
 const run = (dirs: Scratch, args: ReadonlyArray<string>): Effect.Effect<CliResult> => runCliIn({ home: dirs.home, project: dirs.project, args })
 
-describe('mao plugins discover', () => {
+describe('notre plugins discover', () => {
   live('lists built-ins with this installation’s switch and the index’s plugins, filters by every word, and prints one plugin’s page', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
@@ -74,7 +74,7 @@ describe('mao plugins discover', () => {
 
       const off = yield* run(dirs, ['plugins', 'discover', 'reviews'])
       assert.isTrue(off.success, off.output)
-      assert.include(off.stdout, 'next      mao plugins enable reviews')
+      assert.include(off.stdout, 'next      notre plugins enable reviews')
       assert.include(off.stdout, 'source    built in')
 
       const remote = yield* run(dirs, ['plugins', 'discover', 'linear-sync'])
@@ -82,12 +82,12 @@ describe('mao plugins discover', () => {
       assert.include(remote.stdout, '+ Linear sync (linear-sync) 1.2.0 · get')
       assert.include(remote.stdout, 'signature unsigned')
       assert.include(remote.stdout, 'mirror  Mirror issues: Two-way sync')
-      assert.include(remote.stdout, 'next      mao plugins add npm:maocode-linear-sync@1.2.0')
+      assert.include(remote.stdout, 'next      notre plugins add npm:maocode-linear-sync@1.2.0')
 
       const nothing = yield* run(dirs, ['plugins', 'discover', 'codegen'])
       assert.isTrue(nothing.success, nothing.output)
       assert.include(nothing.stdout, 'no plugin matches "codegen"')
-      assert.include(nothing.stderr, 'mao plugins add <source>')
+      assert.include(nothing.stderr, 'notre plugins add <source>')
 
       const line = (command: string, result: CliResult) => [`$ ${command}`, ...(result.output.trimEnd() === '' ? [] : [result.output.trimEnd()])].join('\n')
       const head = (result: CliResult, count: number) => {
@@ -96,13 +96,13 @@ describe('mao plugins discover', () => {
       }
       yield* recordOutput({
         name: 'plugins-discover',
-        command: 'mao plugins discover (one session: every plugin, a query, a built-in turned off, an index plugin, no match)',
+        command: 'notre plugins discover (one session: every plugin, a query, a built-in turned off, an index plugin, no match)',
         text: [
-          line('mao plugins discover   # head only; reviews turned off here, linear-sync from the public catalog', head(every, 6)),
-          line('mao plugins discover linear two-way', matched),
-          line('mao plugins discover reviews', off),
-          line('mao plugins discover linear-sync', remote),
-          line('mao plugins discover codegen', nothing),
+          line('notre plugins discover   # head only; reviews turned off here, linear-sync from the public catalog', head(every, 6)),
+          line('notre plugins discover linear two-way', matched),
+          line('notre plugins discover reviews', off),
+          line('notre plugins discover linear-sync', remote),
+          line('notre plugins discover codegen', nothing),
         ].join('\n\n'),
         replace: [
           [dirs.home, '<home>'],
@@ -131,7 +131,7 @@ describe('mao plugins discover', () => {
       assert.isTrue(one.success, one.output)
       const answer = Schema.decodeUnknownSync(Schema.fromJsonString(DiscoverAnswer))(one.stdout)
       assert.deepStrictEqual(answer.entry.next, {
-        command: 'mao plugins add npm:maocode-linear-sync@1.2.0',
+        command: 'notre plugins add npm:maocode-linear-sync@1.2.0',
         why: 'the public catalog lists it and this installation does not have it',
       })
     }),

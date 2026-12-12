@@ -32,7 +32,7 @@ const exposures = exposeTools({
       render: {
         _tag: 'Text',
         lines: [
-          { each: 'references', lines: [describeLine], empty: 'no saved references; add one with `mao references save <name> <directory-or-git-url>`.' },
+          { each: 'references', lines: [describeLine], empty: 'no saved references; add one with `notre references save <name> <directory-or-git-url>`.' },
           { status: '[[attached: {attached|join}]]' },
         ],
       },
@@ -165,7 +165,7 @@ export const referencesPlugin = (options: ReferencesOptions = {}) =>
               if ((yield* store.get(input.name)) === undefined)
                 return yield* new UnknownReference({
                   message: `no reference is named ${input.name}`,
-                  hint: 'Save it first with `mao references save <name> <directory-or-git-url>`, or list the saved ones.',
+                  hint: 'Save it first with `notre references save <name> <directory-or-git-url>`, or list the saved ones.',
                 })
               yield* store.attach(threadId, input.name)
               return yield* attachedOf(threadId)

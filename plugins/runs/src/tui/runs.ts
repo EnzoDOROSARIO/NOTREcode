@@ -13,7 +13,7 @@ import { Schema } from 'effect'
  *
  * A screen reads once and re-reads after each action: the TUI's screen contract has no subscription seam, so the live
  * `runs.watch` stays where a view can follow it and this screen shows the state `runs.list` answered when it last loaded.
- * The wording is the CLI's own (`mao runs list`, `mao runs timeline`), so a person reads the same sentences on both.
+ * The wording is the CLI's own (`notre runs list`, `notre runs timeline`), so a person reads the same sentences on both.
  */
 
 /** The fields a row reads: `runs.list` answers the whole run, and this screen shows the ones a list is read for. */

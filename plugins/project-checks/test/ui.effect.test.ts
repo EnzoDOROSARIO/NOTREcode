@@ -121,8 +121,8 @@ describe('the checks card on Effect UI', () => {
 
   it.effect('a failure names the command that runs its check again, and a card with no thread still names the check', () =>
     Effect.sync(() => {
-      assert.strictEqual(ChecksCardCopy.recoveryCommand({ threadId: 't-1', checkId: 'test' }), 'mao checks run --checks test --thread t-1')
-      assert.strictEqual(ChecksCardCopy.recoveryCommand({ threadId: '', checkId: 'test' }), 'mao checks run --checks test')
+      assert.strictEqual(ChecksCardCopy.recoveryCommand({ threadId: 't-1', checkId: 'test' }), 'notre checks run --checks test --thread t-1')
+      assert.strictEqual(ChecksCardCopy.recoveryCommand({ threadId: '', checkId: 'test' }), 'notre checks run --checks test')
     }),
   )
 
@@ -190,7 +190,7 @@ describe('the checks card on Effect UI', () => {
       s.expect(Locator.attr('data-checks-recovery', 'test'))
         .toExist()
         .expect(Locator.attr('data-checks-recovery', 'test'))
-        .toHaveText(/Run it again from a terminal: mao checks run --checks test --thread t-1/u)
+        .toHaveText(/Run it again from a terminal: notre checks run --checks test --thread t-1/u)
         .expect(Locator.attr('data-checks-recovery', 'lint'))
         .toBeAbsent()
     }),
@@ -198,13 +198,13 @@ describe('the checks card on Effect UI', () => {
 
   it.effect('scene: a missing receipt says what to do, and names the error rather than an empty card', () =>
     Effect.gen(function* () {
-      const s = yield* opened(ChecksCardMessage.Failed({ message: 'CheckRunNotFound: no check receipt for that call — run `mao checks run`.' }))
+      const s = yield* opened(ChecksCardMessage.Failed({ message: 'CheckRunNotFound: no check receipt for that call — run `notre checks run`.' }))
       s.expect(Locator.attr('data-checks-summary', ''))
         .toHaveText('Checks unavailable')
         .expect(Locator.attr('data-checks-error', ''))
         .toHaveAttribute('role', 'alert')
         .expect(Locator.attr('data-checks-error', ''))
-        .toHaveText('CheckRunNotFound: no check receipt for that call — run `mao checks run`.')
+        .toHaveText('CheckRunNotFound: no check receipt for that call — run `notre checks run`.')
         .expect(Locator.attr('data-check'))
         .toBeAbsent()
     }),

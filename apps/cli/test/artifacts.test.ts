@@ -6,7 +6,7 @@ import { writeRecording } from './scrub.ts'
 
 /**
  * The hand-shaped recordings under `artifacts/` that no other test regenerates: the models evidence (accounts,
- * providers, a bad key), `presence`, `runs storage` and the `mao page` refusal path. Each case drives the real CLI on a
+ * providers, a bad key), `presence`, `runs storage` and the `notre page` refusal path. Each case drives the real CLI on a
  * scratch home and compares the committed transcript line for line, so drift goes red instead of aging silently.
  * `README.md` next to them states the convention; a normal run never rewrites, `NOTRECODE_SCREENSHOTS=1` does.
  */
@@ -59,40 +59,43 @@ const artifactCases = (homes: Homes) => {
 
   const modelsProviders = Effect.gen(function* () {
     return transcript([
-      line('NOTRECODE_HOME=<scratch> mao models list', yield* catalog(['models', 'list'])),
-      line('NOTRECODE_HOME=<scratch> mao models list --provider opencode-go', yield* catalog(['models', 'list', '--provider', 'opencode-go'])),
-      line('NOTRECODE_HOME=<scratch> mao models recommend', yield* catalog(['models', 'recommend'])),
-      line(`NOTRECODE_HOME=<scratch> mao config set models.accounts '${bothAccounts}'`, yield* configured(['config', 'set', 'models.accounts', bothAccounts])),
+      line('NOTRECODE_HOME=<scratch> notre models list', yield* catalog(['models', 'list'])),
+      line('NOTRECODE_HOME=<scratch> notre models list --provider opencode-go', yield* catalog(['models', 'list', '--provider', 'opencode-go'])),
+      line('NOTRECODE_HOME=<scratch> notre models recommend', yield* catalog(['models', 'recommend'])),
       line(
-        'NOTRECODE_HOME=<scratch> NOTRECODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> NOTRECODE_SECRET_ANTHROPIC_API_KEY=<not-a-real-key> mao models list',
+        `NOTRECODE_HOME=<scratch> notre config set models.accounts '${bothAccounts}'`,
+        yield* configured(['config', 'set', 'models.accounts', bothAccounts]),
+      ),
+      line(
+        'NOTRECODE_HOME=<scratch> NOTRECODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> NOTRECODE_SECRET_ANTHROPIC_API_KEY=<not-a-real-key> notre models list',
         yield* configured(['models', 'list'], secrets),
       ),
       line(
-        'NOTRECODE_HOME=<scratch> NOTRECODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> mao models list --provider opencode-go',
+        'NOTRECODE_HOME=<scratch> NOTRECODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> notre models list --provider opencode-go',
         yield* configured(['models', 'list', '--provider', 'opencode-go'], secrets),
       ),
       line(
-        'NOTRECODE_HOME=<scratch> NOTRECODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> NOTRECODE_SECRET_ANTHROPIC_API_KEY=<not-a-real-key> mao models recommend',
+        'NOTRECODE_HOME=<scratch> NOTRECODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> NOTRECODE_SECRET_ANTHROPIC_API_KEY=<not-a-real-key> notre models recommend',
         yield* configured(['models', 'recommend'], secrets),
       ),
       line(
-        'NOTRECODE_HOME=<scratch> mao accounts add --kind api --provider opencode-go --secret secret:OPENCODE_GO_KEY --id alex',
+        'NOTRECODE_HOME=<scratch> notre accounts add --kind api --provider opencode-go --secret secret:OPENCODE_GO_KEY --id alex',
         yield* configured(['accounts', 'add', '--kind', 'api', '--provider', 'opencode-go', '--secret', 'secret:OPENCODE_GO_KEY', '--id', 'alex']),
       ),
-      line('NOTRECODE_HOME=<scratch> mao accounts list', yield* configured(['accounts', 'list'])),
+      line('NOTRECODE_HOME=<scratch> notre accounts list', yield* configured(['accounts', 'list'])),
     ])
   })
 
   const modelsBadKey = Effect.gen(function* () {
     const one = JSON.stringify([{ id: 'alex', provider: 'opencode-go', apiKey: 'secret:OPENCODE_GO_KEY' }])
     return transcript([
-      line(`NOTRECODE_HOME=<scratch> mao config set models.accounts '${one}'`, yield* badKey(['config', 'set', 'models.accounts', one])),
+      line(`NOTRECODE_HOME=<scratch> notre config set models.accounts '${one}'`, yield* badKey(['config', 'set', 'models.accounts', one])),
       line(
-        'NOTRECODE_HOME=<scratch> mao -p "hi" --model opencode-go/deepseek-v4.1-flash   # OPENCODE_GO_KEY unset: the account is chosen, its secret is not',
+        'NOTRECODE_HOME=<scratch> notre -p "hi" --model opencode-go/deepseek-v4.1-flash   # OPENCODE_GO_KEY unset: the account is chosen, its secret is not',
         yield* badKey(['-p', 'hi', '--model', 'opencode-go/deepseek-v4.1-flash']),
       ),
       line(
-        'NOTRECODE_HOME=<scratch> mao -p "hi" --model opencode-go/deepseek-v4.1-flash   # fresh home, no account configured',
+        'NOTRECODE_HOME=<scratch> notre -p "hi" --model opencode-go/deepseek-v4.1-flash   # fresh home, no account configured',
         yield* noAccount(['-p', 'hi', '--model', 'opencode-go/deepseek-v4.1-flash']),
       ),
     ])
@@ -106,11 +109,11 @@ const artifactCases = (homes: Homes) => {
     return {
       thread,
       text: transcript([
-        line('mao presence list <thread>   # nobody has opened it', yield* presence(['presence', 'list', thread])),
-        line('mao presence watch <thread> --via cli --session laptop', yield* presence(['presence', 'watch', thread, '--via', 'cli', '--session', 'laptop'])),
-        line('mao presence list <thread>', yield* presence(['presence', 'list', thread])),
-        line('mao presence leave <thread> --session laptop', yield* presence(['presence', 'leave', thread, '--session', 'laptop'])),
-        line('mao presence list <thread>', yield* presence(['presence', 'list', thread])),
+        line('notre presence list <thread>   # nobody has opened it', yield* presence(['presence', 'list', thread])),
+        line('notre presence watch <thread> --via cli --session laptop', yield* presence(['presence', 'watch', thread, '--via', 'cli', '--session', 'laptop'])),
+        line('notre presence list <thread>', yield* presence(['presence', 'list', thread])),
+        line('notre presence leave <thread> --session laptop', yield* presence(['presence', 'leave', thread, '--session', 'laptop'])),
+        line('notre presence list <thread>', yield* presence(['presence', 'list', thread])),
       ]),
     }
   })
@@ -118,21 +121,21 @@ const artifactCases = (homes: Homes) => {
   const runsStorage = Effect.gen(function* () {
     const scripted = yield* withScript(homes.storage, [{ text: ['Recorded.'] }])
     return transcript([
-      line('mao runs storage   # a fresh home', yield* storage(['runs', 'storage'])),
-      line('mao runs storage --json   # a fresh home', yield* storage(['runs', 'storage', '--json'])),
+      line('notre runs storage   # a fresh home', yield* storage(['runs', 'storage'])),
+      line('notre runs storage --json   # a fresh home', yield* storage(['runs', 'storage', '--json'])),
       line(
-        'NOTRECODE_SCRIPTED_MODEL=turns.json mao -p "hi" --model scripted/default   # one scripted turn',
+        'NOTRECODE_SCRIPTED_MODEL=turns.json notre -p "hi" --model scripted/default   # one scripted turn',
         yield* storage(['-p', 'hi', '--model', 'scripted/default'], scripted),
       ),
-      line('mao runs storage', yield* storage(['runs', 'storage'])),
-      line('mao runs storage --json', yield* storage(['runs', 'storage', '--json'])),
+      line('notre runs storage', yield* storage(['runs', 'storage'])),
+      line('notre runs storage --json', yield* storage(['runs', 'storage', '--json'])),
     ])
   })
 
   const pageRefusal = Effect.gen(function* () {
     return transcript([
-      line('mao page tools --pairing 3f5c9a2b   # a pairing id alone is not authority', yield* storage(['page', 'tools', '--pairing', '3f5c9a2b'])),
-      line('mao page call', yield* storage(['page', 'call'])),
+      line('notre page tools --pairing 3f5c9a2b   # a pairing id alone is not authority', yield* storage(['page', 'tools', '--pairing', '3f5c9a2b'])),
+      line('notre page call', yield* storage(['page', 'call'])),
     ])
   })
 

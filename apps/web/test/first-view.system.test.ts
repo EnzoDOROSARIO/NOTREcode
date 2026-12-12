@@ -72,7 +72,7 @@ const pristineInstallation = (name: string) =>
 const cli = `${import.meta.dirname}/../../cli/src/main.ts`
 
 /**
- * The accounts this installation holds, read back through `mao accounts list --json` against the same home: the store
+ * The accounts this installation holds, read back through `notre accounts list --json` against the same home: the store
  * the card's control wrote, not the page's text about it. Decoded with the operation's own output schema.
  */
 const storedAccounts = (options: { readonly home: string; readonly env: Readonly<Record<string, string>> }) =>
@@ -93,7 +93,7 @@ const storedAccounts = (options: { readonly home: string; readonly env: Readonly
         )
       }),
     )
-    if (Number(code) !== 0) return yield* Effect.die(new Error(`mao accounts list exited ${Number(code)}: ${stderr}`))
+    if (Number(code) !== 0) return yield* Effect.die(new Error(`notre accounts list exited ${Number(code)}: ${stderr}`))
     const listed: unknown = yield* Effect.try(() => JSON.parse(stdout)).pipe(Effect.orDie)
     return yield* Schema.decodeUnknownEffect(Schema.Array(AccountView))(listed)
   })

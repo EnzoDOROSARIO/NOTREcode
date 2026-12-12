@@ -41,13 +41,13 @@ describe('hello', () => {
       assert.deepStrictEqual(yield* kernel.invokeEncoded('hello.meet', { name: 'Ada' }), { met: ['Ada'] })
       assert.deepStrictEqual(yield* kernel.invokeEncoded('hello.forget', { name: 'Ada', confirm: true }), { met: [] })
       const refused = yield* Effect.flip(kernel.invokeEncoded('hello.forget', { name: 'Bob', confirm: true }))
-      assert.include(JSON.stringify(refused), 'mao hello meet Bob')
+      assert.include(JSON.stringify(refused), 'notre hello meet Bob')
       const unconfirmed = yield* Effect.flip(kernel.invokeEncoded('hello.forget', { name: 'Ada' }))
       assert.strictEqual(unconfirmed._tag, 'InvalidInput', 'the destructive opt-in has no default')
     }).pipe(Effect.scoped),
   )
 
-  it.effect('its render spec prints what the guide says `mao hello greet Ada` prints', () =>
+  it.effect('its render spec prints what the guide says `notre hello greet Ada` prints', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([exposureBase, hello])
       const exposures = yield* kernel.invoke(toolsExposed, {})

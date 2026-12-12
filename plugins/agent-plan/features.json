@@ -4,7 +4,7 @@
     {
       "id": "plan",
       "title": "See the agent's plan and where it is",
-      "summary": "The agent records its whole plan for the thread with todos.write (at most 50 pending, in-progress or completed steps) and reads it back with todos.get: the label, the current step, each step's status and how long it took. The plan is rows, not folded session state, so it survives a restart and a reopened thread still shows it. Run `mao todos get --thread <id>` or `mao todos write --thread <id> --todos '<json>'`.",
+      "summary": "The agent records its whole plan for the thread with todos.write (at most 50 pending, in-progress or completed steps) and reads it back with todos.get: the label, the current step, each step's status and how long it took. The plan is rows, not folded session state, so it survives a restart and a reopened thread still shows it. Run `notre todos get --thread <id>` or `notre todos write --thread <id> --todos '<json>'`.",
       "surfaces": ["cli", "agent"],
       "operations": ["todos.write", "todos.get"],
       "settings": ["agent-plan.stepTiming", "agent-plan.historyLimit"],

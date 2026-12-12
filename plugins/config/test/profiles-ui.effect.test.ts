@@ -270,7 +270,7 @@ describe('Profiles on Effect UI', () => {
     Effect.gen(function* () {
       const newcomer = row('newcomer', { description: 'My work account' })
       const after = listOf([newcomer, tester, minimal], { name: 'tester', selectedBy: 'installation', source: 'home' })
-      const notice = 'Try it once with `mao --profile newcomer …`; make it your default with `mao profiles use newcomer`.'
+      const notice = 'Try it once with `notre --profile newcomer …`; make it your default with `notre profiles use newcomer`.'
       const s = yield* HtmlScene.make(ProfilesNoDeps, {})
       s.resolve(LoadProfiles, ProfilesMessage.Loaded({ list: underTest, look: testersLook }))
         .emitted(asked(testersLook))

@@ -105,7 +105,7 @@ export const CopyUrlNoDeps = Def.make({
         ? 'Copied'
         : model.state === 'failed'
           ? model.url === ''
-            ? 'This server names no address to copy: run `mao runtime info` to see why.'
+            ? 'This server names no address to copy: run `notre runtime info` to see why.'
             : `The browser refused the clipboard: copy ${model.url} by hand.`
           : title
     const glyph = h.span.attr('aria-hidden', 'true').class(copied ? `${iconMasks.check} ${styles.done}` : iconMasks.link)

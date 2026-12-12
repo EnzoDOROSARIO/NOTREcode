@@ -23,7 +23,7 @@ const placeholders = (home: string, project: string, text: string) => [
  */
 describe('invites in the CLI', () => {
   live(
-    'mao invites creates, lists and revokes an invitation',
+    'notre invites creates, lists and revokes an invitation',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -33,13 +33,13 @@ describe('invites in the CLI', () => {
 
         const configured = yield* run(['config', 'set', 'web-auth.publicUrl', 'https://mates.tail1234.ts.net:7340'])
         assert.isTrue(configured.success, configured.output)
-        step('mao config set web-auth.publicUrl https://mates.tail1234.ts.net:7340', configured)
+        step('notre config set web-auth.publicUrl https://mates.tail1234.ts.net:7340', configured)
 
         const createdThread = yield* run(['threads', 'new', 'Pairing'])
         assert.isTrue(createdThread.success, createdThread.output)
         const thread = createdThread.stdout.split('\n')[0] ?? ''
         assert.match(thread, /^[0-9a-f-]{36}$/u, 'threads new prints the thread id')
-        step('mao threads new Pairing', createdThread)
+        step('notre threads new Pairing', createdThread)
 
         const invited = yield* run(['invites', 'create', thread, '--role', 'member', '--target', 'person', '--name', 'Bea'])
         assert.isTrue(invited.success, invited.output)
@@ -47,25 +47,25 @@ describe('invites in the CLI', () => {
         assert.include(invited.output, 'https://mates.tail1234.ts.net:7340/?thread=', 'the link uses the named public URL')
         const inviteId = /inv_[a-z2-7]{16}/u.exec(invited.stdout)?.[0]
         assert.isDefined(inviteId, 'the create output names the invitation')
-        step('mao invites create <thread> --role member --target person --name Bea', invited)
+        step('notre invites create <thread> --role member --target person --name Bea', invited)
 
         const listed = yield* run(['invites', 'list', thread])
         assert.isTrue(listed.success, listed.output)
         assert.include(listed.stdout, inviteId ?? '')
         assert.include(listed.stdout, 'member')
         assert.include(listed.stdout, 'pending', 'nobody joined yet')
-        step('mao invites list <thread>', listed)
+        step('notre invites list <thread>', listed)
 
         const revoked = yield* run(['invites', 'revoke', inviteId ?? '', '--yes'])
         assert.isTrue(revoked.success, revoked.output)
         assert.include(revoked.output, 'revoked')
-        step('mao invites revoke <invite> --yes', revoked)
+        step('notre invites revoke <invite> --yes', revoked)
 
         const audited = yield* run(['invites', 'audit', thread])
         assert.isTrue(audited.success, audited.output)
         assert.include(audited.stdout, 'created')
         assert.include(audited.stdout, 'revoked')
-        step('mao invites audit <thread>', audited)
+        step('notre invites audit <thread>', audited)
 
         // A missing invitation keeps a next step instead of a bare error (obvious-or-guided).
         const missing = yield* run(['invites', 'revoke', 'inv_aaaaaaaaaaaaaaaa', '--yes'])
@@ -77,7 +77,7 @@ describe('invites in the CLI', () => {
         yield* recordOutput({
           name: 'invites-session',
           command:
-            'mao invites … (one session: name the public URL, create a thread, invite Bea as a member, list the invitation, revoke it, read its audit trail)',
+            'notre invites … (one session: name the public URL, create a thread, invite Bea as a member, list the invitation, revoke it, read its audit trail)',
           text,
           replace: placeholders(dirs.home, dirs.project, text),
         })

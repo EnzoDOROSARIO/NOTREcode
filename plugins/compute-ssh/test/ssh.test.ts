@@ -5,10 +5,10 @@ import { SshScripts } from '../src/index.ts'
 
 describe('compute-ssh scripts', () => {
   it('reads the token from stdin into the environment and quotes every word of the worker command', () => {
-    const script = SshScripts.start({ home: "/srv/it's here", command: ['mao', 'worker', 'join', 'ws://h:1'], flags: ['--labels', 'a;rm -rf /'] })
+    const script = SshScripts.start({ home: "/srv/it's here", command: ['notre', 'worker', 'join', 'ws://h:1'], flags: ['--labels', 'a;rm -rf /'] })
     assert.include(script, `cd '/srv/it'"'"'s here' || exit 1`)
     assert.include(script, 'IFS= read -r NOTRECODE_ENROLLMENT_TOKEN || exit 1')
-    assert.include(script, `exec 'mao' 'worker' 'join' 'ws://h:1' '--labels' 'a;rm -rf /'`)
+    assert.include(script, `exec 'notre' 'worker' 'join' 'ws://h:1' '--labels' 'a;rm -rf /'`)
     assert.notInclude(script, 'NOTRECODE_ENROLLMENT_TOKEN=')
   })
 
@@ -18,7 +18,7 @@ describe('compute-ssh scripts', () => {
    * one place that reads it and the one that exports it; the words the worker is executed with carry neither.
    */
   it('keeps the enrollment token on stdin alone: neither ssh arguments nor the worker command name it', () => {
-    const script = SshScripts.start({ home: '/srv/m1', command: ['mao', 'worker', 'join', 'ws://h:1'], flags: ['--id', 'm1', '--home', '.'] })
+    const script = SshScripts.start({ home: '/srv/m1', command: ['notre', 'worker', 'join', 'ws://h:1'], flags: ['--id', 'm1', '--home', '.'] })
     const argv = Ssh.args({ host: { name: 'box', target: 'me@box', port: 2222 }, connectTimeoutSeconds: 10, script })
     // ssh gets one word per flag and the script as its last: the whole argv is fixed here, so a value can only ride it
     // as a new word, and no word carries the variable's value (`ps` shows exactly these words).
@@ -28,7 +28,7 @@ describe('compute-ssh scripts', () => {
     const naming = script.split('\n').filter(line => line.includes('NOTRECODE_ENROLLMENT_TOKEN'))
     assert.deepStrictEqual(naming, ['IFS= read -r NOTRECODE_ENROLLMENT_TOKEN || exit 1', 'export NOTRECODE_ENROLLMENT_TOKEN'])
     const executed = script.split('\n').filter(line => line.includes('exec '))
-    assert.deepStrictEqual(executed, [`( trap '' HUP; exec 'mao' 'worker' 'join' 'ws://h:1' '--id' 'm1' '--home' '.' ) </dev/null >worker.log 2>&1 &`])
+    assert.deepStrictEqual(executed, [`( trap '' HUP; exec 'notre' 'worker' 'join' 'ws://h:1' '--id' 'm1' '--home' '.' ) </dev/null >worker.log 2>&1 &`])
     // And stopping the machine has no token to name at all.
     assert.notInclude(SshScripts.stop('/srv/m1'), 'NOTRECODE_ENROLLMENT_TOKEN')
   })

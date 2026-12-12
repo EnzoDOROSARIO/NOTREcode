@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@maocode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Schema } from 'effect'
-import { maoCli, openSession, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { notreCli, openSession, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**
  * DSH's thread list keeps a subagent's thread under its parent (\"N subagents ⌄\"), groups the ones whose parent is not
@@ -42,7 +42,7 @@ describe('web: subagent threads, orphans and drafts in the thread list', () => {
           yield* say(child.id, 'do one part')
           // The link is the delegating plugin's own write: the CLI makes it, as `agent.delegate` does in-process.
           const link = (threadId: string, parentId: string) =>
-            maoCli(home, ['ops', 'run', 'threads.link', JSON.stringify({ threadId, parentId, kind: 'delegation' })])
+            notreCli(home, ['ops', 'run', 'threads.link', JSON.stringify({ threadId, parentId, kind: 'delegation' })])
           yield* link(child.id, parent.id)
           const orphan = yield* thread('Orphan thread')
           yield* say(orphan.id, 'left behind')

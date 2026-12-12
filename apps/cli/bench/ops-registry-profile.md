@@ -18,7 +18,7 @@ Runner: `apps/cli/bench/ops-registry-profile.ts`. Parser proof: `apps/cli/test/o
   V8 13.6) — this machine resolves `node` from Nix, not from the pinned `.node-version` 24.11.1. `/usr/bin/uptime`
   one-minute load was 6.02–7.71 while measuring; the machine runs other agents, so **compare sample counts, buckets and
   ratios, never wall time**.
-- **Build.** `node apps/cli/build.ts --no-binaries --no-web --out-dir /tmp/k7ops/dist` at `1ce0d2b2`: `dist/mao.mjs` plus
+- **Build.** `node apps/cli/build.ts --no-binaries --no-web --out-dir /tmp/k7ops/dist` at `1ce0d2b2`: `dist/notre.mjs` plus
   498 chunks under `dist/chunks/`. No web assets and no Bun binary: both are outside these workloads.
 - **Workloads** — `ops list --json` (the contract table, 366 rows), `ops describe threads.list --json` (one contract read
   of the same table, 1 row), `operations list --json` (the live registry behind a trusted project, 524 rows).
@@ -50,7 +50,7 @@ the spread, which is why the decision below reads the bucket as "under 10 ms", n
 
 The hottest frames are the same three shapes in every workload: `compileSourceTextModule` in `node:internal/modules/esm/utils`
 (18–21 samples, 27–32 ms, split across three node ids for the same function), `(garbage collector)` (8–10 samples) and the
-entry `r` in `mao.mjs` (6–9 samples). `ops list` loads `chunks/start-*`, `chunks/NodeStdio-*` and
+entry `r` in `notre.mjs` (6–9 samples). `ops list` loads `chunks/start-*`, `chunks/NodeStdio-*` and
 `chunks/builtin-operations.gen-*`; the live command adds `chunks/node-*` and Effect's own code, which is why its `other`
 is 222 ms against 91 ms.
 
@@ -113,7 +113,7 @@ TRACKER G6 needs no reopening for this.
 ## Reproduce
 
     node apps/cli/build.ts --no-binaries --no-web --out-dir /tmp/k7ops/dist
-    node apps/cli/bench/ops-registry-profile.ts /tmp/k7ops/dist/mao.mjs 5   # production bundle, 5 traced + 5 untraced
+    node apps/cli/bench/ops-registry-profile.ts /tmp/k7ops/dist/notre.mjs 5   # production bundle, 5 traced + 5 untraced
     node apps/cli/bench/ops-registry-profile.ts apps/cli/src/main.ts 3      # source run, frame names by file
     node apps/cli/bench/ops-registry-profile.ts --count 5                   # contract rows and the in-process build
 

@@ -11,7 +11,7 @@ export const harnessUpdatePlan = defineOperation({
   id: 'harness.updatePlan',
   kind: 'query',
   description:
-    'Preview updating the local harness CLIs: one row per CLI with the installer that owns it, the exact argv maocode would run, the version it targets and how to undo it. Changes nothing and installs nothing; a Nix- or manually-installed CLI is described, never modified. Pass the printed planId to harness.update. For every enrolled machine instead, run `mao harness plan fleet` (harness.fleetPlan).',
+    'Preview updating the local harness CLIs: one row per CLI with the installer that owns it, the exact argv maocode would run, the version it targets and how to undo it. Changes nothing and installs nothing; a Nix- or manually-installed CLI is described, never modified. Pass the printed planId to harness.update. For every enrolled machine instead, run `notre harness plan fleet` (harness.fleetPlan).',
   input: Schema.Struct({
     providers: Schema.optionalKey(Providers).annotate({ description: 'Only these CLIs. Default: every CLI the inventory reports, missing ones included.' }),
     targetVersion: Schema.optionalKey(RegistryVersion).annotate({
@@ -53,7 +53,7 @@ export const harnessUpdate = defineOperation({
   id: 'harness.update',
   kind: 'mutation',
   description:
-    'Update the selected local harness CLIs through the installer that owns them, then re-read each executable to prove the version changed: an exit code alone is not success. Runs only when the user asked: it needs the planId `harness.updatePlan` printed and confirm:true, refuses a plan whose owner or target changed since, and never modifies a Nix store path or a manual install. For an enrolled machine (`mao harness update fleet`), each machine runs its own update after checking the grant its owner issued here.',
+    'Update the selected local harness CLIs through the installer that owns them, then re-read each executable to prove the version changed: an exit code alone is not success. Runs only when the user asked: it needs the planId `harness.updatePlan` printed and confirm:true, refuses a plan whose owner or target changed since, and never modifies a Nix store path or a manual install. For an enrolled machine (`notre harness update fleet`), each machine runs its own update after checking the grant its owner issued here.',
   input: Schema.Struct({
     planId: Schema.String.annotate({ description: 'The planId `harness.updatePlan` printed for the changes the person approved.' }),
     confirm: Schema.Literal(true).annotate({ description: 'The person approved the exact changes that plan printed.' }),

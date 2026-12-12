@@ -5,7 +5,7 @@ import { Effect, Schema } from 'effect'
 /**
  * A team is a signed roster of installations working on the same repositories, with no central server. The installation
  * that created the team owns the roster and signs every version of it with its Ed25519 installation key; the others store
- * and verify that signature. Joining is a link the owner's installation prints (`mao://<owner key>/team/<uuid>?at=<url>`),
+ * and verify that signature. Joining is a link the owner's installation prints (`notre://<owner key>/team/<uuid>?at=<url>`),
  * which an `open` team takes as is and any other team pairs with a single-use code; the roster names the shared
  * repositories as normalised keys, so `git@github.com:Acme/app.git` and `https://github.com/acme/app` are one team.
  *
@@ -50,7 +50,7 @@ export const TeamJoinPolicy = Schema.Literals(['invite', 'request', 'open'])
 export type TeamJoinPolicy = typeof TeamJoinPolicy.Type
 
 /**
- * One version of a team, as the owner signs it: `mao://<owner key>/team/<uuid>`. `repoKey`, `repos` and `joinPolicy` are
+ * One version of a team, as the owner signs it: `notre://<owner key>/team/<uuid>`. `repoKey`, `repos` and `joinPolicy` are
  * optional only so the version an older installation signed keeps verifying byte for byte (`canonicalJson` drops an
  * absent key): read them through `Roster.reposOf` / `Roster.policyOf`, never directly.
  */
@@ -121,11 +121,11 @@ export class TeamFailure extends Schema.TaggedError<TeamFailure>()('TeamFailure'
   hint: Schema.String,
 }) {}
 
-/** The `mao://…/team/…?at=…` link a teammate pastes into `team.join`: the team, and where its owner answers. */
+/** The `notre://…/team/…?at=…` link a teammate pastes into `team.join`: the team, and where its owner answers. */
 export const TeamLinkView = Schema.Struct({
   team: ResourceId,
   /**
-   * `mao://<owner key>/team/<uuid>?at=<owner url>`. It carries no secret: the team id is public to whoever may see the
+   * `notre://<owner key>/team/<uuid>?at=<owner url>`. It carries no secret: the team id is public to whoever may see the
    * roster, and the url is the owner's federation address.
    */
   link: Schema.String,
@@ -133,7 +133,7 @@ export const TeamLinkView = Schema.Struct({
 })
 export type TeamLinkView = typeof TeamLinkView.Type
 
-const team = ResourceId.annotate({ description: 'The team id (`mao://…/team/…`), as team.list shows it.' })
+const team = ResourceId.annotate({ description: 'The team id (`notre://…/team/…`), as team.list shows it.' })
 const member = Did.annotate({ description: "The member installation's did:key, as team.list shows it." })
 const ttl = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 * 24 * 60 * 60 * 1_000 }))
 
@@ -148,7 +148,7 @@ export const teamCreate = defineOperation({
     joinPolicy: Schema.optionalKey(
       TeamJoinPolicy.annotate({
         description:
-          '`invite` takes a single-use code from `mao team invite`; `request` (the default) waits for an admin; `open` takes anyone who has the link `mao team link` prints.',
+          '`invite` takes a single-use code from `notre team invite`; `request` (the default) waits for an admin; `open` takes anyone who has the link `notre team link` prints.',
       }),
     ),
   }),
@@ -174,7 +174,7 @@ const joinTarget = Schema.makeFilter((input: { readonly link?: string | undefine
   input.link !== undefined && (input.url !== undefined || input.code !== undefined)
     ? 'pass a team link, or an owner url with a code, not both'
     : input.link === undefined && (input.url === undefined || input.code === undefined)
-      ? 'pass a team link (`mao team link <team>`), or an owner url with an invite code (`mao team invite <team>`)'
+      ? 'pass a team link (`notre team link <team>`), or an owner url with an invite code (`notre team invite <team>`)'
       : true,
 )
 
@@ -182,15 +182,15 @@ export const teamJoin = defineOperation({
   id: 'team.join',
   kind: 'mutation',
   description:
-    'Joins the team a link names (`mao team link <team>` prints it), or the team owned by the installation at `url` with an invite code: the request is signed by this installation, the owner adds the member and answers with the signed roster, which this installation verifies and stores. A team whose policy is `open` takes the link alone; an invite-only team answers with the command that mints a code. `person` names the person this installation acts for (default: the participant joining), so one person’s second machine reads as one person. Pass a link, or a url with a code, never both. Runs only when the user asked.',
+    'Joins the team a link names (`notre team link <team>` prints it), or the team owned by the installation at `url` with an invite code: the request is signed by this installation, the owner adds the member and answers with the signed roster, which this installation verifies and stores. A team whose policy is `open` takes the link alone; an invite-only team answers with the command that mints a code. `person` names the person this installation acts for (default: the participant joining), so one person’s second machine reads as one person. Pass a link, or a url with a code, never both. Runs only when the user asked.',
   input: Schema.Struct({
     link: Schema.optionalKey(
       Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(2_000)).annotate({
-        description: 'A team link (`mao://<owner key>/team/<id>?at=<url>`): it names the team and where its owner answers.',
+        description: 'A team link (`notre://<owner key>/team/<id>?at=<url>`): it names the team and where its owner answers.',
       }),
     ),
     url: Schema.optionalKey(HostUrl.annotate({ description: 'The url of the installation that owns the team; pass it with `code`.' })),
-    code: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The single-use code `mao team invite` minted; pass it with `url`.' })),
+    code: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The single-use code `notre team invite` minted; pass it with `url`.' })),
     name: Schema.optionalKey(Name),
     person: Schema.optionalKey(Participant),
   }).check(joinTarget),
@@ -215,7 +215,7 @@ export const teamLink = defineOperation({
   id: 'team.link',
   kind: 'query',
   description:
-    'Prints the link that joins a team of this installation: `mao://<owner key>/team/<uuid>?at=<owner url>`. It carries no secret — the team id names the owner’s public key and the url is its federation address — so it is safe to share with the colleagues the team is for. Read-only.',
+    'Prints the link that joins a team of this installation: `notre://<owner key>/team/<uuid>?at=<owner url>`. It carries no secret — the team id names the owner’s public key and the url is its federation address — so it is safe to share with the colleagues the team is for. Read-only.',
   input: Schema.Struct({ team }),
   output: TeamLinkView,
   error: TeamFailure,
@@ -327,7 +327,7 @@ export const teamVisibility = defineOperation({
       description: 'The local project path; its git/jj remote must normalise to one of the repositories the team shares.',
     }),
     thread: Schema.optionalKey(Schema.NonEmptyString).annotate({
-      description: 'A thread this installation hosts: its id, or its `mao://<this installation>/thread/<id>` link.',
+      description: 'A thread this installation hosts: its id, or its `notre://<this installation>/thread/<id>` link.',
     }),
     level: TeamVisibilityLevel.annotate({ description: '`private` hides it, `team` shows it read-only, `steerable` also lets teammates prompt in it.' }),
   }).check(visibilityTarget),
@@ -448,7 +448,7 @@ export type TeamComment = typeof TeamComment.Type
 
 const commentText = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(4_000))
 const threadRef = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(500)).annotate({
-  description: 'A thread id, or its `mao://<owner>/thread/<id>` link (the id a commit trailer carries).',
+  description: 'A thread id, or its `notre://<owner>/thread/<id>` link (the id a commit trailer carries).',
 })
 
 /**
@@ -554,7 +554,7 @@ export const teamPeerAdmin = defineOperation({
 
 /** What a commit or a link resolves to: this thread, whether this installation holds it, and how to get it. */
 export const TeamResolution = Schema.Struct({
-  /** The ref as the caller passed it (`HEAD`, a revision, a `mao://` id or a served URL). */
+  /** The ref as the caller passed it (`HEAD`, a revision, a `notre://` id or a served URL). */
   ref: Schema.String,
   /** The owner-keyed thread id the ref names, or null when the commit has no trailer and the ref is not a link. */
   thread: Schema.NullOr(ResourceId),
@@ -568,16 +568,16 @@ export type TeamResolution = typeof TeamResolution.Type
 
 /**
  * A commit or a link back to its thread. A commit carries the link as the `Maocode-Thread` trailer a workspace snapshot
- * or integrate stamps; a link is `mao://<owner key>/thread/<id>` itself, or a served UI URL that carries it. Read-only.
+ * or integrate stamps; a link is `notre://<owner key>/thread/<id>` itself, or a served UI URL that carries it. Read-only.
  */
 export const teamResolve = defineOperation({
   id: 'team.resolve',
   kind: 'query',
   description:
-    'Resolves a commit (`mao thread-of <commit>`) or a maocode thread link (pass the link instead of a commit) to the thread it names: reads the commit description with `jj log -r <ref> -T description`, falling back to `git log -1 --format=%B`, parses the `Maocode-Thread` trailer the team plugin stamps, and answers whether this installation holds the thread, a peer does, or nothing matches, with the next step. Read-only.',
+    'Resolves a commit (`notre thread-of <commit>`) or a maocode thread link (pass the link instead of a commit) to the thread it names: reads the commit description with `jj log -r <ref> -T description`, falling back to `git log -1 --format=%B`, parses the `Maocode-Thread` trailer the team plugin stamps, and answers whether this installation holds the thread, a peer does, or nothing matches, with the next step. Read-only.',
   input: Schema.Struct({
     ref: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(2_000)).annotate({
-      description: 'A revision (`HEAD`, a commit id, a bookmark) or a thread link (`mao://…/thread/…`, or the served UI URL that carries one).',
+      description: 'A revision (`HEAD`, a commit id, a bookmark) or a thread link (`notre://…/thread/…`, or the served UI URL that carries one).',
     }),
     project: Schema.optionalKey(Schema.String).annotate({
       description: 'The project whose commits are read; default: the project this call runs in.',

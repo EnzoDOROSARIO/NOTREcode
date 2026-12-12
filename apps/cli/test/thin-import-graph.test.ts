@@ -89,7 +89,7 @@ const entries = [
   {
     name: 'the thin TUI',
     file: 'thin-tui.ts',
-    // A REPL lists mao's own commands on `/` and needs the table; the TUI lists exposed operations and keys, so the
+    // A REPL lists notre's own commands on `/` and needs the table; the TUI lists exposed operations and keys, so the
     // 57 519 B of summaries and plugin index behind it are dead weight there. An invalid input's hint names the command
     // standing in for the operation, and `replaced-operations.ts` answers that from the generated rows alone.
     forbidden: [{ label: 'the CLI command table', pattern: /apps\/cli\/src\/command-table\.ts$/u }],
@@ -141,7 +141,7 @@ describe('the thin clients’ import graph', () => {
    * `cli.queriesViaDaemon`: a query that finds a running shared daemon reads its slot and posts one call, so neither the
    * slot reader nor the call may reach a runtime. The call lived in `remote.ts`, whose static `@maocode/runtime` import
    * (secret store, config) put the whole catalogue back on that path: 2 186 → 1 535 M instructions for
-   * `mao threads list` once it moved to `server-call.ts` (Apple M4, 2026-12-06).
+   * `notre threads list` once it moved to `server-call.ts` (Apple M4, 2026-12-06).
    */
   it.effect(
     'a query read through the shared daemon loads no project runtime',
@@ -159,9 +159,9 @@ describe('the thin clients’ import graph', () => {
   )
 
   /**
-   * The off-plugin guard runs before `mao help <group>`, `mao server status` and every hand-written command a plugin's
+   * The off-plugin guard runs before `notre help <group>`, `notre server status` and every hand-written command a plugin's
    * operations stand behind. It used to import `@maocode/runtime` to read the built-in catalogue: about a hundred chunks
-   * (every built-in's contracts and settings), 1 877 → 1 082 M instructions for `mao server status` once it reads the
+   * (every built-in's contracts and settings), 1 877 → 1 082 M instructions for `notre server status` once it reads the
    * generated placements instead (Apple M4, 2026-12-06). Dynamic imports count here, since the guard awaits them on the
    * way to its answer; the one edge left is the configured-condition fallback (`builtin-condition.ts`), which only a
    * built-in with an `enabledWhen` and a recorded config reaches.

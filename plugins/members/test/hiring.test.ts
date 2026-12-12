@@ -30,7 +30,7 @@ describe('hiring agents into an organization', () => {
         kernel.invoke(membersAdd, { org: 'acme', participant: 'agent-x', role: 'member', source: 'agent' }).pipe(withInvocation(alice)),
       )
       assert.strictEqual(why(refused), 'forbidden')
-      assert.include(JSON.stringify(refused), 'mao members hire acme agent-x --role member')
+      assert.include(JSON.stringify(refused), 'notre members hire acme agent-x --role member')
 
       const request = yield* kernel.invoke(membersHire, { org: 'acme', participant: 'agent-x', role: 'member' }).pipe(withInvocation(alice))
       assert.deepInclude(request, { kind: 'hire', state: 'pending', participant: 'agent-x', role: 'member', requestedBy: 'alice' })

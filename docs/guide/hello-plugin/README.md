@@ -8,12 +8,12 @@ The hello-world plugin of the [plugin-author guide](../plugin-author.md): every 
 | `hello.meet`   | mutation              | Remembers a name for this generation. Runs only when the user asked.                  |
 | `hello.forget` | mutation, destructive | `{ name, confirm: true }`: forgets it; `NotMet` (with a hint) when it never met them. |
 
-Configuration (`mao plugins configure hello '{"greeting":"Hi"}'`): `greeting`, default `Hello`. It requests no
+Configuration (`notre plugins configure hello '{"greeting":"Hi"}'`): `greeting`, default `Hello`. It requests no
 permission, so it runs isolated with an empty grant.
 
 ```sh
-mao plugins install ./docs/guide/hello-plugin
-mao hello greet Ada
+notre plugins install ./docs/guide/hello-plugin
+notre hello greet Ada
 ```
 
 Tests: `pnpm exec vitest run docs/guide/hello-plugin` (conformance, behaviour, render spec, manifest) and

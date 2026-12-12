@@ -29,7 +29,7 @@ const RowKey = Schema.Struct({
 })
 
 /** The row a fresh installation lists instead of an empty screen names no batch, so no key can act on it. */
-const NOTHING = 'no fan-out on this thread yet: `mao best-of start --task "…" --count 2` runs one task in as many workspaces as you ask, and it lands here'
+const NOTHING = 'no fan-out on this thread yet: `notre best-of start --task "…" --count 2` runs one task in as many workspaces as you ask, and it lands here'
 
 /** What a key on that row says: there is no batch on it to act on yet. */
 const NOTHING_TO_ACT_ON = `nothing to act on yet: ${NOTHING}`
@@ -79,7 +79,7 @@ const detailText = (output: Schema.Json): string => {
       candidate =>
         `${candidate.index + 1}. ${candidate.label} · run ${candidate.runId.slice(0, 8)} · ${candidate.model ?? 'the batch’s model'} · ${candidate.workspace ?? 'no workspace of its own'}`,
     ),
-    ...(batch.candidates.length === 0 ? ['no attempt was recorded for this batch: start another one with `mao best-of start --task "…"`'] : []),
+    ...(batch.candidates.length === 0 ? ['no attempt was recorded for this batch: start another one with `notre best-of start --task "…"`'] : []),
     'c compares the attempts side by side; K keeps the one under the cursor, after a second press',
   ].join('\n')
 }
@@ -103,7 +103,7 @@ const comparisonText = (output: Schema.Json): string => {
     ),
     ...comparison.ranking.map((entry, at) => `#${at + 1} candidate ${entry.index + 1} · ${entry.why}`),
     comparison.recommended === null
-      ? 'nothing is ranked first: no attempt left evidence to rank. Start another batch with `mao best-of start --task "…"`'
+      ? 'nothing is ranked first: no attempt left evidence to rank. Start another batch with `notre best-of start --task "…"`'
       : `candidate ${comparison.recommended + 1} ranks first · K on its row keeps it, and the second press discards the others`,
     comparison.note,
   ].join('\n')
@@ -125,7 +125,7 @@ const keptText = (output: Schema.Json): string => {
         `${outcome.removed ? '✓' : '✗'} candidate ${outcome.index + 1} · ${outcome.removed ? `removed ${outcome.workspace}` : (outcome.reason ?? 'not removed')}`,
     ),
     ...(result.discarded.length === 0 ? ['every other attempt kept its workspace: nothing was removed'] : []),
-    'land the kept attempt with `mao workspaces integrate --thread <its thread>`',
+    'land the kept attempt with `notre workspaces integrate --thread <its thread>`',
   ].join('\n')
 }
 
@@ -157,7 +157,8 @@ const keepInput = (row: ScreenRow): Schema.Json => {
 /** What `x` sends, or why this row has nothing to cancel: a batch already cancelled runs nothing. */
 const cancelInput = (row: ScreenRow): Schema.Json => {
   const key = keyOf(row)
-  if (key.cancelled) throw new Error(`that fan-out is cancelled already: nothing it started is still running; \`mao best-of start --task "…"\` starts another`)
+  if (key.cancelled)
+    throw new Error(`that fan-out is cancelled already: nothing it started is still running; \`notre best-of start --task "…"\` starts another`)
   return { batch: key.batch }
 }
 

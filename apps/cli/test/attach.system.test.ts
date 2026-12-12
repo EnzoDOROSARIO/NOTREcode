@@ -9,8 +9,8 @@ import { Deferred, Effect, FileSystem, Path, Queue, Stream } from 'effect'
 import { scratch, withScript } from './harness.ts'
 
 /**
- * G3 on the CLI (`plans/05-execution-durability.md`): a turn driven by `mao serve` keeps running while its clients come and
- * go, and `mao chat --follow` — a second `mao` process on the same home — attaches to it from a cursor, replays the line
+ * G3 on the CLI (`plans/05-execution-durability.md`): a turn driven by `notre serve` keeps running while its clients come and
+ * go, and `notre chat --follow` — a second `notre` process on the same home — attaches to it from a cursor, replays the line
  * it missed once, and streams the rest of the turn live, then names the cursor the next attach can use.
  *
  * The turn blocks in a tool reading a FIFO, so it keeps running for exactly as long as the test says. Writing the FIFO
@@ -31,16 +31,16 @@ const linesUntil = (lines: Queue.Queue<string>, needle: string) =>
     return seen
   })
 
-/** A `mao` command on the scratch home, and a client on the server it serves: the recipe every test here starts with. */
+/** A `notre` command on the scratch home, and a client on the server it serves: the recipe every test here starts with. */
 const liveHome = (options: {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
   readonly entry: string
   readonly env: Record<string, string>
 }) =>
   Effect.gen(function* () {
-    const mao = (args: ReadonlyArray<string>) =>
+    const notre = (args: ReadonlyArray<string>) =>
       options.spawner.spawn(ChildProcess.make(process.execPath, [options.entry, ...args], { env: options.env, extendEnv: true, killSignal: 'SIGKILL' }))
-    const serve = yield* mao(['serve', '--port', '0'])
+    const serve = yield* notre(['serve', '--port', '0'])
     const wsUrl = yield* Deferred.make<string>()
     yield* Effect.forkScoped(
       serve.stdout.pipe(
@@ -50,7 +50,7 @@ const liveHome = (options: {
       ),
     )
     const client = yield* connect(yield* Deferred.await(wsUrl), { token: 'me-token' }).pipe(Effect.provide(NodeSocket.layerWebSocketConstructor))
-    return { mao, client }
+    return { notre, client }
   })
 
 /** The one server token these tests use (the secret is never written to disk: `NOTRECODE_SECRET_ME` holds it). */
@@ -77,7 +77,7 @@ const stdoutLines = (child: ChildProcessSpawner.ChildProcessHandle) =>
 
 describe('attaching to a turn another process is driving', () => {
   it.live(
-    '`mao chat --follow` replays the line it missed once, then streams the turn to its end and prints its cursor',
+    '`notre chat --follow` replays the line it missed once, then streams the turn to its end and prints its cursor',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -94,7 +94,7 @@ describe('attaching to a turn another process is driving', () => {
           { text: ['after the gate'] },
         ])
         yield* serverConfig(dirs, fs, path)
-        const { mao, client } = yield* liveHome({
+        const { notre, client } = yield* liveHome({
           spawner,
           entry,
           env: { NOTRECODE_HOME: dirs.home, NOTRECODE_PROJECT: dirs.project, NOTRECODE_SECRET_ME: 'me-token', ...scripted },
@@ -104,7 +104,7 @@ describe('attaching to a turn another process is driving', () => {
         yield* client.invoke(agentRun, { threadId: thread.id, wait: false })
 
         // A client that was not there when the turn started: it reads the durable log from the beginning, then follows.
-        const follower = yield* mao(['chat', thread.id, '--follow', '--after', '0'])
+        const follower = yield* notre(['chat', thread.id, '--follow', '--after', '0'])
         const lines = yield* stdoutLines(follower)
         const before = yield* linesUntil(lines, 'before the gate')
         assert.strictEqual(before.filter(line => line.includes('before the gate')).length, 1, 'the streamed prefix arrives once')
@@ -123,12 +123,12 @@ describe('attaching to a turn another process is driving', () => {
         assert.isDefined(cursor, `it printed the cursor to resume from: ${stderr}`)
         assert.isTrue(Number(cursor) > 0, 'and that cursor is a real bus offset, not the one it started from')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Three `mao` processes from source on one SQLite home (~1 s each to boot), plus a turn.
+    // Three `notre` processes from source on one SQLite home (~1 s each to boot), plus a turn.
     60_000,
   )
 
   it.live(
-    '`mao chat --follow` ends with the terminal state of a turn that finished before it subscribed',
+    '`notre chat --follow` ends with the terminal state of a turn that finished before it subscribed',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -138,7 +138,7 @@ describe('attaching to a turn another process is driving', () => {
         const entry = yield* path.fromFileUrl(main)
         const scripted = yield* withScript(dirs, [{ text: ['finished before anyone watched'] }])
         yield* serverConfig(dirs, fs, path)
-        const { mao, client } = yield* liveHome({
+        const { notre, client } = yield* liveHome({
           spawner,
           entry,
           env: { NOTRECODE_HOME: dirs.home, NOTRECODE_PROJECT: dirs.project, NOTRECODE_SECRET_ME: 'me-token', ...scripted },
@@ -151,12 +151,12 @@ describe('attaching to a turn another process is driving', () => {
         const ran = yield* client.invoke(agentRun, { threadId: thread.id, wait: true })
         assert.strictEqual(ran.state, 'completed')
 
-        const follower = yield* mao(['chat', thread.id, '--follow', '--after', '0'])
+        const follower = yield* notre(['chat', thread.id, '--follow', '--after', '0'])
         assert.strictEqual(Number(yield* follower.exitCode), 0, 'the follower ends with the finished turn, not on a timeout')
         const stderr = yield* Stream.mkString(Stream.decodeText(follower.stderr))
         assert.include(stderr, `turn ${ran.runId} ended: completed`, `it names the state the turn reached: ${stderr}`)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Two `mao` processes from source on one SQLite home, plus a turn.
+    // Two `notre` processes from source on one SQLite home, plus a turn.
     60_000,
   )
 })

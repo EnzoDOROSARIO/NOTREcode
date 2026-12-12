@@ -18,7 +18,7 @@ const shownOf = (text: string): Readonly<Record<string, string>> => Option.match
  *
  * It prints where a person is reading a terminal and asked for a result — never under `--json` (stderr belongs to the
  * envelope), never under `--quiet`, and never when stdout is piped into another program (golden rule 11: a notice is for
- * the person, not for the next command in the pipeline). `mao doctor` and `mao trust status` keep reporting the same
+ * the person, not for the next command in the pipeline). `notre doctor` and `notre trust status` keep reporting the same
  * facts as their own output, so silencing the line loses nothing a person cannot ask for.
  */
 export const noticeSink = Effect.gen(function* () {

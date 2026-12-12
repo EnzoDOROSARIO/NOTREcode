@@ -17,10 +17,10 @@ const run = Effect.scoped(
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const root = path.join(import.meta.dirname, '..')
-    const archive = yield* fs.readFileString(path.join(root, 'test', '__replay__', 'tui-session.maoreplay'))
+    const archive = yield* fs.readFileString(path.join(root, 'test', '__replay__', 'tui-session.notrereplay'))
     const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
     const fiber = yield* Effect.forkScoped(
-      openTuiReplay({ archive, name: 'tui-session.maoreplay', color: '256' }).pipe(Effect.provideService(Terminal.Terminal, term.terminal)),
+      openTuiReplay({ archive, name: 'tui-session.notrereplay', color: '256' }).pipe(Effect.provideService(Terminal.Terminal, term.terminal)),
     )
     yield* term.press('space', 'space', 'end', 'home', 'right', 'q')
     const viewer = yield* Fiber.join(fiber)

@@ -194,7 +194,7 @@ const program = Effect.scoped(
   Effect.gen(function* () {
     const args = yield* (yield* Stdio.Stdio).args
     const entry = args[0]
-    if (entry === undefined) return yield* Effect.fail(new Error('Usage: node bench/tti/web.ts <absolute built mao.mjs path> [runs=5] [profile,…]'))
+    if (entry === undefined) return yield* Effect.fail(new Error('Usage: node bench/tti/web.ts <absolute built notre.mjs path> [runs=5] [profile,…]'))
     const runs = Number(args[1] ?? 5)
     const only = (args[2] ?? '').split(',').filter(name => name !== '')
     const state = yield* productionServer(entry)

@@ -38,7 +38,7 @@ export const fakeTailscale = (options: FakeTailscaleOptions = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-tailscale-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-tailscale-' })
     const file = (name: string, body: string) => fs.writeFileString(path.join(root, name), body)
     yield* file('status.json', options.status ?? '{}')
     yield* file('serve-status.json', options.serveStatus ?? '{}')

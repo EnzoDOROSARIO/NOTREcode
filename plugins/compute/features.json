@@ -4,7 +4,7 @@
     {
       "id": "providers-and-machines",
       "title": "See the providers, then the machines with their state and cost",
-      "summary": "compute.providers lists the loaded adapters with whether their configuration is usable (or the setting that fixes it), their cost per hour and the spec fields they honour. compute.list lists machines newest first, filterable by state and provider, and compute.get reads one machine's state, worker, provisioning run, reason and accrued cost. `mao compute providers|list|show` print the same lines.",
+      "summary": "compute.providers lists the loaded adapters with whether their configuration is usable (or the setting that fixes it), their cost per hour and the spec fields they honour. compute.list lists machines newest first, filterable by state and provider, and compute.get reads one machine's state, worker, provisioning run, reason and accrued cost. `notre compute providers|list|show` print the same lines.",
       "surfaces": ["cli", "agent"],
       "operations": ["compute.providers", "compute.list", "compute.get"],
       "proof": [

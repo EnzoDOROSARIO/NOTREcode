@@ -10,8 +10,8 @@
     "NOTRECODE_SECRET_BENCH_TOKEN": "bench-only"
   },
   "variants": [
-    { "name": "bun-bytecode", "command": ["/tmp/forge/out/baseline/mao-bun-bytecode"], "env": { "NOTRECODE_HOME": "/tmp/forge/bench/home-f" } },
-    { "name": "bun-single-graph", "command": ["/tmp/forge/out/single/mao-bun-single"], "env": { "NOTRECODE_HOME": "/tmp/forge/bench/home-g" } }
+    { "name": "bun-bytecode", "command": ["/tmp/forge/out/baseline/notre-bun-bytecode"], "env": { "NOTRECODE_HOME": "/tmp/forge/bench/home-f" } },
+    { "name": "bun-single-graph", "command": ["/tmp/forge/out/single/notre-bun-single"], "env": { "NOTRECODE_HOME": "/tmp/forge/bench/home-g" } }
   ],
   "workloads": [
     { "id": "version", "args": ["--version"] },

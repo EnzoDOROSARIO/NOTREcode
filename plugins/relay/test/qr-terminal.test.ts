@@ -4,9 +4,9 @@ import { PairingLinks } from '../src/link.ts'
 import { qrModules, terminalQr } from '../src/qr.ts'
 
 /**
- * `plans/17-verification-debt.md` RL1: "a phone camera reads the terminal QR code `mao pair` prints". `qr.test.ts`
+ * `plans/17-verification-debt.md` RL1: "a phone camera reads the terminal QR code `notre pair` prints". `qr.test.ts`
  * decodes the module matrix, which is the encoder agreeing with itself; the QR somebody points a camera at is the
- * glyphs `mao pair` actually prints. So this file reads those glyphs back into modules, rasterizes them into pixels and
+ * glyphs `notre pair` actually prints. So this file reads those glyphs back into modules, rasterizes them into pixels and
  * hands the pixels to jsQR: the only thing that reaches the decoder is what the terminal showed.
  */
 const link = PairingLinks.format('https://app.maocode.test/', {

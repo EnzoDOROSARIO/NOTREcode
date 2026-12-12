@@ -11,7 +11,7 @@ import { Option, Schema } from 'effect'
  * `diagnostics` code-intel's finalizer attached (`MutationFeedback` in `@maocode/tools-core/contracts`), and the agent loop
  * stores that answer as the tool result, so `messages.list` — an operation every installation has — holds what the servers
  * said. The last answer per file wins: a file written twice shows the second write's problems, and a clean write clears
- * the file. A file a shell command changed was never opened by the plugin: `mao code diagnostics <path>` reads it once.
+ * the file. A file a shell command changed was never opened by the plugin: `notre code diagnostics <path>` reads it once.
  *
  * Enter reads the picked file again through `code.diagnostics`, which prints every problem of that file whole with its
  * position, and says which server did not answer. `/` narrows to the paths a person names (`src/app.ts src/lib/util.ts`,
@@ -59,7 +59,7 @@ const severityRank = { error: 0, warning: 1, info: 2, hint: 3 } satisfies Record
 const RowKey = Schema.Struct({ file: Schema.NullOr(Schema.String) })
 
 /** What the empty row says when a key has nothing to read, and what fills it. */
-const NOTHING_WRITTEN = 'nothing to read yet: `mao code diagnostics <path>` reads any file once, and this row stands for no file a server answered for'
+const NOTHING_WRITTEN = 'nothing to read yet: `notre code diagnostics <path>` reads any file once, and this row stands for no file a server answered for'
 
 const fileOf = (row: ScreenRow): string => {
   const { file } = ScreenSpecs.decode(RowKey, row.data)
@@ -133,7 +133,7 @@ const diagnosisRows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const unchecked = diagnosis.unchecked.map(entry => ({
     key: `unchecked:${entry.file}`,
     label: `? ${entry.file} ${entry.reason}`,
-    detail: 'no language server answered · install one, or set it in `mao config get code-intel.servers`, then Enter reads it again',
+    detail: 'no language server answered · install one, or set it in `notre config get code-intel.servers`, then Enter reads it again',
     section: entry.file,
     data: { file: entry.file },
   }))

@@ -6,7 +6,7 @@ import { runCliIn, scratch, type Scratch } from '../../apps/cli/test/harness.ts'
 /**
  * The Start pages whose runnable blocks run here, in this order. A block is runnable when the line above its fence is
  * `<!-- doc-run -->`, which expects exit 0, or `<!-- doc-run: exit N -->`, for a run the page documents as ending
- * non-zero (a piped `mao setup` on a home with no model prints the blocking step and exits 1, which is the behavior the
+ * non-zero (a piped `notre setup` on a home with no model prints the blocking step and exits 1, which is the behavior the
  * page promises an installer). `<!-- doc-skip: <reason> -->` says why a fence does not run (it downloads a release,
  * starts a server, needs a relay). Every fence must carry one of the three, so a new block cannot quietly go untested,
  * and the expected exit code is asserted exactly.
@@ -66,13 +66,13 @@ const commandsOf = (lines: ReadonlyArray<string>): ReadonlyArray<string> =>
     return command.length === 0 || command.startsWith('#') ? [] : [command]
   })
 
-/** The arguments of one `mao …` line, quotes removed: the page writes shell, this runs the CLI. */
+/** The arguments of one `notre …` line, quotes removed: the page writes shell, this runs the CLI. */
 export const argsOf = (command: string): ReadonlyArray<string> => {
-  assert.isTrue(/^mao(?:\s|$)/u.test(command), `a doc-run line must start with \`mao\`: ${command}`)
+  assert.isTrue(/^notre(?:\s|$)/u.test(command), `a doc-run line must start with \`notre\`: ${command}`)
   const args: Array<string> = []
   let current = ''
   let quote: '"' | "'" | undefined
-  for (const character of command.replace(/^mao\s*/u, '')) {
+  for (const character of command.replace(/^notre\s*/u, '')) {
     if (quote !== undefined) {
       if (character === quote) quote = undefined
       else current += character
@@ -103,13 +103,13 @@ const wrappable = (path: string) =>
 /** Ids, paths and durations change every run: they become the placeholders `apps/cli/artifacts/README.md` names. */
 export const normalize = (text: string, dirs: Scratch): string =>
   text
-    // `mao trust` prints the real path, which macOS prefixes with /private.
+    // `notre trust` prints the real path, which macOS prefixes with /private.
     .replace(wrappable(`/private${dirs.project}`), '<project>')
     .replace(wrappable(dirs.home), '<home>')
     .replace(wrappable(dirs.project), '<project>')
     .replace(/^maocode local · boot \d+ ms$/gmu, 'maocode local · boot <ms> ms')
     .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gu, '<id>')
-    // `mao runs list` prints the first 8 characters of the run and thread ids (e98d80a5f).
+    // `notre runs list` prints the first 8 characters of the run and thread ids (e98d80a5f).
     .replace(/^[0-9a-f]{8}(\s+\S+\s+\S+\s+)/gmu, '<id>$1')
     .replace(/^(<id>\s+\S+\s+\S+\s+)[0-9a-f]{8}(?=\s)/gmu, '$1<id>')
     .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu, '<time>')
@@ -128,7 +128,7 @@ const header = [
 ]
 
 describe('the Start pages run', () => {
-  // One in-process `mao` boot per runnable block: seconds when idle, tens of seconds on a loaded machine.
+  // One in-process `notre` boot per runnable block: seconds when idle, tens of seconds on a loaded machine.
   it.live(
     'every shell block is tagged, every <!-- doc-run --> block exits as the page documents, and the committed transcript matches',
     () =>

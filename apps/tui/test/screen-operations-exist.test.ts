@@ -14,7 +14,7 @@ import { FeatureMap } from '../../../verification/src/scratch/feature-map.ts'
  *
  * The inventory read here is the one the build already keeps of every operation: the `verify-maocode` feature map, one
  * row per namespace, which `node verification/src/scratch/main.ts map --check` compares with the registry (all built-ins
- * on) and `mao ops list` prints. A bare local boot cannot answer this: it registers only the built-ins the installation
+ * on) and `notre ops list` prints. A bare local boot cannot answer this: it registers only the built-ins the installation
  * has on, so the operations of a plugin that ships off (`team.list`) would read as undefined while they exist.
  *
  * A core screen is checked whether or not it says `when`: that gate hides the screen as soon as its operation is missing,

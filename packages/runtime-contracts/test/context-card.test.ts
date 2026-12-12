@@ -7,7 +7,7 @@ import { contextCardsImpl, UiContribution, uiContextCards, uiContributions } fro
 /**
  * A card of the thread's context column as data (golden rule 16, owner round 39): a query, when the card has something
  * to say, when it needs the person, the rows and actions a generic renderer draws, and the one line a phone's strip
- * shows. The web column, the phone strip and `mao ui context-cards` all read the same evaluated cards.
+ * shows. The web column, the phone strip and `notre ui context-cards` all read the same evaluated cards.
  */
 
 const checks = {

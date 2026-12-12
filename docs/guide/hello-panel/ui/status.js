@@ -16,10 +16,10 @@ export default api => {
         .style({
           minHeight: '28px',
           padding: '0 8px',
-          border: '1px solid var(--mao-color-border)',
+          border: '1px solid var(--notre-color-border)',
           borderRadius: '6px',
-          background: state.pinned ? 'var(--mao-color-bg-active)' : 'transparent',
-          color: 'var(--mao-color-fg-muted)',
+          background: state.pinned ? 'var(--notre-color-bg-active)' : 'transparent',
+          color: 'var(--notre-color-fg-muted)',
           font: '12px/1 inherit',
           cursor: 'pointer',
         })

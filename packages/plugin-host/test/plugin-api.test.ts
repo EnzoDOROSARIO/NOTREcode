@@ -11,7 +11,7 @@ describe('plugin API shims', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-plugin-api-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-plugin-api-' })
         const kernel = { definePlugin: () => 'plugin', Schema: Schema.String }
         const contracts = { toolOf: (id: string) => id }
         const loadKernel = () => Promise.resolve(kernel)
@@ -49,7 +49,7 @@ describe('plugin API shims', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-plugin-api-names-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-plugin-api-names-' })
 
         yield* writePluginApiShims({
           directory,
@@ -70,7 +70,7 @@ describe('plugin API shims', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-plugin-api-own-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-plugin-api-own-' })
         const own = path.join(directory, 'node_modules', '@fake', 'kernel')
         yield* fs.makeDirectory(own, { recursive: true })
         yield* fs.writeFileString(path.join(own, 'package.json'), '{"name":"@fake/kernel","main":"their-own.js"}\n')

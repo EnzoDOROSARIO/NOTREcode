@@ -63,7 +63,7 @@ export const generated: ReadonlyArray<Generated> = [
     verify: root => ['node', 'docs/src/main.ts', 'check', '--reference-dir', `${root}/docs/reference`],
   },
   {
-    // The alias levels `mao` reads on every start: the declared commands and their letters, resolved once
+    // The alias levels `notre` reads on every start: the declared commands and their letters, resolved once
     // (`apps/cli/src/command-aliases.ts` reads the table instead of walking the paths).
     name: 'cli-alias-levels',
     paths: [aliasLevelsFile],
@@ -102,7 +102,7 @@ export const generated: ReadonlyArray<Generated> = [
     verify: root => ['node', 'tooling/composition/loaders.ts', root, '--check'],
   },
   {
-    // The contract table `mao ops` lists: one lazy row per plugin contract module, decided by the distribution manifest.
+    // The contract table `notre ops` lists: one lazy row per plugin contract module, decided by the distribution manifest.
     name: 'plugin-contracts',
     paths: [contractLoadersFile],
     inputs: ['packages/runtime/distribution.json', 'apps/cli/package.json', 'plugins/*/package.json', 'plugins/*/src/**/*.ts'],

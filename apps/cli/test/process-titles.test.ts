@@ -6,7 +6,7 @@ import { scratch } from './harness.ts'
 
 /**
  * The thin TUI reads the shared-server mode from `Host.env` (a snapshot of the process's own environment), so the test
- * sets it there for one start, exactly as the harness pins it for an in-process `mao`.
+ * sets it there for one start, exactly as the harness pins it for an in-process `notre`.
  */
 const withEnv = (values: Readonly<Record<string, string>>): Effect.Effect<void, never, Scope.Scope> =>
   Effect.acquireRelease(
@@ -26,9 +26,9 @@ const withEnv = (values: Readonly<Record<string, string>>): Effect.Effect<void, 
 
 /**
  * A process's name belongs to its entry point (`packages/host/src/process-name.ts`, `claimProcessName`). A module
- * imported into somebody else's process — a vitest worker that starts `mao tui` in-process — must leave it alone: it
- * used to rename the worker, which then showed as `mao tui` in `ps` at whatever memory it had reached. The spawned
- * cases, where the entry point really is `mao`, are `process-titles.system.test.ts`.
+ * imported into somebody else's process — a vitest worker that starts `notre tui` in-process — must leave it alone: it
+ * used to rename the worker, which then showed as `notre tui` in `ps` at whatever memory it had reached. The spawned
+ * cases, where the entry point really is `notre`, are `process-titles.system.test.ts`.
  */
 describe('a process that is not an entry point keeps its own name', () => {
   it.live(

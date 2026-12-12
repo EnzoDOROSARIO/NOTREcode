@@ -58,7 +58,7 @@ const failure = (what: string) => (cause: { readonly message: string }) =>
 
 /**
  * The append-only `bus_events` table as a transport: every process on the same SQLite file appends to it and polls it
- * with its own cursor, so a CLI sees what `mao serve` publishes. Retention bounds the table by rows and age.
+ * with its own cursor, so a CLI sees what `notre serve` publishes. Retention bounds the table by rows and age.
  */
 export const sqliteTransport = (options: SqliteTransportOptions = {}) =>
   Effect.gen(function* () {

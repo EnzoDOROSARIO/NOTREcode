@@ -144,7 +144,7 @@ const storageFailure = (error: { readonly message: string }) => {
   const detail = driver instanceof Error && driver.message !== '' && driver.message !== error.message ? ` (${driver.message})` : ''
   return new WatchtowerStorageFailure({
     message: `the watchtower database could not be read or written: ${error.message}${detail}`,
-    hint: 'run `mao doctor` to check the data directory is writable and has free space, then retry; earlier scans are unchanged',
+    hint: 'run `notre doctor` to check the data directory is writable and has free space, then retry; earlier scans are unchanged',
   })
 }
 

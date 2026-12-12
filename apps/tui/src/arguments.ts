@@ -1,7 +1,7 @@
 import { type ColorDepth, detectColorDepth } from './render/style.ts'
 
 export interface TuiArguments {
-  /** A server (`mao serve`) to drive instead of the local runtime. */
+  /** A server (`notre serve`) to drive instead of the local runtime. */
   readonly url: string | undefined
   /** Read from the environment variable `--token-env` names (default `NOTRECODE_TOKEN`), never from argv, so `ps` never shows it. */
   readonly token: string | undefined
@@ -40,10 +40,10 @@ export type Parsed =
 
 export const usage = `NOTREcode TUI
 
-  mao tui [--url <server>] [--token-env NAME] [--home DIR] [--project DIR]
+  notre tui [--url <server>] [--token-env NAME] [--home DIR] [--project DIR]
           [--color auto|truecolor|256|16|none] [--[no-]mouse] [--hot] [--measure]
 
-  --url        drive a server started with \`mao serve\` (token from $NOTRECODE_TOKEN or --token-env)
+  --url        drive a server started with \`notre serve\` (token from $NOTRECODE_TOKEN or --token-env)
   --color      color depth; auto reads NO_COLOR, COLORTERM and TERM
   --no-mouse   no mouse reporting (default on, \`tui.mouse\`): plain drag selects text;
                with it on, shift+drag selects (option+drag in iTerm2, fn+drag in Terminal.app)
@@ -54,7 +54,7 @@ const colorDepths: ReadonlyArray<string> = ['truecolor', '256', '16', 'none']
 
 const isColorDepth = (value: string): value is ColorDepth => colorDepths.includes(value)
 
-/** Parses `mao tui` flags. Unknown flags are an error that names the flag and shows the usage. */
+/** Parses `notre tui` flags. Unknown flags are an error that names the flag and shows the usage. */
 export const parseArguments = (argv: ReadonlyArray<string>, env: Readonly<Record<string, string | undefined>>): Parsed => {
   let url: string | undefined
   let tokenEnv = 'NOTRECODE_TOKEN'

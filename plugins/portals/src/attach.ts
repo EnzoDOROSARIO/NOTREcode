@@ -13,18 +13,18 @@ import { PortalRefused } from './contracts.ts'
 import { clientMux } from './mux.ts'
 
 /**
- * `mao portals attach`: serve one portal locally, for a viewer whose installation is paired with the owner's, over the
+ * `notre portals attach`: serve one portal locally, for a viewer whose installation is paired with the owner's, over the
  * relay's end-to-end `portal` channel. The browser opens `http://<id>.portal.localhost:<port>` (and the printed
  * `127.0.0.1:<port>` form for curl or Safari), and each connection becomes one mux stream on one relay channel.
  *
  * Attaching needs three things from the owner: the portal id, the addresses its installation answers on (its relay peer
  * URL plus whatever direct reaches it listed), and proof that this installation may read the portal's thread. The
- * `mao-portal:` link carries the first two; the third is the owner's own device row for this installation, checked on
+ * `notre-portal:` link carries the first two; the third is the owner's own device row for this installation, checked on
  * every serviced channel by `portals.connect`. The reaches race in front of the relay, so two installations on one
  * network forward the portal over the LAN with the same channel, handshake and access check.
  */
 
-/** What a `mao-portal:` link carries: the portal, the owner's `relays://…/<did>` peer URL, and its direct reaches. */
+/** What a `notre-portal:` link carries: the portal, the owner's `relays://…/<did>` peer URL, and its direct reaches. */
 const PortalLinkPayload = Schema.fromJsonString(
   Schema.Struct({ p: Schema.NonEmptyString, u: Schema.NonEmptyString, d: Schema.optionalKey(Schema.Array(DirectReach)) }),
 )
@@ -36,17 +36,17 @@ export interface PortalLink {
   readonly reaches: ReadonlyArray<DirectReach>
 }
 
-/** The `mao-portal:` link one installation prints and another attaches with. */
+/** The `notre-portal:` link one installation prints and another attaches with. */
 export class PortalLinks {
   static format(options: { readonly portal: string; readonly peerUrl: string; readonly reaches?: ReadonlyArray<DirectReach> | undefined }): string {
     const payload = { p: options.portal, u: options.peerUrl, d: options.reaches ?? [] }
-    return `mao-portal:${Base64Url.encode(new TextEncoder().encode(JSON.stringify(payload)))}`
+    return `notre-portal:${Base64Url.encode(new TextEncoder().encode(JSON.stringify(payload)))}`
   }
 
-  /** `None` for a link that does not carry the owner's reach: a bare `mao-portal:<id>` is not attachable. */
+  /** `None` for a link that does not carry the owner's reach: a bare `notre-portal:<id>` is not attachable. */
   static parse(link: string): Option.Option<PortalLink> {
-    if (!link.startsWith('mao-portal:')) return Option.none()
-    const decoded = Base64Url.decode(link.slice('mao-portal:'.length))
+    if (!link.startsWith('notre-portal:')) return Option.none()
+    const decoded = Base64Url.decode(link.slice('notre-portal:'.length))
     if (Result.isFailure(decoded)) return Option.none()
     const parsed = Schema.decodeUnknownOption(PortalLinkPayload)(new TextDecoder().decode(decoded.success))
     return Option.isNone(parsed) ? Option.none() : Option.some({ portal: parsed.value.p, peerUrl: parsed.value.u, reaches: parsed.value.d ?? [] })
@@ -57,7 +57,7 @@ const refused = (reason: PortalRefused['reason'], message: string, hint: string)
 
 const notAttachable = (hint: string) => refused('invalid', 'this link does not carry the owner installation’s relay address', hint)
 
-const attachHint = 'On the owner installation run `mao portals link <id>` (it needs relay.url set) and pass the whole link here.'
+const attachHint = 'On the owner installation run `notre portals link <id>` (it needs relay.url set) and pass the whole link here.'
 
 export interface PortalAttachOptions {
   /** The installation key this installation signs the relay channel with (the plugin loads it in its setup). */
@@ -66,7 +66,7 @@ export interface PortalAttachOptions {
   readonly socket: Socket.WebSocketConstructor['Service']
   /**
    * The direct carriers this side can dial (`RelayCarriers.current`), read per attach so enabling one applies to the next
-   * `mao portals attach`. Default none: the attach takes the relay, as it always did.
+   * `notre portals attach`. Default none: the attach takes the relay, as it always did.
    */
   readonly carriers?: Effect.Effect<ReadonlyArray<DirectCarrier>> | undefined
   /** How long LAN direct, iroh and the relay wait behind the attach's race start. Default the path ladder's happy eyeballs. */
@@ -147,11 +147,11 @@ export const attachPortal = (options: PortalAttachOptions) => (input: { readonly
     Effect.gen(function* () {
       const link = PortalLinks.parse(input.link)
       if (Option.isNone(link))
-        return yield* Effect.fail(notAttachable('On the owner installation run `mao portals link <id>` and pass the whole `mao-portal:…` link it prints.'))
+        return yield* Effect.fail(notAttachable('On the owner installation run `notre portals link <id>` and pass the whole `notre-portal:…` link it prints.'))
       const target = PeerUrls.parse(link.value.peerUrl)
       if (target === undefined)
         return yield* Effect.fail(
-          notAttachable(`The link names ${link.value.peerUrl} as the owner, which is not a relay peer URL; run \`mao portals link\` there again.`),
+          notAttachable(`The link names ${link.value.peerUrl} as the owner, which is not a relay peer URL; run \`notre portals link\` there again.`),
         )
       const channel = yield* openPortalChannel({
         target,

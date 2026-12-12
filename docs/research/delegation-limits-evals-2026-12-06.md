@@ -6,8 +6,8 @@ pending default 4) — have the right defaults? And what nudges an orchestrator 
 sequence graph and actually use `agent.delegate` / `workflows.run`?
 
 Model: DeepSeek V4.1 Flash (`opencode-go/deepseek-v4.1-flash`) on the OpenCode Go Mathias API account
-(`mao accounts add --kind api --provider opencode-go --secret secret:OPENCODE_GO_MATHIAS` in each run's home).
-Harness: `mao evals run` (plugins/evals): one scratch home and workspace per run, one run at a time, 600 s per turn, on
+(`notre accounts add --kind api --provider opencode-go --secret secret:OPENCODE_GO_MATHIAS` in each run's home).
+Harness: `notre evals run` (plugins/evals): one scratch home and workspace per run, one run at a time, 600 s per turn, on
 emi (Linux test host, load < 10 at each plan's start). Eval set, plans, runner and raw results:
 [evals/delegation-limits](../../evals/delegation-limits). 51 runs, about $1.35 in all.
 
@@ -28,10 +28,10 @@ emi (Linux test host, load < 10 at each plan's start). Eval set, plans, runner a
 
 ## What had to be fixed first
 
-1. **`mao -p` exited before its subagents.** A headless turn that called `agent.delegate` ended when the coordinator
+1. **`notre -p` exited before its subagents.** A headless turn that called `agent.delegate` ended when the coordinator
    rested; the children were left `running` in the journal (or resumed later in another process) and the delegation
    report never fired, because nothing supervises triggers in a one-shot process. An eval of delegation measured only
-   the coordinator's first turn. Fixed in `fix(cli): mao -p waits for the subagents its turn delegated` (regression test
+   the coordinator's first turn. Fixed in `fix(cli): notre -p waits for the subagents its turn delegated` (regression test
    in `apps/cli/test/headless.system.test.ts`: on main the answer is the delegating turn's "Delegated; ending my turn.",
    with the fix the woken turn's).
 2. **`maxChildren` (6) is checked before the task count.** `agent.delegate` refuses a call when
@@ -121,7 +121,7 @@ above the task count come from retries and re-delegation after a refusal.
 2. **Refused calls**: an 8-task `agent.delegate` refused by `maxChildren` 6; the model recovered by resending 6.
 3. **Timeout**: one workflow run (concurrency 2) passed 600 s.
 4. **Work dropped between steps**: spec-client's coordinator completed without the README edit its last step owned.
-5. **Stuck children: none** once `mao -p` waited for them; before that fix every delegated child was stranded.
+5. **Stuck children: none** once `notre -p` waited for them; before that fix every delegated child was stranded.
 
 ## What nudges an orchestrator to delegate
 

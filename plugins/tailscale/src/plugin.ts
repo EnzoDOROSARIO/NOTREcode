@@ -29,7 +29,7 @@ const worstOf = (findings: ReadonlyArray<DoctorFindingView>): 'ok' | 'warn' | 'f
   findings.some(finding => finding.status === 'fail') ? 'fail' : findings.some(finding => finding.status === 'warn') ? 'warn' : 'ok'
 
 /**
- * Tailscale: this tailnet's machines for fleet and compute host picking, `mao serve` over HTTPS on a tailnet address, and
+ * Tailscale: this tailnet's machines for fleet and compute host picking, `notre serve` over HTTPS on a tailnet address, and
  * Taildrop as a drop channel (all three in this plugin's own operations and contributions; nothing else imports it).
  * Off by default (writing plugins, rule 1): it spawns `tailscale` and reads the owner's tailnet.
  *
@@ -93,7 +93,7 @@ export const makeTailscalePlugin = (options: TailscaleOptions = {}) =>
         }),
       })
 
-      // The `mao serve` port, read per call: a restart on another port is seen without reloading the plugin.
+      // The `notre serve` port, read per call: a restart on another port is seen without reloading the plugin.
       const serverPort = resolveSetting({ key: 'server.port', schema: Schema.Int }).pipe(Effect.map(Option.getOrUndefined))
       const serve = makeServe({
         runCli,
@@ -109,7 +109,7 @@ export const makeTailscalePlugin = (options: TailscaleOptions = {}) =>
         contribute(tailscaleServeStart).impl({ name: 'tailscale-cli', run: input => serve.start(input) }),
         contribute(tailscaleServeStop).impl({ name: 'tailscale-cli', run: input => serve.stop(input) }),
         doctorFinding,
-        suggestMachines({ machines: Effect.map(tailnet, status => status.machines), maoPort: settings.maoPort }),
+        suggestMachines({ machines: Effect.map(tailnet, status => status.machines), notrePort: settings.notrePort }),
         fleetCandidatesFromTailnet(Effect.map(tailnet, status => status.machines)),
         ...taildropChannel({ runCli, timeoutSeconds: settings.timeoutSeconds }),
       ]

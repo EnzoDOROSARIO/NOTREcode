@@ -13,7 +13,7 @@ const DistributionFile = Schema.Struct({
   version: Schema.Literal(1),
   packages: Schema.Array(Schema.String),
   /**
-   * The plugin packages the `mao` core still names itself, rather than through a generated table: the ones a boot cannot
+   * The plugin packages the `notre` core still names itself, rather than through a generated table: the ones a boot cannot
    * defer. A distribution without it is invalid — a release that omits one ships a client whose own boot cannot run.
    */
   core: Schema.NonEmptyArray(Schema.String),
@@ -56,7 +56,7 @@ describe('the plugin set the CLI core names by hand', () => {
         const distribution = yield* fs
           .readFileString(path.join(root, allow.manifest))
           .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DistributionFile))))
-        // The core: the plugin packages the `mao` core still names itself. It is required and non-empty (the schema above
+        // The core: the plugin packages the `notre` core still names itself. It is required and non-empty (the schema above
         // decodes it), each name is a package this workspace holds, and a plugin among them is one the release ships —
         // otherwise the client would name a package the distribution does not install.
         const workspace = yield* workspacePackageNames(root)

@@ -2,8 +2,8 @@
 │/┌─ members.invitations ────────────────────────────────────────────────────┐ │
 │ │ 1 pending invitation of 1 invitation                                     │ │
 │ │ <id> · viewer · waiting                  │ │
-│ │ `mao members invite <org> --role member` mints another code              │ │
-│ │ a waiting one stops working with `mao members uninvite <id>`             │ │
+│ │ `notre members invite <org> --role member` mints another code              │ │
+│ │ a waiting one stops working with `notre members uninvite <id>`             │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

@@ -371,7 +371,7 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
     // a dependency found after the first load re-optimizes the prebundle, and the page's requests for the old one
     // answer `504 Outdated Optimize Dep`. `test/vite-optimize-deps.test.ts` asks Vite's scanner for the list.
     optimizeDeps: { include: pageDependencies, noDiscovery: true },
-    // Only the build `mao serve --hot` watches carries the swap-time model carry (`build.ts` sets it): `false` drops it.
+    // Only the build `notre serve --hot` watches carries the swap-time model carry (`build.ts` sets it): `false` drops it.
     define: { [hotBuildDefine]: 'false' },
     build: {
       // One atomic stylesheet: the lazily loaded view bodies use the same `yumcss:css` classes as the page.

@@ -6,8 +6,8 @@ import { Effect, Schema, type Types } from 'effect'
 import { serversAdd } from '../contracts.ts'
 
 /**
- * `mao servers`: pairing a remote `mao serve` into this installation's own setting. A one-time code minted on the server
- * (`mao web login`, or the link `mao serve` prints) becomes a token stored through the secret store and recorded in
+ * `notre servers`: pairing a remote `notre serve` into this installation's own setting. A one-time code minted on the server
+ * (`notre web login`, or the link `notre serve` prints) becomes a token stored through the secret store and recorded in
  * `web-app.servers` — the same entries `web.servers` lists and `web.open` signs into, so a server paired here also shows
  * in the web UI. The setting and those operations are this plugin's, which is why the commands are too.
  */
@@ -24,7 +24,7 @@ const widthOf = (settings: { readonly width?: number | undefined }) => (settings
 const malformed = (reason: string) =>
   failure(
     `the configured servers are not a list of {name, url, token}: ${reason}`,
-    `Fix ${serversConfigKey} with \`mao config set ${serversConfigKey} '[]'\`, then pair the server again with \`mao servers add <name> <url> --code <code>\`.`,
+    `Fix ${serversConfigKey} with \`notre config set ${serversConfigKey} '[]'\`, then pair the server again with \`notre servers add <name> <url> --code <code>\`.`,
     'config_invalid',
   )
 
@@ -56,7 +56,7 @@ const write = (caller: CallerShape, servers: ReadonlyArray<WebServer>): Effect.E
 
 const add = (options: {
   readonly name: string
-  /** The address `mao serve` printed, or its whole `#login=` link. */
+  /** The address `notre serve` printed, or its whole `#login=` link. */
   readonly url: string
   readonly code: string | undefined
   readonly replace: boolean
@@ -109,7 +109,7 @@ const list = () =>
             ? presentation.emptyState({
                 subject: 'no server is paired',
                 scope: 'on this installation',
-                next: { command: '`mao servers add`', why: 'the `#login=` code `mao web login` printed' },
+                next: { command: '`notre servers add`', why: 'the `#login=` code `notre web login` printed' },
               })
             : presentation.keyValues(
                 servers.map(entry => ({ key: entry.name, value: entry.url })),
@@ -136,7 +136,7 @@ const remove = (options: { readonly name: string; readonly yes: boolean }) =>
     if (found === undefined)
       return yield* failure(
         `no server is named ${options.name}`,
-        current.length === 0 ? 'No server is paired; `mao servers list` prints none.' : `Paired servers: ${current.map(entry => entry.name).join(', ')}.`,
+        current.length === 0 ? 'No server is paired; `notre servers list` prints none.' : `Paired servers: ${current.map(entry => entry.name).join(', ')}.`,
         'not_found',
       )
     const accepted = yield* ask({
@@ -144,7 +144,7 @@ const remove = (options: { readonly name: string; readonly yes: boolean }) =>
       question: `Forget ${options.name} (${found.url}) and delete its stored token?`,
       unattended: {
         message: `removing ${options.name} needs --yes when nobody can be asked (stdin is not a terminal, or --json)`,
-        hint: `Run \`mao servers remove ${options.name} --yes\` to forget it and delete its token.`,
+        hint: `Run \`notre servers remove ${options.name} --yes\` to forget it and delete its token.`,
       },
     })
     if (!accepted) return yield* failure(`${options.name} was not removed`, 'Nothing changed. Run the command again when you want it gone.')
@@ -166,29 +166,29 @@ const remove = (options: { readonly name: string; readonly yes: boolean }) =>
     )
   })
 
-/** `mao servers add <name> <url> --code <code>`: redeem the server's one-time code, store the token, record the server. */
+/** `notre servers add <name> <url> --code <code>`: redeem the server's one-time code, store the token, record the server. */
 export const addCommand = defineCliCommand({
   args: Schema.Struct({
     name: Schema.String.annotate({ description: 'The name `--server <name>` uses (1-80 letters, digits, dots, dashes, underscores).' }),
-    url: Schema.String.annotate({ description: 'The address `mao serve` printed, or its whole `#login=` link.' }),
+    url: Schema.String.annotate({ description: 'The address `notre serve` printed, or its whole `#login=` link.' }),
   }),
   flags: Schema.Struct({
-    code: Schema.optionalKey(Schema.String.annotate({ description: 'The one-time code from `mao web login`; omit it when <url> is the link itself.' })),
+    code: Schema.optionalKey(Schema.String.annotate({ description: 'The one-time code from `notre web login`; omit it when <url> is the link itself.' })),
     replace: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Pair a name that is already configured again, replacing its token.' })),
   }),
   run: ({ args, flags }) => add({ name: args.name, url: args.url, code: flags.code, replace: flags.replace ?? false }),
 })
 
-/** `mao servers list`: the servers this installation knows, their addresses, never their tokens. */
+/** `notre servers list`: the servers this installation knows, their addresses, never their tokens. */
 export const listCommand = defineCliCommand({
   args: Schema.Struct({}),
   flags: Schema.Struct({}),
   run: () => list(),
 })
 
-/** `mao servers remove <name> --yes`: forget the server and delete the secret its token lived in. */
+/** `notre servers remove <name> --yes`: forget the server and delete the secret its token lived in. */
 export const removeCommand = defineCliCommand({
-  args: Schema.Struct({ name: Schema.String.annotate({ description: 'The server name `mao servers list` prints.' }) }),
+  args: Schema.Struct({ name: Schema.String.annotate({ description: 'The server name `notre servers list` prints.' }) }),
   flags: Schema.Struct({
     yes: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Approve every parked tool call without asking.' })),
   }),

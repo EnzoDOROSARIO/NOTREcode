@@ -124,7 +124,7 @@ describe('accounts.models', () => {
       assert.strictEqual(absent._tag, 'AccountNotFound')
       const disabled = yield* Effect.flip(kernel.invoke(accountsModels, { account: 'off' }))
       assert.strictEqual(disabled._tag, 'InvalidAccount')
-      assert.match(disabled._tag === 'InvalidAccount' ? disabled.hint : '', /mao accounts enable off/)
+      assert.match(disabled._tag === 'InvalidAccount' ? disabled.hint : '', /notre accounts enable off/)
       const notOpencode = yield* Effect.flip(kernel.invoke(accountsModels, { account: 'vibe-1' }))
       assert.strictEqual(notOpencode._tag, 'InvalidAccount')
       assert.match(notOpencode._tag === 'InvalidAccount' ? notOpencode.hint : '', /opencode/)

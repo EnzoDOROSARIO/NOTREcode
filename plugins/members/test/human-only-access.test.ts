@@ -71,7 +71,7 @@ describe('membership writes are a person’s decision', () => {
         kernel.invoke(membersAdd, { org: 'acme', participant: 'mallory', role: 'owner' }).pipe(withInvocation(agentFor(local.participant))),
       )
       assert.include(error.message, 'agent:default')
-      assert.include(error.hint, 'mao members add')
+      assert.include(error.hint, 'notre members add')
       const members = yield* kernel.invoke(membersList, { org: 'acme' }).pipe(withInvocation(local))
       assert.notInclude(
         members.map(row => row.participant),
@@ -89,7 +89,7 @@ describe('membership writes are a person’s decision', () => {
       const error = yield* refused(
         kernel.invoke(membersUpdate, { org: 'acme', participant: 'bob', role: 'admin' }).pipe(withInvocation(agentFor(local.participant))),
       )
-      assert.include(error.hint, 'mao members update')
+      assert.include(error.hint, 'notre members update')
       const members = yield* kernel.invoke(membersList, { org: 'acme' }).pipe(withInvocation(local))
       assert.strictEqual(members.find(row => row.participant === 'bob')?.role, 'viewer', 'the agent changed nothing')
       const raised = yield* kernel.invoke(membersUpdate, { org: 'acme', participant: 'bob', role: 'admin' }).pipe(withInvocation(local))
@@ -101,7 +101,7 @@ describe('membership writes are a person’s decision', () => {
     Effect.gen(function* () {
       const kernel = yield* acme
       const error = yield* refused(kernel.invoke(membersInvite, { org: 'acme', role: 'owner' }).pipe(withInvocation(agentFor(local.participant))))
-      assert.include(error.hint, 'mao members invite')
+      assert.include(error.hint, 'notre members invite')
       assert.lengthOf(yield* kernel.invoke(membersInvitations, { org: 'acme' }).pipe(withInvocation(local)), 0, 'no invitation was stored')
       const minted = yield* kernel.invoke(membersInvite, { org: 'acme', role: 'member' }).pipe(withInvocation(local))
       assert.strictEqual(minted.invitation.org, 'acme')
@@ -114,7 +114,7 @@ describe('membership writes are a person’s decision', () => {
       const set = yield* refused(
         kernel.invoke(orgsRolesSet, { org: 'acme', name: 'ghost', operations: ['*'] }).pipe(withInvocation(agentFor(local.participant))),
       )
-      assert.include(set.hint, 'mao orgs roles set')
+      assert.include(set.hint, 'notre orgs roles set')
       const roles = yield* kernel.invoke(orgsRolesList, { org: 'acme' }).pipe(withInvocation(local))
       assert.notInclude(
         roles.map(role => role.name),
@@ -122,7 +122,7 @@ describe('membership writes are a person’s decision', () => {
       )
       yield* kernel.invoke(orgsRolesSet, { org: 'acme', name: 'reader', operations: ['messages.list'] }).pipe(withInvocation(local))
       const removed = yield* refused(kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'reader' }).pipe(withInvocation(agentFor(local.participant))))
-      assert.include(removed.hint, 'mao orgs roles remove')
+      assert.include(removed.hint, 'notre orgs roles remove')
       assert.include(
         (yield* kernel.invoke(orgsRolesList, { org: 'acme' }).pipe(withInvocation(local))).map(role => role.name),
         'reader',
@@ -137,7 +137,7 @@ describe('membership writes are a person’s decision', () => {
       const error = yield* refused(
         kernel.invoke(membersDecide, { request: asked.id, allow: true, confirm: true }).pipe(withInvocation(agentFor(local.participant))),
       )
-      assert.include(error.hint, 'mao members decide')
+      assert.include(error.hint, 'notre members decide')
       assert.strictEqual((yield* kernel.invoke(membersRequests, { org: 'acme' }).pipe(withInvocation(alice))).at(0)?.state, 'pending')
       const decided = yield* kernel.invoke(membersDecide, { request: asked.id, allow: true, confirm: true }).pipe(withInvocation(local))
       assert.strictEqual(decided.request.state, 'allowed')
@@ -171,7 +171,7 @@ describe('membership writes are a person’s decision', () => {
       const kernel = yield* acme
       const error = yield* refused(kernel.invoke(orgsJoinPolicySet, { org: 'acme', policy: 'open' }).pipe(withInvocation(agentFor(local.participant))))
       assert.include(error.message, 'agent:default')
-      assert.include(error.hint, 'mao orgs join-policy set acme open')
+      assert.include(error.hint, 'notre orgs join-policy set acme open')
       assert.strictEqual((yield* kernel.invoke(orgsJoinPolicyGet, { org: 'acme' }).pipe(withInvocation(local))).policy, 'request')
       const asked = yield* kernel.invoke(membersRequest, { org: 'acme' }).pipe(withInvocation(alice))
       assert.strictEqual(asked.state, 'pending', 'the stranger was not let in')
@@ -184,11 +184,11 @@ describe('membership writes are a person’s decision', () => {
     Effect.gen(function* () {
       const kernel = yield* acme
       const added = yield* refused(kernel.invoke(orgsProjectsAdd, { org: 'acme', project: 'secret' }).pipe(withInvocation(agentFor(local.participant))))
-      assert.include(added.hint, 'mao orgs projects add acme secret')
+      assert.include(added.hint, 'notre orgs projects add acme secret')
       assert.notInclude((yield* kernel.invoke(orgsGet, { org: 'acme' }).pipe(withInvocation(local))).projects, 'secret')
       yield* kernel.invoke(orgsProjectsAdd, { org: 'acme', project: 'secret' }).pipe(withInvocation(local))
       const removed = yield* refused(kernel.invoke(orgsProjectsRemove, { org: 'acme', project: 'secret' }).pipe(withInvocation(agentFor(local.participant))))
-      assert.include(removed.hint, 'mao orgs projects remove acme secret')
+      assert.include(removed.hint, 'notre orgs projects remove acme secret')
       assert.include((yield* kernel.invoke(orgsGet, { org: 'acme' }).pipe(withInvocation(local))).projects, 'secret')
     }).pipe(Effect.provide(database)),
   )
@@ -199,7 +199,7 @@ describe('membership writes are a person’s decision', () => {
       const error = yield* refused(
         kernel.invoke(membersRemove, { org: 'acme', participant: 'bob', confirm: true }).pipe(withInvocation(agentFor(local.participant))),
       )
-      assert.include(error.hint, 'mao members remove acme bob --yes')
+      assert.include(error.hint, 'notre members remove acme bob --yes')
       const members = yield* kernel.invoke(membersList, { org: 'acme' }).pipe(withInvocation(local))
       assert.include(
         members.map(row => row.participant),

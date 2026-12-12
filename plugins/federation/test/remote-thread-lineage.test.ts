@@ -49,7 +49,7 @@ const startGroup = (names: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const fs = yield* FileSystem.FileSystem
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-lineage-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-lineage-' })
     const installations: Array<Installation> = []
     for (const name of names) installations.push(yield* startLineage(path, directory, name))
     return { path, directory, installations }

@@ -20,8 +20,8 @@ export const capabilities = [
 export type Capability = (typeof capabilities)[number]
 
 /**
- * What every server profile turns on: `mao serve` and the CLI's full profile, and the web dev entry a scratch instance
- * serves. One list, so `mao plugins list` on a home names the plugins its server actually loads. `sessions` and
+ * What every server profile turns on: `notre serve` and the CLI's full profile, and the web dev entry a scratch instance
+ * serves. One list, so `notre plugins list` on a home names the plugins its server actually loads. `sessions` and
  * `ai-accounts` stay out: a profile opts into them.
  */
 export const serverCapabilities: ReadonlyArray<Capability> = [

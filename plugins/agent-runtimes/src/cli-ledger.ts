@@ -25,7 +25,7 @@ interface CliLedgerWriter {
 const noLedger: CliLedgerWriter = { record: () => {}, forget: () => {} }
 
 /**
- * Golden rule 13: after a SIGKILL of `mao serve` a `codex exec` turn kept running with parent 1. Each CLI a turn starts is
+ * Golden rule 13: after a SIGKILL of `notre serve` a `codex exec` turn kept running with parent 1. Each CLI a turn starts is
  * spawned as its own process group and written down here with the server pid that owns it. At start, a runtime takes
  * down every group of its own whose owner is gone (SIGTERM to the group) and drops the entry; an entry whose owner still
  * runs is left alone, because it is another live server's turn, or this process's previous generation during a reload.

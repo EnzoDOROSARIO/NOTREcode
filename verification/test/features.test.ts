@@ -15,7 +15,7 @@ const map = `# Feature map
 
 | Feature | Defined in | Operations | CLI | Evidence |
 | ------- | ---------- | ---------- | --- | -------- |
-| backlog | \`plugins/backlog\` | \`backlog.list\` \`backlog.move\` | \`mao ops run backlog.list\` | \`plugins/backlog/test/\` |
+| backlog | \`plugins/backlog\` | \`backlog.list\` \`backlog.move\` | \`notre ops run backlog.list\` | \`plugins/backlog/test/\` |
 `
 
 const vision = `# Vision

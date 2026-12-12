@@ -180,7 +180,7 @@ const keyOf = (provider: string, ref: string, resolveSecret: ResolveSecret | und
       )
     : resolveSecret(ref).pipe(
         Effect.mapError(error =>
-          failed(provider, error.message, `Export the variable for ${ref} in the server's environment, or map it with \`mao config edit\` under secrets.`),
+          failed(provider, error.message, `Export the variable for ${ref} in the server's environment, or map it with \`notre config edit\` under secrets.`),
         ),
       )
 

@@ -64,7 +64,7 @@ time, so a Caddy that stopped needing the forwarding would fail it instead of pa
 D6 asks for a deployment behind TLS serving the same contracts. This is the controlled half; the rest stays open:
 
 - **No provisioned host.** Both ends run on this machine, on loopback. Nothing here installs, reboots or configures a
-  VPS, and no `mao serve` daemon, systemd unit or container is exercised.
+  VPS, and no `notre serve` daemon, systemd unit or container is exercised.
 - **No public DNS or certificate.** The name is `localhost` and the certificate comes from Caddy's internal CA, not from
   ACME. Nothing here says what a real domain's certificate or renewal does.
 - **No firewall, no host account, no global trust.** The proxy binds `127.0.0.1` (asserted, not assumed), ports come from

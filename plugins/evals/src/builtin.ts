@@ -4,7 +4,7 @@ export { EvalsOptions }
 
 /**
  * The `evals` built-in entry, as data (the runtime builds it with its own `builtin()`, `builtin-entries.gen.ts`). Off by
- * default: a real eval spends tokens, money and machine time, so it ships off until someone turns it on (`mao plugins
+ * default: a real eval spends tokens, money and machine time, so it ships off until someone turns it on (`notre plugins
  * enable evals`). It adds six operations and one table; a run starts maocode in a scratch home of its own.
  */
 export const evalsBuiltin = {

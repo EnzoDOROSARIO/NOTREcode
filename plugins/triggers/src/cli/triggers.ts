@@ -7,11 +7,11 @@ import { type Fire, triggersRun, type WakeInput, wakeMe, wakeThreadOf } from '..
 const fireLine = (fire: Fire) =>
   `${presentation.statusLabel(fire.outcome === 'fired' ? 'ok' : 'warning', { word: fire.outcome })} ${fire.triggerId} · ${fire.reason}`
 
-/** What `mao wake` fills in: the thread it names, plus every optional part of the trigger the flags left out. */
+/** What `notre wake` fills in: the thread it names, plus every optional part of the trigger the flags left out. */
 type WakeOptions = Omit<WakeInput, 'threadId'> & { readonly threadId: string }
 
 /**
- * `mao wake <thread> on <source> [target] [flags]`: one trigger whose action wakes the thread's agent. It prints what it
+ * `notre wake <thread> on <source> [target] [flags]`: one trigger whose action wakes the thread's agent. It prints what it
  * created as one block — the source, the thread it wakes, when it runs — then the one command that reads its history,
  * which is the only thing a person needs next.
  */
@@ -29,9 +29,9 @@ const wake = (options: WakeOptions) =>
         for (const line of presentation.keyValues([
           { key: 'source', value: `${trigger.source.type} · ${trigger.summary}${trigger.once ? ' (once)' : ''}` },
           { key: 'wakes', value: thread },
-          ...(trigger.source.type === 'webhook' ? [{ key: 'deliveries', value: `POST <mao serve address>/hooks/${trigger.id}` }] : []),
-          { key: 'runs', value: 'while `mao serve` (or `mao triggers run`) is up' },
-          { key: 'next', value: `mao triggers history ${trigger.id}` },
+          ...(trigger.source.type === 'webhook' ? [{ key: 'deliveries', value: `POST <notre serve address>/hooks/${trigger.id}` }] : []),
+          { key: 'runs', value: 'while `notre serve` (or `notre triggers run`) is up' },
+          { key: 'next', value: `notre triggers history ${trigger.id}` },
         ]))
           yield* out.line(line)
       }),

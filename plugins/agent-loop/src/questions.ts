@@ -200,7 +200,7 @@ const exposures = exposeTools({
 /**
  * Questions with choices that wait for the user's answer, stored in SQLite and shown as an inbox row (when the inbox is
  * loaded), a timeline card under the `questions.ask` tool row (`ui/question-card.js`, when the web shell is loaded),
- * `mao questions …` and MCP tools. Part of the agent loop (`questions` in its config). Needs the `SqlClient`.
+ * `notre questions …` and MCP tools. Part of the agent loop (`questions` in its config). Needs the `SqlClient`.
  */
 export const questionContributions = (options: QuestionsOptions = {}) =>
   Effect.gen(function* () {
@@ -311,7 +311,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
             VALUES (${questionId}, ${threadId}, ${callId}, ${messageId}, ${at})`,
       ).pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
-    const notFound = (what: string) => new QuestionNotFound({ message: `no question ${what}`, hint: 'List open questions with `mao questions list`.' })
+    const notFound = (what: string) => new QuestionNotFound({ message: `no question ${what}`, hint: 'List open questions with `notre questions list`.' })
 
     /** The question a copied id names: the full id, or any unique prefix of at least `minIdPrefix` characters. */
     const resolveId = (raw: string) =>
@@ -323,7 +323,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
             reason: 'too-short',
             matches: [],
             message: `question id ${resolution.prefix} is too short to name one question`,
-            hint: `Pass at least the first ${minIdPrefix} characters \`mao questions list\` prints, or the full id.`,
+            hint: `Pass at least the first ${minIdPrefix} characters \`notre questions list\` prints, or the full id.`,
           })
         if (resolution._tag === 'Ambiguous')
           return yield* new QuestionIdInvalid({
@@ -439,7 +439,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
             ...choices,
             ...(question.relayThreadId === undefined ? [] : [`Asked by a subagent in thread ${question.threadId}.`]),
             // Backticked: a surface that draws the row's own answers drops the terminal's line (`inbox/src/ui/notifications.ts`).
-            `Answer in the thread, or: \`mao questions answer ${question.id} --selected '["…"]'\``,
+            `Answer in the thread, or: \`notre questions answer ${question.id} --selected '["…"]'\``,
           ].join('\n'),
           thread,
         }).pipe(Effect.provideService(Kernel, kernel))
@@ -573,7 +573,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
                 {
                   by: 'questions',
                   reason: `question ${question.id.slice(0, 8)} waits for an answer: ${question.question.slice(0, 300)}`,
-                  hint: `Answer or skip it: mao questions answer ${question.id.slice(0, 8)}.`,
+                  hint: `Answer or skip it: notre questions answer ${question.id.slice(0, 8)}.`,
                 },
               ],
             }
@@ -610,7 +610,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         if (denied === undefined) return
         return yield* new QuestionRefused({
           message: `only a person who can read thread ${question.threadId} answers question ${question.id}: ${denied}`,
-          hint: 'Answer it in the thread, or `mao questions answer` on the installation.',
+          hint: 'Answer it in the thread, or `notre questions answer` on the installation.',
         })
       })
 
@@ -690,7 +690,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         if (invocation.participant.kind !== 'human' || invocation.participant.onBehalfOf !== undefined)
           return yield* new QuestionRefused({
             message: 'answering a question is a person’s decision: an agent, a service, a paired device or a peer does not answer for them',
-            hint: 'Answer it in the thread, or `mao questions answer` on the installation.',
+            hint: 'Answer it in the thread, or `notre questions answer` on the installation.',
           })
         const found = yield* byId(yield* resolveId(input.id))
         if (Option.isNone(found)) return yield* notFound(input.id)
@@ -743,7 +743,10 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
           answer: input.fromMessageId === undefined ? recorded : { ...recorded, fromMessageId: input.fromMessageId },
         }
         if (!(yield* settle(answered, late ? 'expired' : 'open', input.fromMessageId)))
-          return yield* new QuestionRefused({ message: `question ${question.id} was answered or expired meanwhile`, hint: 'Read it with `mao questions get`.' })
+          return yield* new QuestionRefused({
+            message: `question ${question.id} was answered or expired meanwhile`,
+            hint: 'Read it with `notre questions get`.',
+          })
         if (late) {
           yield* deliverLate(answered)
           return answered
@@ -764,7 +767,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         if (invocation.participant.kind === 'human')
           return yield* new QuestionRefused({
             message: 'a proposal is the agent’s reading of a reply: a person answers with `questions.answer` instead',
-            hint: `Answer it: mao questions answer ${input.id}.`,
+            hint: `Answer it: notre questions answer ${input.id}.`,
           })
         const found = yield* byId(yield* resolveId(input.id))
         if (Option.isNone(found)) return yield* notFound(input.id)
@@ -792,7 +795,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
           proposal: { messageId: input.messageId, selected, custom, by: invocation.participant.id, at: yield* Clock.currentTimeMillis },
         }
         if (!(yield* saveOpen(proposed)))
-          return yield* new QuestionRefused({ message: `question ${question.id} was answered meanwhile`, hint: 'Read it with `mao questions get`.' })
+          return yield* new QuestionRefused({ message: `question ${question.id} was answered meanwhile`, hint: 'Read it with `notre questions get`.' })
         return proposed
       })
 
@@ -816,11 +819,11 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         if (question.status !== 'open')
           return yield* new QuestionRefused({
             message: `question ${question.id} is already ${question.status}`,
-            hint: 'Nothing to withdraw; read it with `mao questions get`.',
+            hint: 'Nothing to withdraw; read it with `notre questions get`.',
           })
         const withdrawn = yield* withdrawOpen(question)
         if (withdrawn === null)
-          return yield* new QuestionRefused({ message: `question ${question.id} changed meanwhile`, hint: 'Read it with `mao questions get`.' })
+          return yield* new QuestionRefused({ message: `question ${question.id} changed meanwhile`, hint: 'Read it with `notre questions get`.' })
         // A Skip settles the repeated ask the way an answer does: the person decided it once, for every copy.
         if (input.skipped === true) yield* Effect.forEach(yield* askedBefore(withdrawn), older => withdrawOpen(older, 'asked again'), { discard: true })
         return withdrawn
@@ -849,7 +852,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         const labelled: WorkLink = input.label === undefined || input.label === '' ? added : { ...added, label: input.label }
         const linked: Question = { ...question, links: [...question.links, labelled] }
         if (!(yield* save(linked)))
-          return yield* new QuestionRefused({ message: `question ${question.id} disappeared meanwhile`, hint: 'List questions with `mao questions list`.' })
+          return yield* new QuestionRefused({ message: `question ${question.id} disappeared meanwhile`, hint: 'List questions with `notre questions list`.' })
         return linked
       })
 
@@ -865,7 +868,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         if (held === undefined)
           return yield* new QuestionRefused({
             message: `question ${question.id} holds no ${input.kind} link to ${value}`,
-            hint: 'Read its links with `mao questions get`.',
+            hint: 'Read its links with `notre questions get`.',
           })
         const person = invocation.participant.kind === 'human' && invocation.participant.onBehalfOf === undefined
         if (!person && held.by !== invocation.participant.id)
@@ -875,7 +878,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
           })
         const unlinked: Question = { ...question, links: question.links.filter(each => each !== held) }
         if (!(yield* save(unlinked)))
-          return yield* new QuestionRefused({ message: `question ${question.id} disappeared meanwhile`, hint: 'List questions with `mao questions list`.' })
+          return yield* new QuestionRefused({ message: `question ${question.id} disappeared meanwhile`, hint: 'List questions with `notre questions list`.' })
         return unlinked
       })
 

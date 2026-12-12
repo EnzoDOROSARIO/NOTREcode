@@ -22,7 +22,7 @@ const title = (id: string) =>
  */
 export const providerTemplatePackages = ['@maocode/agent-runtime-contracts', '@maocode/agent-runtimes'] as const
 
-/** The operation a provider scaffold defines: the adapter it drives, answerable with `mao ops run <id>.protocol '{}'`. */
+/** The operation a provider scaffold defines: the adapter it drives, answerable with `notre ops run <id>.protocol '{}'`. */
 export const providerTemplateOperation = (id: string) => `${id}.protocol`
 
 /**
@@ -81,7 +81,7 @@ import { Effect, Schema } from 'effect'
 import { protocol } from './protocol.ts'
 
 /**
- * The adapter, answerable: \`mao ops run ${providerTemplateOperation(id)} '{}'\` shows the protocol id, the binary and the
+ * The adapter, answerable: \`notre ops run ${providerTemplateOperation(id)} '{}'\` shows the protocol id, the binary and the
  * arguments one unnamed turn would pass, which is the first thing to check after installing this plugin.
  */
 export const adapter = defineOperation({
@@ -201,9 +201,9 @@ An adapter for a CLI maocode does not ship: the plugin adds one agent (\`${id}\`
 1. Test: \`vitest run --root .\` (the scaffold linked \`node_modules\` to the maocode it was created with).
 2. The contract suite, once the runtime is installed: \`protocolCases\` from \`@maocode/agent-runtime-contracts/testing\`
    is what any adapter passes, built-in or third-party.
-3. Install: \`mao plugins install <this directory>\`. The manifest declares the \`process\` permission, because a runtime
-   spawns your CLI; after installing, \`mao agents list\` shows \`${id}\` and
-   \`mao ops run ${providerTemplateOperation(id)} '{}'\` shows the adapter this plugin drives.
+3. Install: \`notre plugins install <this directory>\`. The manifest declares the \`process\` permission, because a runtime
+   spawns your CLI; after installing, \`notre agents list\` shows \`${id}\` and
+   \`notre ops run ${providerTemplateOperation(id)} '{}'\` shows the adapter this plugin drives.
 `,
     }
   })

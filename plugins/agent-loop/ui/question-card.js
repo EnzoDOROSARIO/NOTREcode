@@ -64,14 +64,14 @@ const toggled = (state, label) => {
 // The page's theme tokens are values here, since custom properties do not cross into another document; `:where(body)`
 // keeps the page's own CSS winning. Same policy as the artifacts card's page frame (`plugins/artifacts/ui/render-card.js`).
 const themeFallbacks = {
-  '--mao-color-bg': 'Canvas',
-  '--mao-color-bg-raised': 'Canvas',
-  '--mao-color-fg': 'CanvasText',
-  '--mao-color-fg-muted': 'GrayText',
-  '--mao-color-border': 'ButtonBorder',
-  '--mao-color-accent': 'Highlight',
-  '--mao-font-sans': 'system-ui, sans-serif',
-  '--mao-font-mono': 'ui-monospace, monospace',
+  '--notre-color-bg': 'Canvas',
+  '--notre-color-bg-raised': 'Canvas',
+  '--notre-color-fg': 'CanvasText',
+  '--notre-color-fg-muted': 'GrayText',
+  '--notre-color-border': 'ButtonBorder',
+  '--notre-color-accent': 'Highlight',
+  '--notre-font-sans': 'system-ui, sans-serif',
+  '--notre-font-mono': 'ui-monospace, monospace',
 }
 const themeDocument = () => {
   const root = globalThis.document?.documentElement
@@ -82,7 +82,7 @@ const themeDocument = () => {
   const scheme = root?.dataset['scheme'] ?? 'light dark'
   return (
     `<style>:root{${declarations}}html{color-scheme:${scheme}}` +
-    `:where(body){margin:0;background:var(--mao-color-bg);color:var(--mao-color-fg);font:14px var(--mao-font-sans)}</style>`
+    `:where(body){margin:0;background:var(--notre-color-bg);color:var(--notre-color-fg);font:14px var(--notre-font-sans)}</style>`
   )
 }
 const previewDocument = html =>
@@ -91,15 +91,15 @@ const previewDocument = html =>
 // One surface (DESIGN.md principle 15): the card is the only box. Its options are plain rows with a radio or check mark,
 // the typed answer is one small field inside the card's padding and the actions end the card on its right, as DSH's
 // Start thread dialog draws its choices (flat-UI council, round 1). Inline styles have no media query, so a target's height reads
-// `--mao-touch-target` (44 px under a finger, base.css).
-const target = 'var(--mao-touch-target, 32px)'
-const hairline = '1px solid var(--mao-color-border)'
+// `--notre-touch-target` (44 px under a finger, base.css).
+const target = 'var(--notre-touch-target, 32px)'
+const hairline = '1px solid var(--notre-color-border)'
 const box = {
   margin: '4px 0 8px',
   border: hairline,
-  borderRadius: 'var(--mao-radius-lg, 6px)',
-  background: 'var(--mao-color-bg-raised)',
-  color: 'var(--mao-color-fg)',
+  borderRadius: 'var(--notre-radius-lg, 6px)',
+  background: 'var(--notre-color-bg-raised)',
+  color: 'var(--notre-color-fg)',
   overflow: 'hidden',
 }
 const prompt = { margin: '0', padding: '12px 12px 6px', fontWeight: '500', whiteSpace: 'pre-wrap' }
@@ -117,7 +117,7 @@ const choice = pressed => ({
   cursor: 'pointer',
   border: '0',
   borderRadius: '0',
-  background: pressed ? 'var(--mao-color-bg-active)' : 'transparent',
+  background: pressed ? 'var(--notre-color-bg-active)' : 'transparent',
 })
 // The mark: a ring for one choice, a square for several, filled in the accent when picked.
 const mark = (pressed, multi) => ({
@@ -126,11 +126,11 @@ const mark = (pressed, multi) => ({
   width: '16px',
   height: '16px',
   marginTop: '2px',
-  borderRadius: multi ? 'var(--mao-radius-xs, 2px)' : '50%',
-  border: pressed ? `${multi ? 8 : 5}px solid var(--mao-color-accent)` : '1.5px solid var(--mao-color-field-edge, var(--mao-color-border))',
+  borderRadius: multi ? 'var(--notre-radius-xs, 2px)' : '50%',
+  border: pressed ? `${multi ? 8 : 5}px solid var(--notre-color-accent)` : '1.5px solid var(--notre-color-field-edge, var(--notre-color-border))',
 })
 const choiceText = { display: 'flex', flexDirection: 'column', gap: '1px', minWidth: '0' }
-const choiceNote = { color: 'var(--mao-color-fg-muted)', fontSize: '12px' }
+const choiceNote = { color: 'var(--notre-color-fg-muted)', fontSize: '12px' }
 const footer = { display: 'flex', justifyContent: 'flex-end', gap: '8px', padding: '8px 12px 12px', flexWrap: 'wrap' }
 // Answer is the inverse primary once there is something to send, and a quiet outline until then.
 const action = ({ primary, ready }) => ({
@@ -140,13 +140,13 @@ const action = ({ primary, ready }) => ({
   font: 'inherit',
   fontSize: '13px',
   fontWeight: '500',
-  borderRadius: 'var(--mao-radius-md, 4px)',
-  border: primary && ready ? '1px solid var(--mao-color-fg)' : hairline,
-  background: primary && ready ? 'var(--mao-color-fg)' : 'transparent',
-  color: primary && ready ? 'var(--mao-color-bg)' : primary ? 'var(--mao-color-fg-subtle, var(--mao-color-fg-muted))' : 'inherit',
+  borderRadius: 'var(--notre-radius-md, 4px)',
+  border: primary && ready ? '1px solid var(--notre-color-fg)' : hairline,
+  background: primary && ready ? 'var(--notre-color-fg)' : 'transparent',
+  color: primary && ready ? 'var(--notre-color-bg)' : primary ? 'var(--notre-color-fg-subtle, var(--notre-color-fg-muted))' : 'inherit',
   cursor: ready ? 'pointer' : 'default',
 })
-const frame = { display: 'block', width: '100%', border: hairline, borderRadius: 'var(--mao-radius-md, 4px)', background: 'var(--mao-color-bg)' }
+const frame = { display: 'block', width: '100%', border: hairline, borderRadius: 'var(--notre-radius-md, 4px)', background: 'var(--notre-color-bg)' }
 const previewStyle = { ...frame, width: 'calc(100% - 24px)', height: '320px', margin: '0 12px 8px' }
 const optionPreviewStyle = { ...frame, width: 'calc(100% - 50px)', height: '200px', margin: '0 12px 8px 38px' }
 // The field sits in the card's hairline at rest and darkens to the field edge while it has the caret, as Linear's
@@ -163,15 +163,15 @@ const customStyle = typing => ({
   fontSize: '13px',
   lineHeight: '1.4',
   color: 'inherit',
-  border: typing ? '1px solid var(--mao-color-fg-muted)' : hairline,
-  borderRadius: 'var(--mao-radius-md, 4px)',
-  background: 'var(--mao-color-bg)',
+  border: typing ? '1px solid var(--notre-color-fg-muted)' : hairline,
+  borderRadius: 'var(--notre-radius-md, 4px)',
+  background: 'var(--notre-color-bg)',
   resize: 'none',
   fieldSizing: 'content',
   outline: 'none',
 })
-const settledLine = { margin: '0', padding: '0 12px 12px', color: 'var(--mao-color-fg-muted)' }
-const alertLine = { margin: '0', padding: '0 12px 12px', color: 'var(--mao-color-danger-ink, var(--mao-color-fg))' }
+const settledLine = { margin: '0', padding: '0 12px 12px', color: 'var(--notre-color-fg-muted)' }
+const alertLine = { margin: '0', padding: '0 12px 12px', color: 'var(--notre-color-danger-ink, var(--notre-color-fg))' }
 
 const answered = question => {
   if (question.status === 'open') return null

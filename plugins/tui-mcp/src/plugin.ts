@@ -5,11 +5,11 @@ import { makeTuiChannel } from './channel.ts'
 import { operations, TuiMcpOptions, TuiUnavailable, tuiCallOp, tuiPairOp, tuiToolsOp } from './contracts.ts'
 
 /**
- * The server half of the terminal channel: the lease a running `mao tui` opens on its own authenticated connection, the
+ * The server half of the terminal channel: the lease a running `notre tui` opens on its own authenticated connection, the
  * actions it lists and the call that runs one. The terminal half — the action registry, the poll loop and the frame it
  * answers with — lives in `apps/tui`, so this plugin costs a call it never gets when no terminal is open.
  *
- * One declaration per verb serves every channel: the agent tool, the MCP tool, the generated `mao tui` command and the
+ * One declaration per verb serves every channel: the agent tool, the MCP tool, the generated `notre tui` command and the
  * palette action all read these entries, so a terminal is as reachable from a CLI as from an agent.
  */
 const exposures = exposeTools({
@@ -44,7 +44,7 @@ const exposures = exposeTools({
     {
       _tag: 'Internal',
       operation: tuiPairOp.id,
-      reason: 'the pairing handshake of one authenticated terminal connection: `mao tui` drives it, and a tool call has no terminal to pair',
+      reason: 'the pairing handshake of one authenticated terminal connection: `notre tui` drives it, and a tool call has no terminal to pair',
     },
   ],
 })
@@ -70,7 +70,7 @@ export const makeTuiMcpPlugin = (options: TuiMcpOptions = {}) =>
               : Effect.fail(
                   new TuiUnavailable({
                     message: 'Pairing a terminal is off for this installation.',
-                    hint: 'Turn it on with `mao config set tui.pairing true`.',
+                    hint: 'Turn it on with `notre config set tui.pairing true`.',
                   }),
                 ),
         }),

@@ -86,7 +86,7 @@ const machineRows = (fleet: FleetPlan | null): ReadonlyArray<ScreenRow> => {
       {
         key: 'machine:none',
         label: '○ no machine enrolled',
-        detail: 'mao harness peer-enroll --url ws://HOST:PORT --token-ref secret:ALIAS names one this installation may ask',
+        detail: 'notre harness peer-enroll --url ws://HOST:PORT --token-ref secret:ALIAS names one this installation may ask',
         section: 'machines',
         data: { provider: null, peerId: null, planId },
       },
@@ -117,8 +117,8 @@ const planInput = (row: ScreenRow) => {
   if (key.provider === null)
     throw new Error(
       key.peerId === null
-        ? 'no CLI on this row: type /harnesses with a harness installed, or run `mao harness plan`'
-        : `${key.peerId} runs its own \`mao harness plan\`: press u to update every machine whose own installer may run, or run it there`,
+        ? 'no CLI on this row: type /harnesses with a harness installed, or run `notre harness plan`'
+        : `${key.peerId} runs its own \`notre harness plan\`: press u to update every machine whose own installer may run, or run it there`,
     )
   return { providers: [key.provider] }
 }

@@ -812,7 +812,7 @@ export const KitNoDeps = KitDef.make({
             ? PanelParts.loading(h, { label: 'Reading the kit' })
             : PanelParts.error(h, {
                 message: model.error,
-                recovery: 'Turn the UI kit plugin on (mao plugins enable ui-kit), then retry.',
+                recovery: 'Turn the UI kit plugin on (notre plugins enable ui-kit), then retry.',
                 action: { label: 'Retry', onPress: KitMessage.Retried() },
               }),
         )

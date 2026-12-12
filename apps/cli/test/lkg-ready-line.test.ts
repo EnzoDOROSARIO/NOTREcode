@@ -32,11 +32,11 @@ describe('untilReadyLine', () => {
 
   it.live('keeps the last line of a child that exits before it is ready', () =>
     Effect.scoped(
-      probe("process.stderr.write('the lkg store is locked by another mao process\\n')\nprocess.exitCode = 3\n", '2 seconds').pipe(
+      probe("process.stderr.write('the lkg store is locked by another notre process\\n')\nprocess.exitCode = 3\n", '2 seconds').pipe(
         Effect.tap(result =>
           Effect.sync(() => {
             assert.isTrue(Option.isNone(result.ready))
-            assert.include(result.stderr, 'the lkg store is locked by another mao process')
+            assert.include(result.stderr, 'the lkg store is locked by another notre process')
           }),
         ),
       ),

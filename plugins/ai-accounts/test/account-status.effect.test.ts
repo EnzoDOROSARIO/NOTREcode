@@ -218,7 +218,7 @@ describe('the status bar account chips', () => {
         .expect(Locator.text('Sign in again'))
         .toHaveCount(1)
         .expect(Locator.attr('data-part', 'account-unread'))
-        .toHaveText(/^Sign in againRun `mao accounts login` for this account\.$/u)
+        .toHaveText(/^Sign in againRun `notre accounts login` for this account\.$/u)
     }),
   )
 

@@ -4,7 +4,7 @@ import { inspectHide, inspectMode, uiProvenance } from './contracts.ts'
 const itemLine =
   '{itemId}\t{plugin.id}@{plugin.version|default:?}\t{plugin.hash|head:8|default:-}\ton by {plugin.enabledBy|default:?}\t{loads}\thidden {layout.hidden}'
 
-/** The inspector's reads and its one write, on every channel: `mao ui provenance <region>`, MCP, agents and the palette. */
+/** The inspector's reads and its one write, on every channel: `notre ui provenance <region>`, MCP, agents and the palette. */
 export const inspectExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',

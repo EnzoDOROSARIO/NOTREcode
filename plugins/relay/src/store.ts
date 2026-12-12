@@ -42,7 +42,7 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.forEach(
         [
           'ALTER TABLE relay_devices ADD COLUMN confirmed_at INTEGER',
-          // The match code lives here only while a device waits for its owner, who reads it from `mao devices list` in
+          // The match code lives here only while a device waits for its owner, who reads it from `notre devices list` in
           // another process; it is worthless without that device's live handshake and cleared the moment it is confirmed.
           'ALTER TABLE relay_devices ADD COLUMN sas TEXT',
           'ALTER TABLE relay_pairings ADD COLUMN confirm INTEGER NOT NULL DEFAULT 0',
@@ -226,7 +226,7 @@ const mintToken = Effect.gen(function* () {
   return { token, hash: yield* hashToken(token) }
 })
 
-/** Devices and pending pairings on the installation's own sqlite file, shared by `mao pair` and the serving process. */
+/** Devices and pending pairings on the installation's own sqlite file, shared by `notre pair` and the serving process. */
 export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
   const run = <A, E extends { readonly message: string }, R>(effect: Effect.Effect<A, E, R>) => Effect.mapError(effect, storageFailure)
 

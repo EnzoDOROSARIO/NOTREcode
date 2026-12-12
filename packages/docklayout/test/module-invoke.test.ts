@@ -9,24 +9,24 @@ import { decodeFrameRequest, encodeFrameReply } from '../src/ui/frame-protocol.t
  * a field added there reaches the layout without an edit in `ui/sources.ts`.
  */
 
-const theme = { scheme: 'dark', name: 'nord', tokens: { '--mao-color-fg': '#fff' } }
+const theme = { scheme: 'dark', name: 'nord', tokens: { '--notre-color-fg': '#fff' } }
 
 describe('the frame protocol', () => {
   it('encodes a reply the frame reads: the page input, a theme change, and a call answered either way', () => {
-    expect(encodeFrameReply({ type: 'mao.init', input: { topic: 'roadmap' }, theme })).toEqual({
-      type: 'mao.init',
+    expect(encodeFrameReply({ type: 'notre.init', input: { topic: 'roadmap' }, theme })).toEqual({
+      type: 'notre.init',
       input: { topic: 'roadmap' },
       theme,
     })
-    expect(encodeFrameReply({ type: 'mao.theme', theme })).toEqual({ type: 'mao.theme', theme })
-    expect(encodeFrameReply({ type: 'mao.result', id: 'r1', ok: true, output: { presets: [] } })).toEqual({
-      type: 'mao.result',
+    expect(encodeFrameReply({ type: 'notre.theme', theme })).toEqual({ type: 'notre.theme', theme })
+    expect(encodeFrameReply({ type: 'notre.result', id: 'r1', ok: true, output: { presets: [] } })).toEqual({
+      type: 'notre.result',
       id: 'r1',
       ok: true,
       output: { presets: [] },
     })
-    expect(encodeFrameReply({ type: 'mao.result', id: 'r2', ok: false, error: { message: 'refused', hint: 'grant it' } })).toEqual({
-      type: 'mao.result',
+    expect(encodeFrameReply({ type: 'notre.result', id: 'r2', ok: false, error: { message: 'refused', hint: 'grant it' } })).toEqual({
+      type: 'notre.result',
       id: 'r2',
       ok: false,
       error: { message: 'refused', hint: 'grant it' },
@@ -35,18 +35,18 @@ describe('the frame protocol', () => {
 
   it('rejects a successful result with no output, in the type and at the wire', () => {
     // @ts-expect-error -- `ok: true` without its output is not a reply: the frame would read `undefined` as the answer.
-    expect(() => encodeFrameReply({ type: 'mao.result', id: 'r1', ok: true })).toThrow()
+    expect(() => encodeFrameReply({ type: 'notre.result', id: 'r1', ok: true })).toThrow()
   })
 
   it('reads what a frame may send and ignores anything else', () => {
-    expect(decodeFrameRequest({ type: 'mao.ready' })).toMatchObject({ _tag: 'Some', value: { type: 'mao.ready' } })
-    expect(decodeFrameRequest({ type: 'mao.invoke', id: 'r1', operation: 'threads.list', input: {} })).toMatchObject({
+    expect(decodeFrameRequest({ type: 'notre.ready' })).toMatchObject({ _tag: 'Some', value: { type: 'notre.ready' } })
+    expect(decodeFrameRequest({ type: 'notre.invoke', id: 'r1', operation: 'threads.list', input: {} })).toMatchObject({
       _tag: 'Some',
-      value: { type: 'mao.invoke', id: 'r1', operation: 'threads.list', input: {} },
+      value: { type: 'notre.invoke', id: 'r1', operation: 'threads.list', input: {} },
     })
-    expect(decodeFrameRequest({ type: 'mao.invoke' })).toMatchObject({ _tag: 'None' })
-    expect(decodeFrameRequest({ type: 'mao.result', id: 'r1' })).toMatchObject({ _tag: 'None' })
-    expect(decodeFrameRequest('mao.ready')).toMatchObject({ _tag: 'None' })
+    expect(decodeFrameRequest({ type: 'notre.invoke' })).toMatchObject({ _tag: 'None' })
+    expect(decodeFrameRequest({ type: 'notre.result', id: 'r1' })).toMatchObject({ _tag: 'None' })
+    expect(decodeFrameRequest('notre.ready')).toMatchObject({ _tag: 'None' })
   })
 })
 

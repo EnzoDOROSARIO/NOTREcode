@@ -11,7 +11,7 @@ import { Schema } from 'effect'
 
 /**
  * The page's design tokens as they resolve now, for a frame that cannot read the page's stylesheet:
- * `{ scheme, name, tokens: { '--mao-color-fg': '#171717', … } }`. The scheme and theme are the page's own when it picked
+ * `{ scheme, name, tokens: { '--notre-color-fg': '#171717', … } }`. The scheme and theme are the page's own when it picked
  * them (`data-scheme`, `data-theme` on `<html>`), else the system's.
  */
 export const FrameTheme = Schema.Struct({
@@ -28,15 +28,15 @@ export type FrameTheme = typeof FrameTheme.Type
  * sets it to the frame's own, so a frame cannot ask in another plugin's name.
  */
 const FrameRequest = Schema.Union([
-  Schema.Struct({ type: Schema.Literal('mao.ready') }),
-  Schema.Struct({ type: Schema.Literal('mao.invoke'), id: Schema.String, operation: Schema.String, input: Schema.Json }),
+  Schema.Struct({ type: Schema.Literal('notre.ready') }),
+  Schema.Struct({ type: Schema.Literal('notre.invoke'), id: Schema.String, operation: Schema.String, input: Schema.Json }),
   Schema.Struct({
-    type: Schema.Literal('mao.ask'),
+    type: Schema.Literal('notre.ask'),
     id: Schema.String,
     request: DialogRequest.mapFields(fields => ({ ...fields, plugin: Schema.optionalKey(Schema.String) })),
   }),
   Schema.Struct({
-    type: Schema.Literal('mao.open'),
+    type: Schema.Literal('notre.open'),
     kind: Schema.NonEmptyString,
     params: Schema.Record(Schema.String, Schema.String),
     beside: Schema.optionalKey(Schema.Boolean),
@@ -45,7 +45,7 @@ const FrameRequest = Schema.Union([
    * Keep these view values in the address bar for this panel (a Table | Graph pick). The page decodes `values` again with
    * the frame's own `url` declaration and drops what it does not allow.
    */
-  Schema.Struct({ type: Schema.Literal('mao.url'), values: Schema.Record(Schema.String, Schema.String) }),
+  Schema.Struct({ type: Schema.Literal('notre.url'), values: Schema.Record(Schema.String, Schema.String) }),
 ])
 
 /**
@@ -54,26 +54,26 @@ const FrameRequest = Schema.Union([
  */
 export const FrameReply = Schema.Union([
   Schema.Struct({
-    type: Schema.Literal('mao.init'),
+    type: Schema.Literal('notre.init'),
     input: Schema.Record(Schema.String, Schema.String),
     theme: FrameTheme,
     /** The view values the address bar carries for this panel, every declared field filled in; absent when it declares none. */
     url: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   }),
   /** Back or Forward moved the address bar: the panel's view values now. */
-  Schema.Struct({ type: Schema.Literal('mao.url'), values: Schema.Record(Schema.String, Schema.String) }),
-  Schema.Struct({ type: Schema.Literal('mao.theme'), theme: FrameTheme }),
-  Schema.Struct({ type: Schema.Literal('mao.result'), id: Schema.String, ok: Schema.Literal(true), output: Schema.Json }),
+  Schema.Struct({ type: Schema.Literal('notre.url'), values: Schema.Record(Schema.String, Schema.String) }),
+  Schema.Struct({ type: Schema.Literal('notre.theme'), theme: FrameTheme }),
+  Schema.Struct({ type: Schema.Literal('notre.result'), id: Schema.String, ok: Schema.Literal(true), output: Schema.Json }),
   Schema.Struct({
-    type: Schema.Literal('mao.result'),
+    type: Schema.Literal('notre.result'),
     id: Schema.String,
     ok: Schema.Literal(false),
     error: Schema.Struct({ message: Schema.String, hint: Schema.optionalKey(Schema.String) }),
   }),
-  /** The answer to a `mao.ask`: the decision, or why the page could not ask (another question is open, no dialog). */
-  Schema.Struct({ type: Schema.Literal('mao.answer'), id: Schema.String, decision: DialogDecision }),
+  /** The answer to a `notre.ask`: the decision, or why the page could not ask (another question is open, no dialog). */
+  Schema.Struct({ type: Schema.Literal('notre.answer'), id: Schema.String, decision: DialogDecision }),
   Schema.Struct({
-    type: Schema.Literal('mao.answer'),
+    type: Schema.Literal('notre.answer'),
     id: Schema.String,
     error: Schema.Struct({ _tag: Schema.String, message: Schema.String, hint: Schema.String }),
   }),

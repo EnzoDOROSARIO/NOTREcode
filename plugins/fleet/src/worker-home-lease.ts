@@ -2,8 +2,8 @@ import { Host } from '@maocode/host'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 
 /**
- * One worker home is served by one process at a time. A home is not inert: `mao worker join` writes `worker.pid` in it
- * and serves blobs and materialized snapshots out of it, while `mao worker cache clear` deletes `blobs/` and `runs/`. Two
+ * One worker home is served by one process at a time. A home is not inert: `notre worker join` writes `worker.pid` in it
+ * and serves blobs and materialized snapshots out of it, while `notre worker cache clear` deletes `blobs/` and `runs/`. Two
  * owners that both believe they hold it lose work — a second join overwrote the pid of a worker that was still serving,
  * and a clear that started during a launch deleted the blobs a shard was reading (G26, M13).
  *
@@ -131,7 +131,7 @@ const readWorkerPidMarker = Effect.fn('fleet worker home pid marker')(function* 
 export class WorkerHomeLease {
   /**
    * The home a lease is taken on: its real path, where two names of one directory meet. The home must already exist,
-   * which is why `mao worker join` creates it first and a clear handles an absent home without leasing anything.
+   * which is why `notre worker join` creates it first and a clear handles an absent home without leasing anything.
    */
   static readonly canonicalHome = Effect.fn('fleet worker home canonical')(function* (home: string) {
     const fs = yield* FileSystem.FileSystem
@@ -152,7 +152,7 @@ export class WorkerHomeLease {
     readonly role: 'join' | 'cache-clear'
     /** What a refusal names: the worker id when one is known, else the home. */
     readonly subject: string
-    /** The id `mao fleet drain` takes when a refusal tells a person to stop the process; the subject when omitted. */
+    /** The id `notre fleet drain` takes when a refusal tells a person to stop the process; the subject when omitted. */
     readonly drainTarget?: string | undefined
   }) {
     const fs = yield* FileSystem.FileSystem
@@ -164,7 +164,7 @@ export class WorkerHomeLease {
     const nonce = crypto.randomUUID()
     const owner: LeaseOwner = { version: 1, nonce, pid: host.pid, role: input.role, acquiredAt: new Date().toISOString() }
     const temporary = path.join(directory, `${ownerFileName}.tmp-${nonce}`)
-    const action = input.role === 'join' ? 'mao worker join' : 'mao worker cache clear'
+    const action = input.role === 'join' ? 'notre worker join' : 'notre worker cache clear'
 
     const releaseOf = (held: { readonly home: string; readonly nonce: string }): Effect.Effect<void> =>
       Effect.gen(function* () {
@@ -201,7 +201,7 @@ export class WorkerHomeLease {
             input.role === 'join'
               ? `worker ${input.subject} is already served from this home by pid ${found.pid} (${directory})`
               : `worker ${input.subject} is running (pid ${found.pid})`,
-          hint: `Stop it first (\`mao fleet drain ${input.drainTarget ?? input.subject}\`, or kill ${found.pid}), then run this again: a blob a shard is reading cannot be removed, and a home is served by one process at a time.`,
+          hint: `Stop it first (\`notre fleet drain ${input.drainTarget ?? input.subject}\`, or kill ${found.pid}), then run this again: a blob a shard is reading cannot be removed, and a home is served by one process at a time.`,
         })
       return new WorkerHomeLeaseError({
         message:
@@ -268,7 +268,7 @@ export class WorkerHomeLease {
       return yield* Effect.fail(
         new WorkerHomeLeaseError({
           message: `the worker home ${home} was taken by another process while its stale lease was resumed`,
-          hint: `Run ${action} again with a different --home, or stop the process that owns this one (mao fleet workers lists it).`,
+          hint: `Run ${action} again with a different --home, or stop the process that owns this one (notre fleet workers lists it).`,
         }),
       )
     return yield* claim()
@@ -284,11 +284,11 @@ export class WorkerHomeLease {
     readonly home: string
     readonly subject: string
     readonly action: 'join' | 'cache-clear'
-    /** The id `mao fleet drain` takes when a refusal tells a person to stop the process; the subject when omitted. */
+    /** The id `notre fleet drain` takes when a refusal tells a person to stop the process; the subject when omitted. */
     readonly drainTarget?: string | undefined
   }) {
     const marker = yield* readWorkerPidMarker(input.pidFile)
-    const command = input.action === 'join' ? 'mao worker join' : 'mao worker cache clear'
+    const command = input.action === 'join' ? 'notre worker join' : 'notre worker cache clear'
     if (marker._tag === 'Absent') return
     if (marker._tag === 'Recorded') {
       // A launcher may record the worker it started under the same name (compute-ssh's `echo $! > worker.pid`): a marker
@@ -298,11 +298,11 @@ export class WorkerHomeLease {
         input.action === 'cache-clear'
           ? new WorkerHomeLeaseError({
               message: `worker ${input.subject} is running (pid ${marker.pid})`,
-              hint: `Stop it first (\`mao fleet drain ${input.drainTarget ?? input.subject}\`, or kill ${marker.pid}), then run this again: a blob a shard is reading cannot be removed.`,
+              hint: `Stop it first (\`notre fleet drain ${input.drainTarget ?? input.subject}\`, or kill ${marker.pid}), then run this again: a blob a shard is reading cannot be removed.`,
             })
           : new WorkerHomeLeaseError({
               message: `a worker that predates this home's lease is still running from ${input.home} (pid ${marker.pid})`,
-              hint: `Stop it first (kill ${marker.pid}), then run mao worker join again: two processes cannot serve one worker home.`,
+              hint: `Stop it first (kill ${marker.pid}), then run notre worker join again: two processes cannot serve one worker home.`,
             }),
       )
     }
@@ -337,7 +337,7 @@ export class WorkerHomeLease {
         return yield* Effect.fail(
           new WorkerHomeLeaseError({
             message: `the cache root ${root} is a symbolic link`,
-            hint: `A cache clear deletes blobs and runs in place: resolve or remove ${root} yourself once you know what it points at, then run mao worker cache clear --home ${home} --confirm again.`,
+            hint: `A cache clear deletes blobs and runs in place: resolve or remove ${root} yourself once you know what it points at, then run notre worker cache clear --home ${home} --confirm again.`,
           }),
         )
     }

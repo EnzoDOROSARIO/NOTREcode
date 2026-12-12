@@ -15,8 +15,8 @@ const agentIn = (scope: { readonly thread?: string; readonly project?: string })
 })
 
 /** The two terminals' environments: what each terminal sent over `server.session`, secrets included. */
-const terminalA = { PATH: '/usr/bin:/bin', HOME: '/tmp/a', MAO_PROBE: 'a', TERM_SECRET_TOKEN: 'a-only' }
-const terminalB = { PATH: '/usr/bin:/bin', MAO_PROBE: 'b', TERM_SECRET_TOKEN: 'b-only' }
+const terminalA = { PATH: '/usr/bin:/bin', HOME: '/tmp/a', NOTRE_PROBE: 'a', TERM_SECRET_TOKEN: 'a-only' }
+const terminalB = { PATH: '/usr/bin:/bin', NOTRE_PROBE: 'b', TERM_SECRET_TOKEN: 'b-only' }
 
 /** What the daemon runs with: the allowlist, never a terminal's environment. */
 const daemon = { PATH: '/usr/bin:/bin', HOME: '/tmp/daemon', NOTRECODE_MODEL: 'scripted' }
@@ -66,7 +66,7 @@ describe('shared server shell.environment', () => {
       const unbound = yield* kernel.invoke(shellEnvironment, {}).pipe(withInvocation(agentIn({ project: '/pa' })))
       assert.deepStrictEqual(unbound.env, { PATH: '/usr/bin:/bin', HOME: '/tmp/a' })
       assert.notProperty(unbound.env, 'TERM_SECRET_TOKEN')
-      assert.notProperty(unbound.env, 'MAO_PROBE')
+      assert.notProperty(unbound.env, 'NOTRE_PROBE')
       const neverBound = yield* kernel.invoke(shellEnvironment, {}).pipe(withInvocation(agentIn({ thread: 'thread-never-bound', project: '/pa' })))
       assert.deepStrictEqual(neverBound.env, unbound.env, 'a thread bound to nothing borrows no terminal')
     }),

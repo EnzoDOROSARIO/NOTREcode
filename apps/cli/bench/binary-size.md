@@ -64,7 +64,7 @@ Sizes are bytes on disk of the compiled file; one build per cell (sizes are dete
 The full · ui binaries of the linux-x64 run above, on emi (load 5.5–13.6 during the run), `hyperfine 1.19.0 -N`, scratch
 working directory and scratch homes. **warm**: one primed home, 3 warm-ups, 20 runs. **cold**: a new home per run
 (`--prepare 'rm -rf <home>'`), 15 runs; the page cache is not dropped (no root on emi), so cold means a cold
-installation, not a cold disk. `serve-ready` is [serve-ready.sh](serve-ready.sh): `mao serve --port 0 --json` until it
+installation, not a cold disk. `serve-ready` is [serve-ready.sh](serve-ready.sh): `notre serve --port 0 --json` until it
 prints its endpoints, then its process group is stopped.
 
 | command       | warm plain [ms] | warm bytecode [ms] | cold plain [ms] | cold bytecode [ms] |

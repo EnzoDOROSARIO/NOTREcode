@@ -202,7 +202,7 @@ describe('fleet worker cleanup readiness', () => {
           assert.include(refusal.message, home, 'the refusal names the home whose cleanup blocked it')
           assert.include(refusal.message, 'blocked')
           assert.include(refusal.message, 'spool:left-behind', 'the refusal quotes the record the pass could not prove')
-          assert.include(refusal.hint, 'mao worker join', 'the hint says how to come back once the record is cleared')
+          assert.include(refusal.hint, 'notre worker join', 'the hint says how to come back once the record is cleared')
 
           // The connection is closed, and nothing this side could call a reply ever crossed it.
           yield* Deferred.await(coordinator.closed).pipe(Effect.timeout('10 seconds'))

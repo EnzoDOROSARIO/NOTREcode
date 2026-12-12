@@ -28,7 +28,7 @@ import { type CheckResult, CheckRun, type TestFailure, type TestFileResult, chec
  * - **Ask to fix** posts the failure (its message, diff and excerpt) to the thread with `messages.send` and starts a turn
  *   with `agent.run`, once: it reads Asking…, then Sent, disabled, and a refused post shows its message.
  *
- * A failed check names the one command a person can run to have it again — `mao checks run --checks <id>`, on the run's
+ * A failed check names the one command a person can run to have it again — `notre checks run --checks <id>`, on the run's
  * own thread — because a page that folded the output away must not be the end of the road.
  */
 
@@ -129,7 +129,7 @@ const seconds = (ms: number): string => (ms < 1000 ? `${String(ms)}ms` : `${(ms 
 
 /** The command a person can run to have one check again, on the run's own thread when it named one. */
 const recoveryCommand = (input: { readonly threadId: string; readonly checkId: string }): string =>
-  `mao checks run --checks ${input.checkId}${input.threadId === '' ? '' : ` --thread ${input.threadId}`}`
+  `notre checks run --checks ${input.checkId}${input.threadId === '' ? '' : ` --thread ${input.threadId}`}`
 
 /** The check a person has to read first: the first one that did not pass, or none when every check passed. */
 const firstFailing = (receipt: CheckRun): string | null => receipt.results.find(result => result.status !== 'passed')?.checkId ?? null

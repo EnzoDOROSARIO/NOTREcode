@@ -3,7 +3,7 @@ import type { OnboardingReport, OnboardingStepStatus } from '@maocode/plugin-man
 /**
  * The full-page setup flow's screens (`?setup`, Raycast's and Linear's first run: one decision per screen), as data a
  * unit test pins without a page. Each screen is one or a few of the steps `onboarding.status` reports — the steps
- * `mao setup` and the TUI's `/setup` walk — plus the page's own welcome, theme and closing screens. A screen's id is
+ * `notre setup` and the TUI's `/setup` walk — plus the page's own welcome, theme and closing screens. A screen's id is
  * what the address bar carries (`?setup=accounts`), so a reload stays on it.
  */
 

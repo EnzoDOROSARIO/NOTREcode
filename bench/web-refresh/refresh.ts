@@ -182,7 +182,7 @@ const program = Effect.scoped(
     const args = yield* (yield* Stdio.Stdio).args
     const entry = args[0]
     if (entry === undefined)
-      return yield* Effect.fail(new Error('Usage: node bench/web-refresh/refresh.ts <absolute built mao.mjs path> [runs=5] [path=/?view=usage]'))
+      return yield* Effect.fail(new Error('Usage: node bench/web-refresh/refresh.ts <absolute built notre.mjs path> [runs=5] [path=/?view=usage]'))
     const runs = Number(args[1] ?? 5)
     const path = args[2] ?? '/?view=usage'
     const state = yield* productionServer(entry)

@@ -7,10 +7,10 @@ import { spawnPty, type PtySession } from './pty.ts'
 import { platform } from './shared-server.ts'
 
 /**
- * The end of `mao setup` on a terminal (QA 2026-11-29, setup on Linux): a person walked the wizard, left the two
- * required steps for later, and the last thing the run printed was `hint: Do the next one: … Run `mao setup` on a
+ * The end of `notre setup` on a terminal (QA 2026-11-29, setup on Linux): a person walked the wizard, left the two
+ * required steps for later, and the last thing the run printed was `hint: Do the next one: … Run `notre setup` on a
  * terminal to be walked through them in order` — on a terminal, about the walk they had just finished. The hint the
- * pipe needs (where nothing was walked) is not the hint a terminal gets: there, `mao setup` continues where it stopped.
+ * pipe needs (where nothing was walked) is not the hint a terminal gets: there, `notre setup` continues where it stopped.
  */
 
 /** The pty merges stdout and stderr and wraps lines itself, so the text is compared with its spacing and colour gone. */
@@ -48,7 +48,7 @@ const plain = (text: string) =>
     // oxlint-disable-next-line eslint/no-control-regex -- the bell a prompt rings on a refused key is the point too
     .replace(/\u0007/gu, '')
 
-describe('mao setup on a terminal', () => {
+describe('notre setup on a terminal', () => {
   it.live(
     'ends by saying how to continue here, not how to run it on a terminal',
     () =>
@@ -72,13 +72,13 @@ describe('mao setup on a terminal', () => {
         // only once the whole sentence is on the terminal.
         yield* terminal.waitFor('for the whole list', 'the run ended with its one next step and the list command')
         const text = flat(yield* terminal.text())
-        // `pty.spawn` always reports 0, so the run's own exit code is `mao setup` piped's to prove; here the terminal
+        // `pty.spawn` always reports 0, so the run's own exit code is `notre setup` piped's to prove; here the terminal
         // only has to say what it did.
         const exit = yield* terminal.exitWithin('60 seconds')
         assert.isTrue(Option.isSome(exit), 'the run ended')
         assert.include(text, flat('setup is not complete: 2 required steps left'), 'both required steps are still owed')
-        assert.notInclude(text, flat('Run `mao setup` on a terminal to be walked through'), 'not a walk that already happened')
-        assert.include(text, flat('Run `mao setup` again'), 'the hint says what a terminal does next: continue here')
+        assert.notInclude(text, flat('Run `notre setup` on a terminal to be walked through'), 'not a walk that already happened')
+        assert.include(text, flat('Run `notre setup` again'), 'the hint says what a terminal does next: continue here')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     120_000,
   )
@@ -114,7 +114,7 @@ describe('mao setup on a terminal', () => {
         )
         yield* detected.waitFor('signed out; run claude auth login', 'detection reports the sign-out and how to recover')
         assert.isTrue(Option.isSome(yield* detected.exitWithin('15 seconds')))
-        assert.notInclude(yield* detected.text(), 'next: mao accounts adopt')
+        assert.notInclude(yield* detected.text(), 'next: notre accounts adopt')
         let terminals = 0
         const setup = Effect.acquireRelease(
           Effect.gen(function* () {
@@ -135,7 +135,7 @@ describe('mao setup on a terminal', () => {
         yield* first.waitFor('No new CLI login to adopt', 'no signed-out profile became an account')
         yield* first.waitFor('Connect a model?', 'the model still needs connecting')
         yield* first.type('j\r')
-        yield* first.waitFor('skipped (mao setup --unskip harness/model-source offers it again)', 'Skip recorded the choice instead of connecting')
+        yield* first.waitFor('skipped (notre setup --unskip harness/model-source offers it again)', 'Skip recorded the choice instead of connecting')
         yield* first.waitFor('Choose what agents may do unasked?', 'the walk offered approvals')
         yield* first.type('jj\r')
         yield* first.waitFor('· left for later', 'Later left the step for the next run')
@@ -143,7 +143,7 @@ describe('mao setup on a terminal', () => {
         yield* first.waitFor('Recommended plugins?', 'the walk reached the step after the one left for later')
         yield* first.type('\u0003')
         yield* first.waitFor('error: setup stopped', 'Ctrl-C on a prompt quit the walk instead of the terminal dying')
-        yield* first.waitFor('Run `mao setup` again to continue where you left off', 'the quit names the one next action')
+        yield* first.waitFor('Run `notre setup` again to continue where you left off', 'the quit names the one next action')
         const quit = yield* first.exitWithin('15 seconds')
         assert.isTrue(Option.isSome(quit), 'the terminal left after the quit')
         const walked = yield* first.text()
@@ -166,11 +166,11 @@ describe('mao setup on a terminal', () => {
           [dirs.project, '<project>'],
           [dirs.root, '<scratch>'],
         ] as const
-        yield* recordOutput({ name: 'setup-pty-detect', command: 'mao accounts detect', text: plain(yield* detected.text()), replace })
-        yield* recordOutput({ name: 'setup-pty-walk', command: 'mao setup --skip ai-accounts/import-dsh', text: plain(walked), replace })
+        yield* recordOutput({ name: 'setup-pty-detect', command: 'notre accounts detect', text: plain(yield* detected.text()), replace })
+        yield* recordOutput({ name: 'setup-pty-walk', command: 'notre setup --skip ai-accounts/import-dsh', text: plain(walked), replace })
         yield* recordOutput({
           name: 'setup-pty-resume',
-          command: 'mao setup --skip ai-accounts/import-dsh  # the same scratch home, after Skip, Later and a quit',
+          command: 'notre setup --skip ai-accounts/import-dsh  # the same scratch home, after Skip, Later and a quit',
           text: plain(resumed),
           replace,
         })

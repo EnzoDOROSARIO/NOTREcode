@@ -7,7 +7,7 @@ import { fill, openSession, platform, pressKey, seeAttached, waitStep, type View
 /**
  * A plugin enabled while a page is open registers its UI without a server restart (daily-driver report 2026-12-08, H2:
  * "enabling it in a running web app doesn't register its panel"): the enablement is written by another process, as
- * `mao plugins enable` in a shell does, the running server applies it as a new kernel generation, and the page draws the
+ * `notre plugins enable` in a shell does, the running server applies it as a new kernel generation, and the page draws the
  * new panel kind in its palette and opens it. Nothing is reloaded — a marker on `globalThis` would be gone — and the
  * dev process keeps serving.
  *
@@ -25,7 +25,7 @@ const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 const cli = `${import.meta.dirname}/../../cli/src/main.ts`
 
 /** One CLI call on this session's home, its stdout; a nonzero exit fails the test with what it printed. */
-const mao = (options: { readonly home: string; readonly args: ReadonlyArray<string> }) =>
+const notre = (options: { readonly home: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const [code, stdout, stderr] = yield* Effect.scoped(
@@ -44,7 +44,7 @@ const mao = (options: { readonly home: string; readonly args: ReadonlyArray<stri
         )
       }),
     )
-    if (Number(code) !== 0) return yield* Effect.die(new Error(`mao ${options.args.join(' ')} exited ${Number(code)}: ${stderr}`))
+    if (Number(code) !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${Number(code)}: ${stderr}`))
     return stdout
   })
 
@@ -92,8 +92,8 @@ describe('web: a plugin enabled while the page is open', () => {
             yield* search(page, 'Open Policies')
             assert.strictEqual(yield* Effect.promise(() => paletteRow(page, 'policies').count()), 0, 'no Policies row while the plugin is off')
             yield* closePalette(page)
-            // Enabled from another process, exactly as `mao plugins enable policies` in a shell does.
-            yield* mao({ home, args: ['plugins', 'enable', 'policies'] })
+            // Enabled from another process, exactly as `notre plugins enable policies` in a shell does.
+            yield* notre({ home, args: ['plugins', 'enable', 'policies'] })
             // The page follows the new generation: the row arrives without a reload, and its panel opens.
             yield* search(page, 'Open Policies')
             const row = paletteRow(page, 'policies')
@@ -103,7 +103,7 @@ describe('web: a plugin enabled while the page is open', () => {
             assert.strictEqual(yield* stayedPut(page), true, 'the page was never reloaded')
             yield* Effect.promise(() => page.close())
             // Disabled again, so the next viewport starts from the default installation too.
-            yield* mao({ home, args: ['plugins', 'disable', 'policies'] })
+            yield* notre({ home, args: ['plugins', 'disable', 'policies'] })
           }
           assert.deepStrictEqual(pageErrors, [])
         }),

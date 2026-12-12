@@ -31,9 +31,9 @@ const page = (html: string, status: number, extra: Readonly<Record<string, strin
 
 const methodNotAllowed = () => HttpServerResponse.text('share links are GET pages', { status: 405, headers: securityHeaders })
 
-/** `mao_share` is bound to the one link's path, so another link on the same host never sees it. */
+/** `notre_share` is bound to the one link's path, so another link on the same host never sees it. */
 const grantCookie = (token: string, grant: string, maxAgeSeconds: number, secure: boolean) =>
-  `mao_share=${grant}; HttpOnly; SameSite=Strict; Path=/share/${token}; Max-Age=${String(maxAgeSeconds)}${secure ? '; Secure' : ''}`
+  `notre_share=${grant}; HttpOnly; SameSite=Strict; Path=/share/${token}; Max-Age=${String(maxAgeSeconds)}${secure ? '; Secure' : ''}`
 
 export const shareLinksRoute = (options: { readonly kernel: KernelShape }): MountedRoute => ({
   prefix,
@@ -50,7 +50,7 @@ export const shareLinksRoute = (options: { readonly kernel: KernelShape }): Moun
             Effect.orElseSucceed(() => ''),
           )
         : ''
-    const grant = request.cookies['mao_share']
+    const grant = request.cookies['notre_share']
     const client = Option.getOrElse(request.remoteAddress, () => 'unknown')
     const refresh = new URLSearchParams(query).get('refresh') === '1'
     const input: Schema.Schema.Type<typeof shareLinksOpen.input> =

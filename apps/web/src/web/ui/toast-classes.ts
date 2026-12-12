@@ -24,7 +24,7 @@ export const toastClasses = {
     boxShadow: 'popover',
     color: 'fg',
     fontSize: 'sm',
-    animation: 'rise 160ms var(--mao-ease-out) both',
+    animation: 'rise 160ms var(--notre-ease-out) both',
     phone: { left: '8px', bottom: '8px' },
   }),
   message: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),

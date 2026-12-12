@@ -8,7 +8,7 @@ import { presentation } from '../../../packages/cli-plugin/src/presentation.ts'
 import { runCliIn, scratch } from './harness.ts'
 
 /**
- * What `mao compositions get|blocks`, `mao events recent` and `mao watchtower sources` draw on a terminal (CLI output,
+ * What `notre compositions get|blocks`, `notre events recent` and `notre watchtower sources` draw on a terminal (CLI output,
  * second pass: the groups CC12 owns). Each command used to print its operation's JSON; the assertions below are the
  * screen a person reads instead — a header and rows, an empty state naming one next command, and no line wider than the
  * 80 cells a capture is taken at (`cli-output-2/check2.py` overflow rule).
@@ -33,7 +33,7 @@ describe('compositions, events and watchtower draw a screen, not their JSON', ()
       assert.isTrue(got.success, got.output)
       const lines = linesOf(got.stdout)
       assert.strictEqual(lines[0], 'no stored composition; every operation runs its default', 'the empty state names what runs instead')
-      assert.match(lines[1] ?? '', /^next: mao compositions propose /u, 'and the one command that stores a version')
+      assert.match(lines[1] ?? '', /^next: notre compositions propose /u, 'and the one command that stores a version')
       assert.notInclude(got.stdout, 'createdAt: 0', 'no stamp the read never filled')
       assert.notInclude(got.stdout, '"format"', 'and not the document `--json` prints')
       assertFits(got.stdout)
@@ -43,8 +43,8 @@ describe('compositions, events and watchtower draw a screen, not their JSON', ()
   live('compositions get on a stored version names it, who saved it and what it rules', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
-      const configured = yield* mao(
+      const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+      const configured = yield* notre(
         'operations',
         'configure',
         '--changes',
@@ -53,7 +53,7 @@ describe('compositions, events and watchtower draw a screen, not their JSON', ()
         'review comments first',
       )
       assert.isTrue(configured.success, configured.output)
-      const got = yield* mao('compositions', 'get')
+      const got = yield* notre('compositions', 'get')
       assert.isTrue(got.success, got.output)
       const lines = linesOf(got.stdout)
       assert.match(lines[0] ?? '', /^composition v1(?: · .*)?$/u, 'the version a person names it by')
@@ -67,11 +67,11 @@ describe('compositions, events and watchtower draw a screen, not their JSON', ()
   live('compositions get --json still answers the stored document, byte for byte', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+      const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
       // The escape hatch prints an operation's output with no render at all: the render must not change what a script reads.
-      const plain = yield* mao('ops', 'run', 'compositions.get', '--json')
+      const plain = yield* notre('ops', 'run', 'compositions.get', '--json')
       assert.isTrue(plain.success, plain.output)
-      const rendered = yield* mao('compositions', 'get', '--json')
+      const rendered = yield* notre('compositions', 'get', '--json')
       assert.isTrue(rendered.success, rendered.output)
       assert.strictEqual(rendered.stdout, plain.stdout, '--json is the operation output, unchanged by the render')
       assert.include(rendered.stdout, '"createdAt": 0', 'the stamp the text drops is still there for a reader')
@@ -99,13 +99,13 @@ describe('compositions, events and watchtower draw a screen, not their JSON', ()
       assert.isTrue(empty.success, empty.output)
       const lines = linesOf(empty.stdout)
       assert.strictEqual(lines.length, 1, `one empty state, not a bare []: ${empty.stdout}`)
-      assert.match(lines[0] ?? '', /^no events retained; next: mao events publish --source \S+ --type \S+$/u)
+      assert.match(lines[0] ?? '', /^no events retained; next: notre events publish --source \S+ --type \S+$/u)
       assert.notInclude(empty.stdout, '[]')
     }),
   )
 
   it('events recent lays the retained events out under a header, and drops the payload a reader replays', () => {
-    // The retained ring is per process, so one `mao` cannot publish an event another reads: the row is the spec's, fed the
+    // The retained ring is per process, so one `notre` cannot publish an event another reads: the row is the spec's, fed the
     // shape `events.publish` answers (contracts.ts `HarnessEvent`), laid out at the width a capture is taken at.
     const spec = harnessExposures.find(
       (entry): entry is Extract<Exposure, { _tag: 'Tool' }> => entry._tag === 'Tool' && entry.operation === 'events.recent',

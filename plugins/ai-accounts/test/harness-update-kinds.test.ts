@@ -98,7 +98,7 @@ const machine = Effect.fnUntraced(function* (
 ) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-harness-kinds-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-harness-kinds-' })
   const bin = path.join(root, 'bin')
   const versions = path.join(root, 'versions')
   const bump = path.join(root, 'bump')

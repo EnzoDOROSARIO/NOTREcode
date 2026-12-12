@@ -16,7 +16,7 @@ const ImportPreview = Schema.Struct({
 })
 const decode = <A>(schema: Schema.Codec<A, unknown>, text: string) => Schema.decodeUnknownSync(Schema.fromJsonString(schema))(text)
 
-describe('mao profiles', () => {
+describe('notre profiles', () => {
   // A dozen one-shot commands, each booting the runtime: longer than the 2 s default on a loaded machine.
   live(
     'list, show, the alex profile of this repository, --profile per invocation, a collaborator, use, diff, export/import, remove: one recorded session',
@@ -37,21 +37,21 @@ describe('mao profiles', () => {
 
         const transcript: Array<string> = []
         const env = { NOTRECODE_TRUST_ALL: '1' }
-        const mao = (args: ReadonlyArray<string>) =>
+        const notre = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
             const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args, env })
             const rendered = result.failure === undefined ? result.output : `${result.output}error: ${result.failure.message}\nhint: ${result.failure.hint}\n`
-            transcript.push(`$ mao ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${rendered}`)
+            transcript.push(`$ notre ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${rendered}`)
             return result
           })
 
-        const list = yield* mao(['profiles', 'list'])
+        const list = yield* notre(['profiles', 'list'])
         assert.isTrue(list.success, list.output)
         assert.include(list.stdout, 'active: minimal (the defaults)')
         assert.match(list.stdout, /^ {2}alex +project +/mu)
         assert.match(list.stdout, /^ {2}full +builtin +\+\d+ plugins$/mu)
 
-        const show = yield* mao(['profiles', 'show', 'alex'])
+        const show = yield* notre(['profiles', 'show', 'alex'])
         assert.isTrue(show.success, show.output)
         assert.include(show.stdout, 'extends full')
         assert.include(show.stdout, 'approvals.mode = "full-access"  [was "ask" · default]')
@@ -72,75 +72,75 @@ describe('mao profiles', () => {
         assert.isFalse(previewed.applied)
         assert.deepStrictEqual(previewed.unknownBuiltins, [])
         assert.isAbove(previewed.diff.length, 5)
-        const shown = yield* mao(['profiles', 'import', share, '--name', 'alex-copy', '--place', 'home'])
+        const shown = yield* notre(['profiles', 'import', share, '--name', 'alex-copy', '--place', 'home'])
         assert.include(shown.stdout, 'preview alex-copy')
-        const saved = yield* mao(['profiles', 'import', share, '--name', 'alex-copy', '--place', 'home', '--apply', '--confirm'])
+        const saved = yield* notre(['profiles', 'import', share, '--name', 'alex-copy', '--place', 'home', '--apply', '--confirm'])
         assert.include(saved.stdout, 'saved alex-copy')
-        const copy = yield* mao(['profiles', 'diff', 'alex-copy', '--against', 'alex'])
+        const copy = yield* notre(['profiles', 'diff', 'alex-copy', '--against', 'alex'])
         assert.include(copy.stdout, 'alex-copy vs alex: 0 difference(s)')
 
-        const approvals = yield* mao(['--profile', 'alex', 'config', 'get', 'approvals.mode'])
+        const approvals = yield* notre(['--profile', 'alex', 'config', 'get', 'approvals.mode'])
         assert.include(approvals.stdout, 'approvals.mode = full-access')
         assert.include(approvals.stdout, 'source  profile')
-        const defaults = yield* mao(['config', 'get', 'approvals.mode'])
+        const defaults = yield* notre(['config', 'get', 'approvals.mode'])
         assert.include(defaults.stdout, 'source  default')
 
         // A collaborator adds theirs next to it; selecting bob never brings alex's switches.
-        const bob = yield* mao(['profiles', 'create', 'bob', '--enable', 'prompt-stash', '--description', 'Bob'])
+        const bob = yield* notre(['profiles', 'create', 'bob', '--enable', 'prompt-stash', '--description', 'Bob'])
         assert.isTrue(bob.success, bob.output)
         assert.include(bob.stdout, 'created bob at')
-        const asBob = yield* mao(['--profile', 'bob', 'config', 'get', 'backlog.enabled'])
+        const asBob = yield* notre(['--profile', 'bob', 'config', 'get', 'backlog.enabled'])
         assert.include(asBob.stdout, 'source  default')
-        const asAlex = yield* mao(['--profile', 'alex', 'config', 'get', 'backlog.enabled'])
+        const asAlex = yield* notre(['--profile', 'alex', 'config', 'get', 'backlog.enabled'])
         assert.include(asAlex.stdout, 'source  profile')
 
         // A composed profile from both: `--use` names each entry, a bracketed one takes only that part.
-        const composed = yield* mao(['profiles', 'create', 'composed', '--use', 'full', '--use', 'alex[plugins]', '--place', 'home'])
+        const composed = yield* notre(['profiles', 'create', 'composed', '--use', 'full', '--use', 'alex[plugins]', '--place', 'home'])
         assert.isTrue(composed.success, composed.output)
-        const composition = yield* mao(['profiles', 'show', 'composed'])
+        const composition = yield* notre(['profiles', 'show', 'composed'])
         assert.isTrue(composition.success, composition.output)
         // One row per document that applied, with the parts it gave: `alex` only contributed its plugin switches.
         assert.include(composition.stdout, 'via alex[plugins]')
         assert.include(composition.stdout, 'plugins,approvals,accounts')
-        const composedList = yield* mao(['profiles', 'list'])
+        const composedList = yield* notre(['profiles', 'list'])
         assert.include(composedList.stdout, 'full + alex[plugins]')
         // An unknown part or a missing document is refused before anything is written, with the fix in the hint.
-        const unknownPart = yield* mao(['profiles', 'create', 'bad-part', '--use', 'full[nope]'])
+        const unknownPart = yield* notre(['profiles', 'create', 'bad-part', '--use', 'full[nope]'])
         assert.isFalse(unknownPart.success)
         assert.include(unknownPart.failure?.hint, 'plugins, approvals, accounts')
-        const missing = yield* mao(['profiles', 'create', 'no-parent', '--use', 'ghost'])
+        const missing = yield* notre(['profiles', 'create', 'no-parent', '--use', 'ghost'])
         assert.isFalse(missing.success)
         assert.include(missing.failure?.message, 'ghost')
         // A refused create writes nothing: the next one with the same name is not told it already exists.
-        const retried = yield* mao(['profiles', 'create', 'bad-part', '--use', 'full'])
+        const retried = yield* notre(['profiles', 'create', 'bad-part', '--use', 'full'])
         assert.isTrue(retried.success, retried.output)
 
-        const used = yield* mao(['profiles', 'use', 'alex'])
+        const used = yield* notre(['profiles', 'use', 'alex'])
         assert.include(used.stdout, 'profile.default = alex')
-        const afterUse = yield* mao(['profiles', 'list'])
+        const afterUse = yield* notre(['profiles', 'list'])
         assert.include(afterUse.stdout, 'active: alex (installation, project)')
-        const diff = yield* mao(['profiles', 'diff', 'alex', '--against', 'full'])
+        const diff = yield* notre(['profiles', 'diff', 'alex', '--against', 'full'])
         assert.include(diff.stdout, 'alex vs full')
         assert.include(diff.stdout, 'approvals.mode')
 
-        // The everyday spelling: `mao profile list` names the active profile and where every row comes from, and
-        // `mao profile use` writes the same installation default `mao profiles use` does.
-        const aliased = yield* mao(['profile', 'list'])
+        // The everyday spelling: `notre profile list` names the active profile and where every row comes from, and
+        // `notre profile use` writes the same installation default `notre profiles use` does.
+        const aliased = yield* notre(['profile', 'list'])
         assert.include(aliased.stdout, 'active: alex (installation, project)')
         assert.match(aliased.stdout, /^✓ alex +project +/mu)
         assert.match(aliased.stdout, /^ {2}full +builtin +/mu)
-        const aliasedUse = yield* mao(['profile', 'use', 'bob'])
+        const aliasedUse = yield* notre(['profile', 'use', 'bob'])
         assert.include(aliasedUse.stdout, 'profile.default = bob')
-        const backToAlex = yield* mao(['profile', 'use', 'alex'])
+        const backToAlex = yield* notre(['profile', 'use', 'alex'])
         assert.include(backToAlex.stdout, 'profile.default = alex (was bob)')
 
-        const typo = yield* mao(['--profile', 'nope', 'profiles', 'list'])
+        const typo = yield* notre(['--profile', 'nope', 'profiles', 'list'])
         assert.isFalse(typo.success)
         assert.include(typo.failure?.message, 'no profile is named nope')
 
-        const removed = yield* mao(['profiles', 'remove', 'bob', '--yes'])
+        const removed = yield* notre(['profiles', 'remove', 'bob', '--yes'])
         assert.isTrue(removed.success, removed.output)
-        const back = yield* mao(['profiles', 'use', '--clear'])
+        const back = yield* notre(['profiles', 'use', '--clear'])
         assert.include(back.stdout, 'profile.default = (defaults)')
 
         yield* recordOutput({
@@ -148,7 +148,7 @@ describe('mao profiles', () => {
           command: 'pnpm exec vitest run apps/cli/test/profiles.test.ts  # NOTRECODE_SCREENSHOTS=1 refreshes this file',
           text: transcript.join('\n'),
           replace: [
-            [share, 'maoprofile1.<share>'],
+            [share, 'notreprofile1.<share>'],
             [dirs.home, '<home>'],
             [dirs.project, '<project>'],
           ],
@@ -168,12 +168,12 @@ describe('mao profiles', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const env = { NOTRECODE_TRUST_ALL: '1' }
-        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
+        const notre = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
         const within = (text: string) => {
           for (const line of text.trimEnd().split('\n')) assert.isAtMost(presentation.cellWidth(line), 80, `a row fits 80 cells: ${line}`)
         }
 
-        const list = yield* mao(['profiles', 'list'])
+        const list = yield* notre(['profiles', 'list'])
         assert.isTrue(list.success, list.output)
         assert.match(list.stdout, /^PROFILE +SOURCE +ADDS$/mu, 'the profiles print under one heading row')
         assert.match(list.stdout, /^ {2}full +builtin +\+\d+ plugins$/mu, 'a built-in says where it comes from and what it adds')
@@ -183,9 +183,9 @@ describe('mao profiles', () => {
         assert.notInclude(list.stdout, '\t', 'columns, never tabs')
         within(list.stdout)
 
-        const used = yield* mao(['profiles', 'use', 'full'])
+        const used = yield* notre(['profiles', 'use', 'full'])
         assert.isTrue(used.success, used.output)
-        const after = yield* mao(['profiles', 'list'])
+        const after = yield* notre(['profiles', 'list'])
         assert.match(after.stdout, /^✓ full +builtin +\+\d+ plugins$/mu, 'the profile in effect carries the marker')
         assert.match(after.stdout, /^ {2}minimal +builtin +no plugin switches$/mu, 'and the others do not')
         assert.match(after.stdout, /^active: full \(installation, builtin\)$/mu, 'with how it was chosen')
@@ -236,19 +236,19 @@ describe('mao profiles', () => {
         )
         const transcript: Array<string> = []
         const env = { NOTRECODE_TRUST_ALL: '1' }
-        const mao = (args: ReadonlyArray<string>, extra: Readonly<Record<string, string>> = {}) =>
+        const notre = (args: ReadonlyArray<string>, extra: Readonly<Record<string, string>> = {}) =>
           Effect.gen(function* () {
             const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args, env: { ...env, ...extra } })
             const prefix = Object.entries(extra)
               .map(([key, value]) => `${key}=${value} `)
               .join('')
             const rendered = result.failure === undefined ? result.output : `${result.output}error: ${result.failure.message}\nhint: ${result.failure.hint}\n`
-            transcript.push(`$ ${prefix}mao ${args.join(' ')}\n${rendered.trimEnd()}`)
+            transcript.push(`$ ${prefix}notre ${args.join(' ')}\n${rendered.trimEnd()}`)
             return result
           })
 
         // Without safe mode the project config and its suggested profile apply.
-        const normal = yield* mao(['config', 'get', 'backlog.enabled'])
+        const normal = yield* notre(['config', 'get', 'backlog.enabled'])
         assert.isTrue(normal.success, normal.output)
         assert.include(normal.stdout, 'source  project')
 
@@ -257,23 +257,23 @@ describe('mao profiles', () => {
           path.join(dirs.project, '.notrecode', 'config.json'),
           JSON.stringify({ profile: { default: 'alex' }, approvals: { mode: 'nope' } }),
         )
-        const broken = yield* mao(['config', 'get', 'backlog.enabled'])
+        const broken = yield* notre(['config', 'get', 'backlog.enabled'])
         assert.isFalse(broken.success)
 
-        const safe = yield* mao(['--safe', 'config', 'get', 'backlog.enabled'])
+        const safe = yield* notre(['--safe', 'config', 'get', 'backlog.enabled'])
         assert.isTrue(safe.success, safe.output)
         assert.include(safe.stdout, 'source  default')
         assert.include(safe.stderr, 'safe mode: core plugins only')
         assert.include(safe.stderr, 'Drop --safe or unset NOTRECODE_SAFE')
 
         // The environment variable is the same boot.
-        const fromEnv = yield* mao(['config', 'get', 'backlog.enabled'], { NOTRECODE_SAFE: '1' })
+        const fromEnv = yield* notre(['config', 'get', 'backlog.enabled'], { NOTRECODE_SAFE: '1' })
         assert.isTrue(fromEnv.success, fromEnv.output)
         assert.include(fromEnv.stdout, 'source  default')
         assert.include(fromEnv.stderr, 'safe mode: core plugins only')
 
-        // A global flag: it may sit after the command too (`mao serve --safe`).
-        const afterCommand = yield* mao(['config', 'get', 'backlog.enabled', '--safe'])
+        // A global flag: it may sit after the command too (`notre serve --safe`).
+        const afterCommand = yield* notre(['config', 'get', 'backlog.enabled', '--safe'])
         assert.isTrue(afterCommand.success, afterCommand.output)
         assert.include(afterCommand.stdout, 'source  default')
         assert.include(afterCommand.stderr, 'safe mode: core plugins only')

@@ -10,8 +10,8 @@ const contractDrift = (error: unknown): error is ProtocolError => error instance
 const offerReload = Effect.promise(() => import('./build-skew.ts')).pipe(Effect.flatMap(module => module.BuildSkew.contractDrift))
 
 /**
- * A newer server took over and refuses a contract this page's build calls with (owner 2026-12-11: `mao-update` then
- * `mao serve` drew "threads.watch: this client's contract … differs" in every open panel). A read or a watch the server
+ * A newer server took over and refuses a contract this page's build calls with (owner 2026-12-11: `notre-update` then
+ * `notre serve` drew "threads.watch: this client's contract … differs" in every open panel). A read or a watch the server
  * refuses holds instead of failing, so each panel keeps what it drew, and the shell's bar offers the one reload that loads
  * the matching build; a refused mutation says so in the person's words. The page never reloads itself: the person picks
  * the moment (`build-skew.ts`), and drafts survive it.

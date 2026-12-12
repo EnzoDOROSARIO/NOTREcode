@@ -27,7 +27,7 @@ import { makeFrames, makeTestTerminal, scratchHome } from './harness.ts'
 const appendingEditor = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-tui-editor-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-tui-editor-' })
   const file = path.join(root, 'editor.sh')
   yield* fs.writeFileString(file, '#!/bin/sh\nprintf \' world\\n\' >> "$1"\n')
   yield* fs.chmod(file, 0o755)

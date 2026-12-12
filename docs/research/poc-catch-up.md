@@ -1,6 +1,6 @@
 # PoC: Catch-up — open a thread at its first unread message
 
-Status: **landed**, plugin `catch-up`, **on by default** (it spends nothing; `mao plugins disable catch-up` turns it off).
+Status: **landed**, plugin `catch-up`, **on by default** (it spends nothing; `notre plugins disable catch-up` turns it off).
 Proof of concept in round 20, hardened and promoted 2026-12-05.
 
 Borrowed from Discord (the new-messages line and the "Jump to present" bar at the foot), Zulip (where you land: the
@@ -15,7 +15,7 @@ first unread message, not the end) and Slack Catch Up (one line of what happened
    (from the newest of those turns). No model: it is counted from the messages and `turns.summary`.
 3. **Jump to latest** while you read above the end; **New** (J) back to the line once it scrolled away; × hides the row.
 4. The row reads the recap again when new messages arrive while the window is visible and focused.
-5. `catchUp.recap { threadId, after? }` answers the same counts on every channel: agent tool, MCP, `mao catch-up recap
+5. `catchUp.recap { threadId, after? }` answers the same counts on every channel: agent tool, MCP, `notre catch-up recap
    <thread>`, palette. Default `after` is the caller's own place (`threads.seen`).
 
 | Desktop, landed on the line                                              | Desktop, after Jump to latest                                            | Phone 390, landed                                                      |
@@ -95,7 +95,7 @@ first unread message, not the end) and Slack Catch Up (one line of what happened
    opens two panels (plugin rule 7 asks for one).
 2. The refresh when new messages arrive while visible and focused (`Grew`): not driven by a test.
 3. `needs you` and `failed` in the page (unit-tested in the fold only); the agent-loop-off fallback at runtime.
-4. A CLI recording of `mao catch-up recap`.
+4. A CLI recording of `notre catch-up recap`.
 
 ## Open questions
 

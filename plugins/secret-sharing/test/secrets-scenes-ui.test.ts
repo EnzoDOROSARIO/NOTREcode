@@ -49,14 +49,14 @@ describe('the Secrets page from its scenes', () => {
   it.effect('empty: says so and names the command that stores one', () =>
     Effect.gen(function* () {
       const play = yield* pageOn('secret-sharing-empty')
-      yield* play.expect(Locator.attr('data-secrets-empty')).toHaveText(/mao secrets set/)
+      yield* play.expect(Locator.attr('data-secrets-empty')).toHaveText(/notre secrets set/)
     }),
   )
 
   it.effect('error: the read failure with its recovery, never the empty state', () =>
     Effect.gen(function* () {
       const play = yield* pageOn('secret-sharing-error')
-      yield* play.expect(Locator.attr('id', 'secrets-error')).toHaveText(/mao plugins enable secret-sharing/)
+      yield* play.expect(Locator.attr('id', 'secrets-error')).toHaveText(/notre plugins enable secret-sharing/)
       yield* play.expect(Locator.attr('data-secrets-empty')).toHaveCount(0)
     }),
   )

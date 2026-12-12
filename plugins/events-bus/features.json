@@ -54,7 +54,7 @@
     {
       "id": "across-processes",
       "title": "A CLI sees what the server publishes",
-      "summary": "With the sqlite backend every process on one home appends to the append-only `bus_events` table and reads it back with its own cursor, so a change made by `mao serve` reaches a `mao` command watching the same home, in offset order and exactly once. A `:memory:` home stays in-process, and the plain in-process backend is still one setting away.",
+      "summary": "With the sqlite backend every process on one home appends to the append-only `bus_events` table and reads it back with its own cursor, so a change made by `notre serve` reaches a `notre` command watching the same home, in offset order and exactly once. A `:memory:` home stays in-process, and the plain in-process backend is still one setting away.",
       "surfaces": ["server"],
       "operations": [],
       "settings": ["events.backend", "events.batchSize"],

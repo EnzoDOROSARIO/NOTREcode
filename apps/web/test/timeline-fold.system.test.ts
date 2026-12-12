@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, maoCli, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**
  * An expanded turn folds back in one press, in the real app at 1280 and 390 px (VS Code's sticky scroll): a scripted turn
@@ -61,7 +61,7 @@ describe('web: an expanded turn folds back in one press', () => {
             ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['shell.run'] }])],
             ['config', 'set', 'approvals.mode', 'full-access'],
           ])
-            yield* maoCli(home, args)
+            yield* notreCli(home, args)
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (when: string) => paths.shoot(page, `timeline-fold/${viewport.name}-${when}.png`)

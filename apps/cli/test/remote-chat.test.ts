@@ -104,7 +104,7 @@ const clientHome = Effect.gen(function* () {
 })
 
 /**
- * A second person's home: her own installation token, a participant of the same server. `mao web login` would not do —
+ * A second person's home: her own installation token, a participant of the same server. `notre web login` would not do —
  * the session it mints speaks for the participant that minted it, so the owner's browser link is the owner, not a peer.
  */
 const secondHome = Effect.gen(function* () {
@@ -125,20 +125,20 @@ const secondHome = Effect.gen(function* () {
   return dirs
 })
 
-const mao = (dirs: Scratch, args: ReadonlyArray<string>, extra: Readonly<Record<string, string>> = {}) =>
+const notre = (dirs: Scratch, args: ReadonlyArray<string>, extra: Readonly<Record<string, string>> = {}) =>
   runCliIn({ home: dirs.home, project: dirs.project, args, env: { ...env, ...extra } })
 
 const pair = (client: Scratch, server: Scratch, url: string) =>
   Effect.gen(function* () {
-    const login = yield* mao(server, ['web', 'login', '--json'])
+    const login = yield* notre(server, ['web', 'login', '--json'])
     assert.isTrue(login.success, login.output)
     const code = /#login=([A-Za-z0-9_-]{20,})/u.exec(login.stdout)?.[1] ?? ''
     assert.notStrictEqual(code, '')
-    const added = yield* mao(client, ['servers', 'add', 'vps', url, '--code', code])
+    const added = yield* notre(client, ['servers', 'add', 'vps', url, '--code', code])
     assert.isTrue(added.success, added.output)
   })
 
-describe('mao chat --remote-url / --server: the turn runs on the server, not here', () => {
+describe('notre chat --remote-url / --server: the turn runs on the server, not here', () => {
   live(
     'a new thread and a follow-up turn run there, stream their text back, and record the server’s project',
     () =>
@@ -152,11 +152,11 @@ describe('mao chat --remote-url / --server: the turn runs on the server, not her
         yield* Effect.addFinalizer(() => remote.stop)
         yield* pair(client, server.dirs, url)
 
-        const first = yield* mao(client, ['chat', 'new', 'say hi', '--server', 'vps', '--yes'], server.env)
+        const first = yield* notre(client, ['chat', 'new', 'say hi', '--server', 'vps', '--yes'], server.env)
         assert.isTrue(first.success, `${first.failure?.message ?? ''}\n${first.failure?.hint ?? ''}\n${first.output}`)
         assert.include(first.stdout, 'Remote answer one.', first.output)
         // The turn did not run in this process: the server owns the thread and its run.
-        const listed = yield* mao(client, ['threads', 'list', '--server', 'vps', '--json'], server.env)
+        const listed = yield* notre(client, ['threads', 'list', '--server', 'vps', '--json'], server.env)
         assert.isTrue(listed.success, listed.output)
         const threads = Schema.decodeUnknownSync(ThreadList)(listed.stdout).threads
         const thread = threads.find(entry => entry.title === 'say hi')
@@ -164,12 +164,12 @@ describe('mao chat --remote-url / --server: the turn runs on the server, not her
         assert.strictEqual(thread?.project, server.dirs.project, 'the server records its own project, not this machine’s')
 
         // A follow-up on an existing thread: `chat <thread>` with the same flags, scripted as a second turn.
-        const second = yield* mao(client, ['chat', thread?.id ?? '', 'again', '--server', 'vps', '--yes'], server.env)
+        const second = yield* notre(client, ['chat', thread?.id ?? '', 'again', '--server', 'vps', '--yes'], server.env)
         assert.isTrue(second.success, second.output)
         assert.include(second.stdout, 'Remote answer two.')
 
         // `--remote-url` reaches the same server through this installation's own token.
-        const viaUrl = yield* mao(client, ['chat', 'new', 'through the url', '--remote-url', url, '--yes'], server.env)
+        const viaUrl = yield* notre(client, ['chat', 'new', 'through the url', '--remote-url', url, '--yes'], server.env)
         assert.isTrue(viaUrl.success, viaUrl.output)
         assert.include(viaUrl.stdout, 'Remote answer three.')
       }),
@@ -189,7 +189,7 @@ describe('mao chat --remote-url / --server: the turn runs on the server, not her
         yield* Effect.addFinalizer(() => remote.stop)
         yield* pair(client, server.dirs, url)
 
-        const created = yield* mao(client, ['chat', 'new', 'workspace please', '--server', 'vps', '--workspace', '--yes'], server.env)
+        const created = yield* notre(client, ['chat', 'new', 'workspace please', '--server', 'vps', '--workspace', '--yes'], server.env)
         assert.isTrue(created.success, `${created.failure?.message ?? ''}\n${created.failure?.hint ?? ''}\n${created.output}`)
         assert.include(created.stdout, 'Remote answer one.', created.output)
         const printed = /^workspace (.+)$/mu.exec(created.stderr)?.[1]
@@ -199,11 +199,11 @@ describe('mao chat --remote-url / --server: the turn runs on the server, not her
         assert.isFalse(workspacePath.startsWith(client.project), `not this machine's project: ${workspacePath}`)
         assert.isTrue(workspacePath.startsWith(server.dirs.root), `beside the server's own project: ${workspacePath}`)
 
-        const listed = yield* mao(client, ['threads', 'list', '--server', 'vps', '--json'], server.env)
+        const listed = yield* notre(client, ['threads', 'list', '--server', 'vps', '--json'], server.env)
         assert.isTrue(listed.success, listed.output)
         const thread = Schema.decodeUnknownSync(ThreadList)(listed.stdout).threads.find(entry => entry.title === 'workspace please')
         assert.isDefined(thread, 'the remote turn created the thread')
-        const answered = yield* mao(client, ['workspaces', 'get', thread?.id ?? '', '--server', 'vps'], server.env)
+        const answered = yield* notre(client, ['workspaces', 'get', thread?.id ?? '', '--server', 'vps'], server.env)
         assert.isTrue(answered.success, `${answered.failure?.message ?? ''}\n${answered.failure?.hint ?? ''}\n${answered.output}`)
         assert.strictEqual(answered.stdout.trim(), workspacePath, 'and the server records that same workspace for the thread')
       }),
@@ -243,7 +243,7 @@ const gate = (target: string) =>
 
 const occurrences = (lines: ReadonlyArray<string>, needle: string) => lines.filter(line => line.includes(needle)).length
 
-describe('mao chat --follow against a remote server, from a second participant', () => {
+describe('notre chat --follow against a remote server, from a second participant', () => {
   live(
     'the second participant replays the running turn’s prefix once, streams its tail live, and resumes from its printed cursor with nothing repeated',
     () =>
@@ -271,9 +271,9 @@ describe('mao chat --follow against a remote server, from a second participant',
         yield* Effect.addFinalizer(() => remote.stop)
 
         // Two participants on one server, proven before the turn: the follower is not the person driving it.
-        const asMe = yield* mao(client, ['participants', 'get', '--remote-url', url, '--json'], server.env)
+        const asMe = yield* notre(client, ['participants', 'get', '--remote-url', url, '--json'], server.env)
         assert.isTrue(asMe.success, asMe.output)
-        const asBea = yield* mao(bea, ['participants', 'get', '--remote-url', url, '--json'], server.env)
+        const asBea = yield* notre(bea, ['participants', 'get', '--remote-url', url, '--json'], server.env)
         assert.isTrue(asBea.success, asBea.output)
         assert.strictEqual(Schema.decodeUnknownSync(ProfileJson)(asMe.stdout).participant, 'me')
         assert.strictEqual(Schema.decodeUnknownSync(ProfileJson)(asBea.stdout).participant, 'bea', 'a second participant, not a second session of mine')
@@ -287,7 +287,7 @@ describe('mao chat --follow against a remote server, from a second participant',
         })
         yield* Effect.addFinalizer(() => a.stop)
         yield* awaitUntil(a, 'first before the gate')
-        const listed = yield* mao(client, ['threads', 'list', '--remote-url', url, '--json'], server.env)
+        const listed = yield* notre(client, ['threads', 'list', '--remote-url', url, '--json'], server.env)
         assert.isTrue(listed.success, listed.output)
         const thread = Schema.decodeUnknownSync(ThreadList)(listed.stdout).threads.find(entry => entry.title === 'first')
         assert.isDefined(thread, `the remote turn created its thread: ${listed.stdout}`)

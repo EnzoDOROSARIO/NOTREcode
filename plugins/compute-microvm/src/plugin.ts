@@ -48,7 +48,7 @@ const tokenShape = /^[A-Za-z0-9_-]{16,512}$/
 
 const provider = 'microvm'
 const configHint =
-  'Set fleet.compute.microvm: { "enabled": true, "sshPath": "/usr/bin/ssh", "hosts": [{ "name": "box", "target": "me@box", "image": "<OCI image with mao>" }] } — or a host with "transport": "local" — (mao config edit), then retry.'
+  'Set fleet.compute.microvm: { "enabled": true, "sshPath": "/usr/bin/ssh", "hosts": [{ "name": "box", "target": "me@box", "image": "<OCI image with notre>" }] } — or a host with "transport": "local" — (notre config edit), then retry.'
 
 const describeInfo = (options: MicrovmComputeOptions, configured: boolean, hint: string | null): ProviderInfo => ({
   provider,
@@ -154,7 +154,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
       const tools = options.tools ?? ['node']
       const kvmDevice = options.kvmDevice ?? '/dev/kvm'
       const networkPrefix = options.networkPrefix ?? '172.30'
-      const workerCommand = options.workerCommand ?? ['mao', 'worker', 'join', '{url}']
+      const workerCommand = options.workerCommand ?? ['notre', 'worker', 'join', '{url}']
       const workerHome = options.workerHome ?? '/tmp/maocode-worker'
       const warmPool = options.warmPool ?? 0
       /** Warm-pool refills run after the fork returned, in the plugin's scope, at most `warmPoolRefills` at a time. */
@@ -397,7 +397,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
           if (parent.engine !== 'smolvm' && parent.engine !== 'microsandbox')
             return yield* new ComputeFailure({
               message: `machine ${input.from.machineId} runs on ${parent.engine}, which cannot fork`,
-              hint: `Fork machines on a Firecracker, smolvm or microsandbox host (mao compute microvm probe shows canFork), or provision a fresh machine instead.`,
+              hint: `Fork machines on a Firecracker, smolvm or microsandbox host (notre compute microvm probe shows canFork), or provision a fresh machine instead.`,
             })
           const shared = { homeRoot, machineId: input.machineId, parent: parent.name, name }
           const script =
@@ -453,7 +453,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
               rootless:
                 handle.network === 'rootless'
                   ? {
-                      relay: input.host.relayCommand ?? ['mao-microvm-relay'],
+                      relay: input.host.relayCommand ?? ['notre-microvm-relay'],
                       coordinator: rootless.relay,
                       tapAddress: `${networkPrefix}.0.1`,
                       port: rootless.port,

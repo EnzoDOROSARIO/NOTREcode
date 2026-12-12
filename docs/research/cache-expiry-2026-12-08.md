@@ -324,8 +324,8 @@ OPENCODE_GO_API_KEY=$(secret get opencode-go-mathias) python3 evals/cache-expiry
 python3 evals/cache-expiry/summarize.py evals/cache-expiry/results/quality2-2026-12-08.json
 # §3.3, the CLI route on the wire (four paid turns, ≈$0.11 of Claude R's quota): import the account onto its own CLI
 # profile, then one `-p` turn, a `--resume` 4.5 min later, a fresh thread and a `--resume` 6 min later; `usage requests`
-# has each turn's prompt and cache read (`mao accounts import-from dsh --apply --only <account>`).
-NOTRECODE_HOME=$NOTRECODE_HOME mao -p "Reply with exactly: pong" --agent claude-code --model claude-code/claude-haiku-4-5 \
+# has each turn's prompt and cache read (`notre accounts import-from dsh --apply --only <account>`).
+NOTRECODE_HOME=$NOTRECODE_HOME notre -p "Reply with exactly: pong" --agent claude-code --model claude-code/claude-haiku-4-5 \
   --permission-mode full-access --yes --json
-NOTRECODE_HOME=$NOTRECODE_HOME mao usage requests --json
+NOTRECODE_HOME=$NOTRECODE_HOME notre usage requests --json
 ```

@@ -7,7 +7,7 @@ import { ScratchFailure } from './instance.ts'
 
 /**
  * Every operation the software can serve, read through the real CLI the way `docs/src/collect.ts` reads it for the
- * reference: `mao ops --json` lists only the contracts a boot loaded, so an off-by-default built-in (presence, checks,
+ * reference: `notre ops --json` lists only the contracts a boot loaded, so an off-by-default built-in (presence, checks,
  * questions…) would be invisible. Each call runs on a fresh, empty home with every built-in switched on, from an empty
  * directory, with an empty environment: the result depends on the checkout only.
  */
@@ -18,7 +18,7 @@ const cliJson = <S extends Schema.Top>(options: { readonly args: ReadonlyArray<s
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const host = yield* Host
     const root = path.resolve(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))), '..', '..', '..')
-    const command = `mao ${options.args.join(' ')}`
+    const command = `notre ${options.args.join(' ')}`
     const failed = (message: string) =>
       new ScratchFailure({
         message: `${command}: ${message}`,
@@ -69,7 +69,7 @@ export class Registry {
     return [...new Set([...contracts.map(entry => entry.id), ...served.tools.map(tool => tool.operation)])].sort()
   })
 
-  /** A listing saved from `mao ops --json` (or any `[{ "id": … }]`): how a test asks "what if the registry grew". */
+  /** A listing saved from `notre ops --json` (or any `[{ "id": … }]`): how a test asks "what if the registry grew". */
   static readonly fromFile = Effect.fn('registry from file')(function* (file: string) {
     const fs = yield* FileSystem.FileSystem
     const text = yield* fs

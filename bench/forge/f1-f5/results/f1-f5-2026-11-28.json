@@ -5,11 +5,11 @@
   "variants": [
     {
       "label": "before",
-      "bundle": "/tmp/forge-f1f5/before-final/mao.mjs"
+      "bundle": "/tmp/forge-f1f5/before-final/notre.mjs"
     },
     {
       "label": "after",
-      "bundle": "/tmp/forge-f1f5/after-final/mao.mjs"
+      "bundle": "/tmp/forge-f1f5/after-final/notre.mjs"
     }
   ],
   "rows": [

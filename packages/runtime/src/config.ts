@@ -174,7 +174,7 @@ export const FleetSettings = Schema.Struct({
   /**
    * A worker reporting less free disk than this takes no new work. Default 8192 (8 GiB): the snapshot it would receive
    * must fit on its volume, or the program fails somewhere inside itself instead of at admission. A worker that reports
-   * no reading (an older build, a platform this one cannot measure) is still admitted, and `mao fleet workers` shows a
+   * no reading (an older build, a platform this one cannot measure) is still admitted, and `notre fleet workers` shows a
    * dash where its reading would be.
    */
   minFreeDiskMb: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
@@ -203,7 +203,7 @@ export const FederationSettings = Schema.Struct({
 })
 export type FederationSettings = typeof FederationSettings.Type
 
-/** A named user profile (`mao --profile alex`): lower-case letters, digits and dashes. */
+/** A named user profile (`notre --profile alex`): lower-case letters, digits and dashes. */
 export const ProfileName = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,39}$/, { message: 'expected a profile name: lower-case letters, digits and dashes, at most 40, such as "alex"' }),
 )
@@ -257,7 +257,7 @@ const SnapshotKey = Schema.String.check(
 const maxImports = 16
 
 /**
- * One profile of another installation, pinned as data: the flattened version 1 envelope `mao profiles export --resolved`
+ * One profile of another installation, pinned as data: the flattened version 1 envelope `notre profiles export --resolved`
  * writes (its own settings, with every parent already applied), so booting it needs no peer, no network and no code.
  * A snapshot has no parents and no imports of its own — pins, never references — and its `name` is the key's suffix.
  */
@@ -306,7 +306,7 @@ export const UserProfileFile = Schema.Struct({
    */
   use: Schema.optionalKey(Schema.Array(ProfileExtendsEntry)),
   /**
-   * The profiles of another installation this one starts from, pinned by value: `mao profiles export --resolved` of a
+   * The profiles of another installation this one starts from, pinned by value: `notre profiles export --resolved` of a
    * profile there, embedded under a local alias. A `use` entry `"team/team-default"` names one of them and resolves
    * against this document's map alone, so the boot works offline and never activates a peer's later change.
    */
@@ -376,11 +376,11 @@ export const InstallationConfigFile = Schema.Struct({
   profile: Schema.optionalKey(
     Schema.Struct({ default: Schema.optionalKey(ProfileName), projects: Schema.optionalKey(Schema.Record(Schema.String, ProfileName)) }),
   ),
-  /** The `mao` CLI: what bare `mao` opens on a terminal, and whether it attaches to the shared server. */
+  /** The `notre` CLI: what bare `notre` opens on a terminal, and whether it attaches to the shared server. */
   cli: Schema.optionalKey(CliFileSettings),
-  /** `mao tui`: `mouse` turns SGR mouse reporting on (the default) or off; `--mouse` / `--no-mouse` override it. */
+  /** `notre tui`: `mouse` turns SGR mouse reporting on (the default) or off; `--mouse` / `--no-mouse` override it. */
   tui: Schema.optionalKey(Schema.Struct({ mouse: Schema.optionalKey(Schema.Boolean) })),
-  /** `mao assist`: `releaseBaseUrl` is where the printed one-liner downloads `mao` and where this command reads SHA256SUMS; `--release-url` wins. */
+  /** `notre assist`: `releaseBaseUrl` is where the printed one-liner downloads `notre` and where this command reads SHA256SUMS; `--release-url` wins. */
   assist: Schema.optionalKey(Schema.Struct({ releaseBaseUrl: Schema.optionalKey(Schema.NonEmptyString) })),
   participant: Schema.optionalKey(ConfiguredParticipant),
   trust: Schema.optionalKey(TrustSettings),
@@ -407,7 +407,7 @@ export const InstallationConfigFile = Schema.Struct({
       /**
        * What callers other than the installation's owner may call: operation ids and the groups `@default`, `@ui`,
        * `@admin`, `@tools` (guests and peers carry `@guest` as an extra ceiling of their own). The owner's own
-       * credential — the token `mao serve` mints, and the browser sessions it signs in — reaches every operation the
+       * credential — the token `notre serve` mints, and the browser sessions it signs in — reaches every operation the
        * local CLI reaches whatever this list says, so listing an id here grants it to a peer, never to the owner.
        */
       expose: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
@@ -416,12 +416,12 @@ export const InstallationConfigFile = Schema.Struct({
       /** Invocations and streams one transport connection may run at once. Default 256; read when the server starts. */
       maxInFlight: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))),
       /**
-       * How long a `mao serve` that handed its port to a successor keeps watching it: a successor that dies before it
+       * How long a `notre serve` that handed its port to a successor keeps watching it: a successor that dies before it
        * binds or within this window gives the port back to this server. Default 30 s; `NOTRECODE_SERVE_PROBATION_MS` overrides it.
        */
       probationMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3_600_000 }))),
       /**
-       * How long `mao serve --restart` waits for the next server to serve before it reports that the old one keeps serving,
+       * How long `notre serve --restart` waits for the next server to serve before it reports that the old one keeps serving,
        * in milliseconds. Default 120 000 (2 minutes); raise it on a host whose boot is slow.
        */
       restartReadyMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 3_600_000 }))),
@@ -481,7 +481,7 @@ export const MaocodeConfig = Schema.Struct({
     maxFrameBytes: Schema.optionalKey(Schema.Int),
     maxInFlight: Schema.optionalKey(Schema.Int),
     probationMs: Schema.optionalKey(Schema.Int),
-    /** `mao serve --restart`'s readiness wait (`server.restartReadyMs`), 120 000 by default. */
+    /** `notre serve --restart`'s readiness wait (`server.restartReadyMs`), 120 000 by default. */
     restartReadyMs: Schema.Int,
   }),
   fleet: Schema.Struct({
@@ -726,19 +726,19 @@ export const runtimePaths = Effect.fn('runtime paths')(function* (options: { rea
 const shellWord = (word: string) => (/^[\w./:@%+=-]+$/u.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`)
 
 /**
- * What a shell on this machine types to run `mao` against `home`: `mao`, or `NOTRECODE_HOME=<home> mao` when the home is
+ * What a shell on this machine types to run `notre` against `home`: `notre`, or `NOTRECODE_HOME=<home> notre` when the home is
  * not the default `$HOME/.notrecode`, because a shell without it (a systemd unit's home is not the login shell's) asks
  * another installation. A hint copied from a log or a waiting page must reach the installation that printed it.
  */
-export const maoCommandFor = Effect.fn('runtime mao command')(function* (options: { readonly home: string }) {
+export const notreCommandFor = Effect.fn('runtime notre command')(function* (options: { readonly home: string }) {
   const path = yield* Path.Path
   const userHome = yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
   const isDefault = Option.isSome(userHome) && path.resolve(userHome.value, '.notrecode') === path.resolve(options.home)
-  return isDefault ? 'mao' : `NOTRECODE_HOME=${shellWord(options.home)} mao`
+  return isDefault ? 'notre' : `NOTRECODE_HOME=${shellWord(options.home)} notre`
 })
 
 /**
- * Whether the project's `.notrecode/` is the installation home itself (`mao` run in `$HOME`): its config, profiles and
+ * Whether the project's `.notrecode/` is the installation home itself (`notre` run in `$HOME`): its config, profiles and
  * plugins already load as the installation's, and the rest is data (the database, caches, CLI profiles), so the project
  * layer adds nothing and trust reads none of it. `runtimePaths` never returns such a directory as the project. `$HOME`
  * is never a project either, even under another `NOTRECODE_HOME`: its `.notrecode/` is the default installation's data.
@@ -838,14 +838,14 @@ const readProfile = (options: {
         file,
         version: String(envelope.version),
         message: `${file} is a version ${envelope.version} notrecode.profile; this maocode reads version 1`,
-        hint: 'Update maocode (`mao upgrade`), or ask whoever shared it for a version 1 `mao profiles export`.',
+        hint: 'Update maocode (`notre upgrade`), or ask whoever shared it for a version 1 `notre profiles export`.',
       })
     if (envelope === undefined && 'format' in raw.value && raw.value['format'] !== 'notrecode.profile')
       return yield* new ProfileVersionUnsupported({
         file,
         version: JSON.stringify(raw.value['format']),
         message: `${file} is not a notrecode.profile document`,
-        hint: 'Write `"format": "notrecode.profile"` and `"version": 1`, or import the file with `mao profiles import`.',
+        hint: 'Write `"format": "notrecode.profile"` and `"version": 1`, or import the file with `notre profiles import`.',
       })
     const decoded = yield* decodeDocument({ file, raw: raw.value, schema: UserProfileFile, forbidden: [], hint: '' })
     if (decoded.name !== options.name)
@@ -885,7 +885,7 @@ const loadProfile = Effect.fn('runtime profile load')(function* (options: {
     return yield* invalidConfig({
       file: null,
       problem: `${JSON.stringify(selection.name)} is not a profile name`,
-      hint: 'Profile names are lower-case letters, digits and dashes (`mao profiles list` shows them).',
+      hint: 'Profile names are lower-case letters, digits and dashes (`notre profiles list` shows them).',
     })
   return yield* UserProfiles.resolve({
     name: selection.name,
@@ -906,11 +906,11 @@ const loadProfile = Effect.fn('runtime profile load')(function* (options: {
             hint:
               options.untrustedProject === undefined || options.untrustedProject === null
                 ? problem.hint
-                : `${options.untrustedProject} is not trusted, so its .notrecode/profiles are not read: \`mao trust\` loads them. ${problem.hint}`,
+                : `${options.untrustedProject} is not trusted, so its .notrecode/profiles are not read: \`notre trust\` loads them. ${problem.hint}`,
           }),
         ),
       // A composition problem already reads in a person's words: the boot keeps its message and hint, so a broken
-      // `use` reaches `mao doctor` and the CLI as one `config_invalid` failure with the same next step.
+      // `use` reaches `notre doctor` and the CLI as one `config_invalid` failure with the same next step.
       ProfileCycle: problem => Effect.fail(invalidConfig({ file: null, problem: problem.message, hint: problem.hint })),
       ProfileMissing: problem => Effect.fail(invalidConfig({ file: null, problem: problem.message, hint: problem.hint })),
       ProfileOverlayIncomplete: problem => Effect.fail(invalidConfig({ file: null, problem: problem.message, hint: problem.hint })),
@@ -946,7 +946,7 @@ const loadConfigLayers = Effect.fn('runtime config load')(function* (
     readonly store?: ConfigStoreShape
     /** A profile name this load must use (`--profile`); default `NOTRECODE_PROFILE`, then the configured choice. */
     readonly profile?: string | undefined
-    /** The recovery boot (`mao --safe`, `NOTRECODE_SAFE=1`): skip the user profile and the project document entirely. */
+    /** The recovery boot (`notre --safe`, `NOTRECODE_SAFE=1`): skip the user profile and the project document entirely. */
     readonly safe?: boolean
   } = {},
 ) {

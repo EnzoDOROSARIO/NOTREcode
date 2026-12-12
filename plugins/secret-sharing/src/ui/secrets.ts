@@ -199,8 +199,8 @@ const draftProblem = (draft: Draft, choice = ''): string => {
   if (!aliasPattern.test(draft.secret.trim())) return 'Name the secret by its alias, like DISCORD_TOKEN.'
   if (!draft.machine.trim().startsWith('did:key:'))
     return choice.startsWith('worker:')
-      ? `Paste the key of ${draft.label}: run mao federation id on ${draft.label} to print it.`
-      : 'Paste the machine key: run mao federation id on that machine to print it.'
+      ? `Paste the key of ${draft.label}: run notre federation id on ${draft.label} to print it.`
+      : 'Paste the machine key: run notre federation id on that machine to print it.'
   if (!scopePattern.test(draft.scope.trim())) return 'Pick the kind of run that may read it (bridge, fleet, agent).'
   return ''
 }
@@ -671,7 +671,7 @@ export const SecretsNoDeps = SecretsDef.make({
             : PanelParts.error(h, {
                 id: 'secrets-error',
                 message: model.error,
-                recovery: 'Check that secret sharing is enabled (mao plugins enable secret-sharing), then retry.',
+                recovery: 'Check that secret sharing is enabled (notre plugins enable secret-sharing), then retry.',
                 action: { label: 'Retry', onPress: SecretsMessage.ClickedRetry() },
               }),
         model.notice === '' ? [] : h.p.attr('id', 'secrets-notice').attr('role', 'status').class(panelClasses.note).children(model.notice),
@@ -693,7 +693,7 @@ export const SecretsNoDeps = SecretsDef.make({
             ? PanelParts.empty(h, {
                 icon: panelIcons.box,
                 title: 'No secrets yet',
-                text: 'Store one with mao secrets set, then share it with another of your machines here.',
+                text: 'Store one with notre secrets set, then share it with another of your machines here.',
                 marker: 'data-secrets-empty',
               })
             : h.ul

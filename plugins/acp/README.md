@@ -1,6 +1,6 @@
 # @maocode/acp
 
-`mao acp` serves maocode as an [Agent Client Protocol](https://agentclientprotocol.com/protocol/v1/overview) agent: Zed,
+`notre acp` serves maocode as an [Agent Client Protocol](https://agentclientprotocol.com/protocol/v1/overview) agent: Zed,
 Cursor, Goose and anything else that spawns an ACP agent as a subprocess talk to it over JSON-RPC 2.0 (one JSON object
 per line) on the process stdio. Sessions are maocode threads, prompts are ordinary `messages.send` + `agent.run` turns,
 and each tool-call permission request an editor shows is a `runs.approve` / `runs.reject` on the parked run.
@@ -10,26 +10,26 @@ ACP is a channel, like MCP: this plugin adds no business operation. Everything i
 ## Wiring
 
 ```json
-{ "agent_servers": { "maocode": { "type": "custom", "command": "mao", "args": ["acp"] } } }
+{ "agent_servers": { "maocode": { "type": "custom", "command": "notre", "args": ["acp"] } } }
 ```
 
 Run it from the project you want served (or set `NOTRECODE_PROJECT`): `session/new` only accepts a `cwd` equal to that
 project or inside it. Diagnostics go to stderr; stdout carries only JSON-RPC lines. Caller provenance, approval policy
-and credentials are the installation's own, the same as `mao -p`; stdio is spawned by your editor under your account.
+and credentials are the installation's own, the same as `notre -p`; stdio is spawned by your editor under your account.
 
 ## Wire mapping
 
-| ACP                                  | maocode                                                                                                                                                       |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `initialize`                         | `protocolVersion: 1`, `loadSession`, prompt capabilities (image/audio off, embedded context on), `session/list`                                               |
-| `session/new {cwd, mcpServers}`      | `threads.create {title: "ACP session", project}`; a foreign `cwd` is `-32602` naming the served project                                                       |
-| `session/load {sessionId}`           | `threads.get`, then `messages.list` page by page as `user_message_chunk` / `agent_message_chunk` / `tool_call` / `tool_call_update`                           |
-| `session/list {cwd?, cursor?}`       | `threads.list {project, cursor}` → `{sessions: [{sessionId, cwd, title, updatedAt}], nextCursor?}`                                                            |
-| `session/prompt {sessionId, prompt}` | `Text` parts, `resource_link` as `@<uri>`, embedded `resource` text; then `messages.send` + `agent.run {wait:false}`                                          |
-| `agent.events` deltas                | `agent_message_chunk` / `agent_thought_chunk`; `ToolCalled` → `tool_call` (`pending`), `ToolFinished` → `tool_call_update`                                    |
-| Run parked `waitingApproval`         | `session/request_permission` with `approve` (allow once) and `reject` (reject once); anything but `approve` is a rejection                                    |
-| `session/cancel {sessionId}`         | `agent.interrupt` on the session's active run; the prompt then answers `cancelled`                                                                            |
-| Turn end                             | `stop`, `max-steps`, `interrupted`, `rejected` → `end_turn`, `max_turn_requests`, `cancelled`, `end_turn`; a failed run is `-32603` with `mao runs show <id>` |
+| ACP                                  | maocode                                                                                                                                                         |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `initialize`                         | `protocolVersion: 1`, `loadSession`, prompt capabilities (image/audio off, embedded context on), `session/list`                                                 |
+| `session/new {cwd, mcpServers}`      | `threads.create {title: "ACP session", project}`; a foreign `cwd` is `-32602` naming the served project                                                         |
+| `session/load {sessionId}`           | `threads.get`, then `messages.list` page by page as `user_message_chunk` / `agent_message_chunk` / `tool_call` / `tool_call_update`                             |
+| `session/list {cwd?, cursor?}`       | `threads.list {project, cursor}` → `{sessions: [{sessionId, cwd, title, updatedAt}], nextCursor?}`                                                              |
+| `session/prompt {sessionId, prompt}` | `Text` parts, `resource_link` as `@<uri>`, embedded `resource` text; then `messages.send` + `agent.run {wait:false}`                                            |
+| `agent.events` deltas                | `agent_message_chunk` / `agent_thought_chunk`; `ToolCalled` → `tool_call` (`pending`), `ToolFinished` → `tool_call_update`                                      |
+| Run parked `waitingApproval`         | `session/request_permission` with `approve` (allow once) and `reject` (reject once); anything but `approve` is a rejection                                      |
+| `session/cancel {sessionId}`         | `agent.interrupt` on the session's active run; the prompt then answers `cancelled`                                                                              |
+| Turn end                             | `stop`, `max-steps`, `interrupted`, `rejected` → `end_turn`, `max_turn_requests`, `cancelled`, `end_turn`; a failed run is `-32603` with `notre runs show <id>` |
 
 Tool kinds map from the operation id: `fs.read`/`fs.list`/`fs.glob` → `read`, `fs.grep`/`*.search` → `search`,
 `fs.write`/`fs.edit`/`fs.patch` → `edit`, `shell.*`/`processes.*` → `execute`, `web.*` → `fetch`, everything else `other`.

@@ -150,7 +150,7 @@ const missingFor = (
   input: { readonly probe: Probed; readonly host: MicrovmHost; readonly options: MicrovmComputeOptions; readonly image: string | undefined },
 ) => {
   const probe = input.probe
-  const image = input.image === undefined ? ['an OCI image with mao (image)'] : []
+  const image = input.image === undefined ? ['an OCI image with notre (image)'] : []
   if (engine === 'firecracker')
     return [
       ...(probe.os !== null && probe.os !== 'Linux' ? ['Linux (Firecracker runs only on Linux with KVM)'] : []),
@@ -163,7 +163,7 @@ const missingFor = (
           ? []
           : [`the kernel image ${input.host.kernelImage}`]),
       ...(input.host.rootfsImage === undefined
-        ? ['rootfsImage (an ext4 rootfs with mao and the guest init)']
+        ? ['rootfsImage (an ext4 rootfs with notre and the guest init)']
         : probe.rootfsImage
           ? []
           : [`the rootfs image ${input.host.rootfsImage}`]),

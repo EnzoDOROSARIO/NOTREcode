@@ -30,8 +30,8 @@ describe('dev UI source map (V3)', () => {
     const stamped = UiSourceStamp.stamp({ code: fixture, file: 'apps/web/src/web/views/fixture.ts' })
     assert.isDefined(stamped)
     const lines = (stamped ?? '').split('\n')
-    assert.include(lines[3], "h.div.attr('data-mao-source', 'apps/web/src/web/views/fixture.ts:4').attr('data-mao-component', 'Fixture').children(")
-    assert.include(lines[5], "h.button.attr('data-mao-source', 'apps/web/src/web/views/fixture.ts:6')")
+    assert.include(lines[3], "h.div.attr('data-notre-source', 'apps/web/src/web/views/fixture.ts:4').attr('data-notre-component', 'Fixture').children(")
+    assert.include(lines[5], "h.button.attr('data-notre-source', 'apps/web/src/web/views/fixture.ts:6')")
     assert.strictEqual(lines[4], fixture.split('\n')[4], 'a comment is not code')
     assert.strictEqual(lines[6], fixture.split('\n')[6], '`h.divider` is no element tag')
     assert.strictEqual(lines.length, fixture.split('\n').length, 'lines never move, so the dev source map still holds')
@@ -50,8 +50,8 @@ describe('dev UI source map (V3)', () => {
     const stamped = (UiSourceStamp.stamp({ code, file: 'packages/x.kit.ts' }) ?? '').split('\n')
     assert.strictEqual(stamped[0], "const usage = 'h.div.class(x).children(h.span)'")
     assert.strictEqual(stamped[1], 'const other = "h.button.on(click)"')
-    assert.match(stamped[2] ?? '', /^const shown = `h\.p \$\{h\.span\.attr\('data-mao-source', 'packages\/x\.kit\.ts:3'\)\.class\(y\)\} h\.li`$/u)
-    assert.match(stamped[3] ?? '', /^const real = h\.div\.attr\('data-mao-source', 'packages\/x\.kit\.ts:4'\)\.class\(z\)$/u)
+    assert.match(stamped[2] ?? '', /^const shown = `h\.p \$\{h\.span\.attr\('data-notre-source', 'packages\/x\.kit\.ts:3'\)\.class\(y\)\} h\.li`$/u)
+    assert.match(stamped[3] ?? '', /^const real = h\.div\.attr\('data-notre-source', 'packages\/x\.kit\.ts:4'\)\.class\(z\)$/u)
   })
 
   it('names a view file’s builders after the component whose file imports it, as the dev server meets them', () => {
@@ -66,11 +66,11 @@ describe('dev UI source map (V3)', () => {
       "import { sendButton } from './send.ts'\nexport const composerView = (h) => h.form.children(sendButton(h))",
       `${repo}apps/web/src/web/views/composer-view.ts`,
     )
-    assert.include(view, "h.form.attr('data-mao-source', 'apps/web/src/web/views/composer-view.ts:2').attr('data-mao-component', 'Composer')")
+    assert.include(view, "h.form.attr('data-notre-source', 'apps/web/src/web/views/composer-view.ts:2').attr('data-notre-component', 'Composer')")
     const nested = run('export const sendButton = (h) => h.button', `${repo}apps/web/src/web/views/send.ts`)
-    assert.include(nested, "attr('data-mao-component', 'Composer')", 'a view the view imports belongs to the same component')
+    assert.include(nested, "attr('data-notre-component', 'Composer')", 'a view the view imports belongs to the same component')
     const lone = run('export const other = (h) => h.div', `${repo}apps/web/src/web/views/other.ts`)
-    assert.notInclude(lone, 'data-mao-component', 'a file no component imports names none')
+    assert.notInclude(lone, 'data-notre-component', 'a file no component imports names none')
   })
 
   it('runs in the dev server only, so a production build carries no source path', () => {
@@ -82,9 +82,9 @@ describe('dev UI source map (V3)', () => {
 
   it('resolves a DOM element to its file:line, its component chain and its part', () => {
     document.body.innerHTML = [
-      '<div data-mao-source="apps/web/src/web/shell/root.ts:40" data-mao-component="Shell">',
-      '  <form data-mao-source="apps/web/src/web/views/composer-view.ts:12" data-mao-component="Composer" data-part="composer">',
-      '    <button data-mao-source="apps/web/src/web/views/composer-view.ts:30" data-mao-component="Composer"><span id="label">Send</span></button>',
+      '<div data-notre-source="apps/web/src/web/shell/root.ts:40" data-notre-component="Shell">',
+      '  <form data-notre-source="apps/web/src/web/views/composer-view.ts:12" data-notre-component="Composer" data-part="composer">',
+      '    <button data-notre-source="apps/web/src/web/views/composer-view.ts:30" data-notre-component="Composer"><span id="label">Send</span></button>',
       '  </form>',
       '</div>',
     ].join('')

@@ -92,7 +92,7 @@ const failureOf = (run: HookRun) => run.failure ?? (run.timedOut ? 'timed out' :
 
 /** The refusal of a fail-closed hook that crashed: which hook, why, and the three ways out. */
 const failedClosed = (hook: ActiveHook, run: HookRun) =>
-  `hook ${hook.id} (${hook.source}) failed (${failureOf(run)}) and has onFailure: block, so the call is refused. Fix the hook command, set its onFailure to "continue", or mao hooks revoke ${hook.id}.`
+  `hook ${hook.id} (${hook.source}) failed (${failureOf(run)}) and has onFailure: block, so the call is refused. Fix the hook command, set its onFailure to "continue", or notre hooks revoke ${hook.id}.`
 
 /** What a `PreToolUse` hook decided, the history outcome it records, and why. */
 interface PreToolUseVerdict {
@@ -288,7 +288,7 @@ const userPromptSubmit = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray
               operationId: 'messages.send',
               reason: reason ?? 'blocked',
               by: `external-hooks/${hook.id}-prompt`,
-              hint: `The UserPromptSubmit hook ${hook.id} (${hook.source}) refused the message; change the message, or mao hooks revoke ${hook.id}.`,
+              hint: `The UserPromptSubmit hook ${hook.id} (${hook.source}) refused the message; change the message, or notre hooks revoke ${hook.id}.`,
             })
           const context = run.exitCode === 0 ? (output?.hookSpecificOutput?.additionalContext ?? (output === undefined ? run.stdout.trim() : '')) : ''
           // The input is the operation's own (erased at the registry); its parts are kept whole, only a text part is added.

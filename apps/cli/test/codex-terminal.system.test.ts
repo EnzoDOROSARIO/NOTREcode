@@ -24,7 +24,7 @@ const terminalWithCodex = (args: ReadonlyArray<string>, fixtureFlag: string) =>
       JSON.stringify({ approvals: { mode: 'ask' }, plugins: { builtin: { 'agent-runtimes': { enabled: true, config: { mcpGateway: false } } } } }),
     )
     const env = { HOME: dirs.home, NOTRECODE_HOME: dirs.home, NOTRECODE_SHARED_SERVER: 'off', PATH: `${bin}:${globalThis.process?.env.PATH ?? ''}` }
-    const terminal = yield* spawnPty({ args, cwd: dirs.project, env, pidFile: path.join(dirs.root, 'mao.pid') })
+    const terminal = yield* spawnPty({ args, cwd: dirs.project, env, pidFile: path.join(dirs.root, 'notre.pid') })
     const command = (words: ReadonlyArray<string>) =>
       spawner.spawn(ChildProcess.make(host.execPath, [cli, ...words], { cwd: dirs.project, env, extendEnv: true, stdin: 'ignore' }))
     return { terminal, command }
@@ -62,7 +62,7 @@ describe('Codex in a real terminal', () => {
         yield* terminal.type('/approve\n')
         yield* terminal.waitFor('decision:accept', 'the REPL printed the resumed Codex answer', '12 seconds')
         yield* eventually(
-          Effect.map(terminal.text(), text => (/mao [0-9a-f]{8} › /u.test(text.slice(text.indexOf('decision:accept'))) ? text : undefined)),
+          Effect.map(terminal.text(), text => (/notre [0-9a-f]{8} › /u.test(text.slice(text.indexOf('decision:accept'))) ? text : undefined)),
           'the REPL to return to the prompt after the approved turn',
           '12 seconds',
         )

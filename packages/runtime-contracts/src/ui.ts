@@ -169,7 +169,7 @@ const sources = [
     /**
      * The view state a frame keeps in the address bar, each panel under its own names (`{ view: ['table', 'graph'] }`):
      * each field's allowed words, the first its default, which a link leaves out. The page sends the values with
-     * `mao.init` and keeps the ones a `mao.url` asks for only when these words allow them.
+     * `notre.init` and keeps the ones a `notre.url` asks for only when these words allow them.
      */
     url: Schema.optionalKey(Schema.Record(PanelParam, Schema.NonEmptyArray(Schema.NonEmptyString))),
   }),
@@ -575,7 +575,7 @@ const CodeBlockAction = Schema.TaggedStruct('CodeBlockAction', {
 /**
  * One answer an `ApprovalView` offers in place of Approve and Reject: its words, and the page command (`page.*`) or
  * operation id it runs with `input`, whose `$runId` and `$threadId` are filled from the waiting run. `primary` draws it
- * as the card's main button (one at most), `quiet` as a plain secondary one. `cli` is the `mao` line a terminal prints
+ * as the card's main button (one at most), `quiet` as a plain secondary one. `cli` is the `notre` line a terminal prints
  * for it, filled the same way: a page command has no terminal spelling of its own.
  */
 const ApprovalAction = Schema.Struct({
@@ -584,7 +584,7 @@ const ApprovalAction = Schema.Struct({
   input: JsonObject,
   primary: Schema.optionalKey(Schema.Boolean),
   quiet: Schema.optionalKey(Schema.Boolean),
-  cli: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^mao /u))),
+  cli: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^notre /u))),
   /** What the press does next, in the person's words: the button's tooltip and its accessible description. */
   hint: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(120))),
   /**
@@ -852,7 +852,7 @@ export const UiContribution = Schema.Union([
    * it does, under its `section` (`thread`: about this thread, beside it; `commands`; `mcp`: MCP servers). It runs a page
    * command (`page.*`, as the palette runs one) or an operation whose input names the focused thread as `{threadId}`.
    * The REPL and the TUI run the operation (`run`, or `terminal` where `run` is a page command): words typed after the
-   * name are that operation's `mao` flags and arguments over the declared input, and `opens` names the answer's field
+   * name are that operation's `notre` flags and arguments over the declared input, and `opens` names the answer's field
    * holding the thread the terminal moves to (a fork, a handoff, a rewound conversation).
    */
   Schema.TaggedStruct('ComposerCommand', {
@@ -1017,7 +1017,7 @@ export const uiStatusItems = defineOperation({
   id: 'ui.statusItems',
   kind: 'query',
   description:
-    "The plugins' status items (`StatusItem` in `ui.contributions`) that have a text now, in declared order: each item's query read and its label filled, the words the web status bar draws. The TUI status line and `mao status` show these. Read-only.",
+    "The plugins' status items (`StatusItem` in `ui.contributions`) that have a text now, in declared order: each item's query read and its label filled, the words the web status bar draws. The TUI status line and `notre status` show these. Read-only.",
   input: Schema.Struct({}),
   output: Schema.Array(StatusItemText),
 })
@@ -1035,7 +1035,7 @@ export const uiContextCards = defineOperation({
   description:
     "The cards of a thread's context column (`ContextCard` in `ui.contributions`) that have something to say now: each card's query read for the thread, the ones that need you first (with why), then by rank, each with its one-line summary, what changed since you last read the thread, its rows and its actions. The web column, the phone's status strip and the TUI show these. Read-only.",
   input: Schema.Struct({
-    threadId: Schema.NonEmptyString.annotate({ description: 'Thread id, as `mao threads list` prints it.' }),
+    threadId: Schema.NonEmptyString.annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
     since: Schema.optionalKey(
       Schema.Number.annotate({ description: 'Epoch ms the viewer last read the thread (`threads.seen` `at`): what each card counts as new. Omit for none.' }),
     ),

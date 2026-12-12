@@ -3,7 +3,7 @@ import { Base64Url } from 'effect/encoding'
 import { ConfigExport, ConfigImportInvalid, configExportFormat, configExportVersion } from './contracts.ts'
 
 /** Share strings start with the document version, so a future format can be told apart before it is decoded. */
-const sharePrefix = `mao${configExportVersion}.`
+const sharePrefix = `notre${configExportVersion}.`
 
 const bytesOf = (stream: ReadableStream<Uint8Array>) =>
   Effect.promise(() => new Response(stream).arrayBuffer()).pipe(Effect.map(buffer => new Uint8Array(buffer)))
@@ -22,7 +22,7 @@ const gunzip = (bytes: Uint8Array) =>
 const importInvalid = (problem: string) =>
   new ConfigImportInvalid({
     message: problem,
-    hint: 'Pass the JSON `mao config export` printed, or its whole `mao1.` share string; re-export it if it was cut.',
+    hint: 'Pass the JSON `notre config export` printed, or its whole `notre1.` share string; re-export it if it was cut.',
   })
 
 /** `<prefix><base64url(gzip(json))>`: one line to paste into a chat or an issue. */
@@ -102,7 +102,7 @@ const secretAliases = (values: ReadonlyArray<Schema.Json>): ReadonlyArray<string
     .filter(alias => alias !== '')
     .sort()
 
-/** The shareable forms of an export: the versioned JSON document and its `mao1.` string. */
+/** The shareable forms of an export: the versioned JSON document and its `notre1.` string. */
 export class ConfigShare {
   static readonly prefix = sharePrefix
   static readonly encode = encodeShare

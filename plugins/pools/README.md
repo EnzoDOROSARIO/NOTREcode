@@ -12,8 +12,8 @@ Recorded CLI session: [`apps/cli/artifacts/pools-session.txt`](../../apps/cli/ar
 ## Operations
 
 Every operation except `pools.execute` and `pools.rank` is an agent tool and an MCP tool (`exposeTools`, with render
-specs), a generated `mao pools …` command and a web palette action. Every operation taking `pool` accepts the local id
-or the pool's resource id `mao://<coordinator key>/pool/<id>`; on a member's installation the call is forwarded to the
+specs), a generated `notre pools …` command and a web palette action. Every operation taking `pool` accepts the local id
+or the pool's resource id `notre://<coordinator key>/pool/<id>`; on a member's installation the call is forwarded to the
 coordinator through federation's `peers.call` and the answer comes back unchanged.
 
 | Operation                                         | Kind     | What                                                                                                                                                                                                                                                                                        |
@@ -33,7 +33,7 @@ coordinator through federation's `peers.call` and the answer comes back unchange
 | `pools.execute` (internal)                        | mutation | Coordinator → owner hop of `pools.use`; checks the lease signature, runs, signs the receipt.                                                                                                                                                                                                |
 | `pools.rank` (internal, matched by policy name)   | query    | `cheapest`, `least-loaded`, `owner-first`, `fair-share`; another plugin adds a policy with one matched `impl`.                                                                                                                                                                              |
 
-Config: `plugins.builtin.pools` — off by default (nothing is shared until someone asks: axiom 4); `mao plugins enable
+Config: `plugins.builtin.pools` — off by default (nothing is shared until someone asks: axiom 4); `notre plugins enable
 pools`. `config.rates` (`token` 1, `slotSecond` 1000), `config.boundedOperations` (`models.invoke`, `fleet.run`),
 `config.maxLeaseMs` (1 h), `config.grantTtlMs` (30 days), `config.idle.threshold` (setting `pools.idle.threshold`, 1: the load per core, and the
 owner's own runs, an `idle` pool stays below).
@@ -46,7 +46,7 @@ owner's own runs, an `idle` pool stays below).
    what it ran per lease (`pool_owner_usage`).
 2. **Across installations through federation's seam, not a second protocol.** Pool operations are on federation's peer
    allowlist (`allowPeerOperations`, resource kind `pool`, field `pool`); `pools.execute` under kind `pool-offer`, field
-   `offer`. A member offering to a remote pool mints `mao://<member>/pool-offer/<id>`, grants the coordinator's
+   `offer`. A member offering to a remote pool mints `notre://<member>/pool-offer/<id>`, grants the coordinator's
    participant `pools.execute` on it and hands the invitation over with the offer; the coordinator accepts it. A use then
    travels holder → coordinator (`pools.use`) → owner (`pools.execute`, as the coordinator's participant), and only the
    result and the receipt travel back. Credentials never move: the owner's account id is stripped from the coordinator's

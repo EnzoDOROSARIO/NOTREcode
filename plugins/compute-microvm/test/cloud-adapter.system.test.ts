@@ -23,7 +23,7 @@ import { makeTestCoordinator } from '@maocode/fleet/testing'
  *    verify from the backend that it is gone.
  *
  * The `msb` binary here is a scoped fixture (a shell script) that records every argv and plays the sandbox: the
- * `exec` it receives is the real launch wrapper, whose `$@` is the image's `/usr/local/bin/mao`, played by a shim that
+ * `exec` it receives is the real launch wrapper, whose `$@` is the image's `/usr/local/bin/notre`, played by a shim that
  * execs the real `@maocode/fleet/worker-main`. Nothing here proves the hosted API itself; see the README's proof gate.
  */
 
@@ -64,8 +64,8 @@ const msbFixture = (dir: Scratch) =>
     yield* fs.makeDirectory(bin, { recursive: true })
     yield* fs.makeDirectory(dir.state, { recursive: true })
     const workerMain = yield* path.fromFileUrl(new URL(import.meta.resolve('@maocode/fleet/worker-main')))
-    /** The image's `/usr/local/bin/mao`: `mao worker join <url> <flags>` on the real worker entry point. */
-    const shim = path.join(bin, 'mao')
+    /** The image's `/usr/local/bin/notre`: `notre worker join <url> <flags>` on the real worker entry point. */
+    const shim = path.join(bin, 'notre')
     yield* fs.writeFileString(
       shim,
       [
@@ -114,9 +114,9 @@ const msbFixture = (dir: Scratch) =>
         '    [ "$1" = -- ] && shift',
         '    if [ ! -f "$STATE/$name" ]; then echo "sandbox $name not found" >&2; exit 1; fi',
         '    printf \'%s\\n\' "$$" > "$STATE/$name.pid"',
-        // The image's own `/usr/local/bin/mao`, played by the shim: the wrapper runs unchanged, and its `$@` — the
+        // The image's own `/usr/local/bin/notre`, played by the shim: the wrapper runs unchanged, and its `$@` — the
         // argv the adapter passed — reaches the worker with the shim in place of the image's binary.
-        '    if [ "$5" = /usr/local/bin/mao ]; then',
+        '    if [ "$5" = /usr/local/bin/notre ]; then',
         '      script=$3',
         '      shift 5',
         `      exec /bin/sh -c "$script" sh '${shim}' "$@"`,
@@ -251,10 +251,10 @@ describe('compute-microvm managed backend (microvm-cloud)', () => {
       '2048M',
       pinnedImage,
     ])
-    // The image's own `mao`, the configured coordinator URL, and the worker flags — one shell reads the token on stdin.
+    // The image's own `notre`, the configured coordinator URL, and the worker flags — one shell reads the token on stdin.
     const exec = MicrovmCloudCli.exec({
       name,
-      command: ['/usr/local/bin/mao', 'worker', 'join', configuredUrl, '--id', 'vm-cloud-1', '--slots', '1'],
+      command: ['/usr/local/bin/notre', 'worker', 'join', configuredUrl, '--id', 'vm-cloud-1', '--slots', '1'],
     })
     assert.deepStrictEqual(exec, [
       'exec',
@@ -267,7 +267,7 @@ describe('compute-microvm managed backend (microvm-cloud)', () => {
       '-c',
       MicrovmCloudCli.launchWrapper,
       'sh',
-      '/usr/local/bin/mao',
+      '/usr/local/bin/notre',
       'worker',
       'join',
       configuredUrl,
@@ -338,10 +338,10 @@ describe('compute-microvm managed backend (microvm-cloud)', () => {
           )
           // The wrapper's own newlines split the record, so the launch is read from the log text, not one line.
           assert.include(log, 'argv: exec --remote --stream --no-tty maocode-vm-cloud-1 -- /bin/sh -c IFS= read -r token')
-          // The guest dials the configured URL, and the image's own `mao` runs the wrapper's argv verbatim.
+          // The guest dials the configured URL, and the image's own `notre` runs the wrapper's argv verbatim.
           assert.include(log, ` ${booted.coordinator.url} --id vm-cloud-1 `)
           assert.notInclude(log, 'enrollment.invalid')
-          assert.include(log, ' /usr/local/bin/mao worker join ')
+          assert.include(log, ' /usr/local/bin/notre worker join ')
           assert.notInclude(log, 'MSB_API_KEY')
           // Exactly this name, and no label-wide teardown.
           assert.isTrue(lines.some(line => line === 'argv: stop --remote --timeout 30 maocode-vm-cloud-1'))

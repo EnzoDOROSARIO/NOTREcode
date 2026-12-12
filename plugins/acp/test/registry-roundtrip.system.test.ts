@@ -69,7 +69,7 @@ const platformKey = (): string | undefined => {
 describe('acp registry entry', () => {
   // Spawns the real CLI, which boots every capability before it answers `initialize`: the boot dominates the run.
   it.live(
-    'the entry starts mao acp, and one prompt round-trips through the scripted model',
+    'the entry starts notre acp, and one prompt round-trips through the scripted model',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -143,10 +143,10 @@ describe('acp registry entry', () => {
                 const taken = yield* Queue.take(lines).pipe(Effect.timeoutOption(Duration.seconds(45)))
                 if (Option.isNone(taken))
                   return yield* Effect.flatMap(Ref.get(diagnostics), text =>
-                    Effect.die(new Error(`mao acp wrote no ACP frame within 45 seconds; stderr:\n${text}`)),
+                    Effect.die(new Error(`notre acp wrote no ACP frame within 45 seconds; stderr:\n${text}`)),
                   )
                 return yield* decodeFrame(taken.value).pipe(
-                  Effect.mapError(error => new Error(`mao acp answered with a line that is not an ACP frame (${error.message}): ${taken.value}`)),
+                  Effect.mapError(error => new Error(`notre acp answered with a line that is not an ACP frame (${error.message}): ${taken.value}`)),
                 )
               })
 

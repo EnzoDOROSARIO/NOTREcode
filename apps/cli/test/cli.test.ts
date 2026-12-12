@@ -110,8 +110,8 @@ describe.concurrent('op run', () => {
         assert.isFalse(result.success)
         assert.include(result.failure?.message ?? '', 'invalid input for threads.create')
         // The hint names the command a person types, then the schema for the JSON form (QA 2026-11-26, A17).
-        assert.include(result.failure?.hint ?? '', 'mao threads new --help')
-        assert.include(result.failure?.hint ?? '', 'mao ops describe threads.create')
+        assert.include(result.failure?.hint ?? '', 'notre threads new --help')
+        assert.include(result.failure?.hint ?? '', 'notre ops describe threads.create')
       }),
     20_000,
   )
@@ -177,7 +177,7 @@ describe.concurrent('threads', () => {
         const dirs = yield* scratch
         const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', 'nope'] })
         assert.isFalse(result.success)
-        assert.include(result.failure?.hint ?? '', 'mao threads list --all')
+        assert.include(result.failure?.hint ?? '', 'notre threads list --all')
       }),
     20_000,
   )
@@ -261,7 +261,7 @@ describe.concurrent('fleet and federation commands', () => {
         const fleet = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['fleet', 'enroll'] })
         assert.isFalse(fleet.success)
         assert.include(fleet.failure?.hint ?? '', 'fleet')
-        assert.include(fleet.failure?.hint ?? '', 'mao serve')
+        assert.include(fleet.failure?.hint ?? '', 'notre serve')
 
         const tests = yield* runCliIn({
           home: dirs.home,
@@ -299,16 +299,16 @@ describe.concurrent('fleet and federation commands', () => {
         const shared = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['share', thread, '--with', did ?? ''] })
         assert.isTrue(shared.success, shared.output)
         const invitation = shared.output.trim().split('\n')[0] ?? ''
-        assert.include(invitation, 'mao://')
+        assert.include(invitation, 'notre://')
         assert.include(invitation, did ?? '')
 
         const accepted = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['accept', invitation] })
         assert.isTrue(accepted.success, accepted.output)
-        assert.include(accepted.output, 'mao://')
+        assert.include(accepted.output, 'notre://')
 
         const remote = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'remote', 'list'] })
         assert.isTrue(remote.success, remote.output)
-        assert.include(remote.output, 'mao://')
+        assert.include(remote.output, 'notre://')
         assert.include(remote.output, 'http://127.0.0.1:7340')
       }),
     40_000,
@@ -324,7 +324,7 @@ describe('help', () => {
         // The model flag is the root command's, so the full tree is what carries its description.
         const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['--help', '--all'] })
         assert.isTrue(result.success, result.output)
-        assert.include(result.stdout, '`mao models list` shows the ids')
+        assert.include(result.stdout, '`notre models list` shows the ids')
         assert.notInclude(result.stdout, 'offline/default')
       }),
     30_000,

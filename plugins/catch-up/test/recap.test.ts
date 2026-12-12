@@ -71,7 +71,7 @@ describe('catchUp.recap', () => {
       yield* kernel.invoke(threadsPurge, { threads: [thread.id], confirm: true }).pipe(asAlice)
       const failed = yield* recap.pipe(Effect.flip)
       assert.strictEqual(failed._tag, 'CatchUpUnavailable')
-      assert.include(failed.hint, 'mao threads list')
+      assert.include(failed.hint, 'notre threads list')
     }).pipe(Effect.provide(database)),
   )
 

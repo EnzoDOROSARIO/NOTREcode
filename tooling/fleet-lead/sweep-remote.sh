@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # One pass: processes of this user whose args or cwd sit in ~/fleet/wt/<name>/ while no tmux session <name> is live, and
-# scratch `mao serve :<port>` servers orphaned longer than SWEEP_MIN seconds.
+# scratch `notre serve :<port>` servers orphaned longer than SWEEP_MIN seconds.
 #
-# A persistent installation is never reaped (2026-12-07: this pass killed mao-live on :7351 at 13:29, one hour after a
-# restart, because titleProcess retitles the live server to `mao serve :7351` and it matched). A `mao serve` is reaped
+# A persistent installation is never reaped (2026-12-07: this pass killed notre-live on :7351 at 13:29, one hour after a
+# restart, because titleProcess retitles the live server to `notre serve :7351` and it matched). A `notre serve` is reaped
 # only when its NOTRECODE_HOME sits under a scratch root: /tmp, $TMPDIR, a `.tmp/` folder or a `tmp-ci/` root
 # (SWEEP_SCRATCH), so the decision is an allowlist; an absent or unknown home is kept. SWEEP_KEEP (default 7351) is the
 # second guard: a persistent port is never reaped. SWEEP_DRY=1 prints the decision for the live process table and kills
@@ -73,7 +73,7 @@ while read -r pid ppid etime port; do
   esac
   if [ "$DRY" = 1 ]; then echo "$kind pid $pid port $port $reason"; continue; fi
   [ "$kind" = REAP ] && reap_list="$reap_list $pid"
-done < <(ps -Ao pid=,ppid=,etime=,command= | awk -v r="$reapers" 'index(r, " " $2 " ") && $4=="mao" && $5=="serve" && $6 ~ /^:[0-9]+$/ {print $1, $2, $3, $6}')
+done < <(ps -Ao pid=,ppid=,etime=,command= | awk -v r="$reapers" 'index(r, " " $2 " ") && $4=="notre" && $5=="serve" && $6 ~ /^:[0-9]+$/ {print $1, $2, $3, $6}')
 if [ -n "${reap_list// /}" ]; then
   kill $reap_list 2>/dev/null; sleep 3; kill -9 $reap_list 2>/dev/null
   echo "$(date +%T) stopped $(echo $reap_list | wc -w) orphaned scratch servers:$reap_list" >> "$HOME/fleet/logs/vibe-cleanup.log"

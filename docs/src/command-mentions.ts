@@ -7,7 +7,7 @@ interface CheckedPage {
   readonly markdown: string
 }
 
-/** A `mao …` mention in a page: the text as written, and the line it sits on. */
+/** A `notre …` mention in a page: the text as written, and the line it sits on. */
 interface Mention {
   readonly text: string
   readonly line: number
@@ -15,20 +15,20 @@ interface Mention {
 
 /**
  * The pages a person is onboarded through: the Overview, Start, the Guides and the plugin catalog. A package, plugin or
- * app README is developer documentation and uses shorthand (`mao plugins …`, `mao config …`) that is not a command.
+ * app README is developer documentation and uses shorthand (`notre plugins …`, `notre config …`) that is not a command.
  */
 const checked = (route: string) => route === '' || route.startsWith('start/') || route.startsWith('guides/') || route.startsWith('catalog/')
 
 /**
- * Pages whose `mao` lines name commands the registry does not publish: the plugin-author guide runs the `hello` plugin
- * it writes on the same page, so its `mao hello …` lines are the reader's plugin, not a built-in command.
+ * Pages whose `notre` lines name commands the registry does not publish: the plugin-author guide runs the `hello` plugin
+ * it writes on the same page, so its `notre hello …` lines are the reader's plugin, not a built-in command.
  */
 const installedByThePage = new Set(['docs/guide/plugin-author.md'])
 
 /** A fence whose lines are commands: a recording (`ansi`, `text`) shows output and is not run by anyone. */
 const shellFence = (info: string) => /^(?:sh|bash|shell|console|zsh)?$/u.test(info.trim())
 
-/** Every `mao …` mention: the inline code spans of the prose, and each command line of a shell block. */
+/** Every `notre …` mention: the inline code spans of the prose, and each command line of a shell block. */
 const mentions = (markdown: string): ReadonlyArray<Mention> => {
   const found: Array<Mention> = []
   let fenced: string | undefined
@@ -41,27 +41,27 @@ const mentions = (markdown: string): ReadonlyArray<Mention> => {
     if (fenced !== undefined) {
       if (!shellFence(fenced)) continue
       const command = line.replace(/^\s*\$\s+/u, '').trim()
-      if (/^mao(?:\s|$)/u.test(command)) found.push({ text: command, line: index + 1 })
+      if (/^notre(?:\s|$)/u.test(command)) found.push({ text: command, line: index + 1 })
       continue
     }
-    for (const match of line.matchAll(/`(mao(?:\s[^`\n]*)?)`/gu)) found.push({ text: match[1] ?? '', line: index + 1 })
+    for (const match of line.matchAll(/`(notre(?:\s[^`\n]*)?)`/gu)) found.push({ text: match[1] ?? '', line: index + 1 })
   }
   return found
 }
 
-/** The words after `mao`, or none for a placeholder (`mao <group> <command>`) or a flag (`mao -p "<prompt>"`). */
+/** The words after `notre`, or none for a placeholder (`notre <group> <command>`) or a flag (`notre -p "<prompt>"`). */
 const wordsOf = (text: string): ReadonlyArray<string> =>
   text
-    .replace(/^mao\s*/u, '')
+    .replace(/^notre\s*/u, '')
     .trim()
     .split(/\s+/u)
     .filter(Boolean)
 
-/** `mao <a> <b>`: what the message names. */
-const named = (words: ReadonlyArray<string>) => `mao ${words.slice(0, 2).join(' ')}`
+/** `notre <a> <b>`: what the message names. */
+const named = (words: ReadonlyArray<string>) => `notre ${words.slice(0, 2).join(' ')}`
 
 /**
- * Every `mao …` mention on the pages a person is onboarded through must name a command the registry publishes: the same
+ * Every `notre …` mention on the pages a person is onboarded through must name a command the registry publishes: the same
  * command table `docs/reference/commands.md` is built from, generated commands included. A page that tells someone to run
  * a command nobody has is a dead end, and this is what makes it fail before it ships.
  */

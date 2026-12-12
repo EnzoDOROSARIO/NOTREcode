@@ -2,7 +2,7 @@ import { DeviceCredentials, type PairingLink, PairingLinks } from '@maocode/rela
 import { Option, Schema } from 'effect'
 
 /**
- * What the pairing page (`pair-page.ts`) and the entry share: the link a phone opens from `mao pair`, the device
+ * What the pairing page (`pair-page.ts`) and the entry share: the link a phone opens from `notre pair`, the device
  * credentials it keeps in `localStorage`, and the way into the app afterwards. The link's fields live in the URL
  * fragment, so the server that hosts this page never sees them.
  */

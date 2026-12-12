@@ -96,7 +96,7 @@ const placedWorkspaceOperations: ReadonlyArray<string> = [
  * command that lists the workers rather than a flag that does not exist.
  */
 const placementRefusalHint = (placement: { readonly workerId: string }) =>
-  `Run it on ${placement.workerId} itself, or ask this installation's owner to release the placement and run it here: the workspace stays held by ${placement.workerId} until then (\`mao fleet workers\` lists the workers). A placed workspace only answers ${placedWorkspaceOperations.join(', ')}.`
+  `Run it on ${placement.workerId} itself, or ask this installation's owner to release the placement and run it here: the workspace stays held by ${placement.workerId} until then (\`notre fleet workers\` lists the workers). A placed workspace only answers ${placedWorkspaceOperations.join(', ')}.`
 
 /** A worker-side failure, as the kernel error a caller can act on: a refusal, or a worker that is not there. */
 const asDenied = (operation: string, error: WorkspaceRefusal | WorkerUnavailable | LeaseExpired) =>
@@ -138,7 +138,7 @@ const decodedOutput = <O>(schema: Schema.Codec<O, unknown>, output: unknown) =>
           operationId: 'workspace operation',
           reason: `the worker answered output its own Schema rejects: ${error.message}`,
           by: 'fleet workspace placement',
-          hint: 'Upgrade the worker (mao upgrade) so both sides run the same operation versions, then retry.',
+          hint: 'Upgrade the worker (notre upgrade) so both sides run the same operation versions, then retry.',
         }),
     ),
   )

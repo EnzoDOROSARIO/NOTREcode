@@ -14,7 +14,7 @@ import {
 } from './contracts.ts'
 
 /**
- * One trigger as prose, for the commands that change exactly one (`mao triggers enable`, `disable`): the state word
+ * One trigger as prose, for the commands that change exactly one (`notre triggers enable`, `disable`): the state word
  * first, because that is what the command did, then what the trigger watches.
  */
 const triggerLine = '{enabled|yes:on}{enabled|no:off} {id} · {source.type} · {summary} · {fires} fire{fires|map:1=,*=s} · {name}'
@@ -23,9 +23,9 @@ const triggerLine = '{enabled|yes:on}{enabled|no:off} {id} · {source.type} · {
 const fireLine = '{outcome} · {triggerId} · {reason}'
 
 /**
- * The triggers offered as tools, with how `mao triggers …` (and the TUI and web palette) show them. `wake.me` is
- * `mao wake <thread> on …` (hand-written: its source word and target are positional); `triggers.remove` is the generated
- * `mao triggers remove <id> --yes`, with `mao triggers delete` as its unlisted alias (the word a person reaches for).
+ * The triggers offered as tools, with how `notre triggers …` (and the TUI and web palette) show them. `wake.me` is
+ * `notre wake <thread> on …` (hand-written: its source word and target are positional); `triggers.remove` is the generated
+ * `notre triggers remove <id> --yes`, with `notre triggers delete` as its unlisted alias (the word a person reaches for).
  *
  * The lists are `Table` specs: the CLI pads the columns to the terminal it has, the palette draws the same rows as a
  * table, and an id or a trigger's type is never the column a narrow terminal shortens. Ages stay out of these templates
@@ -46,7 +46,7 @@ export const triggerExposures: ReadonlyArray<Exposure> = [
         { label: 'FIRES', value: '{fires}' },
         { label: 'WHAT FIRES IT', value: '{summary}' },
       ],
-      empty: 'no triggers yet; next: mao wake <thread> on timer 30m',
+      empty: 'no triggers yet; next: notre wake <thread> on timer 30m',
     },
   },
   // The whole definition, source config included: pretty JSON is its rendering.
@@ -63,7 +63,7 @@ export const triggerExposures: ReadonlyArray<Exposure> = [
         { label: 'TRIGGER', value: '{triggerId}' },
         { label: 'WHY', value: '{reason}' },
       ],
-      empty: 'nothing has fired yet; next: mao triggers fire {@input.id|default:<id>} --dry-run',
+      empty: 'nothing has fired yet; next: notre triggers fire {@input.id|default:<id>} --dry-run',
     },
   },
   {
@@ -91,7 +91,7 @@ export const triggerExposures: ReadonlyArray<Exposure> = [
     cli: { capabilities: [], path: ['triggers', 'remove'], aliases: [['triggers', 'delete']] },
     render: {
       _tag: 'Text',
-      lines: ['removed {id} · {source.type} · {summary}; its history stays (mao triggers history {id}).'],
+      lines: ['removed {id} · {source.type} · {summary}; its history stays (notre triggers history {id}).'],
     },
   },
 ]

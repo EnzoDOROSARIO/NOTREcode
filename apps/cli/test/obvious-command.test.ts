@@ -36,7 +36,7 @@ describe('a mistyped command', () => {
   })
 })
 
-describe('mao refuses an obvious command typo before booting', () => {
+describe('notre refuses an obvious command typo before booting', () => {
   live(
     'prints the suggestion and exits 2, writing neither a thread nor anything into the home',
     () =>
@@ -47,12 +47,12 @@ describe('mao refuses an obvious command typo before booting', () => {
         const result = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['seerve'], terminal: true })
         assert.strictEqual(result.exitCode, 2)
         assert.include(result.stderr, 'unknown command "seerve"')
-        assert.include(result.stderr, 'Did you mean mao serve?')
-        assert.include(result.stderr, 'mao -p "seerve"', 'the hint names the headless form')
-        assert.include(result.stderr, 'mao chat "seerve"', 'the hint names the thread form')
+        assert.include(result.stderr, 'Did you mean notre serve?')
+        assert.include(result.stderr, 'notre -p "seerve"', 'the hint names the headless form')
+        assert.include(result.stderr, 'notre chat "seerve"', 'the hint names the thread form')
         // Booted no runtime: no manifest cache, SQLite, plugin directory or thread was written.
         assert.deepStrictEqual(yield* fs.readDirectory(dirs.home), before)
-        yield* recordOutput({ name: 'unknown-command', command: 'mao seerve', text: result.output, replace: [] })
+        yield* recordOutput({ name: 'unknown-command', command: 'notre seerve', text: result.output, replace: [] })
       }),
     10_000,
   )
@@ -65,7 +65,7 @@ describe('mao refuses an obvious command typo before booting', () => {
         const result = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['threds', 'list'], terminal: true })
         assert.strictEqual(result.exitCode, 2)
         assert.include(result.stderr, 'unknown command "threds"')
-        assert.include(result.stderr, 'Did you mean mao threads?')
+        assert.include(result.stderr, 'Did you mean notre threads?')
       }),
     10_000,
   )
@@ -80,7 +80,7 @@ describe('mao refuses an obvious command typo before booting', () => {
         const words = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['hello', 'greet', 'Ada'], terminal: true })
         assert.strictEqual(words.exitCode, 2)
         assert.include(words.stderr, 'unknown command "hello"')
-        assert.include(words.stderr, 'mao plugins list', 'the hint says how a plugin command appears')
+        assert.include(words.stderr, 'notre plugins list', 'the hint says how a plugin command appears')
         // --help asks for that command's help: the root's help is not an answer.
         const help = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['hello', '--help'], terminal: true })
         assert.strictEqual(help.exitCode, 2)
@@ -103,7 +103,7 @@ describe('mao refuses an obvious command typo before booting', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        // `mao context <threadId>`: the root word names the command, so the word after it is that command's argument.
+        // `notre context <threadId>`: the root word names the command, so the word after it is that command's argument.
         const result = yield* runMainIn({
           home: dirs.home,
           project: dirs.project,

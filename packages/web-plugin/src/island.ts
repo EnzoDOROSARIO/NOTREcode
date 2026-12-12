@@ -53,7 +53,7 @@ export const IslandEvents = UiSchema.TaggedEnum({
    */
   SendableChanged: { count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) },
   /**
-   * An item of a new thread's composer holds a thread setting (`key`, as `mao config set --thread` writes it) the thread
+   * An item of a new thread's composer holds a thread setting (`key`, as `notre config set --thread` writes it) the thread
    * takes when its first message creates it, before that message's turn runs; `null` drops the draft. A thread that
    * exists writes its settings itself.
    */

@@ -46,19 +46,19 @@ it.live(
         yield* fs.makeDirectory(path.dirname(path.join(plugin, name)), { recursive: true })
         yield* fs.writeFileString(path.join(plugin, name), text)
       }
-      const mao = (dirs: typeof source, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
-      const installed = yield* mao(source, ['plugins', 'install', plugin, '--yes'])
+      const notre = (dirs: typeof source, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+      const installed = yield* notre(source, ['plugins', 'install', plugin, '--yes'])
       assert.isTrue(installed.success, installed.output)
-      assert.isTrue((yield* mao(source, ['plugins', 'configure', 'trophy', '{"label":"gold"}'])).success)
+      assert.isTrue((yield* notre(source, ['plugins', 'configure', 'trophy', '{"label":"gold"}'])).success)
       const file = path.join(source.root, 'setup.json')
-      assert.isTrue((yield* mao(source, ['config', 'export', '--out', file])).success)
+      assert.isTrue((yield* notre(source, ['config', 'export', '--out', file])).success)
 
-      const preview = yield* mao(target, ['config', 'import', file, '--install'])
+      const preview = yield* notre(target, ['config', 'import', file, '--install'])
       assert.isTrue(preview.success, preview.output)
       assert.include(preview.stdout, `install trophy 1.0.0 from ${plugin}`)
-      assert.notInclude((yield* mao(target, ['plugins', 'list'])).stdout, 'trophy', 'a preview installs nothing')
+      assert.notInclude((yield* notre(target, ['plugins', 'list'])).stdout, 'trophy', 'a preview installs nothing')
 
-      const applied = yield* mao(target, ['config', 'import', file, '--install', '--apply', '--yes'])
+      const applied = yield* notre(target, ['config', 'import', file, '--install', '--apply', '--yes'])
       assert.isTrue(applied.success, applied.output)
       assert.match(applied.stdout, /installed trophy 1\.0\.0 \(sha256-[0-9a-f]+\)/)
       assert.include(applied.stdout, 'set    trophy.config')
@@ -67,7 +67,7 @@ it.live(
 
       yield* recordOutput({
         name: 'config-import-install',
-        command: 'mao config import <tmp>/setup.json --install && mao config import <tmp>/setup.json --install --apply --yes',
+        command: 'notre config import <tmp>/setup.json --install && notre config import <tmp>/setup.json --install --apply --yes',
         text: `${preview.output}${applied.output}`,
         replace: [[source.root, '<tmp>']],
       })

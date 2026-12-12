@@ -568,7 +568,7 @@ const cli = (fleet: PilotFleet, args: ReadonlyArray<string>) =>
     const path = yield* Path.Path
     const entry = yield* path.fromFileUrl(new URL('apps/cli/src/main.ts', repository))
     const answer = yield* runProcess([process.execPath, entry, ...args], { cwd: fleet.project, env: pilotEnv(fleet) })
-    if (answer.exitCode !== 0) return yield* Effect.die(new Error(`mao ${args.join(' ')} exited ${answer.exitCode}: ${answer.stderr}`))
+    if (answer.exitCode !== 0) return yield* Effect.die(new Error(`notre ${args.join(' ')} exited ${answer.exitCode}: ${answer.stderr}`))
     return answer
   })
 
@@ -633,7 +633,7 @@ const scratchFleet = () =>
     return { root, home, project, origin, bin, landing, base } satisfies PilotFleet
   })
 
-/** The queue's pump belongs to a long-lived runtime: `mao serve` on the scratch home is what picks a queued entry up. */
+/** The queue's pump belongs to a long-lived runtime: `notre serve` on the scratch home is what picks a queued entry up. */
 const startServe = (fleet: PilotFleet) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
@@ -662,7 +662,7 @@ const startServe = (fleet: PilotFleet) =>
         const line = yield* Queue.take(lines)
         if (line.startsWith('http://')) return line
       }
-      return yield* Effect.die(new Error('mao serve printed no URL'))
+      return yield* Effect.die(new Error('notre serve printed no URL'))
     })
     return ready
   })

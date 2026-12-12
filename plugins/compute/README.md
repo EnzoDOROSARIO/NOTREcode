@@ -25,7 +25,7 @@ Answers `MUST` VT17 / L8 / L9 in [plans/14-gap-audit.md](../../plans/14-gap-audi
 | `compute.adapter.forkBatch` | mutation | Optional adapter seam (internal, capability `fork-batch`): make every copy of one `compute.fork` in a single engine call before their durable runs; each copy's `compute.adapter.fork` then finds its machine. Best effort: a failure only means each copy forks on its own.   |
 
 The six user-facing operations are exposed on every channel through `exposeTools` (applied only while the mcp plugin's
-`tools.exposed` is loaded) with render specs: agent tool, MCP tool, generated `mao compute …` commands (the hand-written
+`tools.exposed` is loaded) with render specs: agent tool, MCP tool, generated `notre compute …` commands (the hand-written
 ones in `src/cli/compute.ts` print the same render specs), and web palette actions. `compute.release` is
 marked `destructive`. The adapter seams are `Internal` exposures: the token never reaches a tool caller.
 
@@ -41,7 +41,7 @@ marked `destructive`. The adapter seams are `Internal` exposures: the token neve
    (`fleet.enroll { workerId }` → `compute.adapter.start` → `fleet.awaitWorker`). A crash after `create` resumes on boot
    recovery without creating the machine again; `enroll` restarts the worker with a fresh token unless the worker is
    already connected. The kind sets `compensateOn: ['failed', 'cancelled']`: a failed or cancelled provisioning
-   destroys what it created. `mao runs timeline compute-provision-<id>` shows the steps.
+   destroys what it created. `notre runs timeline compute-provision-<id>` shows the steps.
 3. **Enrollment** — `fleet.enroll { workerId }` issues a token bound to the machine id and spent by its first join.
    The token is never stored (not in `compute_machines`, not in the journal: `enroll` journals only `{ workerId }`),
    travels as `Redacted`, and each adapter hands it over out of band: `NOTRECODE_ENROLLMENT_TOKEN` in the worker's
@@ -95,8 +95,8 @@ a local shell.
 }
 ```
 
-`local` is on whenever compute is; the others need their own `enabled`. CLI: `mao compute providers | provision |
-list | show | release` against `mao serve` ([recorded session](../../apps/cli/artifacts/compute-session.txt)).
+`local` is on whenever compute is; the others need their own `enabled`. CLI: `notre compute providers | provision |
+list | show | release` against `notre serve` ([recorded session](../../apps/cli/artifacts/compute-session.txt)).
 
 ## Design decisions
 
@@ -145,7 +145,7 @@ list | show | release` against `mao serve` ([recorded session](../../apps/cli/ar
    real check needs `NOTRECODE_VERIFY_SPEND=1` and a token. A hosted boat.dev client, a real Firecracker run (CP6) and other clouds (EC2, Fly) are
    not written ([plans/17](../../plans/17-verification-debt.md) CP3).
 2. **Images and bootstrap** are the operator's, except Firecracker rootfs images (`compute.microvm.image.build`): the
-   docker or OCI image or the ssh host must already have `mao` (or Node plus the fleet package); `installCommand` is a
+   docker or OCI image or the ssh host must already have `notre` (or Node plus the fleet package); `installCommand` is a
    hook, not a managed bootstrap.
 3. **Cost is a flat rate** per provider (or per ssh host), not a provider bill.
 4. **No web UI yet**: the palette actions are generated; dedicated panels are listed in the wave report.

@@ -119,7 +119,7 @@ const makeSkills = (options: SkillsOptions) =>
       new SkillNotFound({
         name,
         message: `no skill named ${name}`,
-        hint: 'skills.list (mao skills list) shows the skills; install one with a pack (mao packs install <directory>).',
+        hint: 'skills.list (notre skills list) shows the skills; install one with a pack (notre packs install <directory>).',
       })
 
     const list = (input: { readonly query?: string | undefined }) =>

@@ -52,12 +52,12 @@ describe('the fleet screen', () => {
           capabilities: ['models', 'agent-loop'],
           scripted: [{ text: ['Ready.'] }],
           platform,
-          // What `mao serve` hosts when `fleet.enabled` is on: the coordinator listens on a free loopback port.
+          // What `notre serve` hosts when `fleet.enabled` is on: the coordinator listens on a free loopback port.
           plugins: [hostedTestFleetPlugin({})],
         })
         yield* Effect.addFinalizer(() => connection.close)
 
-        // The token a person would run `mao worker join` with: the same operation, on the same coordinator.
+        // The token a person would run `notre worker join` with: the same operation, on the same coordinator.
         // SAFETY: `fleet.enroll` answers `{ url, token, expiresInMs }`; this test reads the two a worker dials with.
         const enrollment = (yield* connection.invokeEncoded('fleet.enroll', {})) as { readonly url: string; readonly token: string }
         const fs = yield* FileSystem.FileSystem

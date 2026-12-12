@@ -48,7 +48,7 @@ export interface DeviceLoginWaitingNotice {
  * The copyable step, in the owner's words: the command runs on the machine that is waiting and is the only place the page
  * and the code can be read. The receipt names which login it is, so two of them are never confused.
  */
-const ownerCommand = (notice: Pick<DeviceLoginWaitingNotice, 'account'>): string => `mao accounts login ${notice.account}`
+const ownerCommand = (notice: Pick<DeviceLoginWaitingNotice, 'account'>): string => `notre accounts login ${notice.account}`
 
 /**
  * One neutral event, published as the ai-accounts producer: a center stores it if one is loaded, and nothing happens when

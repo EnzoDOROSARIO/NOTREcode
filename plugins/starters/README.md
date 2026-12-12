@@ -50,5 +50,5 @@ The web shell draws the rows above the composer of an empty thread, as a lazy is
 so the page carries neither the operation's contract nor a row until an empty thread exists. It does not draw them while
 the first-run card is on screen: the empty page keeps to one prompt at a time (VISION §2.13). The terminal draws the same
 three rows above the composer and takes `Ctrl+1`..`Ctrl+3`, or a click, to fill it. The operation is also a
-`mao starters` command, an MCP tool and a palette action, from the one exposure declaration
+`notre starters` command, an MCP tool and a palette action, from the one exposure declaration
 ([src/exposures.ts](src/exposures.ts)).

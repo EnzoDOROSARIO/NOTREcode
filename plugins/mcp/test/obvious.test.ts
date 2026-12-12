@@ -6,7 +6,7 @@ import { services } from './harness.ts'
 /**
  * What an agent reads when an MCP tool fails (finding 8): every error result carries the cause and a `next: <hint>` line,
  * and an unknown `tools.call` id gets the closest exposed ids. Driven over a real stdio handshake against a real kernel
- * (`fixtures/obvious-server.ts`), the same `layerStdio` path `mao mcp serve` runs.
+ * (`fixtures/obvious-server.ts`), the same `layerStdio` path `notre mcp serve` runs.
  */
 
 const repository = Effect.map(Path.Path, path => path.resolve(import.meta.dirname, '..', '..', '..'))
@@ -89,7 +89,7 @@ describe('MCP errors guide the agent', () => {
         const failed = yield* client.call('obvious.fail', { note: 'nope' })
         assert.isTrue(failed.isError)
         assert.include(failed.text, 'obvious.fail failed: NoteMissing (note nope)')
-        assert.include(failed.text, 'Add the note first: `mao tool obvious.add note=<text>`.')
+        assert.include(failed.text, 'Add the note first: `notre tool obvious.add note=<text>`.')
         assert.match(failed.text, /\nnext: Add the note first/u)
         assert.notInclude(failed.text, '"_tag"')
         const invalid = yield* client.call('obvious.fail', {})

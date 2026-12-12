@@ -74,7 +74,7 @@ describe('page and diagram cards on Effect UI', () => {
       const page = html.querySelector('iframe')?.getAttribute('srcdoc') ?? ''
       // The frame is its own document: the page's theme tokens are injected, or system colours stand in for them, so a
       // card never draws a white page with black text inside a dark transcript.
-      for (const token of ['--mao-color-bg', '--mao-color-fg', '--mao-color-border', '--mao-color-accent'])
+      for (const token of ['--notre-color-bg', '--notre-color-fg', '--notre-color-border', '--notre-color-accent'])
         assert.include(page, `${token}:`, `the page document declares ${token}`)
       assert.include(page, ':where(body)', "default colours sit under :where() so the page's own CSS wins")
       // Expand is a person's click, and the expanded frame is the same sandboxed, no-network document.

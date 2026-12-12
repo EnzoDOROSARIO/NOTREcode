@@ -59,7 +59,7 @@ describe('composer commands a terminal runs', () => {
     assert.isTrue(Result.isFailure(missing))
     if (Result.isFailure(missing)) {
       assert.strictEqual(missing.failure._tag, 'ComposerOpensMissing')
-      assert.include(missing.failure.hint, 'mao threads list')
+      assert.include(missing.failure.hint, 'notre threads list')
     }
     const [plain] = ComposerCommands.read([compact])
     if (plain !== undefined) assert.deepStrictEqual(ComposerCommands.opened(plain, { compacted: true }), Result.succeed(undefined))

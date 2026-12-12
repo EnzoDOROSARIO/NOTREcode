@@ -36,14 +36,14 @@ export default definePlugin({
 `
 
 /**
- * plans/17 T8: `mao serve` watches a plugin directory and rewrites the generated-command manifest on every generation, so
- * an operation a `*.plugin.ts` gains is a command for the *next* `mao` — another process on the same home, which boots
+ * plans/17 T8: `notre serve` watches a plugin directory and rewrites the generated-command manifest on every generation, so
+ * an operation a `*.plugin.ts` gains is a command for the *next* `notre` — another process on the same home, which boots
  * nothing to name it. The signal is the manifest file, never a timer: the test watches it and reads it through the same
  * inspection the pre-parse guard reads (`exposedManifest.inspect`: current key, and the operations on disk).
  */
 describe('a hot-added operation reaches another process without a boot', () => {
   it.live(
-    'mao serve writes the manifest for the new generation, and a separate mao helps and completes the command from it',
+    'notre serve writes the manifest for the new generation, and a separate notre helps and completes the command from it',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -64,7 +64,7 @@ describe('a hot-added operation reaches another process without a boot', () => {
         const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NOTRECODE_SHARED_SERVER: 'off', NOTRECODE_SECRET_T: 'token' }
         const asThisHome = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))))
 
-        // What the next `mao` will read: a manifest whose key matches this installation now, listing the new operation.
+        // What the next `notre` will read: a manifest whose key matches this installation now, listing the new operation.
         const current = Effect.gen(function* () {
           const inspected = yield* exposedManifest.inspect
           return inspected.fresh && inspected.operations.some(operation => operation.operation === 'greeter.greet')
@@ -132,26 +132,26 @@ describe('a hot-added operation reaches another process without a boot', () => {
             .readFileString(path.join(home, 'data', 'plugin-history', 'history.json'))
             .pipe(Effect.orElseSucceed(() => 'no plugin history on disk'))
           assert.fail(
-            `mao serve wrote no current manifest for the new generation.\ncache/cli-commands: ${contents.join('; ') || 'empty'}\nwatch events: ${(yield* Ref.get(events)).join(' ')}\nplugin history: ${history}\nserve stderr:\n${(yield* Ref.get(said)).join('\n')}`,
+            `notre serve wrote no current manifest for the new generation.\ncache/cli-commands: ${contents.join('; ') || 'empty'}\nwatch events: ${(yield* Ref.get(events)).join(' ')}\nplugin history: ${history}\nserve stderr:\n${(yield* Ref.get(said)).join('\n')}`,
           )
         }
 
-        const mao = (args: ReadonlyArray<string>) =>
+        const notre = (args: ReadonlyArray<string>) =>
           runChild({ command: process.execPath, args: [entry, ...args], cwd: home, env: { ...env, NOTRECODE_BOOT_TRACE: '1' } })
 
         // Another process, and it boots nothing: the boot table holds no plugin row, so no runtime set up.
-        const all = yield* mao(['--help', '--all'])
+        const all = yield* notre(['--help', '--all'])
         assert.strictEqual(all.exitCode, 0, all.stderr)
         assert.match(all.stdout, /GENERATED \(exposed operations\):[\s\S]*\bgreeter\b/u, 'the hot-added group is in the tree')
         assert.notInclude(all.stderr, 'plugin setup', 'help booted no runtime: the manifest on disk was current')
 
-        const helped = yield* mao(['greeter', 'greet', '--help'])
+        const helped = yield* notre(['greeter', 'greet', '--help'])
         assert.strictEqual(helped.exitCode, 0, helped.stderr)
         assert.include(helped.stdout, '--name string')
         assert.include(helped.stdout, 'Who to greet.')
         assert.notInclude(helped.stderr, 'plugin setup')
 
-        const completed = yield* mao(['__complete', '--', 'greeter', ''])
+        const completed = yield* notre(['__complete', '--', 'greeter', ''])
         assert.strictEqual(completed.exitCode, 0, completed.stderr)
         // The word, then the letter this installation derives for it (`greet` → `g`): both parse.
         assert.include(
@@ -160,7 +160,7 @@ describe('a hot-added operation reaches another process without a boot', () => {
         )
         assert.notInclude(completed.stderr, 'plugin setup', 'completion read the current manifest instead of rebuilding one')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // A `mao serve` from source (~1 s), a file-watch reload, three short CLI runs (each ~1 s), and room for the saves a
+    // A `notre serve` from source (~1 s), a file-watch reload, three short CLI runs (each ~1 s), and room for the saves a
     // watcher armed late needs.
     90_000,
   )

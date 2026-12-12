@@ -9,7 +9,7 @@ import { writeRecording } from './scrub.ts'
 const root = new URL('../../../', import.meta.url)
 
 /**
- * `mao acp` end to end: the real CLI as an ACP agent on a pipe, driven by the official ACP client so every wire shape is
+ * `notre acp` end to end: the real CLI as an ACP agent on a pipe, driven by the official ACP client so every wire shape is
  * checked against the upstream zod schemas. The turn itself is the scripted model, so the test spends no tokens. One
  * child serves the whole test (spawning the CLI boots every capability, and AGENTS.md shares spawned processes).
  */
@@ -23,8 +23,8 @@ const turns = [
   { match: 'cancel me', toolCalls: [{ name: 'shell_run', params: { command: 'echo x' } }] },
 ]
 
-/** `mao …` as a real process: the runs check reads the installation the ACP child wrote to. */
-const mao = (options: { readonly args: ReadonlyArray<string>; readonly script: string; readonly cwd: string; readonly env: Record<string, string> }) =>
+/** `notre …` as a real process: the runs check reads the installation the ACP child wrote to. */
+const notre = (options: { readonly args: ReadonlyArray<string>; readonly script: string; readonly cwd: string; readonly env: Record<string, string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const child = yield* spawner.spawn(
@@ -66,7 +66,7 @@ interface Collected {
 
 const RunsList = Schema.Array(Schema.Struct({ runId: Schema.String, threadId: Schema.NullOr(Schema.String), state: Schema.String }))
 
-describe('mao acp', () => {
+describe('notre acp', () => {
   it.live(
     'serves ACP v1 over stdio: initialize, approve, reject, cancel, list, load and a foreign cwd refusal',
     () =>
@@ -226,18 +226,18 @@ describe('mao acp', () => {
                 (error: unknown) => error,
               )
               if (!(refused instanceof acp.RequestError)) assert.fail(`session/new with a foreign cwd must fail with a RequestError, not ${String(refused)}`)
-              assert.include(refused.message, 'mao acp')
+              assert.include(refused.message, 'notre acp')
 
               return { approved, rejected, cancelled }
             }
 
             const sessions = yield* Effect.tryPromise({
               try: () => app.connectWith(acp.ndJsonStream(writable, readable), run),
-              catch: (error: unknown) => new Error(`${error instanceof Error ? error.message : String(error)}\nmao acp stderr:\n${diagnostics}`),
+              catch: (error: unknown) => new Error(`${error instanceof Error ? error.message : String(error)}\nnotre acp stderr:\n${diagnostics}`),
             })
 
             // The cancelled session left a `cancelled` run behind: a second process reads the same installation's journal.
-            const listed = yield* mao({
+            const listed = yield* notre({
               args: ['runs', 'list', '--json'],
               script: cli,
               cwd: repository,

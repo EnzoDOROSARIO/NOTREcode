@@ -7,7 +7,7 @@ Long-running processes (dev servers, watchers) under a detached supervisor that 
 ## Use cases
 
 1. **Keep the dev server running**: an agent starts `pnpm dev` once; it keeps running across restarts and the agent reads its logs.
-2. **Follow a watcher's output**: `mao processes logs <name> -f` streams the log until the process stops; a crash can wake the agent through a trigger.
+2. **Follow a watcher's output**: `notre processes logs <name> -f` streams the log until the process stops; a crash can wake the agent through a trigger.
 3. **Restart on failure without a babysitter**: `restart.policy` (`never`, `on-failure`, `always`) with `maxRestarts` (3) brings a crashed watcher back on its own.
 
 ## Key settings

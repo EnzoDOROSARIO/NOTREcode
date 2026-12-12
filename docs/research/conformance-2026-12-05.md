@@ -550,7 +550,7 @@ fixture (`tooling/antislop/maocode/fixtures/bad/no-effect-unstable-import.ts`); 
 | Rule                                                        | Verdict    | Evidence                                                                                     |
 | ----------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------- |
 | Axiom 1 Everything is a plugin                              | DRIFT      | golden rule 1 row                                                                            |
-| Axiom 2 Everything is an operation                          | CONFORMS   | `packages/kernel/src/operation.ts:44`; `mao ops list`                                        |
+| Axiom 2 Everything is an operation                          | CONFORMS   | `packages/kernel/src/operation.ts:44`; `notre ops list`                                      |
 | Axiom 3 Local/distributed/durable/multiplayer-capable       | CONFORMS   | VISION §11, §7 ✓ rows (federation, durable runs)                                             |
 | Axiom 4 Everything shareable, nothing implicitly shared     | CONFORMS   | `plugins/share-links`, `plugins/threads` permissions; team-space TV9 never-shared list       |
 | Axiom 5 Max capabilities, min mandatory complexity          | UNVERIFIED | judgement, not checkable                                                                     |
@@ -581,7 +581,7 @@ fixture (`tooling/antislop/maocode/fixtures/bad/no-effect-unstable-import.ts`); 
 | Exec 6 History kept, not rewritten                          | UNVERIFIED | golden rule 17 row                                                                           |
 | Sec 1 Secure by construction                                | DRIFT      | code mode's network denial is opt-in (VISION 13.7), unlike isolated plugins                  |
 | Sec 2 Every side effect accountable                         | CONFORMS   | VISION 6.3 delegation chain                                                                  |
-| Sec 3 Observable by default                                 | CONFORMS   | `plugins/observability`, `mao traces`, `plugins/activity`                                    |
+| Sec 3 Observable by default                                 | CONFORMS   | `plugins/observability`, `notre traces`, `plugins/activity`                                  |
 | Sec 4 Explicit over implicit                                | UNVERIFIED | —                                                                                            |
 | Sec 5 Credentials are references                            | CONFORMS   | `secret:ALIAS` schemas (`plugins/cache/src/settings.ts:5`); VISION 13.3 ✓                    |
 | Perf 1 Performance is a feature                             | CONFORMS   | `bench/`, budgets in plans/03                                                                |

@@ -40,7 +40,7 @@ export interface CliBuiltinsOptions {
 /**
  * The runtime's built-ins plus one entry per capability. Entries stay in the list even when the command does not turn
  * them on, so a config that enables one is honoured (and unknown built-in ids still fail); `enabledByDefault` is what
- * keeps `mao ops` from loading model providers, the tools and the agent loop.
+ * keeps `notre ops` from loading model providers, the tools and the agent loop.
  */
 export const cliBuiltins = (options: CliBuiltinsOptions): ReadonlyArray<BuiltinPlugin> => {
   const entries = [
@@ -54,7 +54,7 @@ export const cliBuiltins = (options: CliBuiltinsOptions): ReadonlyArray<BuiltinP
       scriptedModel: options.scriptedModel,
       offlineModel: options.offlineModel === true,
       autoWorkspace: options.autoWorkspace,
-      // The turn's context variables (`MAO_THREAD_ID`, `MAO_CLI`, …) so a nested `mao` call targets the same run.
+      // The turn's context variables (`NOTRE_THREAD_ID`, `NOTRE_CLI`, …) so a nested `notre` call targets the same run.
       turnContext: true,
     }),
   ]
@@ -83,14 +83,14 @@ export interface CliRuntimeOptions {
   /** `chat new --workspace`: new threads get their JJ workspace in `threads.create`. */
   readonly autoWorkspace?: boolean
   readonly mode?: 'local' | 'server'
-  /** `mao serve --hot`: a built-in plugin's source saved in this checkout reloads in this process. */
+  /** `notre serve --hot`: a built-in plugin's source saved in this checkout reloads in this process. */
   readonly hot?: boolean
   /** `server.host` / `server.port` override for the transport the server profile binds, and a takeover's handoff. */
   readonly server?: {
     readonly host?: string
     readonly port?: number | undefined
     readonly handoff?: ServerHandoff | undefined
-    /** `serve.restart` in this process: the `mao serve` command starts its successor (`apps/cli/src/serve-handoff.ts`). */
+    /** `serve.restart` in this process: the `notre serve` command starts its successor (`apps/cli/src/serve-handoff.ts`). */
     readonly restart?: Effect.Effect<ServeRestarted, ServeRestartFailed> | undefined
   }
 }

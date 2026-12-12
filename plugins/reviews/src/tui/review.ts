@@ -55,7 +55,7 @@ const filePatch = (file: Schema.Schema.Type<typeof DiffFile>) => [
 const baseOf = (base: string) => (base === '' ? '' : ` ${base.slice(0, 12)}`)
 
 /** The command that reads this thread's change set with a bound of its own: the CLI's own spelling of the same read. */
-const readWhole = (threadId: string) => `\`mao threads changes ${threadId} --max-bytes <bytes>\``
+const readWhole = (threadId: string) => `\`notre threads changes ${threadId} --max-bytes <bytes>\``
 
 /**
  * Why an empty change set has no file, as the row says it: a workspace matching its base, or a patch bound that dropped

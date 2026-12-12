@@ -119,7 +119,7 @@ const decideEntriesOf = (options: DecideOptions) => {
       if (!recommendation.usable || recommendation.recommended === null)
         return yield* new DecideNotConfigured({
           message: 'no model can answer a judge question on this installation',
-          hint: `Set one up with \`mao models list\` and \`plugins.builtin.decide.config.model\`, or set a model on the call. ${recommendation.reason}`,
+          hint: `Set one up with \`notre models list\` and \`plugins.builtin.decide.config.model\`, or set a model on the call. ${recommendation.reason}`,
         })
       return recommendation.recommended
     })

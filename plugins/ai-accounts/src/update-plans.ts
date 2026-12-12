@@ -39,11 +39,11 @@ export interface StoredPlan {
 const storeFailure = (what: string) => () =>
   new HarnessUpdateUnavailable({
     message: `could not ${what} in the harness update plan table`,
-    hint: 'Check that the maocode database is writable and migrated (mao doctor), then preview the update again.',
+    hint: 'Check that the maocode database is writable and migrated (notre doctor), then preview the update again.',
   })
 
 /**
- * Approved harness update plans, in the installation database: previewing runs in one `mao` process and the update in
+ * Approved harness update plans, in the installation database: previewing runs in one `notre` process and the update in
  * the next, so an approval that lived only in memory would make every CLI run refusable. A row keeps the exact plan the
  * person approved — its target fingerprints, versions and expiry included — and never an executable path to trust.
  */

@@ -223,7 +223,7 @@ const capturedLines = (text: string) => {
  * here. Both fleet calls say the same thing, because it is the same missing piece.
  */
 const noFleetHint =
-  'Worker accounts are reached through the server that hosts the fleet: run the same command with --remote (or --remote-url <serve>). If no server hosts one yet: mao config set fleet.enabled true, then mao serve.'
+  'Worker accounts are reached through the server that hosts the fleet: run the same command with --remote (or --remote-url <serve>). If no server hosts one yet: notre config set fleet.enabled true, then notre serve.'
 
 /**
  * Runs a command on a fleet worker through `fleet.run` (called by id, so the fleet plugin stays optional). One shell
@@ -359,7 +359,7 @@ const fleetExchange = (workerId: string, call: CliCall): Effect.Effect<CliOutput
               () =>
                 new CliUnavailable({
                   message: 'the worker streamed a frame this plugin does not understand',
-                  hint: 'Upgrade maocode on this machine and on the worker (`mao upgrade`) so both speak the same fleet protocol, then retry.',
+                  hint: 'Upgrade maocode on this machine and on the worker (`notre upgrade`) so both speak the same fleet protocol, then retry.',
                 }),
             ),
           ),

@@ -8,7 +8,7 @@ import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.
 import { frameMatching } from './screen-frames.ts'
 
 /**
- * The Profiles screen (`profiles.tui` from `@maocode/config`): the palette's way into the same read `mao profile list`
+ * The Profiles screen (`profiles.tui` from `@maocode/config`): the palette's way into the same read `notre profile list`
  * prints, with `u` switching and `d` going back to the defaults. Nothing is mocked: a real local runtime boots with the
  * `config` built-in, the profile file is one a person would have written, and the switch applies through `LiveConfig`
  * while the TUI keeps the thread it has open.

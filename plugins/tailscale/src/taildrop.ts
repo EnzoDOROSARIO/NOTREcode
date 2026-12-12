@@ -41,7 +41,7 @@ export const taildropChannel = (options: {
 }): ReadonlyArray<EachContribution> => {
   const hosts = options.runCli({ label: 'file targets', args: ['file', 'cp', '--targets'], timeoutSeconds: options.timeoutSeconds }).pipe(
     Effect.map(output => (output.exitCode === 0 ? parseTargets(output.stdout) : [])),
-    // An unavailable tailscale adds no target: the drop panel keeps working, and `mao doctor` names the fix.
+    // An unavailable tailscale adds no target: the drop panel keeps working, and `notre doctor` names the fix.
     Effect.orElseSucceed(() => []),
   )
 

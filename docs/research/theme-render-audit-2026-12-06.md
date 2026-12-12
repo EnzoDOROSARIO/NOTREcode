@@ -1,6 +1,6 @@
 # Every theme on light and dark: renders, looks, frame rate (2026-12-06)
 
-Owner round 40 (img6–8): Koi Mosaic moved at ~5 fps on the Linux Chrome of `mao-live` and its koi looked broken; Koi
+Owner round 40 (img6–8): Koi Mosaic moved at ~5 fps on the Linux Chrome of `notre-live` and its koi looked broken; Koi
 Pond swam at 60 but the frosted band round the composer looked bad over it; ten gallery themes (Night Reef, Snow Pines,
 Braille Stars, Block Clouds, Vector Range, Departure Board, Blueprint, Deep Water, Aurora, Ember) showed flat colour.
 

@@ -2,15 +2,15 @@
 
 Reach an installation behind NAT from a phone or from another installation ([peers](#installation-peers-vt8)), without opening a port: the installation dials out to a relay, the phone
 dials the same relay, and everything between them is end-to-end encrypted. The relay forwards opaque strings and never
-sees a key, a token or a plaintext frame. Pairing is a QR code (`mao pair`); each paired phone is a device with its own
+sees a key, a token or a plaintext frame. Pairing is a QR code (`notre pair`); each paired phone is a device with its own
 did:key, its own scoped token and its own exposure, listed and revocable. Inspired by Paseo's relay (PS2) and Happier's
 pairing (HA1); gaps H23 and F9 in [plans/14-gap-audit.md](../../plans/14-gap-audit.md). Two pairing methods ship here, on
-the `@maocode/pairing` protocol: `link` (a one-time link and its QR, `mao pair`) and `code` (a reusable door a person
-reads out, `mao get-help --method code` + `mao join`). Threat model:
+the `@maocode/pairing` protocol: `link` (a one-time link and its QR, `notre pair`) and `code` (a reusable door a person
+reads out, `notre get-help --method code` + `notre join`). Threat model:
 [plans/08-security.md](../../plans/08-security.md#relay-threat-model).
 
 ```
-phone (browser)                    relay (Node or Durable Object)              installation (mao serve)
+phone (browser)                    relay (Node or Durable Object)              installation (notre serve)
  pairDevice / relays:// socket ──▶ /v1/rendezvous/<id>?role=client ◀── role=host, signed challenge ── relay.serve
  X25519 + HKDF + AES-256-GCM        opaque base64url strings, bounded         acceptClient → transport serveSocket
 ```
@@ -27,33 +27,33 @@ phone (browser)                    relay (Node or Durable Object)              i
 | `@maocode/relay/config`    | `RelayOptions` alone, so the runtime declares the built-in without loading the plugin; `RelayPeerApp` (where a composition root hands its federation app to the relay)                          |
 | `@maocode/relay/peer`      | Installation peers (VT8): `PeerUrls` (`relays://…/v1/rendezvous/<id>/<did>`), `makeRelayHttpClient` (scoped: federation's HTTP client over the relay, pooled channels), `serveHttpTunnel`       |
 
-| Operation         | Kind     | Channels                                                 | Notes                                                                                                                                                                                                                                                                                                             |
-| ----------------- | -------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `devices.pair`    | mutation | tool, MCP, `mao pair`, `@admin`                          | Single-use link + terminal QR. `expose` defaults to `["@default"]`; `@admin` only when listed. `ttlSeconds` default 600. `deviceTtlSeconds` (60 s – 365 d) gives the paired device a lifetime; `approve: true` grants it run approvals; `confirm: true` holds the device until the owner confirms the match code. |
-| `devices.list`    | query    | tool, MCP, `mao devices list`, `@admin`                  | Newest first; `includeRevoked` adds revoked ones. Each row carries `expiresAt`, `approve`, `confirmedAt` and, while it waits for its owner, `sas` (the match code).                                                                                                                                               |
-| `devices.confirm` | mutation | tool, MCP, `mao devices confirm <id> --code …`, `@admin` | The owner's code check: admits a device paired with `confirm: true`, refuses a code that differs, idempotent once confirmed.                                                                                                                                                                                      |
-| `devices.revoke`  | mutation | tool (destructive), MCP, `mao devices revoke`, `@admin`  | `confirm: true` required. Open sessions of that device close at once in this process, within `revocationCheckSeconds` elsewhere.                                                                                                                                                                                  |
-| `devices.self`    | mutation | tool, MCP, `mao devices self`, `@default`                | The calling device (its did is the participant): name, exposure, expiry, approval grant, last use. `revoke: true` revokes itself; its session closes 200 ms later so the answer arrives. A caller that is no device is refused.                                                                                   |
-| `relay.status`    | query    | tool, MCP, `mao relay status`, `@admin`                  | Relay URL, rendezvous, installation did, connection (`null` outside `mao serve`), sessions, devices, open links.                                                                                                                                                                                                  |
-| `relay.pair`      | mutation | tool, MCP, `mao relay pair --link …`, palette            | Pairs **this installation** with another one from its `devices.pair { peer: true }` link, proving this installation's own did:key (no new key). Returns `{ installation, url, deviceId }`; `url` is the peer's `relays://` federation URL.                                                                        |
-| `relay.serve`     | stream   | internal                                                 | The outbound connection; the server profile runs it while it serves. Emits `Connecting`, `Connected`, `Disconnected`, `Paired` (a device waiting for its owner, with the match code).                                                                                                                             |
+| Operation         | Kind     | Channels                                                   | Notes                                                                                                                                                                                                                                                                                                             |
+| ----------------- | -------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `devices.pair`    | mutation | tool, MCP, `notre pair`, `@admin`                          | Single-use link + terminal QR. `expose` defaults to `["@default"]`; `@admin` only when listed. `ttlSeconds` default 600. `deviceTtlSeconds` (60 s – 365 d) gives the paired device a lifetime; `approve: true` grants it run approvals; `confirm: true` holds the device until the owner confirms the match code. |
+| `devices.list`    | query    | tool, MCP, `notre devices list`, `@admin`                  | Newest first; `includeRevoked` adds revoked ones. Each row carries `expiresAt`, `approve`, `confirmedAt` and, while it waits for its owner, `sas` (the match code).                                                                                                                                               |
+| `devices.confirm` | mutation | tool, MCP, `notre devices confirm <id> --code …`, `@admin` | The owner's code check: admits a device paired with `confirm: true`, refuses a code that differs, idempotent once confirmed.                                                                                                                                                                                      |
+| `devices.revoke`  | mutation | tool (destructive), MCP, `notre devices revoke`, `@admin`  | `confirm: true` required. Open sessions of that device close at once in this process, within `revocationCheckSeconds` elsewhere.                                                                                                                                                                                  |
+| `devices.self`    | mutation | tool, MCP, `notre devices self`, `@default`                | The calling device (its did is the participant): name, exposure, expiry, approval grant, last use. `revoke: true` revokes itself; its session closes 200 ms later so the answer arrives. A caller that is no device is refused.                                                                                   |
+| `relay.status`    | query    | tool, MCP, `notre relay status`, `@admin`                  | Relay URL, rendezvous, installation did, connection (`null` outside `notre serve`), sessions, devices, open links.                                                                                                                                                                                                |
+| `relay.pair`      | mutation | tool, MCP, `notre relay pair --link …`, palette            | Pairs **this installation** with another one from its `devices.pair { peer: true }` link, proving this installation's own did:key (no new key). Returns `{ installation, url, deviceId }`; `url` is the peer's `relays://` federation URL.                                                                        |
+| `relay.serve`     | stream   | internal                                                   | The outbound connection; the server profile runs it while it serves. Emits `Connecting`, `Connected`, `Disconnected`, `Paired` (a device waiting for its owner, with the match code).                                                                                                                             |
 
 ## Use
 
 ```sh
-mao plugins enable relay
-mao config set relay.url wss://relay.example.com       # a Node relay, or the Cloudflare Worker's RelayRoom
-mao config set relay.appUrl https://app.example.com/   # where the web app is hosted; the link opens it
-mao serve                                               # holds the relay connection (relay.serve)
-mao pair                                                # prints the QR code and the link (apps/cli/artifacts/relay-pair.txt)
-mao pair --scope ui --expires 2h                        # drive agents, and lose access after two hours
-mao pair --scope view --expires 7d                       # reads only, for a week
-mao pair --scope ui --expires 2h --approve               # also lets the device approve the runs it starts
-mao pair --confirm                                      # hold the device until you compare the codes both screens show
-mao devices list                                        # a waiting device prints its code
-mao devices confirm dev_… --code XXXX-XXXX              # retype what the phone shows
-mao devices list
-mao devices revoke dev_… --yes
+notre plugins enable relay
+notre config set relay.url wss://relay.example.com       # a Node relay, or the Cloudflare Worker's RelayRoom
+notre config set relay.appUrl https://app.example.com/   # where the web app is hosted; the link opens it
+notre serve                                               # holds the relay connection (relay.serve)
+notre pair                                                # prints the QR code and the link (apps/cli/artifacts/relay-pair.txt)
+notre pair --scope ui --expires 2h                        # drive agents, and lose access after two hours
+notre pair --scope view --expires 7d                       # reads only, for a week
+notre pair --scope ui --expires 2h --approve               # also lets the device approve the runs it starts
+notre pair --confirm                                      # hold the device until you compare the codes both screens show
+notre devices list                                        # a waiting device prints its code
+notre devices confirm dev_… --code XXXX-XXXX              # retype what the phone shows
+notre devices list
+notre devices revoke dev_… --yes
 ```
 
 `--scope` names a grant instead of an exposure list: `view` (reads only), `drive` (`@default`, today's phone),
@@ -70,7 +70,7 @@ That keeps the human-in-the-loop gate with the person whose machine runs the cal
 
 ### The match code (`--confirm`)
 
-`mao pair --confirm` pairs a device that reaches **nothing** until a person on the installation compares the code both
+`notre pair --confirm` pairs a device that reaches **nothing** until a person on the installation compares the code both
 screens show and confirms it. The code is `XXXX-XXXX`, Crockford base32 (no `I`, `L`, `O` or `U`, so nobody misreads
 one aloud): the first 40 bits of `SHA-256("maocode-relay/1 sas" ‖ transcript hash)`, where the transcript holds both
 ephemeral X25519 keys, the rendezvous and the pinned installation did. `sasOf` in `src/channel.ts` derives it on each
@@ -78,10 +78,10 @@ side from its own handshake, so **neither side chooses it**: a relay that termin
 middle) makes the two screens read two different codes, and guessing a matching one costs 40 bits in a single online
 try (`test/sas.test.ts` proves both directions, two pairings differing, and the spliced-handshake case).
 
-The device shows the code on the pairing page; `mao serve` announces `Paired` with the same code, and `mao devices list`
-prints it for the waiting row. Until `mao devices confirm <id> --code <code>` matches, the installation answers that
+The device shows the code on the pairing page; `notre serve` announces `Paired` with the same code, and `notre devices list`
+prints it for the waiting row. Until `notre devices confirm <id> --code <code>` matches, the installation answers that
 device's Resume with `Refused` (close code 4412) and refuses its token on every call. A code that differs admits
-nothing: it names the device and points at `mao devices revoke`, because a mismatch is the signal to look for someone
+nothing: it names the device and points at `notre devices revoke`, because a mismatch is the signal to look for someone
 between the two. The refusal lives in `host.ts` (handshake and per-call `Authenticate`) and in the plugin's `admit`
 guard, all off one predicate (`deviceRefusal` in `src/store.ts`: revoked → expired → unconfirmed). Confirmation is
 opt-in for the same reason `--approve` is: a QR-only pairing keeps its one-scan flow, while a helper session (see
@@ -94,15 +94,15 @@ Pairing is a protocol with pluggable methods ([`@maocode/pairing`](../pairing/RE
 methods every installation has, each with `strength: 'normal'` and `match: { keys: [id] }`, so `pairing.offer`,
 `pairing.accept`, `pairing.decide` and `pairing.watch` route on the method and nothing in the kernel learns what a
 carrier is. Both end in the same `devices.*` registry, so a device's exposure, lifetime, approval and revocation do not
-depend on which method paired it. `mao pair` is `pairing.offer { method: 'link' }`; `mao join` is `pairing.accept` on
+depend on which method paired it. `notre pair` is `pairing.offer { method: 'link' }`; `notre join` is `pairing.accept` on
 whichever value it was given.
 
-| Method | Presents                | Who decides               | What a leak costs                                                                                   |
-| ------ | ----------------------- | ------------------------- | --------------------------------------------------------------------------------------------------- |
-| `link` | the link, its QR        | nobody (single use + TTL) | one device, until the owner sees `devices list`; `--confirm` makes the owner compare the code first |
-| `code` | one `mao-door-1:` value | the owner, every joiner   | nothing: the door carries no secret, and the owner's `pairing.decide` is what creates the device    |
+| Method | Presents                  | Who decides               | What a leak costs                                                                                   |
+| ------ | ------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------- |
+| `link` | the link, its QR          | nobody (single use + TTL) | one device, until the owner sees `devices list`; `--confirm` makes the owner compare the code first |
+| `code` | one `notre-door-1:` value | the owner, every joiner   | nothing: the door carries no secret, and the owner's `pairing.decide` is what creates the device    |
 
-**A door** is a pairing row of kind `code` (`src/door.ts` prints it as `mao-door-1:<base64url>`): the relay to dial, the
+**A door** is a pairing row of kind `code` (`src/door.ts` prints it as `notre-door-1:<base64url>`): the relay to dial, the
 rendezvous, the installation did to pin, the door id and when it expires — **no secret**. The joiner opens a
 `request`-mode channel (`PairingMode` `request`, `ClientAuth.Request`): no pairing secret is mixed into the keys, the
 handshake still pins the installation's did and authenticates the joiner by a signature over the transcript, and the
@@ -117,8 +117,8 @@ five joiners are parked at once (`maxPendingRequests`); the joiner gives up at t
 scoped operation is owner-side: `pairing.*` is in no exposure group, so a paired phone granted `@default` cannot mint an
 offer, read the requests, decide one or join as someone else (`test/pairing-methods.test.ts` proves each refusal with
 `OperationDenied`). The decision reaches a serving process that may not be the one the owner typed in: the host polls
-its request row (`requestDecisionCheck`, default 1 s, as the revocation check already does), so `mao serve` and
-`mao pairing decide` can be two processes.
+its request row (`requestDecisionCheck`, default 1 s, as the revocation check already does), so `notre serve` and
+`notre pairing decide` can be two processes.
 
 `pairing.accept` answers the contract's `credentials: null`: the token a joiner received stays with it, because this
 build has no secret writer to put behind a `secret:` reference, and no log, artifact or terminal ever sees it.
@@ -137,16 +137,16 @@ A standalone relay: `NOTRECODE_RELAY_PORT=8787 node plugins/relay/src/node.ts` (
 ## Installation peers (VT8)
 
 Two installations federate without a public URL on either side. The installation that is called (B) keeps its relay
-connection (`mao serve`); the caller (A) only dials out.
+connection (`notre serve`); the caller (A) only dials out.
 
 ```sh
-# On B (federation and the relay built-in on, `mao serve` running)
-mao relay status                      # peer url  relays://relay.example.com/v1/rendezvous/<id>/did:key:z…
-mao config set federation.publicUrl relays://relay.example.com/v1/rendezvous/<id>/did:key:z…
-mao devices pair --peer               # a single-use link: mao-relay-pair:#relay=…&sk=…
+# On B (federation and the relay built-in on, `notre serve` running)
+notre relay status                      # peer url  relays://relay.example.com/v1/rendezvous/<id>/did:key:z…
+notre config set federation.publicUrl relays://relay.example.com/v1/rendezvous/<id>/did:key:z…
+notre devices pair --peer               # a single-use link: notre-relay-pair:#relay=…&sk=…
 # On A (relay built-in on; no relay.url needed)
-mao relay pair --link 'mao-relay-pair:#…' --name laptop-a
-# Then share and accept as usual (mao share / mao accept); B's invitations carry its relays:// URL.
+notre relay pair --link 'notre-relay-pair:#…' --name laptop-a
+# Then share and accept as usual (notre share / notre accept); B's invitations carry its relays:// URL.
 ```
 
 1. **Pairing reuses device pairing.** `devices.pair { peer: true }` mints the same single-use link (it needs no
@@ -190,15 +190,15 @@ default). The opt-in [LAN carrier](../carrier-lan/README.md) and [iroh carrier](
    When every rung fails the join fails with the relay's own error and hint.
 4. **Both sides report the path.** `PairResult.path` and `pairing.accept`'s `path` are the winner's
    (`iroh-direct`, `iroh-relayed`, `lan`, `relay`); the installation records each device's path on pairing and on every
-   session, and `relay.status` (`mao relay status`) lists them in `devicePaths` with the reaches it listens on in
-   `direct`; `mao get-help` prints it in its "session live" line (`direct (iroh) 192.168.1.4:51820`).
+   session, and `relay.status` (`notre relay status`) lists them in `devicePaths` with the reaches it listens on in
+   `direct`; `notre get-help` prints it in its "session live" line (`direct (iroh) 192.168.1.4:51820`).
 
 5. **A resume races too.** The credentials a device keeps carry the reach that reached the installation last
    (`DeviceCredentials.reaches`, optional, so older credentials still decode), and the device-side socket
    (`RelaySocket.layer(credentials, { carriers })`) races it with `dialInstallation` before the relay: a thread resumed
    on the same network stays off the relay, and an address that went stale costs its dial timeout before the relay
    answers. `pairByCode` reports the winning reach in `PairResult.reaches`. A portal stream races the reaches its
-   `mao-portal:` link carries the same way.
+   `notre-portal:` link carries the same way.
 
 Iroh was deferred here until 1.0 and official Node bindings made it a native addon keyed by our own Ed25519 seed (the
 endpoint id is the key the did:key embeds, so no second identity exists); see `plugins/carrier-iroh/README.md`.
@@ -232,8 +232,8 @@ endpoint id is the key the did:key embeds, so no second identity exists); see `p
    Noise library. AES-256-GCM because it is native on every WebCrypto (ChaCha20 would be pure JS).
 2. **The installation key is federation's.** `loadInstallationIdentity` reads the same `installation` key, so the
    rendezvous and the signed transcript are bound to the did federation publishes, whether federation is on or not.
-3. **Shared state in SQLite** (`relay_devices`, `relay_pairings`): `mao pair` (a one-shot process) writes the pairing,
-   `mao serve` consumes it. Tokens are stored as SHA-256; the pairing secret is stored until used or expired (the host
+3. **Shared state in SQLite** (`relay_devices`, `relay_pairings`): `notre pair` (a one-shot process) writes the pairing,
+   `notre serve` consumes it. Tokens are stored as SHA-256; the pairing secret is stored until used or expired (the host
    needs it to derive the keys) and burns after 5 failed handshakes. A pairing carries the device's own lifetime
    (`device_ttl_ms`, copied to `relay_devices.expires_at`) and its approval grant (`approve`), so both survive a restart
    and a different process doing the pairing.
@@ -279,10 +279,10 @@ URL, A pairs with `relay.pair`, then posts to, lists and watches B's thread thro
 message text, operation name, route, participant did or signature; five more calls open no relay channel; a signed call
 accepted through the relay is refused as a replay on B's loopback route, because both peer apps of one installation
 share one nonce cache; a revoked peer is refused at the next exchange); `acceptance/test/13-installations-federate-through-relay.test.ts`
-(TR1: a standalone relay process, B on `mao serve` publishing its `relay://` URL, A — which never serves — pairs with
-`mao relay pair`, accepts B's invitation, then sends to and lists B's thread) and
-`apps/cli/test/relay-peers.system.test.ts` (`mao relay status` peer url, `mao devices pair --peer`, `mao relay pair`,
-`mao devices list` on B shows A's did; recorded in `apps/cli/artifacts/relay-peers-pair.txt`). Mutation-checked: a
+(TR1: a standalone relay process, B on `notre serve` publishing its `relay://` URL, A — which never serves — pairs with
+`notre relay pair`, accepts B's invitation, then sends to and lists B's thread) and
+`apps/cli/test/relay-peers.system.test.ts` (`notre relay status` peer url, `notre devices pair --peer`, `notre relay pair`,
+`notre devices list` on B shows A's did; recorded in `apps/cli/artifacts/relay-peers-pair.txt`). Mutation-checked: a
 client that does not route `relay://` URLs through the relay, a client that does not reuse channels, or one nonce cache
 per peer app fail the peers test; a runtime that does not wrap federation's client fails the acceptance test.
 
@@ -306,7 +306,7 @@ apps/web/test/relay-pair.system.test.ts deploy/test/relay.system.test.ts`:
    function of the transcript and two pairings differ, and a relay that splices two handshakes gives the two sides two
    different codes while the spliced halves cannot open each other's records.
 8. `confirmation.test.ts` (Node relay, loopback): the installation announces `Paired` with the device's code, the device
-   is refused (`Unauthenticated`, the hint names `mao devices confirm`) until the owner retypes it, a code that differs
+   is refused (`Unauthenticated`, the hint names `notre devices confirm`) until the owner retypes it, a code that differs
    admits nothing, the code may be typed without its dash and in any case, and a pairing that did not ask for
    confirmation still admits its device at once.
 9. `pairing-code.test.ts` (Node relay, loopback): the door round-trips through its prefix only; the joiner reads a
@@ -319,10 +319,10 @@ apps/web/test/relay-pair.system.test.ts deploy/test/relay.system.test.ts`:
     `grant.confirm` holds a link device until `devices.confirm`; a code offer parks the joiner until `pairing.decide`,
     which creates the device and whose `Paired` event carries the same code; five refusals burn it; and a paired phone is
     refused `OperationDenied` on all four `pairing.*` operations.
-11. `apps/cli/test/relay.system.test.ts`: `mao pair --confirm` QR → a device pairs → `devices list` shows its code →
-    `mao devices confirm <id> --code <code>` → `devices list`, `relay status`, `revoke` (recorded in
-    `apps/cli/artifacts/relay-pair.txt`; the output is unchanged by `mao pair` now minting through `pairing.offer`).
-12. `apps/cli/test/get-help.system.test.ts --method code`: the host prints one `mao-door-1:` code, `mao join` on another
+11. `apps/cli/test/relay.system.test.ts`: `notre pair --confirm` QR → a device pairs → `devices list` shows its code →
+    `notre devices confirm <id> --code <code>` → `devices list`, `relay status`, `revoke` (recorded in
+    `apps/cli/artifacts/relay-pair.txt`; the output is unchanged by `notre pair` now minting through `pairing.offer`).
+12. `apps/cli/test/get-help.system.test.ts --method code`: the host prints one `notre-door-1:` code, `notre join` on another
     installation parks its request, **no device exists while the request waits**, and the host's approval shows one code on
     both screens and one confirmed device (the link method's whole session is the same file's other tests).
 13. `apps/web/test/relay-pair.system.test.ts`: Chromium pairs on the page (WebCrypto), the page shows the match code, then
@@ -342,7 +342,7 @@ apps/web/test/relay-pair.system.test.ts deploy/test/relay.system.test.ts`:
    `--expose`), or, for an approval, `--approve`.
 6. A channel carries one exchange at a time: concurrent requests to one installation open more channels. Multiplexing
    would save them, at the cost of request ids and per-request flow control inside the tunnel.
-7. The match code is shown by `mao serve`'s `Paired` event and by `mao devices list`, not by `mao pair`: the handshake
-   happens in the serving process (`mao pair` only mints the link), so the minting command has no code to show. A
-   `--confirm` pairing whose `mao serve` is in the foreground prints it there; without that terminal, `mao devices list`
+7. The match code is shown by `notre serve`'s `Paired` event and by `notre devices list`, not by `notre pair`: the handshake
+   happens in the serving process (`notre pair` only mints the link), so the minting command has no code to show. A
+   `--confirm` pairing whose `notre serve` is in the foreground prints it there; without that terminal, `notre devices list`
    carries the same code.

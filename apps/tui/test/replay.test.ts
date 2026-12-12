@@ -24,7 +24,7 @@ import { demoPlugin, makeFrames, makeTestTerminal, scratchHome, type Seen } from
  */
 
 const artifacts = `${import.meta.dirname}/__replay__`
-const archiveFixture = `${artifacts}/tui-session.maoreplay`
+const archiveFixture = `${artifacts}/tui-session.notrereplay`
 const framesFixture = `${artifacts}/tui-session.frames.txt`
 const regenerate = process.env['NOTRECODE_REPLAY_FIXTURES'] === '1'
 
@@ -96,7 +96,7 @@ const recordSession = Effect.gen(function* () {
   const recording = yield* startTuiRecording({
     size: { columns: 80, rows: 24 },
     projectors,
-    producer: { name: 'mao tui', revision: 'test' },
+    producer: { name: 'notre tui', revision: 'test' },
     seed: 7,
   })
   yield* runTui({
@@ -188,7 +188,7 @@ const recordInterruption = Effect.gen(function* () {
   const recording = yield* startTuiRecording({
     size: { columns: 80, rows: 24 },
     projectors,
-    producer: { name: 'mao tui', revision: 'test' },
+    producer: { name: 'notre tui', revision: 'test' },
     seed: 11,
   })
   yield* runTui({

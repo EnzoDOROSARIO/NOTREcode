@@ -132,7 +132,7 @@ describe('fleet host roster', () => {
           assert.deepStrictEqual(hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'worker-1').threads, ['thread-a'])
           yield* Fiber.join(running)
 
-          // A CLI call reaches the coordinator with no thread scope (`mao op run --remote` from a turn's shell): the thread it
+          // A CLI call reaches the coordinator with no thread scope (`notre op run --remote` from a turn's shell): the thread it
           // names is the label; a call that carries a scope keeps the scope's.
           const fromCli = yield* cluster.kernel.invoke(fleetRun, { command: 'sleep 1', placement: 'remote', thread: 'thread-cli' }).pipe(Effect.forkScoped)
           while ((yield* PubSub.take(reserved))._tag !== 'SlotReserved') yield* Effect.void
@@ -172,12 +172,12 @@ describe('fleet host roster', () => {
           const preview = yield* cluster.kernel.invoke(fleetHostForget, { host: 'emi' })
           assert.isFalse(preview.forgotten)
           assert.include(preview.summary, 'Emi’s Windows box')
-          assert.include(preview.summary, 'fresh `mao fleet enroll`')
+          assert.include(preview.summary, 'fresh `notre fleet enroll`')
           hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'emi')
 
           const connected = yield* Effect.flip(cluster.kernel.invoke(fleetHostForget, { host: 'worker-1', confirm: true }))
           assert.strictEqual(connected._tag, 'FleetFailure')
-          assert.include(connected.hint, 'mao fleet drain worker-1 --confirm')
+          assert.include(connected.hint, 'notre fleet drain worker-1 --confirm')
           hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'worker-1')
 
           const done = yield* cluster.kernel.invoke(fleetHostForget, { host: 'emi', confirm: true })
@@ -188,7 +188,7 @@ describe('fleet host roster', () => {
           )
           const unknown = yield* Effect.flip(cluster.kernel.invoke(fleetHostForget, { host: 'emi' }))
           assert.strictEqual(unknown._tag, 'FleetFailure')
-          assert.include(unknown.hint, 'mao fleet hosts')
+          assert.include(unknown.hint, 'notre fleet hosts')
         }),
       ),
     20_000,

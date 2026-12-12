@@ -6,10 +6,10 @@ DSH drew its native `todo_write` tool as a plan card. maocode had no plan tool, 
 
 ## Operations
 
-| Operation     | Kind     | CLI (generated)                                    | What it does                                                                                                                            |
-| ------------- | -------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `todos.write` | mutation | `mao todos write [--thread <id>] --todos '<json>'` | Records the thread's whole plan (≤ 50 steps, `pending` / `in_progress` / `completed`); returns the plan view. Agent tool `todos_write`. |
-| `todos.get`   | query    | `mao todos get [--thread <id>]`                    | The current plan: label ("Step 2 of 3", "3 of 3 done", "No plan"), current step, each step's status, start, end and elapsed ms.         |
+| Operation     | Kind     | CLI (generated)                                      | What it does                                                                                                                            |
+| ------------- | -------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `todos.write` | mutation | `notre todos write [--thread <id>] --todos '<json>'` | Records the thread's whole plan (≤ 50 steps, `pending` / `in_progress` / `completed`); returns the plan view. Agent tool `todos_write`. |
+| `todos.get`   | query    | `notre todos get [--thread <id>]`                    | The current plan: label ("Step 2 of 3", "3 of 3 done", "No plan"), current step, each step's status, start, end and elapsed ms.         |
 
 The thread defaults to the caller's scope (an agent's own thread); otherwise `NoThread` says to pass `--thread`. Recorded output: [apps/cli/artifacts/todos-write.txt](../../apps/cli/artifacts/todos-write.txt), [todos-get.txt](../../apps/cli/artifacts/todos-get.txt).
 
@@ -28,7 +28,7 @@ The DSH settings `dshfiles-agent-plan` that still have a target:
 | `progressChip` | `false` | The plan's "3/7 done" at the start of the top bar.    |
 | `historyLimit` | `200`   | Newest writes a plan's timing can reach back through. |
 
-On by default since 2026-11-25, like the todo tool of Claude Code and Codex (`mao plugins disable agent-plan` turns it off): it adds a tool every agent sees and a table. Boot cost with self-improve, both on against both off: +0.8 % instructions on a runtime boot, none on `mao --version` or `mao ops` ([self-improve README](../self-improve/README.md#built-in-on-by-default)).
+On by default since 2026-11-25, like the todo tool of Claude Code and Codex (`notre plugins disable agent-plan` turns it off): it adds a tool every agent sees and a table. Boot cost with self-improve, both on against both off: +0.8 % instructions on a runtime boot, none on `notre --version` or `notre ops` ([self-improve README](../self-improve/README.md#built-in-on-by-default)).
 
 ## Design decisions and deltas from upstream
 

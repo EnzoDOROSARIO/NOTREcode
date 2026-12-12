@@ -23,7 +23,7 @@ export const clientOperations: ReadonlyArray<string> = [
   // Effective settings for a thread (references and variable names only, never a secret value).
   'config.resolve',
   'installation.doctor',
-  // The floors `mao doctor` holds this host's tools to: one package.json read, nothing spawned.
+  // The floors `notre doctor` holds this host's tools to: one package.json read, nothing spawned.
   'toolchain.requirements',
   // Each tool's and package manager's `--version`, and the argv that would raise a tool below its floor: reads only.
   'toolchain.plan',
@@ -153,7 +153,7 @@ export const clientOperations: ReadonlyArray<string> = [
   'runs.inspect',
   'health.list',
   'health.dismiss',
-  // The Activity panel and `mao activity`: one merged read. Each kind is re-checked against the caller's grant
+  // The Activity panel and `notre activity`: one merged read. Each kind is re-checked against the caller's grant
   // (`activityKindReads`, rule 11), so a @default token never reaches `server.history` through it.
   'activity.list',
   // Settings › Budgets and the thread header's indicator; writes refuse a caller that is not a person.
@@ -497,7 +497,7 @@ export const adminOperations: ReadonlyArray<string> = [
   'projects.clone',
   'projects.cloneProgress',
   // Describing the workspace's change is the write that makes its work landable: the same repository write as the two
-  // below, and the operation `mao workspaces snapshot` runs. It was in no group at all, so a served owner's palette row
+  // below, and the operation `notre workspaces snapshot` runs. It was in no group at all, so a served owner's palette row
   // for it was refused while its CLI knew it.
   'workspaces.snapshot',
   'workspaces.integrate',
@@ -758,7 +758,7 @@ export const adminOperations: ReadonlyArray<string> = [
   // Team space (rule 11): a roster names every teammate's installation key and url, and the threads they see; a commit
   // link maps a public commit to a thread. Everything a person runs at the CLI, none of it for a paired device.
   // `team.peer.*` is deliberately absent: only the federation allowlist reaches it.
-  // Chat bridge (`chatBridge.*`, `mao chat-bridge`): a mirror posts a thread's messages to a chat channel other people read, and its status names the
+  // Chat bridge (`chatBridge.*`, `notre chat-bridge`): a mirror posts a thread's messages to a chat channel other people read, and its status names the
   // configured server and channel. Owner decisions, like the team roster.
   'chatBridge.bind',
   'chatBridge.bindings',
@@ -771,7 +771,7 @@ export const adminOperations: ReadonlyArray<string> = [
   'chatBridge.thread',
   'chatBridge.catchUp',
   'chatBridge.takeover',
-  // Restarting the installation's `mao serve` on the installed build (it interrupts nothing, but it is the owner's call).
+  // Restarting the installation's `notre serve` on the installed build (it interrupts nothing, but it is the owner's call).
   'serve.restart',
   // Which channels the bot listens in, and what the bot can see in its servers: channel and server names of other people's spaces.
   'chatBridge.channels.list',
@@ -1106,7 +1106,7 @@ export const guestOperations: ReadonlyArray<string> = [
 export const guestExposure = '@guest'
 
 /**
- * Every operation `tools.list` offers in the current generation (agent tool, MCP tool, `mao` command), so a palette can
+ * Every operation `tools.list` offers in the current generation (agent tool, MCP tool, `notre` command), so a palette can
  * run each one. Resolved per generation by the server, not here; operations in `adminOperations` still need `@admin`.
  */
 export const toolsExposure = '@tools'

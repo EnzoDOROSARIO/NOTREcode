@@ -33,21 +33,21 @@ const step = (over: Partial<OnboardingStepStatus> & Pick<OnboardingStepStatus, '
 const report = (steps: ReadonlyArray<OnboardingStepStatus>): OnboardingReport => ({ complete: false, steps: [...steps] })
 
 const essentials = [
-  step({ plugin: 'harness', id: 'trust', title: 'Trust this project', status: 'done', hint: 'Trust the project.', command: 'mao trust' }),
+  step({ plugin: 'harness', id: 'trust', title: 'Trust this project', status: 'done', hint: 'Trust the project.', command: 'notre trust' }),
   step({
     plugin: 'ai-accounts',
     id: 'adopt-logins',
     title: 'Use the CLI logins already on this machine',
     optional: true,
     action: { operation: 'accounts.adopt', input: {}, label: 'Adopt logins', prompts: [] },
-    command: 'mao accounts adopt',
+    command: 'notre accounts adopt',
   }),
   step({
     plugin: 'harness',
     id: 'model-source',
     title: 'Connect a model',
     action: { operation: 'accounts.adopt', input: {}, label: 'Adopt logins', prompts: [] },
-    command: 'mao accounts adopt',
+    command: 'notre accounts adopt',
   }),
   step({
     plugin: 'ai-accounts',
@@ -59,7 +59,7 @@ const essentials = [
       label: 'Import',
       prompts: [{ key: 'model', label: 'Model', default: 'claude-haiku', choices: ['claude-haiku', 'codex-mini'], multiple: false, labels: [] }],
     },
-    command: 'mao config set ai-accounts.importFrom <profile>',
+    command: 'notre config set ai-accounts.importFrom <profile>',
   }),
   step({
     plugin: 'harness',
@@ -71,7 +71,7 @@ const essentials = [
       label: 'Set approvals',
       prompts: [{ key: 'mode', label: 'Approval mode', default: 'ask', choices: ['ask', 'auto-edit', 'full-access'], multiple: false, labels: [] }],
     },
-    command: 'mao config set approvals.mode ask',
+    command: 'notre config set approvals.mode ask',
   }),
 ] as const
 
@@ -346,7 +346,7 @@ describe('the first-run card', () => {
             catalogFeature(
               'adopt-logins',
               'Use the subscriptions already signed in',
-              'Adopts the Claude Code and Codex logins this machine already has; `mao accounts adopt` lists what it found first.',
+              'Adopts the Claude Code and Codex logins this machine already has; `notre accounts adopt` lists what it found first.',
               ['web', 'cli', 'agent'],
             ),
             catalogFeature(
@@ -423,13 +423,13 @@ describe('the first-run card', () => {
 
   /**
    * Golden rule 11: a step the card can run shows its form, and the form is the step — the terminal twin would only
-   * repeat it. `mao plugins configure models '{"accounts":[…]'` was printed under the API-key form and cut off mid-JSON.
+   * repeat it. `notre plugins configure models '{"accounts":[…]'` was printed under the API-key form and cut off mid-JSON.
    * A step with no form left (done, unavailable, skipped) keeps its command: it is the one next step the card can give.
    */
   it.effect('scene: a step the card runs shows its form and no CLI line, and a step it cannot run keeps its command', () =>
     Effect.gen(function* () {
       const pending = report([
-        step({ plugin: 'harness', id: 'trust', title: 'Trust this project', status: 'done', command: 'mao trust' }),
+        step({ plugin: 'harness', id: 'trust', title: 'Trust this project', status: 'done', command: 'notre trust' }),
         step({
           plugin: 'ai-accounts',
           id: 'import-dsh',
@@ -440,7 +440,7 @@ describe('the first-run card', () => {
             label: 'Import',
             prompts: [{ key: 'model', label: 'Model', default: 'claude-haiku', choices: ['claude-haiku'], multiple: false, labels: [] }],
           },
-          command: 'mao config set ai-accounts.importFrom claude-haiku',
+          command: 'notre config set ai-accounts.importFrom claude-haiku',
         }),
         step({
           plugin: 'sessions',
@@ -448,7 +448,7 @@ describe('the first-run card', () => {
           title: 'Import your most recent sessions',
           optional: true,
           status: 'skipped',
-          command: 'mao sessions index && mao sessions import <id>',
+          command: 'notre sessions index && notre sessions import <id>',
         }),
       ])
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(pending) })
@@ -458,12 +458,12 @@ describe('the first-run card', () => {
         // The form is the step: its select, its button, and no command line under them.
         .expect(inStep('ai-accounts/import-dsh', button('Import')))
         .toExist()
-        .expect(inStep('ai-accounts/import-dsh', Locator.text('mao config set', { exact: false })))
+        .expect(inStep('ai-accounts/import-dsh', Locator.text('notre config set', { exact: false })))
         .toBeAbsent()
         // A step the card cannot run keeps the command that does the same from a terminal.
         .click(button(/More \(optional\)/u))
         .click(button('Import your most recent sessions'))
-        .expect(inStep('sessions/import-recent', Locator.text('mao sessions index', { exact: false })))
+        .expect(inStep('sessions/import-recent', Locator.text('notre sessions index', { exact: false })))
         .toExist()
     }),
   )

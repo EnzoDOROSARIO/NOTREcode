@@ -50,7 +50,7 @@ const ServeEntry = Schema.Struct({
   url: Schema.String,
   /** What the `/` handler proxies (`http://127.0.0.1:7340`); `''` when the entry has no root handler. */
   target: Schema.String,
-  /** True when `/` proxies this installation's `mao serve` port. */
+  /** True when `/` proxies this installation's `notre serve` port. */
   mine: Schema.Boolean,
 })
 
@@ -70,7 +70,7 @@ export class ServeNotOurs extends Schema.TaggedError<ServeNotOurs>()('ServeNotOu
   hint: Schema.String,
 }) {}
 
-/** No `mao serve` port is known: `server.port` is unset, so there is nothing on this machine to publish. */
+/** No `notre serve` port is known: `server.port` is unset, so there is nothing on this machine to publish. */
 export class ServeNotServing extends Schema.TaggedError<ServeNotServing>()('ServeNotServing', {
   message: Schema.String,
   hint: Schema.String,
@@ -80,7 +80,7 @@ export const tailscaleServeStatus = defineOperation({
   id: 'tailscale.serve.status',
   kind: 'query',
   description:
-    'How this machine is published on its tailnet: every HTTPS port `tailscale serve` answers on, the target its `/` handler proxies, and whether that target is this installation’s `mao serve`. `funnelOn` says whether a Funnel is on, as read-only information: this plugin never turns one on. Read-only.',
+    'How this machine is published on its tailnet: every HTTPS port `tailscale serve` answers on, the target its `/` handler proxies, and whether that target is this installation’s `notre serve`. `funnelOn` says whether a Funnel is on, as read-only information: this plugin never turns one on. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({ entries: Schema.Array(ServeEntry), funnelOn: Schema.Boolean }),
   error: TailscaleUnavailable,
@@ -90,7 +90,7 @@ export const tailscaleServeStart = defineOperation({
   id: 'tailscale.serve.start',
   kind: 'mutation',
   description:
-    'Serve this installation’s `mao serve` over HTTPS on the tailnet, on the HTTPS port given (or `tailscale.serveHttpsPort`). Refuses a port that already proxies another target, and already serving ours is success. Never runs funnel and never touches another person’s entry. Runs only when the user asked.',
+    'Serve this installation’s `notre serve` over HTTPS on the tailnet, on the HTTPS port given (or `tailscale.serveHttpsPort`). Refuses a port that already proxies another target, and already serving ours is success. Never runs funnel and never touches another person’s entry. Runs only when the user asked.',
   input: Schema.Struct({
     httpsPort: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))),
   }),
@@ -102,7 +102,7 @@ export const tailscaleServeStop = defineOperation({
   id: 'tailscale.serve.stop',
   kind: 'mutation',
   description:
-    'Stop serving this installation’s `mao serve` over HTTPS on the tailnet, removing only the entry whose `/` proxies this port. An entry that proxies another target is refused with the command to remove it by hand; no entry is not an error. Runs only when the user asked.',
+    'Stop serving this installation’s `notre serve` over HTTPS on the tailnet, removing only the entry whose `/` proxies this port. An entry that proxies another target is refused with the command to remove it by hand; no entry is not an error. Runs only when the user asked.',
   input: Schema.Struct({
     httpsPort: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))),
   }),

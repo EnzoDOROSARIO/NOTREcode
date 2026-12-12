@@ -22,7 +22,7 @@ import { Socket } from 'effect/socket'
 import { type PortalAttachEvent, portalsAttach, portalsClose, portalsLink, portalsOpen, portalsPlugin } from '../src/index.ts'
 
 /**
- * `mao portals attach` over the relay: the viewer's installation serves one portal on a loopback listener, and a browser
+ * `notre portals attach` over the relay: the viewer's installation serves one portal on a loopback listener, and a browser
  * opening it drives the owner's real local app through an end-to-end encrypted portal channel. A real loopback relay, a
  * real paired installation, a real HTTP app: the record framing, the pairing check, close and revoke all count here.
  */
@@ -95,7 +95,7 @@ const viewerInstallation = (identity: KeyIdentity) =>
 
 const createThread = (kernel: KernelShape) => kernel.invoke(threadsCreate, { title: 'Attach fixture' }).pipe(withInvocation(alice))
 
-/** Starts `mao portals attach`, then takes its first event or the failure that ended it, whichever comes first. */
+/** Starts `notre portals attach`, then takes its first event or the failure that ended it, whichever comes first. */
 const startAttach = (kernel: KernelShape, link: string) =>
   Effect.gen(function* () {
     const events = yield* Queue.unbounded<PortalAttachEvent>()
@@ -112,7 +112,7 @@ const firstEvent = (started: Effect.Success<ReturnType<typeof startAttach>>) =>
     Effect.flatMap(Fiber.await(started.fiber), exit => (Exit.isSuccess(exit) ? Effect.never : Effect.die(exit))),
   )
 
-/** `mao portals attach` until its first event: the local URL it serves. */
+/** `notre portals attach` until its first event: the local URL it serves. */
 const attach = (kernel: KernelShape, link: string) => Effect.flatMap(startAttach(kernel, link), firstEvent)
 
 /** The refusal that ends an attach, never a hang: a closed portal or a revoked pairing fails before the first event. */
@@ -160,7 +160,7 @@ describe('portals attach', () => {
           yield* owner.invoke(threadsShare, { thread: thread.id, with: viewerIdentity.did, rights: ['read'] }).pipe(withInvocation(alice))
           const portal = yield* owner.invoke(portalsOpen, { thread: thread.id, port }).pipe(withInvocation(alice))
           const { link } = yield* owner.invoke(portalsLink, { id: portal.id }).pipe(withInvocation(alice))
-          assert.isTrue(link.startsWith('mao-portal:'), 'the link another installation attaches with')
+          assert.isTrue(link.startsWith('notre-portal:'), 'the link another installation attaches with')
 
           const listening = yield* attach(viewer, link)
           assert.isDefined(listening, 'attach prints where it serves the portal')

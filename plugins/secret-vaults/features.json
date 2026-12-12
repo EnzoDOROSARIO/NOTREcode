@@ -29,7 +29,7 @@
     {
       "id": "read-only",
       "title": "Nothing here writes a vault item",
-      "summary": "The rows are read-only in v1: a vault never receives `secrets.set`, `mao secrets set` still lands in the OS keyring or the plain 0600 file, and `mao secrets remove` refuses to touch a vault. The vault keeps owning its value and a person deletes items in it.",
+      "summary": "The rows are read-only in v1: a vault never receives `secrets.set`, `notre secrets set` still lands in the OS keyring or the plain 0600 file, and `notre secrets remove` refuses to touch a vault. The vault keeps owning its value and a person deletes items in it.",
       "surfaces": ["agent"],
       "operations": ["secrets.backend.get", "secrets.set"],
       "proof": [
@@ -43,7 +43,7 @@
     {
       "id": "chatty-status",
       "title": "Ready, locked, missing or unsupported, with the one command that fixes it",
-      "summary": "`mao secrets backends` lists each vault with the version it detected and whether it is `ready`, `locked`, `missing` or `unsupported` on this platform, plus the exact unlock or install command. A vault locked to this process reports `locked` with that command and refuses to read, and unlocks live once the vault is unlocked.",
+      "summary": "`notre secrets backends` lists each vault with the version it detected and whether it is `ready`, `locked`, `missing` or `unsupported` on this platform, plus the exact unlock or install command. A vault locked to this process reports `locked` with that command and refuses to read, and unlocks live once the vault is unlocked.",
       "surfaces": ["agent"],
       "operations": ["secrets.backends", "secrets.backend.get"],
       "proof": [

@@ -23,15 +23,15 @@ that order, so a client can tell which answers it holds. Every id is checked bef
 the question, a person's own message, a tool call with no text, or a message of another thread fails the whole call and
 promotes nothing, and the refusal names the offending id.
 
-From the CLI the ids are the repeatable `--message-ids` flag (`mao threads side promote --help` prints it): copy two
-answers with `mao threads side promote <thread> --message-ids <first> --message-ids <second>`. The TUI's `p` and the web
+From the CLI the ids are the repeatable `--message-ids` flag (`notre threads side promote --help` prints it): copy two
+answers with `notre threads side promote <thread> --message-ids <first> --message-ids <second>`. The TUI's `p` and the web
 panel's Promote button still copy the one selected answer, as `messageIds: [id]`.
 
 ## Surfaces
 
 1. Web: the side panel, opened from the palette (`Ask in a side chat`), 390 px as a sheet.
 2. TUI: the `side` screen (`/side`), rows are the side chat's messages, `a` asks and `p` promotes.
-3. CLI, MCP and agents: `mao threads side open|ask|promote`, the exposed tools of the same three operations.
+3. CLI, MCP and agents: `notre threads side open|ask|promote`, the exposed tools of the same three operations.
 
 ## Settings
 

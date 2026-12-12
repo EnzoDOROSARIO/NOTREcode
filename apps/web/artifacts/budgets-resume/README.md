@@ -4,19 +4,19 @@ Settings › Budgets (`apps/web/src/web/views/budgets-component.ts`) on the real
 per-run Resume, the budget-wide "Resume all held by this budget", the confirm each opens, and what a resume says inline
 once it ran. Four cells per state: desktop light, phone light, desktop dark, phone dark.
 
-| File                                       | Viewport | Scheme | Seed                       | Actions                                                                       | Settled on (`--expect`)          |
-| ------------------------------------------ | -------- | ------ | -------------------------- | ----------------------------------------------------------------------------- | -------------------------------- |
-| `desktop-light-01-held.png`                | 1280×800 | light  | `tiny-tokens`, 2 held runs | `--at '/?settings=budgets'`                                                   | `Resume all held by this budget` |
-| `desktop-light-02-confirm.png`             | 1280×800 | light  | the same                   | the same, then `--click 'Resume all held by this budget'`                     | `Resume 2 held runs?`            |
-| `desktop-light-03-one-run.png`             | 1280×800 | light  | the same                   | the same, then `--select '#resume-run-c2cf642f-65f7-4049-ba7a-856f44f8d4b3'`  | `Resume run c2cf642f-…?`         |
-| `desktop-light-04-resumed.png`             | 1280×800 | light  | a second pair of held runs | the same, `--click 'Resume all held by this budget'`, `--click 'Resume'`      | `resumed:`                       |
-| `phone-light-01-held.png`                  | 390×844  | light  | as 01                      | `--at '/?settings=budgets'`, `--click 'Budgets'`                              | `Resume all held by this budget` |
-| `phone-light-02-confirm.png`               | 390×844  | light  | as 01                      | as 02, after `--click 'Budgets'`                                              | `Resume 2 held runs?`            |
-| `phone-light-03-one-run.png`               | 390×844  | light  | as 01                      | as 03, after `--click 'Budgets'`                                              | `Resume run c2cf642f-…?`         |
-| `phone-light-04-resumed.png`               | 390×844  | light  | as 04                      | as 04, after `--click 'Budgets'`                                              | `resumed:`                       |
-| `desktop-dark-0*.png`, `phone-dark-0*.png` | as above | dark   | as above                   | the same, after `mao config set web.theme '{"mode":"dark","name":"default"}'` | as above                         |
+| File                                       | Viewport | Scheme | Seed                       | Actions                                                                         | Settled on (`--expect`)          |
+| ------------------------------------------ | -------- | ------ | -------------------------- | ------------------------------------------------------------------------------- | -------------------------------- |
+| `desktop-light-01-held.png`                | 1280×800 | light  | `tiny-tokens`, 2 held runs | `--at '/?settings=budgets'`                                                     | `Resume all held by this budget` |
+| `desktop-light-02-confirm.png`             | 1280×800 | light  | the same                   | the same, then `--click 'Resume all held by this budget'`                       | `Resume 2 held runs?`            |
+| `desktop-light-03-one-run.png`             | 1280×800 | light  | the same                   | the same, then `--select '#resume-run-c2cf642f-65f7-4049-ba7a-856f44f8d4b3'`    | `Resume run c2cf642f-…?`         |
+| `desktop-light-04-resumed.png`             | 1280×800 | light  | a second pair of held runs | the same, `--click 'Resume all held by this budget'`, `--click 'Resume'`        | `resumed:`                       |
+| `phone-light-01-held.png`                  | 390×844  | light  | as 01                      | `--at '/?settings=budgets'`, `--click 'Budgets'`                                | `Resume all held by this budget` |
+| `phone-light-02-confirm.png`               | 390×844  | light  | as 01                      | as 02, after `--click 'Budgets'`                                                | `Resume 2 held runs?`            |
+| `phone-light-03-one-run.png`               | 390×844  | light  | as 01                      | as 03, after `--click 'Budgets'`                                                | `Resume run c2cf642f-…?`         |
+| `phone-light-04-resumed.png`               | 390×844  | light  | as 04                      | as 04, after `--click 'Budgets'`                                                | `resumed:`                       |
+| `desktop-dark-0*.png`, `phone-dark-0*.png` | as above | dark   | as above                   | the same, after `notre config set web.theme '{"mode":"dark","name":"default"}'` | as above                         |
 
-Shot with `node verification/src/scratch/main.ts` (`up`, `mao`, `shot`, `down`) on a scratch home with the scripted
+Shot with `node verification/src/scratch/main.ts` (`up`, `notre`, `shot`, `down`) on a scratch home with the scripted
 model (no tokens, `NOTRECODE_VERIFY_DIR=/private/var/folders/…T/maocode-verify-h8riLR`, evidence kept in
 `/tmp/gx15-budgets/evidence`), one `up` … one `down` for every cell, code at commit `7046ede4`.
 
@@ -24,12 +24,12 @@ model (no tokens, `NOTRECODE_VERIFY_DIR=/private/var/folders/…T/maocode-verify
 
 The instance writes it through the operations, not through the page:
 
-1. `mao config set budgets.enabled true` — defining a budget is the opt-in.
-2. `mao budgets set tiny-tokens --scope installation --metric tokens --window day --limit 1 --on-exceed ask` — one token
+1. `notre config set budgets.enabled true` — defining a budget is the opt-in.
+2. `notre budgets set tiny-tokens --scope installation --metric tokens --window day --limit 1 --on-exceed ask` — one token
    a day, held for a person.
-3. `mao -- -p '<text>'` twice — each scripted turn's model call needs about 10 458 tokens, so `budgets.check` refuses it
+3. `notre -- -p '<text>'` twice — each scripted turn's model call needs about 10 458 tokens, so `budgets.check` refuses it
    with the run attributed, and `budgets.status` lists that run as `refused`.
-4. `mao budgets status` shows the two runs under `needs you`; the panel draws the same rows from the same operation.
+4. `notre budgets status` shows the two runs under `needs you`; the panel draws the same rows from the same operation.
 
 Cell 04 needs a second pair: cells 01–03 leave the first pair held, and the run that 04 resumes is the one it continued,
 so the two resumed ids in 04 are **not** the ids in 01–03. Ids move, the layout does not.

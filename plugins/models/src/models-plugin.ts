@@ -155,7 +155,7 @@ const modelListSpec = {
       each: '',
       lines: [modelListRow],
       empty:
-        '[[no model from provider {@input.provider}; `mao models list` shows every provider.]]{@input.provider|missing:no models; configure plugins.builtin.models.config.accounts, or set NOTRECODE_SCRIPTED_MODEL for a scripted model.}',
+        '[[no model from provider {@input.provider}; `notre models list` shows every provider.]]{@input.provider|missing:no models; configure plugins.builtin.models.config.accounts, or set NOTRECODE_SCRIPTED_MODEL for a scripted model.}',
     },
   ],
 }
@@ -229,8 +229,8 @@ const recommend = (models: ReadonlyArray<ModelInfo>): ModelRecommendation => {
     usable,
     reason:
       recommended === null
-        ? 'no model account is configured: add an account (mao setup, or mao accounts add) and pick again'
-        : `no model account is configured, so ${recommended} answers without a provider; add an account (mao setup, or mao accounts add) and pick again`,
+        ? 'no model account is configured: add an account (notre setup, or notre accounts add) and pick again'
+        : `no model account is configured, so ${recommended} answers without a provider; add an account (notre setup, or notre accounts add) and pick again`,
   }
 }
 
@@ -295,7 +295,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                     provider: providerOf(request.model),
                     reason: 'missing-account',
                     message: `no account can pay for ${request.model} now: ${planned.skipped.map(skip => `${skip.account} (${skip.reason})`).join('; ')}`,
-                    hint: 'Sign an account in or turn one on (mao accounts list), wait for a spent one to reset, or add a route another account pays for.',
+                    hint: 'Sign an account in or turn one on (notre accounts list), wait for a spent one to reset, or add a route another account pays for.',
                   }),
                 )
               const steps = [first, ...rest]

@@ -30,12 +30,12 @@ it.live(
       const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args })
       assert.isTrue(result.success, result.output)
       assert.strictEqual(yield* fs.readFileString(config), before)
-      assert.include(result.output, 'mao plugins install npm:@acme/plugin')
+      assert.include(result.output, 'notre plugins install npm:@acme/plugin')
       assert.include(result.output, 'Nothing was written: no applicable changes.')
       assert.notInclude(result.output, 'Re-run with --apply')
       yield* recordOutput({
         name: 'config-import-noop',
-        command: 'mao config import <tmp>/import.json --apply --yes',
+        command: 'notre config import <tmp>/import.json --apply --yes',
         text: result.output,
         replace: [[dirs.root, '<tmp>']],
       })

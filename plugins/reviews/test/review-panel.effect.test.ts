@@ -331,7 +331,7 @@ describe('A thread with no workspace', () => {
             source: 'none',
             files: [],
             stats: { files: 0, additions: 0, deletions: 0, binary: 0 },
-            note: 'This thread has no workspace yet: create one with `mao workspaces create --thread t1`.',
+            note: 'This thread has no workspace yet: create one with `notre workspaces create --thread t1`.',
           },
         }),
       )
@@ -340,7 +340,7 @@ describe('A thread with no workspace', () => {
         .toExist()
         .expect(Locator.text('No workspace yet'))
         .toExist()
-        .expect(Locator.text('This thread has no workspace yet: create one with mao workspaces create --thread t1.'))
+        .expect(Locator.text('This thread has no workspace yet: create one with notre workspaces create --thread t1.'))
         .toExist()
     }),
   )

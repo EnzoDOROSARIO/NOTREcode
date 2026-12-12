@@ -87,7 +87,7 @@ export const makeLanguageHost = (options: LanguageHostOptions = {}) =>
               return yield* Bind.fault(
                 spec.id,
                 `it is not granted network access and this host (${host.platform}) cannot take it away`,
-                `Grant it the network (mao plugins enable ${spec.id} --grant net), or set allowUnenforced to run such plugins with the network.`,
+                `Grant it the network (notre plugins enable ${spec.id} --grant net), or set allowUnenforced to run such plugins with the network.`,
               )
             if (confinement.unenforced.length > 0)
               yield* Effect.logWarning(

@@ -7,16 +7,16 @@ thread, or another installation. Every recipient kind is authorized by a policy 
 thread access, federation peers), so the same operations reach a phone over the relay, a laptop on the LAN address, a
 federated installation and a browser on the served UI.
 
-In the client, a send resolves the target by name through `mao drop targets`, reads the file or the text on the sender's
+In the client, a send resolves the target by name through `notre drop targets`, reads the file or the text on the sender's
 side, seals a secret against the recipient's registered public key before it leaves the machine, and records one row the
-recipient sees through the inbox notification and `mao drop list --box inbox`. Opening a secret returns the envelope
+recipient sees through the inbox notification and `notre drop list --box inbox`. Opening a secret returns the envelope
 once; accepting it writes the value through the secret store and answers only `secret:<ALIAS>`. The plugin ships off by
-default: enable it with `mao plugins enable drop`.
+default: enable it with `notre plugins enable drop`.
 
 ## Use cases
 
-1. **Send the build log to my phone**: pair the phone as a relay device, `mao drop phone build.log`, and the phone gets one notification; the file expires with the drop instead of living in a cloud store.
-2. **Hand a key to the person I am working with**: `mao drop bob --secret`, type it into a no-echo prompt, and it arrives sealed to bob's key; the server, the agent and the notification body never see the value.
+1. **Send the build log to my phone**: pair the phone as a relay device, `notre drop phone build.log`, and the phone gets one notification; the file expires with the drop instead of living in a cloud store.
+2. **Hand a key to the person I am working with**: `notre drop bob --secret`, type it into a no-echo prompt, and it arrives sealed to bob's key; the server, the agent and the notification body never see the value.
 3. **Send a file into a thread**: drop a file at a participant of that thread, so the recipient's own installation stores it and the drop's audit trail says who sent it, when and to which kind of target.
 
 ## Key settings

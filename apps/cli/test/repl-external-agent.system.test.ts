@@ -10,14 +10,14 @@ import { cli, daemonKnobs, dial, eventually, killDaemons, platform, readServer, 
 /**
  * The REPL's first message on a subscription CLI agent answers, over the shared server a terminal attaches to.
  *
- * `mao` on a terminal is the REPL as a thin client (`cli.sharedServer` defaults to `auto`), so the turn runs in the
+ * `notre` on a terminal is the REPL as a thin client (`cli.sharedServer` defaults to `auto`), so the turn runs in the
  * daemon's project runtime, not in the terminal's process. That credential is the person at this keyboard: a token the
  * daemon mints for itself into the home's slot (mode 0600). When the project app handed the kernel an ordinary session
  * instead of the owner's own, `callerRootedAtOwner` was false for every call a terminal made, and `runs.start` refused
  * the external-agent kind (owner-only) that a turn on a subscription CLI starts. `agent.run` had already answered with
  * its run id, the refusal was only a daemon warning, and the REPL waited for a run that never got a journal: `[thread …]`,
  * no run row, no error, forever (qa 2026-12-09 finding 1). `--model offline/default` looked fine only because `agent.turn`
- * is not owner-only. `mao chat` looked fine because it runs the turn in its own process, as the local owner.
+ * is not owner-only. `notre chat` looked fine because it runs the turn in its own process, as the local owner.
  *
  * A second terminal, attached once the first one left, must answer too (qa 2026-12-11 finding 1): the daemon boots a
  * project inside the first terminal's connection, and the CLI profile handed the built-ins that whole fiber context as
@@ -31,7 +31,7 @@ import { cli, daemonKnobs, dial, eventually, killDaemons, platform, readServer, 
 /** The prompt a subscription CLI turn sends: the stub answers it with `done` on its own line. */
 const sayHi = 'say hi to the stub'
 
-/** A scratch home whose `mao` runs subscription CLI agents, with a fake `claude` first on PATH. */
+/** A scratch home whose `notre` runs subscription CLI agents, with a fake `claude` first on PATH. */
 const scratchWithFakeCli = (dirs: { readonly root: string; readonly home: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -54,7 +54,7 @@ const scratchWithFakeCli = (dirs: { readonly root: string; readonly home: string
     return { bin, env: { PATH: `${bin}:${globalThis.process?.env.PATH ?? ''}` } }
   })
 
-/** One `mao repl` in line mode (piped stdin): a queue for the lines a person would type, and one text of both streams. */
+/** One `notre repl` in line mode (piped stdin): a queue for the lines a person would type, and one text of both streams. */
 const repl = (options: { readonly project: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -78,7 +78,7 @@ const repl = (options: { readonly project: string; readonly env: Readonly<Record
     return { handle, lines, text: () => Ref.get(output) }
   })
 
-describe('mao repl, first message, subscription CLI agent', () => {
+describe('notre repl, first message, subscription CLI agent', () => {
   it.live(
     'the answer streams back through the shared server the terminal attaches to',
     () =>
@@ -144,7 +144,7 @@ describe('mao repl, first message, subscription CLI agent', () => {
             yield* Queue.offer(terminal.lines, `${sayHi}\n`)
             // The id-prefixed prompt is the turn's end: line mode draws it again only once `turns.run` returned, so this
             // waits for the answer instead of for the thread the REPL prints first.
-            const answered = yield* Effect.map(terminal.text(), text => (/mao [0-9a-f]{8} › /u.test(text) ? text : undefined)).pipe(
+            const answered = yield* Effect.map(terminal.text(), text => (/notre [0-9a-f]{8} › /u.test(text) ? text : undefined)).pipe(
               Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: (text): text is string => text !== undefined }),
               Effect.timeoutOption('120 seconds'),
             )

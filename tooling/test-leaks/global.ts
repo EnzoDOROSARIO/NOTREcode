@@ -61,7 +61,7 @@ const claimRunRoot = () =>
       shared[runRootKey] = { path, users: 1 }
       globalThis.process.env[runRootVariable] = path
       globalThis.process.env['TMPDIR'] = path
-      // Every `mao serve` and dev server a test spawns watches this pid and stops once it is gone: a run killed before its
+      // Every `notre serve` and dev server a test spawns watches this pid and stops once it is gone: a run killed before its
       // finalizers ran left them reparented to init, ~6 GB in swap for days (2026-12-10).
       globalThis.process.env[testOwnerVariable] = String(globalThis.process.pid)
       return path

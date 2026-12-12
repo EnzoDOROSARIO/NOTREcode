@@ -4,7 +4,7 @@ import { Schema } from 'effect'
 
 /**
  * The Goals screen (channel-parity, the TUI half of the goal chip): every goal of this installation, across threads, not
- * just the open thread's. `goals.list` is what `mao goals list` prints, so a person in the terminal sees the same rows;
+ * just the open thread's. `goals.list` is what `notre goals list` prints, so a person in the terminal sees the same rows;
  * each one states its phase, its rounds and why it stopped (`stalled`, `budget`, `round-limit`, `reported`, `user`).
  * `p` and `u` pause and resume the picked goal and re-read the list, Enter opens the thread the goal works on, and `i`
  * reads the picked goal in full: its rounds — when each one ran, what it produced, why the goal continued — then why it
@@ -113,7 +113,7 @@ const historyLines = (events: ReadonlyArray<Schema.Schema.Type<typeof Event>>): 
 const progressText = (output: Schema.Json) => {
   const { goal, events } = ScreenSpecs.decode(Shown, output)
   if (goal === null)
-    return 'this goal is gone: it was removed with its thread. `mao goals list` shows the goals that are left, and `mao goals create <thread> --objective "…"` starts one.'
+    return 'this goal is gone: it was removed with its thread. `notre goals list` shows the goals that are left, and `notre goals create <thread> --objective "…"` starts one.'
   const head = [
     `${mark(goal.phase)} ${goal.objective}`,
     `${goal.phase} · round ${goal.rounds}/${goal.maxRounds}${goal.idleRounds === 0 ? '' : ` · ${goal.idleRounds} idle`}${goal.blockReports === 0 ? '' : ` · ${goal.blockReports} block report(s)`}`,

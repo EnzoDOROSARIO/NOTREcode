@@ -9,8 +9,8 @@ import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { serversAdd, serversCheck, webAppPlugin } from '../src/index.ts'
 
 /**
- * `servers.check` and `servers.add` (owner round 21, Add a machine…): the web UI's guided pairing and `mao servers add`
- * call the same two operations. The peer is one real socket answering `/health` and `/web/login` as `mao serve` does;
+ * `servers.check` and `servers.add` (owner round 21, Add a machine…): the web UI's guided pairing and `notre servers add`
+ * call the same two operations. The peer is one real socket answering `/health` and `/web/login` as `notre serve` does;
  * the setting and the secret store are this installation's `config.*` and `secrets.set`, kept in memory here.
  */
 const code = 'one-time-code-abcdefghijklmnop'
@@ -26,7 +26,7 @@ const serving = Effect.gen(function* () {
       const body = yield* request.json
       return Schema.is(Schema.Struct({ code: Schema.Literal(code) }))(body)
         ? HttpServerResponse.jsonUnsafe({ token, participant: { id: 'owner', kind: 'human' }, expiresAt: 1 })
-        : HttpServerResponse.jsonUnsafe({ error: 'this code is unknown or spent', hint: 'Run `mao web login` again.' }, { status: 401 })
+        : HttpServerResponse.jsonUnsafe({ error: 'this code is unknown or spent', hint: 'Run `notre web login` again.' }, { status: 401 })
     }
     return HttpServerResponse.text('not found', { status: 404 })
   })
@@ -111,7 +111,7 @@ describe('servers.check and servers.add: pairing a machine from the web UI or th
     Effect.gen(function* () {
       const typo = yield* kernel.invoke(serversCheck, { url: 'box:7340' }).pipe(Effect.flip)
       assert.strictEqual(typo._tag, 'WebServerFailure')
-      if (typo._tag === 'WebServerFailure') assert.include(typo.hint, 'mao serve')
+      if (typo._tag === 'WebServerFailure') assert.include(typo.hint, 'notre serve')
       const nobody = yield* kernel.invoke(serversCheck, { url: 'http://127.0.0.1:9' }).pipe(Effect.flip)
       assert.strictEqual(nobody._tag, 'WebServerFailure')
       if (nobody._tag === 'WebServerFailure') assert.include(nobody.message, 'could not reach http://127.0.0.1:9')

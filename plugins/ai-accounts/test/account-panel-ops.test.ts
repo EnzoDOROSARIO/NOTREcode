@@ -189,7 +189,7 @@ describe('AI accounts panel operations', () => {
         ],
       )
       assert.isNotNull(entries[0]?.until)
-      assert.include(entries[1]?.hint ?? '', 'mao accounts login --account claude-b')
+      assert.include(entries[1]?.hint ?? '', 'notre accounts login --account claude-b')
       assert.deepStrictEqual(
         (yield* kernel.invoke(accountsRecovery, { account: 'claude-b' })).map(entry => entry.account),
         ['claude-b'],

@@ -1,6 +1,6 @@
 /**
  * A real MCP stdio server over a real kernel, for `obvious.test.ts`: the `obvious` plugin's failing, denied and
- * malformed calls go through the same `mao mcp serve` code path (`layerStdio`) as the CLI's, so the text an agent reads
+ * malformed calls go through the same `notre mcp serve` code path (`layerStdio`) as the CLI's, so the text an agent reads
  * is the text the tests assert. Run with `node obvious-server.ts`.
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'

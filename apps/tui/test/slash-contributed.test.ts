@@ -168,7 +168,7 @@ describe('slash commands plugins contribute', () => {
     const forkTool = {
       ...tool('threads.fork'),
       inputSchema: { type: 'object', properties: { threadId: { type: 'string' }, atSeq: { type: 'integer' } }, required: ['threadId'] },
-      cli: { flags: { threadId: 'thread' }, positional: [{ field: 'threadId', env: 'MAO_THREAD_ID' }, 'atSeq'] },
+      cli: { flags: { threadId: 'thread' }, positional: [{ field: 'threadId', env: 'NOTRE_THREAD_ID' }, 'atSeq'] },
     }
     const start = model({ selected: 't-1', tools: [forkTool], composerCommands: [fork], composer: { text: '', caret: 0 } })
     assert.strictEqual(Slash.rows({ ...start, composer: { text: '/fork', caret: 5 } }).find(row => row.name === 'fork')?.label, '/fork [at-seq]')

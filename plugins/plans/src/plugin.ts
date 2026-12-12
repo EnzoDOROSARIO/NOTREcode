@@ -196,10 +196,10 @@ export const plansPlugin = (options: PlansOptions = {}) =>
             if (resolution._tag === 'Ambiguous')
               return yield* PlanRules.planIdInvalid({ id: resolution.prefix, reason: 'ambiguous', matches: resolution.candidates, minPrefix: minIdPrefix })
             if (resolution._tag === 'None')
-              return yield* new PlanNotFound({ message: `no plan ${resolution.prefix}`, hint: 'List plans with plans.list (mao plans list).' })
+              return yield* new PlanNotFound({ message: `no plan ${resolution.prefix}`, hint: 'List plans with plans.list (notre plans list).' })
             const found = yield* store.byId(resolution.id)
             if (Option.isNone(found))
-              return yield* new PlanNotFound({ message: `no plan ${resolution.id}`, hint: 'List plans with plans.list (mao plans list).' })
+              return yield* new PlanNotFound({ message: `no plan ${resolution.id}`, hint: 'List plans with plans.list (notre plans list).' })
             return found.value
           }
           const invocation = yield* CurrentInvocation
@@ -211,7 +211,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
             })
           const found = yield* store.latest(threadId)
           if (Option.isNone(found))
-            return yield* new PlanNotFound({ message: `thread ${threadId} has no plan`, hint: 'Start one with plans.start (mao plans start).' })
+            return yield* new PlanNotFound({ message: `thread ${threadId} has no plan`, hint: 'Start one with plans.start (notre plans start).' })
           return found.value
         })
 
@@ -232,7 +232,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           const kernel = yield* Kernel
           const thread = yield* kernel
             .invoke(threadsGet, { thread: threadId })
-            .pipe(Effect.mapError(() => refused(`thread ${threadId} cannot take a plan`, 'Check the thread id with mao threads list.')))
+            .pipe(Effect.mapError(() => refused(`thread ${threadId} cannot take a plan`, 'Check the thread id with notre threads list.')))
           const plan = yield* kernel
             .invoke(todosGet, { threadId })
             .pipe(
@@ -283,7 +283,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
               Effect.mapError(() =>
                 refused(
                   `the plan’s budget of ${input.limitMicros} micro-dollars could not be set`,
-                  'A budget is set by a person: ask them to start the plan (mao plans start), or start it without budgetMicros.',
+                  'A budget is set by a person: ask them to start the plan (notre plans start), or start it without budgetMicros.',
                 ),
               ),
             )
@@ -303,7 +303,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           if (Option.isSome(open) && openStates.includes(open.value.state))
             return yield* refused(
               `thread ${threadId} already runs plan ${open.value.row.id} (${open.value.state})`,
-              'Finish, cancel or resume that plan first: one open plan per thread, or a second one fights it for the thread’s turns (mao plans show).',
+              'Finish, cancel or resume that plan first: one open plan per thread, or a second one fights it for the thread’s turns (notre plans show).',
             )
           const draft = input.stepsFrom === 'todos' ? yield* fromTodos(threadId) : input.plan
           if (draft === undefined) return yield* refused('plans.start needs a plan', 'Pass `plan`, or `stepsFrom: "todos"` to promote the todos.')
@@ -373,7 +373,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           if (invocation.participant.kind !== 'human')
             return yield* refused(
               `only a person may resume a plan (${invocation.participant.id} is ${invocation.participant.kind})`,
-              'Tell the user why the plan stopped and ask them to resume it (mao plans resume).',
+              'Tell the user why the plan stopped and ask them to resume it (notre plans resume).',
             )
           const row = yield* resolve(input)
           yield* kernel.invoke(runsResume, { runId: row.runId })
@@ -399,7 +399,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           if (run.state !== 'waiting' || run.pendingWait?.event !== planExtendEvent)
             return yield* refused(
               `plan ${row.id} is ${run.state} and parked on no step`,
-              'Extend only a step that parked: at its round cap, on a stall, on a condition this installation cannot run, or after a person rejected its gate (mao plans show says which).',
+              'Extend only a step that parked: at its round cap, on a stall, on a condition this installation cannot run, or after a person rejected its gate (notre plans show says which).',
             )
           yield* kernel.invoke(runsSignal, {
             event: planExtendEvent,
@@ -419,8 +419,8 @@ export const plansPlugin = (options: PlansOptions = {}) =>
             return yield* refused(
               `plan ${row.id} is ${run.state} and waits on no person`,
               run.pendingWait === null
-                ? 'Read it with plans.get (mao plans show): only a step parked on its Approval condition can be approved or rejected.'
-                : `It waits on the ${run.pendingWait.event ?? run.pendingWait.kind} event: continue it with plans.extend (mao plans extend), or cancel it. Only a step parked on its Approval condition can be approved or rejected.`,
+                ? 'Read it with plans.get (notre plans show): only a step parked on its Approval condition can be approved or rejected.'
+                : `It waits on the ${run.pendingWait.event ?? run.pendingWait.kind} event: continue it with plans.extend (notre plans extend), or cancel it. Only a step parked on its Approval condition can be approved or rejected.`,
             )
           const approval = run.pendingApproval.key
           const stepKey = PlanKeys.stepOfApprovalKey(approval)
@@ -432,7 +432,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
               'That run parked on a wait this plugin does not own; read it with runs.get and answer it with runs.approve.',
             )
           if (key !== undefined && key !== step.key)
-            return yield* refused(`plan ${row.id} waits on step ${step.key}, not ${key}`, 'Answer the gate that is waiting (mao plans show), or omit `key`.')
+            return yield* refused(`plan ${row.id} waits on step ${step.key}, not ${key}`, 'Answer the gate that is waiting (notre plans show), or omit `key`.')
           const gate = PlanRules.mayApprove({
             participant: invocation.participant,
             owner: row.owner,
@@ -497,7 +497,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
             const found = yield* store.latest(input.threadId)
             if (Option.isNone(found))
               return yield* Effect.fail(
-                new PlanNotFound({ message: `thread ${input.threadId} has no plan`, hint: 'Start one with plans.start (mao plans start).' }),
+                new PlanNotFound({ message: `thread ${input.threadId} has no plan`, hint: 'Start one with plans.start (notre plans start).' }),
               )
             const row = found.value
             return kernel.stream(runsWatch, { runId: row.runId }).pipe(Stream.map(event => ({ planId: row.id, runId: row.runId, event })))

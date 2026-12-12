@@ -7,7 +7,7 @@ import { Sources } from '../src/sources.ts'
 import { writeGreeter } from './harness.ts'
 
 /**
- * `mao plugins publish` for the simplest source, GitHub (plans/work/marketplace-plan.md D6): it checks the plugin is
+ * `notre plugins publish` for the simplest source, GitHub (plans/work/marketplace-plan.md D6): it checks the plugin is
  * ready to share — a valid manifest, a GitHub remote, a clean tree, a version tag — names the one line others install
  * it with, and pushes the tag only when asked.
  */
@@ -49,11 +49,11 @@ describe('plugins publish (GitHub)', () => {
       assert.strictEqual(plan.id, 'greeter')
       assert.strictEqual(plan.repository, 'ada/greeter')
       assert.strictEqual(plan.source, 'github:ada/greeter#v1.2.0')
-      assert.strictEqual(plan.install, 'mao plugins add github:ada/greeter#v1.2.0')
+      assert.strictEqual(plan.install, 'notre plugins add github:ada/greeter#v1.2.0')
       assert.isTrue(checkOf(plan, 'clean')?.ok)
       assert.isFalse(checkOf(plan, 'tagged')?.ok)
       assert.isFalse(plan.pushed)
-      assert.include(plan.next, 'mao plugins publish --push')
+      assert.include(plan.next, 'notre plugins publish --push')
       assert.strictEqual(yield* git(bare, 'tag', '--list'), '')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
@@ -78,7 +78,7 @@ describe('plugins publish (GitHub)', () => {
       const plan = yield* Publish.plan({ path: working, cwd: working, push: true })
       assert.isTrue(plan.pushed)
       assert.strictEqual(yield* git(bare, 'tag', '--list'), 'v1.2.0')
-      assert.include(plan.next, 'mao plugins add github:ada/greeter#v1.2.0')
+      assert.include(plan.next, 'notre plugins add github:ada/greeter#v1.2.0')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

@@ -9,7 +9,7 @@ dshfiles' popover vs the rephrased proposals vs a merge, and build the winner.
 1. `/mcp-servers` (composer `/` and `+`) runs `page.settings.section` → Settings › MCP servers: the person leaves the
    conversation for a settings tab.
 2. That section reads `mcp.servers.list`, reconnects one or all (`mcp.servers.refresh`) and removes one
-   (`mcp.servers.remove`, confirmed). It cannot add or edit: its note says "add a server from a terminal with mao mcp
+   (`mcp.servers.remove`, confirmed). It cannot add or edit: its note says "add a server from a terminal with notre mcp
    add" (dogfood 2026-12-05 #14 flagged it).
 3. Backend already there: `mcp.servers.add` (stdio command/args/env, HTTP url/headers, values may be `secret:ALIAS`,
    `replace` to edit), `mcp.servers.config` (stored config with credentials shown as references), `refresh`, `remove`,
@@ -112,7 +112,7 @@ toggles deferred.
    "Save anyway (disabled)".
 3. The secret picker offers "New secret…" (the masked form), or people bounce to another page.
 4. Known providers say which need sign-in and which a key, before the pick.
-5. The off switch reads on the CLI (`mao mcp disable <name>` / `enable`), and its tooltip shows it.
+5. The off switch reads on the CLI (`notre mcp disable <name>` / `enable`), and its tooltip shows it.
 6. Sort: off-by-you last, after connected; "disconnected" (wanted on, not connected) near the top.
 7. Drops from round 1: registry search now, per-tool toggles in the quick surface, per-thread scope, the in-thread card
    (deferred, but the highest-value deferred item: record it in plans/31). Keeps: test before save, the matching fix

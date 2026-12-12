@@ -3,7 +3,7 @@ import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Config, Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { spawnLongRunning } from './support/processes.ts'
-import { buildCli, freePort, installation, mao, maoOk, platform } from './support/installation.ts'
+import { buildCli, freePort, installation, notre, notreOk, platform } from './support/installation.ts'
 
 const MessagePage = Schema.Struct({
   messages: Schema.Array(
@@ -62,19 +62,19 @@ const configOf = (port: number, alias: 'A' | 'B', participant: { readonly id: st
   ...(alias === 'A' ? { fleet: { enabled: true, listen: { host: '127.0.0.1', port: 0 } } } : {}),
 })
 
-/** The `mao worker join <url> --token <t>` line `mao fleet enroll` prints. */
+/** The `notre worker join <url> --token <t>` line `notre fleet enroll` prints. */
 const joinOf = (stdout: string) => {
   const line = stdout
     .trim()
     .split('\n')
-    .find(candidate => candidate.startsWith('mao worker join '))
+    .find(candidate => candidate.startsWith('notre worker join '))
   const [, , , url, , token] = (line ?? '').split(' ')
   return { url: url ?? '', token: token ?? '' }
 }
 
 describe('criterion 10: two installations share one thread, one agent and one worker without merging databases', () => {
   it.live(
-    'two `mao serve` installations: `mao share`/`mao accept` hand bob a thread; `mao agents share` and `mao workers share` hand him an agent and a worker he finds with `mao peers discover`; he runs both on A; only A stores the thread; redaction and revocation hold',
+    'two `notre serve` installations: `notre share`/`notre accept` hand bob a thread; `notre agents share` and `notre workers share` hand him an agent and a worker he finds with `notre peers discover`; he runs both on A; only A stores the thread; redaction and revocation hold',
     () =>
       Effect.gen(function* () {
         const path = yield* Path.Path
@@ -87,7 +87,7 @@ describe('criterion 10: two installations share one thread, one agent and one wo
         yield* a.writeConfig(configOf(portA, 'A', alice))
         yield* b.writeConfig(configOf(portB, 'B', { id: 'local', kind: 'human' }))
 
-        // Each installation is its own `mao serve` process: own SQLite file, own key, own port.
+        // Each installation is its own `notre serve` process: own SQLite file, own key, own port.
         // A's agent answers from a scripted model (the real models path) with a planted key, to prove the reply is redacted.
         const script = path.join(a.root, 'turns.json')
         const reply = { text: [`Reviewed the schema. Deploy with ${plantedKey}.`] }
@@ -98,36 +98,36 @@ describe('criterion 10: two installations share one thread, one agent and one wo
         yield* servedB.waitFor(/^http:\/\//)
         assert.notStrictEqual(portA, portB)
 
-        const identityA = (yield* maoOk(cli, a, ['federation', 'id'], secretA)).stdout.trim().split('\n')[0] ?? ''
-        const identityB = (yield* maoOk(cli, b, ['federation', 'id'], secretB)).stdout.trim().split('\n')[0] ?? ''
+        const identityA = (yield* notreOk(cli, a, ['federation', 'id'], secretA)).stdout.trim().split('\n')[0] ?? ''
+        const identityB = (yield* notreOk(cli, b, ['federation', 'id'], secretB)).stdout.trim().split('\n')[0] ?? ''
         assert.match(identityA, /^did:key:z/)
         assert.match(identityB, /^did:key:z/)
         assert.notStrictEqual(identityA, identityB, 'independent installations, independent keys')
 
-        const thread = (yield* maoOk(cli, a, ['threads', 'new', 'cross-installation design review'], secretA)).stdout.trim().split('\n')[0] ?? ''
+        const thread = (yield* notreOk(cli, a, ['threads', 'new', 'cross-installation design review'], secretA)).stdout.trim().split('\n')[0] ?? ''
         assert.isNotEmpty(thread)
 
         // Bob's participant key lives on B; the invitation names its did.
-        const created = yield* maoOk(cli, b, ['op', 'run', 'identities.ensure', '{"name":"bob"}'], secretB)
+        const created = yield* notreOk(cli, b, ['op', 'run', 'identities.ensure', '{"name":"bob"}'], secretB)
         const bob = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Created))(created.stdout.trim())
         // Local calls on B now run as bob: the capability is checked against the authenticated participant id.
         yield* b.writeConfig(configOf(portB, 'B', { id: bob.did, kind: 'human' }))
 
-        const shared = yield* maoOk(cli, a, ['share', thread, '--with', bob.did], secretA)
+        const shared = yield* notreOk(cli, a, ['share', thread, '--with', bob.did], secretA)
         const invitation = shared.stdout.trim().split('\n')[0] ?? ''
-        assert.include(invitation, 'mao://', 'the invitation is JSON naming the owner-keyed resource')
-        const accepted = yield* maoOk(cli, b, ['accept', invitation], secretB)
-        assert.include(accepted.stdout, 'mao://')
+        assert.include(invitation, 'notre://', 'the invitation is JSON naming the owner-keyed resource')
+        const accepted = yield* notreOk(cli, b, ['accept', invitation], secretB)
+        assert.include(accepted.stdout, 'notre://')
 
-        const remote = yield* maoOk(cli, b, ['threads', 'remote', 'list'], secretB)
-        assert.include(remote.stdout, 'mao://')
+        const remote = yield* notreOk(cli, b, ['threads', 'remote', 'list'], secretB)
+        assert.include(remote.stdout, 'notre://')
         assert.include(remote.stdout, urlA, 'the current host is the address A published')
 
-        const resource = `mao://${identityA.slice('did:key:'.length)}/thread/${thread}`
+        const resource = `notre://${identityA.slice('did:key:'.length)}/thread/${thread}`
         assert.include(invitation, resource)
 
         // Bob posts to A's thread from his own installation: A, the single writer, assigns seq.
-        const fromBob = yield* maoOk(
+        const fromBob = yield* notreOk(
           cli,
           b,
           ['op', 'run', 'messages.send', JSON.stringify({ thread: resource, parts: [{ _tag: 'Text', text: 'agreed, I will add it' }] })],
@@ -137,14 +137,14 @@ describe('criterion 10: two installations share one thread, one agent and one wo
         assert.include(fromBob.stdout, bob.did, 'provenance names bob at the host')
 
         // A replies locally; both read the same page through A's contract.
-        yield* maoOk(
+        yield* notreOk(
           cli,
           a,
           ['op', 'run', 'messages.send', JSON.stringify({ thread: resource, parts: [{ _tag: 'Text', text: 'the schema needs a version field' }] })],
           secretA,
         )
-        const readByA = yield* maoOk(cli, a, ['op', 'run', 'messages.list', JSON.stringify({ thread: resource })], secretA)
-        const readByB = yield* maoOk(cli, b, ['op', 'run', 'messages.list', JSON.stringify({ thread: resource })], secretB)
+        const readByA = yield* notreOk(cli, a, ['op', 'run', 'messages.list', JSON.stringify({ thread: resource })], secretA)
+        const readByB = yield* notreOk(cli, b, ['op', 'run', 'messages.list', JSON.stringify({ thread: resource })], secretB)
         const pageA = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(MessagePage))(readByA.stdout.trim())
         const pageB = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(MessagePage))(readByB.stdout.trim())
         assert.deepStrictEqual(
@@ -170,7 +170,7 @@ describe('criterion 10: two installations share one thread, one agent and one wo
         assert.deepStrictEqual(yield* messageRowsIn(databaseOf(b.home)), [])
 
         // One agent and one worker: A shares its default agent and a fleet worker with bob; bob discovers both by url.
-        const enrolled = yield* maoOk(cli, a, ['fleet', 'enroll', '--remote-url', urlA], secretA)
+        const enrolled = yield* notreOk(cli, a, ['fleet', 'enroll', '--remote-url', urlA], secretA)
         const join = joinOf(enrolled.stdout)
         const worker = yield* spawnLongRunning(
           'node',
@@ -178,34 +178,34 @@ describe('criterion 10: two installations share one thread, one agent and one wo
           { cwd: a.root, env: a.env },
         )
         yield* worker.waitFor(/^joined /)
-        const agentShare = yield* maoOk(cli, a, ['agents', 'share', 'default', '--with', bob.did, '--scope', 'invoke'], {
+        const agentShare = yield* notreOk(cli, a, ['agents', 'share', 'default', '--with', bob.did, '--scope', 'invoke'], {
           ...secretA,
           NOTRECODE_SCRIPTED_MODEL: script,
         })
-        const workerShare = yield* maoOk(cli, a, ['workers', 'share', 'a-worker', '--with', bob.did, '--scope', 'invoke'], secretA)
-        const agentResource = `mao://${identityA.slice('did:key:'.length)}/agent/default`
-        const workerResource = `mao://${identityA.slice('did:key:'.length)}/worker/a-worker`
+        const workerShare = yield* notreOk(cli, a, ['workers', 'share', 'a-worker', '--with', bob.did, '--scope', 'invoke'], secretA)
+        const agentResource = `notre://${identityA.slice('did:key:'.length)}/agent/default`
+        const workerResource = `notre://${identityA.slice('did:key:'.length)}/worker/a-worker`
         assert.include(agentShare.stdout, agentResource)
         assert.include(workerShare.stdout, workerResource)
 
-        const discovered = yield* maoOk(cli, b, ['peers', 'discover', urlA, '--accept', '--json'], secretB)
+        const discovered = yield* notreOk(cli, b, ['peers', 'discover', urlA, '--accept', '--json'], secretB)
         const offers = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Offers))(discovered.stdout.trim())
         assert.deepStrictEqual(offers.offers.map(offer => offer.kind).sort(), ['agent', 'thread', 'worker'], 'one thread, one agent, one worker')
         assert.strictEqual(offers.accepted, 3)
-        const discoveredText = yield* maoOk(cli, b, ['peers', 'discover', urlA], secretB)
+        const discoveredText = yield* notreOk(cli, b, ['peers', 'discover', urlA], secretB)
 
         // Bob runs A's agent from B: the loop, the model and the run stay on A; the reply comes back redacted.
-        const ranAgent = yield* maoOk(cli, b, ['agents', 'remote', 'run', agentResource, '--text', 'review the schema change', '--json'], secretB)
+        const ranAgent = yield* notreOk(cli, b, ['agents', 'remote', 'run', agentResource, '--text', 'review the schema change', '--json'], secretB)
         const agentRun = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(RemoteRun))(ranAgent.stdout.trim())
         assert.strictEqual(agentRun.state, 'completed')
         assert.include(agentRun.reply ?? '', 'Reviewed the schema.')
         assert.notInclude(ranAgent.stdout, plantedKey, 'the planted key never left A')
         assert.include(agentRun.reply ?? '', '[redacted:anthropic-key]')
-        const ranAgentText = yield* maoOk(cli, b, ['agents', 'remote', 'run', agentResource, '--text', 'once more'], secretB)
+        const ranAgentText = yield* notreOk(cli, b, ['agents', 'remote', 'run', agentResource, '--text', 'once more'], secretB)
         assert.notInclude(ranAgentText.stdout, plantedKey)
 
         // Bob dispatches fleet work to A's worker from B: the files travel with the call, A's coordinator runs them there.
-        const ranWorker = yield* maoOk(
+        const ranWorker = yield* notreOk(
           cli,
           b,
           [
@@ -225,8 +225,8 @@ describe('criterion 10: two installations share one thread, one agent and one wo
 
         assert.deepStrictEqual(yield* messageRowsIn(databaseOf(b.home)), [], 'the agent threads live on A; B still stores no message')
 
-        const shares = yield* maoOk(cli, a, ['shares', 'list'], secretA)
-        const audit = yield* maoOk(cli, a, ['shares', 'audit', '--json'], secretA)
+        const shares = yield* notreOk(cli, a, ['shares', 'list'], secretA)
+        const audit = yield* notreOk(cli, a, ['shares', 'audit', '--json'], secretA)
         assert.include(audit.stdout, '"agents.remote.run"')
         assert.include(audit.stdout, '"workers.remote.run"')
         const replace: ReadonlyArray<readonly [string, string]> = [
@@ -238,31 +238,31 @@ describe('criterion 10: two installations share one thread, one agent and one wo
         ]
         yield* recordOutput({
           name: 'federation-agents-share',
-          command: 'mao agents share default --with <bob did> --scope invoke',
+          command: 'notre agents share default --with <bob did> --scope invoke',
           text: `${agentShare.stdout}${agentShare.stderr}`,
           replace,
         })
         yield* recordOutput({
           name: 'federation-peers-discover',
-          command: 'mao peers discover <A url>',
+          command: 'notre peers discover <A url>',
           text: `${discoveredText.stdout}${discoveredText.stderr}`,
           replace,
         })
         yield* recordOutput({
           name: 'federation-agents-remote-run',
-          command: "mao agents remote run <agent> --text 'once more'",
+          command: "notre agents remote run <agent> --text 'once more'",
           text: `${ranAgentText.stdout}${ranAgentText.stderr}`,
           replace,
         })
-        yield* recordOutput({ name: 'federation-shares-list', command: 'mao shares list', text: `${shares.stdout}${shares.stderr}`, replace })
+        yield* recordOutput({ name: 'federation-shares-list', command: 'notre shares list', text: `${shares.stdout}${shares.stderr}`, replace })
 
         // Revocation: A revokes bob's capability; the host refuses his next call.
         const rowsBeforeRevoke = (yield* messageRowsIn(databaseOf(a.home))).length
         const parsed = yield* Schema.decodeUnknownEffect(
           Schema.fromJsonString(Schema.Struct({ capability: Schema.Struct({ capability: Schema.Struct({ id: Schema.String }) }) })),
         )(invitation)
-        yield* maoOk(cli, a, ['op', 'run', 'capabilities.revoke', JSON.stringify({ resource, capabilityId: parsed.capability.capability.id })], secretA)
-        const denied = yield* mao(
+        yield* notreOk(cli, a, ['op', 'run', 'capabilities.revoke', JSON.stringify({ resource, capabilityId: parsed.capability.capability.id })], secretA)
+        const denied = yield* notre(
           cli,
           b,
           ['op', 'run', 'messages.send', JSON.stringify({ thread: resource, parts: [{ _tag: 'Text', text: 'one more thing' }] })],

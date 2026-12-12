@@ -60,7 +60,7 @@ const scanPlugins = (activity: ActivityModule) => {
             detail: entry.reason ?? null,
             thread: null,
             project: null,
-            inspect: 'mao plugins history',
+            inspect: 'notre plugins history',
           }))
       }).pipe(
         Effect.withSpan('activity scan plugins'),
@@ -71,7 +71,7 @@ const scanPlugins = (activity: ActivityModule) => {
               error.kind === 'MissingImpl' || error.kind === 'UnknownOperation'
                 ? {
                     message: 'Plugin history needs the plugin host, which this process did not load.',
-                    hint: 'Run it where plugin files load (`plugins.load` is not `off`, the default for `mao serve`), or drop `plugin` from activity.kinds.',
+                    hint: 'Run it where plugin files load (`plugins.load` is not `off`, the default for `notre serve`), or drop `plugin` from activity.kinds.',
                   }
                 : { message: `Reading plugin history failed: ${error.message}`, hint: error.hint },
             ),
@@ -83,7 +83,7 @@ const scanPlugins = (activity: ActivityModule) => {
 }
 
 /**
- * `activity.list` (`mao activity`): one newest-first timeline over the kinds owners contribute to `activity.scan`. On by
+ * `activity.list` (`notre activity`): one newest-first timeline over the kinds owners contribute to `activity.scan`. On by
  * default: nothing runs until it is called, no persistence of its own, and its module is imported only when enabled.
  *
  * The `plugin` kind is contributed here rather than in a plugin package: the runtime owns the plugin host, so the

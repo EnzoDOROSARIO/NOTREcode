@@ -16,7 +16,7 @@ import { appeared, memoryStore } from './ui-host.ts'
 /**
  * A view swapped from a new build keeps each drawn instance's Model (plans/work/true-hmr.md P1): the old Model is
  * encoded with the old component's model Schema and decoded with the new one's. A Model that changed shape starts over
- * and the panel says so; a secret and a field marked `transient` never cross. Only the `mao serve --hot` build carries
+ * and the panel says so; a secret and a field marked `transient` never cross. Only the `notre serve --hot` build carries
  * it (`import.meta.env.NOTRECODE_HOT`); every other build swaps as before.
  */
 

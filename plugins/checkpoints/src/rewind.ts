@@ -142,7 +142,7 @@ const messageSeq = (threadId: string, messageId: string): Effect.Effect<number, 
       since: 'message',
       reference: messageId,
       message: `message ${messageId} is not in thread ${threadId}`,
-      hint: 'Check the id (`mao threads export <thread>` lists message ids), or pass a checkpoint id from `checkpoints.list`.',
+      hint: 'Check the id (`notre threads export <thread>` lists message ids), or pass a checkpoint id from `checkpoints.list`.',
     })
   })
 
@@ -198,7 +198,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
         if (input.threadId === undefined)
           return yield* new CheckpointDiffInvalid({
             message: 'since.message needs the thread it belongs to',
-            hint: 'Pass `threadId` with the message id; inside an agent turn the CLI reads MAO_THREAD_ID.',
+            hint: 'Pass `threadId` with the message id; inside an agent turn the CLI reads NOTRE_THREAD_ID.',
           })
         const seq = yield* messageSeq(input.threadId, messageId)
         const found = yield* deps.store.latestAtOrBefore(input.threadId, seq)

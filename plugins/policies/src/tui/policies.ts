@@ -34,7 +34,7 @@ const order = (left: Schema.Schema.Type<typeof Rule>, right: Schema.Schema.Type<
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const rules = ScreenSpecs.decode(RuleList, output).rules.toSorted(order)
   // No rule at all: one row says how the first one is made, instead of an empty list whose own keys do nothing.
-  if (rules.length === 0) return [{ key: 'empty', label: 'No policy in force', detail: 'save one with mao policies save', data: {} }]
+  if (rules.length === 0) return [{ key: 'empty', label: 'No policy in force', detail: 'save one with notre policies save', data: {} }]
   return rules.map(rule => ({
     key: `${rule.source}:${rule.name}`,
     label: `${rule.enabled ? '⊘' : '○'} ${rule.name}`,
@@ -52,7 +52,7 @@ const removedText = (output: Schema.Json): string => {
 /**
  * The deny rules this installation enforces: `/policies` lists them with their scope and whether they apply, `c` dry-runs
  * one call and shows the rule that would deny it, and `x` removes a saved rule after a second press. Saving a rule stays
- * a command (`mao policies save`), because a rule the agent could add would not bind it.
+ * a command (`notre policies save`), because a rule the agent could add would not bind it.
  */
 const policiesScreen: ScreenSpec = {
   id: 'policies',
@@ -76,7 +76,7 @@ const policiesScreen: ScreenSpec = {
       label: 'Remove',
       operation: 'policies.remove',
       input: row => {
-        if (row.key === 'empty') throw new Error('there is no saved policy to remove yet: save one with mao policies save')
+        if (row.key === 'empty') throw new Error('there is no saved policy to remove yet: save one with notre policies save')
         const { name, source } = keyOf(row)
         if (source === 'config') throw new Error('the configuration owns that rule: change it in plugins.builtin.policies.config')
         return { name, confirm: true }

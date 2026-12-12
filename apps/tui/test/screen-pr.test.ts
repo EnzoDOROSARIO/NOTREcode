@@ -290,7 +290,7 @@ describe('the pull requests screen', () => {
 
         const refused = yield* opened(term, frames, 'the pull request refusal')
         assert.include(refused.text, 'workspace.pullRequests.secret', 'the screen names the setting that turns publishing on')
-        assert.include(refused.text, 'mao config set workspace.pullRequests.secret', 'and the command that sets it')
+        assert.include(refused.text, 'notre config set workspace.pullRequests.secret', 'and the command that sets it')
         yield* snapshot('pr-refused', refused)
 
         yield* term.press('escape', 'ctrl+q')

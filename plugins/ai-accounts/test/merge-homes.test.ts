@@ -14,7 +14,7 @@ import { accountsKernel } from './harness.ts'
  * other's thread pins and every stored reference (runs, threads) to it, and keeps the folded id as an alias.
  */
 
-/** A stand-in for the runtime's doctor, so the accounts plugin's finding is read the way `mao doctor` reads it. */
+/** A stand-in for the runtime's doctor, so the accounts plugin's finding is read the way `notre doctor` reads it. */
 const doctor = defineOperation({
   id: 'installation.doctor',
   kind: 'query',
@@ -59,7 +59,7 @@ describe('accounts.mergeHomes', () => {
       const finding = report.findings.find(each => each.check === 'cli-homes')
       assert.strictEqual(report.worst, 'warn')
       assert.include(finding?.summary ?? '', 'claude-dsh')
-      assert.include(finding?.hint ?? '', 'mao accounts merge-homes --yes')
+      assert.include(finding?.hint ?? '', 'notre accounts merge-homes --yes')
     }),
   )
 

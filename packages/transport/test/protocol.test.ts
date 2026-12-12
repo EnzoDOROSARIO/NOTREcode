@@ -66,7 +66,7 @@ describe('protocol', () => {
 
   it.effect('Hello client info is optional both ways: an old server ignores it, an old client omits it', () =>
     Effect.gen(function* () {
-      const client = { kind: 'cli', name: 'mao', version: '1.2.3', host: 'mac-studio', user: 'ada', platform: 'darwin' } as const
+      const client = { kind: 'cli', name: 'notre', version: '1.2.3', host: 'mac-studio', user: 'ada', platform: 'darwin' } as const
       const wire = encodeClientFrame({ _tag: 'Hello', token: 'token', protocol: supportedProtocol, client })
 
       assert.deepStrictEqual(yield* decodeClientFrame(wire), { _tag: 'Hello', token: 'token', protocol: supportedProtocol, client })

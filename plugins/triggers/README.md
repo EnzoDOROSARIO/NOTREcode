@@ -28,13 +28,13 @@ coalesced wakes (PC3), Symphony's tracker-driven runs (SY1–SY3) and Grok/OpenA
 | `triggers.fire`                                | mutation     | A test event through the same pipeline; `dryRun: true` reports without acting.                                                                                                                                                                      |
 | `triggers.history`                             | query        | Fires newest first: `fired`, `failed`, `deduped`, `rateLimited`, `loop`, `rejected` (webhook signature), `skipped` (a guard on `triggers.admit`, such as a budget, refused it), `dryRun`, `firing`; each with `reason`, `event`, `result`, `depth`. |
 | `triggers.sources`                             | query        | Registered source types with their config JSON Schema.                                                                                                                                                                                              |
-| `triggers.run`                                 | subscription | The supervisor: runs every enabled trigger while subscribed and streams fires. One per process; a second subscriber only follows. `mao serve`, the REPL (while open) and `mao triggers run` keep it open.                                           |
+| `triggers.run`                                 | subscription | The supervisor: runs every enabled trigger while subscribed and streams fires. One per process; a second subscriber only follows. `notre serve`, the REPL (while open) and `notre triggers run` keep it open.                                       |
 | `triggers.webhook`                             | mutation     | One HTTP delivery (`POST /hooks/<id>` on the server profile): verifies the HMAC with the trigger's `secret:ALIAS`, refuses replays, fires.                                                                                                          |
 | `triggers.admit`                               | query        | Internal, not exposed: asked once per live or test fire, as the trigger's participant, before the action runs. The default admits; a guard (`@maocode/budgets`) refuses and the fire is `skipped` with its reason.                                  |
 | `wake.me`                                      | mutation     | Sugar for agents and the CLI: `{ threadId?, on, target?, event?, match?, every?, secret?, message?, agent?, once? }` → a trigger whose action wakes the thread's agent.                                                                             |
 | `triggers.source`, `triggers.check` (internal) | sub./query   | The source registry (an `impl` per type, matched on `type`).                                                                                                                                                                                        |
 
-Marked as exposed tools (CLI `mao tool`, MCP, agents' catalog) when the mcp plugin is loaded; `wake.me` is in the
+Marked as exposed tools (CLI `notre tool`, MCP, agents' catalog) when the mcp plugin is loaded; `wake.me` is in the
 default agent's allowlist.
 
 ### Sources
@@ -90,15 +90,15 @@ reports what `where` would have skipped.
 ## Use
 
 ```sh
-mao wake <thread> on timer 30m --message 'Check the deploy.'
-mao wake <thread> on pr astahmer/maocode#12 --event merged     # gh pr view, polled every minute
-mao wake <thread> on script ./check.sh                         # each stdout line wakes the agent
-mao wake <thread> on run <runId>                               # when that run completes/fails
-mao wake <thread> on thread <other thread>                     # when another thread's agent or a person posts
-mao wake <thread> on webhook github --secret secret:GH_HOOK --event pull_request.closed
-mao triggers list | show <id> | history [id] | sources | enable | disable | remove <id> --confirm
-mao triggers fire <id> [--data '{…}'] [--dry-run]               # test it through the real pipeline
-mao triggers run                                               # the supervisor in the foreground (mao serve runs it)
+notre wake <thread> on timer 30m --message 'Check the deploy.'
+notre wake <thread> on pr astahmer/maocode#12 --event merged     # gh pr view, polled every minute
+notre wake <thread> on script ./check.sh                         # each stdout line wakes the agent
+notre wake <thread> on run <runId>                               # when that run completes/fails
+notre wake <thread> on thread <other thread>                     # when another thread's agent or a person posts
+notre wake <thread> on webhook github --secret secret:GH_HOOK --event pull_request.closed
+notre triggers list | show <id> | history [id] | sources | enable | disable | remove <id> --confirm
+notre triggers fire <id> [--data '{…}'] [--dry-run]               # test it through the real pipeline
+notre triggers run                                               # the supervisor in the foreground (notre serve runs it)
 ```
 
 An agent schedules its own wake with the `wake_me` tool (`{ on: 'timer', target: '30m' }`) and ends its turn. Recorded
@@ -116,11 +116,11 @@ yield *
 ```
 
 Config as data: `.notrecode/triggers/*.json` (one spec or a list) and `.notrecode/triggers.json`, loaded at each generation
-start **only when the project is trusted** (`mao trust grant`); file triggers have ids `file:<path>[#n]` and vanish with
+start **only when the project is trusted** (`notre trust grant`); file triggers have ids `file:<path>[#n]` and vanish with
 their file.
 
 Runtime built-in `triggers` (on by default), `plugins.builtin.triggers.config`: `maxDepth` (3), `reconcileIntervalMillis`
-(5000), `restartDelayMillis` (5000), `supervise` (true: `mao serve` runs `triggers.run`), `webhooks: { enabled, path }`
+(5000), `restartDelayMillis` (5000), `supervise` (true: `notre serve` runs `triggers.run`), `webhooks: { enabled, path }`
 (on, `/hooks/`).
 
 ## Design
@@ -129,7 +129,7 @@ Runtime built-in `triggers` (on by default), `plugins.builtin.triggers.config`: 
    its type (like run kinds), plus `triggers.check` (config decoding, summary, one-shot default) and a `triggers.sources`
    entry. A plugin registers more with `triggerSource({ type, config, describe, events })`.
 2. **Supervisor = a subscription.** Nothing runs in one-shot CLI commands; `triggers.run` is opened by long-lived
-   entries: `mao serve` (and the web dev server, both on the server profile), the REPL while it is open, `mao triggers run`. A process-wide semaphore keeps one supervisor across generations; the others follow its fires. It reconciles
+   entries: `notre serve` (and the web dev server, both on the server profile), the REPL while it is open, `notre triggers run`. A process-wide semaphore keeps one supervisor across generations; the others follow its fires. It reconciles
    on every local change and every `reconcileInterval` (another process's changes), restarts a source that ended or
    failed with exponential backoff (recorded as a `failed` fire), and marks fires a crash left `firing` as failed so
    their dedup key frees. A fire is uninterruptible once it starts, so an action that disables its own trigger still

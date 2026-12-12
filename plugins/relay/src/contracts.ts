@@ -33,7 +33,7 @@ export const Device = Schema.Struct({
   approve: Schema.Boolean,
   /**
    * The owner named this device as their own (`devices.trust { owner: true }`): its calls run with the owner's standing,
-   * like the credential `mao serve` minted — every operation the server serves, secrets revealed, approval modes set,
+   * like the credential `notre serve` minted — every operation the server serves, secrets revealed, approval modes set,
    * profiles saved. Only an owner credential grants or withdraws it; a device can never name itself.
    */
   owner: Schema.Boolean,
@@ -140,7 +140,7 @@ export const devicesConfirm = defineOperation({
   kind: 'mutation',
   approval: true,
   description:
-    "Confirm the match code the phone and this installation both showed when it paired, so the device it belongs to starts reaching this installation. Runs only when the user asked, after comparing the two screens: a device paired with `confirm: true` is refused until then. The code is derived from the session handshake and never stored, so the installation re-reads it from the device's next attempt; `mao devices list` prints it. `code` is Crockford base32, 8 characters (`XXXX-XXXX`); its dash, spaces and case do not matter.",
+    "Confirm the match code the phone and this installation both showed when it paired, so the device it belongs to starts reaching this installation. Runs only when the user asked, after comparing the two screens: a device paired with `confirm: true` is refused until then. The code is derived from the session handshake and never stored, so the installation re-reads it from the device's next attempt; `notre devices list` prints it. `code` is Crockford base32, 8 characters (`XXXX-XXXX`); its dash, spaces and case do not matter.",
   input: Schema.Struct({ id: Schema.String, code: Schema.String.check(Schema.isMinLength(1)) }),
   output: Device,
   error: RelayFailure,
@@ -152,7 +152,7 @@ export const RelayStatus = Schema.Struct({
   installation: Schema.String,
   /** The `relays://…/<did>` URL paired installations reach this one at: set it as `federation.publicUrl` behind NAT. */
   peerUrl: Schema.NullOr(Schema.String),
-  /** `null` when this process does not keep the relay connection (only `mao serve` does). */
+  /** `null` when this process does not keep the relay connection (only `notre serve` does). */
   connection: Schema.NullOr(Schema.Literals(['connecting', 'connected', 'reconnecting'])),
   /** How the records of the current connection travel, on both sides of it; `null` while no connection is held. */
   path: Schema.NullOr(CarrierPath),

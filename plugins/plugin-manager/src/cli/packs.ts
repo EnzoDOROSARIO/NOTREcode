@@ -19,7 +19,7 @@ import {
  */
 
 /**
- * A pack change boots the runtime anyway, so it also refreshes the generated-command manifest: the next `mao --help`
+ * A pack change boots the runtime anyway, so it also refreshes the generated-command manifest: the next `notre --help`
  * lists what the pack added or removed. A remote change runs on another installation's server, whose own manifest
  * follows there; this one is left alone.
  */
@@ -48,7 +48,7 @@ const selectorOf = (options: { readonly pack: string; readonly plugin?: string |
     if (isDocument) {
       const pack = yield* decodePack(options.pack === '-' ? yield* readInput('-') : yield* fs.readFileString(options.pack)).pipe(
         Effect.mapError(error =>
-          failure(`${options.pack} is not a pack: ${error.message}`, 'Export one with `mao packs export <name>` to see the format.', 'invalid_value'),
+          failure(`${options.pack} is not a pack: ${error.message}`, 'Export one with `notre packs export <name>` to see the format.', 'invalid_value'),
         ),
       )
       return { pack }
@@ -92,7 +92,7 @@ const showPreview = (plan: PackPlan, argument: string) =>
     yield* out.line(`preview: ${planHeader(plan)}`)
     yield* planLines(plan)
     for (const warning of plan.warnings) yield* out.line(`  warning: ${warning}`)
-    yield* out.status(`nothing applied yet: \`mao packs ${plan.installed ? 'update' : 'install'} ${argument}\` applies it`)
+    yield* out.status(`nothing applied yet: \`notre packs ${plan.installed ? 'update' : 'install'} ${argument}\` applies it`)
   })
 
 const marketplacePluginFlag = Schema.optionalKey(Schema.String.annotate({ description: 'The plugin to take from a Claude Code marketplace.' }))
@@ -102,7 +102,7 @@ const projectScopeFlag = Schema.optionalKey(
 )
 const packArgument = Schema.String.annotate({
   description:
-    'A pack name (`mao packs list`), a pack .json file, - for stdin, a directory (maocode.pack.json, a Claude Code plugin or marketplace) or a git URL.',
+    'A pack name (`notre packs list`), a pack .json file, - for stdin, a directory (maocode.pack.json, a Claude Code plugin or marketplace) or a git URL.',
 })
 const packGrantFlag = Schema.optionalKey(
   Schema.Array(Schema.String).annotate({
@@ -143,8 +143,8 @@ const showResult = (result: PackApplyResult, verb: string) =>
       yield* out.line(
         `  generation ${generation.generation}: ${[...generation.added.map(id => `+${id}`), ...generation.removed.map(id => `-${id}`), ...generation.changed.map(id => `~${id}`)].join(' ') || 'no plugin changed'}`,
       )
-    if (result.unmapped.length > 0) yield* out.line(`  ${result.unmapped.length} part(s) not mapped; mao packs preview lists them`)
-    yield* out.line(`  undo: mao packs remove ${result.pack}`)
+    if (result.unmapped.length > 0) yield* out.line(`  ${result.unmapped.length} part(s) not mapped; notre packs preview lists them`)
+    yield* out.line(`  undo: notre packs remove ${result.pack}`)
   })
 
 export const install = defineCliCommand({
@@ -168,10 +168,10 @@ export const install = defineCliCommand({
         if (flags.yes !== true) yield* showPlan(plan)
         const accepted = yield* confirm({
           yes: flags.yes === true,
-          question: `${planHeader(plan)}? Each item above is applied through its operation; mao packs remove ${plan.pack} undoes it.`,
-          unattended: { message: `installing pack ${plan.pack} needs a confirmation`, hint: `Re-run \`mao packs install ${args.pack} --yes\`.` },
+          question: `${planHeader(plan)}? Each item above is applied through its operation; notre packs remove ${plan.pack} undoes it.`,
+          unattended: { message: `installing pack ${plan.pack} needs a confirmation`, hint: `Re-run \`notre packs install ${args.pack} --yes\`.` },
         })
-        if (!accepted) return yield* failure(`pack ${plan.pack} was not installed`, '`mao packs preview <pack>` shows what it contains.')
+        if (!accepted) return yield* failure(`pack ${plan.pack} was not installed`, '`notre packs preview <pack>` shows what it contains.')
         const grant = flags.grant ?? []
         const result = yield* caller.invoke(packsInstall, {
           ...selector,
@@ -186,7 +186,7 @@ export const install = defineCliCommand({
 
 export const update = defineCliCommand({
   args: Schema.Struct({
-    name: Schema.String.annotate({ description: 'An installed pack (`mao packs list`).' }),
+    name: Schema.String.annotate({ description: 'An installed pack (`notre packs list`).' }),
   }),
   flags: Schema.Struct({
     from: Schema.optionalKey(Schema.String.annotate({ description: 'Read the new version from here instead of where it was installed from.' })),
@@ -207,9 +207,9 @@ export const update = defineCliCommand({
         const accepted = yield* confirm({
           yes: flags.yes === true,
           question: `Update pack ${args.name} as listed above?`,
-          unattended: { message: `updating pack ${args.name} needs a confirmation`, hint: `Re-run \`mao packs update ${args.name} --yes\`.` },
+          unattended: { message: `updating pack ${args.name} needs a confirmation`, hint: `Re-run \`notre packs update ${args.name} --yes\`.` },
         })
-        if (!accepted) return yield* failure(`pack ${args.name} was not updated`, '`mao packs preview` shows the diff.')
+        if (!accepted) return yield* failure(`pack ${args.name} was not updated`, '`notre packs preview` shows the diff.')
         const grant = flags.grant ?? []
         const result = yield* caller.invoke(packsUpdate, {
           name: args.name,
@@ -269,6 +269,6 @@ export const exportPack = defineCliCommand({
       const file = path.join(installation.home, 'packs', `${pack.name}.json`)
       yield* fs.makeDirectory(path.dirname(file), { recursive: true })
       yield* fs.writeFileString(file, text)
-      yield* render(pack, out.line(`saved ${file}; install it elsewhere with \`mao packs install ${pack.name}\` once copied there`))
+      yield* render(pack, out.line(`saved ${file}; install it elsewhere with \`notre packs install ${pack.name}\` once copied there`))
     }),
 })

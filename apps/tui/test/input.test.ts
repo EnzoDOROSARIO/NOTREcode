@@ -206,7 +206,7 @@ describe('slash commands in the composer', () => {
     await snapshot('slash-team', tui.screen)
     assert.include(tui.screen, '› /team ')
     assert.include(tui.screen, 'Team · team.list')
-    // A local install runs the same plugins as `mao team`, so the row is there even with the built-in off; a remote
+    // A local install runs the same plugins as `notre team`, so the row is there even with the built-in off; a remote
     // connection only offers what its own `tools.list` exposes.
     const local = drive(base({ tools: tools.filter(entry => entry.operation !== 'team.feed') }))
     local.type('/team')
@@ -295,7 +295,7 @@ describe('slash commands in the composer', () => {
     remote.press('escape', 'return')
     assert.include(remote.model.notice, 'unknown command /federation')
     assert.include(remote.model.notice, 'does not expose shares.list', 'the notice names the operation the server lacks')
-    assert.include(remote.model.notice, 'mao ops describe shares.list', 'the notice names the command that says which plugin serves it')
+    assert.include(remote.model.notice, 'notre ops describe shares.list', 'the notice names the command that says which plugin serves it')
   })
 })
 

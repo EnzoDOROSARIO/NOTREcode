@@ -51,7 +51,7 @@ const runTests = (options: RunOptions) =>
     if (failed.length > 0)
       return yield* failure(
         `${failed.length} test file(s) failed: ${failed.map(entry => entry.path).join(', ')}`,
-        `\`mao tests run ${failed.map(entry => entry.path).join(' ')} --json\` shows its stdout and stderr.`,
+        `\`notre tests run ${failed.map(entry => entry.path).join(' ')} --json\` shows its stdout and stderr.`,
       )
   })
 

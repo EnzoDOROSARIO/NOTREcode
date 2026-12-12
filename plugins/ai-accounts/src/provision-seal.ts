@@ -158,7 +158,7 @@ export const openProvision = (options: {
     if (privateRaw === undefined || privateRaw.length !== 32)
       return yield* invalid(
         'this machine’s provisioning key is not base64url X25519',
-        'Set a fresh key with `mao secrets set DROP_KEY` on this machine, register its public half with the sending installation, then ask for the send again.',
+        'Set a fresh key with `notre secrets set DROP_KEY` on this machine, register its public half with the sending installation, then ask for the send again.',
       )
     const headerBytes = bytesOf(options.envelope.header)
     if (headerBytes === undefined) return yield* invalid('the delivery header is not base64url', 'Ask the owner to send it again, then retry.')
@@ -166,7 +166,7 @@ export const openProvision = (options: {
     if (header.receipt !== options.expect.receipt)
       return yield* invalid(
         `the delivery is bound to receipt ${header.receipt}, not ${options.expect.receipt}`,
-        'Ask the owner to send the receipt you named, or read the one that arrived with `mao accounts provision list`.',
+        'Ask the owner to send the receipt you named, or read the one that arrived with `notre accounts provision list`.',
       )
     const ephemeralRaw = bytesOf(options.envelope.ephemeral)
     const salt = bytesOf(options.envelope.salt)
@@ -180,7 +180,7 @@ export const openProvision = (options: {
       Effect.mapError(() =>
         invalid(
           'this machine’s provisioning key is not a valid X25519 private key',
-          'Set a fresh key with `mao secrets set DROP_KEY` on this machine, register its public half, then ask for the send again.',
+          'Set a fresh key with `notre secrets set DROP_KEY` on this machine, register its public half, then ask for the send again.',
         ),
       ),
     )
@@ -189,7 +189,7 @@ export const openProvision = (options: {
         Effect.mapError(() =>
           invalid(
             'this machine’s provisioning key has no public key',
-            'Set a fresh key with `mao secrets set DROP_KEY` on this machine, register its public half, then ask for the send again.',
+            'Set a fresh key with `notre secrets set DROP_KEY` on this machine, register its public half, then ask for the send again.',
           ),
         ),
       ),

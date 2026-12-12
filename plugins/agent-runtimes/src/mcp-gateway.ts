@@ -19,9 +19,9 @@ export const PlainChatRoot = Context.Reference<string | undefined>('@maocode/age
 /** How the gateway a CLI turn is handed is built. */
 export class McpGatewayServers {
   /**
-   * `mao mcp serve` against `home`, serving what a native agent's default catalog holds: the exposed operations and every
+   * `notre mcp serve` against `home`, serving what a native agent's default catalog holds: the exposed operations and every
    * configured server's `mcp.<server>.<tool>`, without the server and approval administration. It runs the CLI this
-   * process was started as (`host`: the compiled binary, or `node <entry>` from sources or the bundle), never the `mao`
+   * process was started as (`host`: the compiled binary, or `node <entry>` from sources or the bundle), never the `notre`
    * first on PATH, which can be another build with other operations.
    */
   static for(options: { readonly home: string; readonly host: Pick<HostShape, 'execPath' | 'script'> }): McpGatewayServer {
@@ -41,12 +41,12 @@ export class McpGatewayServers {
   }
 
   /**
-   * The gateway one turn hands its CLI: its calls run in the turn's thread (`mao mcp serve` reads `MAO_THREAD_ID`), under
+   * The gateway one turn hands its CLI: its calls run in the turn's thread (`notre mcp serve` reads `NOTRE_THREAD_ID`), under
    * that thread's approval mode and settings, and name the run, as a native turn's shell commands do. A turn whose CLI
    * outlives it (a warm session) passes no run: the gateway then stays the same from one turn to the next.
    */
   static forTurn(gateway: McpGatewayServer, turn: { readonly threadId: string; readonly runId?: string }): McpGatewayServer {
-    const env = { ...gateway.env, MAO_THREAD_ID: turn.threadId }
-    return { ...gateway, env: turn.runId === undefined ? env : { ...env, MAO_RUN_ID: turn.runId } }
+    const env = { ...gateway.env, NOTRE_THREAD_ID: turn.threadId }
+    return { ...gateway, env: turn.runId === undefined ? env : { ...env, NOTRE_RUN_ID: turn.runId } }
   }
 }

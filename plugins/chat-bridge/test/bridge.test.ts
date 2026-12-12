@@ -38,7 +38,7 @@ describe('chat bridge mirror', () => {
             ['maocode test 2026-12-05'],
             'no second chat thread',
           )
-          assert.strictEqual(chat.listeners(), 0, 'binding opens no connection: only `chatBridge.serve` (mao serve) listens')
+          assert.strictEqual(chat.listeners(), 0, 'binding opens no connection: only `chatBridge.serve` (notre serve) listens')
           const listed = yield* kernel.invoke(chatBridgeBindings, {})
           assert.deepStrictEqual(
             listed.bindings.map(binding => binding.thread),

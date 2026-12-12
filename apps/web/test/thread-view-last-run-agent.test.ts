@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { openThread, ThreadTurns, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '../src/web/shell/thread/thread-view-part.ts'
 
 /**
- * Daily-drive P1: after a `mao serve` restart (or a reload, which forgets the page's own picks) a Codex thread's next send
+ * Daily-drive P1: after a `notre serve` restart (or a reload, which forgets the page's own picks) a Codex thread's next send
  * ran the installation default. The composer reopens a thread on the agent and model its last run recorded.
  */
 

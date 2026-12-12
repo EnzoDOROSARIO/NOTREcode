@@ -13,7 +13,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
  */
 const cachedScript = [{ text: ['ok'], usage: { inputTokens: 2, outputTokens: 5, cachedTokens: 11_854 } }]
 
-describe('mao usage', () => {
+describe('notre usage', () => {
   live(
     'prints the cache hit rate over the whole prompt: cache reads can never claim more than 100% of it',
     () =>
@@ -50,8 +50,8 @@ describe('mao usage', () => {
           home: dirs.home,
           project: dirs.project,
           args: ['-p', 'reply with the word ok', '--yes'],
-          // `-p` answers into $MAO_THREAD_ID, which is how a one-shot prompt runs on an existing thread.
-          env: { NOTRECODE_SCRIPTED_MODEL: file, MAO_THREAD_ID: thread },
+          // `-p` answers into $NOTRE_THREAD_ID, which is how a one-shot prompt runs on an existing thread.
+          env: { NOTRECODE_SCRIPTED_MODEL: file, NOTRE_THREAD_ID: thread },
         })
         assert.isTrue(turn.success, turn.output)
 

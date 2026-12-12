@@ -181,7 +181,7 @@ const program = Effect.gen(function* () {
   const samples = Number(args[0] ?? '5')
   const which = args[1] ?? 'all'
   const here = path.dirname(yield* path.fromFileUrl(new URL(import.meta.url)))
-  const scratch = path.join('/tmp', 'mao-perf-budgets-2026-11-25', 'work', `surfaces-${Date.now()}`)
+  const scratch = path.join('/tmp', 'notre-perf-budgets-2026-11-25', 'work', `surfaces-${Date.now()}`)
   yield* fs.makeDirectory(scratch, { recursive: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(scratch, { recursive: true })))
 

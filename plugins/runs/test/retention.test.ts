@@ -36,7 +36,7 @@ const observePrunes = (sweeps: Queue.Queue<ReadonlyArray<string>>) =>
 const day = '1 day'
 
 describe('runs.storage', () => {
-  it('names the pruning operation in backticks, so `mao runs storage --help` reads as prose', () => {
+  it('names the pruning operation in backticks, so `notre runs storage --help` reads as prose', () => {
     // Without them the description read "settled runs runs.prune could delete": the operation id ran into the sentence.
     assert.include(runsStorage.description, 'settled runs that `runs.prune` could delete')
   })

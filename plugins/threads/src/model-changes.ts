@@ -2,7 +2,7 @@ import { Option, Schema } from 'effect'
 
 /**
  * The message extension a runtime posts when the model a thread runs on changes, the first answer included: every
- * channel (web and TUI timelines, `mao threads show`, `agent.model`) reads the thread's model and its history from
+ * channel (web and TUI timelines, `notre threads show`, `agent.model`) reads the thread's model and its history from
  * these parts, so a delegated child, a side chat and a remote thread show theirs the same way.
  */
 export const modelChangePartKind = 'agent.model'

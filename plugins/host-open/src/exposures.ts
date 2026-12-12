@@ -15,7 +15,7 @@ export type HostOpenExposureEntry = {
   readonly render: { readonly _tag: 'Text'; readonly lines: ReadonlyArray<unknown> }
 }
 
-/** `mao host editors`: one row per editor this machine has, the preferred one marked, and the command that opens one. */
+/** `notre host editors`: one row per editor this machine has, the preferred one marked, and the command that opens one. */
 export const hostOpenExposureEntries = [
   {
     _tag: 'Tool',
@@ -29,10 +29,10 @@ export const hostOpenExposureEntries = [
         {
           each: 'editors',
           lines: ['{id|pad:16}{label}'],
-          empty: 'no editor was found: install one whose command-line tool is on PATH, then run `mao host editors` again',
+          empty: 'no editor was found: install one whose command-line tool is on PATH, then run `notre host editors` again',
         },
         '[[preferred: {preferred}]]',
-        { when: '{editors|count|map:0=,*=1}', lines: ['next: mao host open <thread> <editor> [--path <file>] [--line <n>]'] },
+        { when: '{editors|count|map:0=,*=1}', lines: ['next: notre host open <thread> <editor> [--path <file>] [--line <n>]'] },
       ],
     },
   },

@@ -42,10 +42,10 @@ route it refuses and names the account or slot to set up.
 | `drawer`         | `drawer`     | GPT-6.1 Terra, then DeepSeek 4.1 Flash                    |
 | `lead`           | host default | Claude Opus, then GPT-6.2 Sol                             |
 
-A route is `{ "model": "<provider>/<model>", "account": "<accountId>" }`, the model as `mao models list` names it and the
+A route is `{ "model": "<provider>/<model>", "account": "<accountId>" }`, the model as `notre models list` names it and the
 account that pays; without `account` the default one does. It is ready when `models.list` offers the model and the
 account, if named, is set up and on.
 
 `plugins.builtin.agents.config.templates` replaces the list whole. A template route may name a slot (`{ "slot":
-"<name>" }`) for a model nobody can name yet; `slots.<name>` fills it (`mao config set
+"<name>" }`) for a model nobody can name yet; `slots.<name>` fills it (`notre config set
 plugins.builtin.agents.config.slots.<name> '{"model":"<provider/model>"}'`).

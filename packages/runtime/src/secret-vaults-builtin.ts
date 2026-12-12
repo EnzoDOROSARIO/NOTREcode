@@ -6,7 +6,7 @@ import { loadPlugin } from './plugin-loaders.gen.ts'
  * Read `secret:ALIAS` from the vault CLIs this machine has: the user's `secret` CLI, 1Password (`op`), Bitwarden
  * (`bw`), pass and Doppler. Off by default and read-only in v1: the plugin detects each CLI, checks that it is
  * unlocked or signed in, and reads only the aliases the user mapped to a vault item; it never writes or deletes one, so
- * `mao secrets set` still stores in the OS keyring or the plain file. Enabling it without the secret-stores plugin
+ * `notre secrets set` still stores in the OS keyring or the plain file. Enabling it without the secret-stores plugin
  * leaves the backend seams inert.
  */
 export const secretVaultsBuiltin = (): BuiltinPlugin =>

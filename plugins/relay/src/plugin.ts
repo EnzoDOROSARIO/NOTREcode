@@ -91,12 +91,12 @@ const notConfigured = (key: 'url' | 'appUrl') =>
     message: `relay.${key} is not set`,
     hint:
       key === 'url'
-        ? 'Set plugins.builtin.relay.config.url to the relay WebSocket URL (mao config set relay.url wss://relay.example.com).'
-        : 'Set plugins.builtin.relay.config.appUrl to the web app a phone opens (mao config set relay.appUrl https://app.example.com/).',
+        ? 'Set plugins.builtin.relay.config.url to the relay WebSocket URL (notre config set relay.url wss://relay.example.com).'
+        : 'Set plugins.builtin.relay.config.appUrl to the web app a phone opens (notre config set relay.appUrl https://app.example.com/).',
   })
 
 /** The base of a peer pairing link: `relay.pair` reads its fragment; no page opens it. */
-const peerLinkBase = 'mao-relay-pair:'
+const peerLinkBase = 'notre-relay-pair:'
 
 /**
  * The fields the pairing ceiling reads from either door onto a grant: `devices.pair` carries them at the top of its
@@ -180,25 +180,25 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
       const widening = (device: Device, input: unknown, now: number): Verdict | undefined => {
         const decoded = pairingAsk(input)
         if (Option.isNone(decoded))
-          return Verdict.deny('this pairing request could not be read: only the owner pairs it, with `mao devices pair` on the installation')
+          return Verdict.deny('this pairing request could not be read: only the owner pairs it, with `notre devices pair` on the installation')
         const ask = decoded.value
-        if (ask.peer) return Verdict.deny('only the owner pairs another installation: run `mao devices pair --peer` on the installation')
+        if (ask.peer) return Verdict.deny('only the owner pairs another installation: run `notre devices pair --peer` on the installation')
         // An empty list is the installation's default, which is what the paired device will actually be granted.
         const asked = ask.expose.length === 0 ? ['@default'] : ask.expose
         const held = exposureOf(device)
         const wider = asked.filter(entry => ![...deviceExposure({ entries: [entry], expand, tools, admin })].every(id => held.has(id)))
         if (wider.length > 0)
           return Verdict.deny(
-            `this device holds nothing of ${wider.join(', ')}: only the owner widens a grant, with \`mao devices pair --expose ${wider.join(',')}\` on the installation`,
+            `this device holds nothing of ${wider.join(', ')}: only the owner widens a grant, with \`notre devices pair --expose ${wider.join(',')}\` on the installation`,
           )
         if (ask.approve && !device.approve)
           return Verdict.deny(
-            'this device may not pass on the approval capability it does not hold: only the owner widens a grant: run `mao devices pair --approve` on the installation',
+            'this device may not pass on the approval capability it does not hold: only the owner widens a grant: run `notre devices pair --approve` on the installation',
           )
         // A device that expires passes on no more than the lifetime it has left: no lifetime at all means never expiring.
         if (device.expiresAt !== null && (ask.deviceTtlSeconds === undefined || now + ask.deviceTtlSeconds * 1_000 > device.expiresAt))
           return Verdict.deny(
-            `this device expires at ${new Date(device.expiresAt).toISOString()} and may not pair a device that outlives it: ask for a shorter lifetime, or the owner runs \`mao devices pair --expires <lifetime>\` on the installation`,
+            `this device expires at ${new Date(device.expiresAt).toISOString()} and may not pair a device that outlives it: ask for a shorter lifetime, or the owner runs \`notre devices pair --expires <lifetime>\` on the installation`,
           )
         return undefined
       }
@@ -235,17 +235,17 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               if (!caller.startsWith('did:key:')) return Verdict.allow
               // A guard that cannot read its row must not wave the call through: fail closed with a recovery hint.
               const lookup = yield* Effect.result(store.byDid(caller))
-              if (lookup._tag === 'Failure') return Verdict.deny(`${lookup.failure.message}; ask the owner to check mao devices list`)
+              if (lookup._tag === 'Failure') return Verdict.deny(`${lookup.failure.message}; ask the owner to check notre devices list`)
               const device = lookup.success
               if (device === undefined) return Verdict.allow
               const now = yield* Clock.currentTimeMillis
               const refusal = deviceRefusal(device, now)
-              if (refusal === 'revoked') return Verdict.deny('this device was revoked; pair it again with mao pair')
+              if (refusal === 'revoked') return Verdict.deny('this device was revoked; pair it again with notre pair')
               if (refusal === 'expired')
-                return Verdict.deny("this device's access expired; the owner pairs it again with mao pair (--expires sets the lifetime)")
+                return Verdict.deny("this device's access expired; the owner pairs it again with notre pair (--expires sets the lifetime)")
               if (refusal === 'unconfirmed')
                 return Verdict.deny(
-                  `this device is waiting for its owner to confirm match code ${device.sas ?? '(not shown)'}: on the installation run \`mao devices confirm ${device.id} --code ${device.sas ?? 'XXXX-XXXX'}\``,
+                  `this device is waiting for its owner to confirm match code ${device.sas ?? '(not shown)'}: on the installation run \`notre devices confirm ${device.id} --code ${device.sas ?? 'XXXX-XXXX'}\``,
                 )
               // The owner's own device acts with the owner's standing: it may approve, widen a grant and pair another device,
               // because the owner at the installation could do the same. Its owner-only calls are still the transport's to admit.
@@ -256,7 +256,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               }
               if (operation.approval !== true || device.approve) return Verdict.allow
               return Verdict.deny(
-                'this device may not approve or accept a decision: only the owner grants that, with mao pair --approve; until then a person on the installation decides it (mao runs approve <run>, or the review card)',
+                'this device may not approve or accept a decision: only the owner grants that, with notre pair --approve; until then a person on the installation decides it (notre runs approve <run>, or the review card)',
               )
             }),
         }),
@@ -333,7 +333,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
           if (Option.isNone(link))
             return yield* new RelayFailure({
               message: 'this is not a relay pairing link',
-              hint: 'Run mao devices pair --peer on the other installation and pass the whole link it prints.',
+              hint: 'Run notre devices pair --peer on the other installation and pass the whole link it prints.',
             })
           const paired = yield* pairDevice({ link: link.value, name: input.name ?? `installation ${identity.did.slice(-8)}`, device: identity }).pipe(
             withCrypto,
@@ -345,7 +345,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                   hint:
                     error._tag === 'ChannelError'
                       ? error.hint
-                      : 'Check that the relay in the link is reachable from here, then mint a fresh link with mao devices pair --peer on the other installation.',
+                      : 'Check that the relay in the link is reachable from here, then mint a fresh link with notre devices pair --peer on the other installation.',
                 }),
             ),
           )
@@ -366,7 +366,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 Stream.fromEffect(
                   raiseNotice({
                     id: 'relay:needs-url',
-                    line: 'relay needs setup: it is on but has no relay URL, so nothing connects. Set one with `mao config set relay.url wss://<relay host>`',
+                    line: 'relay needs setup: it is on but has no relay URL, so nothing connects. Set one with `notre config set relay.url wss://<relay host>`',
                   }),
                 ),
               )
@@ -384,7 +384,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                   Effect.andThen(
                     Queue.offer(events, event),
                     // A device that waits for its owner is announced where the owner is: this installation's own terminal
-                    // (`mao serve`), with the code to compare against the phone. Nothing is stored for it but a digit string.
+                    // (`notre serve`), with the code to compare against the phone. Nothing is stored for it but a digit string.
                     event._tag === 'Paired'
                       ? Effect.logInfo('relay device paired: compare this match code with the phone, then confirm the device', {
                           device: event.deviceId,
@@ -471,12 +471,12 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               if (device === undefined)
                 return yield* new RelayFailure({
                   message: `no device ${input.id}`,
-                  hint: 'List the devices waiting for their code with mao devices list, then pass one of their ids.',
+                  hint: 'List the devices waiting for their code with notre devices list, then pass one of their ids.',
                 })
               if (device.revokedAt !== null)
                 return yield* new RelayFailure({
                   message: `device ${input.id} was revoked`,
-                  hint: 'Pair it again with mao pair --confirm and compare the new code.',
+                  hint: 'Pair it again with notre pair --confirm and compare the new code.',
                 })
               // The code is derived from that device's handshake and never sent to it twice, so comparing it here proves the
               // two screens saw one handshake: a code that differs means someone sat between them.
@@ -491,8 +491,8 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                     : `${device.name} (${device.id}) is already confirmed`,
                 hint:
                   device.confirmedAt === null
-                    ? 'Compare the code on the phone with the one `mao devices list` printed; if they differ, someone may be between the two: revoke this device (mao devices revoke) and pair again with a fresh link.'
-                    : 'Nothing to do: that device reaches this installation already. List the devices with mao devices list.',
+                    ? 'Compare the code on the phone with the one `notre devices list` printed; if they differ, someone may be between the two: revoke this device (notre devices revoke) and pair again with a fresh link.'
+                    : 'Nothing to do: that device reaches this installation already. List the devices with notre devices list.',
               })
             }),
         }),
@@ -505,7 +505,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               if (before === undefined)
                 return yield* new RelayFailure({
                   message: `no device ${input.id}`,
-                  hint: 'List paired devices with mao devices list and pass one of their ids.',
+                  hint: 'List paired devices with notre devices list and pass one of their ids.',
                 })
               yield* store.revoke(input.id)
               yield* PubSub.publish(revoked, input.id)
@@ -522,26 +522,26 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               if (before === undefined)
                 return yield* new RelayFailure({
                   message: `no device ${input.id}`,
-                  hint: 'List paired devices with mao devices list and pass one of their ids.',
+                  hint: 'List paired devices with notre devices list and pass one of their ids.',
                 })
               if (before.revokedAt !== null)
                 return yield* new RelayFailure({
                   message: `device ${input.id} was revoked`,
-                  hint: 'Pair it again with mao pair, confirm its match code, then name it as yours.',
+                  hint: 'Pair it again with notre pair, confirm its match code, then name it as yours.',
                 })
               // A device's calls run as its did: the device making this call can never name itself, whichever standing it has.
               const caller = (yield* CurrentInvocation).participant.id
               if (before.did === caller)
                 return yield* new RelayFailure({
                   message: 'a device cannot name itself the owner’s own',
-                  hint: 'On the installation, run `mao devices trust <id> --as-owner` (or use Settings › Devices) after confirming it is your device.',
+                  hint: 'On the installation, run `notre devices trust <id> --as-owner` (or use Settings › Devices) after confirming it is your device.',
                 })
               // Naming a device the owner's own is the consent that admits it: the match-code check is the anti-splice step,
               // so a device still waiting for it is refused instead of trusted unseen.
               if (input.owner && before.confirmedAt === null)
                 return yield* new RelayFailure({
                   message: `${before.name} (${before.id}) is still waiting for its match code`,
-                  hint: `Compare the code on the phone with the one mao devices list prints, confirm it with \`mao devices confirm ${before.id} --code ${before.sas ?? 'XXXX-XXXX'}\`, then name it as yours.`,
+                  hint: `Compare the code on the phone with the one notre devices list prints, confirm it with \`notre devices confirm ${before.id} --code ${before.sas ?? 'XXXX-XXXX'}\`, then name it as yours.`,
                 })
               yield* store.setOwner({ id: before.id, owner: input.owner, by: caller })
               const after = yield* store.byId(before.id)
@@ -563,7 +563,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               if (device === undefined || device.revokedAt !== null || deviceRefusal(device, yield* Clock.currentTimeMillis) === 'expired')
                 return yield* new RelayFailure({
                   message: `${caller} is not a paired device`,
-                  hint: 'Call devices.self from a phone paired with mao pair; on this installation use mao devices list.',
+                  hint: 'Call devices.self from a phone paired with notre pair; on this installation use notre devices list.',
                 })
               if (input.revoke !== true) return device
               yield* store.revoke(device.id)

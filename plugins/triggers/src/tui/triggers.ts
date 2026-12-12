@@ -9,7 +9,7 @@ import { TextKit } from '@maocode/runtime-contracts/text'
  * trigger's action left unrun — in one press, since a dry run changes nothing) and `x` removes it — every change but the
  * preview after a second press. `triggers.run` is the long-lived supervisor a
  * terminal runs, so it is not offered here: the screen watches what the fire did, and the supervisor runs under
- * `mao serve` or `mao triggers run`.
+ * `notre serve` or `notre triggers run`.
  */
 
 /** A trigger as the screen reads it: the source in its own words, whether it is on, and what it fired. */
@@ -38,7 +38,7 @@ const Fired = Schema.Struct({
 const Row = Schema.Struct({ id: Schema.String, name: Schema.String, enabled: Schema.Boolean })
 
 /** The row a fresh installation lists instead of an empty screen carries no trigger, so no key can act on it. */
-const NO_TRIGGER = 'there is no trigger here yet: `mao triggers create <name>` names one'
+const NO_TRIGGER = 'there is no trigger here yet: `notre triggers create <name>` names one'
 
 const rowOf = (row: ScreenRow) => {
   if (row.key === 'empty') throw new Error(NO_TRIGGER)
@@ -58,7 +58,7 @@ const rows = (output: Schema.Json, _also?: Schema.Json, context: ScreenRowsConte
       {
         key: 'empty',
         label: 'No trigger yet',
-        detail: 'mao triggers create names one; a thread schedules a wake-up with wake.me',
+        detail: 'notre triggers create names one; a thread schedules a wake-up with wake.me',
         section: 'enabled',
         data: {},
       },

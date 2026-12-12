@@ -4,7 +4,7 @@ import { Effect, Schema } from 'effect'
 /**
  * Watchtower: a weekly watch of related harnesses, orchestrators and workbenches (t3code, OpenCode, DSH, Claude Code,
  * Codex, Paperclip, Gas City, Paseo, …; `defaultSources` lists them) that keeps a feature map — what they do that maocode does not, and the reverse — current. Every behavior is an operation, so the
- * CLI (`mao op run watchtower.scan`), the weekly run kind and agents call the same code.
+ * CLI (`notre op run watchtower.scan`), the weekly run kind and agents call the same code.
  */
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))

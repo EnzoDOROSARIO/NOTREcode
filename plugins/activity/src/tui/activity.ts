@@ -4,7 +4,7 @@ import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The Activity screen (channel-parity rank 7, the TUI half): one timeline of what happened in this installation, the same
- * `activity.list` read `mao activity` prints, so a person in the terminal sees what the web panel and the CLI show.
+ * `activity.list` read `notre activity` prints, so a person in the terminal sees what the web panel and the CLI show.
  * Rows are newest first and carry one summary line each — no payload — and an entry that names a thread opens it, so the
  * timeline is a way into the work it lists. `w` and `e` re-read the same window at a minimum level, and Enter on an entry
  * shows it in full: its detail and the command that digs in.

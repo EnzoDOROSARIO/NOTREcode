@@ -39,7 +39,7 @@ export class ThreadSearchIndex {
    * Fills the entries a row written outside this plugin misses (a database migrated from 001, or a thread adopted by
    * the federation mirror, which writes thread rows directly). It reads before each insert, so a normal database does
    * no work and takes no write lock: an insert of nothing still waits behind another process's transaction, which
-   * stalled every one-shot command while a `mao serve` started (apps/cli/test/boot-behind-writer.test.ts).
+   * stalled every one-shot command while a `notre serve` started (apps/cli/test/boot-behind-writer.test.ts).
    */
   static backfill(sql: SqlClient.SqlClient) {
     return Effect.gen(function* () {

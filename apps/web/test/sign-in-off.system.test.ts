@@ -6,7 +6,7 @@ import { servedBundle, startServe } from './served-app.ts'
 
 /**
  * maocode with no sign-in (PP7, owner r14: "usable without signing in anywhere"; 2026-12-04: "no sign-in friction when
- * local"): the owner's own `mao serve` on loopback opens straight into the app, web-auth on or off, the way Jupyter, Vite
+ * local"): the owner's own `notre serve` on loopback opens straight into the app, web-auth on or off, the way Jupyter, Vite
  * and Docker Desktop's dashboards do on localhost. With the web-auth plugin off every sign-in surface leaves with it: no sign-in screen, no Sign-out timer or Signed-in browsers in
  * Settings, no Pair a phone in the rail. `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/polish/pp7/`.
  */
@@ -41,7 +41,7 @@ describe('web: maocode with sign-in off', () => {
           const project = path.join(scratch, 'project')
           for (const directory of [home, project]) yield* fs.makeDirectory(directory, { recursive: true })
           yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ plugins: { builtin: { 'web-auth': { enabled: false } } } }))
-          const bundle = path.join(yield* servedBundle, 'mao.mjs')
+          const bundle = path.join(yield* servedBundle, 'notre.mjs')
           const serve = yield* Effect.acquireRelease(startServe({ bundle, home, cwd: project, env: {} }), ({ child }) => child.kill().pipe(Effect.ignore))
 
           const browser = yield* Effect.acquireRelease(
@@ -59,7 +59,7 @@ describe('web: maocode with sign-in off', () => {
               }),
             )
             page.on('pageerror', error => pageErrors.push(error.message))
-            // The bare address `mao serve` printed: no link, no code, no request to approve.
+            // The bare address `notre serve` printed: no link, no code, no request to approve.
             yield* Effect.promise(() => page.goto(serve.url))
             yield* seeAttached(page, '#connection[data-status="connected"]')
             assert.strictEqual(yield* Effect.promise(() => page.getByText('Sign in to NOTREcode').count()), 0, 'no sign-in screen')
@@ -80,7 +80,7 @@ describe('web: maocode with sign-in off', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      // Justified: one served bundle (shared per run), a `mao serve` and two pages.
+      // Justified: one served bundle (shared per run), a `notre serve` and two pages.
       180_000,
     )
 
@@ -94,7 +94,7 @@ describe('web: maocode with sign-in off', () => {
           const home = path.join(scratch, 'home')
           const project = path.join(scratch, 'project')
           for (const directory of [home, project]) yield* fs.makeDirectory(directory, { recursive: true })
-          const bundle = path.join(yield* servedBundle, 'mao.mjs')
+          const bundle = path.join(yield* servedBundle, 'notre.mjs')
           const serve = yield* Effect.acquireRelease(startServe({ bundle, home, cwd: project, env: {} }), ({ child }) => child.kill().pipe(Effect.ignore))
 
           const browser = yield* Effect.acquireRelease(
@@ -130,7 +130,7 @@ describe('web: maocode with sign-in off', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      // Justified: one served bundle (shared per run), a `mao serve` and two pages.
+      // Justified: one served bundle (shared per run), a `notre serve` and two pages.
       180_000,
     )
   })

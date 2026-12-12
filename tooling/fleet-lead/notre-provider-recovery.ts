@@ -96,7 +96,7 @@ export const fleetOrdersRetryReview = defineOperation({
   kind: 'mutation',
   description:
     'Opens the one owner backup for a native order attempt that failed on a terminal Vibe 502/503/504: reads the run, its record, the workspace revision and the backlog attempt again, then parks a durable lineage that posts one owner notice at 5, 10 and 20 minutes, re-checking the attempt, revision, order and newer runs at each due instant and cancelling on any change. The notice links the same thread’s explicit agent.run review and names what to inspect; nothing is retried, resumed or replayed. A transport ambiguity without a status, an HTML page or an untyped Codex failure is a hold. An agent, a peer, a worker or a restricted caller is denied, and an order outside the configured allowlist opens nothing. Runs only when the user asked.',
-  input: Schema.Struct({ runId: Schema.String.annotate({ description: 'The failed attempt run id (`mao runs list` prints it).' }) }),
+  input: Schema.Struct({ runId: Schema.String.annotate({ description: 'The failed attempt run id (`notre runs list` prints it).' }) }),
   output: RetryReviewOutcome,
   error: Schema.Union([OperationDenied]),
 })
@@ -126,7 +126,7 @@ const unsupportedReasonOf = (reason: string | null): { readonly message: string;
   if (reason === null)
     return {
       message: 'The attempt records no failure reason, so nothing here proves the provider failed',
-      hint: 'Read `mao runs show <runId>` and decide yourself: a backup needs the terminal receipt, not a memory of it.',
+      hint: 'Read `notre runs show <runId>` and decide yourself: a backup needs the terminal receipt, not a memory of it.',
     }
   if (gatewayStatusOf(reason) !== null) return null
   if (/HTML page, not a model response/u.test(reason))
@@ -137,11 +137,11 @@ const unsupportedReasonOf = (reason: string | null): { readonly message: string;
   if (/codex/iu.test(reason))
     return {
       message: 'The attempt failed on Codex, whose failure is not typed to a terminal provider receipt here',
-      hint: 'Codex resume stays an operator decision: read `mao runs show <runId>` and retry it yourself when you know what ran.',
+      hint: 'Codex resume stays an operator decision: read `notre runs show <runId>` and retry it yourself when you know what ran.',
     }
   return {
     message: 'The attempt did not fail on a terminal Vibe 502/503/504, so no provider backup applies',
-    hint: 'Read the run’s own failure (`mao runs show <runId>`): an ordinary failure, an auth or quota refusal, or a lost dispatch has its own recovery.',
+    hint: 'Read the run’s own failure (`notre runs show <runId>`): an ordinary failure, an auth or quota refusal, or a lost dispatch has its own recovery.',
   }
 }
 
@@ -229,7 +229,7 @@ const noticeOf = (input: ProviderRecoveryInput, minutes: number) => ({
   title: `Vibe ${input.status} on attempt ${input.failedRunId}; review it before retrying (backup ${minutes} min)`,
   body: [
     `The provider answered HTTP ${input.status} ${minutes} minutes ago, and the turn may have run effects before it.`,
-    `Inspect the attempt (\`mao runs show ${input.failedRunId}\`), the thread's workspace and its edits (\`git status\`), then retry it yourself with \`agent.run\` in thread ${input.threadId}: nothing was resumed or replayed here.`,
+    `Inspect the attempt (\`notre runs show ${input.failedRunId}\`), the thread's workspace and its edits (\`git status\`), then retry it yourself with \`agent.run\` in thread ${input.threadId}: nothing was resumed or replayed here.`,
     'This backup stops after three notices, and stops on its own if the order moves, the workspace changes or a newer attempt starts.',
   ].join(' '),
   thread: input.threadId,
@@ -338,7 +338,7 @@ export const providerRecoveryPlugin = (options: ProviderRecoveryOptions) => {
                 failedRunId: input.runId,
                 dueMinutes,
                 message: `No run ${input.runId} exists in this installation`,
-                hint: 'Read `mao runs list` and pass the failed attempt it prints: a backup needs a real attempt.',
+                hint: 'Read `notre runs list` and pass the failed attempt it prints: a backup needs a real attempt.',
               })
             const run = detail.value
             if (run.state !== 'failed')
@@ -365,7 +365,7 @@ export const providerRecoveryPlugin = (options: ProviderRecoveryOptions) => {
                 gatewayStatus: status,
                 dueMinutes,
                 message: `The run ${input.runId} keeps no record, so its hand-back is not complete`,
-                hint: 'A backup needs the dispatch intent and the recorded model step: `mao doctor` can say why records are off (runs.records).',
+                hint: 'A backup needs the dispatch intent and the recorded model step: `notre doctor` can say why records are off (runs.records).',
               })
             const recorded = attemptRecordOf(record.value)
             if (!recorded.complete)
@@ -383,7 +383,7 @@ export const providerRecoveryPlugin = (options: ProviderRecoveryOptions) => {
                 gatewayStatus: status,
                 dueMinutes,
                 message: `The run ${input.runId} names no thread, so it belongs to no native order`,
-                hint: 'Read `mao runs show <runId>` for the attempt’s thread: a backup is tied to the order it belongs to.',
+                hint: 'Read `notre runs show <runId>` for the attempt’s thread: a backup is tied to the order it belongs to.',
               })
             const item = yield* attemptOf(kernel, threadId)
             if (Option.isNone(item))
@@ -424,7 +424,7 @@ export const providerRecoveryPlugin = (options: ProviderRecoveryOptions) => {
                 gatewayStatus: status,
                 dueMinutes,
                 message: `The backup for attempt ${input.runId} already exists at ${recoveryRunId}`,
-                hint: 'Read `mao runs show <recoveryRunId>` for the notices it posted and what cancelled it: this attempt opens nothing more.',
+                hint: 'Read `notre runs show <recoveryRunId>` for the notices it posted and what cancelled it: this attempt opens nothing more.',
               } satisfies RetryReviewOutcome
             const recoveryInput: ProviderRecoveryInput = {
               failedRunId: input.runId,
@@ -442,7 +442,7 @@ export const providerRecoveryPlugin = (options: ProviderRecoveryOptions) => {
                     operationId: fleetOrdersRetryReview.id,
                     by: 'run start',
                     reason: `the backup for attempt ${input.runId} could not be started (${error.message})`,
-                    hint: `Read \`mao runs get ${recoveryRunId}\` and resume it (\`mao runs resume ${recoveryRunId}\`): the backup is never opened twice.`,
+                    hint: `Read \`notre runs get ${recoveryRunId}\` and resume it (\`notre runs resume ${recoveryRunId}\`): the backup is never opened twice.`,
                   }),
               ),
             )
@@ -454,7 +454,7 @@ export const providerRecoveryPlugin = (options: ProviderRecoveryOptions) => {
               gatewayStatus: status,
               dueMinutes,
               message: `The backup for attempt ${input.runId} watches at ${dueMinutes.join(', ')} minutes; a person reviews the attempt before anything is retried`,
-              hint: `Approve nothing: the notices ask you to read \`mao runs show ${input.runId}\` and the workspace, then retry with agent.run in thread ${threadId}.`,
+              hint: `Approve nothing: the notices ask you to read \`notre runs show ${input.runId}\` and the workspace, then retry with agent.run in thread ${threadId}.`,
             } satisfies RetryReviewOutcome
           }),
       }),

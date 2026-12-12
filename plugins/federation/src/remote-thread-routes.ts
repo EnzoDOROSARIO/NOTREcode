@@ -141,7 +141,7 @@ const asRunFailure =
         new JournalError({
           operation: options.operation,
           message: `${options.operation} could not be answered by the installation hosting the thread: ${describePeerError(error)}`,
-          hint: 'check that the owner installation is running and shares this thread with you (`mao threads remote list`), then retry',
+          hint: 'check that the owner installation is running and shares this thread with you (`notre threads remote list`), then retry',
         }))
 
 /** The same, for the agent operations: their error channel names agent failures, not run journal ones. */
@@ -177,7 +177,7 @@ const asThreadFailure =
       : ((error._tag === 'PeerCallFailed' ? decodedFailure(options.error, error) : undefined) ??
         new ThreadsStorageFailure({
           message: `${options.operation} could not be answered by the installation hosting the thread: ${describePeerError(error)}`,
-          hint: 'check that the owner installation is running and shares this thread with you (`mao threads remote list`), then retry',
+          hint: 'check that the owner installation is running and shares this thread with you (`notre threads remote list`), then retry',
         }))
 
 /**
@@ -215,7 +215,7 @@ export const remoteThreadContributions = (options: {
       if (parsed === undefined) {
         return yield* new InvalidRecord({
           reason: `the routed call names ${call.thread}, which is not an owner-keyed thread id`,
-          hint: 'route thread operations with a mao://<owner>/thread/<id> id from an accepted invitation',
+          hint: 'route thread operations with a notre://<owner>/thread/<id> id from an accepted invitation',
         })
       }
       const known = yield* store.hostRecord(call.thread).pipe(Effect.orElseSucceed(() => undefined))

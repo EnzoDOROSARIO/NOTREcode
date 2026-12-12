@@ -58,7 +58,7 @@ const editDistance = (left: string, right: string): number => {
 
 /**
  * Closest ids first, so an unknown id says what was probably meant: at most three edits, then the typo's own group.
- * One helper for `ops run`, `ops describe` and `mao tool` (BB's nearest-command hint).
+ * One helper for `ops run`, `ops describe` and `notre tool` (BB's nearest-command hint).
  */
 export const closestIds = (wanted: string, ids: ReadonlyArray<string>, limit = 3): ReadonlyArray<string> => {
   const near = ids
@@ -94,7 +94,7 @@ const findOperation = (id: string) =>
     if (off !== undefined)
       return yield* cliErrors.failure(
         `no operation named ${id}`,
-        `The ${off.plugin} plugin serves ${id} and is disabled: turn it on with \`mao plugins enable ${off.plugin}\`. \`mao ops list\` shows every operation this installation provides.`,
+        `The ${off.plugin} plugin serves ${id} and is disabled: turn it on with \`notre plugins enable ${off.plugin}\`. \`notre ops list\` shows every operation this installation provides.`,
         'not_found',
       )
     const close = closestIds(
@@ -103,7 +103,7 @@ const findOperation = (id: string) =>
     )
     return yield* cliErrors.failure(
       `no operation named ${id}`,
-      close.length === 0 ? 'Run `mao ops list` to see every operation.' : `Did you mean ${close.join(', ')}? \`mao ops list\` shows every operation.`,
+      close.length === 0 ? 'Run `notre ops list` to see every operation.' : `Did you mean ${close.join(', ')}? \`notre ops list\` shows every operation.`,
       'not_found',
     )
   })
@@ -142,7 +142,7 @@ const describe = (id: string) =>
         yield* out.line(`output: ${JSON.stringify(described.output)}`)
         if (described.error !== null) yield* out.line(`error:  ${JSON.stringify(described.error)}`)
         yield* out.line('')
-        yield* out.line(`--json prints this as one document; \`mao ops run ${described.id} '<json>'\` calls it.`)
+        yield* out.line(`--json prints this as one document; \`notre ops run ${described.id} '<json>'\` calls it.`)
       }),
     )
   })
@@ -177,14 +177,14 @@ const TopLevelProperties = Schema.Struct({ properties: Schema.Record(Schema.Stri
 const threadLabelMutations: ReadonlySet<string> = new Set(['fleet.run'])
 
 /**
- * Inside an agent turn `MAO_THREAD_ID` is the default thread: a query, or a mutation whose `thread` is only a label,
- * whose input declares a top-level `thread` the JSON leaves out gets it, so `mao op run --remote fleet.run '…'` from a
+ * Inside an agent turn `NOTRE_THREAD_ID` is the default thread: a query, or a mutation whose `thread` is only a label,
+ * whose input declares a top-level `thread` the JSON leaves out gets it, so `notre op run --remote fleet.run '…'` from a
  * turn's shell is attributed to that turn's thread. Any other mutation (archive, remove, integrate…) keeps a missing
  * `thread` missing, so a raw call can never act on the turn's own thread by omission. The registry is read only when the
  * variable is set.
  */
 const withTurnThread = Effect.fn('ops turn thread fill')(function* (operationId: string, input: Schema.Json) {
-  const thread = yield* Config.option(Config.String('MAO_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+  const thread = yield* Config.option(Config.String('NOTRE_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
   const object = Schema.decodeUnknownOption(InputObject)(input)
   if (Option.isNone(thread) || Option.isNone(object) || 'thread' in object.value) return input
   const operation = (yield* registry).find(candidate => candidate.id === operationId)
@@ -219,14 +219,14 @@ const suggestStreaming = (wanted: string, error: CliFailure) =>
     return yield* Effect.fail(
       cliErrors.failure(
         `${wanted} is a ${kind}: it answers a stream, not one value`,
-        `Follow it with \`mao ops watch ${wanted} '<json>'\` (the same flags: --remote-url and --server included).`,
+        `Follow it with \`notre ops watch ${wanted} '<json>'\` (the same flags: --remote-url and --server included).`,
         'invalid_value',
       ),
     )
   })
 
 /**
- * `mao ops run`: one encoded call, printed as JSON (the output is already the operation's encoded result). The operation
+ * `notre ops run`: one encoded call, printed as JSON (the output is already the operation's encoded result). The operation
  * is named at runtime, so it goes by id: on `--remote` the server decodes the same JSON with the same schema and answers
  * the same document.
  */
@@ -242,7 +242,7 @@ const run = (options: OpsCallOptions & { readonly target: RemoteTarget }) =>
     }),
   )
 
-/** `mao ops watch`: every encoded element of a streaming operation, one compact JSON document per line. */
+/** `notre ops watch`: every encoded element of a streaming operation, one compact JSON document per line. */
 const watch = (options: OpsCallOptions & { readonly target: RemoteTarget }) =>
   withCaller(options.target, {}, caller =>
     Effect.gen(function* () {
@@ -254,7 +254,7 @@ const watch = (options: OpsCallOptions & { readonly target: RemoteTarget }) =>
     }),
   )
 
-/** `mao ops explain`: the plan for this caller in the live generation, so it boots the profile the operation lives in. */
+/** `notre ops explain`: the plan for this caller in the live generation, so it boots the profile the operation lives in. */
 const explain = (options: OpsCallOptions & { readonly target: RemoteTarget }) =>
   withCaller(options.target, {}, caller =>
     Effect.gen(function* () {
@@ -279,5 +279,5 @@ const explain = (options: OpsCallOptions & { readonly target: RemoteTarget }) =>
     }),
   )
 
-/** The `mao ops` commands, plus the registry lookups completion uses. */
+/** The `notre ops` commands, plus the registry lookups completion uses. */
 export const ops = { list, describe, run, watch, explain, operationIds }

@@ -44,5 +44,5 @@ export const agentPlanApprove = defineOperation({
   error: Schema.Union([PlanNotFound, TurnActive, AgentNotFound, AgentModelMissing, NothingToRun, AgentLoopFailure, ...ThreadErrors]),
 })
 
-/** The mode operations a CLI may call, in one list: what `mao ops list` shows for this module. */
+/** The mode operations a CLI may call, in one list: what `notre ops list` shows for this module. */
 export const operations = [agentMode, agentPlanApprove] as const

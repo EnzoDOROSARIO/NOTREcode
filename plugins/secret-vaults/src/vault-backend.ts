@@ -66,8 +66,8 @@ export const vaultBackend = (
     const searchPath = options.env['PATH'] ?? ''
     const install =
       definition.install[options.platform] ??
-      `Install ${definition.label} for ${options.platform} (\`mao secrets backends\` names the one command), then retry.`
-    const unsupported = definition.unsupported ?? `Use another vault on ${options.platform}, or let \`mao secrets set\` write the 0600 file.`
+      `Install ${definition.label} for ${options.platform} (\`notre secrets backends\` names the one command), then retry.`
+    const unsupported = definition.unsupported ?? `Use another vault on ${options.platform}, or let \`notre secrets set\` write the 0600 file.`
     const fail = (message: string, hint: string) => new SecretBackendFailure({ backend: definition.id, message, hint })
 
     /** Binary path plus version, read once: a probe runs on every `secret:ALIAS` resolution and may not spawn twice. */

@@ -13,7 +13,7 @@ import { Scrub, ScrubberEvents } from './scrub.ts'
 /**
  * The one replay player (golden rule 15): a rail of markers with the playhead, idle bands and a zoom window, then the
  * controls — previous, play, next, where the playhead is, skip idle, zoom, speed and the filters. It owns no position:
- * the thread's Replay mode and the `.maoreplay` page hold the playhead and the play state, and this draws them and
+ * the thread's Replay mode and the `.notrereplay` page hold the playhead and the play state, and this draws them and
  * reports what a person asked for, so a key, a palette row, WebMCP and a follower move it the same way.
  *
  * References: rrweb's player (skip inactive, drawn here as a band), YouTube's chapter ticks and 44 px phone rail,
@@ -43,7 +43,7 @@ export const ScrubberProps = Schema.Struct({
   filter: Schema.Struct({ actor: Schema.String, file: Schema.String }),
   /** What a person reads for each marker's actor id (an agent's or a person's name): Who never shows an id. */
   names: Schema.Record(Schema.String, Schema.String),
-  /** The `.maoreplay` page's waypoints have no actors, files or wall clock: it draws neither filters nor skip idle. */
+  /** The `.notrereplay` page's waypoints have no actors, files or wall clock: it draws neither filters nor skip idle. */
   timeline: Schema.Boolean,
   /** Following someone who replays: their name, and whether a local seek left their playhead. */
   follow: Schema.NullOr(Schema.Struct({ name: Schema.String, detached: Schema.Boolean })),
@@ -99,7 +99,7 @@ const styles = {
     bottom: '20%',
     borderRadius: 'sm',
     backgroundColor: 'bg-hover',
-    backgroundImage: 'repeating-linear-gradient(135deg, transparent 0 3px, var(--mao-color-border) 3px 4px)',
+    backgroundImage: 'repeating-linear-gradient(135deg, transparent 0 3px, var(--notre-color-border) 3px 4px)',
   }),
   tick: css.class({ position: 'absolute', top: '25%', bottom: '25%', width: '2px', transform: 'translateX(-1px)', borderRadius: 'sm', pointerEvents: 'none' }),
   span: css.class({ position: 'absolute', top: '42%', bottom: '42%', borderRadius: 'sm', opacity: 0.5, pointerEvents: 'none' }),
@@ -573,14 +573,14 @@ export const Scrubber = ScrubberDef.make({
               .class(classes(styles.tick, shows(marker) ? '' : styles.dim))
               .attr('data-replay-marker', marker.id)
               .attr('data-replay-kind', marker.kind)
-              .style({ left: place(at), backgroundColor: `var(--mao-color-${tone})` })
+              .style({ left: place(at), backgroundColor: `var(--notre-color-${tone})` })
             return end === undefined || end <= at
               ? [tick]
               : [
                   h.div.class(classes(styles.span, shows(marker) ? '' : styles.dim)).style({
                     left: place(at),
                     width: `${String(((end - at) / (props.zoom.to - props.zoom.from)) * 100)}%`,
-                    backgroundColor: `var(--mao-color-${tone})`,
+                    backgroundColor: `var(--notre-color-${tone})`,
                   }),
                   tick,
                 ]

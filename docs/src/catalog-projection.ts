@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 import type { CatalogData, CatalogEntry, CatalogPlugin } from './catalog.ts'
 
 /**
- * One catalog projection: the built-ins as the real `mao` serves them (registry-derived), merged with the hand-written
+ * One catalog projection: the built-ins as the real `notre` serves them (registry-derived), merged with the hand-written
  * prose and proof references of `docs/catalog/<id>.md` and, when a plugin ships one, `plugins/<id>/features.json`.
  * `docs/`'s own modules are the generator; the shipping packages consume the generated JSON through this shape only,
  * so nothing at runtime depends on Astro or on this file.

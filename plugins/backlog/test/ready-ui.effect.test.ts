@@ -11,7 +11,7 @@ import { scratch, session } from './harness.ts'
 
 /**
  * The Ready work panel (`ui-metadata.ts`, features.json `ready-panel`): what an agent can start now, and why every other
- * item waits. It replaces `ui/ready.html` + `ui/ready.js`, a sandboxed frame that talked `postMessage` `mao.invoke` over
+ * item waits. It replaces `ui/ready.html` + `ui/ready.js`, a sandboxed frame that talked `postMessage` `notre.invoke` over
  * `backlog.ready`; the behaviours below are that frame's, one assertion each, plus the one the port adds:
  *
  * 1. One read of `backlog.ready` with no arguments when the panel starts, and no poll: nothing asks again by itself.

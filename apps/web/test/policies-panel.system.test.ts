@@ -26,7 +26,7 @@ const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 const cli = `${import.meta.dirname}/../../cli/src/main.ts`
 
 /** One CLI call on this session's home, its stdout; a nonzero exit fails the test with what it printed. */
-const mao = (options: { readonly home: string; readonly cwd: string; readonly args: ReadonlyArray<string> }) =>
+const notre = (options: { readonly home: string; readonly cwd: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const [code, stdout, stderr] = yield* Effect.scoped(
@@ -45,7 +45,7 @@ const mao = (options: { readonly home: string; readonly cwd: string; readonly ar
         )
       }),
     )
-    if (Number(code) !== 0) return yield* Effect.die(new Error(`mao ${options.args.join(' ')} exited ${Number(code)}: ${stderr}`))
+    if (Number(code) !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${Number(code)}: ${stderr}`))
     return stdout
   })
 
@@ -53,15 +53,15 @@ const mao = (options: { readonly home: string; readonly cwd: string; readonly ar
 const seed = (options: { readonly home: string; readonly project: string }) =>
   Effect.gen(function* () {
     const at = { home: options.home, cwd: options.project }
-    yield* mao({ ...at, args: ['threads', 'new', 'Fix the login redirect'] })
-    // Policies ship off by default: the running server picks the change up as any `mao plugins enable` does.
-    yield* mao({ ...at, args: ['plugins', 'enable', 'policies'] })
-    yield* mao({
+    yield* notre({ ...at, args: ['threads', 'new', 'Fix the login redirect'] })
+    // Policies ship off by default: the running server picks the change up as any `notre plugins enable` does.
+    yield* notre({ ...at, args: ['plugins', 'enable', 'policies'] })
+    yield* notre({
       ...at,
       args: ['policies', 'save', 'no force push', '--tool', 'shell.*', '--match', 'push.*--force', '--reason', 'Rewrites shared history.'],
     })
-    yield* mao({ ...at, args: ['policies', 'save', 'no deploys', '--tool', 'deploy.*', '--reason', 'Production is deployed by a person.'] })
-    yield* mao({
+    yield* notre({ ...at, args: ['policies', 'save', 'no deploys', '--tool', 'deploy.*', '--reason', 'Production is deployed by a person.'] })
+    yield* notre({
       ...at,
       args: ['policies', 'save', 'no WIP titles', '--tool', 'threads.rename', '--match', 'WIP', '--reason', 'A title says what the thread did.'],
     })

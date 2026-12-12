@@ -7,7 +7,7 @@ resumed session makes ahead of it). See also `plans/03-harness.md` "Performance 
 
 ## What is measured
 
-`mao repl`'s first prompt on a real terminal — the line a person waits for — and, beside it, two things wall time cannot
+`notre repl`'s first prompt on a real terminal — the line a person waits for — and, beside it, two things wall time cannot
 tell apart from a busy machine:
 
 - the **static module graph of the prompt path**: the modules a bundle of `commands/repl.ts` parses before the loop can
@@ -24,7 +24,7 @@ project per sample, `NOTRECODE_SHARED_SERVER=off`, a real pty (`python3`'s `pty.
 
 Two builds, `node apps/cli/build.ts --no-binaries --out-dir <dist>`: **before** at `origin/main` `3be31dd6`, **after** at
 this branch's tip. Rows alternate before/after inside one round, five samples each
-(`node bench/tti/cli.ts <dist>/mao.mjs 5`), so drift between rounds cannot land on one side only. The graph accounting
+(`node bench/tti/cli.ts <dist>/notre.mjs 5`), so drift between rounds cannot land on one side only. The graph accounting
 reads the same two dists directly: the chunk holding `commands/repl.ts`, then every chunk it imports statically,
 transitively.
 
@@ -37,20 +37,20 @@ transitively.
 | `before` |     114 |                        1 646 | yes                                                  |
 | `after`  |      37 |                        1 141 | no — `setting-<hash>.mjs` instead                    |
 
-That is 77 modules and 505 KiB (−31 %) the REPL no longer parses to draw `mao › `. What replaced the runtime chunk in
+That is 77 modules and 505 KiB (−31 %) the REPL no longer parses to draw `notre › `. What replaced the runtime chunk in
 that graph is the settings module: the installation home now comes from `installationHome` fed `NOTRECODE_HOME`/`HOME`,
 which is a rule about two environment variables and needs no runtime to answer.
 
 ## The prompt, two paired rounds (medians of five, ms)
 
-| Round (load) | Side     | `mao repl` prompt   | `mao --help` |
-| ------------ | -------- | ------------------- | ------------ |
-| 1 (7.0–7.3)  | `before` | 430.5 (420–443)     | 433.4        |
-| 1 (7.0–7.3)  | `after`  | **406.1** (405–458) | 441.0        |
-| 2 (6.8–6.9)  | `before` | 461.8 (436–485)     | 439.8        |
-| 2 (6.8–6.9)  | `after`  | **443.2** (414–461) | 576.0        |
+| Round (load) | Side     | `notre repl` prompt | `notre --help` |
+| ------------ | -------- | ------------------- | -------------- |
+| 1 (7.0–7.3)  | `before` | 430.5 (420–443)     | 433.4          |
+| 1 (7.0–7.3)  | `after`  | **406.1** (405–458) | 441.0          |
+| 2 (6.8–6.9)  | `before` | 461.8 (436–485)     | 439.8          |
+| 2 (6.8–6.9)  | `after`  | **443.2** (414–461) | 576.0          |
 
-Paired per round, the prompt moved −24 ms and −19 ms: −4 to −6 %, and the `after` prompt is at or below `mao --help` in
+Paired per round, the prompt moved −24 ms and −19 ms: −4 to −6 %, and the `after` prompt is at or below `notre --help` in
 both rounds (the second round's `--help` is an outlier at 576 ms against 440 in the round before it — the host drifts by
 ±40 % between invocations, which is why the rounds are paired and the graph is the number that carries the claim).
 
@@ -70,7 +70,7 @@ this order's — the order's Own list stops at `commands/repl.ts`.
 
 `apps/cli/src/main.ts`, five samples per side, `bench/tti/cli.ts`:
 
-| Side     | `mao repl` prompt     | Load |
+| Side     | `notre repl` prompt   | Load |
 | -------- | --------------------- | ---- |
 | `before` | 1 111.8 (1 099–1 320) | 6.9  |
 | `after`  | 1 186.3 (1 095–1 363) | 7.3  |
@@ -84,9 +84,9 @@ sources row is reported as **not measured** beyond that; no budget claim rests o
 
 Typed at the prompt, timed to the `approvals` line of its answer, five samples per side (load 13–14):
 
-| Side     | `mao repl` prompt → `/status` answer | Median |
-| -------- | ------------------------------------ | -----: |
-| `before` | 573, 649, 716, 759, 884 ms           |    716 |
-| `after`  | 687, 707, 726, 726, 871 ms           |    726 |
+| Side     | `notre repl` prompt → `/status` answer | Median |
+| -------- | -------------------------------------- | -----: |
+| `before` | 573, 649, 716, 759, 884 ms             |    716 |
+| `after`  | 687, 707, 726, 726, 871 ms             |    726 |
 
 +10 ms median, inside the ±50 ms the target allowed: the boot already overlapped the prompt, and it still does.

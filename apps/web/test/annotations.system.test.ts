@@ -161,7 +161,7 @@ describe('web: annotations', () => {
             yield* press(page, '[data-annotations="comment-field"]', 'Enter')
 
             yield* seeText(page, '[data-annotations="open"]', '1 annotation')
-            yield* Effect.promise(() => page.waitForFunction(() => CSS.highlights.has('mao-quote')))
+            yield* Effect.promise(() => page.waitForFunction(() => CSS.highlights.has('notre-quote')))
             if (viewport.touch === true) {
               // No margin on a phone: the underlined passage itself opens its popover.
               const box = yield* passageBox(page, passage)
@@ -184,10 +184,10 @@ describe('web: annotations', () => {
             yield* seeText(page, '#messages [data-part="message-quote"]', 'Make the count configurable')
             yield* seeText(page, '#messages', 'Noted, I will make it configurable.')
             yield* Effect.promise(() => page.locator('[data-annotations="open"]').waitFor({ state: 'detached' }))
-            assert.isFalse(yield* highlighted(page, 'mao-quote'), 'a sent draft is no longer marked')
+            assert.isFalse(yield* highlighted(page, 'notre-quote'), 'a sent draft is no longer marked')
 
             yield* Effect.promise(() => page.locator('#messages [data-part="message-quote"]').first().click())
-            yield* Effect.promise(() => page.waitForFunction(() => CSS.highlights.has('mao-quote-flash')))
+            yield* Effect.promise(() => page.waitForFunction(() => CSS.highlights.has('notre-quote-flash')))
             yield* shoot('05-sent-quote')
             yield* Effect.promise(() => page.close())
           }
@@ -319,7 +319,7 @@ describe('web: annotations', () => {
             yield* Effect.promise(() => page.reload())
             yield* answered
             yield* seeText(page, '[data-annotations="open"]', '1 annotation')
-            yield* Effect.promise(() => page.waitForFunction(() => CSS.highlights.has('mao-quote')))
+            yield* Effect.promise(() => page.waitForFunction(() => CSS.highlights.has('notre-quote')))
             if (viewport.touch !== true) yield* seeVisible(page, '[data-annotation-pin="1"]')
 
             // No words, only the annotation: Send is on, and Enter sends it.
@@ -331,7 +331,7 @@ describe('web: annotations', () => {
             yield* Effect.promise(() => sent.waitFor({ state: 'visible', timeout: 30_000 }))
             yield* seeText(page, '#messages', 'Noted, I will make it configurable.')
             yield* Effect.promise(() => page.locator('[data-annotations="open"]').waitFor({ state: 'detached' }))
-            assert.isFalse(yield* highlighted(page, 'mao-quote'), 'a sent draft is no longer marked')
+            assert.isFalse(yield* highlighted(page, 'notre-quote'), 'a sent draft is no longer marked')
             // Only the quote, its number and comment: no empty text bubble beside it.
             const unnamed = yield* Effect.promise(() => sent.evaluate(turn => turn.querySelectorAll(':scope > :not([data-part])').length))
             assert.strictEqual(unnamed, 0, 'the sent message draws no text bubble')
@@ -342,7 +342,7 @@ describe('web: annotations', () => {
             yield* answered
             yield* Effect.promise(() => sent.waitFor({ state: 'visible', timeout: 30_000 }))
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-annotations="open"]').count()), 0, 'no draft left after the send')
-            assert.isFalse(yield* highlighted(page, 'mao-quote'))
+            assert.isFalse(yield* highlighted(page, 'notre-quote'))
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page or console error')

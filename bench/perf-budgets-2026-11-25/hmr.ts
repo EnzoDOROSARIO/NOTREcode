@@ -51,7 +51,7 @@ const program = Effect.gen(function* () {
   const here = path.dirname(yield* path.fromFileUrl(new URL(import.meta.url)))
   const repo = path.resolve(here, '../..')
   // Scratch lives under /tmp, never in the committed working copy.
-  const root = path.join('/tmp/mao-perf-budgets-2026-11-25', 'work', `hmr-${Date.now()}`)
+  const root = path.join('/tmp/notre-perf-budgets-2026-11-25', 'work', `hmr-${Date.now()}`)
   const plugins = path.join(root, 'plugins')
   const history = path.join(root, 'history')
   yield* fs.makeDirectory(plugins, { recursive: true })

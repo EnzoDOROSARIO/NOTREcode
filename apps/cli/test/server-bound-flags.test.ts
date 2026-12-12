@@ -48,8 +48,8 @@ describe('server-bound contributed commands take the CLI’s server flags', () =
             args: [...command, '--remote-url', unreachable],
             env: { NOTRECODE_SECRET_ME: 'me-token' },
           })
-          assert.isFalse(result.success, `mao ${command.join(' ')} --remote-url: ${result.output}`)
-          assert.strictEqual(result.failure?.code, 'server_unreachable', `mao ${command.join(' ')} --remote-url: ${result.output}`)
+          assert.isFalse(result.success, `notre ${command.join(' ')} --remote-url: ${result.output}`)
+          assert.strictEqual(result.failure?.code, 'server_unreachable', `notre ${command.join(' ')} --remote-url: ${result.output}`)
           assert.include(result.failure?.message ?? '', '127.0.0.1:1', 'the failure names the address it could not reach')
         }
       }),
@@ -68,7 +68,7 @@ describe('server-bound contributed commands take the CLI’s server flags', () =
           const named = yield* runCliIn({ home: dirs.home, project: dirs.project, args: [...command, '--server', 'nope'] })
           assert.isFalse(named.success, named.output)
           assert.include(named.failure?.message ?? '', 'no server is named nope', 'an unknown pairing names the name it looked for, not the plugin switch')
-          assert.include(named.failure?.hint ?? '', 'mao servers add', 'and names the command that pairs one')
+          assert.include(named.failure?.hint ?? '', 'notre servers add', 'and names the command that pairs one')
         }
 
         // Every fleet command that takes a server target dropped its own `--url` for the generated `--remote-url`, so a
@@ -80,7 +80,7 @@ describe('server-bound contributed commands take the CLI’s server flags', () =
         for (const command of commands) {
           const own = yield* runCliIn({ home: dirs.home, project: dirs.project, args: [...command, '--url', unreachable] })
           assert.isFalse(own.success, own.output)
-          assert.strictEqual(own.failure?.code, 'unknown_option', `mao ${command.join(' ')} --url refuses it as any unknown flag`)
+          assert.strictEqual(own.failure?.code, 'unknown_option', `notre ${command.join(' ')} --url refuses it as any unknown flag`)
           assert.include(own.failure?.message ?? '', '--url', 'the refusal names the flag it does not take')
           assert.include(own.failure?.hint ?? '', `${command.slice(0, 2).join(' ')} --help`, 'and points at the help that lists the flags it does take')
         }

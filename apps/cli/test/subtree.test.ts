@@ -73,7 +73,7 @@ const printed = (tree: ReturnType<typeof cliTree.make>, args: ReadonlyArray<stri
 /** Every command path in the whole tree, from the root down. */
 const pathsOf = (tree: ReturnType<typeof cliTree.make>): ReadonlyArray<ReadonlyArray<string>> => {
   const walk = (path: ReadonlyArray<string>): ReadonlyArray<ReadonlyArray<string>> => {
-    const spec = Option.getOrUndefined(CommandSpec.resolve(tree, ['mao', ...path]))
+    const spec = Option.getOrUndefined(CommandSpec.resolve(tree, ['notre', ...path]))
     if (spec === undefined) return []
     return [path, ...spec.subcommands.flatMap(sub => walk([...path, sub.name]))]
   }
@@ -95,9 +95,9 @@ describe('only the top-level command an argv names is built', () => {
   })
 
   it('each hand-written name builds exactly that command', () => {
-    const names = Option.getOrThrow(CommandSpec.resolve(cliTree.handWritten(), ['mao'])).subcommands.map(sub => sub.name)
+    const names = Option.getOrThrow(CommandSpec.resolve(cliTree.handWritten(), ['notre'])).subcommands.map(sub => sub.name)
     for (const name of names) {
-      const only = Option.getOrThrow(CommandSpec.resolve(cliTree.make(generated, name), ['mao'])).subcommands.map(sub => sub.name)
+      const only = Option.getOrThrow(CommandSpec.resolve(cliTree.make(generated, name), ['notre'])).subcommands.map(sub => sub.name)
       assert.deepStrictEqual(only, [name])
     }
   })
@@ -118,8 +118,8 @@ describe('only the top-level command an argv names is built', () => {
         for (const args of samples) {
           const subtree = cliTree.make(generated, cliTree.rootWord(args, generated))
           const expected = yield* printed(whole, args)
-          assert.deepStrictEqual(yield* printed(subtree, args), expected, `mao ${args.join(' ')}`)
-          if (args.includes('--help')) assert.match(expected.lines[0] ?? '', /USAGE/u, `mao ${args.join(' ')} prints help`)
+          assert.deepStrictEqual(yield* printed(subtree, args), expected, `notre ${args.join(' ')}`)
+          if (args.includes('--help')) assert.match(expected.lines[0] ?? '', /USAGE/u, `notre ${args.join(' ')} prints help`)
         }
         assert.isAbove(samples.length, 100)
         // The prompt's help lists every command: a subtree there would have lost them.

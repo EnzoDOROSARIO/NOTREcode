@@ -53,7 +53,7 @@ export const preparePluginApiSource = (directory: string) =>
         directory,
         reason:
           "this host registered no plugin API modules, so a plugin file's imports cannot resolve: a host that loads plugin files in its own process calls registerPluginApiModules (apps/cli/src/start.ts and packages/sdk/src/local.ts do)",
-        hint: 'Load plugin files through `mao` or the local SDK, which register the plugin API modules; an embedding host calls registerPluginApiModules first.',
+        hint: 'Load plugin files through `notre` or the local SDK, which register the plugin API modules; an embedding host calls registerPluginApiModules first.',
       })
     // The loader a host registered imports its own module graph: a rejection here is a broken installation, and every
     // plugin file of this source still loads if it imports nothing maocode provides.
@@ -63,7 +63,7 @@ export const preparePluginApiSource = (directory: string) =>
         new PluginApiShimFailed({
           directory,
           reason: cause instanceof Error ? cause.message : String(cause),
-          hint: 'Reinstall maocode or run mao doctor: this host could not import the plugin API modules it registers.',
+          hint: 'Reinstall maocode or run notre doctor: this host could not import the plugin API modules it registers.',
         }),
     })
     const registry = pluginApiRegistry()

@@ -34,6 +34,6 @@ describe('thread list grouped by machine', () => {
       [false, true],
     )
     assert.strictEqual(ThreadRow.hostOf('server:zed/t1'), 'zed')
-    assert.strictEqual(ThreadRow.hostOf('mao://zkey/thread/t1'), '', 'a shared thread is not a paired server')
+    assert.strictEqual(ThreadRow.hostOf('notre://zkey/thread/t1'), '', 'a shared thread is not a paired server')
   })
 })

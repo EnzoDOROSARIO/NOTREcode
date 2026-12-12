@@ -15,7 +15,7 @@ export interface AcpServeOptions {
 
 /**
  * Serves an ACP v1 agent on the process stdio until stdin ends: the editor (Zed, Cursor, Goose, …) spawns
- * `mao acp` and talks NDJSON JSON-RPC 2.0. Diagnostics go to stderr; stdout carries only JSON-RPC lines.
+ * `notre acp` and talks NDJSON JSON-RPC 2.0. Diagnostics go to stderr; stdout carries only JSON-RPC lines.
  */
 export const serveStdio = (options: AcpServeOptions): Effect.Effect<void, never, Stdio.Stdio | Path.Path> =>
   Effect.gen(function* () {

@@ -49,7 +49,7 @@
         "path": [
           "wake"
         ],
-        "summary": "Wake a thread’s agent when something happens: `mao wake <thread> on timer 30m`, `on pr owner/repo#12 --event merged`, `on script ./check.sh`, `on run <id>`, `on thread <id>`, `on process <name>`, `on tests`, `on event mcp:github`, `on poll \"<cmd>\"`, `on webhook github --secret secret:GH`.",
+        "summary": "Wake a thread’s agent when something happens: `notre wake <thread> on timer 30m`, `on pr owner/repo#12 --event merged`, `on script ./check.sh`, `on run <id>`, `on thread <id>`, `on process <name>`, `on tests`, `on event mcp:github`, `on poll \"<cmd>\"`, `on webhook github --secret secret:GH`.",
         "module": "./cli/triggers",
         "export": "wakeCommand",
         "operations": [
@@ -67,7 +67,7 @@
           "triggers",
           "run"
         ],
-        "summary": "Run every enabled trigger in the foreground (what `mao serve` does) and print each fire.",
+        "summary": "Run every enabled trigger in the foreground (what `notre serve` does) and print each fire.",
         "module": "./cli/triggers",
         "export": "triggersRunCommand",
         "operations": [
@@ -76,7 +76,7 @@
         "json": "Fire (JSONL)",
         "repl": false,
         "remote": {
-          "localOnly": "runs the trigger supervisor in this process; a server already runs it under `mao serve`"
+          "localOnly": "runs the trigger supervisor in this process; a server already runs it under `notre serve`"
         }
       }
     ]

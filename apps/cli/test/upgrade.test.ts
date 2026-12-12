@@ -8,7 +8,7 @@ import { scratch, runCliIn } from './harness.ts'
 
 const checkout = '/work/maocode'
 
-describe('mao upgrade: install kind', () => {
+describe('notre upgrade: install kind', () => {
   it.each([
     {
       name: 'a source checkout',
@@ -24,7 +24,7 @@ describe('mao upgrade: install kind', () => {
     {
       name: 'the bundle built in a checkout',
       facts: {
-        script: `${checkout}/apps/cli/dist/mao.mjs`,
+        script: `${checkout}/apps/cli/dist/notre.mjs`,
         execPath: '/usr/bin/node',
         moduleUrl: `file://${checkout}/apps/cli/dist/chunks/upgrade.mjs`,
         checkout,
@@ -35,7 +35,7 @@ describe('mao upgrade: install kind', () => {
     {
       name: 'a global npm install, even when run inside a checkout',
       facts: {
-        script: '/usr/lib/node_modules/@maocode/cli/dist/mao.mjs',
+        script: '/usr/lib/node_modules/@maocode/cli/dist/notre.mjs',
         execPath: '/usr/bin/node',
         moduleUrl: 'file:///usr/lib/node_modules/@maocode/cli/dist/chunks/upgrade.mjs',
         checkout: undefined,
@@ -46,7 +46,7 @@ describe('mao upgrade: install kind', () => {
     {
       name: 'a global npm install run by a node from the nix store',
       facts: {
-        script: '/home/me/.npm-global/lib/node_modules/@maocode/cli/dist/mao.mjs',
+        script: '/home/me/.npm-global/lib/node_modules/@maocode/cli/dist/notre.mjs',
         execPath: '/nix/store/def-nodejs-24/bin/node',
         moduleUrl: 'file:///home/me/.npm-global/lib/node_modules/@maocode/cli/dist/chunks/upgrade.mjs',
         checkout: undefined,
@@ -56,20 +56,20 @@ describe('mao upgrade: install kind', () => {
     },
     {
       name: 'a nix-packaged compiled binary',
-      facts: { script: undefined, execPath: '/nix/store/abc-maocode-0.1.0/bin/mao', moduleUrl: 'file:///$bunfs/root/mao', checkout: undefined },
+      facts: { script: undefined, execPath: '/nix/store/abc-maocode-0.1.0/bin/notre', moduleUrl: 'file:///$bunfs/root/notre', checkout: undefined },
       kind: 'nix',
       builds: false,
     },
     {
       name: 'a Bun-compiled binary',
-      facts: { script: undefined, execPath: '/home/me/.local/bin/mao', moduleUrl: 'file:///$bunfs/root/mao', checkout: undefined },
+      facts: { script: undefined, execPath: '/home/me/.local/bin/notre', moduleUrl: 'file:///$bunfs/root/notre', checkout: undefined },
       kind: 'bun-binary',
       builds: false,
     },
     {
       name: 'a nix package',
       facts: {
-        script: '/nix/store/abc-maocode-0.1.0/lib/mao.mjs',
+        script: '/nix/store/abc-maocode-0.1.0/lib/notre.mjs',
         execPath: '/nix/store/def-nodejs-24/bin/node',
         moduleUrl: 'file:///nix/store/abc-maocode-0.1.0/lib/chunks/upgrade.mjs',
         checkout: undefined,
@@ -86,9 +86,9 @@ describe('mao upgrade: install kind', () => {
 
   it('pnpm global installs get the pnpm command', () => {
     const installation = detectInstallation({
-      script: '/home/me/.local/share/pnpm/global/5/node_modules/@maocode/cli/dist/mao.mjs',
+      script: '/home/me/.local/share/pnpm/global/5/node_modules/@maocode/cli/dist/notre.mjs',
       execPath: '/usr/bin/node',
-      moduleUrl: 'file:///home/me/.local/share/pnpm/global/5/node_modules/@maocode/cli/dist/mao.mjs',
+      moduleUrl: 'file:///home/me/.local/share/pnpm/global/5/node_modules/@maocode/cli/dist/notre.mjs',
       checkout: undefined,
     })
     expect(installation.update).toEqual(['pnpm add --global @maocode/cli@latest'])
@@ -103,48 +103,48 @@ describe('mao upgrade: install kind', () => {
   })
 })
 
-describe('mao upgrade --run', () => {
+describe('notre upgrade --run', () => {
   it('names one runnable command per kind; a checkout and an unknown install have none', () => {
     const npm = detectInstallation({
-      script: '/usr/lib/node_modules/@maocode/cli/dist/mao.mjs',
+      script: '/usr/lib/node_modules/@maocode/cli/dist/notre.mjs',
       execPath: '/usr/bin/node',
       moduleUrl: 'file:///usr/lib/node_modules/@maocode/cli/dist/chunks/upgrade.mjs',
       checkout: undefined,
     })
     expect(npm.run).toEqual(['npm', 'install', '--global', '@maocode/cli@latest'])
     const pnpm = detectInstallation({
-      script: '/home/me/.local/share/pnpm/global/5/node_modules/@maocode/cli/dist/mao.mjs',
+      script: '/home/me/.local/share/pnpm/global/5/node_modules/@maocode/cli/dist/notre.mjs',
       execPath: '/usr/bin/node',
-      moduleUrl: 'file:///home/me/.local/share/pnpm/global/5/node_modules/@maocode/cli/dist/mao.mjs',
+      moduleUrl: 'file:///home/me/.local/share/pnpm/global/5/node_modules/@maocode/cli/dist/notre.mjs',
       checkout: undefined,
     })
     expect(pnpm.run).toEqual(['pnpm', 'add', '--global', '@maocode/cli@latest'])
-    const nix = detectInstallation({ script: '/nix/store/abc-maocode/lib/mao.mjs', execPath: '/usr/bin/node', moduleUrl: 'file:///x', checkout: undefined })
+    const nix = detectInstallation({ script: '/nix/store/abc-maocode/lib/notre.mjs', execPath: '/usr/bin/node', moduleUrl: 'file:///x', checkout: undefined })
     expect(nix.run).toEqual(['nix', 'profile', 'upgrade', '--regex', '.*maocode.*'])
-    const binary = detectInstallation({ script: undefined, execPath: '/bin/mao', moduleUrl: 'file:///$bunfs/root/mao', checkout: undefined })
+    const binary = detectInstallation({ script: undefined, execPath: '/bin/notre', moduleUrl: 'file:///$bunfs/root/notre', checkout: undefined })
     expect(binary.run).toBeNull()
-    const rebuilt = detectInstallation({ script: undefined, execPath: '/bin/mao', moduleUrl: 'file:///$bunfs/root/mao', checkout })
-    expect(rebuilt.run?.slice(-2)).toEqual([checkout, '/bin/mao'])
+    const rebuilt = detectInstallation({ script: undefined, execPath: '/bin/notre', moduleUrl: 'file:///$bunfs/root/notre', checkout })
+    expect(rebuilt.run?.slice(-2)).toEqual([checkout, '/bin/notre'])
     expect(detectInstallation({ script: `${checkout}/apps/cli/src/main.ts`, execPath: '/usr/bin/node', moduleUrl: 'file:///x', checkout }).run).toBeNull()
   })
 
   it("runs the launcher's declared update command for a checkout, and only a bare command name", () => {
-    // A Nix-built launcher (nixfiles devClis) runs a dedicated checkout and exports `MAO_UPDATE_COMMAND=mao-update`.
+    // A Nix-built launcher (nixfiles devClis) runs a dedicated checkout and exports `NOTRE_UPDATE_COMMAND=notre-update`.
     const launched = detectInstallation({
       script: `${checkout}/apps/cli/src/main.ts`,
       execPath: '/usr/bin/node',
       moduleUrl: 'file:///x',
       checkout,
-      updateCommand: 'mao-update',
+      updateCommand: 'notre-update',
     })
     expect(launched.kind).toBe('source')
-    expect(launched.run).toEqual(['mao-update'])
-    expect(launched.update[0]).toContain('mao-update')
-    expect(launched.update[0]).toContain('MAO_UPDATE_COMMAND')
-    // `mao upgrade` builds from the evidence of a source install: it must stay the checkout path.
+    expect(launched.run).toEqual(['notre-update'])
+    expect(launched.update[0]).toContain('notre-update')
+    expect(launched.update[0]).toContain('NOTRE_UPDATE_COMMAND')
+    // `notre upgrade` builds from the evidence of a source install: it must stay the checkout path.
     expect(launched.evidence).toBe(checkout)
     // Anything but a bare name is never run: no path, no argument, no shell.
-    for (const updateCommand of ['rm -rf ~', '/tmp/evil', '../mao-update', 'mao-update;id', ''])
+    for (const updateCommand of ['rm -rf ~', '/tmp/evil', '../notre-update', 'notre-update;id', ''])
       expect(
         detectInstallation({ script: `${checkout}/apps/cli/src/main.ts`, execPath: '/usr/bin/node', moduleUrl: 'file:///x', checkout, updateCommand }).run,
       ).toBeNull()
@@ -169,7 +169,7 @@ describe('mao upgrade --run', () => {
   )
 })
 
-/** `mao upgrade --run`'s report: what the kind's update command is, and whether it ran. */
+/** `notre upgrade --run`'s report: what the kind's update command is, and whether it ran. */
 const RunReport = Schema.fromJsonString(Schema.Struct({ command: Schema.NullOr(Schema.String), ran: Schema.Boolean, exitCode: Schema.NullOr(Schema.Number) }))
 
 const CheckReport = Schema.fromJsonString(
@@ -190,8 +190,8 @@ const fixtureDist = (options: { readonly into: string; readonly version: string 
     const path = yield* Path.Path
     yield* fs.makeDirectory(options.into, { recursive: true })
     yield* fs.writeFileString(
-      path.join(options.into, 'mao.mjs'),
-      ['const args = process.argv.slice(2)', `console.log(args.includes('--version') ? 'mao ${options.version}' : '[]')`, ''].join('\n'),
+      path.join(options.into, 'notre.mjs'),
+      ['const args = process.argv.slice(2)', `console.log(args.includes('--version') ? 'notre ${options.version}' : '[]')`, ''].join('\n'),
     )
   })
 
@@ -199,7 +199,7 @@ const fixtureDist = (options: { readonly into: string; readonly version: string 
  * The three outcomes a person must be able to tell apart without reading the code: a preview that changed nothing, a
  * promotion the CLI refuses before it touches the store, and an update command that is printed but never run.
  */
-describe('mao upgrade: plan, preview and refusal', () => {
+describe('notre upgrade: plan, preview and refusal', () => {
   it.effect('--check previews without promoting, --from refuses a downgrade before the gate, and --run prints a command it did not run', () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -216,9 +216,9 @@ describe('mao upgrade: plan, preview and refusal', () => {
         // 1. A preview: the candidate and its migrations, then plainly that nothing changed.
         const check = yield* run('upgrade', '--check', '--from', dist)
         assert.isTrue(check.success, `${check.output}${check.failure?.message ?? ''}`)
-        assert.include(check.stdout, 'candidate  mao 0.0.1')
+        assert.include(check.stdout, 'candidate  notre 0.0.1')
         assert.include(check.stdout, 'changed    nothing · --check stops after the preview')
-        assert.include(check.stdout, 'next       `mao upgrade` would refuse it', 'the preview names what promoting would do')
+        assert.include(check.stdout, 'next       `notre upgrade` would refuse it', 'the preview names what promoting would do')
         assert.isFalse(yield* promoted(), 'a check promotes nothing')
         const previewed = yield* Schema.decodeUnknownEffect(CheckReport)((yield* run('upgrade', '--check', '--from', dist, '--json')).stdout)
         assert.deepInclude(previewed, { downgrade: true, applied: false })
@@ -228,8 +228,8 @@ describe('mao upgrade: plan, preview and refusal', () => {
         const refused = yield* run('upgrade', '--from', dist)
         assert.isFalse(refused.success)
         assert.strictEqual(refused.failure?.code, 'not_applied')
-        assert.match(refused.failure?.message ?? '', /^refusing a downgrade to mao 0\.0\.1 \(running 0\.0\.\d+\)$/u)
-        assert.include(refused.failure?.hint ?? '', 'mao lkg rollback')
+        assert.match(refused.failure?.message ?? '', /^refusing a downgrade to notre 0\.0\.1 \(running 0\.0\.\d+\)$/u)
+        assert.include(refused.failure?.hint ?? '', 'notre lkg rollback')
         assert.notInclude(refused.stderr, 'gating', 'the gate never sees a build the CLI already refuses')
         assert.isFalse(yield* promoted(), 'a refusal promotes nothing')
 
@@ -270,7 +270,7 @@ const tooWide = (stdout: string, except: RegExp) =>
  * install kind and version in a key/value block, and a value column that lines up across the blocks. `--json` carries
  * the encoded report only — no word that goes stale and no glyph.
  */
-describe('mao upgrade: the verdict a person reads', () => {
+describe('notre upgrade: the verdict a person reads', () => {
   it.effect('says up to date or update available, then the one command that changes it', () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -278,7 +278,7 @@ describe('mao upgrade: the verdict a person reads', () => {
         const path = yield* Path.Path
         const run = (...args: ReadonlyArray<string>) =>
           runCliIn({ home: dirs.home, project: dirs.project, args, env: { NOTRECODE_LKG_ROOT: '', NOTRECODE_LKG_ID: '' } })
-        const running = (yield* run('--version')).stdout.trim().replace('mao ', '')
+        const running = (yield* run('--version')).stdout.trim().replace('notre ', '')
         const same = path.join(dirs.root, 'same')
         yield* fixtureDist({ into: same, version: running })
 
@@ -286,8 +286,8 @@ describe('mao upgrade: the verdict a person reads', () => {
         const upToDate = yield* run('upgrade', '--check', '--from', same)
         assert.isTrue(upToDate.success, `${upToDate.output}${upToDate.failure?.message ?? ''}`)
         assert.match(upToDate.stdout, /^status {5}✓ up to date$/mu)
-        assert.match(upToDate.stdout, /^installed {2}\S+ · \S+ · mao \d+\.\d+\.\d+$/mu, upToDate.stdout)
-        assert.include(upToDate.stdout, 'next       `mao upgrade` gates and promotes it')
+        assert.match(upToDate.stdout, /^installed {2}\S+ · \S+ · notre \d+\.\d+\.\d+$/mu, upToDate.stdout)
+        assert.include(upToDate.stdout, 'next       `notre upgrade` gates and promotes it')
         // A version, an id, a path and a command are printed whole; only the prose rows are short enough to promise 80
         // cells. A checkout's update route (`jj git fetch && jj rebase …`) is wider than 80 once its key is in front of it.
         assert.deepStrictEqual(tooWide(upToDate.stdout, /^(installed|update|candidate|migrations) +|^ {11}\S/u), [])

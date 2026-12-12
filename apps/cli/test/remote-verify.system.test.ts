@@ -6,10 +6,10 @@ import { HttpServer, HttpServerResponse } from 'effect/http'
 import { recordOutput, runCliIn, type Scratch, scratch, startCli } from './harness.ts'
 
 /**
- * The capture-and-read pair a person verifies a page with, reached over `--remote`: `mao browser screenshot` (the
- * screenshot command) and `mao browser snapshot` (the read that says what the capture holds) — `mao shot` and `mao verify`
- * are not commands (`mao help shot` answers `unknown command … mao --help`, recorded in
- * `apps/cli/artifacts/remote-verify.txt`). Against a scratch `mao serve --port 0`, each answers from the server's home:
+ * The capture-and-read pair a person verifies a page with, reached over `--remote`: `notre browser screenshot` (the
+ * screenshot command) and `notre browser snapshot` (the read that says what the capture holds) — `notre shot` and `notre verify`
+ * are not commands (`notre help shot` answers `unknown command … notre --help`, recorded in
+ * `apps/cli/artifacts/remote-verify.txt`). Against a scratch `notre serve --port 0`, each answers from the server's home:
  * the thread, the page it read and the PNG are the server's, this home starts no browser, and the thread is not here. A
  * home where the plugin is off refuses with the one command that turns it on, never a dead end.
  */
@@ -56,7 +56,7 @@ describe('the verification and screenshot commands over --remote', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        // Two installations: the caller's, and the one `mao serve` runs with its own home, threads and browsers.
+        // Two installations: the caller's, and the one `notre serve` runs with its own home, threads and browsers.
         const client = yield* scratch
         const served = yield* scratch
         const env = { [tokenVariable]: tokenValue }
@@ -84,8 +84,8 @@ describe('the verification and screenshot commands over --remote', () => {
 
         // The thread exists on the server's home only: created there, as a person's client would, then looked for here.
         const created = yield* runCliIn({ home: served.home, project: served.project, args: ['threads', 'new', 'k18 remote verify', '--json'], env })
-        assert.isTrue(created.success, `mao threads new in the server's home: ${created.output}`)
-        const thread = decodeOrDie(ThreadCreated, created.stdout, 'mao threads new --json').id
+        assert.isTrue(created.success, `notre threads new in the server's home: ${created.output}`)
+        const thread = decodeOrDie(ThreadCreated, created.stdout, 'notre threads new --json').id
         const notHere = yield* runCliIn({ home: client.home, project: client.project, args: ['threads', 'show', thread, '--json'], env })
         assert.isFalse(notHere.success, 'the server made the thread, so this home does not have it')
         assert.notInclude(notHere.output, 'k18 remote verify', 'the local read never sees the server-side thread')
@@ -96,22 +96,22 @@ describe('the verification and screenshot commands over --remote', () => {
         // The screenshot command takes the remote trio, so a person can point it at the installation that has the page.
         const help = yield* runCliIn({ home: client.home, project: client.project, args: ['browser', 'screenshot', '--help'] })
         for (const flag of ['--remote', '--remote-url', '--server'])
-          assert.include(help.output, flag, `mao browser screenshot --help lists ${flag}: ${help.output}`)
+          assert.include(help.output, flag, `notre browser screenshot --help lists ${flag}: ${help.output}`)
 
         const opened = yield* there(['browser', 'navigate', thread, site])
-        assert.isTrue(opened.success, `mao browser navigate --remote-url: ${opened.output}${opened.failure?.message ?? ''} / ${opened.failure?.hint ?? ''}`)
+        assert.isTrue(opened.success, `notre browser navigate --remote-url: ${opened.output}${opened.failure?.message ?? ''} / ${opened.failure?.hint ?? ''}`)
         assert.include(opened.stdout, `opened ${thread}`, 'the server opened the page in its thread browser')
 
         // The read: the title and heading come from the page the server's own browser loaded, over loopback.
         const read = yield* there(['browser', 'snapshot', thread])
-        assert.isTrue(read.success, `mao browser snapshot --remote-url: ${read.output}`)
+        assert.isTrue(read.success, `notre browser snapshot --remote-url: ${read.output}`)
         assert.include(read.stdout, site, 'the snapshot names the page the server opened')
         assert.include(read.stdout, 'capture me', `the snapshot names what the server's page holds: ${read.stdout}`)
 
         // The capture: a real PNG, made by the server's Chromium, answered to a home that never started one.
         const captured = yield* there(['browser', 'screenshot', thread, '--json'])
-        assert.isTrue(captured.success, `mao browser screenshot --remote-url: ${captured.output}`)
-        const png = decodeOrDie(Screenshot, captured.stdout, 'mao browser screenshot --json').base64
+        assert.isTrue(captured.success, `notre browser screenshot --remote-url: ${captured.output}`)
+        const png = decodeOrDie(Screenshot, captured.stdout, 'notre browser screenshot --json').base64
         // A PNG's first eight bytes are fixed: base64 of them starts with the same seven characters every time.
         assert.isTrue(png.startsWith('iVBORw0KGgo'), `the answer is a PNG: ${png.slice(0, 16)}`)
         assert.isAbove(png.length, 4_000, 'the capture holds a page, not an empty image')
@@ -121,26 +121,26 @@ describe('the verification and screenshot commands over --remote', () => {
 
         yield* recordOutput({
           name: 'remote-verify',
-          command: 'mao browser screenshot --thread-id <thread> --remote-url <url> --json',
+          command: 'notre browser screenshot --thread-id <thread> --remote-url <url> --json',
           text: [
-            `$ mao help shot`,
+            `$ notre help shot`,
             `error: unknown command "shot"`,
-            `hint: To send it as a prompt: mao -p "shot" (one headless turn, prints the answer) or mao chat "shot" (a turn on a new thread); mao repl opens a session. Run mao --help for every command; a plugin's own commands appear once its plugin is installed and enabled (mao plugins list).`,
-            `$ mao help verify`,
+            `hint: To send it as a prompt: notre -p "shot" (one headless turn, prints the answer) or notre chat "shot" (a turn on a new thread); notre repl opens a session. Run notre --help for every command; a plugin's own commands appear once its plugin is installed and enabled (notre plugins list).`,
+            `$ notre help verify`,
             `error: unknown command "verify"`,
-            `hint: To send it as a prompt: mao -p "verify" (one headless turn, prints the answer) or mao chat "verify" (a turn on a new thread); mao repl opens a session. Run mao --help for every command; a plugin's own commands appear once its plugin is installed and enabled (mao plugins list).`,
-            `$ mao browser screenshot --help`,
+            `hint: To send it as a prompt: notre -p "verify" (one headless turn, prints the answer) or notre chat "verify" (a turn on a new thread); notre repl opens a session. Run notre --help for every command; a plugin's own commands appear once its plugin is installed and enabled (notre plugins list).`,
+            `$ notre browser screenshot --help`,
             help.output
               .split('\n')
               .filter(line => line.includes('--remote') || line.includes('--server') || line.trim() === 'Capture the thread browser page as a PNG.')
               .join('\n'),
-            `$ mao threads show <thread>          # this home: the thread the server made is not here`,
+            `$ notre threads show <thread>          # this home: the thread the server made is not here`,
             `error: ${notHere.failure?.message ?? notHere.output.trim()}`,
-            `$ mao browser navigate <thread> <page> --remote-url <url>`,
+            `$ notre browser navigate <thread> <page> --remote-url <url>`,
             opened.stdout.trim(),
-            `$ mao browser snapshot <thread> --remote-url <url>`,
+            `$ notre browser snapshot <thread> --remote-url <url>`,
             read.stdout.trim(),
-            `$ mao browser screenshot <thread> --remote-url <url> --json`,
+            `$ notre browser screenshot <thread> --remote-url <url> --json`,
             `{ "base64": "<~${Math.round(png.length / 4) * 4} base64 characters of PNG, starting iVBORw0KGgo…>" }`,
           ].join('\n'),
           replace: [
@@ -155,7 +155,7 @@ describe('the verification and screenshot commands over --remote', () => {
         yield* there(['browser', 'close', thread])
         yield* server.stop
       }).pipe(Effect.provide(NodeServices.layer)),
-    // Justified: two real CLI boots, a `mao serve`, a Chromium start and a page load — the agent-browser sidecar's budget.
+    // Justified: two real CLI boots, a `notre serve`, a Chromium start and a page load — the agent-browser sidecar's budget.
     300_000,
   )
 
@@ -167,7 +167,7 @@ describe('the verification and screenshot commands over --remote', () => {
         const off = yield* runCliIn({ home: bare.home, project: bare.project, args: ['browser', 'screenshot', '--thread-id', 'thread-1'] })
         assert.isFalse(off.success, 'off: the command is refused')
         assert.include(off.failure?.message ?? '', 'the agent-browser plugin is built in and disabled')
-        assert.include(off.failure?.hint ?? '', 'mao plugins enable agent-browser', 'the refusal names the next step')
+        assert.include(off.failure?.hint ?? '', 'notre plugins enable agent-browser', 'the refusal names the next step')
       }).pipe(Effect.provide(NodeServices.layer)),
     // One real CLI boot on a fresh home.
     60_000,

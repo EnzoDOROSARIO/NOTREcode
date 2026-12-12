@@ -220,7 +220,7 @@ describe.concurrent('turns on the worker that holds the account', () => {
               assert.isTrue(Option.isSome(stall))
               const line = RemoteStalls.describe(Option.getOrThrow(stall))
               assert.include(line, 'w1')
-              assert.include(line, 'mao fleet workers')
+              assert.include(line, 'notre fleet workers')
               assert.strictEqual((yield* kernel.invoke(runsGet, { runId: started.runId })).state, 'running', 'the line reports; it stops nothing')
               yield* kernel.invoke(agentInterrupt, { runId: started.runId })
             }).pipe(Effect.ensuring(Fiber.interrupt(worker.fiber)))

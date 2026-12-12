@@ -27,18 +27,18 @@ describe('a core-only build', () => {
         const carried = (yield* fs
           .readFileString(path.join(root, 'tooling/composition/core-split.allow.json'))
           .pipe(Effect.flatMap(Schema.decodeUnknownEffect(AllowFile)))).binary
-        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-core-boot-' })
+        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-core-boot-' })
         const keep = new Set([...distribution.bootstrap, ...distribution.offline, ...carried.map(entry => entry.package)])
         const bundle = yield* buildCoreBundle({ root, outDir: path.join(scratch, 'dist'), keep, contracts: true })
         assert.deepStrictEqual(bundle.staticOutside, [], 'the bundle agrees with core-split.test.ts: no kept module imports a missing plugin statically')
         assert.isAbove(bundle.outside.length, 50, 'most plugin packages are missing from this build')
 
         yield* fs.makeDirectory(path.join(scratch, 'cwd'))
-        const mao = (args: ReadonlyArray<string>) =>
+        const notre = (args: ReadonlyArray<string>) =>
           Effect.scoped(
             Effect.gen(function* () {
               const child = yield* spawner.spawn(
-                ChildProcess.make(globalThis.process.execPath, [path.join(scratch, 'dist', 'mao.mjs'), ...args], {
+                ChildProcess.make(globalThis.process.execPath, [path.join(scratch, 'dist', 'notre.mjs'), ...args], {
                   cwd: path.join(scratch, 'cwd'),
                   env: { NOTRECODE_HOME: path.join(scratch, 'home'), NO_COLOR: '1' },
                   extendEnv: true,
@@ -53,23 +53,23 @@ describe('a core-only build', () => {
             }),
           )
 
-        const help = yield* mao(['--help'])
+        const help = yield* notre(['--help'])
         assert.strictEqual(help.exitCode, 0, help.all)
         assert.include(help.stdout, 'USAGE')
 
-        const doctor = yield* mao(['doctor'])
+        const doctor = yield* notre(['doctor'])
         assert.strictEqual(doctor.exitCode, 0, doctor.all)
         assert.notInclude(doctor.all, 'Cannot find package')
 
-        const plugins = yield* mao(['plugins', 'list'])
+        const plugins = yield* notre(['plugins', 'list'])
         assert.strictEqual(plugins.exitCode, 0, plugins.all)
         assert.match(plugins.stdout, /threads\s+builtin\s+\S+\s+enabled/u)
 
-        const typo = yield* mao(['pluginz'])
-        assert.include(typo.stderr, 'Did you mean mao plugins?')
+        const typo = yield* notre(['pluginz'])
+        assert.include(typo.stderr, 'Did you mean notre plugins?')
 
-        const missing = yield* mao(['budgets', 'status'])
-        assert.include(missing.stderr, 'the budgets plugin is not installed in this build of mao (@maocode/budgets is missing)')
+        const missing = yield* notre(['budgets', 'status'])
+        assert.include(missing.stderr, 'the budgets plugin is not installed in this build of notre (@maocode/budgets is missing)')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     120_000,
   )

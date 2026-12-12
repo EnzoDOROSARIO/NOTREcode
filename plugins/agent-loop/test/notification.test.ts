@@ -10,7 +10,7 @@ const question: AskedQuestion = {
   choices: ['SQLite (Recommended)', 'Postgres'],
   thread: 'thread-1',
   title: 'Question: Which database should the tests use?',
-  body: 'Which database should the tests use?\n- SQLite (Recommended): No setup.\n- Postgres\nmao questions answer q-1 --selected …',
+  body: 'Which database should the tests use?\n- SQLite (Recommended): No setup.\n- Postgres\nnotre questions answer q-1 --selected …',
 }
 
 /** A receiver that records what it accepts and closes, with no inbox and no database behind it. */

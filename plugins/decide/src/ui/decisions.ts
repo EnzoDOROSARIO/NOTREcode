@@ -89,7 +89,7 @@ export class LoadDecisions extends Command.Service<LoadDecisions>()('decisions/L
   )
 }
 
-/** `config.set decide.model`, or `config.unset` for Default: the same write `mao config set decide.model <id>` makes. */
+/** `config.set decide.model`, or `config.unset` for Default: the same write `notre config set decide.model <id>` makes. */
 export class SetJudgeModel extends Command.Service<SetJudgeModel>()('decisions/SetJudgeModel', { args: { model: Schema.String }, success: DecisionsMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -249,7 +249,7 @@ export const DecisionsNoDeps = DecisionsDef.make({
                   entry.plugin,
                   entry.operation === undefined
                     ? []
-                    : h.code.class(styles.code).attr('data-tip', `mao ops describe ${entry.operation}`).children(entry.operation),
+                    : h.code.class(styles.code).attr('data-tip', `notre ops describe ${entry.operation}`).children(entry.operation),
                 ),
             ),
           h.span

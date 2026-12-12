@@ -118,7 +118,7 @@ const toMail = (row: Row): Mail => ({
 })
 
 const storage = (what: string) => (cause: unknown) =>
-  new MailFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database (mao doctor), then retry.' })
+  new MailFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database (notre doctor), then retry.' })
 
 export interface NewMail {
   readonly id: string

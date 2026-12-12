@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Clock, Effect } from 'effect'
 import type { Page } from '@playwright/test'
-import { fill, maoCli, openSession, platform, press, seeText, type Viewport } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, press, seeText, type Viewport } from './dev-session.ts'
 
 /**
  * DSH's account chips in the status bar: each account's provider mark, short name, a meter for the window that limits
@@ -40,11 +40,11 @@ describe('web: the account chips in the status bar', () => {
           // Two days and three hours out, so the cards read a reset a person would see (a year-2100 reset read "26687d").
           const now = yield* Clock.currentTimeMillis
           const inTwoDays = now + 51 * 3_600_000
-          yield* maoCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-alex', kind: 'claude', displayName: 'Claude Alex' })])
+          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-alex', kind: 'claude', displayName: 'Claude Alex' })])
           // A share of the weekly window from now on, and the whole session window for the next two windows; set before
           // the first reading so the card still reads "Updated just now".
           const quotaRule = (id: string, metric: string, quotaWindow: string, limit: string, extra: ReadonlyArray<string>) =>
-            maoCli(home, [
+            notreCli(home, [
               'budgets',
               'set',
               id,
@@ -64,7 +64,7 @@ describe('web: the account chips in the status bar', () => {
             ])
           yield* quotaRule('claude-share', 'quotaShare', 'weekly', '20', [])
           yield* quotaRule('claude-next-two', 'quotaPercent', 'session', '100', ['--windows', '2'])
-          yield* maoCli(home, [
+          yield* notreCli(home, [
             'ops',
             'run',
             'accounts.observeRateLimits',
@@ -77,15 +77,15 @@ describe('web: the account chips in the status bar', () => {
             }),
           ])
           // A second account whose plan window is spent: its card is tinted and says so.
-          yield* maoCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-team', kind: 'codex', displayName: 'Codex Team' })])
-          yield* maoCli(home, [
+          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-team', kind: 'codex', displayName: 'Codex Team' })])
+          yield* notreCli(home, [
             'ops',
             'run',
             'accounts.observeRateLimits',
             JSON.stringify({ account: 'codex-team', windows: [{ id: 'weekly', usedPercent: 100, resetsAt: inTwoDays, status: 'rejected' }] }),
           ])
           // A dated reserve on Claude Alex: the card reads the rule as one sentence beside its Budgets link.
-          yield* maoCli(home, [
+          yield* notreCli(home, [
             'budgets',
             'set',
             'claude-reserve',
@@ -110,7 +110,7 @@ describe('web: the account chips in the status bar', () => {
           yield* seeText(page, '#approval', 'Demo write')
           const thread = new URL(page.url()).searchParams.get('thread') ?? ''
           // The routing a turn on that account records (an external CLI turn leases it the same way).
-          yield* maoCli(home, ['ops', 'run', 'accounts.select', JSON.stringify({ kind: 'claude', thread })])
+          yield* notreCli(home, ['ops', 'run', 'accounts.select', JSON.stringify({ kind: 'claude', thread })])
           yield* Effect.promise(() => page.reload())
           yield* seeText(page, '[data-account-chip="claude-alex"] [data-part="account-working"]', '1')
           yield* seeText(page, '[data-account-chip="claude-alex"]', 'CA')
@@ -191,7 +191,7 @@ describe('web: the account chips in the status bar', () => {
           const toggle = (account: string) => Effect.promise(() => page.locator(`[data-account-enable="${account}"]`).click())
           yield* toggle('codex-team')
           yield* seeText(page, '[data-account-chip="codex-team"][data-off] [data-part="account-words"]', 'off')
-          const stored = yield* maoCli(home, ['ops', 'run', 'accounts.list', JSON.stringify({ kind: 'codex' })])
+          const stored = yield* notreCli(home, ['ops', 'run', 'accounts.list', JSON.stringify({ kind: 'codex' })])
           assert.include(stored.replace(/\s+/gu, ''), '"enabled":false', 'the switch wrote accounts.disable')
           yield* Effect.promise(() =>
             page.locator('[data-account-card="codex-team"][data-disabled] [data-account-enable][aria-checked="false"]').waitFor({ timeout: 5_000 }),
@@ -227,7 +227,7 @@ describe('web: the account chips in the status bar', () => {
           yield* chipMenu('codex-team')
           yield* paths.shoot(page, 'thread-list/account-chip-menu-desktop.png')
           yield* pick('use')
-          const routed = yield* maoCli(home, ['ops', 'run', 'accounts.thread', JSON.stringify({ thread })])
+          const routed = yield* notreCli(home, ['ops', 'run', 'accounts.thread', JSON.stringify({ thread })])
           assert.include(routed.replace(/\s+/gu, ''), '"account":"codex-team","pinned":true')
           yield* chipMenu('codex-team')
           yield* seeText(page, '#account-chip-menu', 'Stop using it for this thread')
@@ -262,7 +262,7 @@ describe('web: the account chips in the status bar', () => {
           yield* pick('show-hidden')
           yield* seeText(page, '[data-account-chip="codex-team"]', 'limit')
           // The preferences are the installation's setting, so a reload (or another page) draws the same bar.
-          const prefs = yield* maoCli(home, ['config', 'get', 'web.statusChips', '--json'])
+          const prefs = yield* notreCli(home, ['config', 'get', 'web.statusChips', '--json'])
           assert.include(prefs.replace(/\s+/gu, ''), '"shortNames":false')
           yield* Effect.promise(() => page.reload())
           assert.deepStrictEqual(

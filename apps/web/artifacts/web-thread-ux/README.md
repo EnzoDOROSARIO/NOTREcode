@@ -2,7 +2,7 @@
 
 Plan: [plans/work/web-thread-ux.md](../../../../plans/work/web-thread-ux.md). Captured with
 `node verification/src/scratch/main.ts shot` on a scratch home (scripted model, no tokens), light scheme, default
-theme, seed: default scripted replies plus `mao -p "hello there"`.
+theme, seed: default scripted replies plus `notre -p "hello there"`.
 
 | File                           | Viewport | Actions                                    | Expect          |
 | ------------------------------ | -------- | ------------------------------------------ | --------------- |
@@ -16,7 +16,7 @@ theme, seed: default scripted replies plus `mao -p "hello there"`.
 | `composer-effort-desktop.png`  | 1280×800 | `#model-chip`, then `[data-effort="high"]` | `Scratch reply` |
 
 Slice 2 (working state), seed `.tmp/turns-s2.json`-style turns: `Ship the parser` answers with reasoning, then `shell_run`
-calls that park on approval (`mao -p`, approval mode `ask`), approved with `mao runs approve <run>`.
+calls that park on approval (`notre -p`, approval mode `ask`), approved with `notre runs approve <run>`.
 
 | File                      | Viewport | Actions                                                        | Expect       |
 | ------------------------- | -------- | -------------------------------------------------------------- | ------------ |
@@ -27,7 +27,7 @@ calls that park on approval (`mao -p`, approval mode `ask`), approved with `mao 
 | `work-open-desktop.png`   | 1280×800 | same, `--select '[data-part="fold"]'`, then the Thought button | `Worked for` |
 | `work-open-phone.png`     | 390×844  | same                                                           | `Worked for` |
 
-Slice 3 (message chrome): the same thread after three more `mao -p … -r <thread> --yes` turns.
+Slice 3 (message chrome): the same thread after three more `notre -p … -r <thread> --yes` turns.
 
 | File                 | Viewport | Actions       | Expect              |
 | -------------------- | -------- | ------------- | ------------------- |
@@ -41,14 +41,14 @@ Slice 4 (meter line): the same thread.
 | `meter-desktop.png` | 1280×800 | `--at` thread | `turns` |
 | `meter-phone.png`   | 390×844  | same          | `turns` |
 
-Slice 5 (dock above the card): the same thread after `mao wake <thread id> on timer 2h`.
+Slice 5 (dock above the card): the same thread after `notre wake <thread id> on timer 2h`.
 
 | File               | Viewport | Actions       | Expect   |
 | ------------------ | -------- | ------------- | -------- |
 | `dock-desktop.png` | 1280×800 | `--at` thread | `Cancel` |
 | `dock-phone.png`   | 390×844  | same          | `Cancel` |
 
-Slice 11 (column width handle): one `mao -p "hello there"` turn, at 1440×860 in Chromium (Playwright), the handle
+Slice 11 (column width handle): one `notre -p "hello there"` turn, at 1440×860 in Chromium (Playwright), the handle
 focused and ArrowRight pressed ten times.
 
 | File                     | Viewport | Actions                      | Width   |

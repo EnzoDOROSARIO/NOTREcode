@@ -18,7 +18,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, TestService
 
 const settle = (home: string, project: string, args: ReadonlyArray<string>) => runCliIn({ home, project, args })
 
-/** Points a scratch installation at a loopback relay, the way `mao config set` does for a real one. */
+/** Points a scratch installation at a loopback relay, the way `notre config set` does for a real one. */
 const installRelay = (dirs: Scratch, relay: { readonly wsUrl: string }) =>
   Effect.gen(function* () {
     const settings = [
@@ -28,7 +28,7 @@ const installRelay = (dirs: Scratch, relay: { readonly wsUrl: string }) =>
     ] as const
     for (const [key, value] of settings) {
       const result = yield* settle(dirs.home, dirs.project, ['config', 'set', key, value])
-      if (!result.success) throw new Error(`mao config set ${key} failed: ${result.output}`)
+      if (!result.success) throw new Error(`notre config set ${key} failed: ${result.output}`)
     }
   })
 
@@ -52,12 +52,12 @@ const clientOf = (credentials: DeviceCredentials) =>
   connect(RelaySocket.url(credentials), { token: credentials.token }).pipe(Effect.provide(RelaySocket.layer(credentials)))
 
 /**
- * `mao get-help` as a command: the consent screen is required before anything starts, the method/limits are refused with
+ * `notre get-help` as a command: the consent screen is required before anything starts, the method/limits are refused with
  * their seam or bounds named, and a piped run never mistakes EOF for consent. The session machinery itself (minting the
  * scoped link, the match-code gate, the live log, the stop key) is proven in `plugins/assist/test/session.test.ts`; the
  * relay's `devices.*` behavior it pairs through is proven in `plugins/relay/test`.
  */
-describe('mao get-help: the host side of a help session', () => {
+describe('notre get-help: the host side of a help session', () => {
   live(
     'a piped get-help without --yes starts nothing: no link is minted and no device exists',
     () =>
@@ -105,7 +105,7 @@ describe('mao get-help: the host side of a help session', () => {
   )
 
   live(
-    '--method code: the host prints a code, the helper joins with mao join, one code on both screens, and the host approves',
+    '--method code: the host prints a code, the helper joins with notre join, one code on both screens, and the host approves',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -116,7 +116,7 @@ describe('mao get-help: the host side of a help session', () => {
         yield* installRelay(helper, relay)
         const help = yield* startCli({ home: dirs.home, project: dirs.project, args: ['get-help', '--yes', '--scope', 'read', '--method', 'code'] })
         const code = yield* help.nextLine
-        assert.include(code, 'mao-door-1:')
+        assert.include(code, 'notre-door-1:')
         yield* awaitStatus(help, 'pairing code ready for read')
         // Nothing is paired before the helper asks, and nothing exists once it does: the owner's decision creates it.
         const before = yield* settle(dirs.home, dirs.project, ['devices', 'list'])
@@ -164,10 +164,10 @@ describe('mao get-help: the host side of a help session', () => {
 
 /**
  * The whole command against a loopback relay, with a real paired helper: what the debt row AS1 asked for. The host runs
- * `mao get-help --yes`, the helper pairs from the printed link, both sides show one match code, and the helper makes real
+ * `notre get-help --yes`, the helper pairs from the printed link, both sides show one match code, and the helper makes real
  * calls through the encrypted transport — never a shortcut through the session object.
  */
-describe('mao get-help over a relay: one session, end to end', () => {
+describe('notre get-help over a relay: one session, end to end', () => {
   live(
     'a terminal that closes before the match code is compared admits nothing and revokes the device',
     () =>
@@ -245,7 +245,7 @@ describe('mao get-help over a relay: one session, end to end', () => {
         yield* awaitStatus(help, 'read       fs.read')
         const afterRead = yield* help.stderr
         assert.notInclude(afterRead, '? fs.read', 'a read never asks the host')
-        const auditName = (yield* fs.readDirectory(dirs.project)).find(name => name.startsWith('mao-get-help-') && name.endsWith('.log'))
+        const auditName = (yield* fs.readDirectory(dirs.project)).find(name => name.startsWith('notre-get-help-') && name.endsWith('.log'))
         assert.isDefined(auditName, 'the session wrote its audit file')
         const auditPath = path.join(dirs.project, auditName ?? '')
         assert.include(yield* fs.readFileString(auditPath), '"operation":"fs.read","verdict":"read"')
@@ -269,7 +269,7 @@ describe('mao get-help over a relay: one session, end to end', () => {
         assert.include(listed.stdout, '  name      laptop\n')
         assert.include(listed.stdout, ' · revoked ')
 
-        // The installation comes back through `mao serve` (it serves the relay built-in, and needs a server token to
+        // The installation comes back through `notre serve` (it serves the relay built-in, and needs a server token to
         // start), so the helper's next connection is refused by the device row instead of being left hanging.
         const configFile = path.join(dirs.home, 'config.json')
         const config = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))(yield* fs.readFileString(configFile))
@@ -298,15 +298,15 @@ describe('mao get-help over a relay: one session, end to end', () => {
         // helper's did comes from this throwaway pairing, like its match code.
         const undated = (text: string) =>
           text
-            .replace(/mao-get-help-\S+\.log/gu, 'mao-get-help-<time>.log')
+            .replace(/notre-get-help-\S+\.log/gu, 'notre-get-help-<time>.log')
             .replace(/^\d{2}:\d{2}:\d{2} /gmu, '<time> ')
             .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z/gu, '<time>')
             .replace(/…[0-9A-Za-z]{23}/gu, '…<helper-did>')
         yield* recordOutput({
           name: 'get-help',
           command:
-            'mao get-help --yes --scope files (one session over a loopback relay: print the pairing link, compare the helper’s match code, log its read without asking, approve its write, stop with q)',
-          text: undated(`${screen}\n$ mao devices list --all\n${listed.stdout}`),
+            'notre get-help --yes --scope files (one session over a loopback relay: print the pairing link, compare the helper’s match code, log its read without asking, approve its write, stop with q)',
+          text: undated(`${screen}\n$ notre devices list --all\n${listed.stdout}`),
           replace: [
             [dirs.root, '<tmp>'],
             [relay.wsUrl, 'wss://relay.example.com'],
@@ -323,7 +323,7 @@ describe('mao get-help over a relay: one session, end to end', () => {
           ],
         })
       }),
-    // The whole session: two config writes, a relay, a pairing handshake, a read, a parked write, a stop, then `mao serve`
+    // The whole session: two config writes, a relay, a pairing handshake, a read, a parked write, a stop, then `notre serve`
     // bringing the installation back for the refused reconnection.
     90_000,
   )

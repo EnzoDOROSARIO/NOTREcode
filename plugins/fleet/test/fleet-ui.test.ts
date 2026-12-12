@@ -16,7 +16,7 @@ import { makeTestCoordinator } from '../src/testing.ts'
 /**
  * The Fleet panel and its status-bar count, mounted as the page mounts them, against a real coordinator with one real
  * in-process worker and one host a person named before it ever joined. Every control is a fleet.hostSet or fleet.enroll
- * call through the page's by-id path, so what the panel shows is what `mao fleet hosts` reads.
+ * call through the page's by-id path, so what the panel shows is what `notre fleet hosts` reads.
  */
 
 const panel = { id: 'fleet.hosts', module: 'ui/fleet-panel.js' }
@@ -123,10 +123,10 @@ describe('fleet web surface', () => {
             assert.include(control.getAttribute('style'), '44px)', `${control.textContent} is a 44 px target on a phone`)
 
           click(yield* see(one, '[data-fleet-add]'))
-          const command = (yield* see(one, '[data-fleet-join] pre', /^mao worker join ws:\/\/\S+ --token [0-9a-f]+$/u)).textContent
+          const command = (yield* see(one, '[data-fleet-join] pre', /^notre worker join ws:\/\/\S+ --token [0-9a-f]+$/u)).textContent
           // A coordinator on loopback hands the other machine an address only this one reaches: the panel says so and
           // names the setting that fixes it (dogfood 2026-12-05 evening).
-          yield* see(one, '[data-fleet-join-loopback]', /Only this machine can reach 127\.0\.0\.1.*mao config set fleet\.listen/u)
+          yield* see(one, '[data-fleet-join-loopback]', /Only this machine can reach 127\.0\.0\.1.*notre config set fleet\.listen/u)
           // GitHub's and Tailscale's discrete copy icon in the command's corner: it copies the command and says so.
           click(yield* see(one, '[data-fleet-join-copy][aria-label="Copy the command"]'))
           yield* see(one, '[data-fleet-join-copy][aria-label="Copied"]')
@@ -140,7 +140,7 @@ describe('fleet web surface', () => {
           )
           click(yield* see(one, '[data-fleet-setup="studio"]'))
           yield* see(one, '[data-fleet-join-target="studio"]', 'On studio, run:')
-          yield* see(one, '[data-fleet-join] pre', /^mao worker join ws:\/\/\S+ --token [0-9a-f]+ --id studio$/u)
+          yield* see(one, '[data-fleet-join] pre', /^notre worker join ws:\/\/\S+ --token [0-9a-f]+ --id studio$/u)
 
           const counted = yield* surface.mount(chip, {})
           click(yield* see(counted, '[data-fleet-chip="shown"]', '1/2 hosts · 1 paused'))
@@ -169,7 +169,7 @@ describe('fleet web surface', () => {
           // A connected host is refused with the step that comes first.
           click(yield* see(one, '[data-fleet-host="worker-1"] button[aria-expanded="false"]'))
           click(yield* see(one, '[data-fleet-forget="worker-1"]'))
-          yield* see(one, '[data-fleet-state="error"]', /mao fleet drain worker-1 --confirm/u)
+          yield* see(one, '[data-fleet-state="error"]', /notre fleet drain worker-1 --confirm/u)
         }),
       ),
     20_000,
@@ -201,7 +201,7 @@ describe('fleet web surface', () => {
             Effect.repeat({ until: command => command !== '' && command !== first, schedule: Schedule.spaced(Duration.millis(20)) }),
             Effect.timeout(Duration.seconds(5)),
           )
-          assert.match(renewed, /^mao worker join ws:\/\/\S+ --token [0-9a-f]+$/u)
+          assert.match(renewed, /^notre worker join ws:\/\/\S+ --token [0-9a-f]+$/u)
           yield* see(view, '[data-fleet-join-expiry]', /^Expires in 0:0[12] /u)
         }).pipe(Effect.provide(SqlitePlatform.node({ filename: ':memory:' }))),
       ),

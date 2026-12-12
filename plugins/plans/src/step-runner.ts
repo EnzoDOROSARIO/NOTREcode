@@ -302,7 +302,7 @@ const runStep = (input: { readonly plan: PlanRunInput; readonly step: Step; read
             step: input.step,
             park,
             reason: `a person rejected the gate of step ${input.step.key}: ${outcome.reason}`,
-            hint: `Ask them what to change, then continue the step with plans.extend (mao plans extend ${input.plan.planId} --rounds 1 --justification "…"): the next round asks again.`,
+            hint: `Ask them what to change, then continue the step with plans.extend (notre plans extend ${input.plan.planId} --rounds 1 --justification "…"): the next round asks again.`,
           }))
         repair = true
         continue
@@ -319,7 +319,7 @@ const runStep = (input: { readonly plan: PlanRunInput; readonly step: Step; read
             hint:
               outcome._tag === 'Unavailable'
                 ? outcome.hint
-                : 'Check that the sender still delivers this event (mao triggers list), then continue the step with plans.extend.',
+                : 'Check that the sender still delivers this event (notre triggers list), then continue the step with plans.extend.',
           }))
         repair = false
         continue
@@ -353,7 +353,7 @@ const runStep = (input: { readonly plan: PlanRunInput; readonly step: Step; read
               step: input.step,
               park,
               reason: `step ${input.step.key} used its ${allowed} rounds without its condition holding: ${outcome.reason}`,
-              hint: `Add rounds with plans.extend (mao plans extend ${input.plan.planId} --rounds 5 --justification "…"), or cancel the plan.`,
+              hint: `Add rounds with plans.extend (notre plans extend ${input.plan.planId} --rounds 5 --justification "…"), or cancel the plan.`,
             })),
           maxStepRounds,
         )

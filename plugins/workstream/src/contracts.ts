@@ -6,7 +6,7 @@ import { Audience, AskOwner, AskQuestion, AskState, WorkId, WorkKind } from './m
 /**
  * The workstream operations (plans/work/work-hierarchy.md §4): the recap and the changelog computed from what landed,
  * the check the lander and `plans:check` share, and which workstreams, phases, plans and items a thread works on. Every
- * one is exposed on every channel from `plugin.ts` (agent tool, MCP, `mao workstream …`, palette).
+ * one is exposed on every channel from `plugin.ts` (agent tool, MCP, `notre workstream …`, palette).
  */
 
 export const WorkstreamOptions = Schema.Struct({

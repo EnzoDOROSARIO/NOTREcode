@@ -28,7 +28,7 @@ const operationIdOf: Record<FederatedOperationName, string> = {
 }
 
 /**
- * What `mao federation` reads of `config.get`: the effective value of one key. The switch is read through the caller, so
+ * What `notre federation` reads of `config.get`: the effective value of one key. The switch is read through the caller, so
  * `--remote` reports the server's own federation setting; a plugin cannot import `@maocode/config` (the cycle this move
  * removes), so the slice is decoded here and `config.get` is named by id.
  */
@@ -68,7 +68,7 @@ const expiresValue = (expected: number, now: number) => {
 
 /**
  * This installation's did:key and the URL peers reach it at, then the switch that qualifies it. The did and the url
- * stay the first two lines because every script and every pairing recipe reads them there (`mao federation id | head -1`
+ * stay the first two lines because every script and every pairing recipe reads them there (`notre federation id | head -1`
  * is the `--with` value); the block below them is the human part. Creates the key on first use. The switch is read
  * through the same caller as the identity, so `--remote` reports the server's installation and its own switch.
  */
@@ -91,16 +91,16 @@ const id = () =>
   })
 
 interface ShareOptions {
-  /** The thread's local id, or an owner-keyed `mao://…` resource id this installation owns. */
+  /** The thread's local id, or an owner-keyed `notre://…` resource id this installation owns. */
   readonly thread: string
-  /** The participant did:key of the other installation (from `mao federation id`-adjacent `identities.ensure`). */
+  /** The participant did:key of the other installation (from `notre federation id`-adjacent `identities.ensure`). */
   readonly grantee: string
   readonly operations: ReadonlyArray<string>
 }
 
 /**
  * Signs a capability for one participant of another installation and prints the invitation as JSON. Hand it over out of
- * band; the other installation accepts it with `mao accept '<json>'`.
+ * band; the other installation accepts it with `notre accept '<json>'`.
  */
 const share = (options: ShareOptions) =>
   Effect.gen(function* () {
@@ -123,7 +123,7 @@ const share = (options: ShareOptions) =>
     const [first, ...rest] = operations
     if (first === undefined) return yield* failure('an invitation must name at least one operation', 'Pass --ops send,list,watch (the default is all three).')
     const invitation = yield* caller.invoke(capabilitiesGrant, { resource, grantee: options.grantee, operations: [first, ...rest], ttlMs: grantTtlMs })
-    // stdout is the invitation and nothing else, so `mao share … > invitation.json` hands over a file `mao accept` reads
+    // stdout is the invitation and nothing else, so `notre share … > invitation.json` hands over a file `notre accept` reads
     // back; the handover around it is a diagnostic.
     yield* out.line(JSON.stringify(invitation))
     const now = yield* Clock.currentTimeMillis
@@ -139,7 +139,7 @@ const share = (options: ShareOptions) =>
       { width: blockWidth(settings) },
     ))
       yield* out.status(line)
-    yield* out.status("next: mao accept '<the json above>' on their installation")
+    yield* out.status("next: notre accept '<the json above>' on their installation")
   })
 
 /**
@@ -149,7 +149,7 @@ const share = (options: ShareOptions) =>
  */
 const unreadableInvitation = failure(
   'the invitation is not readable JSON from another installation',
-  'Pass the whole JSON line `mao share` printed, in quotes, and check both installations run the same version.',
+  'Pass the whole JSON line `notre share` printed, in quotes, and check both installations run the same version.',
 )
 
 /** Verifies and stores an invitation received from another installation. */
@@ -180,7 +180,7 @@ const accept = (invitationJson: string) =>
           yield* out.line(line)
       }),
     )
-    yield* out.status('next: mao threads remote list — shows the resources it holds')
+    yield* out.status('next: notre threads remote list — shows the resources it holds')
   })
 
 export const federationIdCommand = defineCliCommand({
@@ -192,10 +192,10 @@ export const federationIdCommand = defineCliCommand({
 
 export const federationShareCommand = defineCliCommand({
   args: Schema.Struct({
-    thread: Schema.String.annotate({ description: 'Thread id (or owner-keyed mao:// resource id) this installation hosts.' }),
+    thread: Schema.String.annotate({ description: 'Thread id (or owner-keyed notre:// resource id) this installation hosts.' }),
   }),
   flags: Schema.Struct({
-    with: Schema.String.annotate({ description: "The other participant's did:key (mao ops run identities.ensure on their installation)." }),
+    with: Schema.String.annotate({ description: "The other participant's did:key (notre ops run identities.ensure on their installation)." }),
     ops: Schema.optionalKey(Schema.String.annotate({ description: `Comma-separated operations: ${operationsDefault}.` })),
   }),
   prepare,
@@ -212,7 +212,7 @@ export const federationShareCommand = defineCliCommand({
 
 export const federationAcceptCommand = defineCliCommand({
   args: Schema.Struct({
-    invitation: Schema.String.annotate({ description: 'The invitation JSON `mao share` printed.' }),
+    invitation: Schema.String.annotate({ description: 'The invitation JSON `notre share` printed.' }),
   }),
   flags: Schema.Struct({}),
   prepare,

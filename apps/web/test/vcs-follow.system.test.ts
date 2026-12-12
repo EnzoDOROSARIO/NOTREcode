@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { runChild } from '@maocode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, maoCli, openSession, platform, pressKey, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * R13-H (owner 2026-12-04): "if user selected something explicitly then stay on the selected one; otherwise default
@@ -115,7 +115,7 @@ describe('the VCS graph follows the focused thread unless a repository is picked
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') yield* fs.makeDirectory(path.join(session.paths.artifacts, 'vcs-r13'), { recursive: true })
-          for (const folder of [gamma, beta, alpha]) yield* maoCli(session.home, ['projects', 'add', folder])
+          for (const folder of [gamma, beta, alpha]) yield* notreCli(session.home, ['projects', 'add', folder])
           const page = yield* session.openAt(desktop, '/')
           yield* seeAttached(page, '#connection[data-status="connected"]')
 

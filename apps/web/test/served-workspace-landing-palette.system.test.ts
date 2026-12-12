@@ -6,11 +6,11 @@ import { platform } from './dev-session.ts'
 import { mintOwnerLink, servedBundle, startServe } from './served-app.ts'
 
 /**
- * The owner's own page, on a real `mao serve`, taking a thread workspace from nothing to queued: finding 7 of
+ * The owner's own page, on a real `notre serve`, taking a thread workspace from nothing to queued: finding 7 of
  * the 2026-12-02 web quality session recorded that the create, the snapshot and the enqueue were all done in a
  * terminal, because the page named the commands and offered no way to run them. This proves the general way in:
  * the typed palette (`page.palette.tool` and the generated tool forms) runs the same operations, with the same input
- * Schema, the same confirmation and the same server authorization as `mao` and the MCP tool — no bespoke button, form
+ * Schema, the same confirmation and the same server authorization as `notre` and the MCP tool — no bespoke button, form
  * or panel, and no route around the transport.
  *
  * Red first: the palette row for `workspaces.snapshot` answered "this browser session may not run it" because the
@@ -237,7 +237,7 @@ describe('web: the owner completes the existing workspace-to-queue flow from the
           yield* initProject(project)
 
           // The two credentials this proof needs on one server: the installation's owner, and a client the owner paired
-          // with `@default` only. `mao serve` mints the owner itself when `server.tokens` is empty, so both are written
+          // with `@default` only. `notre serve` mints the owner itself when `server.tokens` is empty, so both are written
           // here — the same document and the same 0600 secret files a mint produces (`runtime/src/owner-token.ts`).
           yield* fs.makeDirectory(path.join(home, 'secrets'), { recursive: true, mode: 0o700 })
           const ownerToken = 'owner-token-for-the-palette-proof'
@@ -265,7 +265,7 @@ describe('web: the owner completes the existing workspace-to-queue flow from the
           const bundle = yield* servedBundle
           const serve = yield* Effect.acquireRelease(
             startServe({
-              bundle: path.join(bundle, 'mao.mjs'),
+              bundle: path.join(bundle, 'notre.mjs'),
               home,
               cwd: outside,
               // `NOTRECODE_PROJECT` is the project the runtime acts on, which is what enables the workspace capability at
@@ -307,7 +307,7 @@ describe('web: the owner completes the existing workspace-to-queue flow from the
           yield* seen(page, '#workspaces-empty')
           const emptyState = yield* textOf(page, '#workspaces-empty')
           assert.include(emptyState, 'Workspaces: Create', 'the empty state names the palette row that makes a workspace')
-          assert.include(emptyState, 'mao workspaces create', 'and keeps the command a person can paste')
+          assert.include(emptyState, 'notre workspaces create', 'and keeps the command a person can paste')
           yield* shoot(page, 'served-workspace-palette-desktop-01-empty-state.png')
 
           // `threads.create`, through its generated form: the same input Schema, the same operation as the CLI.
@@ -441,7 +441,7 @@ describe('web: the owner completes the existing workspace-to-queue flow from the
           assert.strictEqual(yield* countOf(small, '#tool-form [role="alert"]'), 0, 'no form refused a call the owner made')
           assert.deepStrictEqual(pageErrors, [], 'no page errors: no refused read, no unhandled throw')
         }).pipe(Effect.scoped),
-      // Builds the whole web UI into the CLI bundle, boots a real `mao serve`, signs the owner in, creates a jj
+      // Builds the whole web UI into the CLI bundle, boots a real `notre serve`, signs the owner in, creates a jj
       // workspace through the served page and queues it: cross-process work whose build takes the most time on a loaded
       // machine (measured 23-60 s when idle, and the shared checkout runs several agents' suites at once).
       420_000,

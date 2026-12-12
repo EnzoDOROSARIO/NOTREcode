@@ -21,7 +21,7 @@ describe('web: the palette’s tabs with a thread focused', () => {
           const fs = yield* FileSystem.FileSystem
           const project = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-palette-project-' })
           yield* fs.writeFileString(`${project}/notes.md`, '# notes\n')
-          // The file tools load with a project: a server started in a folder, as `mao` in a repository is.
+          // The file tools load with a project: a server started in a folder, as `notre` in a repository is.
           const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]), { devArgs: ['--project', project] })
           const page = yield* open(desktop)
           yield* Effect.promise(() => page.locator('#message-draft').first().fill('Plan the palette tabs'))

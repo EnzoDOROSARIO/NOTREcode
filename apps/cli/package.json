@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "bin": {
-    "mao": "./src/main.ts"
+    "notre": "./src/main.ts"
   },
   "type": "module",
   "exports": {

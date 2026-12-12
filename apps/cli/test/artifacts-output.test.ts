@@ -18,7 +18,7 @@ import { type CliResult, runCliIn, scratch, type Scratch } from './harness.ts'
 /** The widest line of a transcript in terminal cells, through the same width rules the CLI pads its tables with. */
 const widestLine = (text: string): number => text.split('\n').reduce((widest, line) => Math.max(widest, presentation.cellWidth(line)), 0)
 
-/** The fields `mao artifacts list --json` must keep: the whole id, the name, the total. */
+/** The fields `notre artifacts list --json` must keep: the whole id, the name, the total. */
 const ListedJson = Schema.Struct({
   artifacts: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.NullOr(Schema.String) })),
   totalBytes: Schema.Int,
@@ -27,8 +27,8 @@ const ListedJson = Schema.Struct({
 const lines = (result: CliResult): ReadonlyArray<string> => result.output.replace(/\n+$/u, '').split('\n')
 
 /**
- * The generated command table a scratch home starts without. `mao` reads the table it booted the last time an exposure
- * changed, and a fresh home has none: this writes it once, exactly as a stale manifest makes `mao` do on its own, so the
+ * The generated command table a scratch home starts without. `notre` reads the table it booted the last time an exposure
+ * changed, and a fresh home has none: this writes it once, exactly as a stale manifest makes `notre` do on its own, so the
  * commands below render the exposures this checkout holds instead of the snapshot the last build shipped.
  */
 const seedManifest = (dirs: Scratch) =>
@@ -54,7 +54,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 describe('the preview groups draw a screen, not a dump', () => {
   live(
-    'mao artifacts list says what is stored, and offers the command that stores one when nothing is',
+    'notre artifacts list says what is stored, and offers the command that stores one when nothing is',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -63,7 +63,7 @@ describe('the preview groups draw a screen, not a dump', () => {
         assert.isTrue(empty.success, empty.output)
         assert.deepStrictEqual(
           lines(empty).map(line => line.trimEnd()),
-          ['no stored files yet; next: mao artifacts put --path <file>'],
+          ['no stored files yet; next: notre artifacts put --path <file>'],
           'an empty list is one line: what is empty and the one command that fills it, with no count of nothing under it',
         )
 
@@ -111,7 +111,7 @@ describe('the preview groups draw a screen, not a dump', () => {
   )
 
   live(
-    'mao leftovers lists what can be removed and stays quiet when everything is clean',
+    'notre leftovers lists what can be removed and stays quiet when everything is clean',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -130,7 +130,7 @@ describe('the preview groups draw a screen, not a dump', () => {
   )
 
   live(
-    'mao starters names each task and the prompt picking it writes',
+    'notre starters names each task and the prompt picking it writes',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -155,7 +155,7 @@ describe('the preview groups draw a screen, not a dump', () => {
   )
 
   live(
-    'mao backup create reports the archive as a labelled block, sha256 whole and the omissions named once',
+    'notre backup create reports the archive as a labelled block, sha256 whole and the omissions named once',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch

@@ -78,7 +78,7 @@ const bounded = (text: string, limit: number) => (text.length > limit ? `${text.
 
 /** The recovery a person can act on: what to read, and the one call that starts a new turn. */
 const freshTurnHint = (input: { readonly threadId: string; readonly agent: string }) =>
-  `Read what already happened before you retry (\`mao runs show <runId>\`, and \`git status\` in the thread's workspace), then call agent.run again: \`mao ops run agent.run '{"threadId":"${input.threadId}","agent":"${input.agent}","freshSession":true,"wait":true}'\` sends the thread's last message again in a new CLI session, and waits for its answer, instead of resuming one that may be half-written.`
+  `Read what already happened before you retry (\`notre runs show <runId>\`, and \`git status\` in the thread's workspace), then call agent.run again: \`notre ops run agent.run '{"threadId":"${input.threadId}","agent":"${input.agent}","freshSession":true,"wait":true}'\` sends the thread's last message again in a new CLI session, and waits for its answer, instead of resuming one that may be half-written.`
 
 /**
  * The dispatch intent and the receipt as one seam: what a turn writes before a CLI exists, what it commits with the
@@ -122,7 +122,7 @@ export class ExternalReceipt {
   static neverLaunched(intent: ExternalTurnIntent): ExternalAgentFailure {
     return new ExternalAgentFailure({
       message: `this ${intent.agent} turn was dispatched (intent ${intent.nonce}) but its CLI never started, so nothing ran`,
-      hint: `Retry the turn (\`mao runs retry <runId>\`, or Retry on the thread): it starts again as a new run on the same thread and session.`,
+      hint: `Retry the turn (\`notre runs retry <runId>\`, or Retry on the thread): it starts again as a new run on the same thread and session.`,
     })
   }
 

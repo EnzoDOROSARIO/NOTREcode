@@ -14,7 +14,7 @@ import { TextKit } from '@maocode/runtime-contracts/text'
 const Listed = Schema.Struct({ devices: Schema.Array(Device) })
 const RowKey = Schema.Struct({ id: Schema.optionalKey(Schema.String) })
 
-/** A timestamp the way `mao devices list` prints it: ISO 8601, to the second. */
+/** A timestamp the way `notre devices list` prints it: ISO 8601, to the second. */
 const at = (when: number) => new Date(when).toISOString().replace(/\.\d+Z$/u, 'Z')
 
 /** What the connection line says: whether this process holds the relay, and how its records travel when it does. */
@@ -72,7 +72,7 @@ const deviceRow = (device: Device): ScreenRow => ({
 })
 
 /** No device yet: one row naming the command that pairs one, instead of an empty screen. */
-const noDevices: ScreenRow = { key: 'empty', label: 'no device is paired', detail: 'mao pair prints a link and its QR code', section: 'paired', data: {} }
+const noDevices: ScreenRow = { key: 'empty', label: 'no device is paired', detail: 'notre pair prints a link and its QR code', section: 'paired', data: {} }
 
 const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow> => {
   const listed = ScreenSpecs.decode(Listed, output).devices
@@ -95,7 +95,7 @@ const revokedText = (output: Schema.Json): string => {
 /** What naming a device the owner's own answered: the standing it now has, in one line. */
 const ownedText = (output: Schema.Json): string => {
   const device = ScreenSpecs.decode(Device, output)
-  return `${device.name} acts as you now · secrets, approval modes and profiles answer it; take that back with mao devices trust ${device.id} --revoke-owner`
+  return `${device.name} acts as you now · secrets, approval modes and profiles answer it; take that back with notre devices trust ${device.id} --revoke-owner`
 }
 
 /** The relay this installation reaches, the devices paired through it, and `x` revoking one after a second press. */

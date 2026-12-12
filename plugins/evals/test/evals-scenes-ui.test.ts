@@ -54,7 +54,7 @@ describe('the Evals panel from its scenes', () => {
   it.effect('empty: the tasks are listed and the results name the commands that make one', () =>
     Effect.gen(function* () {
       const play = yield* evalsOn('evals-empty')
-      yield* play.expect(Locator.attr('data-eval-results-empty')).toHaveText(/mao evals estimate, then mao evals run/)
+      yield* play.expect(Locator.attr('data-eval-results-empty')).toHaveText(/notre evals estimate, then notre evals run/)
     }),
   )
 

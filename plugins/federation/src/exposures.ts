@@ -3,7 +3,7 @@ import type { Exposure } from '@maocode/mcp/contracts'
 const shareLine = '{capabilityId|head:8}\t{kind}\t{name}\t{grantee|head:24}…\t{operations|join:,}\t{expiresAt|time}{revoked|yes:\trevoked}'
 const offerLine = '{kind}\t{resource}\t{operations|join:,}\tuntil {expiresAt|time}'
 
-/** Every federation sharing operation on every channel: agent tool, MCP tool, generated `mao` command and palette action. */
+/** Every federation sharing operation on every channel: agent tool, MCP tool, generated `notre` command and palette action. */
 export const federationExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
@@ -14,7 +14,7 @@ export const federationExposures: ReadonlyArray<Exposure> = [
       lines: [
         '{invitation|json}',
         { status: 'shared {resource} ({operations|join:, }) until {expiresAt|time}; the agent acts as {agentDid}' },
-        { status: 'on the peer: `mao peers discover <this installation url> --accept`, or `mao accept` the JSON above' },
+        { status: 'on the peer: `notre peers discover <this installation url> --accept`, or `notre accept` the JSON above' },
       ],
     },
   },
@@ -27,7 +27,7 @@ export const federationExposures: ReadonlyArray<Exposure> = [
       lines: [
         '{invitation|json}',
         { status: 'shared {resource} ({operations|join:, }) until {expiresAt|time}' },
-        { status: 'on the peer: `mao peers discover <this installation url> --accept`, then `mao workers remote run`' },
+        { status: 'on the peer: `notre peers discover <this installation url> --accept`, then `notre workers remote run`' },
       ],
     },
   },
@@ -37,7 +37,7 @@ export const federationExposures: ReadonlyArray<Exposure> = [
     cli: { capabilities: [] },
     render: {
       _tag: 'Text',
-      lines: [{ each: '', lines: [shareLine], empty: 'nothing shared yet; `mao agents share <agent> --with <did> --scope invoke` shares one.' }],
+      lines: [{ each: '', lines: [shareLine], empty: 'nothing shared yet; `notre agents share <agent> --with <did> --scope invoke` shares one.' }],
     },
   },
   {
@@ -142,7 +142,7 @@ export const federationExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'federation.remoteThreads.cached',
-    // The team is only a filter, so it is an optional argument: `mao federation threads cached` lists every cached row.
+    // The team is only a filter, so it is an optional argument: `notre federation threads cached` lists every cached row.
     cli: { path: ['federation', 'threads', 'cached'], positional: ['team'] },
     render: {
       _tag: 'Text',
@@ -150,7 +150,7 @@ export const federationExposures: ReadonlyArray<Exposure> = [
         {
           each: '',
           lines: ['{title}\t{resource}\t{owner|default:-}\t{fetchedAt|time}[[\t{team}]]', { when: '{run}', lines: ['  last run {run.id} {run.state}'] }],
-          empty: 'nothing cached yet; `mao threads list --remote <peer>` (or a team feed) caches the threads an owner shared with you.',
+          empty: 'nothing cached yet; `notre threads list --remote <peer>` (or a team feed) caches the threads an owner shared with you.',
         },
       ],
     },

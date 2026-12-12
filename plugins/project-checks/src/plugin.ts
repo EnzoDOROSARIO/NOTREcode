@@ -64,7 +64,7 @@ const exposures = exposeTools({
             lines: [
               '{id}\t{command} {args|join: |firstLine|head:60}\t{required|map:true=required,false=optional}[[\tlast {last.status} {last.startedAt|time}]]',
             ],
-            empty: 'no checks declared; add them with mao config set project-checks.checks \'[{"id":"test","command":"pnpm","args":["test"]}]\'',
+            empty: 'no checks declared; add them with notre config set project-checks.checks \'[{"id":"test","command":"pnpm","args":["test"]}]\'',
           },
         ],
       },
@@ -81,7 +81,7 @@ const exposures = exposeTools({
       cli: { flags: { threadId: 'thread' } },
       render: {
         _tag: 'Text',
-        lines: [{ each: '', lines: ['{id|head:8}\t{startedAt|time}\t{status}\t{trigger}\t{summary}'], empty: 'no receipts yet; run `mao checks run`.' }],
+        lines: [{ each: '', lines: ['{id|head:8}\t{startedAt|time}\t{status}\t{trigger}\t{summary}'], empty: 'no receipts yet; run `notre checks run`.' }],
       },
     },
     {
@@ -226,7 +226,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
       const noChecks = () =>
         new NoChecksDeclared({
           message: 'this project declares no checks',
-          hint: 'Declare them, e.g. `mao config set project-checks.checks \'[{"id":"test","command":"pnpm","args":["test"]}]\'` (a trusted project declares its own with `mao config set project-checks.checks … --scope project`).',
+          hint: 'Declare them, e.g. `notre config set project-checks.checks \'[{"id":"test","command":"pnpm","args":["test"]}]\'` (a trusted project declares its own with `notre config set project-checks.checks … --scope project`).',
         })
 
       /**
@@ -256,7 +256,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
           if (unknown.length > 0)
             return yield* new NoChecksDeclared({
               message: `no declared check named ${unknown.join(', ')}`,
-              hint: `Declared: ${declared.map(check => check.id).join(', ')}. List them with \`mao checks list\`.`,
+              hint: `Declared: ${declared.map(check => check.id).join(', ')}. List them with \`notre checks list\`.`,
             })
           const named = input.checks === undefined ? declared : declared.filter(check => input.checks?.includes(check.id))
           // A changed-path set narrows the run; the checks it leaves out are recorded as skipped, never dropped silently.
@@ -272,7 +272,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
               message: `${unsupported.join(', ')} cannot be rerun in isolation here`,
               hint:
                 rerunnable.length === 0
-                  ? 'Give the check `timeoutRerunArgs`, the same command with one test file at a time (e.g. `mao config set project-checks.checks …`), or run it without `isolatedTimeoutChecks`.'
+                  ? 'Give the check `timeoutRerunArgs`, the same command with one test file at a time (e.g. `notre config set project-checks.checks …`), or run it without `isolatedTimeoutChecks`.'
                   : `Not declared, skipped by these changedPaths, or without \`timeoutRerunArgs\`. Checks that can rerun in isolation: ${rerunnable.join(', ')}.`,
             })
           const threadId = yield* threadOf(input)
@@ -341,7 +341,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
               reason: 'too-short',
               matches: [],
               message: `check receipt id ${resolution.prefix} is too short to name one receipt`,
-              hint: `Pass at least the first ${minIdPrefix} characters \`mao checks runs\` prints, or the full id.`,
+              hint: `Pass at least the first ${minIdPrefix} characters \`notre checks runs\` prints, or the full id.`,
             })
           if (resolution._tag === 'Ambiguous')
             return yield* new CheckRunIdInvalid({
@@ -354,7 +354,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
           if (resolution._tag === 'None')
             return yield* new CheckRunNotFound({
               message: `no check receipt ${resolution.prefix}`,
-              hint: 'List receipts with `mao checks runs --thread <id>`; a pruned receipt is gone (historyLimit).',
+              hint: 'List receipts with `notre checks runs --thread <id>`; a pruned receipt is gone (historyLimit).',
             })
           return resolution.id
         })
@@ -368,7 +368,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
           if (Option.isSome(found)) return found.value
           return yield* new CheckRunNotFound({
             message: input.runId === undefined ? 'no check receipt for that call' : `no check receipt ${input.runId}`,
-            hint: 'List receipts with `mao checks runs --thread <id>`; a pruned receipt is gone (historyLimit).',
+            hint: 'List receipts with `notre checks runs --thread <id>`; a pruned receipt is gone (historyLimit).',
           })
         })
 
@@ -422,7 +422,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
                     return output
                   }).pipe(
                     Effect.catchCause(cause =>
-                      Effect.as(Effect.logWarning('project checks could not run after the turn; run `mao checks run` to see why', cause), output),
+                      Effect.as(Effect.logWarning('project checks could not run after the turn; run `notre checks run` to see why', cause), output),
                     ),
                   ),
               }),
@@ -450,7 +450,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
                       return verdict.done ? Verdict.allow : Verdict.deny(`${operation.id} needs passing project checks: ${verdict.reason}`)
                     }).pipe(
                       Effect.orElseSucceed(() =>
-                        Verdict.deny(`${operation.id} needs passing project checks, and they could not be read; run \`mao checks done\``),
+                        Verdict.deny(`${operation.id} needs passing project checks, and they could not be read; run \`notre checks done\``),
                       ),
                     ),
                 }),

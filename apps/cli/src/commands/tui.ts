@@ -57,8 +57,8 @@ const tokenValue = (value: string, holder: string) =>
   })
 
 /**
- * The token `mao tui --url` authenticates with (QA remote #2): the variable `--token-env` names when it is set, else the
- * pairing whose address this is, else this installation's own first `server.tokens` entry. A server `mao servers add`
+ * The token `notre tui --url` authenticates with (QA remote #2): the variable `--token-env` names when it is set, else the
+ * pairing whose address this is, else this installation's own first `server.tokens` entry. A server `notre servers add`
  * paired therefore needs no exported variable at all, and a home with no token for that address says how to pair it
  * instead of connecting with nothing.
  */
@@ -72,7 +72,7 @@ const remoteToken = (options: { readonly url: string; readonly tokenEnv: string;
       if (own !== undefined) return yield* tokenValue(own.token, 'server.tokens')
       return yield* cliErrors.failure(
         `${options.url} needs a token: this installation has no pairing for that address`,
-        `Pair it with \`mao servers add <name> ${options.url} --code <code>\` (\`mao web login\` on that server prints the code), then run \`mao tui --url ${options.url}\` again; or put a token from its server.tokens in $${options.tokenEnv}.`,
+        `Pair it with \`notre servers add <name> ${options.url} --code <code>\` (\`notre web login\` on that server prints the code), then run \`notre tui --url ${options.url}\` again; or put a token from its server.tokens in $${options.tokenEnv}.`,
         'invalid_value',
       )
     }),
@@ -86,12 +86,12 @@ const reasonOf = (error: unknown) => {
   if (Option.isSome(decoded) && decoded.value._tag === 'Unauthenticated')
     return {
       message: 'refused the token this command sent',
-      hint: 'Pair it again with a fresh link: run `mao web login` on that server, then `mao servers add <name> <url> --code <code>` here.',
+      hint: 'Pair it again with a fresh link: run `notre web login` on that server, then `notre servers add <name> <url> --code <code>` here.',
     }
   const detail = error instanceof Error ? error.message : String(error)
   return {
     message: `did not answer: ${detail}`,
-    hint: 'Check that `mao serve` runs there and that its server.expose lists @ui; `mao doctor --remote-url <url>` says what answers.',
+    hint: 'Check that `notre serve` runs there and that its server.expose lists @ui; `notre doctor --remote-url <url>` says what answers.',
   }
 }
 
@@ -113,13 +113,13 @@ export const inProcessConnection = (options: { readonly ready: (connection: Conn
   }, longLived)
 
 /**
- * `mao tui`: the full-screen terminal UI. Locally it reuses this command's booted kernel (no second runtime); with
- * `--url` it drives a `mao serve` over the transport, with the token a pairing stored (or the one `--token-env` names).
+ * `notre tui`: the full-screen terminal UI. Locally it reuses this command's booted kernel (no second runtime); with
+ * `--url` it drives a `notre serve` over the transport, with the token a pairing stored (or the one `--token-env` names).
  */
 export const tui = (options: TuiOptions) =>
   Effect.gen(function* () {
-    // The full-screen client names itself: `mao` alone would be one word among every other process.
-    titleProcess('mao tui')
+    // The full-screen client names itself: `notre` alone would be one word among every other process.
+    titleProcess('notre tui')
     const argv = [
       ...(options.url === undefined ? [] : ['--url', options.url]),
       ...(options.tokenEnv === undefined ? [] : ['--token-env', options.tokenEnv]),
@@ -130,11 +130,11 @@ export const tui = (options: TuiOptions) =>
     const tokenEnv = options.tokenEnv ?? 'NOTRECODE_TOKEN'
     const env = yield* environment(tokenEnv)
     // A pairing's token is a credential: it is resolved here (never printed) before the parser reads the variable, so
-    // `--url` against a server `mao servers add` paired never asks for an exported NOTRECODE_TOKEN.
+    // `--url` against a server `notre servers add` paired never asks for an exported NOTRECODE_TOKEN.
     const token = options.url === undefined ? undefined : yield* remoteToken({ url: options.url, tokenEnv, envToken: env[tokenEnv] })
     const parsed = parseArguments(argv, token === undefined ? env : { ...env, [tokenEnv]: token })
     if (parsed._tag === 'Help') return yield* (yield* Output).line(usage)
-    if (parsed._tag === 'Invalid') return yield* cliErrors.failure(parsed.message, 'Run `mao tui --help` for the flags.', 'invalid_value')
+    if (parsed._tag === 'Invalid') return yield* cliErrors.failure(parsed.message, 'Run `notre tui --help` for the flags.', 'invalid_value')
     const settings = parsed.options
     const mouse = mouseEnabled({ flag: settings.mouse, setting: yield* mouseSetting, env })
     const url = settings.url
@@ -149,7 +149,7 @@ export const tui = (options: TuiOptions) =>
     if (url !== undefined) {
       const sdk = yield* Effect.promise(() => import('@maocode/sdk/client'))
       const client = yield* Effect.tryPromise({
-        try: () => sdk.connect(url, { token: settings.token ?? '', client: { kind: 'tui', name: 'mao tui' } }),
+        try: () => sdk.connect(url, { token: settings.token ?? '', client: { kind: 'tui', name: 'notre tui' } }),
         catch: connectFailure(url),
       })
       return yield* runTui({ connection: client.effect, color: settings.color, mouse, input: processInput, editor: processEditor(env) }).pipe(

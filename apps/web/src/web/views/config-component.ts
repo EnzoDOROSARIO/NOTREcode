@@ -816,7 +816,7 @@ const themeAfter = (
 
 /**
  * The `<id>.enabled` switches this page leaves out: a core plugin cannot be turned off, and a plugin that hosts the web
- * UI would pull the page out from under the person pressing it (owner r26 #6). `mao plugins disable <id>` still does.
+ * UI would pull the page out from under the person pressing it (owner r26 #6). `notre plugins disable <id>` still does.
  */
 const lockedSwitches = (plugins: ReadonlyArray<PluginSettings>): ReadonlySet<string> =>
   new Set(plugins.flatMap(plugin => (plugin.core === true || plugin.hosts?.includes('web') === true ? [`${plugin.id}.enabled`] : [])))

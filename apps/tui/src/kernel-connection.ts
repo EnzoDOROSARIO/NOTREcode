@@ -3,7 +3,7 @@ import type { Connection } from '@maocode/sdk/client'
 import { Effect, Stream } from 'effect'
 
 /**
- * A `Connection` over a kernel this process already booted (the `mao` CLI's), so `mao tui` reuses the CLI's runtime
+ * A `Connection` over a kernel this process already booted (the `notre` CLI's), so `notre tui` reuses the CLI's runtime
  * and composition instead of booting a second one. Every call runs under `invocation()` (a fresh correlation id each).
  */
 export const kernelConnection = (options: {

@@ -359,7 +359,7 @@ export const PreviewNoDeps = Def.make({
             ? serverList()
             : h.p
                 .class(settingsNote)
-                .children('Type an address above, or start one in this thread: ', h.code.children('mao processes start web "pnpm dev"'), '.'),
+                .children('Type an address above, or start one in this thread: ', h.code.children('notre processes start web "pnpm dev"'), '.'),
         )
       switch (model.verdict) {
         case 'checking':

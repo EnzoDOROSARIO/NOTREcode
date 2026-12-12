@@ -7,7 +7,7 @@ import type { BuiltinPlacement } from '../../apps/cli/src/exposed/plugin-state.t
 import { requireBuiltinOperations } from './coverage.ts'
 
 /**
- * The generated commands a default installation exposes, as data the CLI can read without booting: `mao --help` in a
+ * The generated commands a default installation exposes, as data the CLI can read without booting: `notre --help` in a
  * directory with no cached manifest listed only the hand-written commands, so `doctor`, `profiles`, `approve` and
  * every other generated one were invisible until something else booted and wrote the manifest. The snapshot is the same
  * projection the manifest holds, read from a default-profile boot here, so help can list the built-in commands and their
@@ -56,7 +56,7 @@ import type { ExposedOperation } from './manifest.ts'
 import type { BuiltinPlacement } from './plugin-state.ts'
 
 /**
- * The exposed operations of a default installation: what \`mao --help\` lists when this project has no cached manifest,
+ * The exposed operations of a default installation: what \`notre --help\` lists when this project has no cached manifest,
  * so the generated commands and their flags are visible on the first command a person runs. Regenerate with
  * \`node --run regen\`; \`node --run regen -- --check\` fails while it is stale.
  */
@@ -113,8 +113,8 @@ const environment = (home: string, project: string) =>
 /** One boot of the CLI's own profile, its manifest projection, and the snapshot keys of every exposed operation. */
 const snapshot = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  const home = yield* fs.makeTempDirectory({ prefix: 'mao-snapshot-home-' })
-  const project = yield* fs.makeTempDirectory({ prefix: 'mao-snapshot-project-' })
+  const home = yield* fs.makeTempDirectory({ prefix: 'notre-snapshot-home-' })
+  const project = yield* fs.makeTempDirectory({ prefix: 'notre-snapshot-project-' })
   const output = yield* bufferedOutput
   return yield* Effect.gen(function* () {
     const { withCliRuntime } = yield* Effect.tryPromise({

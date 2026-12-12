@@ -4,15 +4,15 @@ import { HostParse, type PsRow } from './parse.ts'
 
 /**
  * Who in maocode a process belongs to (golden rule 13): the server itself, the processes supervisor, a process the
- * supervisor runs for a thread, a harness CLI (claude, codex, opencode), a test run, a fleet worker, another `mao`
+ * supervisor runs for a thread, a harness CLI (claude, codex, opencode), a test run, a fleet worker, another `notre`
  * process (a TUI, a REPL, a plugin child), or a plain child the server started. A process none of them started has no
  * owner: it is the person's own.
  */
-type OwnerKind = 'server' | 'supervisor' | 'supervised' | 'harness' | 'test' | 'worker' | 'mao' | 'child'
+type OwnerKind = 'server' | 'supervisor' | 'supervised' | 'harness' | 'test' | 'worker' | 'notre' | 'child'
 
 export interface ProcessOwner {
   readonly kind: OwnerKind
-  /** In the person's words: `maocode server`, the supervised process's name, `claude`, `vitest`, a `mao` title. */
+  /** In the person's words: `maocode server`, the supervised process's name, `claude`, `vitest`, a `notre` title. */
   readonly label: string
   /** The thread whose call started it, when its starter recorded one; null when nobody did (unknown, not "no thread"). */
   readonly thread: string | null
@@ -46,17 +46,17 @@ const classify = (command: string): ProcessOwner | undefined => {
   return undefined
 }
 
-/** A process maocode titled itself (`titleProcess`): the supervisor, a worker, or another `mao` command. */
+/** A process maocode titled itself (`titleProcess`): the supervisor, a worker, or another `notre` command. */
 const titled = (command: string): ProcessOwner | undefined => {
-  if (!/^mao\s/u.test(command)) return undefined
-  if (/^mao supervisor\b/u.test(command)) return { kind: 'supervisor', label: command, thread: null }
-  if (/^mao worker\b/u.test(command)) return { kind: 'worker', label: command, thread: null }
-  return { kind: 'mao', label: command, thread: null }
+  if (!/^notre\s/u.test(command)) return undefined
+  if (/^notre supervisor\b/u.test(command)) return { kind: 'supervisor', label: command, thread: null }
+  if (/^notre worker\b/u.test(command)) return { kind: 'worker', label: command, thread: null }
+  return { kind: 'notre', label: command, thread: null }
 }
 
 /**
  * Each process's owner, by walking the process tree from the roots maocode is known to start: this server (`selfPid`),
- * the supervisor and the processes it records, workers and other `mao` titles. A child inherits its parent's owner
+ * the supervisor and the processes it records, workers and other `notre` titles. A child inherits its parent's owner
  * unless it is a harness CLI or a test runner itself; a server's plain child is `child` under its own title or program.
  * A harness CLI or a test runner outside those trees is the person's own, like any other process.
  */
@@ -81,13 +81,13 @@ const attributeOwners = (options: {
     const harness = recorded.get(row.pid)
     if (harness !== undefined) return { kind: 'harness', label: harness.agent, thread: harness.thread }
     // A harness CLI or a test run is named only under this installation's server or supervisor: the person's own
-    // `claude` is theirs, and one under a worker or another `mao` process belongs to that process.
-    const harnessOrTest = parent === undefined || parent.kind === 'worker' || parent.kind === 'mao' ? undefined : classify(row.command)
+    // `claude` is theirs, and one under a worker or another `notre` process belongs to that process.
+    const harnessOrTest = parent === undefined || parent.kind === 'worker' || parent.kind === 'notre' ? undefined : classify(row.command)
     // A CLI a thread's process started is that thread's: its cost belongs on the thread's row.
     if (harnessOrTest !== undefined) return { ...harnessOrTest, thread: parent?.thread ?? null }
     const title = titled(row.command)
-    // A `mao` child of something maocode owns (a plugin child of the server) belongs to that owner, not to itself.
-    if (title !== undefined && (title.kind !== 'mao' || parent === undefined)) return title
+    // A `notre` child of something maocode owns (a plugin child of the server) belongs to that owner, not to itself.
+    if (title !== undefined && (title.kind !== 'notre' || parent === undefined)) return title
     if (parent === undefined) return undefined
     if (parent.kind === 'server') return { kind: 'child', label: HostParse.programName(row.command), thread: null }
     if (parent.kind === 'supervisor') return { kind: 'supervised', label: HostParse.programName(row.command), thread: null }
@@ -110,10 +110,10 @@ const attributeOwners = (options: {
   return owners
 }
 
-const otherInstallations: ProcessOwner = { kind: 'mao', label: 'Other maocode installations', thread: null }
+const otherInstallations: ProcessOwner = { kind: 'notre', label: 'Other maocode installations', thread: null }
 
 /**
- * What maocode causes, one row per owner, heaviest first. Every `mao` process outside this server's tree is another
+ * What maocode causes, one row per owner, heaviest first. Every `notre` process outside this server's tree is another
  * installation's (a second server, its TUI, a REPL) or one this one cannot tell apart from those: its title names no
  * installation, so they share one row instead of one row per title.
  */
@@ -122,7 +122,7 @@ const ownerUsage = (options: { readonly rows: ReadonlyArray<PsRow>; readonly own
   for (const row of options.rows) {
     const found = options.owners.get(row.pid)
     if (found === undefined) continue
-    const owner = found.kind === 'mao' ? otherInstallations : found
+    const owner = found.kind === 'notre' ? otherInstallations : found
     const key = `${owner.kind}\u0000${owner.label}\u0000${owner.thread ?? ''}`
     const sum = usage.get(key)
     usage.set(key, {
@@ -157,7 +157,7 @@ const threadUsage = (options: { readonly rows: ReadonlyArray<PsRow>; readonly ow
 
 /**
  * What a person may end from the dashboard: what this server started (its children, harness CLIs, test runs) and what
- * the supervisor runs for a thread. Never the server or a supervisor, and never a worker or another `mao` process: their
+ * the supervisor runs for a thread. Never the server or a supervisor, and never a worker or another `notre` process: their
  * title says maocode, not which installation, so ending one could stop somebody else's work.
  */
 const endable: ReadonlySet<OwnerKind> = new Set(['supervised', 'harness', 'test', 'child'])

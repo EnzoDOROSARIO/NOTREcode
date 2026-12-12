@@ -18,7 +18,7 @@ const placeholders = (dirs: Scratch, user: string): ReadonlyArray<readonly [stri
 const line = (command: string, result: CliResult) => `$ ${command}\n${result.output.trimEnd()}`
 
 /**
- * The generated `participants` commands against a real `mao` on a scratch home: `get` answers the caller's default
+ * The generated `participants` commands against a real `notre` on a scratch home: `get` answers the caller's default
  * profile, `set` edits its name, color and avatar, `avatar` serves the content-addressed bytes back, and `resolve`
  * names a page of ids in the order it was given. Recorded under `apps/cli/artifacts/participants-session.txt` with
  * `NOTRECODE_SCREENSHOTS=1`.
@@ -62,14 +62,14 @@ describe('participant profiles in the CLI', () => {
 
         yield* recordOutput({
           name: 'participants-session',
-          command: 'mao participants get|set|avatar|resolve (one session)',
+          command: 'notre participants get|set|avatar|resolve (one session)',
           text: [
-            line('mao participants get', before),
-            line('mao participants set --name "Alice B" --color green', set),
-            line(`mao participants set --input '{"avatar":{"mediaType":"image/png","base64":"…"}}'   # a 1×1 PNG`, withAvatar),
-            line('mao participants avatar <avatar-hash>', avatar),
-            line('mao participants get', after),
-            line('mao participants resolve --ids local --ids agent:librarian', resolved),
+            line('notre participants get', before),
+            line('notre participants set --name "Alice B" --color green', set),
+            line(`notre participants set --input '{"avatar":{"mediaType":"image/png","base64":"…"}}'   # a 1×1 PNG`, withAvatar),
+            line('notre participants avatar <avatar-hash>', avatar),
+            line('notre participants get', after),
+            line('notre participants resolve --ids local --ids agent:librarian', resolved),
           ].join('\n\n'),
           replace: [...placeholders(dirs, user), [hash, '<avatar-hash>'] as const],
         })

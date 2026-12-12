@@ -4,7 +4,7 @@
     {
       "id": "side-chat",
       "title": "A side chat about the thread, opened without disturbing it",
-      "summary": "Opening a side chat from the palette makes (or reuses) one child thread that reads the current thread's transcript as read-only context. Asking a question posts into the side thread only, and the answer lands there; the parent never gains a message unless the user copies one answer over with Promote, which adds a note the whole thread sees. Web shows it in a side panel (1280 px) and as a sheet on a phone (390 px); the TUI has the same screen at `/side`; `mao threads side open|ask|promote` do the same on the CLI.",
+      "summary": "Opening a side chat from the palette makes (or reuses) one child thread that reads the current thread's transcript as read-only context. Asking a question posts into the side thread only, and the answer lands there; the parent never gains a message unless the user copies one answer over with Promote, which adds a note the whole thread sees. Web shows it in a side panel (1280 px) and as a sheet on a phone (390 px); the TUI has the same screen at `/side`; `notre threads side open|ask|promote` do the same on the CLI.",
       "surfaces": ["web", "cli", "agent", "mcp", "tui"],
       "operations": ["threads.side.open", "threads.side.ask", "threads.side.promote"],
       "settings": ["side-chat.transcriptChars", "side-chat.transcriptMessages"],

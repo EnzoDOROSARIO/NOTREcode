@@ -146,7 +146,7 @@ const ArchName = Schema.String.check(
   }),
 )
 
-const enrollHint = 'Run `mao worker join <url> --token <token>` on the other machine; the token is reusable until it expires.'
+const enrollHint = 'Run `notre worker join <url> --token <token>` on the other machine; the token is reusable until it expires.'
 
 export const WorkerSummary = Schema.Struct({
   id: Schema.String,
@@ -304,7 +304,7 @@ export const fleetHostForget = defineOperation({
   id: 'fleet.hostForget',
   kind: 'mutation',
   description:
-    'Forgets one host that is not connected: its name, weight, pause and note leave the roster and the join tokens bound to its id are revoked, so the machine comes back only with a fresh `mao fleet enroll` token. Without `confirm: true` it changes nothing and answers what it would remove. A connected host is refused: drain it first. Runs only when the user asked.',
+    'Forgets one host that is not connected: its name, weight, pause and note leave the roster and the join tokens bound to its id are revoked, so the machine comes back only with a fresh `notre fleet enroll` token. Without `confirm: true` it changes nothing and answers what it would remove. A connected host is refused: drain it first. Runs only when the user asked.',
   input: Schema.Struct({
     host: Schema.String.annotate({ description: 'The worker id, as fleet.hosts lists it.' }),
     confirm: Schema.optionalKey(Schema.Boolean.annotate({ description: 'True forgets it; absent or false previews what it would remove.' })),
@@ -411,7 +411,7 @@ export const FleetRunInput = Schema.Struct({
   thread: Schema.optional(
     Schema.String.annotate({
       description:
-        "The thread this command works for, shown on the host that runs it (the Fleet panel's Working on). A label only, it grants nothing; a call made inside a thread keeps that thread. The CLI fills it from $MAO_THREAD_ID.",
+        "The thread this command works for, shown on the host that runs it (the Fleet panel's Working on). A label only, it grants nothing; a call made inside a thread keeps that thread. The CLI fills it from $NOTRE_THREAD_ID.",
     }),
   ),
 })
@@ -433,7 +433,7 @@ export const fleetDrain = defineOperation({
   id: 'fleet.drain',
   kind: 'mutation',
   description:
-    'Stops placing work on a worker, waits up to timeoutMs for what it holds, then disconnects it. Answers how many requests were still outstanding. Runs only when the user asked, and needs confirm: `mao worker join` on that machine is what brings it back.',
+    'Stops placing work on a worker, waits up to timeoutMs for what it holds, then disconnects it. Answers how many requests were still outstanding. Runs only when the user asked, and needs confirm: `notre worker join` on that machine is what brings it back.',
   input: Schema.Struct({
     workerId: Schema.String,
     timeoutMs: Schema.optionalKey(
@@ -556,5 +556,5 @@ export const fleetExec = defineOperation({
   error: FleetError,
 })
 
-/** The fleet operations a CLI may call, in one list: what `mao ops list` shows for this plugin. */
+/** The fleet operations a CLI may call, in one list: what `notre ops list` shows for this plugin. */
 export const operations = [fleetEnroll, fleetWorkers, testsPlan, testsRun, fleetRun, fleetDrain] as const

@@ -5,7 +5,7 @@ import { renderReport, rowBroken } from './matrix.ts'
 import { buildBundle, runMatrix } from './run.ts'
 
 /**
- * The matrix by hand: `node verification/src/plugin-off/main.ts [--bundle <mao.mjs>] [--rows baseline,off:threads]
+ * The matrix by hand: `node verification/src/plugin-off/main.ts [--bundle <notre.mjs>] [--rows baseline,off:threads]
  * [--concurrency 2] [--json <file>]`. Without `--bundle` it builds one first. Prints one line per finished row, then the
  * report; `--json` also keeps every row's outcomes for a plan to quote.
  */

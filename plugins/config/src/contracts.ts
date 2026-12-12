@@ -7,7 +7,7 @@ export { ConfigStoreFailure }
 
 /**
  * Configuration as operations: the settings registry, provenance, diff, search, export and import. The CLI
- * (`mao config …`), the web Settings page, agents and MCP call the same contracts.
+ * (`notre config …`), the web Settings page, agents and MCP call the same contracts.
  */
 
 /** Where a value may be written. `thread` values live per thread and are read through `config.get { thread }`. */
@@ -28,7 +28,7 @@ export type ValueSource = typeof ValueSource.Type
 
 /**
  * `live`: the running process applies it at once (a new generation, or the next read). `reconnect`: applied at once, but
- * clients or workers on the old address reconnect. `restart`: kept until the process restarts. One-shot `mao` commands
+ * clients or workers on the old address reconnect. `restart`: kept until the process restarts. One-shot `notre` commands
  * always read the current value.
  */
 export const ApplyMode = SettingApply
@@ -191,7 +191,7 @@ export const SetResult = Schema.Struct({
   previous: Schema.NullOr(Schema.Json),
   value: Schema.NullOr(Schema.Json),
   apply: ApplyMode,
-  /** True when a running process (`mao serve`, the web app) keeps the old value until it restarts. */
+  /** True when a running process (`notre serve`, the web app) keeps the old value until it restarts. */
   restartRequired: Schema.Boolean,
   effective: EffectiveSetting,
   note: Schema.NullOr(Schema.String),
@@ -456,7 +456,7 @@ export type ConfigExport = typeof ConfigExport.Type
 
 export const ExportResult = Schema.Struct({
   document: ConfigExport,
-  /** `mao1.<base64url gzip>` when the document is small enough to paste (`config.shareMaxBytes`), else `null`. */
+  /** `notre1.<base64url gzip>` when the document is small enough to paste (`config.shareMaxBytes`), else `null`. */
   share: Schema.NullOr(Schema.String),
   bytes: Schema.Int,
   /** Values that looked like a credential and were replaced by a `secret:` placeholder instead of being exported. */
@@ -583,7 +583,7 @@ export const configWrite = defineOperation({
   id: 'config.write',
   kind: 'mutation',
   description:
-    'Replace a whole scope file with a document after validating every key (the editor flow of `mao config edit`). Nothing is written when it is invalid. Run only when the user asked.',
+    'Replace a whole scope file with a document after validating every key (the editor flow of `notre config edit`). Nothing is written when it is invalid. Run only when the user asked.',
   input: Schema.Struct({ document: Schema.Json, dryRun: Schema.optionalKey(Schema.Boolean), ...ScopeInput }),
   output: WriteResult,
   error: WriteErrors,

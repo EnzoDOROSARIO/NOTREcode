@@ -127,7 +127,7 @@
         {
           "kind": "unit",
           "file": "plugins/budgets/test/alert-recipients.test.ts",
-          "test": "an installation budget crossed by a token participant also alerts the installation owner, so `mao inbox` sees it"
+          "test": "an installation budget crossed by a token participant also alerts the installation owner, so `notre inbox` sees it"
         },
         {
           "kind": "unit",

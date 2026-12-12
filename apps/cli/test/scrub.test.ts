@@ -9,13 +9,13 @@ const scratch = (seed: string) => `/var/folders/x1/y2/T/maocode-cli-${seed}`
 /** One recorded session: a status line with a run id, a temp path, and a tab-separated inbox section. */
 const session = (options: { readonly runId: string; readonly root: string }) =>
   [
-    "$ mao chat new 'count the files'",
+    "$ notre chat new 'count the files'",
     'Counted.',
     '[run completed]',
     `run ${options.runId}: completed`,
     `  ${options.root}/home/config.json: plugins.builtin.pr-steward.enabled = true`,
     '',
-    '$ mao inbox',
+    '$ notre inbox',
     `${options.runId}\t \t*\tfinished\t2026-01-01T12:00:00.000Z\tRun finished: agent.turn\trun ${options.runId}`,
   ].join('\n')
 
@@ -26,13 +26,13 @@ describe('scrubbed recordings', () => {
       const path = yield* Path.Path
       const dir = yield* fs.makeTempDirectoryScoped()
       const file = path.join(dir, 'evidence.txt')
-      const text = '$ mao inspect <tmp>/home/config.json\nrun <id-1> finished at <time>\n'
+      const text = '$ notre inspect <tmp>/home/config.json\nrun <id-1> finished at <time>\n'
       yield* writeRecording({ file, text })
       for (const entry of [
         { category: 'ISO date', text: 'served 2026-01-02T12:30:45+02:00' },
         { category: 'ISO date', text: 'created 2026-01-02' },
         { category: 'UUID', text: `run_${uuid('AAAB1111').toUpperCase()}` },
-        { category: 'absolute home/tmp path', text: '$ mao ls /Users/sample/project' },
+        { category: 'absolute home/tmp path', text: '$ notre ls /Users/sample/project' },
         { category: 'absolute home/tmp path', text: '/private/tmp/custom/output' },
         { category: 'absolute home/tmp path', text: 'C:\\Users\\sample\\project' },
       ]) {

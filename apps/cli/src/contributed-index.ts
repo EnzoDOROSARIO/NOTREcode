@@ -4,14 +4,14 @@ import { contributedIndex } from './contributed.gen.ts'
 /** A plugin's manifest row marks its everyday commands; every other row leaves the field out (`exactOptionalPropertyTypes`). */
 const featuredOf = (entry: { readonly featured?: boolean }): Pick<CommandEntry, 'featured'> => (entry.featured === true ? { featured: true } : {})
 
-/** The candidates a row's first argument takes (`thread` ids for `threads show`), so `mao __complete` loads no module. */
+/** The candidates a row's first argument takes (`thread` ids for `threads show`), so `notre __complete` loads no module. */
 const completeOf = (entry: { readonly complete?: ArgumentCompletion | undefined }): Pick<CommandEntry, 'complete'> =>
   entry.complete === undefined ? {} : { complete: entry.complete }
 
 /** A streaming row (`threads tail`) is not a REPL slash command; every other row leaves the field out. */
 const replOf = (entry: { readonly repl?: boolean | undefined }): Pick<CommandEntry, 'repl'> => (entry.repl === false ? { repl: false } : {})
 
-/** The shorthand a plugin declared on its own row, read beside the words it abbreviates (`mao t n` = `mao threads new`). */
+/** The shorthand a plugin declared on its own row, read beside the words it abbreviates (`notre t n` = `notre threads new`). */
 const aliasOf = (entry: { readonly alias?: string | undefined }): Pick<CommandEntry, 'alias'> => (entry.alias === undefined ? {} : { alias: entry.alias })
 
 /** The boot set a mutation declares because boot cannot derive one (`config set`); read only in a bundle. */
@@ -20,7 +20,7 @@ const bootOf = (entry: { readonly boot?: ReadonlyArray<string> | undefined }): P
 
 /**
  * A manifest row reaches a server the same way a hand-written one does: `localOnly` stays in this process, `url` names
- * its server with its own flag (`mao fleet enroll --url`), and every other row takes `--remote` like a generated command.
+ * its server with its own flag (`notre fleet enroll --url`), and every other row takes `--remote` like a generated command.
  */
 const remoteOf = (remote: { readonly localOnly: string } | { readonly url: string } | undefined): NonNullable<CommandEntry['remote']> => {
   if (remote === undefined) return { via: 'remote' }

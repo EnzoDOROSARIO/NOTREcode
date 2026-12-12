@@ -60,7 +60,7 @@ const world = (prefix: string) =>
     yield* a.kernel.invoke(teamVisibility, { team: created.roster.team, thread: thread.id, level: 'team' }).pipe(as(owner))
     // A member caches the roster it saw; a second joiner reaches the others on their own next feed, so warm `b`.
     yield* b.kernel.invoke(teamFeed, {}).pipe(as(bob))
-    const resource = `mao://${a.did.slice('did:key:'.length)}/thread/${thread.id}`
+    const resource = `notre://${a.did.slice('did:key:'.length)}/thread/${thread.id}`
     return { a, b, c, owner, teammate, bob, eve, team: created.roster.team, thread: thread.id, resource }
   })
 
@@ -108,11 +108,11 @@ describe('team feed presence', () => {
       forkedFrom: null,
       importedFrom: null,
     } as const
-    const visible = [{ thread, resource: 'mao://o/thread/t1', level: 'team' } as const]
+    const visible = [{ thread, resource: 'notre://o/thread/t1', level: 'team' } as const]
     // What presence counts, not what the redactor does: the title goes through unchanged here.
     const redact = (text: string) => text
     const withCount = Feed.rows({
-      team: 'mao://o/team/1',
+      team: 'notre://o/team/1',
       repoKey: 'github.com/acme/app',
       owner: 'alice',
       visible,
@@ -123,15 +123,15 @@ describe('team feed presence', () => {
       withCount.map(row => [row.watchers, row.attended]),
       [[2, true]],
     )
-    const withoutCount = Feed.rows({ team: 'mao://o/team/1', repoKey: 'github.com/acme/app', owner: 'alice', visible, redact })
+    const withoutCount = Feed.rows({ team: 'notre://o/team/1', repoKey: 'github.com/acme/app', owner: 'alice', visible, redact })
     assert.deepStrictEqual(
       withoutCount.map(row => [row.watchers, row.attended]),
       [[0, false]],
     )
     // A member still on an older version answers a row with no count: it decodes as nobody watching, not as a broken row.
     const older = Schema.decodeUnknownSync(TeamFeedRow)({
-      team: 'mao://z6MkruYa5z43FDShVWT3tFpLXbQKasKDze6sXjCjXiXX3WEa/team/1',
-      thread: 'mao://z6MkruYa5z43FDShVWT3tFpLXbQKasKDze6sXjCjXiXX3WEa/thread/t1',
+      team: 'notre://z6MkruYa5z43FDShVWT3tFpLXbQKasKDze6sXjCjXiXX3WEa/team/1',
+      thread: 'notre://z6MkruYa5z43FDShVWT3tFpLXbQKasKDze6sXjCjXiXX3WEa/thread/t1',
       title: 'Team plan',
       project: 'github.com/acme/app',
       owner: 'alice',

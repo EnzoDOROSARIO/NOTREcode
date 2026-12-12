@@ -254,7 +254,7 @@ const makeRegistry = (modelContext: ModelContext) => {
           // A refused registration (a name another script took) leaves that tool out instead of failing the rest.
           const diagnostic = {
             ...tool,
-            execute: () => Promise.resolve(refusal('WebMCP cannot authenticate a native callback. Pair this tab and call it through mao page.')),
+            execute: () => Promise.resolve(refusal('WebMCP cannot authenticate a native callback. Pair this tab and call it through notre page.')),
           }
           return Effect.tryPromise(() => Promise.resolve(modelContext.registerTool(diagnostic, { signal: controller.signal }))).pipe(
             Effect.catch(() => Effect.sync(() => registered.delete(tool.name))),

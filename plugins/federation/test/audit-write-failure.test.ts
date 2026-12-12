@@ -9,7 +9,7 @@ import { startPair } from './harness.ts'
 
 /**
  * The share audit trail is a security record: a write an installation cannot make must be visible (a warning in
- * `mao traces`), and it must never change the answer. A denied call stays denied however the audit write went.
+ * `notre traces`), and it must never change the answer. A denied call stays denied however the audit write went.
  */
 describe('federation audit writes', () => {
   it.live('a failed audit write warns and leaves the denied call denied', () =>

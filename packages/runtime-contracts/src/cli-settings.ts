@@ -1,9 +1,9 @@
 import { Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
 
 /**
- * `cli.aliases`: the letters a person may type instead of a command word (`{"s": "inbox"}` makes `mao s` spell
- * `mao inbox`). A key is written as the letter, or as the group it answers inside and that letter (`{"threads.n":
- * "threads new"}` works at `mao t n`, while `mao n` stays whatever `n` means at the root); a value is the command path it
+ * `cli.aliases`: the letters a person may type instead of a command word (`{"s": "inbox"}` makes `notre s` spell
+ * `notre inbox`). A key is written as the letter, or as the group it answers inside and that letter (`{"threads.n":
+ * "threads new"}` works at `notre t n`, while `notre n` stays whatever `n` means at the root); a value is the command path it
  * spells, or the operation id it runs (`{"i": "inbox.list"}`, which is what settles a letter two plugins claimed). A
  * `null` value asks to remove a letter, and is refused with the guidance that an alias is repointed, never removed: the
  * letter a command was declared with belongs to that command.
@@ -11,27 +11,27 @@ import { Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'ef
  * Keys are taken as written, because the alias table this table is laid over owns the rule (one lower-case letter, or a
  * group and one) and refuses each key it cannot apply in the words of the fix. Decoding a key's shape here would give the
  * same table two different rules: every command decodes this section at boot, so one typo in a key would stop a person's
- * `mao` from running at all instead of being said out loud with the spelling that would work.
+ * `notre` from running at all instead of being said out loud with the spelling that would work.
  */
 const CliAliases = Schema.Record(Schema.String, Schema.NullOr(Schema.String))
 
 /**
- * `<home>/config.json`'s `cli` section: what a terminal `mao` is, and how it reaches the shared server of this
+ * `<home>/config.json`'s `cli` section: what a terminal `notre` is, and how it reaches the shared server of this
  * installation. Kept in `@maocode/runtime-contracts` so an entry point can read it without importing `@maocode/runtime`
  * (which costs 400 ms of boot before the first prompt).
  */
 export const CliFileSettings = Schema.Struct({
-  /** What bare `mao` opens on a terminal: the line REPL (default) or the full-screen TUI. `mao repl` and `mao tui` open either. */
+  /** What bare `notre` opens on a terminal: the line REPL (default) or the full-screen TUI. `notre repl` and `notre tui` open either. */
   defaultInterface: Schema.optionalKey(Schema.Literals(['repl', 'tui'])),
   /**
-   * What words after `mao` mean when they name no command. `explicit` (default) refuses them as an unknown command, with the
-   * forms that do start a turn (`mao -p "<prompt>"`, `mao chat "<prompt>"`, `mao repl`); `chat` keeps the older behaviour,
-   * where `mao "<prompt>"` opens the REPL with the prompt as its first message. A bare `mao` with no words opens the
+   * What words after `notre` mean when they name no command. `explicit` (default) refuses them as an unknown command, with the
+   * forms that do start a turn (`notre -p "<prompt>"`, `notre chat "<prompt>"`, `notre repl`); `chat` keeps the older behaviour,
+   * where `notre "<prompt>"` opens the REPL with the prompt as its first message. A bare `notre` with no words opens the
    * REPL/TUI whatever this says. Read before the command is parsed, so the refusal costs no boot.
    */
   barePrompt: Schema.optionalKey(Schema.Literals(['explicit', 'chat'])),
   /**
-   * Whether `mao` and `mao tui` attach to this installation's shared server. `auto` (default) starts one on demand,
+   * Whether `notre` and `notre tui` attach to this installation's shared server. `auto` (default) starts one on demand,
    * `attach` joins one that already runs without ever starting it, `off` stays in-process. `NOTRECODE_SHARED_SERVER` wins.
    */
   sharedServer: Schema.optionalKey(Schema.Literals(['off', 'attach', 'auto'])),
@@ -42,17 +42,17 @@ export const CliFileSettings = Schema.Struct({
   /** Project runtimes one shared server hosts at once; past it the client runs in-process. Default 16. */
   sharedServerMaxProjects: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 256 }))),
   /**
-   * Whether a one-shot read (`mao threads list`, any generated query) asks this installation's running shared server
+   * Whether a one-shot read (`notre threads list`, any generated query) asks this installation's running shared server
    * instead of booting a runtime of its own. On by default (owner, 2026-12-06); `false` keeps every read in-process. It
    * never starts a server, and any failure to reach one runs the read in-process; mutations, `--safe` and a profile
-   * switch always run in-process. `mao doctor` names which path served the last read.
+   * switch always run in-process. `notre doctor` names which path served the last read.
    */
   queriesViaDaemon: Schema.optionalKey(Schema.Boolean),
   /**
-   * The letters typed in place of a command word: `{"s": "inbox"}` makes `mao s` run `mao inbox`, and
+   * The letters typed in place of a command word: `{"s": "inbox"}` makes `notre s` run `notre inbox`, and
    * `{"threads.l": "threads list"}` reaches a verb inside a group. The value is a command path or an operation id
    * (`{"i": "inbox.list"}`, which settles a letter two plugins claimed). Read before any runtime boots (the parser,
-   * `--help`, completion and the unknown-command guard read the words it spells out), so `mao guide commands` lists the
+   * `--help`, completion and the unknown-command guard read the words it spells out), so `notre guide commands` lists the
    * effective table. A key that is not one letter, or that does not fit the command it names, is refused with the spelling
    * that would work instead: a letter is never silently taken over, and a wrong key never costs the table its other
    * letters.
@@ -129,7 +129,7 @@ export const readFileSettings = (options: {
 export const QueryRouteReason = Schema.Literals(['daemon', 'setting-off', 'other-boot', 'shared-server-off', 'no-daemon', 'fallback'])
 export type QueryRouteReason = typeof QueryRouteReason.Type
 
-/** `<home>/servers/last-query.json`: written by the CLI after each one-shot query, read by `mao doctor`. */
+/** `<home>/servers/last-query.json`: written by the CLI after each one-shot query, read by `notre doctor`. */
 export const LastQueryRoute = Schema.Struct({ operation: Schema.String, route: QueryRouteReason, at: Schema.Number })
 export type LastQueryRoute = typeof LastQueryRoute.Type
 

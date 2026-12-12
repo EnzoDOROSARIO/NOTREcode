@@ -54,7 +54,7 @@ export const makeGitHubForge = (options: GitHubForgeOptions) => {
         return yield* Effect.fail(
           refused(
             'No secret store is loaded, so the GitHub token cannot be resolved.',
-            'Enable the secrets plugin (`mao plugins enable secrets`), then retry.',
+            'Enable the secrets plugin (`notre plugins enable secrets`), then retry.',
           ),
         )
       const alias = pullRequestAlias(options.secret)
@@ -64,7 +64,7 @@ export const makeGitHubForge = (options: GitHubForgeOptions) => {
           Effect.mapError(() =>
             refused(
               `The GitHub token ${options.secret} is not set.`,
-              'Run `mao secrets set ' + alias + '`, or export that variable in the server environment.',
+              'Run `notre secrets set ' + alias + '`, or export that variable in the server environment.',
             ),
           ),
         )
@@ -98,7 +98,7 @@ export const makeGitHubForge = (options: GitHubForgeOptions) => {
         )
       if (status === 401 || status === 403)
         return yield* Effect.fail(
-          refused(`GitHub refused the token (${status}).`, 'Give the token repository access: `mao secrets set ' + alias + '`, then retry.'),
+          refused(`GitHub refused the token (${status}).`, 'Give the token repository access: `notre secrets set ' + alias + '`, then retry.'),
         )
       return yield* Effect.fail(refused(`GitHub request failed (${status}: ${detail(body)}).`, 'Retry once; if it persists, check the GitHub status page.'))
     }).pipe(Effect.withSpan('pull request request', { attributes: { owner: options.owner, repo: options.repo, method: input.method } }))

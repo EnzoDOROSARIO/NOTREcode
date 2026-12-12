@@ -78,7 +78,7 @@ Seen: [Pause and resume an agent](https://buildkite.com/docs/agent/self-hosted/p
 | Note                       | Buildkite pause note | none                                | Adapt: a standing note per host, not tied to a pause (emi's limits outlive any pause) |
 | Resources                  | Docker Desktop       | free disk/memory in `fleet.workers` | Adapt: cpus, slots, free disk, free memory on one line; `host.metrics` will add load  |
 | Work it holds              | Coder (who uses it)  | outstanding count                   | Adapt: "Busy · 1/4" and the titles of the threads whose admitted work it holds        |
-| Add a machine              | dshfiles "Add host"  | `mao fleet enroll` only             | Copy: one button, a ten-minute token, the command to paste                            |
+| Add a machine              | dshfiles "Add host"  | `notre fleet enroll` only           | Copy: one button, a ten-minute token, the command to paste                            |
 | Edit in a dialog           | dshfiles             | —                                   | Adapt: inline disclosure under the row, so a phone needs no modal                     |
 | Diagnose, `⋯` menu         | dshfiles, Tailscale  | —                                   | Skip for now: no fleet probe operation yet; forget/rename need a roster removal op    |
 | Status-bar summary         | Tailscale menu bar   | none                                | Copy: "2/3 hosts · 1 paused", opens the panel                                         |
@@ -87,16 +87,16 @@ Seen: [Pause and resume an agent](https://buildkite.com/docs/agent/self-hosted/p
 
 ## What none of them do that maocode needs
 
-1. The pause and weight are placement policy every channel obeys (`fleet.hostSet` from the panel, `mao fleet host-set`,
+1. The pause and weight are placement policy every channel obeys (`fleet.hostSet` from the panel, `notre fleet host-set`,
    an agent tool), not a UI flag.
 2. A refused placement names the paused host and the command that resumes it.
 
 ## Gaps left
 
-Items 1 and 3 closed on 2026-12-06 (`fleet.run` takes a thread label the CLI fills from `$MAO_THREAD_ID`; `fleet.hostSet` renames, `fleet.hostForget` forgets): [host-picker-2026-12-06.md](host-picker-2026-12-06.md).
+Items 1 and 3 closed on 2026-12-06 (`fleet.run` takes a thread label the CLI fills from `$NOTRE_THREAD_ID`; `fleet.hostSet` renames, `fleet.hostForget` forgets): [host-picker-2026-12-06.md](host-picker-2026-12-06.md).
 
 1. Thread attribution reaches a host only when the caller's invocation carries a thread scope (an agent tool call); a
-   `mao op run --remote` with `MAO_THREAD_ID` set does not, so the CLI's own runs show as "Busy" with no title.
+   `notre op run --remote` with `NOTRE_THREAD_ID` set does not, so the CLI's own runs show as "Busy" with no title.
 2. No `host.metrics` (CPU load, maocode's own share) yet: the perf work owns it; the row shows what workers report.
 3. No forget/rename of a roster host, no Diagnose; a host named by mistake stays listed (never connected).
 4. The clients popover still names a CLI session by its participant ("local") when the client sends no name.

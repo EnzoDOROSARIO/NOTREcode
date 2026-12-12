@@ -54,7 +54,7 @@ const loginShell = 'exec "${SHELL:-/bin/sh}" -l'
 
 /**
  * The caller is the installation owner: its live session says so, or it is an in-process caller rooted at the owner (the
- * same test `webmcp` uses). A non-loopback bind always has sessions: without web-auth `mao serve` binds loopback only.
+ * same test `webmcp` uses). A non-loopback bind always has sessions: without web-auth `notre serve` binds loopback only.
  */
 const ownerCalls = Effect.fn('terminal owner check')(function* (operation: string) {
   const session = yield* CallerSession
@@ -72,12 +72,12 @@ const requireOwner = (operation: string) =>
       : Effect.fail(
           new TerminalRefused({
             message: 'only the owner of this installation can use its terminals',
-            hint: 'Open the page as the owner (`mao serve` prints the owner’s link), or run the shell on the machine itself.',
+            hint: 'Open the page as the owner (`notre serve` prints the owner’s link), or run the shell on the machine itself.',
           }),
         ),
   )
 
-/** A name `mao processes list` reads as whose it is: the thread (or `here`) and a short id. */
+/** A name `notre processes list` reads as whose it is: the thread (or `here`) and a short id. */
 const terminalName = (thread: string | undefined, key: string) => `terminal:${thread ?? 'here'}:${key}`
 
 /**

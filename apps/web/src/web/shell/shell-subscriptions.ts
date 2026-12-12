@@ -397,7 +397,7 @@ const webmcpAutoPairOff = Stream.fromEffect(
     Effect.catch(error =>
       Effect.succeed(
         ShellMessage.WebMcpAutoPairSaved({
-          error: `${describeError(error)} Run \`mao config set webmcp.autoPair false\`.`,
+          error: `${describeError(error)} Run \`notre config set webmcp.autoPair false\`.`,
         }),
       ),
     ),
@@ -544,7 +544,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('key-sequences', sequences(options.registry)),
       Subscription.make('long-press', longPress(options.registry)),
       // Plugin UI registers once connected, after a reconnect and with every generation (a plugin turned on or off). A
-      // generation after the first may come with a new web build (`mao serve --hot`): the page checks it, as after a
+      // generation after the first may come with a new web build (`notre serve --hot`): the page checks it, as after a
       // reconnect, and swaps the views that changed.
       Subscription.make('plugin-ui', connected, on =>
         on

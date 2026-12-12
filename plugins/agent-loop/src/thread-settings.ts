@@ -6,7 +6,7 @@ import { CompactionSettings, DeferredMode } from './settings-contracts.ts'
 import type { ResolvedAgent, ResolvedCompaction, Settings } from './settings.ts'
 
 /**
- * The agent-loop settings a thread may override (`mao config set agent-loop.<field> <value> --thread <id>`), read per
+ * The agent-loop settings a thread may override (`notre config set agent-loop.<field> <value> --thread <id>`), read per
  * turn through `config.resolve`. Only the thread's own value counts: the plugin's generation already holds the project
  * and installation values, and a kernel without `config.resolve` keeps them.
  */

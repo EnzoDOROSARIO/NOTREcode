@@ -8,7 +8,7 @@ import { recordOutput, runCliIn, scratch } from './harness.ts'
  * Dogfood J28 (plans/17 T11): an agent asked to recover a scratch installation into a second scratch home, the way a
  * person with one home they no longer trust and one empty directory would ask it.
  *
- * The agent is a real turn on the real CLI (`mao -p … --yes`, the scripted model, no tokens spent): its tools are the
+ * The agent is a real turn on the real CLI (`notre -p … --yes`, the scripted model, no tokens spent): its tools are the
  * commands below, and what it read back is stored on the thread as the tool results this test compares against the
  * homes themselves. The claims are the operator's, not the model's — an installation copied to a second home keeps its
  * thread and its setting, `backup preview` writes nothing into the target, and only `backup restore --yes`, run
@@ -19,12 +19,12 @@ import { recordOutput, runCliIn, scratch } from './harness.ts'
  * judgement the scripted model would have made; the commands are the ones this repository's dogfood run found.
  */
 
-/** `mao` as the agent reaches it: a real process, so a nested command inherits the home the turn runs in. */
-const mao = (options: { readonly entry: string; readonly args: ReadonlyArray<string> }) => `node ${options.entry} ${options.args.join(' ')}`
+/** `notre` as the agent reaches it: a real process, so a nested command inherits the home the turn runs in. */
+const notre = (options: { readonly entry: string; readonly args: ReadonlyArray<string> }) => `node ${options.entry} ${options.args.join(' ')}`
 
 /** The command a `shell.run` call carries, with the home a restored installation is reopened in. */
 const inHome = (options: { readonly home: string; readonly entry: string; readonly args: ReadonlyArray<string> }) =>
-  `NOTRECODE_HOME=${options.home} ${mao(options)}`
+  `NOTRECODE_HOME=${options.home} ${notre(options)}`
 
 interface Spawned {
   readonly stdout: string
@@ -33,7 +33,7 @@ interface Spawned {
 }
 
 /** Runs `node apps/cli/src/main.ts …` as a real process: a nested `shell.run` inherits this process's environment. */
-const spawnMao = (options: {
+const spawnNotre = (options: {
   readonly root: string
   readonly args: ReadonlyArray<string>
   readonly env: Readonly<Record<string, string>>
@@ -120,7 +120,7 @@ describe('an agent recovers a scratch installation from its own backup', () => {
         assert.isFalse(yield* fs.exists(target), 'the second home starts as a directory that does not exist')
 
         // The commands the turn runs, in order: back up, read the preview (and prove it wrote nothing), apply, reopen.
-        const command = (args: ReadonlyArray<string>) => mao({ entry, args })
+        const command = (args: ReadonlyArray<string>) => notre({ entry, args })
         const turns = [
           { text: ['Backing the source home up.'], toolCalls: [{ name: 'shell_run', params: { command: command(['backup', 'create', '--out', archive]) } }] },
           {
@@ -147,7 +147,7 @@ describe('an agent recovers a scratch installation from its own backup', () => {
         const script = dirs.file('recovery.json')
         yield* fs.writeFileString(script, JSON.stringify(turns))
 
-        const ran = yield* spawnMao({
+        const ran = yield* spawnNotre({
           root,
           args: ['-p', 'Copy my thread and my setting into the second home, check the preview, then apply it', '--yes', '--output-format', 'stream-json'],
           env: {
@@ -205,21 +205,21 @@ describe('an agent recovers a scratch installation from its own backup', () => {
 
         const replace: ReadonlyArray<readonly [string, string]> = [
           [dirs.root, '<tmp>'],
-          [`node ${entry}`, 'mao'],
-          [entry, 'mao'],
+          [`node ${entry}`, 'notre'],
+          [entry, 'notre'],
           [thread, '<thread>'],
         ]
         yield* recordOutput({
           name: 'backup-recovery-dogfood',
           command:
-            'mao -p "Copy my thread and my setting into the second home, check the preview, then apply it" --yes (one turn: create, preview, restore, reopen)',
+            'notre -p "Copy my thread and my setting into the second home, check the preview, then apply it" --yes (one turn: create, preview, restore, reopen)',
           text: [
             `# the turn's tools, in order (Scripted model, no tokens spent)\n${turns
               .flatMap(turn => (turn.toolCalls ?? []).map(call => `$ ${call.params.command}`))
               .join('\n')}`,
             outputs.map(output => output.stdout).join('\n'),
-            `$ NOTRECODE_HOME=<tmp>/recovered mao threads list --json\n${recovered.stdout}`,
-            `$ NOTRECODE_HOME=<tmp>/recovered mao config get secret-stores.writeTo --json\n${kept.stdout}`,
+            `$ NOTRECODE_HOME=<tmp>/recovered notre threads list --json\n${recovered.stdout}`,
+            `$ NOTRECODE_HOME=<tmp>/recovered notre config get secret-stores.writeTo --json\n${kept.stdout}`,
           ]
             .join('\n\n')
             .replaceAll(/(sha256\s+)[0-9a-f]{64}/gu, '$1<sha256>')
@@ -230,7 +230,7 @@ describe('an agent recovers a scratch installation from its own backup', () => {
           replace,
         })
       }),
-    // One `mao -p` process whose four tools each boot a runtime on a real SQLite file, then a fifth boot to reopen.
+    // One `notre -p` process whose four tools each boot a runtime on a real SQLite file, then a fifth boot to reopen.
     180_000,
   )
 })

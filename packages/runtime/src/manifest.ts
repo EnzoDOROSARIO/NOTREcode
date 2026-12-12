@@ -86,13 +86,13 @@ export const OnboardingStep = Schema.Struct({
   /** An optional step never blocks `onboarding.status.complete`. */
   optional: Schema.optionalKey(Schema.Boolean),
   /**
-   * `false`: the plugin's own setup (Discover's Enable, `mao plugins add`, `onboarding.status { plugin }`), never the
-   * first run (`mao setup`, the setup page): the step needs something a new installation does not have yet, like a relay
+   * `false`: the plugin's own setup (Discover's Enable, `notre plugins add`, `onboarding.status { plugin }`), never the
+   * first run (`notre setup`, the setup page): the step needs something a new installation does not have yet, like a relay
    * to deploy. Default `true`.
    */
   firstRun: Schema.optionalKey(Schema.Boolean),
   /**
-   * What an unattended setup (`mao setup --yes`) does with this step: `run` its action with the prompt defaults
+   * What an unattended setup (`notre setup --yes`) does with this step: `run` its action with the prompt defaults
    * (default), or `leave` it for the user (it reads another tool's data, or widens what code may do).
    */
   unattended: Schema.optionalKey(Schema.Literals(['run', 'leave'])),
@@ -135,7 +135,7 @@ const TuiModule = Schema.String.check(
 
 /**
  * Where a command's positional arguments come from for completion: a fixed vocabulary, or the ids an exposed list
- * operation answers. It is manifest data, so `mao __complete` never loads the command's module.
+ * operation answers. It is manifest data, so `notre __complete` never loads the command's module.
  */
 const ArgumentCompletion = Schema.Union([
   Schema.Literals(['operation', 'thread', 'run', 'agent', 'shell', 'chapter', 'group']),
@@ -145,11 +145,13 @@ const ArgumentCompletion = Schema.Union([
 export const PluginCliCommand = Schema.Struct({
   path: Schema.NonEmptyArray(CommandWord),
   /**
-   * The one-letter shorthand this row also answers to (`mao t n` is `mao threads new`), declared here beside the command
+   * The one-letter shorthand this row also answers to (`notre t n` is `notre threads new`), declared here beside the command
    * and never derived from the words around it: the CLI builds the one table these declarations add up to and refuses a
    * letter two commands at one level claim (`command-aliases.ts` in the CLI).
    */
-  alias: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z]$/u, { message: 'an alias is one lower-case letter (mao t l is mao threads list)' }))),
+  alias: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^[a-z]$/u, { message: 'an alias is one lower-case letter (notre t l is notre threads list)' })),
+  ),
   summary: Schema.NonEmptyString,
   module: CliModule,
   export: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-zA-Z_$][a-zA-Z0-9_$]*$/u, { message: 'an export name is an identifier' }))),
@@ -158,7 +160,7 @@ export const PluginCliCommand = Schema.Struct({
   /**
    * The built-in entries this command's one-shot boot needs, when boot cannot derive them safely (`config set` is a
    * mutation, and only queries derive a boot set from the shipped snapshot). Declared beside the command, checked by
-   * `apps/cli/test/command-boot.test.ts` on the bundle: a value a running `mao serve` owns applies there, so a narrowed
+   * `apps/cli/test/command-boot.test.ts` on the bundle: a value a running `notre serve` owns applies there, so a narrowed
    * boot only has to serve the call itself.
    */
   boot: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
@@ -171,14 +173,14 @@ export const PluginCliCommand = Schema.Struct({
   /**
    * How this command reaches another installation, or why it cannot. `localOnly`: it stays in this process, and its help
    * lists none of `--remote`, `--remote-url`, `--server` (a command that opens the user's editor on this machine's file,
-   * say). `url`: its work always runs on a server (`mao fleet enroll` issues a token on the coordinator `mao serve` hosts),
+   * say). `url`: its work always runs on a server (`notre fleet enroll` issues a token on the coordinator `notre serve` hosts),
    * so it takes `--remote-url` and `--server` and no `--remote` (that flag places the work a call starts), and the reason
-   * says why the work cannot stay here. Omitted, it reaches the installation's running `mao serve` like every generated
+   * says why the work cannot stay here. Omitted, it reaches the installation's running `notre serve` like every generated
    * command.
    */
   remote: Schema.optionalKey(Schema.Union([Schema.Struct({ localOnly: Schema.NonEmptyString }), Schema.Struct({ url: Schema.NonEmptyString })])),
   /**
-   * One of the everyday commands `mao --help` lists: the plugin that declares the command says so here, so a plugin's
+   * One of the everyday commands `notre --help` lists: the plugin that declares the command says so here, so a plugin's
    * entry points come from its manifest and never from a list inside the CLI.
    */
   featured: Schema.optionalKey(Schema.Boolean),

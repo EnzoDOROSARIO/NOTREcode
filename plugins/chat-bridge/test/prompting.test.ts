@@ -218,7 +218,7 @@ describe('prompting from chat', () => {
         assert.deepStrictEqual(known.prompting, { who: 'the Discord bot’s owner', hint: null })
         const unknown = yield* session({ ...options, owners: [] }, ({ kernel }) => kernel.invoke(chatBridgeStatus, {}))
         assert.strictEqual(unknown.prompting.who, 'nobody yet')
-        assert.include(unknown.prompting.hint ?? '', 'mao config set chat-bridge.prompters')
+        assert.include(unknown.prompting.hint ?? '', 'notre config set chat-bridge.prompters')
         const listed = yield* session({ ...options, prompters: ['123456789'] }, ({ kernel }) => kernel.invoke(chatBridgeStatus, {}))
         assert.deepStrictEqual(listed.prompting, { who: '1 listed Discord account (chat-bridge.prompters)', hint: null })
       }),
@@ -234,7 +234,7 @@ describe('prompting from chat', () => {
           yield* chat.say(message({ id: 'fails', author: owner, text: 'answer me' }))
           const note = yield* chat.nextPost
           assert.strictEqual(note.place, 'place-1')
-          assert.match(note.text, /^The turn failed\. `mao runs show [0-9a-f]{8}` says why; reply here to try again\.$/u)
+          assert.match(note.text, /^The turn failed\. `notre runs show [0-9a-f]{8}` says why; reply here to try again\.$/u)
         }),
       ),
     timeout,

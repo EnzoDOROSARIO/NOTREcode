@@ -26,7 +26,7 @@ describe('compute-docker arguments', () => {
       '--memory',
       '512m',
       'ghcr.io/me/worker:1',
-      'mao',
+      'notre',
       'worker',
       'join',
       'ws://host.docker.internal:7341',

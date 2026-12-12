@@ -238,7 +238,7 @@ const makePresence = (options: {
       if (scoped !== undefined) return scoped
       return yield* new PresenceInputInvalid({
         message: 'no thread given',
-        hint: 'Pass the thread id (`mao presence list <thread>`); only a call made inside a thread defaults to it.',
+        hint: 'Pass the thread id (`notre presence list <thread>`); only a call made inside a thread defaults to it.',
       })
     })
 
@@ -258,7 +258,7 @@ const makePresence = (options: {
               new PresenceDenied({
                 thread,
                 reason: error.reason,
-                hint: 'Ask someone who can share the thread to grant you read access (`mao threads share <thread> --with <you>`).',
+                hint: 'Ask someone who can share the thread to grant you read access (`notre threads share <thread> --with <you>`).',
               }),
             )
           return Effect.succeed(!(error._tag === 'ResolutionError' && error.kind === 'UnknownOperation'))

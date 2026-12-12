@@ -7,17 +7,17 @@ through every step a real plugin needs. Every code block below is a file of [`he
 [`docs/test/hello-plugin.system.test.ts`](../test/hello-plugin.system.test.ts) build and run exactly those files, so
 this page cannot drift from working code.
 
-| Step                                                   | You write                              | NOTREcode gives you                                     |
-| ------------------------------------------------------ | -------------------------------------- | ------------------------------------------------------- |
-| [1. Manifest](#1-manifest)                             | `maocode.plugin.json`                  | install, enable, configure, revert, onboarding          |
-| [2. Contracts](#2-contracts)                           | `defineOperation` with Effect Schemas  | typed calls, JSON Schema, validation on every channel   |
-| [3. Implementation](#3-implementation)                 | `definePlugin` + `contribute(op).impl` | hot reload, explain, guards and decorators from others  |
-| [4. Exposure and rendering](#4-exposure-and-rendering) | one `exposeTools` entry per operation  | agent tool, MCP tool, `mao` command, web palette action |
-| [5. Configuration](#5-configuration)                   | a config Schema                        | `mao plugins configure`, forms, validation, export      |
-| [6. Permissions and grants](#6-permissions-and-grants) | `capabilities.access`                  | an isolated `node --permission` child with exactly that |
-| [7. Tests](#7-tests)                                   | `runConformance` + behaviour tests     | the checks every built-in passes                        |
-| [8. Run it](#8-run-it)                                 | nothing                                | `mao hello greet Ada`, MCP, the SDK                     |
-| [9. Package and share](#9-package-and-share)           | a git repo, npm package or pack        | lockfile with content hashes, packs                     |
+| Step                                                   | You write                              | NOTREcode gives you                                       |
+| ------------------------------------------------------ | -------------------------------------- | --------------------------------------------------------- |
+| [1. Manifest](#1-manifest)                             | `maocode.plugin.json`                  | install, enable, configure, revert, onboarding            |
+| [2. Contracts](#2-contracts)                           | `defineOperation` with Effect Schemas  | typed calls, JSON Schema, validation on every channel     |
+| [3. Implementation](#3-implementation)                 | `definePlugin` + `contribute(op).impl` | hot reload, explain, guards and decorators from others    |
+| [4. Exposure and rendering](#4-exposure-and-rendering) | one `exposeTools` entry per operation  | agent tool, MCP tool, `notre` command, web palette action |
+| [5. Configuration](#5-configuration)                   | a config Schema                        | `notre plugins configure`, forms, validation, export      |
+| [6. Permissions and grants](#6-permissions-and-grants) | `capabilities.access`                  | an isolated `node --permission` child with exactly that   |
+| [7. Tests](#7-tests)                                   | `runConformance` + behaviour tests     | the checks every built-in passes                          |
+| [8. Run it](#8-run-it)                                 | nothing                                | `notre hello greet Ada`, MCP, the SDK                     |
+| [9. Package and share](#9-package-and-share)           | a git repo, npm package or pack        | lockfile with content hashes, packs                       |
 
 Read [PRINCIPLES.md](../../PRINCIPLES.md) once: the rules below follow from it.
 
@@ -29,7 +29,7 @@ Read [PRINCIPLES.md](../../PRINCIPLES.md) once: the rules below follow from it.
 
 <!-- include: hello-plugin/maocode.plugin.json -->
 
-1. `id` is lower-case and becomes the first segment of every operation (`hello.*`) and the `mao hello …` command group.
+1. `id` is lower-case and becomes the first segment of every operation (`hello.*`) and the `notre hello …` command group.
    A third-party plugin generates commands only under its own group.
 2. `entry` is the module whose default export is the plugin; `config` names the export holding its config Schema.
 3. `capabilities.operations` lists what it serves; `requires.plugins` and `requires.operations` what it needs (the manager refuses to enable it without them, with the command that fixes each), and `requires.maocode` pins the plugin API it is written against (`pluginApiVersion`). A dependency may pin a range (`{ "id": "hello-dependency", "version": "^1.2" }`), and `requires.resources` asks for binaries on the `PATH`, environment variables and `memoryMb`; one `PluginRequirementsMissing` reports every unmet item with its `fix` before anything is written. Ranges are an npm subset (`1.2.3`, `1.2`, `^1.2`, `~1.2`, `>=1 <2`, `^1 || ^2`), no hyphen ranges. `placement` (`local` default) is recorded and shown; a non-local one runs locally with a diagnostic until a loader exists.
@@ -54,11 +54,11 @@ description and Effect Schemas for input, output and error, so it serializes acr
 
 The rules every contract follows (each is a conformance check, see [step 7](#7-tests)):
 
-1. **The description is the documentation.** Agents choose tools by it; `mao --help`, MCP and the
+1. **The description is the documentation.** Agents choose tools by it; `notre --help`, MCP and the
    [operations reference](../reference/operations.md) print it.
 2. **A write says when it runs.** A mutation's description ends with "Runs only when the user asked." so an agent
    never calls it unasked.
-3. **A destructive operation takes an explicit opt-in** with no default: `confirm: Schema.Literal(true)`. `mao` sets it
+3. **A destructive operation takes an explicit opt-in** with no default: `confirm: Schema.Literal(true)`. `notre` sets it
    with `--yes` (or asks on a terminal), MCP clients show a warning.
 4. **Every error carries a `hint`**: what to change or run next. `NotMet` names the command that fixes it.
 5. **Schemas serialize.** Use `Struct`, `Literals`, `Array`, `Date`, `Uint8Array`…; a bare `Schema.declare` has no JSON
@@ -83,7 +83,7 @@ transform or watch any operation, yours or another plugin's ([kernel README](../
 ## 4. Exposure and rendering
 
 `exposeTools` is the one declaration that puts an operation on every channel (golden rule 3): an agent tool, an MCP
-tool on the built-in server, a generated `mao` command with flags from its Schema and completions, and a web palette
+tool on the built-in server, a generated `notre` command with flags from its Schema and completions, and a web palette
 action. An operation you keep local still gets classified, with the reason:
 `{ _tag: 'Internal', operation, reason }`. An operation only your own views call (a panel's live feed, a stream it
 plays) is `{ _tag: 'View', operation, reason }`: `tools.ids` lists it under `views` so it is discoverable, it is never
@@ -95,7 +95,7 @@ Each `Tool` entry may carry ([plugins/mcp/README.md](../../plugins/mcp/README.md
 1. `destructive: true` — marks it for every channel; the CLI asks before running it.
 2. `render` — how the CLI, the TUI and the palette print the result: `{ _tag: 'Text', lines: ['{text}'] }` templates
    with formats (`{met|join:, }`), or a `Table`.
-3. `cli` — the command's spelling: `positional: ['name']` makes it `mao hello greet Ada` instead of `--name Ada`.
+3. `cli` — the command's spelling: `positional: ['name']` makes it `notre hello greet Ada` instead of `--name Ada`.
 
 ## 4b. User interface: panels and slots
 
@@ -207,7 +207,7 @@ export default definePlugin({
    none — and the page mounts it as an island: one per panel instance or slot item, each with its own model, and each
    event typed where it crosses. An event of `{ _tag: 'OpenPanel', kind, params }` opens a panel, which is how the page's
    own islands move the user between panels. Style with the design tokens as CSS variables in `.style({...})` —
-   `'var(--mao-color-fg)'`, `'var(--mao-font-mono, ui-monospace, monospace)'` — so the module follows the page's theme
+   `'var(--notre-color-fg)'`, `'var(--notre-font-mono, ui-monospace, monospace)'` — so the module follows the page's theme
    instead of hard-coding a colour:
 
    ```js
@@ -235,9 +235,9 @@ export default definePlugin({
              padding: '16px',
              border: '0',
              resize: 'none',
-             background: 'var(--mao-color-bg)',
-             color: 'var(--mao-color-fg)',
-             font: '14px/1.6 var(--mao-font-mono, ui-monospace, monospace)',
+             background: 'var(--notre-color-bg)',
+             color: 'var(--notre-color-fg)',
+             font: '14px/1.6 var(--notre-font-mono, ui-monospace, monospace)',
              outline: 'none',
            }),
      })
@@ -253,22 +253,22 @@ A default export that throws, or returns anything but `{ component, events }`, i
 panel names the plugin and the module, points here and keeps the module's own error as the cause.
 
 4. **An isolated plugin** cannot run code in the page: it ships a `Frame` (`{ _tag: 'Frame', path: 'ui/settings.html' }`),
-   a sandboxed iframe that reaches the kernel only through `postMessage` (`mao.invoke` → `mao.result`; it gets its input
-   as `mao.init`, and may ask for it again with `mao.ready`), for the operations its plugin serves plus the cross-plugin
+   a sandboxed iframe that reaches the kernel only through `postMessage` (`notre.invoke` → `notre.result`; it gets its input
+   as `notre.init`, and may ask for it again with `notre.ready`), for the operations its plugin serves plus the cross-plugin
    reads its manifest declares it calls (`capabilities.access.operations`). It asks a person a question with
-   `mao.ask { id, request }` and gets `mao.answer { id, decision }` (or `{ id, error: { _tag, message, hint } }`); a question
+   `notre.ask { id, request }` and gets `notre.answer { id, decision }` (or `{ id, error: { _tag, message, hint } }`); a question
    needs no grant, runs nothing, and is asked in the frame's own plugin name. It opens another panel with
-   `mao.open { kind, params, beside? }` (a plugin's page is `{ kind: 'plugin', params: { plugin: 'usage' } }`), as an
+   `notre.open { kind, params, beside? }` (a plugin's page is `{ kind: 'plugin', params: { plugin: 'usage' } }`), as an
    island's `OpenPanel` does; opening is the only page action a frame takes.
-5. **A frame gets the app's tokens.** It cannot read the page's stylesheet, so `mao.init` also carries
-   `theme: { scheme: 'light' | 'dark', tokens: { '--mao-color-fg': '#171717', … } }`: every `--mao-*` variable of the
+5. **A frame gets the app's tokens.** It cannot read the page's stylesheet, so `notre.init` also carries
+   `theme: { scheme: 'light' | 'dark', tokens: { '--notre-color-fg': '#171717', … } }`: every `--notre-*` variable of the
    styling contract ([apps/web README](../../apps/web/README.md#styling-a-plugin-view)) as it resolves in the page right
-   now. When the user's scheme flips, the page sends `{ type: 'mao.theme', theme }` with the new values. Set them on your
+   now. When the user's scheme flips, the page sends `{ type: 'notre.theme', theme }` with the new values. Set them on your
    root and write your CSS against the variables, with fallbacks so the page still draws on its own:
 
 ```js
 addEventListener('message', ({ data }) => {
-  if (data?.type !== 'mao.init' && data?.type !== 'mao.theme') return
+  if (data?.type !== 'notre.init' && data?.type !== 'notre.theme') return
   for (const [name, value] of Object.entries(data.theme.tokens)) document.documentElement.style.setProperty(name, value)
   document.documentElement.style.colorScheme = data.theme.scheme
 })
@@ -276,13 +276,13 @@ addEventListener('message', ({ data }) => {
 
 ```css
 body {
-  font-family: var(--mao-font-sans, system-ui);
-  color: var(--mao-color-fg, CanvasText);
+  font-family: var(--notre-font-sans, system-ui);
+  color: var(--notre-color-fg, CanvasText);
   background: transparent;
 }
 button {
-  border-radius: var(--mao-radius-md, 8px);
-  border: 1px solid var(--mao-color-border-strong, GrayText);
+  border-radius: var(--notre-radius-md, 8px);
+  border: 1px solid var(--notre-color-border-strong, GrayText);
 }
 ```
 
@@ -333,7 +333,7 @@ The members settings tab (`plugins/members/ui/scenes.ts`) is the worked example.
 13. **A status item needs no code**: a `StatusItem` names a query (`operation`, `input`, a dotted `field`, a `watch`
     subscription), the `label` templates its answer fills (`{count}`, the count `field` reads; `{path}`, a field of the
     answer; the first template that fills wins) and the page command a press runs. The web status bar, the TUI status
-    line and `mao status` all draw it from that one declaration; while `field` counts zero, or the query fails, it draws
+    line and `notre status` all draw it from that one declaration; while `field` counts zero, or the query fails, it draws
     nothing.
 
 Try it in the dev app: `NOTRECODE_WEB_PLUGINS=docs/guide/hello-panel/src/plugin.ts pnpm --filter @maocode/web run dev`
@@ -350,7 +350,7 @@ service, so the operation is the gate: hand out a short-lived token from an auth
 stream; `authorization: 'plugin-link'` says it does, and a declaration without it is refused (401) before the
 operation runs. Only passive media types are served (audio, video, raster images, text, JSON, bytes, MJPEG; never HTML,
 SVG or a script, 415), with `X-Content-Type-Options: nosniff`, and a path segment that is malformed (`%ZZ`) or decodes to
-`.`, `..`, `/` or `\` is refused (400). `mao ops run http.streams` lists what is served.
+`.`, `..`, `/` or `\` is refused (400). `notre ops run http.streams` lists what is served.
 
 ## 5. Configuration
 
@@ -360,8 +360,8 @@ Schema (forms in the web UI are generated from it) and exported with the rest of
 value. `Effect.serviceOption` keeps the plugin usable in a bare kernel (a test) with its defaults.
 
 ```sh
-mao plugins configure hello '{"greeting":"Hi"}'
-mao plugins info hello        # the config it runs with and where each value came from
+notre plugins configure hello '{"greeting":"Hi"}'
+notre plugins info hello        # the config it runs with and where each value came from
 ```
 
 ## 6. Permissions and grants
@@ -381,7 +381,7 @@ nothing, so it runs with an empty grant. A plugin that does more asks for it in 
 ```
 
 Each entry becomes a grant token (`fs.read:<path>`, `net`, `secret:GITHUB`, `operation:threads.list`).
-`mao plugins install` lists the missing tokens and asks; `--grant <token>` passes them, `--grant trusted` runs the
+`notre plugins install` lists the missing tokens and asks; `--grant <token>` passes them, `--grant trusted` runs the
 plugin in-process. The grant is part of the plugin's recorded version, so `plugins.revert` restores the previous one
 ([plugin-manager grants](../../plugins/plugin-manager/README.md#grants)). Credentials are always references
 (`secret:ALIAS`), resolved host-side.
@@ -404,30 +404,30 @@ runtime, isolated, then calls and configures it — and runs the `isolated-grant
 ## 8. Run it
 
 While developing, install the directory; the manager copies it into a content-addressed directory, locks its hash and
-loads it live. Re-run `mao plugins update hello` after an edit (or keep a `*.plugin.ts` file under
+loads it live. Re-run `notre plugins update hello` after an edit (or keep a `*.plugin.ts` file under
 `~/.notrecode/plugins/` for hot reload on save).
 
 ```sh
-mao plugins install ./hello-plugin
-mao hello greet Ada                  # Hello Ada         (the render spec)
-mao hello greet Ada --shout --json   # {"text":"HELLO ADA!"}
-mao hello meet Ada
-mao hello forget Ada                 # asks first: destructive (--yes in scripts)
-mao tools                            # hello.* among the tools agents and MCP clients see
+notre plugins install ./hello-plugin
+notre hello greet Ada                  # Hello Ada         (the render spec)
+notre hello greet Ada --shout --json   # {"text":"HELLO ADA!"}
+notre hello meet Ada
+notre hello forget Ada                 # asks first: destructive (--yes in scripts)
+notre tools                            # hello.* among the tools agents and MCP clients see
 ```
 
-The same operations are MCP tools (`mao mcp serve`), palette actions in the web UI and calls in the SDK. Type them in
+The same operations are MCP tools (`notre mcp serve`), palette actions in the web UI and calls in the SDK. Type them in
 your own project with `pnpm run sdk:gen --home ~/.notrecode --only 'hello.*' --augment --out src/maocode-operations.ts`
 ([packages/sdk](../../packages/sdk/README.md#typed-access-to-every-exposed-operation-pnpm-run-sdkgen)).
 
 ## 9. Package and share
 
-`plugins.install` (`mao plugins add`) takes a directory (`./plugin`), a git URL (`github:me/maocode-plugin-hello#v1`,
+`plugins.install` (`notre plugins add`) takes a directory (`./plugin`), a git URL (`github:me/maocode-plugin-hello#v1`,
 any `….git`, with `path` for a subdirectory), a tarball URL (`https://…/plugin.tgz`, e.g. a release asset or an R2
 object) or an npm package (`name`, `@scope/name`, `npm:<spec>`). The quickest way to share one is GitHub:
-`mao plugins publish` checks the manifest, the GitHub remote, a clean tree and the `v<version>` tag, `--push` pushes
+`notre plugins publish` checks the manifest, the GitHub remote, a clean tree and the `v<version>` tag, `--push` pushes
 the tag, and it prints the line others run. `plugins.lock.json` records what it resolved to and a `sha256` over every file, so
-`mao plugins sync` reproduces the same plugins elsewhere and refuses changed content.
+`notre plugins sync` reproduces the same plugins elsewhere and refuses changed content.
 
 A **pack** shares a whole setup in one step — plugins (with config and grant), agents, skills, triggers, MCP servers and
 prompts — and `packs.remove` undoes exactly what it applied ([plugin-manager packs](../../plugins/plugin-manager/README.md#packs)):
@@ -443,8 +443,8 @@ prompts — and `packs.remove` undoes exactly what it applied ([plugin-manager p
 ```
 
 ```sh
-mao packs preview ./hello-pack       # every item and what it would do; changes nothing
-mao packs install ./hello-pack --yes
+notre packs preview ./hello-pack       # every item and what it would do; changes nothing
+notre packs install ./hello-pack --yes
 ```
 
 ## Checklist

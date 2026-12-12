@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Schema } from 'effect'
 import { Created, drawn, jjIdentity, makeProject, panelsOf, pluginsOffByDefault, stateOf } from './all-kinds-session.ts'
 import { behindCheckout } from './checkout-fixture.ts'
-import { maoCli, openSession, platform, seeAttached, seeText, type Viewport, webmcpBrowser } from './dev-session.ts'
+import { notreCli, openSession, platform, seeAttached, seeText, type Viewport, webmcpBrowser } from './dev-session.ts'
 import { pairedTools } from './paired-page.ts'
 
 /**
@@ -58,8 +58,8 @@ describe('web: every panel kind', () => {
             env: { NOTRECODE_WEB_ENABLE: [...off, 'federation'].join(','), ...jjIdentity },
           })
           // Update maocode and the fork card read a fixture three revisions behind, not this repository's own state.
-          yield* maoCli(home, ['plugins', 'configure', 'plugin-manager', JSON.stringify({ updates: { checkout } })])
-          yield* maoCli(home, ['config', 'set', 'fork-sync.checkout', checkout])
+          yield* notreCli(home, ['plugins', 'configure', 'plugin-manager', JSON.stringify({ updates: { checkout } })])
+          yield* notreCli(home, ['config', 'set', 'fork-sync.checkout', checkout])
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/panels`, { recursive: true })
           const failures: Array<string> = []

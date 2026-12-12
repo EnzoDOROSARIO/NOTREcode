@@ -86,7 +86,7 @@ const followUpSite = Effect.gen(function* () {
   return { baseUrl, calls, delivered }
 })
 
-/** One `/mao <subcommand>` invocation as Discord sends it: the group name, the subcommand, and the prompt it carries. */
+/** One `/notre <subcommand>` invocation as Discord sends it: the group name, the subcommand, and the prompt it carries. */
 const commandBody = (input: { readonly subcommand: string; readonly prompt?: string; readonly actor?: string }) =>
   JSON.stringify({
     id: 'interaction-1',
@@ -97,7 +97,7 @@ const commandBody = (input: { readonly subcommand: string; readonly prompt?: str
     channel_id: 'channel-1',
     member: { user: { id: input.actor ?? 'discord-alice' } },
     data: {
-      name: 'mao',
+      name: 'notre',
       options: [{ name: input.subcommand, type: 1, options: input.prompt === undefined ? [] : [{ name: 'prompt', type: 3, value: input.prompt }] }],
     },
   })
@@ -238,7 +238,7 @@ describe('discord interactions route', () => {
     }).pipe(Effect.provide(platform)),
   )
 
-  live('`/mao ask` defers inside the three seconds and answers as one follow-up in that thread', () =>
+  live('`/notre ask` defers inside the three seconds and answers as one follow-up in that thread', () =>
     Effect.gen(function* () {
       const { privateKey } = yield* Signature.Signature.pipe(Effect.flatMap(signature => signature.generateKeyPair(Signature.ed25519)))
       const site = yield* followUpSite
@@ -265,7 +265,7 @@ describe('discord interactions route', () => {
     }).pipe(Effect.provide(platform)),
   )
 
-  live('`/mao status` defers privately, so its answer is only the asker’s', () =>
+  live('`/notre status` defers privately, so its answer is only the asker’s', () =>
     Effect.gen(function* () {
       const { privateKey } = yield* Signature.Signature.pipe(Effect.flatMap(signature => signature.generateKeyPair(Signature.ed25519)))
       const site = yield* followUpSite
@@ -291,7 +291,7 @@ describe('discord interactions route', () => {
     Effect.gen(function* () {
       const { privateKey } = yield* Signature.Signature.pipe(Effect.flatMap(signature => signature.generateKeyPair(Signature.ed25519)))
       const site = yield* followUpSite
-      const chat = chatFixture({ refuse: { message: 'No binding is this thread', hint: 'Run `mao chat bindings` on the installation' } })
+      const chat = chatFixture({ refuse: { message: 'No binding is this thread', hint: 'Run `notre chat bindings` on the installation' } })
       const options = {
         publicKey: Hex.encode(yield* Signature.toBytes(yield* publicKeyOf(privateKey))),
         applicationId,
@@ -302,13 +302,13 @@ describe('discord interactions route', () => {
       yield* handleInteraction(options, yield* sign(privateKey, commandBody({ subcommand: 'subscribe' })))
       yield* Deferred.await(site.delivered)
       assert.deepStrictEqual(site.calls[0]?.body, {
-        content: 'No binding is this thread\nRun `mao chat bindings` on the installation',
+        content: 'No binding is this thread\nRun `notre chat bindings` on the installation',
         flags: 64,
       })
 
       const unknown = yield* handleInteraction(options, yield* sign(privateKey, commandBody({ subcommand: 'dance' })))
       assert.strictEqual(replyOf(unknown).type, 4)
-      assert.include(textOf(unknown), '/mao ask, /mao subscribe, /mao unsubscribe, /mao status, /mao link')
+      assert.include(textOf(unknown), '/notre ask, /notre subscribe, /notre unsubscribe, /notre status, /notre link')
       assert.deepStrictEqual(chat.commands, [{ command: 'subscribe', actor: 'discord-alice', place: { installation, guild: 'guild-1', channel: 'channel-1' } }])
     }).pipe(Effect.provide(platform)),
   )

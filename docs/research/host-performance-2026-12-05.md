@@ -57,6 +57,6 @@ remote host so the fleet view can reuse it. Built with the `replicate-best` skil
 
 1. Attribution by **owner** (golden rule 13): every process maocode started names the server, the supervisor record
    (and its thread), a harness CLI, a test run or a worker, so "what is maocode doing to my machine" is one sum.
-2. The same reading on every channel (agent tool, MCP, `mao host metrics`, palette) and for a paired host, so the fleet
+2. The same reading on every channel (agent tool, MCP, `notre host metrics`, palette) and for a paired host, so the fleet
    view reuses it instead of a second sampler.
 3. Kill only what maocode owns: a dashboard that can end any process of the user's machine is not an agent tool.

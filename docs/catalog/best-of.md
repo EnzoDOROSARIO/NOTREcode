@@ -6,10 +6,10 @@ One task, N attempts: each attempt gets its own thread and its own JJ workspace 
 
 ## Use cases
 
-1. **Two models, one task**: `mao best-of start --task "Fix the flaky parser test" --candidates '{"label":"fast","model":"…"},{"label":"careful","model":"…"}'` runs both attempts in their own workspaces off one base, so the diffs are comparable.
-2. **Decide with evidence, not vibes**: `mao best-of compare <batch>` prints each attempt's files changed, its `checks.done` verdict and its recorded cost and tokens, then the ranking and why.
-3. **Keep one, drop the rest safely**: `mao best-of discard <batch> --keep 0 --confirm` removes the other attempts' workspaces, and refuses any workspace still holding a change nothing else keeps.
-4. **Stop a fan-out**: `mao best-of cancel <batch>` cancels every attempt's run and records the cancellation; the threads, runs and evidence stay readable.
+1. **Two models, one task**: `notre best-of start --task "Fix the flaky parser test" --candidates '{"label":"fast","model":"…"},{"label":"careful","model":"…"}'` runs both attempts in their own workspaces off one base, so the diffs are comparable.
+2. **Decide with evidence, not vibes**: `notre best-of compare <batch>` prints each attempt's files changed, its `checks.done` verdict and its recorded cost and tokens, then the ranking and why.
+3. **Keep one, drop the rest safely**: `notre best-of discard <batch> --keep 0 --confirm` removes the other attempts' workspaces, and refuses any workspace still holding a change nothing else keeps.
+4. **Stop a fan-out**: `notre best-of cancel <batch>` cancels every attempt's run and records the cancellation; the threads, runs and evidence stay readable.
 
 ## Key settings
 

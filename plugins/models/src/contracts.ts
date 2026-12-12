@@ -117,7 +117,7 @@ export type AccountSet = typeof AccountSet.Type
 export const AccountChoice = Schema.Union([Schema.String.check(Schema.isNonEmpty()), AccountSet])
 export type AccountChoice = typeof AccountChoice.Type
 
-/** One way to reach a model: its id and who pays for it (`mao accounts list`). */
+/** One way to reach a model: its id and who pays for it (`notre accounts list`). */
 export const ModelRoute = Schema.Struct({
   model: ModelId,
   account: Schema.optionalKey(AccountChoice),
@@ -395,7 +395,7 @@ export const ModelRecommendation = Schema.Struct({
    * One sentence per signed-in subscription that answers a turn through its official CLI
    * (`codex-default (codex) answers via the Codex CLI`), filled by an account plugin. `recommended` names a model and
    * stays `null` on a subscription-only installation, so a screen that prints only it would say nothing answers while
-   * `mao -p` answers: this is the fact those screens read instead, as data, rather than repeating the sentence.
+   * `notre -p` answers: this is the fact those screens read instead, as data, rather than repeating the sentence.
    */
   answering: Schema.optionalKey(Schema.Array(Schema.String)),
   /**
@@ -477,5 +477,5 @@ export const modelsCatalogRefresh = defineOperation({
   error: CatalogRefreshFailed,
 })
 
-/** The model operations a CLI may call, in one list: what `mao ops list` shows for this plugin. */
+/** The model operations a CLI may call, in one list: what `notre ops list` shows for this plugin. */
 export const operations = [modelsList, modelsListRender, modelsInvoke] as const

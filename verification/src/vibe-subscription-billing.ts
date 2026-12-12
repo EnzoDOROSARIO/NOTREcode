@@ -9,7 +9,7 @@ import { Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
  * procedure has to contain before it counts as a measurement.
  *
  * The procedure ([bench/vibe-billing/README.md](../../bench/vibe-billing/README.md)) drives one short text-only turn
- * through maocode's already shipped forced-OIDC path (`mao -p 'Reply only OK; do not use tools' --agent vibe`), and
+ * through maocode's already shipped forced-OIDC path (`notre -p 'Reply only OK; do not use tools' --agent vibe`), and
  * reads both buckets from `accounts.quota` or the official console before and after. `readMistralBilling`
  * (`plugins/ai-accounts/src/mistral-billing.ts`) is what names the two windows: `api-credit` and `vibe-studio`. The read
  * may use a separate explicit API account; the Vibe process never inherits it, and nothing here reads a key.
@@ -177,7 +177,7 @@ export class VibeBilling {
     if (!consent.textOnly)
       return failed(
         'the measured turn was not text-only, so tool calls or sub-agents could explain the growth',
-        "rerun one prompt that cannot call tools (`mao -p 'Reply only OK; do not use tools' --agent vibe`) and record consent.textOnly: true.",
+        "rerun one prompt that cannot call tools (`notre -p 'Reply only OK; do not use tools' --agent vibe`) and record consent.textOnly: true.",
       )
     if (!turn.ran)
       return inconclusive(
@@ -197,17 +197,17 @@ export class VibeBilling {
     if (!source.sameAccount)
       return failed(
         'the two reads did not come from the same account and organization, so one counter cannot be subtracted from the other',
-        'read both samples from one account (the same `mao accounts quota --json` account, or one console organization) and record source.sameAccount: true.',
+        'read both samples from one account (the same `notre accounts quota --json` account, or one console organization) and record source.sameAccount: true.',
       )
     if (!before.apiCredit.available)
       return inconclusive(
         'the first read did not offer the API credit bucket, so the bucket that must stay still was never sampled',
-        'read API credit from an explicit api-kind account (`mao accounts quota --json`) or from the console, then record before.apiCredit.available: true.',
+        'read API credit from an explicit api-kind account (`notre accounts quota --json`) or from the console, then record before.apiCredit.available: true.',
       )
     if (!after.apiCredit.available)
       return inconclusive(
         'the second read did not offer the API credit bucket, so the bucket that must stay still was never sampled',
-        'read API credit from an explicit api-kind account (`mao accounts quota --json`) or from the console, then record after.apiCredit.available: true.',
+        'read API credit from an explicit api-kind account (`notre accounts quota --json`) or from the console, then record after.apiCredit.available: true.',
       )
     if (!before.vibeStudio.available)
       return inconclusive(

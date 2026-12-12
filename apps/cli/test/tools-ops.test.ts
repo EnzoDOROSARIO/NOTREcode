@@ -9,7 +9,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 /** An unknown id is a typo until proven otherwise: the command names the ids it probably meant. */
 describe('unknown operation ids guide the caller', () => {
   live(
-    '`mao ops run` suggests the closest operation ids',
+    '`notre ops run` suggests the closest operation ids',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -24,7 +24,7 @@ describe('unknown operation ids guide the caller', () => {
   )
 
   live(
-    '`mao tool` suggests the closest exposed tool ids',
+    '`notre tool` suggests the closest exposed tool ids',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch

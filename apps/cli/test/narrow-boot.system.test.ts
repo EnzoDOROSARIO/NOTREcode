@@ -30,15 +30,15 @@ describe('narrowed query boot from the bundle', () => {
           yield* fs.makeDirectory(home)
           yield* fs.makeDirectory(work)
           const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: work, NOTRECODE_SHARED_SERVER: 'off' }
-          const mao = (args: ReadonlyArray<string>, extra: Record<string, string> = {}) =>
-            Effect.tap(node([path.join(dist, 'mao.mjs'), ...args], { cwd: work, env: { ...env, ...extra } }), ran =>
-              Effect.sync(() => assert.strictEqual(ran.exitCode, 0, `mao ${args.join(' ')}: ${ran.stderr}`)),
+          const notre = (args: ReadonlyArray<string>, extra: Record<string, string> = {}) =>
+            Effect.tap(node([path.join(dist, 'notre.mjs'), ...args], { cwd: work, env: { ...env, ...extra } }), ran =>
+              Effect.sync(() => assert.strictEqual(ran.exitCode, 0, `notre ${args.join(' ')}: ${ran.stderr}`)),
             )
           /** The chunk names one run loaded, read from its V8 coverage. */
           const loadedBy = (args: ReadonlyArray<string>) =>
             Effect.gen(function* () {
               const coverage = yield* fs.makeTempDirectoryScoped({ directory: scratch, prefix: 'coverage-' })
-              const ran = yield* mao(args, { NODE_V8_COVERAGE: coverage })
+              const ran = yield* notre(args, { NODE_V8_COVERAGE: coverage })
               const files = yield* fs.readDirectory(coverage)
               const reports = yield* Effect.forEach(files, file =>
                 Effect.flatMap(fs.readFileString(path.join(coverage, file)), Schema.decodeUnknownEffect(Coverage)),
@@ -77,7 +77,7 @@ describe('narrowed query boot from the bundle', () => {
           const created = yield* loadedBy(['threads', 'new', 'Narrowed boot', '--json'])
           assert.isTrue(created.chunks.has(participants), 'a write boots every built-in')
 
-          yield* mao(['ops', 'exposed', '--refresh'])
+          yield* notre(['ops', 'exposed', '--refresh'])
           const manifestFile = path.join(manifests, (yield* fs.readDirectory(manifests))[0] ?? '')
           const manifestBefore = yield* fs.readFileString(manifestFile)
           const listed = yield* loadedBy(['threads', 'list'])
@@ -124,7 +124,7 @@ describe('narrowed query boot from the bundle', () => {
           // A hand-written query derives its boot set from the operations its command-table row names: the same sources,
           // booting every built-in, answer it identically, and the trace counts the plugins each boot set up.
           const traced = { ...env, NOTRECODE_BOOT_TRACE: '1' }
-          const derived = yield* mao(['config', 'get', '--json'], { NOTRECODE_BOOT_TRACE: '1' })
+          const derived = yield* notre(['config', 'get', '--json'], { NOTRECODE_BOOT_TRACE: '1' })
           const full = yield* node([path.join(project, 'apps/cli/src/main.ts'), 'config', 'get', '--json'], { cwd: work, env: traced })
           assert.strictEqual(full.exitCode, 0, full.stderr)
           assert.strictEqual(derived.stdout, full.stdout, 'a derived boot answers like the full one')

@@ -273,7 +273,7 @@ describe('compute', () => {
         const kernel = yield* boot({ dir, coordinator: yield* coordinator, extra: [observer(seen), broken] })
         const error = yield* Effect.flip(kernel.invoke(computeProvision, { provider: 'local', machineId: 'm5' }))
         assert.strictEqual(error._tag, 'ComputeFailure')
-        assert.include(error._tag === 'ComputeFailure' ? error.hint : '', 'mao runs timeline compute-provision-m5')
+        assert.include(error._tag === 'ComputeFailure' ? error.hint : '', 'notre runs timeline compute-provision-m5')
         const machine = yield* kernel.invoke(computeGet, { machineId: 'm5' })
         assert.strictEqual(machine.state, 'failed')
         assert.include(machine.reason ?? '', 'the image has no worker')

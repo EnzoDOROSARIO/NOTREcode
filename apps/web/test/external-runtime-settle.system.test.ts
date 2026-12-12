@@ -7,7 +7,7 @@ import { openFolds } from './fixtures/folds.ts'
 /**
  * A thread whose turn runs on an external CLI, in a real browser (VISION §10.55): the `claude-code` runtime spawns the
  * agent-runtimes fixture through an executable `claude` first on `PATH`, so the reply text is the fixture's, never a real
- * provider CLI's. The turn is started over the page's own transport (`/invoke/agent.run`), the way `mao` and a project
+ * provider CLI's. The turn is started over the page's own transport (`/invoke/agent.run`), the way `notre` and a project
  * file start one, and the page must settle: the reply appears in the timeline and the composer's right seat is Send
  * again, at 1280 and at 390 px, while `runs.get` reports the run completed.
  *

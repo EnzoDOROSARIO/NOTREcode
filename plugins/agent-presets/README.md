@@ -57,7 +57,7 @@ The eight built-ins are defaults, not the list. `list` marks each preset `active
    choice — the pickers, `set` — while a thread bound to it fails closed with `is disabled` and the command that shows it.
 3. The Agents panel's **Tool presets** tab is the UI: the list with its Built in / Edited / Hidden chip, New preset,
    Duplicate, edit (name, description, the tools it keeps and the tools it never has), Reset and Delete for a copy, Hide and
-   Enable for any. It calls the same operations as `mao presets …`, agents and MCP.
+   Enable for any. It calls the same operations as `notre presets …`, agents and MCP.
 
 ## Where presets come from (resolution order)
 
@@ -65,7 +65,7 @@ Strongest first; the first layer that defines an id wins **whole** (no field mer
 nobody wrote), and `list`/`show` report the layers it shadows:
 
 1. **Home**: `<home>/agents/<id>.json` (`NOTRECODE_HOME`, `~/.notrecode` by default).
-2. **Project**: `<project>/.notrecode/agents/<id>.json`, only while the project is trusted (`mao trust grant`). An untrusted
+2. **Project**: `<project>/.notrecode/agents/<id>.json`, only while the project is trusted (`notre trust grant`). An untrusted
    project's directory is listed under `skipped` with how to load it.
 3. **Config**: `plugins.builtin.agent-presets.config.presets` (installation, profile or trusted project config).
 4. **Built-in**: `reviewer`, `planner`, `coordinator`, `designer`, `drawer`, `executor`, `qa-tester`, `researcher`.
@@ -84,22 +84,22 @@ Which preset a thread runs with is the setting `agent-presets.preset`, read thro
 3. **None** (`set none <thread>`): no preset at all, even under a default: no role prompt, no tool filter. `resolve` says
    `opted-out`. On a thread that had no choice and no default, this changes nothing.
 
-For the default itself, `none` and `inherit` both remove it. Reusing the config layers means `mao config get agent-presets.preset --thread <id>` shows where the choice came
+For the default itself, `none` and `inherit` both remove it. Reusing the config layers means `notre config get agent-presets.preset --thread <id>` shows where the choice came
 from, and exporting config carries the default.
 
 ## Operations (every channel)
 
-| Id                     | Kind     | CLI                                               | What                                                                                                                     |
-| ---------------------- | -------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `agentPresets.list`    | query    | `mao presets list [--tag t]`                      | Every preset with its source, shadows, whether it is `active` or `disabled`, files skipped and why, the default.         |
-| `agentPresets.show`    | query    | `mao presets show <id>`                           | One preset as it resolves.                                                                                               |
-| `agentPresets.resolve` | query    | `mao presets resolve [thread]`                    | What the next turn of a thread applies (contract in `@maocode/agent-loop/seams`).                                        |
-| `agentPresets.create`  | mutation | `mao presets create --preset … [--where project]` | Writes a new file (home by default); fails when that place already has the id.                                           |
-| `agentPresets.update`  | mutation | `mao presets update <id> --instructions …`        | Rewrites a home/project file in place; a config or built-in preset is copied to the home with the change (shadowing it). |
-| `agentPresets.remove`  | mutation | `mao presets remove <id> [--confirm]`             | Deletes the home/project copy; the next layer shows again (Reset in the panel). Without `--confirm` it previews.         |
-| `agentPresets.disable` | mutation | `mao presets disable <id> [--confirm]`            | Hides a preset from every choice without deleting it: it stays listed as disabled. Works on a built-in. Previews first.  |
-| `agentPresets.enable`  | mutation | `mao presets enable`                              | Shows a hidden preset again.                                                                                             |
-| `agentPresets.set`     | mutation | `mao presets set <id\|inherit\|none> [thread]`    | Chooses the thread's state (above), or the default without a thread. Applies from the next turn.                         |
+| Id                     | Kind     | CLI                                                 | What                                                                                                                     |
+| ---------------------- | -------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `agentPresets.list`    | query    | `notre presets list [--tag t]`                      | Every preset with its source, shadows, whether it is `active` or `disabled`, files skipped and why, the default.         |
+| `agentPresets.show`    | query    | `notre presets show <id>`                           | One preset as it resolves.                                                                                               |
+| `agentPresets.resolve` | query    | `notre presets resolve [thread]`                    | What the next turn of a thread applies (contract in `@maocode/agent-loop/seams`).                                        |
+| `agentPresets.create`  | mutation | `notre presets create --preset … [--where project]` | Writes a new file (home by default); fails when that place already has the id.                                           |
+| `agentPresets.update`  | mutation | `notre presets update <id> --instructions …`        | Rewrites a home/project file in place; a config or built-in preset is copied to the home with the change (shadowing it). |
+| `agentPresets.remove`  | mutation | `notre presets remove <id> [--confirm]`             | Deletes the home/project copy; the next layer shows again (Reset in the panel). Without `--confirm` it previews.         |
+| `agentPresets.disable` | mutation | `notre presets disable <id> [--confirm]`            | Hides a preset from every choice without deleting it: it stays listed as disabled. Works on a built-in. Previews first.  |
+| `agentPresets.enable`  | mutation | `notre presets enable`                              | Shows a hidden preset again.                                                                                             |
+| `agentPresets.set`     | mutation | `notre presets set <id\|inherit\|none> [thread]`    | Chooses the thread's state (above), or the default without a thread. Applies from the next turn.                         |
 
 The same declarations (`src/exposures.ts`) make them agent tools, MCP tools and web palette actions. The web thread header
 has a preset picker (`thread.composer.start` slot, after Plan in the composer's control row, `ui/preset-picker.js`, Effect UI module): it lists the presets, shows
@@ -161,7 +161,7 @@ config; about 4 s per case alone, so the cases run sequentially with a 30 s budg
    file with `memory: 'mine'` is skipped with its reason.
 10. `PresetPolicy.loosening` cases; every `agentPresets.*` operation is in `tools.list` (agent, MCP, CLI and palette).
 
-Recorded: [`artifacts/presets-cli.txt`](artifacts/presets-cli.txt) (`mao presets list|show|set|resolve` on a scratch home).
+Recorded: [`artifacts/presets-cli.txt`](artifacts/presets-cli.txt) (`notre presets list|show|set|resolve` on a scratch home).
 
 ## Progress
 

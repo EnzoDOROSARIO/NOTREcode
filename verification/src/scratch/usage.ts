@@ -11,7 +11,7 @@ export interface Parsed {
   readonly flags: ReadonlyMap<string, string>
   /** `--click`, `--select`, `--type` and `--role` in the order they were given: one ordered list per viewport. */
   readonly steps: ReadonlyArray<ShotStep>
-  /** `--config key=value`, every one in order: `up` writes each through `mao config set` before the server boots. */
+  /** `--config key=value`, every one in order: `up` writes each through `notre config set` before the server boots. */
   readonly configs: ReadonlyArray<string>
   readonly switches: ReadonlySet<string>
   readonly rest: ReadonlyArray<string>
@@ -34,7 +34,7 @@ One scripted scratch maocode instance: web + kernel on --port 0, its own NOTRECO
   gc [--dry-run] [--tmp <dir>]             stop and delete every scratch instance whose owner process is gone or whose
                                            lease expired: exactly its recorded process group, through \`down\`
   doctor --dir <dir>                       read-only health: process group, page, home, scripted model
-  mao --dir <dir> [--pass-env NAME,…] -- <mao args…>
+  notre --dir <dir> [--pass-env NAME,…] -- <notre args…>
                                            run the real CLI on the scratch home; appended to <evidence>/cli.txt;
                                            --pass-env hands this call those variables too, as up does
   shot --dir <dir> --name <n> [--at /path] [--expect <text>] [--click <text>]
@@ -55,7 +55,7 @@ One scripted scratch maocode instance: web + kernel on --port 0, its own NOTRECO
   shot --dir <dir> --feature <plugin>/<id> [--update]
                                            walk the feature's \`reach\` (at/expect/phoneTap) at both viewports, name the
                                            pair <plugin>-<id>; --update copies it onto the feature's screenshot proof
-  shot --url <url> --token secret:ALIAS …  drive an already-running \`mao serve\` on another machine (e.g. over Tailscale):
+  shot --url <url> --token secret:ALIAS …  drive an already-running \`notre serve\` on another machine (e.g. over Tailscale):
                                            --name/--feature, --at, --expect, --click, --select, --type, --role, --phone-tap and
                                            --viewport work as above.
                                            The remote web page is used as is when it serves the app; otherwise the repo's
@@ -63,7 +63,7 @@ One scripted scratch maocode instance: web + kernel on --port 0, its own NOTRECO
                                            $NOTRECODE_SECRET_<ALIAS> and never printed
   down --dir <dir> [--dry-run]             stop its process group, delete the scratch dir, prove nothing is left
   map --check [--registry <ops.json>]      fail when the feature map and the operation registry drift (every built-in on:
-                                           \`mao ops --json\` + \`tools.list {scope: all}\`; --registry reads a saved listing,
+                                           \`notre ops --json\` + \`tools.list {scope: all}\`; --registry reads a saved listing,
                                            --registry-out saves the one it used). The registry read is cached on the
                                            registry's sources: --no-cache boots it again
   map --fix [--map <file>]                 write the map's registry columns from that same listing — the operations cell
@@ -74,9 +74,9 @@ One scripted scratch maocode instance: web + kernel on --port 0, its own NOTRECO
 --dir defaults to $NOTRECODE_VERIFY_DIR. --json prints the result as JSON. Evidence defaults to verification/results/scratch/<time>/.
 --turns <file> replays that JSON array of turns instead of the default scripted replies, so a {"toolCalls": […]} turn draws a real tool row.
 --pass-env NAME[,NAME…] on up also hands the server those variables from this shell (secret:ALIAS reads NOTRECODE_SECRET_ALIAS), e.g. a bot token for a live proof; values are never printed.
---config key=value on up (repeatable) writes that setting into the scratch home with \`mao config set\` before the server boots, so a plugin configured at boot starts with it; an unknown key or an invalid value is refused before anything starts, and no value is printed.
+--config key=value on up (repeatable) writes that setting into the scratch home with \`notre config set\` before the server boots, so a plugin configured at boot starts with it; an unknown key or an invalid value is refused before anything starts, and no value is printed.
 --project <dir> on up boots the server on that folder, so the project-scoped built-ins (file and shell tools, the Files panel) load; without it the instance has no project.
---url only drives a remote installation: it is refused by up, down, doctor, mao, map and processes, which own a local scratch instance.`
+--url only drives a remote installation: it is refused by up, down, doctor, notre, map and processes, which own a local scratch instance.`
 
 const valued = new Set([
   '--dir',
@@ -108,7 +108,7 @@ const valued = new Set([
 const switched = new Set(['--json', '--dry-run', '--check', '--fix', '--update', '--help', '--no-cache'])
 
 /** Commands that own a local scratch instance and have no remote equivalent. */
-const localOnlyCommands: ReadonlySet<string> = new Set(['up', 'down', 'doctor', 'mao', 'map', 'processes', 'gc', 'renew'])
+const localOnlyCommands: ReadonlySet<string> = new Set(['up', 'down', 'doctor', 'notre', 'map', 'processes', 'gc', 'renew'])
 
 /** `<plugin>/<id>` as `--feature` takes it: the slash is the whole shape, and a bare id is the mistake to name. */
 export const splitFeature = (value: string) => {
@@ -198,7 +198,7 @@ export const parse = (args: ReadonlyArray<string>) =>
       if (localOnlyCommands.has(command))
         return yield* new UsageError({
           message: `${command} only applies to a local scratch instance, so it refuses --url`,
-          hint: 'Pass --url to `smoke` or `shot` to drive a remote `mao serve`; up, down, doctor, mao and map own the local instance (drop --url for it).',
+          hint: 'Pass --url to `smoke` or `shot` to drive a remote `notre serve`; up, down, doctor, notre and map own the local instance (drop --url for it).',
         })
       if (command !== 'smoke' && command !== 'shot')
         return yield* new UsageError({

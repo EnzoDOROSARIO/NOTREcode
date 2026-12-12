@@ -84,7 +84,7 @@ RFC 9700 rotation: a reused refresh token revokes the whole grant ([RFC 9700](ht
 ## 7. Recommendation (approve or amend)
 
 1. **Default per CLI:** Claude → minted `setup-token` per machine, sealed copy. Copilot → device code on the target (or a per-machine token). Codex → device-code relay on the target. OpenCode Go, Vibe → API key, sealed copy (exists). Never copy a rotating login.
-2. **Build order:** (a) policy row `cli-long-lived-token` for `claude` and `copilot` traveling by `copy`, fix the `relay` row's reason; (b) `mao accounts provision --mint` runs the CLI's token command on the owner's machine and seals the output without printing it; the target's account profile sets `CLAUDE_CODE_OAUTH_TOKEN=secret:ALIAS` at spawn; (c) chunk 3 device-code relay with a phone notification; (d) keep `remoteTurns` on as failover across all holders.
+2. **Build order:** (a) policy row `cli-long-lived-token` for `claude` and `copilot` traveling by `copy`, fix the `relay` row's reason; (b) `notre accounts provision --mint` runs the CLI's token command on the owner's machine and seals the output without printing it; the target's account profile sets `CLAUDE_CODE_OAUTH_TOKEN=secret:ALIAS` at spawn; (c) chunk 3 device-code relay with a phone notification; (d) keep `remoteTurns` on as failover across all holders.
 3. **Owner cost:** one approval per machine per account (plus one tap per Codex machine); after that the Mac can be off for a year (Claude) or until a grant expires.
 4. **Guard:** turns run only for the owner's own installation; a peer or guest never routes through the owner's plan (Anthropic's text).
 

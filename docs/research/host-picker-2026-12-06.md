@@ -2,7 +2,7 @@
 
 The r28 fleet gaps ([fleet-and-clients-2026-12-05.md](fleet-and-clients-2026-12-05.md#gaps-left) items 1 and 3, and
 [plans/31](../../plans/31-deferred.md) "Host panel: pick a paired host"): the Host panel read this machine only, a fleet
-host could not be renamed or removed, and a `mao op run --remote fleet.run` from a turn showed "Busy" with no thread.
+host could not be renamed or removed, and a `notre op run --remote fleet.run` from a turn showed "Busy" with no thread.
 Method: the `replicate-best` skill. Anything recalled rather than seen is marked _(recall)_.
 
 ## References
@@ -47,10 +47,10 @@ the fleet research); the `⋯` menu's Edit machine name and Remove, the remove d
 
 ## What none of them do that maocode needs
 
-1. Forget is an operation every channel shares (`fleet.hostForget`, `mao fleet host-forget`), previewing without
+1. Forget is an operation every channel shares (`fleet.hostForget`, `notre fleet host-forget`), previewing without
    `confirm` (golden rule 17), refusing a connected host with the drain command, revoking the join tokens bound to it.
-2. The thread a CLI fleet run works for is a label on `fleet.run`, filled from `$MAO_THREAD_ID` by `mao fleet run` and
-   `mao ops run`, never a header-supplied invocation scope (which would also pick thread-scoped contributions).
+2. The thread a CLI fleet run works for is a label on `fleet.run`, filled from `$NOTRE_THREAD_ID` by `notre fleet run` and
+   `notre ops run`, never a header-supplied invocation scope (which would also pick thread-scoped contributions).
 
 ## Gaps left
 

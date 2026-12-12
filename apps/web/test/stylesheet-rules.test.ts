@@ -72,7 +72,7 @@ const hoverOffenders = (file: string, source: string): ReadonlyArray<string> => 
  * The two pane rules a ported recipe keeps (the web design port, WW3). A pane is drawn inside a dock panel that can be
  * 360 px wide on a 1280 px screen, so its own layout cannot be keyed off the viewport: it sizes to its box (a container
  * query, `containerType` + `@container`) and the shell keeps the viewport. And motion spends a duration token
- * (`--mao-duration-fast`), never a number: only `transitionDuration`/`animationDuration` are token-typed, so the
+ * (`--notre-duration-fast`), never a number: only `transitionDuration`/`animationDuration` are token-typed, so the
  * `animation` and `transition` shorthands are the ways a literal slips in.
  */
 interface PaneStyleDebt {

@@ -306,7 +306,7 @@ describe.skipIf(absent)('the Linux Secret Service, live', () => {
       if (refused._tag !== 'SecretBackendFailure') return assert.fail(`the write reports a store failure, not ${refused._tag}`)
       // Both recoveries are correct: today the probe reads a locked collection as ready and `store` refuses with the
       // unlock prompt, while a probe that reports `locked` refuses before spawning and names the backend list instead.
-      assert.match(refused.hint, /Unlock the login keyring|mao secrets backends/u)
+      assert.match(refused.hint, /Unlock the login keyring|notre secrets backends/u)
       assert.notInclude(`${refused.message} ${refused.hint}`, value)
       // Nothing landed: a locked collection holds no such alias, and asking for it answers no value.
       assert.notInclude(yield* backend.names, alias)

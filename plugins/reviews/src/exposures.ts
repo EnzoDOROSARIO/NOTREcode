@@ -16,7 +16,7 @@ import {
 import { reviewsMarkViewed, reviewsThreadDiff } from './thread-diff.ts'
 
 /**
- * A decision's result: the review it decided first (whole id, alone, to inspect with `mao review show`), then the status
+ * A decision's result: the review it decided first (whole id, alone, to inspect with `notre review show`), then the status
  * and what integrating did. One field per line: two 36-cell ids and their words do not share 80 columns.
  */
 const decided: ReadonlyArray<RenderLine> = [
@@ -32,8 +32,8 @@ const decided: ReadonlyArray<RenderLine> = [
 const commentLines: ReadonlyArray<string> = ['  {file}:{line}{side|map:old= (old),*=}  {author}  {delivered|yes:sent}{delivered|no:pending}', '    {body}']
 
 /**
- * Review gates as tools, and how `mao review …` shows them: the singular `review` group is the name people know, the
- * operation ids (`mao reviews get`) stay aliases. `review list` (pending by default) and `review comment` (`file:line`)
+ * Review gates as tools, and how `notre review …` shows them: the singular `review` group is the name people know, the
+ * operation ids (`notre reviews get`) stay aliases. `review list` (pending by default) and `review comment` (`file:line`)
  * stay hand-written commands: a default status and a `file:line` argument are spellings `cli` cannot express.
  */
 export const reviewExposures: ReadonlyArray<Exposure> = [
@@ -76,7 +76,7 @@ export const reviewExposures: ReadonlyArray<Exposure> = [
         },
         {
           when: '{status|map:pending=1,reviewing=1,*=}',
-          lines: ['', 'next: mao review accept {id} [--integrate]', '      mao review changes {id} --text …', '      mao review reject {id}'],
+          lines: ['', 'next: notre review accept {id} [--integrate]', '      notre review changes {id} --text …', '      notre review reject {id}'],
         },
       ],
     },
@@ -110,7 +110,7 @@ export const reviewExposures: ReadonlyArray<Exposure> = [
       // The change set lives in the thread workspace: the one-shot command boots workspace-jj to read it.
       capabilities: ['workspace'],
       path: ['threads', 'changes'],
-      positional: [{ field: 'threadId', env: 'MAO_THREAD_ID' }],
+      positional: [{ field: 'threadId', env: 'NOTRE_THREAD_ID' }],
       flags: { threadId: 'thread' },
       aliases: [
         ['review', 'diff'],

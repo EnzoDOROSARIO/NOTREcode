@@ -9,7 +9,7 @@ interface WorkerProcess {
 }
 
 /**
- * Starts `worker-main.ts` as a separate OS process: the same daemon `mao worker join` runs on another machine.
+ * Starts `worker-main.ts` as a separate OS process: the same daemon `notre worker join` runs on another machine.
  * Closing the scope sends SIGTERM and waits for the exit.
  */
 export const spawnWorkerProcess = Effect.fn('fleet worker spawn')(function* (input: {

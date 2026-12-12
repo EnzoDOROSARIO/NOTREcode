@@ -204,7 +204,7 @@ describe('built-in plugins', () => {
   it.live('enabling a built-in enables the built-ins its manifest requires, so the generation it asks for exists', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      // The shape `mao plugins enable agent-runtimes` produced: a runtime that contributes to `agent.run` loaded without
+      // The shape `notre plugins enable agent-runtimes` produced: a runtime that contributes to `agent.run` loaded without
       // the loop that defines it, and every command booting the plugin set was rejected (UnknownOperation agent.run).
       yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'fixture-runtime': { enabled: true } } } })
       yield* session({

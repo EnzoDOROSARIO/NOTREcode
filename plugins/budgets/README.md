@@ -19,7 +19,7 @@ Recorded CLI session: [`apps/cli/artifacts/budgets-session.txt`](../../apps/cli/
 
 ## Operations
 
-Every operation is an agent tool and an MCP tool (`exposeTools`), a `mao budgets …` command, and in the runtime's client
+Every operation is an agent tool and an MCP tool (`exposeTools`), a `notre budgets …` command, and in the runtime's client
 exposure (web). Writes refuse a caller that is not a person (`BudgetsRefused`): an agent cannot raise its own budget.
 
 | Operation                                                                   | Kind     | What                                                                                                                                                                                                                                                                  |
@@ -34,14 +34,14 @@ exposure (web). Writes refuse a caller that is not a person (`BudgetsRefused`): 
 
 `wait: true` drives the resumed runs before answering and reports the ones that could not resume (a `PlanDrift`, …);
 the CLI always waits, since its process ends with the command. The default resumes in the background. Every resume
-reads the budgets again first, so a limit another process raised (`mao budgets set --no-resume` beside a server) counts
+reads the budgets again first, so a limit another process raised (`notre budgets set --no-resume` beside a server) counts
 for the resumed call instead of the definitions the server cached (`cacheMillis`, 5 s).
 
-`mao budgets [status] [--id] [--thread]`, `list`, `show <id>`, `set <id> [--scope --subject --metric --window
+`notre budgets [status] [--id] [--thread]`, `list`, `show <id>`, `set <id> [--scope --subject --metric --window
 --rolling-minutes --limit --alert --pause --on-exceed --account --quota-window --notify --disable|--enable
---no-resume]` (flags override the current definition, so `mao budgets set daily --limit 9000` only raises it),
+--no-resume]` (flags override the current definition, so `notre budgets set daily --limit 9000` only raises it),
 `remove <id> --confirm`, `override <id> [--scope call|run] [--subject] [--calls] [--run]`, `resume <id> [--subject]`.
-`mao budgets set` turns the built-in on first when it is off (`enabled budgets` in its output).
+`notre budgets set` turns the built-in on first when it is off (`enabled budgets` in its output).
 
 ## A budget
 
@@ -71,7 +71,7 @@ who gets an alert for an installation or project budget; a scoped budget always 
 
 ## Removing a budget
 
-`budgets.remove` resumes the runs the budget held (paused ones with `runs.resume`, refused ones with `runs.retry`) unless `resume: false`; `budgets.resume` still releases the holds of a removed budget. `mao budgets set/remove/override/resume` boot the full CLI profile, so the resumed run finds the plugins it was pinned to (the core profile answered `PlanDrift`). Dogfooding F11.
+`budgets.remove` resumes the runs the budget held (paused ones with `runs.resume`, refused ones with `runs.retry`) unless `resume: false`; `budgets.resume` still releases the holds of a removed budget. `notre budgets set/remove/override/resume` boot the full CLI profile, so the resumed run finds the plugins it was pinned to (the core profile answered `PlanDrift`). Dogfooding F11.
 
 ## How it works
 
@@ -120,7 +120,7 @@ who gets an alert for an installation or project budget; a scoped budget always 
    leads to spends it.
 4. **Fail closed.** If spend cannot be read the guard denies with a recovery hint.
 5. **Defining a budget is the opt-in.** A built-in may declare `enabledWhen(config)` (`@maocode/runtime`); budgets is
-   on when its config defines a budget, and `mao budgets set` enables it before storing the first one. An explicit
+   on when its config defines a budget, and `notre budgets set` enables it before storing the first one. An explicit
    `enabled` still wins. Nothing loads, migrates or guards until a budget exists.
 6. **A run-scoped override is per run tree.** `scope: 'run'` records the root run; every guarded call attributed to
    that tree passes the budget and the pause skips it, so a long turn a person approved finishes instead of stopping

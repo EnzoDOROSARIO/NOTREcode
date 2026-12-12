@@ -13,7 +13,7 @@
 │              │                                                                                        │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │
-│              │  ! OperationFailed → Turn it on with `mao config set workspace.pullRequests.secret se… │              │
+│              │  ! OperationFailed → Turn it on with `notre config set workspace.pullRequests.secret se… │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │
 │                              ││                                                                                      │
 │                              ││                                                                                      │

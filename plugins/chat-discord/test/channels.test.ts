@@ -16,7 +16,7 @@ describe('discord channels the bot can post in', () => {
     Effect.scoped(
       Effect.gen(function* () {
         const { rest, calls } = yield* fakeDiscord([
-          { status: 200, body: { id: 'bot-1', username: 'maobot' } },
+          { status: 200, body: { id: 'bot-1', username: 'notrebot' } },
           {
             status: 200,
             body: [

@@ -43,7 +43,7 @@ const loadWith = (client: Context.Service.Shape<typeof KernelClient>) =>
       onSuccess: result => AccessMessage.Loaded({ requests: result.requests }),
       onFailure: error =>
         AccessMessage.ListFailed({
-          message: `${describeError(error)} The list asks again every two seconds; \`mao web requests\` reads it from a terminal.`,
+          message: `${describeError(error)} The list asks again every two seconds; \`notre web requests\` reads it from a terminal.`,
         }),
     }),
   )

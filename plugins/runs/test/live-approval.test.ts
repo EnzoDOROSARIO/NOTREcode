@@ -144,7 +144,7 @@ describe('a live approval', () => {
           Effect.gen(function* () {
             const started = yield* Effect.forkChild(asking.kernel.invoke(runsStart, { kind: 'fixture.live', input: {}, runId: 'remote' }))
             yield* asked(asking.kernel, 'remote')
-            // `mao runs approve` in a terminal: another kernel on the same journal, while the asking drive holds the lease.
+            // `notre runs approve` in a terminal: another kernel on the same journal, while the asking drive holds the lease.
             yield* restart({
               db,
               plugins: [livePlugin(entered)],

@@ -45,7 +45,7 @@ describe('the builder model', () => {
   it('starts empty and lists one command per change', () => {
     expect(ProfileBuilder.emptyState.switches.size).toBe(0)
     expect(ProfileBuilder.setCommands(catalog(), { switches: new Map([['backlog', true]]), values: new Map() })).toEqual([
-      'mao config set backlog.enabled true',
+      'notre config set backlog.enabled true',
     ])
   })
 })

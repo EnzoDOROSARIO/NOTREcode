@@ -98,7 +98,7 @@
     {
       "id": "share-and-import",
       "title": "Export a setup, preview an import, keep the secrets out",
-      "summary": "config.export writes the whole configuration, one plugin's or one feature's, validated and versioned, and with `sections` the layout presets, the user's skills and the installed packs, each read through the plugin that owns it; `--share` adds a `mao1.` string when it stays under `config.shareMaxBytes`. config.import previews the diff first, part by part, and applies only on the second step: an installed plugin's settings come back, its grants stay for a person to give. Settings › Export and import does the same in the page: tick the parts, Export, Download file or Copy share string; drop, pick or paste an export, preview, untick a part, Apply. A value that looks like a credential is replaced by a `secret:` reference and reported, so an export never carries a token.",
+      "summary": "config.export writes the whole configuration, one plugin's or one feature's, validated and versioned, and with `sections` the layout presets, the user's skills and the installed packs, each read through the plugin that owns it; `--share` adds a `notre1.` string when it stays under `config.shareMaxBytes`. config.import previews the diff first, part by part, and applies only on the second step: an installed plugin's settings come back, its grants stay for a person to give. Settings › Export and import does the same in the page: tick the parts, Export, Download file or Copy share string; drop, pick or paste an export, preview, untick a part, Apply. A value that looks like a credential is replaced by a `secret:` reference and reported, so an export never carries a token.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["config.export", "config.import"],
       "settings": ["config.shareMaxBytes"],
@@ -210,7 +210,7 @@
         {
           "kind": "system",
           "file": "apps/cli/test/config-live.system.test.ts",
-          "test": "mao profile use switches the running server live, and a thread open on it keeps its messages"
+          "test": "notre profile use switches the running server live, and a thread open on it keeps its messages"
         },
         {
           "kind": "cli",
@@ -221,7 +221,7 @@
     {
       "id": "history",
       "title": "A history of settings changes, each one revertable",
-      "summary": "Every settings change (set, unset, import, a whole-file write, a revert, an undo) is remembered with when, the key, the layer and profile, the value before and after, and who made it; Settings › History lists them newest first by day, filtered by key or layer, and Revert puts one change's old value back as a new change, never over a value that moved on since. `mao config history [key]`, `mao config revert <id>`.",
+      "summary": "Every settings change (set, unset, import, a whole-file write, a revert, an undo) is remembered with when, the key, the layer and profile, the value before and after, and who made it; Settings › History lists them newest first by day, filtered by key or layer, and Revert puts one change's old value back as a new change, never over a value that moved on since. `notre config history [key]`, `notre config revert <id>`.",
       "surfaces": ["web", "cli", "agent"],
       "evidence": {
         "cli": {

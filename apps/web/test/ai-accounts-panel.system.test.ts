@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Clock, Effect, FileSystem } from 'effect'
-import { fill, maoCli, openSession, platform, press, pressKey, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, press, pressKey, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * DSH's AI accounts panel (owner round 7, r7-img3): the accounts on the left, the selected one's header and its Models,
@@ -42,9 +42,9 @@ const openFromPalette = (page: Page) =>
 const addAccounts = (home: string) =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
-    yield* maoCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-alex', kind: 'codex', displayName: 'Codex Alex' })])
-    yield* maoCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-work', kind: 'claude', displayName: 'Claude Work' })])
-    yield* maoCli(home, [
+    yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-alex', kind: 'codex', displayName: 'Codex Alex' })])
+    yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-work', kind: 'claude', displayName: 'Claude Work' })])
+    yield* notreCli(home, [
       'ops',
       'run',
       'accounts.observeRateLimits',
@@ -71,7 +71,7 @@ describe("web: DSH's AI accounts panel", () => {
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#messages', 'Hi.')
           const thread = new URL(page.url()).searchParams.get('thread') ?? ''
-          yield* maoCli(home, ['ops', 'run', 'accounts.select', JSON.stringify({ kind: 'claude', thread })])
+          yield* notreCli(home, ['ops', 'run', 'accounts.select', JSON.stringify({ kind: 'claude', thread })])
           yield* Effect.promise(() => page.reload())
           yield* Effect.promise(() => page.locator('[data-route-account="claude-work"]').waitFor({ timeout: 20_000 }))
           yield* Effect.promise(() => page.locator('[data-route-account="claude-work"]').click())
@@ -109,7 +109,7 @@ describe("web: DSH's AI accounts panel", () => {
       () =>
         Effect.gen(function* () {
           const { open, home, paths, pageErrors } = yield* openSession('[]')
-          const added = yield* maoCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'copilot-r13', kind: 'copilot', displayName: 'Copilot' })])
+          const added = yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'copilot-r13', kind: 'copilot', displayName: 'Copilot' })])
           const profileDir = /"profileDir":\s*"([^"]+)"/u.exec(added)?.[1] ?? ''
           assert.notStrictEqual(profileDir, '', 'accounts.add answers the profile it made')
           const page = yield* open(desktop)

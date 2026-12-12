@@ -6,7 +6,7 @@ import { projectPath } from '../project.ts'
 /**
  * What this installation says about its plugins, read from the config files, the lock and this build's declarations: no
  * boot, and no manifest machinery. The pre-boot guards run this for a typed command line (`./manifest.ts` composes them
- * into `mao ops exposed` and the refusals), so it is a module of its own rather than part of the manifest a boot writes:
+ * into `notre ops exposed` and the refusals), so it is a module of its own rather than part of the manifest a boot writes:
  * a command that only asks "is this plugin off?" must not compile the code that builds the command table.
  */
 
@@ -194,8 +194,8 @@ interface Placement {
 const wordsOfPrefix = (prefix: string) => (prefix.endsWith('.*') ? [kebab(prefix.slice(0, -2))] : prefix.split('.').map(kebab))
 
 /**
- * Whether a typed command line belongs to a placement: the line starts with the placement's own words, so `mao traces`
- * and `mao traces list` are the tracing plugin's group and `mao code run` is codemode's command. The reverse (`mao code`
+ * Whether a typed command line belongs to a placement: the line starts with the placement's own words, so `notre traces`
+ * and `notre traces list` are the tracing plugin's group and `notre code run` is codemode's command. The reverse (`notre code`
  * for a placement spelled `code run`) is no evidence: that word belongs to the plugin whose group it is.
  */
 const spells = (placement: ReadonlyArray<string>, words: ReadonlyArray<string>): boolean =>

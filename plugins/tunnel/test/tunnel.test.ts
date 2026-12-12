@@ -98,7 +98,7 @@ const scene = (options: {
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-tunnel-' })
+    const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-tunnel-' })
     const missing = path.join(dir, 'missing')
     const tailscaleBinary =
       options.tailscale === undefined
@@ -173,7 +173,7 @@ describe('tunnel', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-tunnel-' })
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-tunnel-' })
       const tailscaleBinary = yield* fakeProgram({
         dir,
         name: 'tailscale',
@@ -191,7 +191,7 @@ describe('tunnel', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-tunnel-' })
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-tunnel-' })
       const tailscaleBinary = yield* fakeProgram({ dir, name: 'tailscale', prints: funnelReady })
       yield* Effect.scoped(
         Effect.gen(function* () {
@@ -254,16 +254,16 @@ describe('tunnel', () => {
     assert.match(provider.description, /auto/)
   })
 
-  it.live('refuses, running nothing, outside `mao serve`, with sign-in off, or with no tunnel program', () =>
+  it.live('refuses, running nothing, outside `notre serve`, with sign-in off, or with no tunnel program', () =>
     Effect.gen(function* () {
       const outside = yield* scene({ tailscale: funnelReady, serving: false })
       const notServing = yield* failureOf(outside.kernel.invoke(tunnelStart, {}))
       assert.strictEqual(notServing.reason, 'not-serving')
-      assert.include(notServing.hint, 'mao tunnel start --remote')
+      assert.include(notServing.hint, 'notre tunnel start --remote')
       const open = yield* scene({ tailscale: funnelReady, signIn: false })
       const signInOff = yield* failureOf(open.kernel.invoke(tunnelStart, {}))
       assert.strictEqual(signInOff.reason, 'sign-in-off')
-      assert.include(signInOff.hint, 'mao plugins enable web-auth')
+      assert.include(signInOff.hint, 'notre plugins enable web-auth')
       const bare = yield* scene({})
       const none = yield* failureOf(bare.kernel.invoke(tunnelStart, {}))
       assert.strictEqual(none.reason, 'not-installed')

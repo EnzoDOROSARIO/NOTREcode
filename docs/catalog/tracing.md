@@ -8,9 +8,9 @@ One span per operation call in a local trace store, a waterfall view of each run
 
 ## Use cases
 
-1. **Find the slow step of an agent turn**: turn tracing on, run the turn, then `mao traces list` and the web waterfall show which tool call or model call took the time.
+1. **Find the slow step of an agent turn**: turn tracing on, run the turn, then `notre traces list` and the web waterfall show which tool call or model call took the time.
 2. **Ship traces to Honeycomb or Grafana**: set `tracing.otlp` to an OTLP/HTTP endpoint (the key stays a `secret:` reference).
-3. **Inspect one run end to end**: `mao runs inspect <id>` joins the run journal, its spans and its usage in one report.
+3. **Inspect one run end to end**: `notre runs inspect <id>` joins the run journal, its spans and its usage in one report.
 
 ## Key settings
 

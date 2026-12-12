@@ -8,7 +8,7 @@
  * The marker is a plain class, not a style: the handle measures the page's own `maxWidth` and sets a chosen width on
  * it, so an untouched page keeps the default its class always had.
  */
-export const documentColumnClass = 'mao-document-column'
+export const documentColumnClass = 'notre-document-column'
 
 /** The columns a panel kind can declare (`PanelKind.pageColumn`): the page's own width, or the lane of a list of rows. */
 export type PageColumn = 'page' | 'lane'

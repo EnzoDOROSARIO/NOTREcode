@@ -31,7 +31,7 @@ const makeSqliteConfigStore = Effect.gen(function* () {
       location: location(target),
       reason: verb === 'read' ? 'unreadable' : 'unwritable',
       message: `could not ${verb} ${location(target)}: ${error.message}`,
-      hint: 'Check that the database is open and writable; `mao config location` names the row.',
+      hint: 'Check that the database is open and writable; `notre config location` names the row.',
     })
   const store: ConfigStoreShape = {
     location,
@@ -48,7 +48,7 @@ const makeSqliteConfigStore = Effect.gen(function* () {
                   location: location(target),
                   reason: 'malformed',
                   message: `${location(target)}: not a JSON object (${error.message})`,
-                  hint: 'Write the scope again with `mao config edit`, or delete the row to start from defaults.',
+                  hint: 'Write the scope again with `notre config edit`, or delete the row to start from defaults.',
                 }),
             ),
           ),

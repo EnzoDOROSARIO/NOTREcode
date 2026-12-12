@@ -28,7 +28,7 @@ describe('members sharing one thread with several peers', () => {
         const second = yield* a.participant('second')
 
         const thread = yield* a.kernel.invoke(threadsCreate, { title: 'Release' }).pipe(withInvocation(alice))
-        const resource = `mao://${a.did.slice('did:key:'.length)}/thread/${thread.id}`
+        const resource = `notre://${a.did.slice('did:key:'.length)}/thread/${thread.id}`
 
         yield* a.kernel.invoke(threadsShare, { thread: resource, with: first.id, rights: ['read', 'queue'] }).pipe(withInvocation(alice))
         yield* a.kernel.invoke(threadsShare, { thread: resource, with: second.id, rights: ['read'] }).pipe(withInvocation(alice))

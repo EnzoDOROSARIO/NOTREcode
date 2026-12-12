@@ -410,7 +410,7 @@ export const backlogReorder = defineOperation({
  * The attributed branch of the done rule: a plugin that verified the work moves the item to a done column for the person
  * accountable for it. The activity records the caller as `actor`, that person as `onBehalfOf`, and the reason, while the
  * "only a person marks done" rule still holds through `onBehalfOf`. Internal: not exposed as an agent tool, an MCP tool,
- * a `mao` command or a palette action; task-collab calls it through the kernel.
+ * a `notre` command or a palette action; task-collab calls it through the kernel.
  */
 export const backlogDone = defineOperation({
   id: 'backlog.done',
@@ -719,7 +719,7 @@ export type DispatchReport = typeof DispatchReport.Type
 export class DispatchFailure extends Schema.TaggedError<DispatchFailure>()('DispatchFailure', {
   message: Schema.String,
   hint: Schema.String.pipe(
-    Schema.withConstructorDefault(Effect.succeed('Read the fleet and runs state (`mao fleet workers`, `mao runs list`), then retry the dispatch.')),
+    Schema.withConstructorDefault(Effect.succeed('Read the fleet and runs state (`notre fleet workers`, `notre runs list`), then retry the dispatch.')),
   ),
 }) {}
 

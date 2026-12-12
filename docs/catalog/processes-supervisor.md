@@ -6,8 +6,8 @@ The processes supervisor's own lifetime, kept apart from the processes plugin: t
 
 ## Use cases
 
-1. **Stop what keeps running after disabling processes**: `mao plugins disable processes` says how many processes keep running and names `mao processes shutdown --yes`, which still works.
-2. **Find orphaned processes**: `mao leftovers list` still lists the `process` kind with the processes plugin off.
+1. **Stop what keeps running after disabling processes**: `notre plugins disable processes` says how many processes keep running and names `notre processes shutdown --yes`, which still works.
+2. **Find orphaned processes**: `notre leftovers list` still lists the `process` kind with the processes plugin off.
 
 ## Key settings
 

@@ -105,7 +105,7 @@ describe('OS notifications through notify-send', () => {
         assert.include(followUp, 'Approve: Someone asks to sign in')
         const everything = (yield* calls).join('\n')
         assert.notInclude(everything, created.requestId, 'the browser’s secret request id never reaches the notification')
-        assert.notInclude(everything, 'mao approve', 'neither does a command line')
+        assert.notInclude(everything, 'notre approve', 'neither does a command line')
       }),
   )
 

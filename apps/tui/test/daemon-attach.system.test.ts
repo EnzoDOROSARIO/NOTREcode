@@ -7,11 +7,11 @@ import { spawnPty, type PtySession } from '../../cli/test/pty.ts'
 import { daemonKnobs, eventually, readServer, spawnDaemon, type ServerSlot } from '../../cli/test/shared-server.ts'
 
 /**
- * `mao tui` through a real daemon attach: this installation's own shared server is still `local` to the person at the
+ * `notre tui` through a real daemon attach: this installation's own shared server is still `local` to the person at the
  * terminal, and only a server they chose (`--url`) is `remote` (VISION V281, plans/03-harness.md §2.11). The label used
  * to come from the transport (`connection.channel`), so every attach to the installation's own daemon said `remote`
  * (fix `01eb5e4a`); no test could see that, because none drove a spawned daemon from a terminal. Nothing here reads a
- * fixture: one `mao server run` per home, one pty per label, and the daemon's own `server.info` says whether the
+ * fixture: one `notre server run` per home, one pty per label, and the daemon's own `server.info` says whether the
  * terminal attached rather than quietly booting an in-process kernel.
  */
 
@@ -21,7 +21,7 @@ const daemon = (home: string) =>
     handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds')),
   )
 
-/** One `mao tui` in a pty on `home`, killed with its wrapper if the test ends before it quits. */
+/** One `notre tui` in a pty on `home`, killed with its wrapper if the test ends before it quits. */
 const terminal = (options: {
   readonly home: string
   readonly project: string
@@ -114,14 +114,14 @@ const drewAttached = (options: {
   readonly what: string
 }) =>
   Effect.gen(function* () {
-    yield* options.session.waitFor(alternateScreenOn, `${options.what}: mao tui never entered the alternate screen`)
+    yield* options.session.waitFor(alternateScreenOn, `${options.what}: notre tui never entered the alternate screen`)
     const shown = yield* options.session.text()
     assert.notInclude(shown, 'shared server unavailable', `${options.what}: the terminal booted its own kernel instead of attaching`)
     yield* waitForLabel(options.session, options.label, options.what)
     yield* attachedTo({ url: options.url, token: options.token, pid: options.pid }, options.what)
   })
 
-describe('mao tui through a daemon attach', () => {
+describe('notre tui through a daemon attach', () => {
   it.live(
     'says local through its own daemon, remote through an explicitly chosen one, and gives the terminal back',
     () =>

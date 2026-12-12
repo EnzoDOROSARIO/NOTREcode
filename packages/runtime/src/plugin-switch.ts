@@ -21,7 +21,7 @@ import {
  * all three with its full version (requirements, grants, dependents, onboarding, versions).
  */
 
-const managerHint = 'the plugin manager is off: `mao plugins enable plugin-manager` adds requirements, versions and onboarding'
+const managerHint = 'the plugin manager is off: `notre plugins enable plugin-manager` adds requirements, versions and onboarding'
 
 interface Entry {
   readonly id: string
@@ -107,13 +107,13 @@ const scopeFile = (control: PluginControlShape, scope: SwitchScope | undefined) 
     if (scope === 'profile')
       return yield* ConfigFile.failed(
         'saving a plugin switch to a profile needs the plugin manager, which is off here',
-        'Enable it (`mao plugins enable plugin-manager`), or save the switch for this machine (drop --scope).',
+        'Enable it (`notre plugins enable plugin-manager`), or save the switch for this machine (drop --scope).',
       )
     if (scope !== 'project') return control.files.installation
     if (control.files.project === null)
       return yield* ConfigFile.failed('this runtime has no project', 'Run the command from the project directory, or use the installation scope.')
     if (!(yield* control.projectTrusted))
-      return yield* ConfigFile.failed('this project is not trusted, so its .notrecode/config.json is not read', 'Trust it first: mao trust.')
+      return yield* ConfigFile.failed('this project is not trusted, so its .notrecode/config.json is not read', 'Trust it first: notre trust.')
     return control.files.project
   })
 
@@ -124,7 +124,7 @@ const setEnabled = (control: PluginControlShape, input: { readonly id: string; r
   Effect.gen(function* () {
     const entry = (yield* entriesOf(control)).find(each => each.id === input.id)
     if (entry === undefined)
-      return yield* new PluginNotFound({ id: input.id, message: `no plugin named ${input.id}`, hint: '`mao plugins list` shows every plugin.' })
+      return yield* new PluginNotFound({ id: input.id, message: `no plugin named ${input.id}`, hint: '`notre plugins list` shows every plugin.' })
     if (!input.enabled && entry.core)
       return yield* ConfigFile.failed(
         `${entry.id} is a core plugin: maocode cannot run without it`,

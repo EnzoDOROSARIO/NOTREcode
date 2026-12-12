@@ -6,21 +6,21 @@ import { ChildProcess, CommandLine } from 'effect/process'
 import { servedBundle } from '../../web/test/served-app.ts'
 
 /**
- * `mao serve` on a home that already serves, on the BUNDLE (AGENTS Toolchain 10), one command for every case (owner,
+ * `notre serve` on a home that already serves, on the BUNDLE (AGENTS Toolchain 10), one command for every case (owner,
  * 2026-12-11): the same build prints `already running at <url>` plus a one-use login link and exits 0, `--open` calls the
  * browser opener `BROWSER` names, `--restart` replaces the same build, and an older or a newer build is replaced without
  * being asked: the successor takes the port over, the old one drains, and the command prints old → new and a link, then
  * exits. The old `serve restart`, `--takeover` and `--no-takeover` are gone. A real server serves a scratch home on an
- * ephemeral port, owned by the test's stdin pipe; the successors a one-shot `mao serve` starts are stopped by this test.
+ * ephemeral port, owned by the test's stdin pipe; the successors a one-shot `notre serve` starts are stopped by this test.
  *
  * The running build is what the home's `servers/served.json` records: this file edits that stamp to an older one, which
- * is exactly the comparison the next `mao serve` makes.
+ * is exactly the comparison the next `notre serve` makes.
  */
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | import('effect').Scope.Scope>, timeout: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
-/** The record `mao serve` writes: the address, the pid that owns it, and (schema 3) the build that wrote it. */
+/** The record `notre serve` writes: the address, the pid that owns it, and (schema 3) the build that wrote it. */
 const Record = Schema.Struct({
   schema: Schema.Number,
   pid: Schema.Int,
@@ -54,7 +54,7 @@ const scratchHome = (bundle: string) =>
         return Schema.decodeUnknownOption(Schema.fromJsonString(Record))(text.value)
       })
     // Replaces the build stamp and every field it did not know: a record written from `readRecord`'s three keys is not one
-    // `served.liveServer` can decode (it wants `startedAt`, `safe` and `safeHint` too), and `mao serve` then refuses to take
+    // `served.liveServer` can decode (it wants `startedAt`, `safe` and `safeHint` too), and `notre serve` then refuses to take
     // the home over as "held, with no recorded address yet" instead of reading an older build.
     const restampBuild = (build: string) =>
       Effect.gen(function* () {
@@ -86,7 +86,7 @@ const groupEmpty = (options: { readonly group: number; readonly within: `${numbe
 /**
  * Ends the pipeline `startOwned` started and proves nothing of it survives: the owner pipe is closed (the server and any
  * successor it spawned see EOF), the group gets 15 s to empty, then SIGTERM and SIGKILL, and a group that outlives all
- * that fails the case instead of leaking a `mao serve` the next run has to find by hand.
+ * that fails the case instead of leaking a `notre serve` the next run has to find by hand.
  */
 const endOwned = (options: { readonly group: number; readonly owner: Queue.Queue<Uint8Array, Cause.Done> }) =>
   Effect.gen(function* () {
@@ -99,13 +99,13 @@ const endOwned = (options: { readonly group: number; readonly owner: Queue.Queue
     if (yield* groupEmpty({ group: options.group, within: '5 seconds' })) return
     return yield* Effect.die(
       new Error(
-        `the \`mao serve\` process group ${String(options.group)} outlived its test scope (SIGTERM and SIGKILL sent): find it with \`ps -o pid,ppid,pgid,command -g ${String(options.group)}\` and stop its pids by number`,
+        `the \`notre serve\` process group ${String(options.group)} outlived its test scope (SIGTERM and SIGKILL sent): find it with \`ps -o pid,ppid,pgid,command -g ${String(options.group)}\` and stop its pids by number`,
       ),
     )
   })
 
 /**
- * `mao serve` from the bundle, staying up behind the test owner pipe (`NOTRECODE_TEST_OWNER_PIPE`): its address, its
+ * `notre serve` from the bundle, staying up behind the test owner pipe (`NOTRECODE_TEST_OWNER_PIPE`): its address, its
  * outputs so far, and the way to end it by closing the pipe. `cat` holds the pipe's other end so a child of this server
  * (a successor) inherits a live one instead of an EOF: the spawner closes the pipe it fed the server the moment that
  * server exits, and the successor would read an EOF the owner never sent. The pipeline runs `detached`, in its own
@@ -155,17 +155,17 @@ const startOwned = (options: { readonly dirs: Dirs; readonly args: ReadonlyArray
       const code = yield* child.exitCode.pipe(Effect.map(Number), Effect.timeoutOption('10 seconds'))
       return yield* Effect.die(
         new Error(
-          `mao serve printed no address: exit ${Option.match(code, { onNone: () => 'never (the shell outlived its server)', onSome: value => String(value) })}\nstdout:\n${yield* Ref.get(stdout)}\nstderr:\n${yield* Ref.get(stderr)}`,
+          `notre serve printed no address: exit ${Option.match(code, { onNone: () => 'never (the shell outlived its server)', onSome: value => String(value) })}\nstdout:\n${yield* Ref.get(stdout)}\nstderr:\n${yield* Ref.get(stderr)}`,
         ),
       )
     }
     const url = printed.value.split('\n').find(line => line.startsWith('http://')) ?? ''
-    assert.notStrictEqual(url, '', `mao serve printed no address:\n${yield* Ref.get(stdout)}\n${yield* Ref.get(stderr)}`)
+    assert.notStrictEqual(url, '', `notre serve printed no address:\n${yield* Ref.get(stdout)}\n${yield* Ref.get(stderr)}`)
     return { child, url, text: () => Ref.get(stdout), errors: () => Ref.get(stderr), closeOwnerPipe: Queue.end(owner) }
   })
 
-/** `mao <args>` from the bundle against the scratch home: its exit code and both outputs. */
-const mao = (options: { readonly dirs: Dirs; readonly args: ReadonlyArray<string>; readonly env?: Readonly<Record<string, string>> }) =>
+/** `notre <args>` from the bundle against the scratch home: its exit code and both outputs. */
+const notre = (options: { readonly dirs: Dirs; readonly args: ReadonlyArray<string>; readonly env?: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
     const host = yield* Host
     const child = yield* ChildProcess.make(host.execPath, [options.dirs.bundle, ...options.args], {
@@ -187,7 +187,7 @@ const mao = (options: { readonly dirs: Dirs; readonly args: ReadonlyArray<string
     return { code: Number(code), stdout, stderr }
   })
 
-describe('mao serve on a home that already serves', () => {
+describe('notre serve on a home that already serves', () => {
   live(
     'same build: the address and a one-use link; --open calls the opener; --restart, an older and a newer build are taken over',
     () =>
@@ -195,12 +195,12 @@ describe('mao serve on a home that already serves', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const host = yield* Host
-        const bundle = path.join(yield* servedBundle, 'mao.mjs')
+        const bundle = path.join(yield* servedBundle, 'notre.mjs')
         const dirs = yield* scratchHome(bundle)
         const first = yield* startOwned({ dirs, args: ['serve', '--port', '0'] })
         const record = Option.getOrThrow(yield* eventually(dirs.readRecord(), Option.isSome, 'the running server to record its address'))
         assert.strictEqual(record.url.replace(/\/$/u, ''), first.url, 'the record names the address it bound')
-        // The successors a one-shot `mao serve` starts hold no owner pipe: whichever serves at the end is this test's to stop.
+        // The successors a one-shot `notre serve` starts hold no owner pipe: whichever serves at the end is this test's to stop.
         yield* Effect.addFinalizer(() =>
           Effect.gen(function* () {
             const last = yield* dirs.readRecord().pipe(Effect.orElseSucceed(() => Option.none<typeof Record.Type>()))
@@ -212,8 +212,8 @@ describe('mao serve on a home that already serves', () => {
 
         // 1. Same build: the command works — the running address, a one-use link minted by that server, exit 0.
         yield* Console.log('serve-running: step 1, same build')
-        const same = yield* mao({ dirs, args: ['serve', '--port', '0'] }).pipe(Effect.timeout('120 seconds'))
-        assert.strictEqual(same.code, 0, `a second \`mao serve\` on the same build exits 0: ${same.stderr}`)
+        const same = yield* notre({ dirs, args: ['serve', '--port', '0'] }).pipe(Effect.timeout('120 seconds'))
+        assert.strictEqual(same.code, 0, `a second \`notre serve\` on the same build exits 0: ${same.stderr}`)
         assert.include(same.stdout, `already running at ${first.url}`)
         const sameLink = /web UI: (\S+#login=\S+)/u.exec(same.stdout)?.[1] ?? ''
         assert.notStrictEqual(sameLink, '', `the already-running line carries a login link: ${same.stdout}`)
@@ -227,8 +227,8 @@ describe('mao serve on a home that already serves', () => {
           ['serve', '--takeover'],
           ['serve', '--no-takeover'],
         ]) {
-          const removed = yield* mao({ dirs, args }).pipe(Effect.timeout('120 seconds'))
-          assert.notStrictEqual(removed.code, 0, `\`mao ${args.join(' ')}\` is refused: ${removed.stdout}`)
+          const removed = yield* notre({ dirs, args }).pipe(Effect.timeout('120 seconds'))
+          assert.notStrictEqual(removed.code, 0, `\`notre ${args.join(' ')}\` is refused: ${removed.stdout}`)
         }
         assert.strictEqual(Option.getOrThrow(yield* dirs.readRecord()).pid, record.pid, 'a refused spelling touched nothing')
 
@@ -238,25 +238,25 @@ describe('mao serve on a home that already serves', () => {
         const opener = path.join(dirs.root, 'opener.sh')
         yield* fs.writeFileString(opener, `#!/bin/sh\nprintf '%s' "$1" > '${opened}'\n`)
         yield* fs.chmod(opener, 0o755)
-        const withOpen = yield* mao({ dirs, args: ['serve', '--port', '0', '--open'], env: { BROWSER: opener, NOTRECODE_OPEN: '1' } }).pipe(
+        const withOpen = yield* notre({ dirs, args: ['serve', '--port', '0', '--open'], env: { BROWSER: opener, NOTRECODE_OPEN: '1' } }).pipe(
           Effect.timeout('120 seconds'),
         )
         assert.strictEqual(withOpen.code, 0, `--open still exits 0: ${withOpen.stderr}`)
         assert.isTrue(yield* fs.exists(opened), 'the injected opener ran')
         assert.match(yield* fs.readFileString(opened), /#login=\S+/u, 'the browser was handed a one-use login link')
 
-        // Each takeover below: `mao serve` exits 0 once the successor serves, says so with the version change and a link,
+        // Each takeover below: `notre serve` exits 0 once the successor serves, says so with the version change and a link,
         // the replaced server drains and exits, and the home records the successor. The readiness wait is
         // `server.restartReadyMs`, so a loaded host gets five minutes instead of the two-minute default.
-        const configured = yield* mao({ dirs, args: ['config', 'set', 'server.restartReadyMs', '300000'] }).pipe(Effect.timeout('120 seconds'))
-        assert.strictEqual(configured.code, 0, `mao config set server.restartReadyMs: ${configured.stderr}`)
+        const configured = yield* notre({ dirs, args: ['config', 'set', 'server.restartReadyMs', '300000'] }).pipe(Effect.timeout('120 seconds'))
+        assert.strictEqual(configured.code, 0, `notre config set server.restartReadyMs: ${configured.stderr}`)
         const takenOver = (options: { readonly step: string; readonly args: ReadonlyArray<string>; readonly stamp?: string }) =>
           Effect.gen(function* () {
             yield* Console.log(`serve-running: ${options.step}`)
             const before = Option.getOrThrow(yield* dirs.readRecord())
             if (options.stamp !== undefined) yield* dirs.restampBuild(options.stamp)
-            const ran = yield* mao({ dirs, args: options.args }).pipe(Effect.timeout('360 seconds'))
-            assert.strictEqual(ran.code, 0, `${options.step}: \`mao ${options.args.join(' ')}\`: ${ran.stderr}`)
+            const ran = yield* notre({ dirs, args: options.args }).pipe(Effect.timeout('360 seconds'))
+            assert.strictEqual(ran.code, 0, `${options.step}: \`notre ${options.args.join(' ')}\`: ${ran.stderr}`)
             assert.include(ran.stdout, `took ${first.url} over`, `${options.step}: it says it took the address over`)
             assert.match(ran.stdout, /version: .+ → .+/u, `${options.step}: it prints old → new`)
             assert.match(ran.stdout, /web UI: \S+#login=\S+/u, `${options.step}: it prints a fresh one-use link`)

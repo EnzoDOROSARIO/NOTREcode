@@ -136,7 +136,7 @@ describe('toolchain fix plans', () => {
         'preference order, no duplicates',
       )
       // This machine always has a process service, so at least one manager answers here; a bare image with none is a
-      // host `mao doctor` reports as unfixable, which the empty plan above already covers.
+      // host `notre doctor` reports as unfixable, which the empty plan above already covers.
       for (const manager of managers) assert.include(everyManager, manager)
     }).pipe(Effect.provide(NodeServices.layer)),
   )

@@ -21,7 +21,7 @@ interface Spawned {
 }
 
 /** Runs `node apps/cli/src/main.ts …` under `prefix`, which denies it the network: a real process, one per command. */
-const mao = (options: { readonly prefix: ReadonlyArray<string>; readonly args: ReadonlyArray<string>; readonly env: Record<string, string> }) =>
+const notre = (options: { readonly prefix: ReadonlyArray<string>; readonly args: ReadonlyArray<string>; readonly env: Record<string, string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const path = yield* Path.Path
@@ -48,10 +48,10 @@ const mao = (options: { readonly prefix: ReadonlyArray<string>; readonly args: R
   })
 
 /** One command's answer, or a finding that names the command: a command that hangs past the budget is the bug. */
-const answer = (options: Parameters<typeof mao>[0], label: string) =>
+const answer = (options: Parameters<typeof notre>[0], label: string) =>
   Effect.gen(function* () {
-    const ran = yield* Effect.timeoutOption(mao(options), commandBudget)
-    assert.isTrue(Option.isSome(ran), `mao ${label} did not answer within ${commandBudget} with no network`)
+    const ran = yield* Effect.timeoutOption(notre(options), commandBudget)
+    assert.isTrue(Option.isSome(ran), `notre ${label} did not answer within ${commandBudget} with no network`)
     return Option.getOrThrow(ran)
   })
 
@@ -99,7 +99,7 @@ const DoctorRow = Schema.Struct({
 const DoctorReport = Schema.Struct({ worst: Schema.String, findings: Schema.Array(DoctorRow) })
 const decodeDoctor = Schema.decodeUnknownSync(Schema.fromJsonString(DoctorReport))
 
-describe('mao with no network', () => {
+describe('notre with no network', () => {
   it.live(
     'a scripted turn, threads list, memory search and backlog add all answer from local state',
     context =>

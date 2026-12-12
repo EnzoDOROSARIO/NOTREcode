@@ -134,7 +134,7 @@ const palette = (page: Page, label: string) =>
     await page.press('#palette-input', 'Enter')
   })
 
-describe('web: the Elsewhere panel on `mao serve`', () => {
+describe('web: the Elsewhere panel on `notre serve`', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'starts from the local query, and one click asks the peers for the live check',
@@ -149,7 +149,7 @@ describe('web: the Elsewhere panel on `mao serve`', () => {
           for (const directory of [home, outside]) yield* fs.makeDirectory(directory, { recursive: true })
 
           const bundle = yield* servedBundle
-          const serve = yield* Effect.acquireRelease(startServe({ bundle: path.join(bundle, 'mao.mjs'), home, cwd: outside, env: {} }), ({ child }) =>
+          const serve = yield* Effect.acquireRelease(startServe({ bundle: path.join(bundle, 'notre.mjs'), home, cwd: outside, env: {} }), ({ child }) =>
             child.kill().pipe(Effect.ignore),
           )
 
@@ -235,7 +235,7 @@ describe('web: the Elsewhere panel on `mao serve`', () => {
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors: no refused read, no unhandled throw')
         }).pipe(Effect.scoped),
-      // Builds the whole web UI inside the CLI bundle, boots a real `mao serve`, signs in, opens the panel from the
+      // Builds the whole web UI inside the CLI bundle, boots a real `notre serve`, signs in, opens the panel from the
       // palette and clicks its one check at two viewports: cross-process work whose build takes 23-60 s on an idle
       // machine, and the shared checkout runs several agents' suites at once.
       420_000,

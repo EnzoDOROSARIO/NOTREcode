@@ -19,7 +19,7 @@ const RowKey = Schema.Struct({ threadId: Schema.String, parentThreadId: Schema.S
  * What the row that stands where no child is says, and what a key on it answers: the operation that fills the screen,
  * first, because a 78-column row cuts everything after it.
  */
-const NOTHING_DELEGATED = 'an agent starts one with agent.delegate; `mao tool agent.delegate` runs it too'
+const NOTHING_DELEGATED = 'an agent starts one with agent.delegate; `notre tool agent.delegate` runs it too'
 
 const keyOf = (row: ScreenRow) => {
   if (row.key === 'nothing-delegated') throw new Error(`nothing to read again yet: ${NOTHING_DELEGATED}`)

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Path, Schema } from 'effect'
-import { buildCli, type Installation, installation, maoOk, platform } from './support/installation.ts'
+import { buildCli, type Installation, installation, notreOk, platform } from './support/installation.ts'
 
 /**
  * What each model call actually read, recorded by a plugin in the installation's own plugin directory: `models.invoke`
@@ -31,7 +31,7 @@ export default definePlugin({
 const RecordedRequest = Schema.Struct({ messages: Schema.Array(Schema.Unknown) })
 const decodeRecorded = Schema.decodeUnknownEffect(Schema.fromJsonString(RecordedRequest))
 
-/** An installation with the `mao` bundle it runs and the file its recorder writes. */
+/** An installation with the `notre` bundle it runs and the file its recorder writes. */
 interface Scratch extends Installation {
   readonly cli: string
   readonly requests: string
@@ -48,16 +48,16 @@ const requestsOf = (where: Scratch) =>
 
 const occurrences = (text: string, needle: string) => text.split(needle).length - 1
 
-/** One scripted turn on `where`: the script is written, then `mao chat new` plays it. */
+/** One scripted turn on `where`: the script is written, then `notre chat new` plays it. */
 const scriptedTurn = (where: Scratch, script: string, message: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const file = path.join(where.root, 'turns.json')
     yield* where.writeText(file, script)
-    return yield* maoOk(where.cli, where, ['chat', 'new', message, '--yes'], { NOTRECODE_SCRIPTED_MODEL: file })
+    return yield* notreOk(where.cli, where, ['chat', 'new', message, '--yes'], { NOTRECODE_SCRIPTED_MODEL: file })
   })
 
-/** A fresh installation whose `mao` bundle and recorder plugin are ready. */
+/** A fresh installation whose `notre` bundle and recorder plugin are ready. */
 const scratch = Effect.gen(function* () {
   const path = yield* Path.Path
   const cli = yield* buildCli
@@ -112,8 +112,8 @@ describe('project checks and hooks inside a real scripted turn', () => {
         assert.include(seen[1] ?? '', 'typecheck (failed, exit 2)', 'the failing check is named with its exit code')
 
         // The receipts are real and bound the loop: the first stop ran the checks and continued, the second one let it stop.
-        const thread = (yield* maoOk(where.cli, where, ['threads', 'list'])).stdout.split('\t')[0] ?? ''
-        const receipts = yield* maoOk(where.cli, where, ['checks', 'runs', '--thread', thread])
+        const thread = (yield* notreOk(where.cli, where, ['threads', 'list'])).stdout.split('\t')[0] ?? ''
+        const receipts = yield* notreOk(where.cli, where, ['checks', 'runs', '--thread', thread])
         assert.strictEqual(occurrences(receipts.stdout, 'after-turn'), 2, `one send-back, so two after-turn receipts:\n${receipts.stdout}`)
         assert.include(receipts.stdout, 'typecheck failed (exit 2)')
       }).pipe(Effect.scoped, Effect.provide(platform)),
@@ -141,11 +141,11 @@ describe('project checks and hooks inside a real scripted turn', () => {
             },
           },
         })
-        const pending = yield* maoOk(where.cli, where, ['hooks', 'list'])
+        const pending = yield* notreOk(where.cli, where, ['hooks', 'list'])
         const hook = /^(h-[0-9a-f]+)\s+pending/m.exec(pending.stdout)?.[1] ?? ''
         assert.notStrictEqual(hook, '', `no pending hook in:\n${pending.stdout}`)
-        yield* maoOk(where.cli, where, ['hooks', 'approve', hook, '--yes'])
-        const approved = yield* maoOk(where.cli, where, ['hooks', 'list'])
+        yield* notreOk(where.cli, where, ['hooks', 'approve', hook, '--yes'])
+        const approved = yield* notreOk(where.cli, where, ['hooks', 'list'])
         assert.match(approved.stdout, new RegExp(`^${hook}\\s+active`, 'm'), `the approved hook runs:\n${approved.stdout}`)
 
         const turned = yield* scriptedTurn(

@@ -80,7 +80,7 @@ describe('owner-only run kinds', () => {
         assert.strictEqual(refused._tag, 'OperationDenied')
         if (refused._tag !== 'OperationDenied') return
         assert.include(refused.reason, 'owner-only')
-        assert.include(refused.reason, 'mao runs start', 'names how the owner starts it')
+        assert.include(refused.reason, 'notre runs start', 'names how the owner starts it')
         assert.include(refused.reason, 'the installation owner, or a trigger, agent or task the owner started', 'names who can run it')
         assert.deepStrictEqual(yield* kernel.invoke(runsList, {}), [])
       }),

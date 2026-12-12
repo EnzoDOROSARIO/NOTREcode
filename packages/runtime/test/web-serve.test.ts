@@ -223,7 +223,7 @@ describe('the served web UI on the server profile', () => {
               const page = yield* getAccepting({ url: `${running.url}/`, accept: 'text/html,application/xhtml+xml' })
               assert.strictEqual(page.status, 404)
               assert.include(page.headers['content-type'] ?? '', 'text/html')
-              assert.include(page.body, 'mao plugins enable web-app')
+              assert.include(page.body, 'notre plugins enable web-app')
               assert.include((yield* get(`${running.url}/`)).body, 'NotFound', 'a script still gets the transport answer')
               assert.strictEqual(yield* postInvoke(running.url, 'threads.list', minted.session), 401, 'no resolver is wired either')
               assert.strictEqual(yield* postInvoke(running.url, 'threads.list', token), 200, 'the configured tokens still work')
@@ -267,7 +267,7 @@ describe('the served web UI on the server profile', () => {
             server: {
               host: '127.0.0.1',
               port: 0,
-              // No `expose`: the built-in `@default`, as `mao serve` leaves a fresh home.
+              // No `expose`: the built-in `@default`, as `notre serve` leaves a fresh home.
               tokens: [
                 { token: 'secret:SERVER_OWNER', participant: { id: 'owner', kind: 'human' } },
                 { token: 'secret:ALICE', participant: { id: 'alice', kind: 'human' } },
@@ -418,7 +418,7 @@ describe('sign-in requests approved by the owner', () => {
             assert.match(request.matchCode, /^[a-z]+-[a-z]+$/u, 'the owner compares two words')
             assert.isAbove(request.expiresAt, Date.now())
             // The page is unauthenticated: it gets the bare command and a flag for the non-default home, never the path.
-            assert.strictEqual(request.approveCommand, `mao approve ${request.matchCode}`)
+            assert.strictEqual(request.approveCommand, `notre approve ${request.matchCode}`)
             assert.isTrue(request.otherHome)
             assert.notInclude(asked.body, dirs.home, 'the unauthenticated answer never carries the home path')
             assert.notInclude(request.approveCommand, request.requestId, 'the page never shows its own secret request id')
@@ -442,7 +442,7 @@ describe('sign-in requests approved by the owner', () => {
             assert.strictEqual(inbox.status, 200, inbox.body)
             assert.include(inbox.body, 'asks to sign in', 'the owner is notified in their inbox')
             assert.include(inbox.body, request.matchCode, 'the notification carries the code to compare')
-            assert.include(inbox.body, `NOTRECODE_HOME=${dirs.home} mao approve ${request.matchCode}`, 'the owner’s notification names the home')
+            assert.include(inbox.body, `NOTRECODE_HOME=${dirs.home} notre approve ${request.matchCode}`, 'the owner’s notification names the home')
             assert.include(inbox.body, '"kind":"web.access-request"', 'the center accepted the kind from its registered producer')
             assert.include(inbox.body, '"operation":"web.approveAccess"', 'the row offers Approve as a typed operation call')
 
@@ -611,7 +611,7 @@ describe('sign-in requests approved by the owner', () => {
           const dirs = yield* scratch
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          // The owner credential `mao serve` mints carries @admin on a loopback bind; alice’s token keeps @default.
+          // The owner credential `notre serve` mints carries @admin on a loopback bind; alice’s token keeps @default.
           yield* dirs.writeJson(dirs.installationFile, {
             participant: { id: 'owner', kind: 'human' },
             server: {

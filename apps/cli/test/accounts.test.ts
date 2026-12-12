@@ -16,7 +16,7 @@ const declareInProfile = (dirs: Scratch, accounts: ReadonlyArray<{ provider: str
       path.join(dirs.home, 'profiles', 'alex.json'),
       JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'alex', accounts }),
     )
-    // What `mao profiles use alex` writes: the profile has to be the active one for its declarations to apply.
+    // What `notre profiles use alex` writes: the profile has to be the active one for its declarations to apply.
     yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ profile: { default: 'alex' } }))
   })
 
@@ -36,7 +36,7 @@ describe('accounts a profile declares', () => {
   )
 
   live(
-    '`mao accounts list` shows the secret reference an account is attached to, never its value',
+    '`notre accounts list` shows the secret reference an account is attached to, never its value',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -67,7 +67,7 @@ describe('accounts a profile declares', () => {
   )
 
   live(
-    '`mao accounts list` shows them under the ids the profile names, in their own CLI profiles',
+    '`notre accounts list` shows them under the ids the profile names, in their own CLI profiles',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -92,7 +92,7 @@ describe('accounts a profile declares', () => {
   )
 })
 
-describe('mao accounts merge-homes', () => {
+describe('notre accounts merge-homes', () => {
   // QA rerun 2026-12-12 N5: without --yes it printed the raw JSON preview and failed "destructive and needs a confirmation".
   live(
     'previews as text and exits 0 without --yes: the preview is the answer, nothing changes',

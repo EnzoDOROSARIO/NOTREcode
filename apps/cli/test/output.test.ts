@@ -16,7 +16,7 @@ const piped: SettingsEnvironment = { stdoutIsTerminal: false, noColor: false, du
 
 /**
  * One result written through the shared decision, with the two channels collected apart: the settings come from the real
- * argv reader, so a test reads what `mao <command> --quiet` reads.
+ * argv reader, so a test reads what `notre <command> --quiet` reads.
  */
 const rendered = (args: ReadonlyArray<string>, result: Effect.Effect<void, never, Output>) =>
   Effect.gen(function* () {
@@ -75,7 +75,7 @@ const captureStdio = (terminals: { readonly stdout: boolean; readonly stderr: bo
 describe('stdio output', () => {
   it.effect('a closed reader (EPIPE) ends the command quietly, as an interruption, not a defect with a stack trace', () =>
     Effect.gen(function* () {
-      // Dogfooding (plans/21-dogfood.md): `mao backlog get <id> | head -3` printed "error: PlatformError: Unknown: Stdio.stdout".
+      // Dogfooding (plans/21-dogfood.md): `notre backlog get <id> | head -3` printed "error: PlatformError: Unknown: Stdio.stdout".
       const exit = yield* writeLine(Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }))
       assert.isTrue(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause))
     }),

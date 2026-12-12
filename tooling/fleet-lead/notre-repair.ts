@@ -104,14 +104,14 @@ export const fleetOrdersRepair = defineOperation({
   description:
     'Opens the one owner-gated repair for a parked native landing: re-reads the installation’s queue row, check receipt and workspace revision plus the owner-reviewed order at <dataDir>/fleet-repair/<entryId>.json, and starts R23’s approve-then-repair plan once under a stable run id keyed by the original order. Unreviewed sources, conflicts, infrastructure-only failures, a missing receipt and a workspace past the reviewed tip are holds that create no plan; a duplicate delivery, a new refusal of the same order or a restart finds the existing repair instead of a second one. The owner approves the gate, exactly one repair round runs, and the owner reviews the new diff and enqueues it. An agent, a guest or another peer is denied before anything is created. Runs only when the user asked.',
   input: Schema.Struct({
-    entryId: EntryId.annotate({ description: 'The exact integration entry id `mao integrations list` prints.' }),
+    entryId: EntryId.annotate({ description: 'The exact integration entry id `notre integrations list` prints.' }),
     lane: LaneName.annotate({ description: 'The configured lane this repair is approved on: the reviewed landing bookmark.' }),
   }),
   output: RepairOutcome,
   error: Schema.Union([OperationDenied, RepairFailed]),
 })
 
-export interface MaoRepairOptions {
+export interface NotreRepairOptions {
   /** The installation owner's participant id: the one person this operation obeys. */
   readonly ownerId: string
   /** The one lane this plugin is configured for: any other lane is denied before anything is created. */
@@ -142,7 +142,7 @@ const hold = (input: { readonly orderKey?: string | null; readonly receiptId?: s
 /** What reading one record found: the order, or the hold that says why this entry has none. */
 type RecordRead = { readonly _tag: 'Record'; readonly record: RepairRecord } | Hold
 
-const readRepairRecord = Effect.fn('fleet repair record read')(function* (fs: FileSystem.FileSystem, options: MaoRepairOptions, entryId: string) {
+const readRepairRecord = Effect.fn('fleet repair record read')(function* (fs: FileSystem.FileSystem, options: NotreRepairOptions, entryId: string) {
   return yield* Effect.gen(function* () {
     const file = repairRecordFileOf({ dataDir: options.dataDir, entryId })
     const read = yield* fs.readFileString(file).pipe(
@@ -179,7 +179,7 @@ const entryOf = Effect.fn('fleet repair queue row')(function* (kernel: KernelSha
       return hold({
         orderKey: reviewed.key,
         message: `The integration entry ${entryId} is not in thread ${reviewed.thread} any more`,
-        hint: 'Read `mao integrations list` for that thread and hand the repair only the entry that is still parked: a stale event never opens a plan.',
+        hint: 'Read `notre integrations list` for that thread and hand the repair only the entry that is still parked: a stale event never opens a plan.',
       }) satisfies FoundEntry
     return { _tag: 'Found' as const, value: entry } satisfies FoundEntry
   })
@@ -195,7 +195,7 @@ const receiptOf = Effect.fn('fleet repair receipt')(function* (kernel: KernelSha
       return hold({
         orderKey: reviewed.key,
         message: `The integration entry ${entry.id} records no check receipt`,
-        hint: 'Run the checks for that entry (`mao checks run`) and let the queue refuse it again: a repair with no receipt has no failures to fix.',
+        hint: 'Run the checks for that entry (`notre checks run`) and let the queue refuse it again: a repair with no receipt has no failures to fix.',
       }) satisfies Hold
     const receipt = yield* kernel.invoke(checksGet, { runId: entry.checkRunId, threadId: reviewed.thread }).pipe(Effect.option)
     if (Option.isNone(receipt))
@@ -203,7 +203,7 @@ const receiptOf = Effect.fn('fleet repair receipt')(function* (kernel: KernelSha
         orderKey: reviewed.key,
         receiptId: entry.checkRunId,
         message: `The check receipt ${entry.checkRunId} the entry was decided on cannot be read`,
-        hint: 'Read `mao checks runs` for the thread and re-run the gates: a receipt nobody can read cannot say what to repair.',
+        hint: 'Read `notre checks runs` for the thread and re-run the gates: a receipt nobody can read cannot say what to repair.',
       }) satisfies FoundReceipt
     return { _tag: 'Found' as const, value: receipt.value } satisfies FoundReceipt
   })
@@ -244,7 +244,7 @@ const planOfState = Effect.fn('fleet repair reviewed state')(function* (
         orderKey: reviewed.key,
         receiptId: foundReceipt.value.id,
         message: `The workspace of thread ${reviewed.thread} has no readable revision`,
-        hint: 'Open the thread workspace (`mao workspaces show`), repair it, then hand the repair again: a review it cannot compare against is never applied.',
+        hint: 'Open the thread workspace (`notre workspaces show`), repair it, then hand the repair again: a review it cannot compare against is never applied.',
       }) satisfies Hold
     const request: RepairRequest = {
       version: 1,
@@ -274,7 +274,7 @@ const RepairPlanReceipt = Schema.Union([
 
 const RepairRunInput = Schema.Struct({ entryId: EntryId, lane: LaneName, record: RepairRecord })
 
-const repairBody = Effect.fn('fleet repair run body')(function* (options: MaoRepairOptions, input: typeof RepairRunInput.Type) {
+const repairBody = Effect.fn('fleet repair run body')(function* (options: NotreRepairOptions, input: typeof RepairRunInput.Type) {
   return yield* Effect.gen(function* () {
     const kernel = yield* Kernel
     const state = yield* planOfState(input.record, kernel, input.entryId, input.lane, options.lane)
@@ -300,7 +300,7 @@ const repairBody = Effect.fn('fleet repair run body')(function* (options: MaoRep
           return {
             _tag: 'Refused' as const,
             message: result.failure.message,
-            hint: 'Read the plan R23 proposed and `mao plans show` for the thread, then record the reviewed order again: a plan that cannot start opens nothing.',
+            hint: 'Read the plan R23 proposed and `notre plans show` for the thread, then record the reviewed order again: a plan that cannot start opens nothing.',
           } satisfies typeof RepairPlanReceipt.Type
         }),
       ),
@@ -315,7 +315,7 @@ const repairBody = Effect.fn('fleet repair run body')(function* (options: MaoRep
         planId: null,
         runId: null,
         message: `${started.message}: a plan already runs in thread ${input.record.reviewed.thread}, so this repair is a hold rather than a second one`,
-        hint: 'Read `mao plans show` for that thread: the plan exists, and starting a second one would fight it for the thread’s turns.',
+        hint: 'Read `notre plans show` for that thread: the plan exists, and starting a second one would fight it for the thread’s turns.',
       } satisfies RepairOutcome
     if (started._tag === 'Refused')
       return {
@@ -336,13 +336,13 @@ const repairBody = Effect.fn('fleet repair run body')(function* (options: MaoRep
       planId: started.planId,
       runId: null,
       message: `One repair round for order ${input.record.reviewed.key} is open at plan ${started.planId}; the owner approves its gate, and the landing stays the owner's to enqueue`,
-      hint: 'Approve the plan’s gate (`mao plans approve`), then review the new diff and enqueue it yourself with `mao integrations enqueue`.',
+      hint: 'Approve the plan’s gate (`notre plans approve`), then review the new diff and enqueue it yourself with `notre integrations enqueue`.',
     } satisfies RepairOutcome
   })
 })
 
 /** An agent, a guest, another peer or a restricted transport caller is refused before anything is created. */
-const authorizationOf = Effect.fn('fleet repair authority')(function* (options: MaoRepairOptions) {
+const authorizationOf = Effect.fn('fleet repair authority')(function* (options: NotreRepairOptions) {
   return yield* Effect.gen(function* () {
     const invocation = yield* CurrentInvocation
     const grant = yield* CallerGrant
@@ -380,7 +380,7 @@ const existingOutcome = (outcome: RepairOutcome, runId: string): RepairOutcome =
  * The local plugin: one operation, one run kind, and the wiring that makes them reachable from the CLI, MCP and other
  * plugins. Load it in the owner's runtime with the owner, the lane and the data directory this installation uses.
  */
-export const maoRepairPlugin = (options: MaoRepairOptions) =>
+export const notreRepairPlugin = (options: NotreRepairOptions) =>
   definePlugin({
     id: 'fleet-orders',
     version: '0.1.0',
@@ -416,7 +416,7 @@ export const maoRepairPlugin = (options: MaoRepairOptions) =>
                 return yield* Effect.fail(
                   new RepairFailed({
                     message: `The repair run ${runId} exists but keeps no readable repair outcome`,
-                    hint: `Read \`mao runs get ${runId}\`: an unreadable receipt never opens a second plan.`,
+                    hint: `Read \`notre runs get ${runId}\`: an unreadable receipt never opens a second plan.`,
                   }),
                 )
               }
@@ -432,7 +432,7 @@ export const maoRepairPlugin = (options: MaoRepairOptions) =>
                     error =>
                       new RepairFailed({
                         message: error.message,
-                        hint: 'Read `mao runs list` and `mao plans show` for the thread, then resume the repair instead of asking again: load the fleet-orders plugin so its run kind exists.',
+                        hint: 'Read `notre runs list` and `notre plans show` for the thread, then resume the repair instead of asking again: load the fleet-orders plugin so its run kind exists.',
                       }),
                   ),
                 )
@@ -441,7 +441,7 @@ export const maoRepairPlugin = (options: MaoRepairOptions) =>
                   error =>
                     new RepairFailed({
                       message: `The repair run ${runId} could not be read after it started (${error.message})`,
-                      hint: 'Read `mao runs list` for the intent, and resume it with `mao runs resume` instead of asking again: a repair is never opened twice.',
+                      hint: 'Read `notre runs list` for the intent, and resume it with `notre runs resume` instead of asking again: a repair is never opened twice.',
                     }),
                 ),
               )
@@ -454,14 +454,14 @@ export const maoRepairPlugin = (options: MaoRepairOptions) =>
                   planId: null,
                   runId,
                   message: `The repair run ${runId} parked before it recorded an outcome`,
-                  hint: `Read \`mao runs get ${runId}\` and resume it (\`mao runs resume ${runId}\`): the plan is never opened a second time.`,
+                  hint: `Read \`notre runs get ${runId}\` and resume it (\`notre runs resume ${runId}\`): the plan is never opened a second time.`,
                 } satisfies RepairOutcome
               const outcome = yield* Schema.decodeUnknownEffect(RepairOutcome)(settled.output).pipe(
                 Effect.mapError(
                   () =>
                     new RepairFailed({
                       message: `The repair run ${runId} keeps no readable repair outcome`,
-                      hint: `Read \`mao runs get ${runId}\`: an unreadable receipt never opens a second plan.`,
+                      hint: `Read \`notre runs get ${runId}\`: an unreadable receipt never opens a second plan.`,
                     }),
                 ),
               )

@@ -28,7 +28,7 @@ describe('the leftovers built-in', () => {
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
 
-            // Every channel gets the preview from one declaration: the agent tool, MCP, `mao` and the palette.
+            // Every channel gets the preview from one declaration: the agent tool, MCP, `notre` and the palette.
             const exposed = yield* kernel.invoke(toolsExposed, {})
             const entry = (operation: string) => exposed.find(candidate => candidate._tag !== 'Resource' && candidate.operation === operation)
             assert.deepInclude(entry('leftovers.list'), { _tag: 'Tool', title: 'Leftovers', cli: { path: ['leftovers'] } })

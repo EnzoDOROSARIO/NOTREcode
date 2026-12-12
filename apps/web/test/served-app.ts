@@ -7,7 +7,7 @@ import { stopSupervisorOnClose } from './scratch-supervisor.ts'
 import type {} from './served-bundle-global.ts'
 
 /**
- * A real `mao serve` from a built CLI bundle, for the browser proofs that need the owner's own view: the owner signs in
+ * A real `notre serve` from a built CLI bundle, for the browser proofs that need the owner's own view: the owner signs in
  * with a `web.login` link minted from the credential the server wrote, so every owner-only operation answers as it does
  * for the person at their own machine (the dev host's static token is a participant, never the owner).
  */
@@ -93,7 +93,7 @@ const buildInto = (run: string) =>
  * past the lock's minute and failed it. The system project's `globalSetup` (`served-bundle-global.ts`) gives the run one
  * directory outside the checkout; the first file to claim its `build` (`mkdir`) builds there, the others wait for its
  * `ready`, or its `failed` with the build's error. A project without that setup builds into this test's own scratch.
- * Returns the directory that holds `mao.mjs`.
+ * Returns the directory that holds `notre.mjs`.
  */
 export const servedBundle = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -143,7 +143,7 @@ export const setupLeft = <C extends object>(config: C & { readonly plugins?: { r
 })
 
 /**
- * `mao serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe.
+ * `notre serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe.
  *
  * `ownerPipe` asks for the test-only owner pipe (`NOTRECODE_TEST_OWNER_PIPE=1`, `apps/cli/src/commands/serve.ts`): this
  * fixture then hands the server a private stdin pipe whose writer it keeps, and `closeOwnerPipe` closes it the way the
@@ -175,7 +175,7 @@ export const startServe = (options: {
       yield* preference.stdout.pipe(Stream.runDrain, Effect.forkScoped)
       yield* preference.stderr.pipe(Stream.runDrain, Effect.forkScoped)
       const preferred = yield* preference.exitCode
-      if (Number(preferred) !== 0) return yield* Effect.die(new Error(`mao config set ${key} exited ${preferred}`))
+      if (Number(preferred) !== 0) return yield* Effect.die(new Error(`notre config set ${key} exited ${preferred}`))
     }
     const child = yield* spawn({
       args: [options.bundle, 'serve', '--port', '0'],
@@ -185,7 +185,7 @@ export const startServe = (options: {
     })
     yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
     const line = yield* announced(child, 'http://')
-    if (Option.isNone(line)) return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address`))
+    if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
     return { child, url: line.value, closeOwnerPipe: owner?.close ?? Effect.void }
   })
 
@@ -259,7 +259,7 @@ export const startServeThroughLauncher = (options: {
   })
 
 /**
- * A one-use login link for the served origin, minted with the owner credential `mao serve` wrote to the scratch home's
+ * A one-use login link for the served origin, minted with the owner credential `notre serve` wrote to the scratch home's
  * secrets: the owner at their own machine, where `web.login` is served to that credential.
  */
 export const mintOwnerLink = (options: { readonly url: string; readonly home: string }) =>
@@ -292,14 +292,14 @@ const alive = (pid: number): boolean => {
   }
 }
 
-/** `<home>/servers/serve.lock`: the pid of the one `mao serve` a home runs. */
+/** `<home>/servers/serve.lock`: the pid of the one `notre serve` a home runs. */
 export const Lock = Schema.fromJsonString(Schema.Struct({ pid: Schema.Int }))
 
 /**
- * `mao <args>` from the bundle against the scratch home; its exit code and both outputs. `env` reaches what it starts: the
- * successor a `mao serve --restart` starts runs with this command's environment.
+ * `notre <args>` from the bundle against the scratch home; its exit code and both outputs. `env` reaches what it starts: the
+ * successor a `notre serve --restart` starts runs with this command's environment.
  */
-export const runMao = (options: {
+export const runNotre = (options: {
   readonly bundle: string
   readonly home: string
   readonly cwd: string
@@ -321,11 +321,11 @@ export const runMao = (options: {
   })
 
 /**
- * `mao serve --port 0` from the bundle behind the test owner pipe, with `cat` holding the pipe's other end: Node closes a
+ * `notre serve --port 0` from the bundle behind the test owner pipe, with `cat` holding the pipe's other end: Node closes a
  * child's stdin when that child exits, so a pipe written straight to the old server would end with it and take the
  * successor (which inherits it) down too. Here the pipe lives until the test closes the queue `cat` reads, the way a
  * launcher that owns a server and its successor would. Its stderr is kept for a failure message. For the proofs that
- * restart a server under a client (`mao serve --restart`).
+ * restart a server under a client (`notre serve --restart`).
  */
 export const startOwnedServe = (options: {
   readonly bundle: string
@@ -360,7 +360,7 @@ export const startOwnedServe = (options: {
             Effect.map(Option.isSome),
           )
         if (yield* exited('30 seconds')) return
-        // A successor `mao serve --restart` started from a one-shot CLI holds no owner pipe: it serves this test's scratch
+        // A successor `notre serve --restart` started from a one-shot CLI holds no owner pipe: it serves this test's scratch
         // home, so it is this test's to stop.
         yield* Effect.sync(() => pids.filter(alive).forEach(pid => globalThis.process.kill(pid, 'SIGTERM')))
         yield* exited('15 seconds')
@@ -390,7 +390,7 @@ export const startOwnedServe = (options: {
       Effect.forkScoped,
     )
     const bound = yield* Deferred.await(url).pipe(Effect.timeoutOption('120 seconds'))
-    if (Option.isNone(bound)) return yield* Effect.die(new Error(`mao serve printed no address:\n${yield* Ref.get(stderr)}`))
+    if (Option.isNone(bound)) return yield* Effect.die(new Error(`notre serve printed no address:\n${yield* Ref.get(stderr)}`))
     const lock = Schema.decodeUnknownSync(Lock)(yield* fs.readFileString(path.join(options.home, 'servers', 'serve.lock')))
     yield* Ref.set(booted, Option.some(lock.pid))
     return { url: bound.value, pid: lock.pid, stderr: Ref.get(stderr), closeOwnerPipe: Queue.end(owner) }

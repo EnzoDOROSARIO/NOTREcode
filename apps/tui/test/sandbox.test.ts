@@ -17,7 +17,7 @@ import { frameMatching } from './screen-frames.ts'
  * The terminal scene browser (`plans/sandbox.md` §4.6, §5C): the picker lists every registered screen with its plugin's
  * scenes, the arrows move the selection, and `enter` opens the real screen on the scene's fixtures through the fake kernel
  * — the same scene the `/health` snapshots and the web showcase use. The last block proves the viewer is a repository
- * script and nothing more: neither the TUI bundle `mao` ships, nor `@maocode/tui` (the CLI's only door into the TUI), nor
+ * script and nothing more: neither the TUI bundle `notre` ships, nor `@maocode/tui` (the CLI's only door into the TUI), nor
  * the CLI bundle itself reaches a sandbox module.
  */
 
@@ -252,7 +252,7 @@ describe('the scene viewer is a repository script, never a shipped one', () => {
             external: [...bundleExternals],
             logLevel: 'silent',
             write: false,
-            output: { dir: path.join(work, 'cli'), entryFileNames: 'mao.mjs', format: 'esm', minify: true, codeSplitting: true },
+            output: { dir: path.join(work, 'cli'), entryFileNames: 'notre.mjs', format: 'esm', minify: true, codeSplitting: true },
           }),
         )
 
@@ -263,7 +263,7 @@ describe('the scene viewer is a repository script, never a shipped one', () => {
           'the viewer bundle was built without the scene tooling, so the scan would prove nothing',
         )
         const shipped: ReadonlyArray<readonly [string, RolldownOutput]> = [
-          ['the TUI bundle mao ships', tui],
+          ['the TUI bundle notre ships', tui],
           ['the @maocode/tui package entry the CLI imports', packageEntry],
           ['the @maocode/tui/first-paint subpath the CLI imports', firstPaint],
           ['the CLI bundle', cli],
@@ -281,7 +281,7 @@ describe('the scene viewer is a repository script, never a shipped one', () => {
         assert.deepStrictEqual(Object.keys(manifest.exports), ['.', './first-paint'])
         assert.deepStrictEqual(manifest.bin, { 'maocode-tui': './src/main.ts' })
 
-        // And the script that runs it is a repository script, not a `mao` command.
+        // And the script that runs it is a repository script, not a `notre` command.
         const scripts = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) })))(
           yield* fs.readFileString(path.join(project, 'package.json')),
         )

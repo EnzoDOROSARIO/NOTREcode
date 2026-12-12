@@ -42,7 +42,7 @@ export default definePlugin({
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
 
-const mao = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+const notre = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
 /** A plugin source directory inside this package, so its imports resolve the way an installed one's do. */
 const writeSource = (source: string) =>
@@ -64,18 +64,18 @@ describe('empty plugin onboarding', () => {
         const path = yield* Path.Path
         const source = path.join(dirs.root, 'trophy-source')
         yield* writeSource(source)
-        const installed = yield* mao(dirs, ['plugins', 'install', source, '--grant', 'trusted', '--yes'])
+        const installed = yield* notre(dirs, ['plugins', 'install', source, '--grant', 'trusted', '--yes'])
         assert.isTrue(installed.success, installed.output)
-        const result = yield* mao(dirs, ['plugins', 'onboarding', 'trophy'])
+        const result = yield* notre(dirs, ['plugins', 'onboarding', 'trophy'])
         assert.isTrue(result.success, result.output)
         assert.include(result.stdout, 'No onboarding steps for trophy.')
         yield* recordOutput({
           name: 'plugins-onboarding-empty',
-          command: 'mao plugins onboarding trophy',
+          command: 'notre plugins onboarding trophy',
           text: result.output,
           replace: [[dirs.root, '<root>']],
         })
-        const json = yield* mao(dirs, ['plugins', 'onboarding', 'trophy', '--json'])
+        const json = yield* notre(dirs, ['plugins', 'onboarding', 'trophy', '--json'])
         assert.isTrue(json.success, json.output)
         assert.deepStrictEqual(JSON.parse(json.stdout).steps, [])
       }),

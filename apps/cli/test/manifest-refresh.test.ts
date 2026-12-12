@@ -126,12 +126,12 @@ describe('exposed manifest refresh', () => {
         Effect.ensuring(
           Effect.andThen(
             Effect.sync(() => {
-              globalThis.MAO_BUILD_ID = build
+              globalThis.NOTRE_BUILD_ID = build
             }),
             effect,
           ),
           Effect.sync(() => {
-            globalThis.MAO_BUILD_ID = undefined
+            globalThis.NOTRE_BUILD_ID = undefined
           }),
         )
       yield* Effect.gen(function* () {

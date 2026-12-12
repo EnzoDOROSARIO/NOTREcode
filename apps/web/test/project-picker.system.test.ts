@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { openFolds } from './fixtures/folds.ts'
-import { fill, maoCli, openSession, platform, press, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, press, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * t3code's projects (owner round 12, item 15): Add project browses the server's folders by typed path, the folder joins
@@ -58,7 +58,7 @@ describe('web: start a thread in any folder', () => {
           // The list groups by project, and the folder has its header (no thread yet) with its own +.
           yield* seeVisible(page, `[data-project="${project}"]`, 10_000)
           assert.strictEqual(new URL(page.url()).searchParams.get('p.threads.group'), 'project')
-          assert.include(yield* maoCli(session.home, ['projects', 'list']), project)
+          assert.include(yield* notreCli(session.home, ['projects', 'list']), project)
 
           yield* Effect.promise(() => page.locator(`[data-project-new="${project}"]`).click())
           yield* seeVisible(page, `[data-part="start-bar-row"] [data-project-chip="${project}"]`, 10_000)
@@ -80,7 +80,7 @@ describe('web: start a thread in any folder', () => {
           yield* Effect.promise(() => page.locator('[data-part="tool-head"]').first().click())
           // The read resolved against the thread's folder: the file exists nowhere else.
           yield* seeText(page, '[data-tool-body="fs.read"]', 'acme only lives here')
-          const listed = yield* maoCli(session.home, ['threads', 'list', '--json'])
+          const listed = yield* notreCli(session.home, ['threads', 'list', '--json'])
           assert.include(listed, project, 'threads.list records the thread in the folder')
           assert.deepStrictEqual(session.pageErrors, [])
         }).pipe(Effect.scoped),
@@ -98,7 +98,7 @@ describe('web: start a thread in any folder', () => {
           const project = path.join(home, 'dev', 'acme-app')
           yield* fs.makeDirectory(project, { recursive: true })
           const session = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), { env: { HOME: home } })
-          yield* maoCli(session.home, ['projects', 'add', project])
+          yield* notreCli(session.home, ['projects', 'add', project])
           const page = yield* session.open(phone)
           const chip = page.locator('[data-part="start-bar-row"] [data-project-chip]')
           yield* Effect.promise(() => chip.waitFor({ state: 'visible', timeout: 10_000 }))

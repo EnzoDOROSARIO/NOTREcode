@@ -4,7 +4,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { Sources } from '../src/sources.ts'
 
 /**
- * Every form a person types after `mao plugins add` (plans/work/marketplace-plan.md D5): a bare npm name, a scoped
+ * Every form a person types after `notre plugins add` (plans/work/marketplace-plan.md D5): a bare npm name, a scoped
  * one, a range, `github:owner/repo#ref`, a tarball URL and a local path, each read as the source it names before
  * anything is fetched.
  */

@@ -19,7 +19,7 @@ const temporaryDirectory = (prefix: string) =>
 /** Two installations: `b` owns and shares, `a` is the peer that holds the capability. */
 const startOwnerPeer = (options: { readonly remoteThreads?: { readonly ttlMs?: number | undefined } } = {}) =>
   Effect.gen(function* () {
-    const files = yield* temporaryDirectory('mao-remote-search-watch-')
+    const files = yield* temporaryDirectory('notre-remote-search-watch-')
     const b = yield* startInstallation({ databasePath: files.databasePath('b') })
     const databasePath = files.databasePath('a')
     const peer: InstallationOptions =
@@ -142,7 +142,7 @@ describe.concurrent('federation: a shared thread reaches search and watch on the
     'an owner that goes away keeps local search and the cached watch row instead of failing them',
     () =>
       Effect.gen(function* () {
-        const files = yield* temporaryDirectory('mao-remote-search-watch-down-')
+        const files = yield* temporaryDirectory('notre-remote-search-watch-down-')
         const ownerScope = yield* Scope.make()
         const b = yield* startInstallation({ databasePath: files.databasePath('b') }).pipe(Effect.provideService(Scope.Scope, ownerScope))
         const a = yield* startInstallation({ databasePath: files.databasePath('a'), federation: { remoteThreads: { ttlMs: 0 } } })
@@ -168,7 +168,7 @@ describe.concurrent('federation: a shared thread reaches search and watch on the
         const snapshot = yield* watch.until(event => event._tag === 'Snapshot')
         assert.strictEqual(snapshot._tag, 'Snapshot')
         assert.deepStrictEqual(
-          (snapshot._tag === 'Snapshot' ? snapshot.threads : []).map(thread => thread.id).filter(id => id.startsWith('mao://')),
+          (snapshot._tag === 'Snapshot' ? snapshot.threads : []).map(thread => thread.id).filter(id => id.startsWith('notre://')),
           [shared.resource],
           'the cached row is kept when the owner cannot answer',
         )

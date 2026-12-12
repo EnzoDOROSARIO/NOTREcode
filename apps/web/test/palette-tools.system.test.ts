@@ -96,7 +96,7 @@ describe('web: every exposed operation is a palette action', () => {
             yield* seeAttached(page, '#tool-result')
             yield* shoot('06-step-result')
 
-            // A text render spec: the same lines `mao tools list` prints (`runs.kinds` renders a table since e98d80a5f).
+            // A text render spec: the same lines `notre tools list` prints (`runs.kinds` renders a table since e98d80a5f).
             // Back steps back through the form, then to the rows.
             yield* Effect.promise(() => page.locator('#tool-back').click())
             yield* seeText(page, '#tool-step', '1/2')

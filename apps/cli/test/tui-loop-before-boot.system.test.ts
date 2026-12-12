@@ -4,7 +4,7 @@ import { type PtySession, spawnPty } from './pty.ts'
 import { daemonKnobs, eventually, killDaemons, platform, readServer } from './shared-server.ts'
 
 /**
- * `mao tui` used to start its loop only once a runtime answered: the in-process path booted a kernel first, the shared
+ * `notre tui` used to start its loop only once a runtime answered: the in-process path booted a kernel first, the shared
  * path waited for a daemon to spawn and attach, so the painted first frame sat there ignoring keys for one to three
  * seconds. The loop now starts on a connection that resolves later. A plugin module that never finishes evaluating holds
  * the boot open, so a key the loop draws can only come from a loop that did not wait for it. These are orderings, not
@@ -68,7 +68,7 @@ const openTui = (options: { readonly home: string; readonly env: Readonly<Record
     )
   })
 
-describe('mao tui runs its loop before a runtime answers', () => {
+describe('notre tui runs its loop before a runtime answers', () => {
   it.live(
     'in-process: a typed key is drawn while a plugin still holds the boot',
     () =>
@@ -78,7 +78,7 @@ describe('mao tui runs its loop before a runtime answers', () => {
         const home = yield* scratchHome('loop-in-process')
         yield* fs.writeFileString(path.join(home, 'plugins', 'hold.plugin.ts'), hold)
         const terminal = yield* openTui({ home, env: { NOTRECODE_SHARED_SERVER: 'off' } })
-        yield* terminal.waitFor(alternateScreen, '`mao tui` drew no frame', '20 seconds')
+        yield* terminal.waitFor(alternateScreen, '`notre tui` drew no frame', '20 seconds')
         yield* terminal.type('ttiquartz')
         yield* waitForDrawnKey(terminal, 'the TUI drew no key while its boot was held: the loop must not wait for the kernel')
         // Leaving while the boot is still held: the loop's scope interrupts the boot, and the shell gets its screen back.
@@ -87,7 +87,7 @@ describe('mao tui runs its loop before a runtime answers', () => {
         const left = yield* terminal.exitWithin('10 seconds')
         assert.isTrue(Option.isSome(left), 'the TUI was still running 10 s after ctrl+q while its boot was held')
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    // One PTY `mao tui` whose boot is held open, and the 20 s windows its frame and its key have to appear in.
+    // One PTY `notre tui` whose boot is held open, and the 20 s windows its frame and its key have to appear in.
     120_000,
   )
 
@@ -107,12 +107,12 @@ describe('mao tui runs its loop before a runtime answers', () => {
           ),
         )
         const terminal = yield* openTui({ home, env: { NOTRECODE_SHARED_SERVER: 'auto', ...daemonKnobs } })
-        yield* terminal.waitFor(alternateScreen, '`mao tui` drew no frame', '20 seconds')
+        yield* terminal.waitFor(alternateScreen, '`notre tui` drew no frame', '20 seconds')
         yield* terminal.type('ttiquartz')
         yield* waitForDrawnKey(terminal, 'the TUI drew no key before the shared server attached it: the loop must not wait for the daemon')
         yield* eventually(readServer(home), 'the TUI never started the shared server', '30 seconds')
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    // One PTY `mao tui` and the daemon it spawns, whose project boot is held open.
+    // One PTY `notre tui` and the daemon it spawns, whose project boot is held open.
     120_000,
   )
 
@@ -129,7 +129,7 @@ describe('mao tui runs its loop before a runtime answers', () => {
         const written = yield* fs
           .exists(cache)
           .pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: exists => exists }), Effect.timeoutOption('30 seconds'))
-        assert.isTrue(Option.isSome(written), '`mao tui` never wrote <home>/tui/first-frame.json once its kernel answered')
+        assert.isTrue(Option.isSome(written), '`notre tui` never wrote <home>/tui/first-frame.json once its kernel answered')
         yield* terminal.type('\u0011')
         yield* terminal.waitFor(shellScreen, 'leaving the TUI did not hand the terminal its screen back', '10 seconds')
         const left = yield* terminal.exitWithin('10 seconds')

@@ -8,8 +8,8 @@ Settings as operations: every setting with its schema, default and scopes; what 
 
 ## Use cases
 
-1. **See what you changed**: `mao config diff` lists every non-default with where it comes from.
-2. **Share your setup**: `mao config export --share` prints a `mao1.` string; `mao config import` previews and applies it (the profile builder makes one too).
+1. **See what you changed**: `notre config diff` lists every non-default with where it comes from.
+2. **Share your setup**: `notre config export --share` prints a `notre1.` string; `notre config import` previews and applies it (the profile builder makes one too).
 
 ## Key settings
 

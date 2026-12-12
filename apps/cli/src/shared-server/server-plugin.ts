@@ -2,7 +2,7 @@ import { contribute, defineOperation, definePlugin, Kernel, type KernelShape, ty
 import { Duration, Effect, Option, Ref, Schema, Stream, SubscriptionRef } from 'effect'
 import type { SessionRegistryShape } from './sessions.ts'
 
-/** A project runtime as `server.info` lists it: what `mao server status` shows. */
+/** A project runtime as `server.info` lists it: what `notre server status` shows. */
 export const ProjectRuntimeInfo = Schema.Struct({
   project: Schema.String,
   /** Open connections on the router for this project. */
@@ -14,9 +14,9 @@ export const ProjectRuntimeInfo = Schema.Struct({
   generation: Schema.Int,
   /** Settings saved since this runtime booted that it keeps at their old value until it reloads. */
   pendingRestart: Schema.Array(Schema.String),
-  /** When this project's runtime booted: what `mao server reload <project>` replaces. */
+  /** When this project's runtime booted: what `notre server reload <project>` replaces. */
   loadedAt: Schema.Number,
-  /** Files it read at boot that changed since (config, a scripted-model script): `mao server reload <project>` applies them. */
+  /** Files it read at boot that changed since (config, a scripted-model script): `notre server reload <project>` applies them. */
   changedConfig: Schema.Array(Schema.String),
   lastUsedAt: Schema.Number,
 })
@@ -136,7 +136,7 @@ export interface SharedServerHost {
   readonly grace: Duration.Duration
 }
 
-/** The operations `mao` and the router expose: everything but the runs plugin's internal trio (plan §2.3). */
+/** The operations `notre` and the router expose: everything but the runs plugin's internal trio (plan §2.3). */
 const internalOperations = new Set(['runs.recover', 'runs.drive', 'runs.body'])
 
 /**
@@ -147,7 +147,7 @@ const interrupt = (kernel: KernelShape, runId: string) =>
   kernel.invokeEncoded('agent.interrupt', { runId }).pipe(
     Effect.catchTag('ResolutionError', error => (error.kind === 'UnknownOperation' ? Effect.void : Effect.fail(error))),
     Effect.catchCause(cause =>
-      Effect.logWarning(`shared server: could not interrupt run ${runId} of a closed terminal; stop it with \`mao runs cancel ${runId}\``, cause),
+      Effect.logWarning(`shared server: could not interrupt run ${runId} of a closed terminal; stop it with \`notre runs cancel ${runId}\``, cause),
     ),
   )
 

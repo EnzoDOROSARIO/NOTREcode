@@ -76,7 +76,7 @@ export const PickedMediaFile = Schema.declare(
  */
 export const maxMediaBytes = 20 * 1024 * 1024
 
-/** The config key the artifact store's limit for one file lives at, as `config.get` and `mao config set` name it. */
+/** The config key the artifact store's limit for one file lives at, as `config.get` and `notre config set` name it. */
 const mediaLimitKey = 'artifacts.maxBytes'
 
 /** One media a page holds: the Markdown line's URI, the facts `artifacts.get` returns, and the route that serves it. */
@@ -204,7 +204,7 @@ export class PageMediaText {
 
   /** What an Attach refuses, naming the limit and the command that raises it: never a dead end. */
   static tooLarge(name: string, size: number, limit: number): string {
-    return `${name} is ${PageMediaText.sizeLabel(size)}, over the ${PageMediaText.sizeLabel(limit)} one media may hold. Attach a smaller file, or raise it with \`mao config set artifacts.maxBytes ${limit}\`.`
+    return `${name} is ${PageMediaText.sizeLabel(size)}, over the ${PageMediaText.sizeLabel(limit)} one media may hold. Attach a smaller file, or raise it with \`notre config set artifacts.maxBytes ${limit}\`.`
   }
 }
 
@@ -1078,7 +1078,7 @@ export const SpacesNoDeps = SpacesDef.make({
               PanelParts.empty(h, {
                 icon: panelIcons.box,
                 title: 'No space yet',
-                text: 'Make one for a repository from a terminal with mao spaces create, and its pages appear here.',
+                text: 'Make one for a repository from a terminal with notre spaces create, and its pages appear here.',
               }),
             )
           : h.div

@@ -55,7 +55,7 @@ describe('the activity built-in', () => {
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
 
-            // Every channel gets the timeline from one declaration: the agent tool, MCP, `mao` and the palette.
+            // Every channel gets the timeline from one declaration: the agent tool, MCP, `notre` and the palette.
             const exposed = yield* kernel.invoke(toolsExposed, {})
             const entry = (operation: string) => exposed.find(candidate => candidate._tag !== 'Resource' && candidate.operation === operation)
             assert.deepInclude(entry('activity.list'), { _tag: 'Tool', title: 'Activity', cli: { path: ['activity'] } })
@@ -66,7 +66,7 @@ describe('the activity built-in', () => {
             const timeline = yield* kernel.invoke(activityList, { kinds: ['plugin'] })
             assert.deepStrictEqual(timeline.kinds, [{ kind: 'plugin', state: 'ok', count: 1, message: null }])
             assert.lengthOf(timeline.entries, 1)
-            assert.deepInclude(timeline.entries[0], { id: 'plugin:3', kind: 'plugin', level: 'warn', inspect: 'mao plugins history' })
+            assert.deepInclude(timeline.entries[0], { id: 'plugin:3', kind: 'plugin', level: 'warn', inspect: 'notre plugins history' })
             assert.strictEqual(timeline.entries[0]?.title, 'hello rejected', 'the row names the plugin, not its content address')
             assert.strictEqual(timeline.entries[0]?.detail, 'the file threw while loading')
           }),

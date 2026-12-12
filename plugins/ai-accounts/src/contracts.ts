@@ -160,7 +160,7 @@ export class NoAccountAvailable extends Schema.TaggedError<NoAccountAvailable>()
 export const AccountsError = Schema.Union([AccountNotFound, AccountExists, InvalidAccount, AccountCliFailure, AccountStoreFailure, NoAccountAvailable])
 
 export const AccountRef = Schema.Struct({
-  account: AccountId.annotate({ description: 'The account id, as `mao accounts list` prints it.' }),
+  account: AccountId.annotate({ description: 'The account id, as `notre accounts list` prints it.' }),
 })
 
 export const accountsList = defineOperation({
@@ -174,7 +174,8 @@ export const accountsList = defineOperation({
 
 export const AccountsAddInput = Schema.Struct({
   id: Schema.optionalKey(AccountId).annotate({
-    description: 'The account id to create: lower-case letters, digits, "-" and "_", as `mao accounts list` prints existing ones; omitted, it is `<kind>-<n>`.',
+    description:
+      'The account id to create: lower-case letters, digits, "-" and "_", as `notre accounts list` prints existing ones; omitted, it is `<kind>-<n>`.',
   }),
   kind: AccountKind,
   displayName: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120))),
@@ -200,7 +201,7 @@ export type AccountsAddInput = typeof AccountsAddInput.Type
 export const AddedAccount = Schema.Struct({
   ...Account.fields,
   runtimesEnabled: Schema.optionalKey(Schema.Boolean),
-  /** From the account's live sign-in status: `mao accounts login <id>` while signed out, `mao models list` once it answers. */
+  /** From the account's live sign-in status: `notre accounts login <id>` while signed out, `notre models list` once it answers. */
   next: Schema.optionalKey(Schema.String),
 })
 

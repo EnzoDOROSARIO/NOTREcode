@@ -7,8 +7,8 @@ import { services } from './harness.ts'
 
 /**
  * An MCP server's switch (owner round 35 item 7, the council's Off state; dshfiles' enable switch): off disconnects it and
- * takes its tools away but keeps its configuration, an edit leaves it off, and on connects it again. `mao mcp disable` and
- * `mao mcp enable` are the same operations. A URL nothing listens on, so no process starts and the connect fails at once.
+ * takes its tools away but keeps its configuration, an edit leaves it off, and on connects it again. `notre mcp disable` and
+ * `notre mcp enable` are the same operations. A URL nothing listens on, so no process starts and the connect fails at once.
  */
 
 const docs = { name: 'docs', transport: { _tag: 'Http' as const, url: 'http://127.0.0.1:9/mcp' } }

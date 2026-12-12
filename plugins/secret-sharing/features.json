@@ -123,7 +123,7 @@
     {
       "id": "machine-picker",
       "title": "Pick the machine to share with",
-      "summary": "The share form lists the fleet's workers and the federation peers that shared something here, each with an online dot (hollow when unknown) and its kind; a peer carries its key, a worker asks for the key it never advertised, and Other… keeps a pasted key. This installation itself is never offered. `mao secrets machines` prints the same list.",
+      "summary": "The share form lists the fleet's workers and the federation peers that shared something here, each with an online dot (hollow when unknown) and its kind; a peer carries its key, a worker asks for the key it never advertised, and Other… keeps a pasted key. This installation itself is never offered. `notre secrets machines` prints the same list.",
       "surfaces": ["web", "agent"],
       "operations": ["secrets.machines"],
       "proof": [

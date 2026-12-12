@@ -119,8 +119,8 @@ const refusalOf = (options: {
     reason: `the runtime ${read}, so the recipe's setup commands and environment did not run`,
     hint:
       options.status === 'changed'
-        ? 'See what changed with `mao trust status`, then run `mao trust grant` in the project and call workspaces.create again: the recipe applies from then on.'
-        : 'Run `mao trust grant` in the project (or `mao trust` first, to read what it would load), then call workspaces.create again: the recipe applies from then on.',
+        ? 'See what changed with `notre trust status`, then run `notre trust grant` in the project and call workspaces.create again: the recipe applies from then on.'
+        : 'Run `notre trust grant` in the project (or `notre trust` first, to read what it would load), then call workspaces.create again: the recipe applies from then on.',
   }
 }
 

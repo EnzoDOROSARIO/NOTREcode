@@ -145,7 +145,7 @@ describe('retro wake', () => {
       const message = wakes[0]?.message ?? ''
       assert.include(message, failKey)
       assert.include(message, '2 hits across 2 threads')
-      assert.include(message, 'mao improve signals', 'the wake names the free command that reads the signal')
+      assert.include(message, 'notre improve signals', 'the wake names the free command that reads the signal')
       yield* failIn(kernel, 't3')
       yield* failIn(kernel, 't4')
       assert.lengthOf(wakes, 1, 'the same key wakes once per window, whatever the following hits')

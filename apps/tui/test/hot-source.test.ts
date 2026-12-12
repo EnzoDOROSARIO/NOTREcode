@@ -69,7 +69,7 @@ const fixture = Effect.gen(function* () {
   return { root, hot, path, fs }
 })
 
-describe('mao tui --hot: the module source', () => {
+describe('notre tui --hot: the module source', () => {
   it('the entry offers the code it serves to every channel subscriber, and an unsubscribed sink hears nothing', () => {
     const heard: Array<Published> = []
     const stop = subscribe(published => heard.push(published))

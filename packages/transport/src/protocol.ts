@@ -161,7 +161,7 @@ export type ServerFrame = typeof ServerFrame.Type
 /**
  * The answer to a defect: the server hit something it did not plan for, and the caller gets the id to quote, never the
  * cause. A stack names paths, tokens and library internals, so it stays on the server (`Effect.logError`) and the caller
- * reads one id it can take to `mao traces get` on that server.
+ * reads one id it can take to `notre traces get` on that server.
  *
  * Frames keep the kernel's `WireError`: a shared stream whose source died answers `OperationFailed` with the same id in
  * its `error.cause`, because a client that speaks an older protocol would drop a tag it does not know.

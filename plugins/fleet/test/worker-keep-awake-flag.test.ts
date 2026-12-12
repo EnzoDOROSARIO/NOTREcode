@@ -4,7 +4,7 @@ import { joinOptionsOf } from '../src/cli/worker.ts'
 import { joinInputOf } from '../src/worker-main.ts'
 
 /**
- * `--no-keep-awake` is the one flag mapped twice: `mao worker join` (`cli/worker.ts`, the plugin's CLI command) and the
+ * `--no-keep-awake` is the one flag mapped twice: `notre worker join` (`cli/worker.ts`, the plugin's CLI command) and the
  * standalone `node plugins/fleet/src/worker-main.ts` both turn it into the daemon's `keepAwake`. A worker that holds a
  * laptop awake has to be off for both, so each mapping is a function beside the object it builds and this test reads it
  * without joining a coordinator.

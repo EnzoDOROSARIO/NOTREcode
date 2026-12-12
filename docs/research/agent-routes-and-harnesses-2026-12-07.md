@@ -45,7 +45,7 @@ because a quota refusal was not "retryable" (`plugins/models/test/account-routes
    "Mathias → Alex", "Mathias or Alex, then any") and opens a popover: Any account, a checklist of the provider's
    accounts (numbered with ↑↓ while "Keep this order" is on) and "Then any other account". A "Likely next" line under
    the list (Sol: a preview, since quotas move) opens on every planned call and each skipped account.
-5. CLI: the generated `--agent.account` takes the id or the JSON object; `mao models routes --routes '[…]'` prints the
+5. CLI: the generated `--agent.account` takes the id or the JSON object; `notre models routes --routes '[…]'` prints the
    plan. No string grammar (`a>b|c>*`): all three seats flagged shell quoting and id delimiters.
 
 | Seat           | Round 1 (need only) | Round 2 (our default) |

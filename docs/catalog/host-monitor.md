@@ -8,7 +8,7 @@ See what the machine NOTREcode runs on is doing and how much of it is NOTREcode:
 
 1. **Why is my laptop hot?**: open Host from the palette; the tiles show the machine, "maocode on this machine" shows which agent CLI, test run or dev server is the heavy one.
 2. **Stop a runaway**: filter the table, press End on a process NOTREcode started and confirm on the row; the server, the supervisor and your own processes are never offered.
-3. **From a terminal or an agent**: `mao host metrics`, `mao host processes --scope maocode --sort memory`; an agent can read both, only a person can run `mao host kill <pid> --yes`.
+3. **From a terminal or an agent**: `notre host metrics`, `notre host processes --scope maocode --sort memory`; an agent can read both, only a person can run `notre host kill <pid> --yes`.
 
 ## Key settings
 

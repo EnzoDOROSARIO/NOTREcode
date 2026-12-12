@@ -35,7 +35,7 @@ export const SideChat = Schema.Struct({
 })
 export type SideChat = typeof SideChat.Type
 
-const ParentThread = Schema.String.annotate({ description: 'The thread the side chat is about, as `mao threads list` prints it.' })
+const ParentThread = Schema.String.annotate({ description: 'The thread the side chat is about, as `notre threads list` prints it.' })
 
 const Question = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(4_000)).annotate({
   description: 'The question for the side chat, up to 4 000 characters; it never posts into the parent thread.',

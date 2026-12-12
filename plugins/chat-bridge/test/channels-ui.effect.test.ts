@@ -22,7 +22,7 @@ const channel = (input: Partial<ChatChannel> & { readonly channel: string; reado
 })
 
 const picker = 'chat-channels-picker'
-const configured = channel({ channel: 'c-1', name: 'maobot', configured: true })
+const configured = channel({ channel: 'c-1', name: 'notrebot', configured: true })
 const links = channel({ channel: 'c-2', name: 'links' })
 
 /**
@@ -68,7 +68,7 @@ describe('Settings › Chat bridge', () => {
         LoadAvailable,
         ChannelsMessage.LoadedAvailable({
           channels: [
-            { channel: 'c-1', name: 'maobot', guild: 'g-1', guildName: 'Maocode', added: true },
+            { channel: 'c-1', name: 'notrebot', guild: 'g-1', guildName: 'Maocode', added: true },
             { channel: 'c-2', name: 'links', guild: 'g-1', guildName: 'Maocode', added: false },
             { channel: 'c-9', name: 'general', guild: 'g-9', guildName: 'Friends', added: false },
           ],

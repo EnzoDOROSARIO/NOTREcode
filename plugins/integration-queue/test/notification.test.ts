@@ -56,7 +56,7 @@ const parkedIn = (kernel: KernelShape) =>
     const parked: ParkedIntegration = {
       participant: alice.participant,
       title: 'Integration 1a2b3c4d conflicted',
-      body: 'Integration 1a2b3c4d onto main parked: the rebase left conflicts in kkmnoprs. Resolve them in the thread workspace, then `mao integrations enqueue thread-1`.',
+      body: 'Integration 1a2b3c4d onto main parked: the rebase left conflicts in kkmnoprs. Resolve them in the thread workspace, then `notre integrations enqueue thread-1`.',
       thread: thread.id,
       entry: 'entry-1',
       status: 'conflicted',
@@ -89,7 +89,7 @@ describe('queue.parked notification', () => {
         const [row] = rows
         if (row === undefined) return yield* Effect.die('no row')
         assert.strictEqual(row.title, parked.title)
-        assert.include(row.body, 'mao integrations enqueue', 'the recovery command, never a failing check’s output')
+        assert.include(row.body, 'notre integrations enqueue', 'the recovery command, never a failing check’s output')
         const notice = row.notification
         if (notice === null) return yield* Effect.die('a center row carries its notice')
         assert.strictEqual(notice.kind, queueParkedKind.id)

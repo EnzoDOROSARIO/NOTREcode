@@ -290,11 +290,11 @@ describe('tui navigation', () => {
       id: 'processes',
       files: [],
       generation: { generation: 2, added: [], removed: ['processes'], changed: [] },
-      followUps: [{ plugin: 'processes', message: '1 process keeps running', next: 'mao processes shutdown --yes' }],
+      followUps: [{ plugin: 'processes', message: '1 process keeps running', next: 'notre processes shutdown --yes' }],
     }
     tui.send({ _tag: 'ScreenActionDone', id: 'plugins', operation: 'plugins.disable', text: format?.(answered) ?? '', isError: false, after: 'reload' })
     assert.include(tui.model.notice, '1 process keeps running', 'the follow-up is on screen after the reload')
-    assert.include(tui.model.notice, 'mao processes shutdown --yes', 'with the command that acts on it')
+    assert.include(tui.model.notice, 'notre processes shutdown --yes', 'with the command that acts on it')
     assert.strictEqual(format?.({ ...answered, followUps: [] }), '', 'a disable with nothing left behind says nothing')
   })
 

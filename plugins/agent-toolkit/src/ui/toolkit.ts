@@ -590,7 +590,7 @@ const mcpCards = ToolkitDef.fragment((h, model: ToolkitModel, servers: NonNullab
       PanelParts.empty(h, {
         icon: panelIcons.box,
         title: 'No MCP server is configured',
-        text: 'Add one in Settings › MCP servers, or from a terminal with mao mcp add.',
+        text: 'Add one in Settings › MCP servers, or from a terminal with notre mcp add.',
       }),
     )
   if (servers.length === 0) return nothing(h)

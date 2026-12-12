@@ -42,7 +42,7 @@ const start = (options: { readonly name: string; readonly drop?: DropPluginOptio
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: `mao-drop-peer-${options.name}-` })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: `notre-drop-peer-${options.name}-` })
     return yield* startInstallation({ databasePath: path.join(directory, `${options.name}.sqlite`), plugins: [dropWithSecrets(options.drop)] })
   })
 
@@ -57,7 +57,7 @@ const root = as('root')
 const installationOf = (installation: Installation) => as(installation.did)
 
 /** One owner-keyed resource of an installation, the thing a capability is granted over. */
-const resourceOf = (installation: Installation, agent: string) => `mao://${installation.did.slice('did:key:'.length)}/agent/${agent}`
+const resourceOf = (installation: Installation, agent: string) => `notre://${installation.did.slice('did:key:'.length)}/agent/${agent}`
 
 /**
  * B grants A a capability over a resource B owns, and A accepts it: A then holds B's published address

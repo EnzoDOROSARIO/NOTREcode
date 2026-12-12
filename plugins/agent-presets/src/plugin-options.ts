@@ -5,12 +5,12 @@ import { AgentPreset, PresetChoice, PresetId } from './contracts.ts'
 export const AgentPresetsOptions = Schema.Struct({
   /**
    * The preset a thread without its own runs with: unset (default) leaves every thread as the agent loop configures it.
-   * A thread chooses its own with `mao presets set <id> <thread>` (the thread value of this same setting); a thread value
+   * A thread chooses its own with `notre presets set <id> <thread>` (the thread value of this same setting); a thread value
    * `none` opts that thread out of the default.
    */
   preset: Schema.optionalKey(PresetChoice).annotate({
     description:
-      'The preset a thread without its own runs with: unset (default) leaves every thread as the agent loop configures it. A thread chooses its own with `mao presets set <id> <thread>` (the thread value of this same setting); a thread value `none` opts that thread out of the default.',
+      'The preset a thread without its own runs with: unset (default) leaves every thread as the agent loop configures it. A thread chooses its own with `notre presets set <id> <thread>` (the thread value of this same setting); a thread value `none` opts that thread out of the default.',
   }),
   /** Presets as config, below the home and project files and above the built-ins. */
   presets: Schema.optionalKey(Schema.Array(AgentPreset)).annotate({
@@ -24,7 +24,7 @@ export const AgentPresetsOptions = Schema.Struct({
    */
   disabled: Schema.optionalKey(Schema.Array(PresetId)).annotate({
     description:
-      'The agent preset ids that are hidden from every choice but stay listed so they can be enabled again. Hidden by `mao presets disable` and shown again by `mao presets enable`; empty by default.',
+      'The agent preset ids that are hidden from every choice but stay listed so they can be enabled again. Hidden by `notre presets disable` and shown again by `notre presets enable`; empty by default.',
     default: [],
   }),
 })

@@ -71,7 +71,7 @@ const transportFailure = (failure: CliFailure) => new Disconnected({ message: `$
 const unreachable = (attached: SharedServerAttached, error: unknown) =>
   cliErrors.failure(
     `could not use the shared server: ${error instanceof Disconnected ? error.message : String(error)}`,
-    `Read ${attached.slot.log} or \`mao server status\`, or set cli.sharedServer off to always run in-process.`,
+    `Read ${attached.slot.log} or \`notre server status\`, or set cli.sharedServer off to always run in-process.`,
     'server_unreachable',
   )
 
@@ -125,7 +125,7 @@ export const attachThin = (options: {
         return yield* Effect.gen(function* () {
           const client = yield* connect(`${server.server.url.replace(/^http/u, 'ws')}?project=${encodeURIComponent(project)}`, {
             token: server.token,
-            client: { kind: 'cli', name: 'mao' },
+            client: { kind: 'cli', name: 'notre' },
           }).pipe(
             Effect.provideService(Scope.Scope, scope),
             Effect.provide(Socket.layerWebSocketConstructorGlobal),
@@ -196,7 +196,7 @@ export const attachThin = (options: {
             return yield* Effect.fail(
               cliErrors.failure(
                 `no shared server hosts ${project}`,
-                'Start `mao` in that project once, or set cli.sharedServer off to always run in-process.',
+                'Start `notre` in that project once, or set cli.sharedServer off to always run in-process.',
                 'server_unreachable',
               ),
             )
@@ -225,7 +225,7 @@ export const attachThin = (options: {
             return yield* Effect.fail(
               cliErrors.failure(
                 `the shared server for ${project} is gone`,
-                'Your threads and runs are durable: start `mao` again (it starts a new daemon), or set cli.sharedServer off to run in-process.',
+                'Your threads and runs are durable: start `notre` again (it starts a new daemon), or set cli.sharedServer off to run in-process.',
                 'server_unreachable',
               ),
             )
@@ -294,7 +294,7 @@ export const attachThin = (options: {
             const handWritten = commandTable.some(entry => entry.path.split(' ').every((word, index) => words[index] === word))
             return yield* out.status(
               handWritten
-                ? `/${words.join(' ')} is not available on the shared server; run \`mao ${words.join(' ')}\` in a shell.`
+                ? `/${words.join(' ')} is not available on the shared server; run \`notre ${words.join(' ')}\` in a shell.`
                 : `unknown command /${words.join(' ')}; /help lists what you can run.`,
             )
           }

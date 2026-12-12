@@ -104,7 +104,7 @@ const record = (seen: Seen) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const file = path.join(import.meta.dirname, '..', 'artifacts', 'h3-device-match-code.txt')
-    const text = `$ mao tui, scratch home, scripted model; /devices at 100x24, two pending devices with 60-character ids\n${seen.text}\n`
+    const text = `$ notre tui, scratch home, scripted model; /devices at 100x24, two pending devices with 60-character ids\n${seen.text}\n`
     if (artifacts) return yield* fs.writeFileString(file, text)
     assert.strictEqual(yield* fs.readFileString(file), text, 'apps/tui/artifacts/h3-device-match-code.txt drifted; refresh it with NOTRECODE_SCREENSHOTS=1')
   })

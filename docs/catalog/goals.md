@@ -8,7 +8,7 @@ Long-running goals: a thread keeps working in automatic continuation rounds unti
 
 ## Use cases
 
-1. **Finish a refactor overnight**: `mao goals create "migrate every test to vitest"` keeps the agent going round after round and stops when it proves completion.
+1. **Finish a refactor overnight**: `notre goals create "migrate every test to vitest"` keeps the agent going round after round and stops when it proves completion.
 2. **Stop a runaway agent**: stall detection and the round budget pause a goal that stopped making progress, with the reason in the inbox.
 3. **Resume tomorrow**: a paused goal keeps its rounds and progress; `goals.resume` picks it up where it stopped.
 

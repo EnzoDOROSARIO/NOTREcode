@@ -8,11 +8,11 @@ const listChunks = (fs: FileSystem.FileSystem, dir: string) => Effect.map(fs.rea
 const writeBuild = (fs: FileSystem.FileSystem, path: Path.Path, dir: string, chunks: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     yield* fs.makeDirectory(path.join(dir, 'chunks'), { recursive: true })
-    yield* fs.writeFileString(path.join(dir, 'mao.mjs'), 'export {}\n')
+    yield* fs.writeFileString(path.join(dir, 'notre.mjs'), 'export {}\n')
     yield* Effect.forEach(chunks, chunk => fs.writeFileString(path.join(dir, 'chunks', chunk), `// ${chunk}\n`), { discard: true })
   })
 
-// daily-drive 2026-12-06 P2: `mao-update` rebuilt dist/ under a running `mao serve`, whose next lazy import answered
+// daily-drive 2026-12-06 P2: `notre-update` rebuilt dist/ under a running `notre serve`, whose next lazy import answered
 // HTTP 500 "Cannot find module …/dist/chunks/src-ChADMkyq.mjs" until a restart.
 describe('publishing a CLI build over the one a running process loaded', () => {
   it.effect('keeps the previous build’s chunks importable after the swap, for one generation, and leaves no staging behind', () =>

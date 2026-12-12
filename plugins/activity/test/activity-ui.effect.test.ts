@@ -23,11 +23,11 @@ const run = (at: number, over: Partial<ActivityEntry> = {}): ActivityEntry => ({
   detail: null,
   thread: null,
   project: null,
-  inspect: 'mao runs inspect r1',
+  inspect: 'notre runs inspect r1',
   ...over,
 })
 
-const healthReport: KindReport = { kind: 'health', state: 'withheld', count: 0, message: 'Ask an admin, or run `mao activity` on the host.' }
+const healthReport: KindReport = { kind: 'health', state: 'withheld', count: 0, message: 'Ask an admin, or run `notre activity` on the host.' }
 const runReport: KindReport = { kind: 'run', state: 'ok', count: 1, message: null }
 
 /** When every read in this file answered: 2023-11-16 22:13 UTC, two days after the rows' fixed moments. */
@@ -145,7 +145,7 @@ describe('Activity on Effect UI', () => {
         .expect(Locator.attr('data-activity-detail', ''))
         .toHaveText('step 3 failed: model timeout')
         .expect(Locator.attr('data-activity-inspect', ''))
-        .toHaveText('mao runs inspect r1')
+        .toHaveText('notre runs inspect r1')
         .click(chip('data-activity-toggle', 'run:r1700000200000'))
         .resolve(activityUrl.writing, undefined)
         .expect(Locator.attr('data-activity-detail', ''))
@@ -160,7 +160,7 @@ describe('Activity on Effect UI', () => {
         .expect(Locator.attr('data-kind-report', 'health'))
         .toHaveAttribute('data-kind-state', 'withheld')
         .expect(Locator.attr('data-kind-report', 'health'))
-        .toHaveText('Health activity is hidden from you. Ask an admin, or run `mao activity` on the host.')
+        .toHaveText('Health activity is hidden from you. Ask an admin, or run `notre activity` on the host.')
         // The one kind that answered ok is not restated: only the kinds that could not be read print.
         .expect(Locator.attr('data-kind-report', 'run'))
         .toBeAbsent()

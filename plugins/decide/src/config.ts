@@ -74,8 +74,8 @@ export type JevConfig = typeof JevConfig.Type
  * one judge call per guarded call.
  */
 export const DecisionGate = Schema.Struct({
-  /** The operation to guard (`messages.send`); `mao ops list` names them. The judge's own operations cannot be gated. */
-  operation: Schema.NonEmptyString.annotate({ description: 'The operation to guard, as `mao ops list` names it (`messages.send`).' }),
+  /** The operation to guard (`messages.send`); `notre ops list` names them. The judge's own operations cannot be gated. */
+  operation: Schema.NonEmptyString.annotate({ description: 'The operation to guard, as `notre ops list` names it (`messages.send`).' }),
   question: Schema.NonEmptyString.annotate({ description: 'What the judge decides before the call runs, as one yes-or-no question.' }),
   criteria: Schema.NonEmptyString.annotate({ description: 'What a pass requires; the judge reads them against the call’s input.' }),
   model: Schema.optionalKey(ModelId).annotate({ description: 'The model this gate judges with; the judge model when unset.' }),

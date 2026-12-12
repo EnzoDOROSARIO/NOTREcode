@@ -78,7 +78,7 @@ const MessageOf = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.Str
 /** The `CliFailure` the CLI prints, from whatever the operation answered: its own message and hint, never a code. */
 const rendered = (error: unknown): CliFailure => {
   const decoded = MessageOf(error)
-  return decoded._tag === 'Some' ? failure(decoded.value.message, decoded.value.hint) : failure('the call failed', 'Run `mao doctor`, then try again.')
+  return decoded._tag === 'Some' ? failure(decoded.value.message, decoded.value.hint) : failure('the call failed', 'Run `notre doctor`, then try again.')
 }
 
 const never = failure('the command opens nothing here', 'None.')
@@ -135,7 +135,7 @@ const run = (options: {
   readonly width?: number
 }) =>
   options.command
-    .run({ args: options.args ?? {}, flags: options.flags ?? {}, usage: 'mao accounts provision', prepared: undefined })
+    .run({ args: options.args ?? {}, flags: options.flags ?? {}, usage: 'notre accounts provision', prepared: undefined })
     .pipe(
       Effect.provideService(Caller, options.caller),
       Effect.provideService(Output, options.out.shape),
@@ -159,7 +159,7 @@ const replace = (text: string, from: string | undefined, to: string) => (from ==
 /** Every receipt this installation holds, read the way the owner reads them: newest first. */
 const receiptsOf = (kernel: KernelShape) => kernel.invoke(accountsProvisionList, {}).pipe(withInvocation(owner))
 
-describe('mao accounts provision', () => {
+describe('notre accounts provision', () => {
   it.effect('plans an account for a paired machine and answers the digest the owner approves', () =>
     Effect.gen(function* () {
       const { kernel, account } = yield* provisionKernel
@@ -173,7 +173,7 @@ describe('mao accounts provision', () => {
       assert.include(text, 'MISTRAL_API_KEY')
       assert.include(text, laptop.name)
       // The one line a person copies to approve exactly what they read.
-      assert.include(text, `mao accounts provision approve ${planned?.receipt} --digest ${planned?.digest}`)
+      assert.include(text, `notre accounts provision approve ${planned?.receipt} --digest ${planned?.digest}`)
       assert.notInclude(text, sentinel)
     }),
   )
@@ -224,7 +224,7 @@ describe('mao accounts provision', () => {
       }).pipe(Effect.flip)
       const error = Schema.decodeUnknownSync(CliFailure)(refused)
       assert.match(error.message, /an agent may not approve a provisioning/u)
-      assert.include(error.hint, `mao accounts provision approve ${planned?.receipt} --digest ${planned?.digest}`)
+      assert.include(error.hint, `notre accounts provision approve ${planned?.receipt} --digest ${planned?.digest}`)
       const [still] = (yield* receiptsOf(kernel)).receipts
       assert.strictEqual(still?.state, 'proposed')
     }),
@@ -297,10 +297,10 @@ describe('mao accounts provision', () => {
       })
 
       const session = [
-        [`mao accounts provision plan ${planning.account} --to ${planning.to} --as ${planning.as}`, yield* planned.text],
-        ['mao accounts provision list', yield* listed.text],
-        [`mao accounts provision approve ${receipt?.receipt} --digest ${receipt?.digest}`, `error: ${denial.message}\nhint: ${denial.hint}`],
-        [`mao accounts provision revoke ${receipt?.receipt} --confirm`, yield* withdrawn.text],
+        [`notre accounts provision plan ${planning.account} --to ${planning.to} --as ${planning.as}`, yield* planned.text],
+        ['notre accounts provision list', yield* listed.text],
+        [`notre accounts provision approve ${receipt?.receipt} --digest ${receipt?.digest}`, `error: ${denial.message}\nhint: ${denial.hint}`],
+        [`notre accounts provision revoke ${receipt?.receipt} --confirm`, yield* withdrawn.text],
       ] as const
       const text = replace(
         replace(session.map(([command, body]) => `$ ${command}\n${body}`).join('\n\n'), receipt?.receipt, scrubbed.receipt),

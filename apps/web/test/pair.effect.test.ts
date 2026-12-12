@@ -6,7 +6,7 @@ import { Effect } from 'effect'
 import { OpenApp, PairMessage, PairNoDeps, PairThisDevice } from '../src/web/pair-page.ts'
 
 /**
- * The page a phone opens from a pairing link (`mao pair`), drawn by Effect UI. `relay-pair.system.test.ts` drives the
+ * The page a phone opens from a pairing link (`notre pair`), drawn by Effect UI. `relay-pair.system.test.ts` drives the
  * same ids in a browser against a real relay; here the handshake and the app's opening are Commands the scene answers.
  */
 
@@ -64,7 +64,7 @@ describe('the pairing page on Effect UI', () => {
       s.expect(Locator.attr('id', 'pair-status')).toHaveAttribute('role', 'status')
       s.expect(Locator.attr('id', 'pair-sas')).toHaveText('AB12-CD34')
       s.expect(Locator.attr('id', 'pair-sas-note')).toHaveText(
-        'Compare this code with the installation before it lets this device in; it confirms with `mao devices confirm`.',
+        'Compare this code with the installation before it lets this device in; it confirms with `notre devices confirm`.',
       )
       s.expect(name).toBeAbsent()
       s.click(Locator.attr('id', 'pair-open'))
@@ -78,9 +78,9 @@ describe('the pairing page on Effect UI', () => {
       const s = yield* HtmlScene.make(PairNoDeps, link)
       s.submit(Locator.tag('form'))
       s.expectExact(PairThisDevice.make({ link, name: 'Phone' }))
-      s.resolve(PairThisDevice, PairMessage.Failed({ message: 'the relay refused the pairing — Run `mao pair` for a fresh link.' }))
+      s.resolve(PairThisDevice, PairMessage.Failed({ message: 'the relay refused the pairing — Run `notre pair` for a fresh link.' }))
       s.expect(page).toHaveAttribute('data-phase', 'failed')
-      s.expect(HtmlLocator.role('alert')).toHaveText('the relay refused the pairing — Run `mao pair` for a fresh link.')
+      s.expect(HtmlLocator.role('alert')).toHaveText('the relay refused the pairing — Run `notre pair` for a fresh link.')
       s.expect(submit).toHaveText('Pair')
       s.click(submit)
       s.expectExact(PairThisDevice.make({ link, name: 'Phone' }))

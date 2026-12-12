@@ -83,9 +83,9 @@ describe('Pair a phone', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PairPhoneNoDeps, {})
       s.click(HtmlLocator.role('button', { name: 'Show a pairing code' }))
-        .resolve(MintPairing, PairPhoneMessage.Failed({ message: 'web.login is not exposed to this page: run `mao serve` as the owner.' }))
+        .resolve(MintPairing, PairPhoneMessage.Failed({ message: 'web.login is not exposed to this page: run `notre serve` as the owner.' }))
         .expect(Locator.attr('id', 'pair-phone-error'))
-        .toHaveText('web.login is not exposed to this page: run `mao serve` as the owner.')
+        .toHaveText('web.login is not exposed to this page: run `notre serve` as the owner.')
         .click(HtmlLocator.role('button', { name: 'Show a pairing code' }))
         .resolve(MintPairing, PairPhoneMessage.Minted({ pairing: pairing(['the link names a loopback address a phone cannot reach']), now }))
         .expect(Locator.attr('id', 'pair-phone-error'))

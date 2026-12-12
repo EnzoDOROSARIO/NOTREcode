@@ -44,7 +44,7 @@ const clientIdentity = Effect.gen(function* () {
   const user = yield* firstSet(['USER', 'USERNAME'])
   const platform = yield* Config.option(Config.String('OSTYPE')).pipe(Effect.orElseSucceed((): Option.Option<string> => Option.none()))
   const host = yield* machineName
-  let identity: ClientInfo = { kind: 'cli', name: 'mao', version }
+  let identity: ClientInfo = { kind: 'cli', name: 'notre', version }
   if (Option.isSome(user)) identity = { ...identity, user: user.value }
   if (Option.isSome(host)) identity = { ...identity, host: host.value }
   if (Option.isSome(platform)) identity = { ...identity, platform: platform.value }
@@ -52,8 +52,8 @@ const clientIdentity = Effect.gen(function* () {
 })
 
 /**
- * One server the CLI reaches: `--remote-url` when given (a `mao serve --port 0` address), a server `mao servers add`
- * paired (`--server`), the address this home's running `mao serve` recorded, else `server.host:server.port` from config.
+ * One server the CLI reaches: `--remote-url` when given (a `notre serve --port 0` address), a server `notre servers add`
+ * paired (`--server`), the address this home's running `notre serve` recorded, else `server.host:server.port` from config.
  * The token is the addressed server's: the first `server.tokens` entry for the installation's own address, the paired
  * entry's secret for a named server, resolved on this machine; it never leaves it.
  */
@@ -68,9 +68,9 @@ export const serverTarget = (options: {
   }).pipe(Effect.mapError(error => (cliErrors.isCliFailure(error) ? error : cliErrors.renderError(error))))
 
 /**
- * The address this home's running `mao serve` recorded at `<home>/servers/served.json`, or `None` when it recorded none,
+ * The address this home's running `notre serve` recorded at `<home>/servers/served.json`, or `None` when it recorded none,
  * its pid is gone or its `/health` is silent — the check `served` already makes. The read carries its own platform layer
- * (`NodeServices`): the record is a file on the host that runs `mao serve`, and one caller has no platform to lend — a
+ * (`NodeServices`): the record is a file on the host that runs `notre serve`, and one caller has no platform to lend — a
  * contributed command's server service (`ServerShape.invoke`) must require no service at all. The import is on demand,
  * like the SDK client's below, so a command that never asks where a server listens loads nothing extra.
  */
@@ -93,7 +93,7 @@ const targetFrom = (options: {
       return yield* Effect.fail(
         cliErrors.failure(
           '--server and --remote-url name two different servers',
-          'Pass one: `--server <name>` for a server `mao servers add` paired, or `--remote-url <url>` for an address you know.',
+          'Pass one: `--server <name>` for a server `notre servers add` paired, or `--remote-url <url>` for an address you know.',
           'invalid_value',
         ),
       )
@@ -105,8 +105,8 @@ const targetFrom = (options: {
           cliErrors.failure(
             `no server is named ${options.server}`,
             names.length === 0
-              ? 'Pair one first: run `mao web login` on the server, then `mao servers add <name> <url> --code <code>` here.'
-              : `Pair it with \`mao servers add ${options.server} <url> --code <code>\`, or use one of: ${names.join(', ')}.`,
+              ? 'Pair one first: run `notre web login` on the server, then `notre servers add <name> <url> --code <code>` here.'
+              : `Pair it with \`notre servers add ${options.server} <url> --code <code>\`, or use one of: ${names.join(', ')}.`,
             'not_found',
           ),
         )
@@ -124,7 +124,7 @@ const targetFrom = (options: {
     const first = config.server.tokens[0]
     if (first === undefined) {
       // The address may be one this installation already paired: `--remote-url` is what `--help` documents for a
-      // `mao serve --port 0`, and telling that reader to hand-edit `server.tokens` is the one thing not to do. The
+      // `notre serve --port 0`, and telling that reader to hand-edit `server.tokens` is the one thing not to do. The
       // pairing's token stays `--server`'s to use, so this names that flag rather than reading the secret here.
       const named = options.url
       const paired = named === undefined ? undefined : (yield* serversOf(config)).find(entry => sameAddress(entry.url, named))
@@ -132,12 +132,12 @@ const targetFrom = (options: {
         cliErrors.failure(
           'this installation has no server token, so a local command cannot reach its server',
           paired === undefined
-            ? 'Add a token with `mao config edit` (server.tokens) and export the secret it references, or run `mao serve` on a loopback bind: it mints secret:SERVER_OWNER itself. A remote server can be paired with `mao servers add` instead.'
-            : `That address is the server \`${paired.name}\` this installation paired: pass \`--server ${paired.name}\`, which carries its token. Pair another with \`mao servers add <name> <url> --code <code>\`.`,
+            ? 'Add a token with `notre config edit` (server.tokens) and export the secret it references, or run `notre serve` on a loopback bind: it mints secret:SERVER_OWNER itself. A remote server can be paired with `notre servers add` instead.'
+            : `That address is the server \`${paired.name}\` this installation paired: pass \`--server ${paired.name}\`, which carries its token. Pair another with \`notre servers add <name> <url> --code <code>\`.`,
         ),
       )
     }
-    // A `mao serve --port 0` binds a port nobody could have configured, and records it in `<home>/servers/served.json`:
+    // A `notre serve --port 0` binds a port nobody could have configured, and records it in `<home>/servers/served.json`:
     // that record is this home's real address, and the configured one reaches whatever else listens there (on a shared
     // host, another installation's server). `liveOrigin` also refuses a record whose pid died or whose `/health` is
     // silent, so a stale record never wins over config. An explicit `--remote-url` always wins over both.
@@ -176,7 +176,7 @@ const exchange = <I, O, E>(target: ServerTarget, operation: OperationDef<I, O, E
     Effect.mapError(error =>
       cliErrors.failure(
         `${operation.id} input is not valid: ${error.message}`,
-        `Check the value against \`mao ops describe ${operation.id}\`.`,
+        `Check the value against \`notre ops describe ${operation.id}\`.`,
         'invalid_value',
       ),
     ),
@@ -187,7 +187,7 @@ const exchange = <I, O, E>(target: ServerTarget, operation: OperationDef<I, O, E
         Effect.mapError(error =>
           cliErrors.failure(
             `${operation.id} answered a value this CLI cannot decode: ${error.message}`,
-            'The server and this command must run the same version; restart `mao serve` and retry.',
+            'The server and this command must run the same version; restart `notre serve` and retry.',
           ),
         ),
       ),
@@ -215,12 +215,12 @@ export class ServerCalls {
   static readonly streamEncoded = (target: ServerTarget, operationId: string, input: Schema.Json): Stream.Stream<unknown, CliFailure> =>
     overSocket(target, connection => connection.streamEncoded(operationId, input))
 
-  /** `http(s)://` is the address `mao serve` prints; its WebSocket listens on the same one as `ws(s)://`. */
+  /** `http(s)://` is the address `notre serve` prints; its WebSocket listens on the same one as `ws(s)://`. */
   static readonly webSocketUrl = (url: string) => url.replace(/^http(s?):\/\//u, 'ws$1://')
 }
 
 /**
- * Opens the server's WebSocket transport (the one `mao tui --url` drives) for one stream. The socket lives exactly as long
+ * Opens the server's WebSocket transport (the one `notre tui --url` drives) for one stream. The socket lives exactly as long
  * as the stream: it closes when the stream ends, fails or is interrupted (Ctrl-C), and closing it cancels the stream on
  * the server. The SDK client is imported here, so a local command never loads it.
  */

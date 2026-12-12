@@ -16,7 +16,7 @@ installation tried — its content hash, the minute it loaded, what it became (`
 ## How they were shot
 
 One scratch home (`node verification/src/scratch/main.ts up`), a hot plugin file whose content changed twice, and
-`mao serve` on that home — the host that registers the plugin API modules a plugin file imports, which the dev web
+`notre serve` on that home — the host that registers the plugin API modules a plugin file imports, which the dev web
 server does not:
 
 ```sh

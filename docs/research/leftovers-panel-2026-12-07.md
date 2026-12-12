@@ -207,7 +207,7 @@ What the seats converged on before seeing our design:
    fallback is one 40-line island drawing a single "Open the Leftovers panel ↗" button above that form — never the list.
 3. The TUI's `/leftovers` screen stays (its own surface) and reads the same `leftovers.list`; phase 2 gives it the same
    reason grouping and the `l`/`d`/`r` verbs where its rows allow.
-4. The CLI keeps `mao leftovers` and gains the same verbs, generated from the operations (`leftovers.land`,
+4. The CLI keeps `notre leftovers` and gains the same verbs, generated from the operations (`leftovers.land`,
    `leftovers.abandon`), so a person who lives in the terminal never opens the panel: golden rule 3 from one
    declaration.
 5. An agent gets the reads (`leftovers.list`, `leftovers.inspect`, `leftovers.preview`) and never the writes without a
@@ -230,7 +230,7 @@ strings, so `Leftover` gains (all derived once in the scan, never in the view):
 | `inUse`        | `{ by: string; pid: int \| null } \| null`                                     | `in use — node 4321`, and the blocker as an action                                                                                                                                                             |
 | `blockers`     | `Array<{ id: string; message: string; action: LeftoverAction \| null }>`       | the sentence becomes data: one line, one button                                                                                                                                                                |
 
-The prose fields stay (the CLI prints them; a person reading `mao leftovers` still gets a sentence) but the panel never
+The prose fields stay (the CLI prints them; a person reading `notre leftovers` still gets a sentence) but the panel never
 renders them.
 
 `leftovers.inspect` (new, query, `{ ids }` → `LeftoverDetail`): the row's expansion, on demand:

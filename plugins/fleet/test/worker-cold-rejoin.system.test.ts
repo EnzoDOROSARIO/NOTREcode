@@ -170,7 +170,7 @@ describe('fleet worker cold rejoin', () => {
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
           const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'cold-1' })
 
-          // Worker A: what a person starts by hand, with the enrollment token `mao fleet enroll` issued.
+          // Worker A: what a person starts by hand, with the enrollment token `notre fleet enroll` issued.
           const first = yield* spawnWorker({ url: enrollment.url, id: 'cold-1', home, token: enrollment.token })
           yield* coordinator.awaitWorker('cold-1').pipe(Effect.timeout('20 seconds'))
           yield* awaitRecord(file)
@@ -345,7 +345,7 @@ describe('fleet worker cold rejoin', () => {
           // No record at all: the machine has never joined, so a token is the only way in and the hint says how.
           const missing = yield* refusal(path.join(root, 'never-joined'), 'w1')
           assert.strictEqual(missing._tag, 'JoinCredentialError', 'a home with no credential refuses the join before dialling')
-          assert.include(missing.hint, 'mao fleet enroll --worker-id w1')
+          assert.include(missing.hint, 'notre fleet enroll --worker-id w1')
 
           // A record for another coordinator, and one for another worker id: neither is this worker's credential.
           const elsewhere = path.join(root, 'elsewhere')

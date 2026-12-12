@@ -9,24 +9,24 @@ import { platform } from './dev-session.ts'
 import { setupLeft, startOwnedServe } from './served-app.ts'
 
 /**
- * True HMR, server side (plans/work/true-hmr.md S1, S2): a plugin's source edited under a running `mao serve` is live
+ * True HMR, server side (plans/work/true-hmr.md S1, S2): a plugin's source edited under a running `notre serve` is live
  * within seconds in the same process. The page that is open keeps its connection and never reloads, a turn streaming
  * through the edit finishes, and the server's pid never changes. An edit whose setup fails keeps the version that serves
- * and is reported in `mao health list`; the next save that loads replaces it.
+ * and is reported in `notre health list`; the next save that loads replaces it.
  *
  * The server runs from source (`apps/cli/src/main.ts`) with a real `vite build` of the web UI (`NOTRECODE_WEB_DIST`), a
  * scripted model and a scratch home. The turn calls a shell tool that waits on a gate file, so it is in flight while the
  * source is rewritten; the gate opens only after the new behaviour is served.
  *
  * Two kinds of plugin source: a plugin file in the home's `plugins/` (S1), and a built-in package's own source in this
- * checkout under `mao serve --hot` (S2), the launcher, whose panel description `ui.contributions` answers. The checkout
+ * checkout under `notre serve --hot` (S2), the launcher, whose panel description `ui.contributions` answers. The checkout
  * file is put back however the test ends; the failing edit throws only in the server that carries this test's nonce, so a
  * server another test boots meanwhile loads the launcher as usual.
  *
  * The web half (S3): under `--hot` the server rebuilds the web UI on save, and the open page swaps the edited view in
  * place, keeping its draft, its window and its socket; a view the server never imports reloads no server code.
  *
- * A core edit (S5): a kernel file saved under `--hot` runs the takeover `mao serve --restart` runs, so a server on the new
+ * A core edit (S5): a kernel file saved under `--hot` runs the takeover `notre serve --restart` runs, so a server on the new
  * code takes the address over; the page reconnects without a reload and the turn finishes in the draining one.
  *
  * A swapped view keeps each panel's state (P1): the new build's instance starts from the Model the old one held, decoded
@@ -391,7 +391,7 @@ const saveUntil = (options: {
     yield* eventually(said, '15 seconds', options.served.failure(`"${options.until}" ${options.times} time(s) within ${options.saves} saves`))
   })
 
-describe('mao serve: a plugin edit is live in the running server', () => {
+describe('notre serve: a plugin edit is live in the running server', () => {
   it.layer(webBuildLayer, { excludeTestServices: true, timeout: '10 minutes' })(it => {
     it.effect(
       'a plugin file: the edited plugin answers anew within seconds, same pid, the page keeps its socket, the streaming turn finishes',

@@ -61,7 +61,7 @@ const decodeReceipt = Schema.decodeUnknownOption(Schema.fromJsonString(CopilotAc
 
 /** The steps the guide (`verification/copilot-two-accounts.md`) puts next to each refusal. */
 const loginAgain = (label: string, id: string) =>
-  `sign that scratch profile in again (\`mao accounts login --account ${id} --mode interactive\`, profile ${label}) and record what \`mao accounts status --account ${id}\` answers.`
+  `sign that scratch profile in again (\`notre accounts login --account ${id} --mode interactive\`, profile ${label}) and record what \`notre accounts status --account ${id}\` answers.`
 
 export class CopilotAccountProof {
   static readonly receipt = decodeReceipt
@@ -97,7 +97,7 @@ export class CopilotAccountProof {
     if (receipt.profileB !== 'authenticated') problems.push(`profile B is ${receipt.profileB}, not signed in: ${loginAgain('B', 'copilot-b')}`)
     if (receipt.identitiesDiffer === 'no')
       problems.push(
-        'both profiles are signed in as the same authenticated identity, so the keychain is shared and one Copilot account per machine stays the promise: sign profile B in with a second subscription of its own (`mao accounts add --kind copilot --id copilot-b`, then its login).',
+        'both profiles are signed in as the same authenticated identity, so the keychain is shared and one Copilot account per machine stays the promise: sign profile B in with a second subscription of its own (`notre accounts add --kind copilot --id copilot-b`, then its login).',
       )
     if (receipt.identitiesDiffer === 'unknown')
       problems.push(
@@ -105,11 +105,11 @@ export class CopilotAccountProof {
       )
     if (receipt.returnToA !== 'authenticated')
       problems.push(
-        `after B, profile A answered ${receipt.returnToA} instead of still being signed in: the two profiles share state, so return it to signed in (\`mao accounts status --account copilot-a\`) or stop claiming isolation until it does.`,
+        `after B, profile A answered ${receipt.returnToA} instead of still being signed in: the two profiles share state, so return it to signed in (\`notre accounts status --account copilot-a\`) or stop claiming isolation until it does.`,
       )
     if (receipt.signedOutProfile !== 'unauthenticated')
       problems.push(
-        'the third profile answered something other than signed out, so it is not a negative control: create a fresh scratch profile (`mao accounts add --kind copilot --id copilot-signed-out`), never log it in, and record `mao accounts status --account copilot-signed-out`.',
+        'the third profile answered something other than signed out, so it is not a negative control: create a fresh scratch profile (`notre accounts add --kind copilot --id copilot-signed-out`), never log it in, and record `notre accounts status --account copilot-signed-out`.',
       )
     return { accepted: problems.length === 0, problems }
   }

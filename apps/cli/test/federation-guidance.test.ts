@@ -32,7 +32,7 @@ const federationOn = (dirs: Scaffold) =>
 
 describe('the federation refusal guides instead of naming a JSON edit', () => {
   live(
-    'mao federation id and threads remote list name the real home and how to turn it on',
+    'notre federation id and threads remote list name the real home and how to turn it on',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -41,18 +41,18 @@ describe('the federation refusal guides instead of naming a JSON edit', () => {
           ['threads', 'remote', 'list'],
         ]) {
           const refused = yield* run(dirs, args)
-          assert.isFalse(refused.success, `mao ${args.join(' ')} is refused while federation is off`)
-          assert.include(refused.text, 'mao config set federation.enabled true', refused.text)
+          assert.isFalse(refused.success, `notre ${args.join(' ')} is refused while federation is off`)
+          assert.include(refused.text, 'notre config set federation.enabled true', refused.text)
           assert.include(refused.text, dirs.home, 'the real home is named, not ~/.notrecode')
           assert.notInclude(refused.text, '~/.notrecode/config.json', refused.text)
-          assert.include(refused.text, 'mao federation id', 'the teammate gets their id from this command')
+          assert.include(refused.text, 'notre federation id', 'the teammate gets their id from this command')
         }
       }),
     60_000,
   )
 
   live(
-    'mao threads share with no organization gives the next step',
+    'notre threads share with no organization gives the next step',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -61,7 +61,7 @@ describe('the federation refusal guides instead of naming a JSON edit', () => {
         const thread = created.stdout.trim().split('\n')[0] ?? ''
         const shared = yield* run(dirs, ['threads', 'share', thread])
         assert.isTrue(shared.success, shared.output)
-        assert.include(shared.output, 'mao orgs create', shared.output)
+        assert.include(shared.output, 'notre orgs create', shared.output)
       }),
     // Three CLI boots: create, share, and the runtime each one opens.
     60_000,
@@ -86,8 +86,8 @@ describe('a pairing refusal names the next runnable command', () => {
         assert.strictEqual(refused.stdout, '', 'a refusal is stderr only')
         assert.strictEqual(refused.exitCode, 1)
         assert.include(refused.stderr, 'the invitation is not readable JSON from another installation', refused.stderr)
-        assert.include(refused.stderr, 'mao share', 'the hint says which command prints a good one')
-        assert.notInclude(refused.stderr, '`mao ops`', 'never the generic usage fallback for a value, not a command')
+        assert.include(refused.stderr, 'notre share', 'the hint says which command prints a good one')
+        assert.notInclude(refused.stderr, '`notre ops`', 'never the generic usage fallback for a value, not a command')
       }),
     60_000,
   )
@@ -102,8 +102,8 @@ describe('a pairing refusal names the next runnable command', () => {
         assert.strictEqual(refused.stdout, '', 'a refusal is stderr only')
         assert.strictEqual(refused.exitCode, 1)
         assert.include(refused.stderr, 'the relay is not enabled in this installation', refused.stderr)
-        assert.include(refused.stderr, 'mao plugins enable relay')
-        assert.include(refused.stderr, 'mao config set relay.url', 'the URL is a command, not a key to edit')
+        assert.include(refused.stderr, 'notre plugins enable relay')
+        assert.include(refused.stderr, 'notre config set relay.url', 'the URL is a command, not a key to edit')
         assert.notInclude(refused.stderr, 'relay.url (wss')
         assert.notInclude(refused.stderr, 'relay.appUrl (https', 'no config file to hand-edit')
       }),
@@ -114,12 +114,12 @@ describe('a pairing refusal names the next runnable command', () => {
 /**
  * The facts a person copies out of a pairing, as the vocabulary in `@maocode/cli-plugin/presentation` prints them: the
  * did and the url stay the first two lines (a script reads them there), and the two facts that qualify them follow as one
- * `keyValues` block; a share keeps stdout to the invitation alone so `mao share … > invitation.json` still works, and the
+ * `keyValues` block; a share keeps stdout to the invitation alone so `notre share … > invitation.json` still works, and the
  * handover it prints is a `next:` line inside the terminal's 80 columns (CLI output, second pass).
  */
 describe('a pairing reads as aligned facts and one next step', () => {
   live(
-    'mao federation id keeps the did first, then prints the switch and the peers as one block',
+    'notre federation id keeps the did first, then prints the switch and the peers as one block',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -140,7 +140,7 @@ describe('a pairing reads as aligned facts and one next step', () => {
   )
 
   live(
-    'mao share keeps stdout to the invitation and prints the handover as a next step inside 80 cells',
+    'notre share keeps stdout to the invitation and prints the handover as a next step inside 80 cells',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -155,14 +155,14 @@ describe('a pairing reads as aligned facts and one next step', () => {
         // Redirecting stdout gets the invitation and nothing else: the handover is a diagnostic.
         const stdout = shared.stdout.trimEnd().split('\n')
         assert.strictEqual(stdout.length, 1, shared.stdout)
-        assert.include(stdout[0] ?? '', 'mao://')
+        assert.include(stdout[0] ?? '', 'notre://')
         const handover = shared.stderr.trimEnd().split('\n')
         // The resource id is one line of its own, whole; the block below it qualifies the handover, and the last line is the
         // one command the other side runs (a value too wide for the column wraps under it).
-        assert.match(handover[0] ?? '', /^mao:\/\/[A-Za-z0-9]+\/thread\/[0-9a-f-]{36}$/u, 'the resource id is whole, on one line')
+        assert.match(handover[0] ?? '', /^notre:\/\/[A-Za-z0-9]+\/thread\/[0-9a-f-]{36}$/u, 'the resource id is whole, on one line')
         const keys = handover.map(line => /^(grantee|operations|expires|next:)/u.exec(line)?.[1]).filter(key => key !== undefined)
         assert.deepStrictEqual(keys, ['grantee', 'operations', 'expires', 'next:'])
-        assert.match(handover.at(-1) ?? '', /^next: mao accept /u)
+        assert.match(handover.at(-1) ?? '', /^next: notre accept /u)
         // The id line is allowed to run past the width (cutting it is worse); everything else fits the 80 columns a phone
         // terminal gives the CLI.
         for (const line of handover.slice(1)) assert.isAtMost(presentation.cellWidth(line), 80, line)

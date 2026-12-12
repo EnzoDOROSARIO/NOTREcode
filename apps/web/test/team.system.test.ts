@@ -126,7 +126,7 @@ describe('web: the Team panel', () => {
           const project = yield* makeProject('git@github.com:acme/app.git')
           const otherProject = yield* makeProject('git@github.com:acme/other.git')
           // The team built-in is off by default (being seen by teammates is opt-in); the dev session turns it on the
-          // way `mao` does, with `plugins.builtin.team.enabled`. A visibility level is a members share reconciled
+          // way `notre` does, with `plugins.builtin.team.enabled`. A visibility level is a members share reconciled
           // against federation's `shares.list`, so federation (`federation.enabled`, not a built-in) is on too.
           const { paths, open, pageErrors } = yield* openSession(script, {
             devArgs: ['--project', project],
@@ -194,7 +194,7 @@ describe('web: the Team panel', () => {
             yield* seeText(page, '#team-notice', 'Team updated.')
 
             // The link field: a half-copied line is refused here, with what to paste instead, and no owner is asked.
-            yield* fill(page, '[data-join] input', 'mao://zowner/team/t1?at=https://owner.example:7777')
+            yield* fill(page, '[data-join] input', 'notre://zowner/team/t1?at=https://owner.example:7777')
             yield* clickSelector(page, '[data-action="join"]')
             yield* seeText(page, '#team-error', 'That link carries no invite code')
             // The field sits under the feed, so the shot scrolls it into view before it is measured.

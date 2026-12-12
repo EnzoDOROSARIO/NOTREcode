@@ -307,7 +307,7 @@ describe('triggers', () => {
       assert.strictEqual(unknown._tag, 'TriggerNotFound', 'an unknown id refuses instead of answering "not removed"')
       assert.match(unknown._tag === 'TriggerNotFound' ? unknown.hint : '', /triggers\.list/, 'the next step is the list command')
 
-      // `mao triggers remove <id> --yes` is the generated command; `mao triggers delete` is the alias a person types.
+      // `notre triggers remove <id> --yes` is the generated command; `notre triggers delete` is the alias a person types.
       const exposure = triggerExposures.find(entry => entry._tag === 'Tool' && entry.operation === triggersRemove.id)
       const spellings =
         exposure?._tag === 'Tool'

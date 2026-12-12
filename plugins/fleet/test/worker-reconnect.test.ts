@@ -11,7 +11,7 @@ import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * A worker that lost its coordinator has to come back by itself: the dogfood (G3) saw a lease expiry, a generation swap
- * and a coordinator kill each leave `mao worker join` exited with no line and `mao fleet workers` empty. Every case here
+ * and a coordinator kill each leave `notre worker join` exited with no line and `notre fleet workers` empty. Every case here
  * opens a real loopback WebSocket and runs a real daemon. 15 s bounds a hang — the reconnect schedule is injected at
  * 10 ms, so nothing waits on a real backoff — and asserts nothing about speed.
  */
@@ -133,7 +133,7 @@ describe('fleet worker reconnect', () => {
           // The coordinator that answers this URL now never issued this worker a rejoin token, so the one it holds is unknown.
           yield* makeTestCoordinator({ port, leaseTtlMs: 10_000, heartbeatMs: 1_000 })
           const denied = yield* Deferred.await(refusal).pipe(Effect.timeout('10 seconds'))
-          assert.include(denied.hint, 'mao fleet enroll --worker-id w1')
+          assert.include(denied.hint, 'notre fleet enroll --worker-id w1')
         }),
       ),
     deadline,

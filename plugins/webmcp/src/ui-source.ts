@@ -7,9 +7,9 @@
  */
 
 /** `<repository path>:<line>` of the builder that made the element. */
-const sourceAttribute = 'data-mao-source'
+const sourceAttribute = 'data-notre-source'
 /** The `Html.component({ name })` defined around that builder. */
-const componentAttribute = 'data-mao-component'
+const componentAttribute = 'data-notre-component'
 const maxComponents = 8
 
 interface UiSourceOf {

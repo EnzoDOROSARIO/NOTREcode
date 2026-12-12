@@ -293,7 +293,7 @@ describe('a view writes the choice it owns to the URL', () => {
 
   it.effect('the team Settings › Team shows, and Back closing it again', () =>
     Effect.gen(function* () {
-      const other = 'mao://zowner/team/t2'
+      const other = 'notre://zowner/team/t2'
       const feed = yield* Story.make(TeamNoDeps, {})
       feed
         .resolve(teamUrl.reading, teamUrl.defaults)

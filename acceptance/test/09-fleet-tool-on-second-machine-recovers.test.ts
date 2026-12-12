@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, Path, Schema } from 'effect'
 import { spawnLongRunning, succeeded } from './support/processes.ts'
-import { buildCli, freePort, installation, mao, maoOk, platform } from './support/installation.ts'
+import { buildCli, freePort, installation, notre, notreOk, platform } from './support/installation.ts'
 
 /** Four test files that print their name; each takes ~300 ms in its own process, so a shard is in flight when its worker dies. */
 const testFiles = ['a', 'b', 'c', 'd'].map(name => ({
@@ -19,12 +19,12 @@ const RunOutput = Schema.Struct({
 const token = 'fleet-token-71c9'
 const secret = { NOTRECODE_SECRET_FLEET: token }
 
-/** The `mao worker join <url> --token <t>` line `mao fleet enroll` prints. */
+/** The `notre worker join <url> --token <t>` line `notre fleet enroll` prints. */
 const joinCommandOf = (stdout: string) => {
   const line = stdout
     .trim()
     .split('\n')
-    .find(candidate => candidate.startsWith('mao worker join '))
+    .find(candidate => candidate.startsWith('notre worker join '))
   assert.isDefined(line, `fleet enroll printed a join command:\n${stdout}`)
   const [, , , url, , enrollmentToken] = (line ?? '').split(' ')
   assert.isDefined(url)
@@ -34,7 +34,7 @@ const joinCommandOf = (stdout: string) => {
 
 describe('criterion 9: a tool runs on a second machine, and a disconnected worker is recovered from', () => {
   it.live(
-    'a server installation with fleet.enabled plus two separate `mao worker join` processes: `mao tests run --remote` runs on them; SIGKILL mid-shard reschedules after the lease expires',
+    'a server installation with fleet.enabled plus two separate `notre worker join` processes: `notre tests run --remote` runs on them; SIGKILL mid-shard reschedules after the lease expires',
     () =>
       Effect.gen(function* () {
         const path = yield* Path.Path
@@ -43,7 +43,7 @@ describe('criterion 9: a tool runs on a second machine, and a disconnected worke
         const workspace = path.join(where.root, 'workspace')
         yield* Effect.forEach(testFiles, file => where.writeText(path.join(workspace, file.path), file.source), { discard: true })
 
-        // The coordinator lives in `mao serve`; heartbeat 50 ms vs lease 600 ms: only a dead worker misses 12 in a row.
+        // The coordinator lives in `notre serve`; heartbeat 50 ms vs lease 600 ms: only a dead worker misses 12 in a row.
         const port = yield* freePort
         yield* where.writeConfig({
           server: { host: '127.0.0.1', port, tokens: [{ token: 'secret:FLEET', participant: { id: 'alice', kind: 'human' } }] },
@@ -53,7 +53,7 @@ describe('criterion 9: a tool runs on a second machine, and a disconnected worke
         const url = yield* served.waitFor(/^http:\/\//)
 
         // What a person runs to hand the other machine a short-lived token.
-        const enrolled = yield* maoOk(cli, where, ['fleet', 'enroll', '--remote-url', url], secret)
+        const enrolled = yield* notreOk(cli, where, ['fleet', 'enroll', '--remote-url', url], secret)
         const join = joinCommandOf(enrolled.stdout)
 
         const joinWorker = (workerId: string) =>
@@ -67,14 +67,14 @@ describe('criterion 9: a tool runs on a second machine, and a disconnected worke
         yield* worker1.waitFor(/^joined /)
         yield* worker2.waitFor(/^joined /)
 
-        const listed = yield* maoOk(cli, where, ['fleet', 'workers', '--remote-url', url], secret)
+        const listed = yield* notreOk(cli, where, ['fleet', 'workers', '--remote-url', url], secret)
         assert.include(listed.stdout, 'worker-1')
         assert.include(listed.stdout, 'worker-2')
 
         // A tool on the second machine: `--remote` forces worker placement, so the snapshot ships and the files run there.
-        // `--json`: `mao tests run` renders a line per file for a person; the object below is its --json answer.
+        // `--json`: `notre tests run` renders a line per file for a person; the object below is its --json answer.
         const runArgs = ['tests', 'run', ...testFiles.map(file => file.path), '--remote', '--workspace', workspace, '--remote-url', url, '--json']
-        const first = yield* maoOk(cli, where, runArgs, secret)
+        const first = yield* notreOk(cli, where, runArgs, secret)
         const firstRun = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(RunOutput))(first.stdout.trim())
         assert.strictEqual(firstRun.placement.chosen, 'remote')
         assert.deepStrictEqual(
@@ -90,10 +90,10 @@ describe('criterion 9: a tool runs on a second machine, and a disconnected worke
         // Recovery: kill worker-1 while it runs a shard; its lease expires and worker-2 runs the shard again.
         // Status lines (`lease …`) go to stderr, so count both streams before waiting on the next one.
         const leasesSeen = (yield* worker1.stderr).split('\n').filter(line => line.startsWith('lease ')).length
-        const running = yield* Effect.forkChild(mao(cli, where, runArgs, secret))
+        const running = yield* Effect.forkChild(notre(cli, where, runArgs, secret))
         yield* worker1.waitFor(/^lease /, leasesSeen + 1)
         yield* worker1.kill('SIGKILL')
-        const second = yield* succeeded(yield* Fiber.join(running), 'mao tests run after the worker was killed')
+        const second = yield* succeeded(yield* Fiber.join(running), 'notre tests run after the worker was killed')
         const secondRun = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(RunOutput))(second.stdout.trim())
         assert.isAtLeast(secondRun.rescheduledShards, 1, 'the lost shard was rescheduled')
         assert.strictEqual(secondRun.ranLocallyAfterLoss, 0, 'the surviving worker took the shard; nothing fell back here')
@@ -104,7 +104,7 @@ describe('criterion 9: a tool runs on a second machine, and a disconnected worke
         assert.deepStrictEqual([...new Set(secondRun.results.map(result => result.ranOn))], ['worker-2'], 'the surviving worker ran every file once')
 
         // The coordinator saw worker-1 leave and lists only the live worker.
-        const stillLive = yield* maoOk(cli, where, ['fleet', 'workers', '--remote-url', url], secret)
+        const stillLive = yield* notreOk(cli, where, ['fleet', 'workers', '--remote-url', url], secret)
         assert.include(stillLive.stdout, 'worker-2')
         assert.notInclude(stillLive.stdout, 'worker-1')
       }).pipe(Effect.scoped, Effect.provide(platform)),

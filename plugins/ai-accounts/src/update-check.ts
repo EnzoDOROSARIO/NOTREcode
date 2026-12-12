@@ -100,7 +100,7 @@ export const closeHarnessUpdateNotices = (report: HarnessUpdateReport) =>
 
 /**
  * A pass that fails must not end the opt-in schedule: there is no caller to report to, so the failure is logged with its
- * own tag and the next interval reads again. The panel and `mao harness plan` keep the callers that do get the error.
+ * own tag and the next interval reads again. The panel and `notre harness plan` keep the callers that do get the error.
  */
 export const scheduledHarnessUpdateCheck = checkHarnessUpdates().pipe(
   Effect.catchCause(cause => Effect.logWarning('ai-accounts: the harness update check failed; the next one retries', { cause })),

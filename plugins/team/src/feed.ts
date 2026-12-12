@@ -91,7 +91,7 @@ export class Feed {
   static readonly visible = (options: {
     readonly threads: ReadonlyArray<Thread>
     readonly rows: ReadonlyArray<VisibilityRow>
-    /** The owner-keyed id of a local thread: `mao://<this installation>/thread/<id>`. */
+    /** The owner-keyed id of a local thread: `notre://<this installation>/thread/<id>`. */
     readonly resourceOf: (thread: string) => string
   }): ReadonlyArray<VisibleThread> =>
     Feed.shown(

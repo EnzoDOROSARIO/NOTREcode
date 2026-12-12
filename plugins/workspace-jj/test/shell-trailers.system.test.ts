@@ -11,7 +11,7 @@ import { asThread, initGitRepo, initRepo, services } from './harness.ts'
 /**
  * A commit an agent makes in its own shell gets the trailer jj writes itself: a thread workspace's commands run with a
  * `JJ_CONFIG` that adds `templates.commit_trailers`, so `jj commit` inside a `shell.run` carries
- * `Maocode-Thread: mao://…` without going through `workspaces.snapshot`. The user's own jj config still applies — their
+ * `Maocode-Thread: notre://…` without going through `workspaces.snapshot`. The user's own jj config still applies — their
  * user-level settings stay loaded beside ours — which is what a replaced `JJ_CONFIG` would break.
  */
 
@@ -112,7 +112,7 @@ const shell = (options: { readonly kernel: TrailerKernel; readonly command: stri
     return result
   })
 
-const trailer = `Maocode-Thread: mao://${did.slice('did:key:'.length)}/thread/tr1`
+const trailer = `Maocode-Thread: notre://${did.slice('did:key:'.length)}/thread/tr1`
 
 describe('commit trailers in an agent shell', () => {
   it.live(

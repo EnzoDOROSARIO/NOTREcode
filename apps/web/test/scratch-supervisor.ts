@@ -9,7 +9,7 @@ const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
  * `processes/` while the scratch directory is removed (ENOTEMPTY). Register it after the scratch directory and before
  * the server that uses the home, so it runs once that server is stopped (a live one would restart the supervisor) and
  * before the removal. The shutdown answers once the supervisor exited and released its registration and lock.
- * `cli` is the `mao` entry the home's server runs: the source CLI or a built bundle.
+ * `cli` is the `notre` entry the home's server runs: the source CLI or a built bundle.
  */
 export const stopSupervisorOnClose = (options: { readonly home: string; readonly cli?: string }) =>
   Effect.gen(function* () {

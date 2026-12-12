@@ -3,11 +3,11 @@ import { Effect, Schema } from 'effect'
 import { skillsGet } from '../contracts.ts'
 
 /**
- * `mao skills show`: the instructions (SKILL.md's body) then the other files' text with `--files`. A plain render spec
+ * `notre skills show`: the instructions (SKILL.md's body) then the other files' text with `--files`. A plain render spec
  * cannot drop SKILL.md from `contents` (it is already printed as the instructions), so the module renders it.
  */
 export const show = defineCliCommand({
-  args: Schema.Struct({ name: Schema.String.annotate({ description: 'A skill (`mao skills list`).' }) }),
+  args: Schema.Struct({ name: Schema.String.annotate({ description: 'A skill (`notre skills list`).' }) }),
   flags: Schema.Struct({ files: Schema.optionalKey(Schema.Boolean.annotate({ description: "Print every file's text too." })) }),
   run: ({ args, flags }) =>
     Effect.gen(function* () {

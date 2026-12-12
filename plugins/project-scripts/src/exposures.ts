@@ -1,6 +1,6 @@
 /**
  * What `projectScripts.*` offer each channel, as data: the exposure entries the runtime built-in turns into a
- * contribution when the mcp built-in is active (`mao scripts list`, `mao scripts run dev`, `mao scripts stop dev`).
+ * contribution when the mcp built-in is active (`notre scripts list`, `notre scripts run dev`, `notre scripts stop dev`).
  */
 
 type ProjectScriptsExposureEntry = {
@@ -25,9 +25,9 @@ export const projectScriptsExposureEntries = [
         {
           each: 'scripts',
           lines: ['{id|pad:12}{name|pad:24}{command}'],
-          empty: 'no script is declared: add one with `mao config set project-scripts.scripts`',
+          empty: 'no script is declared: add one with `notre config set project-scripts.scripts`',
         },
-        { when: '{scripts|count|map:0=,*=1}', lines: ['next: mao scripts run <id>'] },
+        { when: '{scripts|count|map:0=,*=1}', lines: ['next: notre scripts run <id>'] },
       ],
     },
   },
@@ -37,7 +37,7 @@ export const projectScriptsExposureEntries = [
     title: 'Run a project script',
     readOnly: false,
     cli: { path: ['scripts', 'run'], positional: ['id'] },
-    render: { _tag: 'Text', lines: ['{process.name} {process.status} (pid {process.pid})', 'logs: mao processes logs {process.name}'] },
+    render: { _tag: 'Text', lines: ['{process.name} {process.status} (pid {process.pid})', 'logs: notre processes logs {process.name}'] },
   },
   {
     _tag: 'Tool',

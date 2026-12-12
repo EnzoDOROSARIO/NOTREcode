@@ -77,9 +77,9 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
     Effect.forEach(plugin.manifest.cli ?? [], command =>
       Effect.gen(function* () {
         const route = command.path.join(' ')
-        if (seen.has(route)) return yield* new InvalidSurface({ message: `More than one plugin declares mao ${route}; give each command its own path.` })
+        if (seen.has(route)) return yield* new InvalidSurface({ message: `More than one plugin declares notre ${route}; give each command its own path.` })
         seen.add(route)
-        const absolute = yield* moduleOf(plugin, command.module, `mao ${route}`)
+        const absolute = yield* moduleOf(plugin, command.module, `notre ${route}`)
         const url = yield* path.toFileUrl(absolute)
         const load = yield* Effect.tryPromise({
           try: () => import(url.href),
@@ -89,20 +89,20 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
         const value = Predicate.hasProperty(load, name) ? load[name] : undefined
         if (!Predicate.hasProperty(value, 'syntax') || typeof value.syntax !== 'function')
           return yield* new InvalidSurface({
-            message: `Export a defineCliCommand as ${name} from ${plugin.pkg.name}${command.module.slice(1)} for mao ${route}.`,
+            message: `Export a defineCliCommand as ${name} from ${plugin.pkg.name}${command.module.slice(1)} for notre ${route}.`,
           })
         const syntax = syntaxOf(value.syntax())
         const argumentNames = Object.keys(argumentNamesOf(syntax.args).properties ?? {})
         for (const [argument, variable] of Object.entries(syntax.env ?? {}))
           if (!argumentNames.includes(argument))
             return yield* new InvalidSurface({
-              message: `mao ${route} fills "${argument}" from ${variable}, but that is not one of its arguments (${argumentNames.join(', ') || 'none'}).`,
+              message: `notre ${route} fills "${argument}" from ${variable}, but that is not one of its arguments (${argumentNames.join(', ') || 'none'}).`,
             })
         const flagNames = Object.keys(argumentNamesOf(syntax.flags).properties ?? {})
         for (const [flag, aliases] of Object.entries(syntax.flagAliases ?? {}))
           if (!flagNames.includes(flag))
             return yield* new InvalidSurface({
-              message: `mao ${route} gives ${aliases.join(', ')} as another spelling of "${flag}", but that is not one of its flags (${flagNames.join(', ') || 'none'}).`,
+              message: `notre ${route} gives ${aliases.join(', ')} as another spelling of "${flag}", but that is not one of its flags (${flagNames.join(', ') || 'none'}).`,
             })
         return {
           command,
@@ -185,7 +185,7 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
   const entryLoaders = entries.map(({ name, specifier }) => `  ['${name}', () => import('${specifier}')],`)
   // The only thing a failure's hint reads out of the command surface, kept on its own so the hint does not bundle the
   // whole table (and the plugin index behind it) into every thin client: see `apps/cli/src/replaced-operations.ts`.
-  // Two commands may replace one operation (`mao drop` and `mao drop send`): the first row wins, as the table's own
+  // Two commands may replace one operation (`notre drop` and `notre drop send`): the first row wins, as the table's own
   // lookup does.
   const replaces = commands.reduce<Array<readonly [string, string]>>((rows, { route, command }) => {
     for (const operation of command.replaces ?? []) if (!rows.some(([replaced]) => replaced === operation)) rows.push([operation, route])

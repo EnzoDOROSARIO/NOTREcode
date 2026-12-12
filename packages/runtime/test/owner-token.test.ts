@@ -21,13 +21,13 @@ describe('which addresses may mint an owner token', () => {
 })
 
 /**
- * Pins who the owner credential is: the token `mao serve` mints on a loopback or tailnet bind, whatever `server.expose`
+ * Pins who the owner credential is: the token `notre serve` mints on a loopback or tailnet bind, whatever `server.expose`
  * says — the owner at their own machine reaches every operation the local CLI reaches, so a list it set limits other
  * callers only (`server.ts` asks this per participant). No minted token, or a bind anyone else can reach, has no owner
  * authority at all, and `server.expose` stays the most such a credential may call.
  */
 describe('who the minted owner credential is', () => {
-  /** The config `mao serve` writes, passed as a whole so `server.expose` is present and visibly unread. */
+  /** The config `notre serve` writes, passed as a whole so `server.expose` is present and visibly unread. */
   const minted = (host: string, expose: ReadonlyArray<string> = ['@default']) => ({
     server: { host, expose, tokens: [{ token: 'secret:SERVER_OWNER', participant: owner }] },
   })

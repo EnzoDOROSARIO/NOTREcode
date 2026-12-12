@@ -1,5 +1,5 @@
 // "2 remote clients · 1 turn running" in the status bar: who else is connected to this installation's server right now
-// (another browser, a `mao` on another machine) and how many agent turns it runs. A process that serves no server, or a
+// (another browser, a `notre` on another machine) and how many agent turns it runs. A process that serves no server, or a
 // caller whose token lacks @admin, renders nothing (a denial is not an error in the status bar) and stops asking;
 // otherwise it asks server.clients on a timer. A press opens, above the bar, who is connected, from where, and what each
 // one runs, with Open on a call that belongs to a thread and a way to the Clients panel and its history, on the kit's
@@ -179,9 +179,9 @@ const chipStyle = {
   height: '20px',
   padding: '0 4px',
   border: '0',
-  borderRadius: 'var(--mao-radius-sm, 4px)',
+  borderRadius: 'var(--notre-radius-sm, 4px)',
   background: 'transparent',
-  color: 'var(--mao-color-fg-muted)',
+  color: 'var(--notre-color-fg-muted)',
   font: 'inherit',
   fontSize: '12px',
   whiteSpace: 'nowrap',
@@ -198,31 +198,31 @@ const listStyle = {
   display: 'flex',
   flexDirection: 'column',
   gap: '0',
-  border: '1px solid var(--mao-color-border)',
-  borderRadius: 'var(--mao-radius-lg, 6px)',
-  background: 'var(--mao-color-bg-raised)',
-  color: 'var(--mao-color-fg)',
-  boxShadow: 'var(--mao-elevation-popover)',
+  border: '1px solid var(--notre-color-border)',
+  borderRadius: 'var(--notre-radius-lg, 6px)',
+  background: 'var(--notre-color-bg-raised)',
+  color: 'var(--notre-color-fg)',
+  boxShadow: 'var(--notre-elevation-popover)',
   fontSize: '13px',
 }
 /** The kit's top-layer `dialog` and positioner draw nothing of their own: the list is the surface. */
 const floatingStyle = { margin: '0', padding: '0', border: '0', background: 'transparent', overflow: 'visible' }
-const headStyle = { margin: '0', padding: '4px 6px 6px', color: 'var(--mao-color-fg-muted)', fontSize: '12px', fontWeight: '500' }
+const headStyle = { margin: '0', padding: '4px 6px 6px', color: 'var(--notre-color-fg-muted)', fontSize: '12px', fontWeight: '500' }
 const rowsStyle = { listStyle: 'none', margin: '0', padding: '0', display: 'flex', flexDirection: 'column' }
 // One session per block, divided by a hairline rather than boxed: DSH's popovers keep one surface.
-const rowStyle = { display: 'flex', flexDirection: 'column', gap: '2px', padding: '8px 6px', borderTop: '1px solid var(--mao-color-border)' }
+const rowStyle = { display: 'flex', flexDirection: 'column', gap: '2px', padding: '8px 6px', borderTop: '1px solid var(--notre-color-border)' }
 const nameStyle = { display: 'flex', alignItems: 'center', gap: '6px', minWidth: '0', fontWeight: '500' }
 const badgeStyle = {
   flex: 'none',
   padding: '0 6px',
-  borderRadius: 'var(--mao-radius-sm, 4px)',
-  background: 'var(--mao-color-bg-active)',
-  color: 'var(--mao-color-fg-muted)',
+  borderRadius: 'var(--notre-radius-sm, 4px)',
+  background: 'var(--notre-color-bg-active)',
+  color: 'var(--notre-color-fg-muted)',
   fontSize: '11px',
   fontWeight: '500',
 }
-const ageStyle = { marginLeft: 'auto', flex: 'none', color: 'var(--mao-color-fg-subtle)', fontSize: '12px', fontWeight: '400' }
-const metaStyle = { color: 'var(--mao-color-fg-muted)', fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+const ageStyle = { marginLeft: 'auto', flex: 'none', color: 'var(--notre-color-fg-subtle)', fontSize: '12px', fontWeight: '400' }
+const metaStyle = { color: 'var(--notre-color-fg-muted)', fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
 // An inline style has no media rule: 44 px under a 600 px wide viewport (a finger), the desktop height above it.
 const touchHeight = desktop => `clamp(${desktop}px, calc(44px - (100vw - 599px) * 1000), 44px)`
 // A thread is one row the whole width of the block, pressed to open it: Live Share's participant list follows on a press.
@@ -235,9 +235,9 @@ const threadStyle = {
   margin: '0 -6px',
   padding: '0 6px',
   border: '0',
-  borderRadius: 'var(--mao-radius-sm, 4px)',
+  borderRadius: 'var(--notre-radius-sm, 4px)',
   background: 'transparent',
-  color: 'var(--mao-color-fg)',
+  color: 'var(--notre-color-fg)',
   font: 'inherit',
   fontSize: '12px',
   textAlign: 'left',
@@ -249,18 +249,18 @@ const dotStyle = running => ({
   width: '6px',
   height: '6px',
   borderRadius: '50%',
-  background: running ? 'var(--mao-color-accent)' : 'var(--mao-color-fg-subtle)',
+  background: running ? 'var(--notre-color-accent)' : 'var(--notre-color-fg-subtle)',
 })
 const titleStyle = { flex: '1 1 auto', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
-const stateStyle = { flex: 'none', color: 'var(--mao-color-fg-subtle)' }
+const stateStyle = { flex: 'none', color: 'var(--notre-color-fg-subtle)' }
 const actionStyle = {
   flex: 'none',
   minHeight: '24px',
   padding: '0 8px',
   border: '0',
-  borderRadius: 'var(--mao-radius-md, 6px)',
+  borderRadius: 'var(--notre-radius-md, 6px)',
   background: 'transparent',
-  color: 'var(--mao-color-accent-ink)',
+  color: 'var(--notre-color-accent-ink)',
   font: 'inherit',
   fontSize: '12px',
   cursor: 'pointer',
@@ -273,21 +273,21 @@ const renameFieldStyle = {
   height: touchHeight(24),
   margin: '0',
   padding: '0 6px',
-  border: '1px solid var(--mao-color-border-strong, var(--mao-color-border))',
-  borderRadius: 'var(--mao-radius-sm, 4px)',
-  background: 'var(--mao-color-bg)',
-  color: 'var(--mao-color-fg)',
+  border: '1px solid var(--notre-color-border-strong, var(--notre-color-border))',
+  borderRadius: 'var(--notre-radius-sm, 4px)',
+  background: 'var(--notre-color-bg)',
+  color: 'var(--notre-color-fg)',
   font: 'inherit',
   fontWeight: '500',
 }
-const renameErrorStyle = { color: 'var(--mao-color-danger-ink)', fontSize: '12px' }
+const renameErrorStyle = { color: 'var(--notre-color-danger-ink)', fontSize: '12px' }
 const footStyle = {
   ...actionStyle,
   alignSelf: 'stretch',
   textAlign: 'left',
   minHeight: touchHeight(32),
   padding: '0 6px',
-  borderTop: '1px solid var(--mao-color-border)',
+  borderTop: '1px solid var(--notre-color-border)',
   borderRadius: '0',
 }
 
@@ -347,7 +347,7 @@ const effectUi = api => {
       ? 'hint' in error && typeof error.hint === 'string'
         ? `${error.message}. ${error.hint}`
         : error.message
-      : 'The server did not take the name: try again, or run mao clients rename <name>.'
+      : 'The server did not take the name: try again, or run notre clients rename <name>.'
   const services = [
     Rename.toLayer(
       Effect.succeed(({ name }) =>

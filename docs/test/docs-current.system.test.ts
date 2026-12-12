@@ -21,7 +21,7 @@ const run = (args: ReadonlyArray<string>) =>
   )
 
 describe('docs:check', () => {
-  // Nine `mao` boots (a default `plugins list`, then the registry, tools, exposure, commands, settings, plugins and profiles
+  // Nine `notre` boots (a default `plugins list`, then the registry, tools, exposure, commands, settings, plugins and profiles
   // with every built-in on) in parallel: seconds.
   it.live(
     'generates the reference, the catalog pages and every link from the registry, with no page checked in to diff',

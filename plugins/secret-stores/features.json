@@ -57,7 +57,7 @@
     {
       "id": "set",
       "title": "Store a pasted key and get the reference to configure",
-      "summary": "`mao secrets set --for anthropic` takes the value from a masked prompt or stdin, never a flag, writes it to the store the config names, and answers the `secret:` reference to paste into a model; the value appears in no operation output and a value with a line break is refused.",
+      "summary": "`notre secrets set --for anthropic` takes the value from a masked prompt or stdin, never a flag, writes it to the store the config names, and answers the `secret:` reference to paste into a model; the value appears in no operation output and a value with a line break is refused.",
       "surfaces": ["agent", "server"],
       "operations": ["secrets.set", "secrets.backend.set"],
       "proof": [
@@ -81,7 +81,7 @@
     {
       "id": "remove",
       "title": "Remove a stored key, failing closed when a store cannot be read",
-      "summary": "`mao secrets remove` asks first, then deletes from the store that holds the key; it reads every readable store first, so an unreadable one aborts the removal with the reason instead of reporting the key as not stored, and the other keys stay.",
+      "summary": "`notre secrets remove` asks first, then deletes from the store that holds the key; it reads every readable store first, so an unreadable one aborts the removal with the reason instead of reporting the key as not stored, and the other keys stay.",
       "surfaces": ["agent", "server"],
       "operations": ["secrets.remove", "secrets.backend.remove"],
       "proof": [

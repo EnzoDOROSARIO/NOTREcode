@@ -6,7 +6,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { CliLedger, makeCliLedger } from '../src/cli-ledger.ts'
 
 /**
- * Golden rule 13 across processes: a `mao serve` killed with SIGKILL leaves its `codex exec` group running with parent 1,
+ * Golden rule 13 across processes: a `notre serve` killed with SIGKILL leaves its `codex exec` group running with parent 1,
  * and only the next start can take it down. A detached child stands for that CLI group; a process that already exited
  * stands for the killed server.
  */

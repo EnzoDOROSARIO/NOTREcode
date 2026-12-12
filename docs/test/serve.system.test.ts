@@ -47,7 +47,7 @@ const servingDocs = (env: Readonly<Record<string, string>>) =>
   })
 
 describe('pnpm run docs:serve', () => {
-  // A real process on a real socket. A missing docs/site/dist is built first (mao boots + astro build): tens of seconds.
+  // A real process on a real socket. A missing docs/site/dist is built first (notre boots + astro build): tens of seconds.
   it.live(
     'serves the built site from a free port: pages with and without a trailing slash, the 404 page, no escape from the root',
     () =>

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, maoCli, openSession, platform, pressKey, type Viewport } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, pressKey, type Viewport } from './dev-session.ts'
 
 /**
  * Open another in a tab (owner round 32): a panel's ⋯ menu, its tab menu and the palette open a second instance of the
@@ -63,8 +63,8 @@ describe('web: open another in a tab', () => {
       () =>
         Effect.gen(function* () {
           const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([]))
-          yield* maoCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-alex', kind: 'codex', displayName: 'Codex Alex' })])
-          yield* maoCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-work', kind: 'claude', displayName: 'Claude Work' })])
+          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-alex', kind: 'codex', displayName: 'Codex Alex' })])
+          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-work', kind: 'claude', displayName: 'Claude Work' })])
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `open-another-tab/${viewport.name}-${name}.png`)

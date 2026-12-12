@@ -23,9 +23,9 @@ const TriggersConfig = Schema.Struct({
   restartDelayMillis: Millis(3_600_000).annotate({
     description: 'Pause before a stopped source (an exited script) restarts; doubles on repeated failures. Default 5000.',
   }),
-  /** `mao serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true. */
+  /** `notre serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true. */
   supervise: Schema.optionalKey(Schema.Boolean).annotate({
-    description: '`mao serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true.',
+    description: '`notre serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true.',
     default: true,
   }),
   /** `POST <path><trigger id>` on the server profile delivers to webhook triggers. Default enabled at `/hooks/`. */
@@ -95,7 +95,7 @@ interface TriggerServices {
 
 /**
  * The wake primitive (`triggers.*`, `wake.me`) and subagent delegation (`agent.delegate`). Both load lazily; nothing runs
- * until a trigger exists and a long-lived entry (`mao serve`, `mao triggers run`) opens `triggers.run`. A function, so
+ * until a trigger exists and a long-lived entry (`notre serve`, `notre triggers run`) opens `triggers.run`. A function, so
  * `builtins.ts` (which this module imports `builtin` from) can call it while building its list.
  */
 const triggersBuiltins = (): ReadonlyArray<BuiltinPlugin> => [

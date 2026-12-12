@@ -338,7 +338,7 @@ const bodyView = BrowserPanelDef.fragment((h, model: BrowserPanelModel) => {
       h,
       'off',
       'The thread browser is off',
-      'Turn it on with `mao plugins enable agent-browser`: it starts its own Chromium in a fresh profile.',
+      'Turn it on with `notre plugins enable agent-browser`: it starts its own Chromium in a fresh profile.',
     )
   if (model.closed) return emptyView(h, 'closed', 'Browser closed', 'An agent opens a new one when it needs one.')
   if (model.error !== '' && model.url === '') return []

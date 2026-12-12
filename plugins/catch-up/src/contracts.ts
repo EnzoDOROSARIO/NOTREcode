@@ -44,7 +44,7 @@ export const catchUpRecap = defineOperation({
   description:
     "What happened in a thread since the caller last read it: turns, tool calls, changed files, how the newest turn ended (done, failed, needs you), how many of its subagents still run and the first line of the last answer. Counted from the thread's messages, no model. `after` overrides the caller's place (`threads.seen`). Read-only.",
   input: Schema.Struct({
-    threadId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({ description: 'Thread id, as `mao threads list` prints it.' }),
+    threadId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
     after: Schema.optionalKey(
       Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
         description: 'Start after this message seq; default the caller’s place (`threads.seen`).',

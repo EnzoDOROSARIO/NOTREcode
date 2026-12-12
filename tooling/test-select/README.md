@@ -102,7 +102,7 @@ be wrong too — the answer is a short, named addition instead of the whole proj
 
 A plugin contributes a command, and `apps/cli` reads it through `cliTree` and `commandTable`: the contributed commands
 come from generated indexes and dynamic imports, so `apps/cli/test/contract.test.ts` has no recorded edge to a plugin's
-`src/cli/*.ts`, and an import graph can never select it. On 2026-12-01 `mao fleet drain` and `mao worker cache clear`
+`src/cli/*.ts`, and an import graph can never select it. On 2026-12-01 `notre fleet drain` and `notre worker cache clear`
 landed that way: the record did not name the contract test, the land gate passed, and main went red — CircleCI's full
 unit run caught it. The same shape covers the tests that read the manifests and the rules table rather than a module.
 
@@ -161,7 +161,7 @@ node --run test:select -- --run             # run them, and record the map again
 node --run test:select -- --base origin/main
 node --run test:select -- --json --budget 900 --durations results.json   # a landing's run: nearest files first
 node --run test:select -- --help
-mao checks select --base origin/main     # the same answer on every channel, from any folder of the checkout
+notre checks select --base origin/main     # the same answer on every channel, from any folder of the checkout
 ```
 
 `--budget <s>` cuts a selection to what a landing runs (`plugins/project-checks/src/test-budget.ts`): the touched test
@@ -176,7 +176,7 @@ checkout, and `NOTRECODE_TEST_SELECT_BASE` overrides that default. Exit codes: `
 read, `2` bad usage.
 
 `node --run test:select` only works from the repository root (it resolves its root from its own path). To ask from
-anywhere inside the checkout, use `mao checks select` — the `checks.select` query of `@maocode/project-checks`, which is
+anywhere inside the checkout, use `notre checks select` — the `checks.select` query of `@maocode/project-checks`, which is
 also an agent tool and an MCP tool — or pass `--directory <a folder of the checkout>`; it resolves the root with `jj
 root`, then `git rev-parse --show-toplevel`, and every later step reads from there.
 

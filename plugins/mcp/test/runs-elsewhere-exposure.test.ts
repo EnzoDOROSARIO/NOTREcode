@@ -19,7 +19,7 @@ import { services } from './harness.ts'
 
 const local = { id: 'alice', kind: 'human' as const }
 
-/** The id `tools/list`, `mao runs elsewhere` and the panel all use. */
+/** The id `tools/list`, `notre runs elsewhere` and the panel all use. */
 const elsewhere = 'runs.elsewhere'
 
 /** What the read answers with no probe: this installation's own servers, and `null` where nothing checked. */

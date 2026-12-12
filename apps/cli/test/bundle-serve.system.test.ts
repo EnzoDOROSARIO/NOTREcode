@@ -5,7 +5,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 const root = new URL('../../../', import.meta.url)
 
-/** Starts `mao serve --port 0` from a built artifact and returns its first stdout line (the URL), then stops it. */
+/** Starts `notre serve --port 0` from a built artifact and returns its first stdout line (the URL), then stops it. */
 const firstServeLine = (command: ReadonlyArray<string>, env: Record<string, string>, cwd: string) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -20,7 +20,7 @@ const firstServeLine = (command: ReadonlyArray<string>, env: Record<string, stri
     }),
   )
 
-/** Starts `mao serve --port 0` from a built artifact, waits for its URL, then stops it with `signal`, keeping both streams. */
+/** Starts `notre serve --port 0` from a built artifact, waits for its URL, then stops it with `signal`, keeping both streams. */
 const stoppedBy = (options: {
   readonly command: ReadonlyArray<string>
   readonly env: Record<string, string>
@@ -42,13 +42,13 @@ const stoppedBy = (options: {
         Effect.forkScoped,
       )
       const url = yield* Deferred.await(bound).pipe(Effect.timeoutOption(Duration.seconds(60)))
-      if (Option.isNone(url)) return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address`))
+      if (Option.isNone(url)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
       yield* child.kill({ killSignal: options.signal })
       return { code: Number(yield* child.exitCode), stderr: yield* Fiber.join(stderr), stdout: yield* Ref.get(lines) }
     }),
   )
 
-describe('mao serve from the build', () => {
+describe('notre serve from the build', () => {
   it.live(
     'binds and prints its URL from the Node bundle and from the Bun bytecode binary',
     () =>
@@ -73,19 +73,19 @@ describe('mao serve from the build', () => {
           )
           assert.strictEqual(built, 0)
 
-          assert.match(yield* firstServeLine(['node', path.join(dist, 'mao.mjs')], env, work), /^http:\/\/127\.0\.0\.1:\d+$/u)
-          const binary = path.join(dist, 'mao-bun-bytecode')
+          assert.match(yield* firstServeLine(['node', path.join(dist, 'notre.mjs')], env, work), /^http:\/\/127\.0\.0\.1:\d+$/u)
+          const binary = path.join(dist, 'notre-bun-bytecode')
           // The build skips the binary where Bun is missing; where it is built, it must serve like the bundle.
           if (yield* fs.exists(binary)) assert.match(yield* firstServeLine([binary], env, work), /^http:\/\/127\.0\.0\.1:\d+$/u)
 
-          // A service manager stops `mao serve` with SIGTERM (and Ctrl-C on a terminal sends SIGINT). Either must drain
+          // A service manager stops `notre serve` with SIGTERM (and Ctrl-C on a terminal sends SIGINT). Either must drain
           // and exit 0: systemd marks any other code as a failed unit on every stop and restart, and the old 130 also
           // printed an interactive "interrupting…" line into the journal.
           for (const signal of ['SIGTERM', 'SIGINT'] as const) {
-            const stopped = yield* stoppedBy({ command: ['node', path.join(dist, 'mao.mjs')], env, cwd: work, signal })
+            const stopped = yield* stoppedBy({ command: ['node', path.join(dist, 'notre.mjs')], env, cwd: work, signal })
             assert.strictEqual(stopped.code, 0, `${signal} exits 0, got ${stopped.code}: ${stopped.stderr}`)
             assert.notInclude(stopped.stderr, 'interrupting', 'no Ctrl-C prompt when stdin is not a terminal')
-            // 2026-12-07: a server that died with no line at all left the silent mao-live death unexplainable (a SIGKILL
+            // 2026-12-07: a server that died with no line at all left the silent notre-live death unexplainable (a SIGKILL
             // cannot log, everything else can). The last thing a log keeps is how the server ended.
             assert.match(
               [...stopped.stdout, stopped.stderr].join('\n'),

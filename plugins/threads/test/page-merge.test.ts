@@ -28,12 +28,12 @@ const localStore = (threads: ReadonlyArray<ThreadRow>) => {
 describe('mergeThreadPages', () => {
   it('interleaves three local and two remote threads into the pages a single keyset cursor produces', () => {
     seq += 1
-    const remoteId = `mao://did:key:z6Mkremote${seq}/thread/shared`
+    const remoteId = `notre://did:key:z6Mkremote${seq}/thread/shared`
     const l1 = row({ id: 'l1', updatedAt: 10 })
     const l2 = row({ id: 'l2', updatedAt: 20 })
     const l3 = row({ id: 'l3', updatedAt: 30 })
     const r1 = row({ id: remoteId, updatedAt: 15 })
-    const r2 = row({ id: `mao://did:key:z6Mkremote${seq}/thread/other`, updatedAt: 25 })
+    const r2 = row({ id: `notre://did:key:z6Mkremote${seq}/thread/other`, updatedAt: 25 })
     const page = localStore([l1, l2, l3])
     const remote = [r1, r2]
 
@@ -71,8 +71,8 @@ describe('mergeThreadPages', () => {
     assert.isNull(third.next, 'the last page says there is none')
   })
 
-  it('parses a cursor whose id is an owner-keyed mao:// resource, splitting at the first colon only', () => {
-    const resource = 'mao://did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH/thread/design-1'
+  it('parses a cursor whose id is an owner-keyed notre:// resource, splitting at the first colon only', () => {
+    const resource = 'notre://did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH/thread/design-1'
     assert.deepStrictEqual(ThreadPages.parseCursor(`42:${resource}`), { updatedAt: 42, id: resource })
     assert.isUndefined(ThreadPages.parseCursor(undefined))
     assert.isUndefined(ThreadPages.parseCursor('not-a-cursor'))
@@ -99,8 +99,8 @@ describe('mergeThreadPages', () => {
   })
 
   it('hides an archived remote thread unless the caller asks for archived ones', () => {
-    const live = row({ id: 'mao://did:key:z6Mk/thread/live', updatedAt: 5 })
-    const archived = row({ id: 'mao://did:key:z6Mk/thread/archived', updatedAt: 6, archivedAt: 7 })
+    const live = row({ id: 'notre://did:key:z6Mk/thread/live', updatedAt: 5 })
+    const archived = row({ id: 'notre://did:key:z6Mk/thread/archived', updatedAt: 6, archivedAt: 7 })
     const hidden = ThreadPages.merge({ local: local([]), remote: [archived, live], limit: 50, cursor: undefined, includeArchived: false })
     assert.deepStrictEqual(
       hidden.threads.map(thread => thread.id),

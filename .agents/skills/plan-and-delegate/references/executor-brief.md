@@ -44,8 +44,8 @@ jj -R <repo> workspace add --name <agent> --revision main@origin <repo-parent>/a
    keep unit tests and fast checks local. Use one file alone to rerun a timeout. See the
    [worker setup](../../../../verification/README.md#run-heavy-tests-on-a-remote-worker); if remote execution is unavailable,
    report the blocker rather than silently running the heavy project locally.
-7. Look a command or a flag up in the CLI instead of guessing: `mao --help` is the everyday menu, `mao help <group>` one
-   group, `mao --help --all` every hand-written and generated command, `mao ops list --json` the registry.
+7. Look a command or a flag up in the CLI instead of guessing: `notre --help` is the everyday menu, `notre help <group>` one
+   group, `notre --help --all` every hand-written and generated command, `notre ops list --json` the registry.
 8. Never edit a size budget (`webBudgets` in `apps/web/src/bundle-size.ts`, `budgetBytes` in
    `apps/cli/test/thin-import-graph.test.ts`, `layoutBudgets` in `packages/docklayout/test/bundle-size.ts`,
    `budgetGzipBytes` in `packages/sdk/test/browser-bundle-size.test.ts`). When a budget test fails, report the measured
@@ -106,7 +106,7 @@ longer compiled to its bare implementation.
 ### Rule 7 — never land red
 
 Never land with a red end-to-end or system test in your own area. If one is red, say so as the first line of the report.
-_Evidence:_ `mao get-help` landed with an e2e hang parked as a debt row and a bug a later commit fixed; an observability
+_Evidence:_ `notre get-help` landed with an e2e hang parked as a debt row and a bug a later commit fixed; an observability
 test stayed red on main for several commits.
 
 ### Rule 8 — delete the dead code you write

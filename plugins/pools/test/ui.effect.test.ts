@@ -19,7 +19,7 @@ import { as, human, localInstallation } from './harness.ts'
 /** One pool as `pools.list` answers it: the resource id is what every later call takes, also for a peer's pool. */
 const pool = (over: Partial<Pool> = {}): Pool => ({
   id: 'team',
-  resource: 'mao://z6MkCoordinator/pool/team',
+  resource: 'notre://z6MkCoordinator/pool/team',
   name: 'Team',
   coordinator: 'did:key:z6MkCoordinator',
   owner: 'alice',
@@ -34,7 +34,7 @@ const pool = (over: Partial<Pool> = {}): Pool => ({
 const team = pool()
 
 /** A second pool, so selection is a move and not the only line on the panel. */
-const lab = pool({ id: 'lab', resource: 'mao://z6MkCoordinator/pool/lab', name: 'Lab' })
+const lab = pool({ id: 'lab', resource: 'notre://z6MkCoordinator/pool/lab', name: 'Lab' })
 
 /** The pool as `pools.list` draws it: its members and whether another installation coordinates it. */
 const entry = (over: Partial<PoolEntry> = {}): PoolEntry => ({
@@ -224,7 +224,7 @@ describe('Pools on Effect UI', () => {
         .toHaveText(/Withdraw offer off_1\? No new lease picks it/)
         .expectNone()
         .click(Locator.attr('data-withdraw-confirm-yes', compute.id))
-        .expectExact(WithdrawOffer.make({ pool: 'mao://z6MkCoordinator/pool/team', offer: compute.id }))
+        .expectExact(WithdrawOffer.make({ pool: 'notre://z6MkCoordinator/pool/team', offer: compute.id }))
         .resolve(WithdrawOffer, PoolsMessage.Withdrawn({ offer: compute.id }))
         .expect(Locator.attr('id', 'pools-notice'))
         .toHaveText('Offer off_1 is withdrawn: no new lease picks it, and leases already holding it run until they end.')
@@ -252,7 +252,7 @@ describe('Pools on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* opened()
       s.click(inSection('leases', Locator.attr('data-lease-release', held.id)))
-        .expectExact(ReleaseLease.make({ pool: 'mao://z6MkCoordinator/pool/team', lease: held.id }))
+        .expectExact(ReleaseLease.make({ pool: 'notre://z6MkCoordinator/pool/team', lease: held.id }))
         .resolve(ReleaseLease, PoolsMessage.Released({ lease: held.id }))
         .expect(Locator.attr('id', 'pools-notice'))
         .toHaveText('Lease lease_1 released: its offer takes a new lease now.')
@@ -268,7 +268,7 @@ describe('Pools on Effect UI', () => {
       const s = yield* HtmlScene.make(PoolsNoDeps, {})
       s.resolve(LoadPools, loadedPools([]))
         .expect(Locator.attr('data-pools-empty', ''))
-        .toHaveText(/You are in no pool.*Create one with `mao pools create <id>`/)
+        .toHaveText(/You are in no pool.*Create one with `notre pools create <id>`/)
         .expect(Locator.attr('data-pools-section', 'offers'))
         .toBeAbsent()
     }),
@@ -295,7 +295,7 @@ describe('Pools on Effect UI', () => {
         .toHaveAttribute('aria-pressed', 'true')
         .expect(Locator.attr('data-pools-pool', 'lab'))
         .toHaveAttribute('aria-pressed', 'false')
-        .expectExact(LoadPool.make({ pool: 'mao://z6MkCoordinator/pool/team' }))
+        .expectExact(LoadPool.make({ pool: 'notre://z6MkCoordinator/pool/team' }))
         .resolve(LoadPool, loadedPool())
     }),
   )
@@ -306,7 +306,7 @@ describe('Pools on Effect UI', () => {
       const two = yield* opened()
       one
         .click(Locator.attr('data-pools-pool', 'lab'))
-        .expectExact(LoadPool.make({ pool: 'mao://z6MkCoordinator/pool/lab' }))
+        .expectExact(LoadPool.make({ pool: 'notre://z6MkCoordinator/pool/lab' }))
         .resolve(LoadPool, loadedPool({ offers: [], leases: [], rows: [] }))
       one.expect(Locator.attr('data-pools-pool', 'lab')).toHaveAttribute('aria-pressed', 'true')
       // The pool it moved to offers nothing, which is the empty state of its own list.

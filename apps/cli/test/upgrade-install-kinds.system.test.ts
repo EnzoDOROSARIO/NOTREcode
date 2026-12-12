@@ -4,7 +4,7 @@ import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * T10 (`plans/17-verification-debt.md`): `mao upgrade --run` names the update command the install it runs from needs, and
+ * T10 (`plans/17-verification-debt.md`): `notre upgrade --run` names the update command the install it runs from needs, and
  * runs nothing without `--yes`. `apps/cli/test/upgrade-prefixes.system.test.ts` proves the same classification from
  * installs npm and pnpm actually made; this file proves it from the two layouts those installers write, with one build:
  * `detectInstallation` reads where the code runs, so a bundle under `<prefix>/lib/node_modules/…` is an npm install and a
@@ -35,9 +35,9 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
   )
 
 /** The line a run prints for the install kind it recognized, and the one command it would run. */
-const installedKind = /^installed {2}(\S+) · (.*) · mao (\S+)$/mu
+const installedKind = /^installed {2}(\S+) · (.*) · notre (\S+)$/mu
 
-describe('mao upgrade --run from a real install layout', () => {
+describe('notre upgrade --run from a real install layout', () => {
   it.live(
     'names the npm command inside an npm prefix and the pnpm command inside a pnpm global directory, and runs neither',
     () =>
@@ -91,14 +91,14 @@ describe('mao upgrade --run from a real install layout', () => {
               },
             })
 
-          const fromNpm = yield* upgrade(path.join(npmDist, 'mao.mjs'))
+          const fromNpm = yield* upgrade(path.join(npmDist, 'notre.mjs'))
           assert.strictEqual(fromNpm.exitCode, 0, fromNpm.stderr)
           assert.include(fromNpm.stdout, 'would run  npm install --global @maocode/cli@latest', fromNpm.stdout)
           assert.notInclude(fromNpm.stdout, 'pnpm add --global', 'an npm install is not upgraded with pnpm')
           const npmEvidence = installedKind.exec(fromNpm.stdout)?.[2] ?? ''
           assert.isTrue(npmEvidence.startsWith(npmDist), `the evidence is where the code runs: ${fromNpm.stdout}`)
 
-          const fromPnpm = yield* upgrade(path.join(pnpmDist, 'mao.mjs'))
+          const fromPnpm = yield* upgrade(path.join(pnpmDist, 'notre.mjs'))
           assert.strictEqual(fromPnpm.exitCode, 0, fromPnpm.stderr)
           assert.include(fromPnpm.stdout, 'would run  pnpm add --global @maocode/cli@latest', fromPnpm.stdout)
           assert.notInclude(fromPnpm.stdout, 'npm install --global', 'a pnpm install is not upgraded with npm')
@@ -109,10 +109,10 @@ describe('mao upgrade --run from a real install layout', () => {
           for (const answer of [fromNpm, fromPnpm]) {
             assert.notMatch(answer.stdout, /^ran {8}/mu)
             assert.include(answer.stdout, 'changed    nothing · the update command above ran nowhere')
-            assert.include(answer.stdout, 'next       `mao upgrade --run --yes` runs it')
+            assert.include(answer.stdout, 'next       `notre upgrade --run --yes` runs it')
           }
-          assert.isFalse(yield* fs.exists(markers.npm), '`mao upgrade --run` without --yes spawned npm')
-          assert.isFalse(yield* fs.exists(markers.pnpm), '`mao upgrade --run` without --yes spawned pnpm')
+          assert.isFalse(yield* fs.exists(markers.npm), '`notre upgrade --run` without --yes spawned npm')
+          assert.isFalse(yield* fs.exists(markers.pnpm), '`notre upgrade --run` without --yes spawned pnpm')
         }).pipe(Effect.provide(NodeServices.layer), Effect.orDie),
       ),
     // One bundle build (~20 s on the landing host) plus two runs of it.

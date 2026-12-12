@@ -9,8 +9,8 @@ const map = `# Feature map
 
 | Feature | Defined in | Operations | CLI | Evidence |
 | ------- | ---------- | ---------- | --- | -------- |
-| threads | \`plugins/threads\` | \`threads.create\` \`threads.list\` | \`mao threads new\` | \`apps/cli/artifacts/threads-*\` |
-| usage | \`plugins/observability\` | \`usage.report\` | \`mao usage\` | none |
+| threads | \`plugins/threads\` | \`threads.create\` \`threads.list\` | \`notre threads new\` | \`apps/cli/artifacts/threads-*\` |
+| usage | \`plugins/observability\` | \`usage.report\` | \`notre usage\` | none |
 
 ## After
 | not | a | row | of | the map |
@@ -55,7 +55,7 @@ describe('feature map', () => {
   })
 
   it('fails on the TODO cells the fix leaves for a person, naming the row', () => {
-    const findings = FeatureMap.todo(map.replace('| `mao usage` | none |', '| TODO | TODO |'))
+    const findings = FeatureMap.todo(map.replace('| `notre usage` | none |', '| TODO | TODO |'))
     expect(findings.map(finding => [finding.kind, finding.message])).toEqual([
       ['todo', '`TODO` in row usage (line 8) is still a stub: the fix writes the registry columns, a person writes the rest'],
     ])
@@ -100,17 +100,17 @@ const jjConflict = `# Feature map
 
 | Feature | Defined in | Operations | CLI | Evidence |
 | ------- | ---------- | ---------- | --- | -------- |
-| goals | \`plugins/goals\` | \`goals.create\` | \`mao goals\` | none |
+| goals | \`plugins/goals\` | \`goals.create\` | \`notre goals\` | none |
 <<<<<<< conflict 1 of 1
 +++++++ tnxzlrut 82266c2f
-| threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`mao threads new\` | \`apps/cli/artifacts/threads-*\` |
-| usage | \`plugins/observability\` | \`usage.report\` | \`mao usage\` | none |
+| threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`notre threads new\` | \`apps/cli/artifacts/threads-*\` |
+| usage | \`plugins/observability\` | \`usage.report\` | \`notre usage\` | none |
 %%%%%%% diff from: smwlsxrm 3b85d051 "base"
 \\\\\\\\\\\\\\        to: squuplzo f6fd6a1a
 +| lanterns | TODO | TODO | TODO | TODO |
- | threads | \`plugins/threads\` | \`threads.create\` \`threads.list\` | \`mao threads new\` | \`apps/cli/artifacts/threads-*\` |
--| usage | \`plugins/observability\` | \`usage.report\` | \`mao usage\` | none |
-+| usage | \`plugins/observability\` | \`usage.report\` \`usage.record\` | \`mao usage\` | none |
+ | threads | \`plugins/threads\` | \`threads.create\` \`threads.list\` | \`notre threads new\` | \`apps/cli/artifacts/threads-*\` |
+-| usage | \`plugins/observability\` | \`usage.report\` | \`notre usage\` | none |
++| usage | \`plugins/observability\` | \`usage.report\` \`usage.record\` | \`notre usage\` | none |
 >>>>>>> conflict 1 of 1 ends
 `
 
@@ -139,9 +139,9 @@ describe('feature map fix', () => {
 
 | Feature | Defined in | Operations | CLI | Evidence |
 | ------- | ---------- | ---------- | --- | -------- |
-| goals | \`plugins/goals\` | \`goals.create\` | \`mao goals\` | none |
-| threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`mao threads new\` | \`apps/cli/artifacts/threads-*\` |
-| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`mao usage\` | none |
+| goals | \`plugins/goals\` | \`goals.create\` | \`notre goals\` | none |
+| threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`notre threads new\` | \`apps/cli/artifacts/threads-*\` |
+| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`notre usage\` | none |
 | lanterns | TODO | \`lanterns.light\` | TODO | TODO |
 `,
     )
@@ -154,15 +154,15 @@ describe('feature map fix', () => {
 
   it('resolves a git diff3 conflict the same way, dropping the base section', () => {
     const gitConflict = map.replace(
-      '| usage | `plugins/observability` | `usage.report` | `mao usage` | none |',
+      '| usage | `plugins/observability` | `usage.report` | `notre usage` | none |',
       `<<<<<<< stack a
-| threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`mao threads new\` | \`apps/cli/artifacts/threads-*\` |
-| usage | \`plugins/observability\` | \`usage.report\` | \`mao usage\` | none |
+| threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`notre threads new\` | \`apps/cli/artifacts/threads-*\` |
+| usage | \`plugins/observability\` | \`usage.report\` | \`notre usage\` | none |
 ||||||| base
-| threads | \`plugins/threads\` | \`threads.create\` | \`mao threads new\` | \`apps/cli/artifacts/threads-*\` |
+| threads | \`plugins/threads\` | \`threads.create\` | \`notre threads new\` | \`apps/cli/artifacts/threads-*\` |
 =======
-| threads | \`plugins/threads\` | \`threads.create\` \`threads.list\` | \`mao threads new\` | \`apps/cli/artifacts/threads-*\` |
-| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`mao usage\` | none |
+| threads | \`plugins/threads\` | \`threads.create\` \`threads.list\` | \`notre threads new\` | \`apps/cli/artifacts/threads-*\` |
+| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`notre usage\` | none |
 >>>>>>> stack b`,
     )
     expect(FeatureMap.fix({ text: gitConflict, operations: conflictRegistry }).text).toBe(`# Feature map
@@ -173,8 +173,8 @@ describe('feature map fix', () => {
 | ------- | ---------- | ---------- | --- | -------- |
 | goals | TODO | \`goals.create\` | TODO | TODO |
 | lanterns | TODO | \`lanterns.light\` | TODO | TODO |
-| threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`mao threads new\` | \`apps/cli/artifacts/threads-*\` |
-| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`mao usage\` | none |
+| threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`notre threads new\` | \`apps/cli/artifacts/threads-*\` |
+| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`notre usage\` | none |
 
 ## After
 | not | a | row | of | the map |
@@ -189,13 +189,13 @@ describe('feature map fix', () => {
 <<<<<<< HEAD
 | Feature | Defined in | Operations | CLI | Evidence |
 | ------- | ---------- | ---------- | --- | -------- |
-| goals | \`plugins/goals\` | \`goals.create\` | \`mao goals\` | none |
-| threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`mao threads new\` | \`apps/cli/artifacts/threads-*\` |
+| goals | \`plugins/goals\` | \`goals.create\` | \`notre goals\` | none |
+| threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`notre threads new\` | \`apps/cli/artifacts/threads-*\` |
 =======
 | Feature | Defined in | Operations | CLI | Evidence |
 | ------- | ---------- | ---------- | --- | -------- |
-| threads | \`plugins/threads\` | \`threads.create\` \`threads.list\` | \`mao threads new\` | \`apps/cli/artifacts/threads-*\` |
-| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`mao usage\` | none |
+| threads | \`plugins/threads\` | \`threads.create\` \`threads.list\` | \`notre threads new\` | \`apps/cli/artifacts/threads-*\` |
+| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`notre usage\` | none |
 >>>>>>> stack b
 
 ## After
@@ -208,10 +208,10 @@ describe('feature map fix', () => {
 
 | Feature | Defined in | Operations | CLI | Evidence |
 | ------- | ---------- | ---------- | --- | -------- |
-| goals | \`plugins/goals\` | \`goals.create\` | \`mao goals\` | none |
+| goals | \`plugins/goals\` | \`goals.create\` | \`notre goals\` | none |
 | lanterns | TODO | \`lanterns.light\` | TODO | TODO |
-| threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`mao threads new\` | \`apps/cli/artifacts/threads-*\` |
-| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`mao usage\` | none |
+| threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`notre threads new\` | \`apps/cli/artifacts/threads-*\` |
+| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`notre usage\` | none |
 
 ## After
 | not | a | row | of | the map |

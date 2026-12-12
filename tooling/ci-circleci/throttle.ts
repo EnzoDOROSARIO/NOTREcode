@@ -989,7 +989,7 @@ const once = Effect.fn('ci throttle decide')(function* (input: { readonly option
       if (token === '') {
         yield* Console.log(`would run: ${decision.reason}`)
         return yield* Console.log(
-          'no pipeline started: CIRCLECI_TOKEN is unset. next: create a personal API token at https://app.circleci.com/settings/user/tokens, then export CIRCLECI_TOKEN=<token> (or store it with `mao secrets set CIRCLECI_TOKEN`) for the hourly run.',
+          'no pipeline started: CIRCLECI_TOKEN is unset. next: create a personal API token at https://app.circleci.com/settings/user/tokens, then export CIRCLECI_TOKEN=<token> (or store it with `notre secrets set CIRCLECI_TOKEN`) for the hourly run.',
         )
       }
       const marker = { sha: main.sha, at: now.toISOString() }

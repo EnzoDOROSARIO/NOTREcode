@@ -5,7 +5,7 @@ import { TunnelFailed, type TunnelProvider } from './contracts.ts'
 /**
  * One tunnel program in the foreground, owned by a Scope: closing the Scope kills it, and with it the public URL. Both
  * commands stop publishing when their process exits (no `--bg`, no named tunnel, no persisted serve config), so a crash
- * of `mao serve` cannot leave this machine on the internet (golden rule 13). Adapted from dshfiles' thread-share
+ * of `notre serve` cannot leave this machine on the internet (golden rule 13). Adapted from dshfiles' thread-share
  * `tunnel.ts` (MIT), on `effect/process` instead of `node:child_process`.
  */
 
@@ -44,12 +44,12 @@ export const notInstalled = (provider: TunnelProvider) =>
     ? new TunnelFailed({
         reason: 'not-installed',
         message: 'neither Tailscale nor cloudflared is on this machine, so nothing can carry a public URL',
-        hint: 'Install one and restart `mao serve`: Tailscale (then `tailscale up`), or cloudflared (`brew install cloudflared`, or add `pkgs.cloudflared` to your Nix profile; `comma cloudflared --version` checks it runs).',
+        hint: 'Install one and restart `notre serve`: Tailscale (then `tailscale up`), or cloudflared (`brew install cloudflared`, or add `pkgs.cloudflared` to your Nix profile; `comma cloudflared --version` checks it runs).',
       })
     : new TunnelFailed({
         reason: 'not-installed',
         message: 'tailscale is not on this machine',
-        hint: 'Install Tailscale and run `tailscale up`, or pick cloudflared with `mao tunnel start --provider cloudflared --remote`.',
+        hint: 'Install Tailscale and run `tailscale up`, or pick cloudflared with `notre tunnel start --provider cloudflared --remote`.',
       })
 
 const exited = (provider: TunnelProvider, tail: string) => {

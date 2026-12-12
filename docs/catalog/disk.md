@@ -6,13 +6,13 @@ recordings: apps/cli/artifacts/generated/disk.headroom.txt, apps/cli/artifacts/g
 
 What this installation's threads and shared caches cost on disk, what reclaiming them would really free, and a preview a
 person confirms first. The Storage panel shows the volume bar with its warning floor, the threads ranked by what
-reclaiming them would free, the shared stores and the folders nobody claims; the same numbers answer from `mao disk`, so
+reclaiming them would free, the shared stores and the folders nobody claims; the same numbers answer from `notre disk`, so
 an agent gets the headroom check before it starts a heavy install or build.
 
 ## Use cases
 
 1. **Find out what ate the disk**: open the Storage panel and read the threads ranked by reclaimable bytes, each row split into the bytes only it holds and the bytes it shares, after which one click gives the receipt before anything is removed.
-2. **Start a heavy install without filling the volume**: `mao disk headroom` says whether the build fits above the floor, and the one reclaim that would make room.
+2. **Start a heavy install without filling the volume**: `notre disk headroom` says whether the build fits above the floor, and the one reclaim that would make room.
 3. **Clean up a shared package store**: preview the store's own prune first; the receipt lists the bytes its prune would free and what a later install re-downloads, and only a person confirms it.
 
 ## Key settings

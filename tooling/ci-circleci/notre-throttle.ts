@@ -38,7 +38,7 @@ const DEFAULT_TOKEN_REFERENCE = 'secret:CIRCLECI_TOKEN'
 
 /** The one next step a refused caller gets: the commands that exist, in the owner's words. */
 const OWNER_ONLY_HINT =
-  'Run `mao ci-throttle tick --yes` as the installation owner, or let the owner’s 15-minute timer invoke it (`mao triggers list` shows it; `mao triggers disable <id>` stops it).'
+  'Run `notre ci-throttle tick --yes` as the installation owner, or let the owner’s 15-minute timer invoke it (`notre triggers list` shows it; `notre triggers disable <id>` stops it).'
 
 class CiThrottleRefused extends Schema.TaggedError<CiThrottleRefused>()('CiThrottleRefused', {
   message: Schema.String,
@@ -254,7 +254,7 @@ type Admission =
   | { readonly tag: 'held'; readonly timer: string | null; readonly reason: string; readonly recovery: string }
 
 const timerRecovery =
-  'Create the one approved timer as the owner: `mao triggers create --name ci-throttle --source.type timer --source.config \'{"every":"15 minutes"}\' --action \'{"_tag":"Invoke","operation":"ciThrottle.tick","input":{}}\'`, and disable any other ciThrottle timer.'
+  'Create the one approved timer as the owner: `notre triggers create --name ci-throttle --source.type timer --source.config \'{"every":"15 minutes"}\' --action \'{"_tag":"Invoke","operation":"ciThrottle.tick","input":{}}\'`, and disable any other ciThrottle timer.'
 
 const JsonRecord = Schema.Record(Schema.String, Schema.Json)
 
@@ -332,7 +332,7 @@ const tick = Effect.fn('ci throttle tick')(function* (input: { readonly confirm:
   if (Option.isNone(token))
     return held({
       reason: `${config.tokenReference} is not set, so this tick cannot read the period’s credits or start a pipeline`,
-      recovery: 'Run `mao secrets set CIRCLECI_TOKEN` (or export the variable the alias maps to); the next timer tick picks it up.',
+      recovery: 'Run `notre secrets set CIRCLECI_TOKEN` (or export the variable the alias maps to); the next timer tick picks it up.',
       observedTip,
       timer: admission.timer,
     })
@@ -443,7 +443,7 @@ export const ciThrottlePlugin = (options: CiThrottleOptions = {}) =>
               ),
             ),
         }),
-        // The one declaration: an agent tool where the owner allows it, `mao ci-throttle tick` in the CLI, and the
+        // The one declaration: an agent tool where the owner allows it, `notre ci-throttle tick` in the CLI, and the
         // palette action. `whenLoaded` keeps the plugin usable in a kernel without the MCP surface (a bare test node).
         whenLoaded(
           exposeTools({

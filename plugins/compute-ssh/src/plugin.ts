@@ -12,7 +12,7 @@ const encodeHandle = Schema.encodeSync(Handle)
 const decodeHandle = Schema.decodeUnknownOption(Handle)
 
 const configHint =
-  'Set fleet.compute.ssh: { "enabled": true, "sshPath": "/usr/bin/ssh", "hosts": [{ "name": "box", "target": "me@box" }] } (mao config edit), then retry.'
+  'Set fleet.compute.ssh: { "enabled": true, "sshPath": "/usr/bin/ssh", "hosts": [{ "name": "box", "target": "me@box" }] } (notre config edit), then retry.'
 
 const describeInfo = (options: SshComputeOptions, configured: boolean, hint: string | null): ProviderInfo => ({
   provider: 'ssh',
@@ -36,7 +36,7 @@ const start = (input: {
   readonly home: string
   readonly command: ReadonlyArray<string>
   readonly flags: ReadonlyArray<string>
-  /** A shell line run once per machine (installing `mao`, warming a cache), in the directory the worker runs in. */
+  /** A shell line run once per machine (installing `notre`, warming a cache), in the directory the worker runs in. */
   readonly install?: string | undefined
 }) =>
   [
@@ -131,7 +131,7 @@ export const sshComputePlugin = (options: SshComputeOptions = {}) =>
             const host = yield* hostOf(handle.host)
             const prepared = {
               home: handle.home,
-              command: Shell.withUrl(host.workerCommand ?? ['mao', 'worker', 'join', '{url}'], input.coordinatorUrl),
+              command: Shell.withUrl(host.workerCommand ?? ['notre', 'worker', 'join', '{url}'], input.coordinatorUrl),
               // The worker runs inside the machine directory (the script cd's there), so its home is `.`: no path is resolved twice.
               flags: Shell.workerFlags({ machineId: input.machineId, home: '.', slots: input.spec.cpu ?? 1, tools, labels: input.spec.labels }),
             }

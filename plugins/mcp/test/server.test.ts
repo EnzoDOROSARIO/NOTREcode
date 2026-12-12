@@ -35,7 +35,7 @@ describe('MCP server', () => {
         const names = listed.tools.map(tool => tool.name)
         assert.deepStrictEqual(names, ['notes.add', 'notes.list'])
         const add = listed.tools.find(tool => tool.name === 'notes.add')
-        // The `input` document `mao ops describe notes.add --json` prints (MCP's codec may reorder its keys).
+        // The `input` document `notre ops describe notes.add --json` prints (MCP's codec may reorder its keys).
         assert.deepStrictEqual<unknown>(add?.inputSchema, jsonSchemaOf(notesAdd.input))
         // `tools.list` itself is byte-identical to it: one source of truth for every channel.
         const catalog = yield* kernel.invoke(toolsList, {})

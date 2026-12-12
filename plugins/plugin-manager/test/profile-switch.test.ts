@@ -56,7 +56,7 @@ describe('a plugin switch saved to the active profile (portability R15)', () => 
             const kernel = yield* Kernel
             const refused = yield* Effect.flip(kernel.invoke(pluginsEnable, { id: 'prompt-stash', scope: 'profile' }))
             assert.include(refused.message, 'minimal is a built-in profile')
-            assert.include(refused.hint, 'mao profiles create <name> --extends minimal')
+            assert.include(refused.hint, 'notre profiles create <name> --extends minimal')
           }),
         })
       }).pipe(Effect.provide(NodeServices.layer)),

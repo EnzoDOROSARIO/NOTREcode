@@ -62,7 +62,7 @@ const accounts: ScreenSpec = {
   title: 'Accounts',
   slash: 'accounts',
   load: { operation: 'accounts.list', input: () => ({}) },
-  empty: 'no account yet: `mao accounts add <provider>` adds one',
+  empty: 'no account yet: `notre accounts add <provider>` adds one',
   rows: () => [],
   actions: [
     {
@@ -99,7 +99,7 @@ describe('a screen whose list is empty', () => {
     ScreenRegistry.remember(accounts)
     const text = frame('accounts')
     assert.include(text, 'Accounts · 0')
-    assert.include(text, 'no account yet: `mao accounts add <provider>` adds one')
+    assert.include(text, 'no account yet: `notre accounts add <provider>` adds one')
     assert.include(text, '[r] Refresh  [esc] close', 'a key whose input reads no row still runs on an empty list')
     assert.notInclude(text, '[s]', 'the key that reads the picked account is not offered')
   })

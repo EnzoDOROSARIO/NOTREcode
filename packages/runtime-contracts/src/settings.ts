@@ -32,7 +32,7 @@ export const runtimeSettings: RuntimeSettingTable = {
     apply: 'restart',
     restart: {
       reason: 'the plugin host is created (or never imported) when the process starts',
-      hint: 'Restart `mao serve` or the web app; one-shot `mao` commands read it every time.',
+      hint: 'Restart `notre serve` or the web app; one-shot `notre` commands read it every time.',
     },
   },
   'plugins.directories': live,
@@ -40,7 +40,7 @@ export const runtimeSettings: RuntimeSettingTable = {
     apply: 'restart',
     restart: {
       reason: 'the plugin host picks its module loader when it starts, and a Vite server cannot appear mid-run',
-      hint: "Restart `mao serve` or the web app; one-shot `mao` commands read it every time. Set it back to 'file' to drop Vite.",
+      hint: "Restart `notre serve` or the web app; one-shot `notre` commands read it every time. Set it back to 'file' to drop Vite.",
     },
   },
   'plugins.probation': {
@@ -51,44 +51,44 @@ export const runtimeSettings: RuntimeSettingTable = {
     apply: 'restart',
     restart: {
       reason: 'the plugin host resolves the network-deny wrapper once, when it starts its first isolated plugin',
-      hint: 'Restart `mao serve` or the web app; one-shot `mao` commands read it every time.',
+      hint: 'Restart `notre serve` or the web app; one-shot `notre` commands read it every time.',
     },
   },
   'approvals.mode': { apply: 'live', thread: true },
-  // Read by bare `mao` each time it starts.
+  // Read by bare `notre` each time it starts.
   'cli.defaultInterface': live,
-  // Read before any `mao` parses its words, so the next command line uses it.
+  // Read before any `notre` parses its words, so the next command line uses it.
   'cli.barePrompt': live,
   // Read by the thin entry points each time they start: `off` stays in-process, `attach` joins, `auto` starts on demand.
   'cli.sharedServer': live,
   'cli.sharedServerIdleMinutes': {
     apply: 'restart',
-    restart: { reason: 'the shared server read it when it started', hint: 'Run `mao server restart`.' },
+    restart: { reason: 'the shared server read it when it started', hint: 'Run `notre server restart`.' },
   },
   'cli.sharedServerProjectIdleMinutes': {
     apply: 'restart',
-    restart: { reason: 'the shared server read it when it started', hint: 'Run `mao server restart`.' },
+    restart: { reason: 'the shared server read it when it started', hint: 'Run `notre server restart`.' },
   },
   'cli.sharedServerMaxProjects': {
     apply: 'restart',
-    restart: { reason: 'the shared server read it when it started', hint: 'Run `mao server restart`.' },
+    restart: { reason: 'the shared server read it when it started', hint: 'Run `notre server restart`.' },
   },
-  // Read by every `mao` invocation before it parses, so the next command line uses the letters it names.
+  // Read by every `notre` invocation before it parses, so the next command line uses the letters it names.
   'cli.aliases': live,
   // Read by each one-shot query before it boots, so the next read uses it.
   'cli.queriesViaDaemon': live,
-  // Read by `mao tui` each time it starts.
+  // Read by `notre tui` each time it starts.
   'tui.mouse': live,
-  // Read by `mao assist` each time it mints a line, so a mirror applies on the next run.
+  // Read by `notre assist` each time it mints a line, so a mirror applies on the next run.
   'assist.releaseBaseUrl': live,
-  // The user profile layer (`mao profiles use`): the next generation loads with the newly selected profile.
+  // The user profile layer (`notre profiles use`): the next generation loads with the newly selected profile.
   'profile.default': live,
   'profile.projects': live,
   participant: {
     apply: 'restart',
     restart: {
       reason: 'entry points stamp the local identity on the calls they make from the moment they start',
-      hint: 'Restart `mao serve` or the web app; one-shot `mao` commands use the new identity at once.',
+      hint: 'Restart `notre serve` or the web app; one-shot `notre` commands use the new identity at once.',
     },
   },
   'trust.default': live,
@@ -97,7 +97,7 @@ export const runtimeSettings: RuntimeSettingTable = {
   'server.port': reconnect,
   'server.tokens': live,
   'server.expose': live,
-  // Read by `mao serve --restart` on each run, so a longer boot wait applies to the next restart.
+  // Read by `notre serve --restart` on each run, so a longer boot wait applies to the next restart.
   'server.restartReadyMs': live,
   'fleet.enabled': reconnect,
   'fleet.listen': reconnect,
@@ -128,7 +128,7 @@ export const runtimeSettings: RuntimeSettingTable = {
     apply: 'restart',
     restart: {
       reason: 'the database connection is opened once, with its sync mode, and shared by every generation',
-      hint: 'Restart `mao serve` or the web app; one-shot `mao` commands use it at once.',
+      hint: 'Restart `notre serve` or the web app; one-shot `notre` commands use it at once.',
     },
   },
   secrets: live,
@@ -136,7 +136,7 @@ export const runtimeSettings: RuntimeSettingTable = {
     apply: 'restart',
     restart: {
       reason: 'the kernel sizes every generation’s plan cache from the value it was created with',
-      hint: 'Restart `mao serve` or the web app; one-shot `mao` commands use it at once.',
+      hint: 'Restart `notre serve` or the web app; one-shot `notre` commands use it at once.',
     },
   },
 }

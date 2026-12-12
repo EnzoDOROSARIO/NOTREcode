@@ -21,7 +21,7 @@ describe('any plugin off: the CI rows', () => {
         const path = yield* Path.Path
         const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-plugin-off-' })
         const bundle = yield* servedBundle
-        const results = yield* runMatrix({ binaries: { bundle: path.join(bundle, 'mao.mjs') }, root: scratch, only: fastRowIds, concurrency: 2 })
+        const results = yield* runMatrix({ binaries: { bundle: path.join(bundle, 'notre.mjs') }, root: scratch, only: fastRowIds, concurrency: 2 })
         expect(results.map(result => result.row.id).toSorted()).toEqual([...fastRowIds].toSorted())
         const actual = Object.fromEntries(results.map(result => [result.row.id, rowBroken(result)]))
         const expected = Object.fromEntries(fastRowIds.map(id => [id, knownBroken[id]]))

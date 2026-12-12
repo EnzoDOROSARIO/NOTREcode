@@ -9,7 +9,7 @@ import { ReplayPage, replayPanel } from './replay-page.ts'
 import { webReplayOperations } from './scene.ts'
 
 /**
- * The replay page: a `.maoreplay` opened in the real timeline, with the controls an offline player needs and a banner
+ * The replay page: a `.notrereplay` opened in the real timeline, with the controls an offline player needs and a banner
  * that says so (`replay-page.ts`). The archive is read once — from `?replay=<url>` or the file picker — then folded into
  * one waypoint per recorded input, so play, step and seek are pure Model changes over the waypoints the fold produced. No
  * code here reaches a kernel: `player.ts` serves every answer from the archive, and the page never builds a transport.
@@ -92,11 +92,11 @@ const pickFile = (container: HTMLElement) =>
         title.textContent = 'Open a replay'
         const note = document.createElement('p')
         note.className = styles.loaderNote
-        note.textContent = 'A .maoreplay recorded with `mao replay record`, or one attached to a bug report.'
+        note.textContent = 'A .notrereplay recorded with `notre replay record`, or one attached to a bug report.'
         const input = document.createElement('input')
         input.id = 'replay-file'
         input.type = 'file'
-        input.accept = '.maoreplay'
+        input.accept = '.notrereplay'
         /** Why the picked file could not be read, under the input: the retryable failure, where `fail` is the terminal page. */
         const showReadFailure = (file: File) => {
           const existing = page.querySelector('#replay-file-error')
@@ -107,7 +107,7 @@ const pickFile = (container: HTMLElement) =>
             error.className = styles.error
             page.append(error)
           }
-          error.textContent = `${file.name} could not be read. Choose another .maoreplay file.`
+          error.textContent = `${file.name} could not be read. Choose another .notrereplay file.`
           // A cleared input is the same input again: a file that failed never blocks the one after it.
           input.value = ''
           input.focus()
@@ -130,7 +130,7 @@ const pickFile = (container: HTMLElement) =>
     catch: error =>
       new ReplayOpenFailure({
         reason: error instanceof Error ? error.message : String(error),
-        hint: 'Choose a `.maoreplay` file: one recorded with `mao replay record`, or the one a bug report attached.',
+        hint: 'Choose a `.notrereplay` file: one recorded with `notre replay record`, or the one a bug report attached.',
       }),
   })
 
@@ -138,7 +138,7 @@ const pickFile = (container: HTMLElement) =>
 type ReadingFailure = Effect.Error<ReturnType<typeof threadReplay>>
 
 /**
- * Why a `.maoreplay` does not decode, in the words its own error carries. These are `Schema.TaggedError`s with no
+ * Why a `.notrereplay` does not decode, in the words its own error carries. These are `Schema.TaggedError`s with no
  * `message` field, so `error.message` is the empty string: the fields are the reason, and a page that printed nothing
  * would leave a person with a title and no next step.
  */

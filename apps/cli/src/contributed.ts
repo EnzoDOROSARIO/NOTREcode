@@ -30,7 +30,7 @@ const invoke = (options: {
 }) =>
   Effect.gen(function* () {
     const route = options.entry.path.join(' ')
-    const usage = `mao ${route}`
+    const usage = `notre ${route}`
     const input = yield* options.parser.input(options.values, usage)
     const loaders = yield* Effect.promise(() => import('./contributed-loaders.gen.ts'))
     const load = loaders.contributedLoaders.get(route)
@@ -42,14 +42,14 @@ const invoke = (options: {
           // A build that does not ship the plugin (a core-only binary, plans/work/cli-core-split.md C1) names it.
           onSome: packageName =>
             cliErrors.failure(
-              `the ${options.entry.plugin} plugin is not installed in this build of mao (${packageName} is missing), so ${usage} cannot run`,
-              'Install a build that ships it (the release binary with its standard pack, or `node apps/cli/build.ts` in a checkout); `mao plugins list` shows what this one serves.',
+              `the ${options.entry.plugin} plugin is not installed in this build of notre (${packageName} is missing), so ${usage} cannot run`,
+              'Install a build that ships it (the release binary with its standard pack, or `node apps/cli/build.ts` in a checkout); `notre plugins list` shows what this one serves.',
               'not_found',
             ),
           onNone: () =>
             cliErrors.failure(
               `could not load the ${options.entry.plugin} command ${usage}: ${error instanceof Error ? error.message : String(error)}`,
-              'Reinstall this build of `mao`, then try again.',
+              'Reinstall this build of `notre`, then try again.',
             ),
         }),
     })
@@ -66,7 +66,7 @@ const invoke = (options: {
 const describe = (entry: Declaration) => `${entry.summary}\n\n--json: ${entry.json}`
 
 /**
- * A group a plugin contributes keeps the summary the command table already gives it (`commandGroups`), so `mao --help`
+ * A group a plugin contributes keeps the summary the command table already gives it (`commandGroups`), so `notre --help`
  * reads the same after the hand-written group moved into its plugin; a third-party root falls back to naming the plugin.
  */
 const describeGroup = (route: string, plugin: string | undefined) => describeCommand(route) || `Commands contributed by ${plugin ?? 'plugins'}.`
@@ -129,7 +129,7 @@ const buildAt = (options: {
 }
 
 /**
- * The rows a plugin contributes under a hand-written group's own path (`mao plugins discover`), as subcommands that group
+ * The rows a plugin contributes under a hand-written group's own path (`notre plugins discover`), as subcommands that group
  * merges beside its own. A name the group already holds wins: the group's own command stands.
  */
 const contributedChildren = (options: { readonly path: string; readonly generated: Generated; readonly parsers: ReadonlyMap<string, Parser> }) => {
@@ -145,7 +145,7 @@ export type ContributedParsers = ReadonlyMap<string, Parser>
 export const contributedTree = {
   /**
    * The contributed roots as effect/cli commands. `owned` names the top-level words the hand-written tree builds itself:
-   * their rows are not a root of their own (`children` merges them), or `mao plugins` would be declared twice.
+   * their rows are not a root of their own (`children` merges them), or `notre plugins` would be declared twice.
    */
   build: (generated: Generated, root?: string, parsers: ContributedParsers = new Map(), owned: ReadonlySet<string> = new Set()) => {
     const entries = contributedIndex.filter(entry => !owned.has(entry.path[0] ?? '') && (root === undefined || entry.path[0] === root))

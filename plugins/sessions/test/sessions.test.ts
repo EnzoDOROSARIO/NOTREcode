@@ -37,7 +37,7 @@ const archive = <A, E>(
     return yield* Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin, sessionsPlugin({ home, batchSize: 2 })])
       return yield* use({ kernel, home, files }).pipe(withInvocation(alice))
-    }).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(root, 'mao.db') })))
+    }).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(root, 'notre.db') })))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 const enableAll = (kernel: KernelShape) =>
@@ -169,7 +169,7 @@ describe('session archive', () => {
           before.sources.map(source => `${source.source}:${source.enabled}`),
           ['claude:false', 'codex:false', 'opencode:false', 'pi:false', 'dsh:false', 'maocode:true'],
         )
-        assert.include(before.sources[0]?.hint ?? '', 'mao sessions enable claude')
+        assert.include(before.sources[0]?.hint ?? '', 'notre sessions enable claude')
 
         const report = yield* kernel.invoke(sessionsIndex, {})
         assert.deepInclude(report, { scanned: 1, indexed: 1, unsupported: 0 })

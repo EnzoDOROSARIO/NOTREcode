@@ -6,8 +6,8 @@ import { spawnPty, type PtySession } from './pty.ts'
 import { platform } from './shared-server.ts'
 
 /**
- * SR1 at the surfaces a person uses: `mao replay record` in a real terminal — one scripted turn, then ctrl+q — writes an
- * archive, and `mao replay play` in another real terminal opens that archive and draws its last frame. The player runs
+ * SR1 at the surfaces a person uses: `notre replay record` in a real terminal — one scripted turn, then ctrl+q — writes an
+ * archive, and `notre replay play` in another real terminal opens that archive and draws its last frame. The player runs
  * against a home of its own, and that home is still empty when it ends: the player opened a file, not a kernel, so no
  * database, no plugin history, no socket and no child process of its own may appear. A later change that boots the
  * runtime in `play` fails this test rather than passing a unit one that never reached a terminal.
@@ -130,7 +130,7 @@ const entriesUnder = (directory: string) =>
     return yield* walk('')
   })
 
-describe('mao replay in a real terminal', () => {
+describe('notre replay in a real terminal', () => {
   it.live(
     'a session recorded in a terminal plays back offline on the same last frame, reaching no kernel, socket or child',
     () =>
@@ -140,7 +140,7 @@ describe('mao replay in a real terminal', () => {
         const path = yield* Path.Path
         // One scripted turn, so the recorded conversation is the script's own text and not a model's.
         const script = yield* withScript(dirs, [{ text: ['Replayed ', 'exactly.'] }])
-        const archive = path.join(dirs.root, 'session.maoreplay')
+        const archive = path.join(dirs.root, 'session.notrereplay')
         // The player's home starts empty and must stay empty: the recording carries every answer it needs.
         const playHome = path.join(dirs.root, 'play-home')
         yield* fs.makeDirectory(playHome, { recursive: true })

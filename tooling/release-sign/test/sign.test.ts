@@ -5,7 +5,7 @@ import { Signature } from 'effect/crypto'
 import { cryptography, generateReleaseKey, signDist, signatureFile, sumsFile } from '../sign.ts'
 
 /**
- * `tooling/release-sign` writes the one artifact `mao upgrade` checks: `SHA256SUMS.sig`, base64 of the Ed25519 signature
+ * `tooling/release-sign` writes the one artifact `notre upgrade` checks: `SHA256SUMS.sig`, base64 of the Ed25519 signature
  * over the exact bytes of `SHA256SUMS`. The workflow's step cannot run here (`Unverified: release-cli.yml signing step`),
  * so what these tests prove is what it produces: a key it mints signs a dist's checksum file, any reader holding the
  * public half verifies it, and one byte of change stops verifying.
@@ -31,7 +31,7 @@ describe('the release signature', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const dist = yield* fs.makeTempDirectoryScoped({ prefix: 'release-sign-' })
-      const sums = `${'a'.repeat(64)}  mao-linux-x64\n${'b'.repeat(64)}  mao-darwin-arm64\n`
+      const sums = `${'a'.repeat(64)}  notre-linux-x64\n${'b'.repeat(64)}  notre-darwin-arm64\n`
       yield* fs.writeFileString(path.join(dist, sumsFile), sums)
 
       const written = yield* signDist({ dir: dist, seed: key.seed })

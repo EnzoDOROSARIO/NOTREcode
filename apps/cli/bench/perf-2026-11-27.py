@@ -75,7 +75,7 @@ def tty(arguments, environment, project, marker, quit_keys, recording):
 
 
 def run(directory, name, mode, environment, node, project):
-    bundle = directory / 'dist' / 'mao.mjs'
+    bundle = directory / 'dist' / 'notre.mjs'
     with tempfile.TemporaryDirectory(dir=directory) as temporary:
         env = environment.copy()
         arguments = [node]
@@ -138,7 +138,7 @@ def main():
                'NOTRECODE_HOME': str(state), 'NOTRECODE_PROJECT': str(project), 'NOTRECODE_SHARED_SERVER': 'off'}
         environments[directory] = env
         if mode != 'cold' and not state.exists():
-            bundle = directory / 'dist' / 'mao.mjs'
+            bundle = directory / 'dist' / 'notre.mjs'
             for arguments in (['threads', 'new', 'bench'], ['threads', 'list']):
                 subprocess.run([node, bundle, *arguments], env=env, cwd=project, check=True, stdout=subprocess.DEVNULL, timeout=30)
     print(subprocess.check_output(['/usr/bin/uptime'], text=True).strip(), flush=True)

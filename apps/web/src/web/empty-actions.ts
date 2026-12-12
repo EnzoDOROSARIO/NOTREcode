@@ -30,7 +30,7 @@ export class EmptyActions {
    * What the empty page draws for setup. The first-run checklist belongs to the machine that runs the installation:
    * its steps (`Trust this project`, `Connect a model`) are that machine's own shell work, so a page served on
    * 127.0.0.1 keeps the card (the documented way in, quickstart) and a page reached from another machine gets one line
-   * naming `mao setup` on the host instead (QA remote #6).
+   * naming `notre setup` on the host instead (QA remote #6).
    */
   static readonly setupPrompt = (options: OnboardingGate): 'card' | 'host' | 'none' => {
     if (options.threadId !== '') return 'none'

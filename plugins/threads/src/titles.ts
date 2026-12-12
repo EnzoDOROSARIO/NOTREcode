@@ -1,6 +1,6 @@
 /**
  * A thread's title from the message that starts it: its first non-blank line, on one line, cut to fit a list. The web
- * composer, the TUI, `mao chat`, `mao -p` and the REPL all title a new thread with it, so a title still equal to
+ * composer, the TUI, `notre chat`, `notre -p` and the REPL all title a new thread with it, so a title still equal to
  * `fromMessage(first message)` is one nobody named, which is what lets a generated title replace it and never a rename.
  *
  * Terminal escapes and invisible or direction-changing characters are dropped (as DSH's `normalizeSessionTitle` does):

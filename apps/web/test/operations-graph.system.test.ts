@@ -5,9 +5,9 @@ import { platform } from './dev-session.ts'
 
 /**
  * The Operations frame's Graph view (owner round 30), drawn by the frame's own files in a sandboxed iframe whose host
- * answers the frame protocol the way the page does (`mao.init`, `mao.invoke` → `mao.result`) with a realistic plan:
- * Table | Graph for the panel (kept by the page as `mao.url`), the graph's script fetched only when Graph is picked, phases as columns at 1280 px and
- * stacked at 390 px, one tab stop with arrow keys, and a card opening its plugin's page (`mao.open`).
+ * answers the frame protocol the way the page does (`notre.init`, `notre.invoke` → `notre.result`) with a realistic plan:
+ * Table | Graph for the panel (kept by the page as `notre.url`), the graph's script fetched only when Graph is picked, phases as columns at 1280 px and
+ * stacked at 390 px, one tab stop with arrow keys, and a card opening its plugin's page (`notre.open`).
  * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/operations-graph-<viewport>.png`.
  */
 
@@ -72,32 +72,32 @@ const listing = {
   ],
 }
 
-/** The page's side of the frame protocol, in the host document: each `mao.open` the frame sends lands as an `<output>`. */
+/** The page's side of the frame protocol, in the host document: each `notre.open` the frame sends lands as an `<output>`. */
 const host = `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0;height:100%}iframe{border:0;width:100%;height:100%}</style></head><body>
 <iframe sandbox="allow-scripts" src="${origin}/ui/operations.html"></iframe>
 <script>
 const plans = ${JSON.stringify(plans)}
 const listing = ${JSON.stringify(listing)}
 const frame = document.querySelector('iframe')
-const theme = { scheme: 'light', name: 'default', tokens: { '--mao-color-bg': '#fafafa', '--mao-color-bg-raised': '#ffffff', '--mao-color-fg': '#171717' } }
+const theme = { scheme: 'light', name: 'default', tokens: { '--notre-color-bg': '#fafafa', '--notre-color-bg-raised': '#ffffff', '--notre-color-fg': '#171717' } }
 const reply = data => frame.contentWindow.postMessage(data, '*')
-frame.addEventListener('load', () => reply({ type: 'mao.init', input: {}, theme }))
+frame.addEventListener('load', () => reply({ type: 'notre.init', input: {}, theme }))
 addEventListener('message', event => {
   const data = event.data
-  if (data.type === 'mao.url') {
+  if (data.type === 'notre.url') {
     const kept = document.createElement('data')
     kept.value = data.values.view
     return document.body.append(kept)
   }
-  if (data.type === 'mao.open') {
+  if (data.type === 'notre.open') {
     const opened = document.createElement('output')
     opened.dataset.kind = data.kind
     opened.dataset.plugin = data.params.plugin
     return document.body.append(opened)
   }
-  if (data.type !== 'mao.invoke') return
+  if (data.type !== 'notre.invoke') return
   const output = data.operation === 'operations.list' ? listing : plans[data.input.operation]
-  reply({ type: 'mao.result', id: data.id, ok: true, output })
+  reply({ type: 'notre.result', id: data.id, ok: true, output })
 })
 </script></body></html>`
 

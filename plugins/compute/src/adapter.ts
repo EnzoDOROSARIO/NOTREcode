@@ -63,7 +63,7 @@ export const notConfigured = (info: ProviderInfo): ComputeAdapter => {
       new ComputeNotConfigured({
         provider: info.provider,
         message: `${info.provider} is not configured`,
-        hint: info.hint ?? `Configure the ${info.provider} adapter (mao config edit), then retry.`,
+        hint: info.hint ?? `Configure the ${info.provider} adapter (notre config edit), then retry.`,
       }),
     )
   return { info, create: refuse, start: refuse, destroy: () => Effect.void }

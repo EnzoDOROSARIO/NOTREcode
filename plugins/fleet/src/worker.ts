@@ -39,18 +39,18 @@ export class WorkerError extends Schema.TaggedError<WorkerError>()('WorkerError'
 
 /**
  * The coordinator is not answering: the connection ended before it greeted this worker, or the URL it was told carries
- * nothing. The session is gone, not this machine's environment, so `mao worker join` reconnects on it.
+ * nothing. The session is gone, not this machine's environment, so `notre worker join` reconnects on it.
  */
 export class CoordinatorUnreachable extends Schema.TaggedError<CoordinatorUnreachable>()('CoordinatorUnreachable', {
   message: Schema.String,
   hint: Schema.String.pipe(
-    Schema.withConstructorDefault(Effect.succeed('Start the coordinator again (mao serve), then run mao worker join with the URL it prints.')),
+    Schema.withConstructorDefault(Effect.succeed('Start the coordinator again (notre serve), then run notre worker join with the URL it prints.')),
   ),
 }) {}
 
 /**
  * The coordinator refused the token this worker presented: an enrollment token is spent by its first join, so coming
- * back takes the fresh one `mao fleet enroll --worker-id <id>` issues.
+ * back takes the fresh one `notre fleet enroll --worker-id <id>` issues.
  */
 export class EnrollmentDenied extends Schema.TaggedError<EnrollmentDenied>()('EnrollmentDenied', {
   reason: Schema.String,
@@ -96,12 +96,12 @@ export interface WorkerOptions {
   readonly execPath?: string | undefined
   /**
    * Runs once the coordinator accepted the worker and this epoch's cleanup pass answered `drained`: a caller's ready
-   * signal (`mao worker join` prints it). A home still holding what the epoch before it left ends the session before
+   * signal (`notre worker join` prints it). A home still holding what the epoch before it left ends the session before
    * this runs, because a ready worker is a worker someone can send work to.
    */
   readonly onJoined?: Effect.Effect<void> | undefined
   /**
-   * Receives the `Welcome` that opened this session, before any frame is served: `mao worker join` keeps the rejoin
+   * Receives the `Welcome` that opened this session, before any frame is served: `notre worker join` keeps the rejoin
    * token in it, so a connection that ends can be opened again without a person issuing a new enrollment token.
    */
   readonly onWelcome?: ((welcome: Extract<CoordinatorMessage, { _tag: 'Welcome' }>) => Effect.Effect<void>) | undefined
@@ -118,7 +118,7 @@ export interface WorkerOptions {
   readonly keepRunDirectories?: boolean | undefined
   /**
    * Keep this machine awake while a shard, a command or a remote turn runs here. Default true: work does not die with a
-   * laptop's lid. `false` is `mao worker join --no-keep-awake`.
+   * laptop's lid. `false` is `notre worker join --no-keep-awake`.
    */
   readonly keepAwake?: boolean | undefined
   /** The sleep inhibitor this daemon holds through. Default: this machine's own tool. */
@@ -247,8 +247,8 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
        * or already spent token, an id a live worker holds — needs the fresh one `fleet.enroll` issues.
        */
       hint: welcome.reason.startsWith(noCommonWireVersionPrefix)
-        ? `Upgrade maocode on this machine (mao upgrade), or on the coordinator, so both speak a common fleet protocol version, then run mao worker join ${options.url} again with the same token: a version refusal does not spend an enrollment.`
-        : `Ask the coordinator for a fresh token (mao fleet enroll --worker-id ${options.workerId}), then run mao worker join ${options.url} --token <token> --id ${options.workerId}.`,
+        ? `Upgrade maocode on this machine (notre upgrade), or on the coordinator, so both speak a common fleet protocol version, then run notre worker join ${options.url} again with the same token: a version refusal does not spend an enrollment.`
+        : `Ask the coordinator for a fresh token (notre fleet enroll --worker-id ${options.workerId}), then run notre worker join ${options.url} --token <token> --id ${options.workerId}.`,
     })
   if (welcome._tag !== 'Welcome') return yield* new WorkerError({ message: `expected Welcome, got ${welcome._tag}` })
   /*
@@ -260,7 +260,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   if (!speaksFleetWireVersion(wireVersion))
     return yield* new WorkerError({
       message: `the coordinator chose fleet protocol version ${wireVersion}, which this worker does not speak (it speaks ${fleetWireVersions.join(', ')})`,
-      hint: 'Upgrade maocode on this machine (mao upgrade), or on the coordinator, so both speak a common version, then run mao worker join again.',
+      hint: 'Upgrade maocode on this machine (notre upgrade), or on the coordinator, so both speak a common version, then run notre worker join again.',
     })
   if (options.onWelcome !== undefined) yield* options.onWelcome(welcome)
   /**
@@ -282,7 +282,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
     const unresolved = report.receipts.filter(receipt => receipt.state === 'pending' || receipt.state === 'refused')
     return yield* new WorkerError({
       message: `the cleanup pass that opens epoch ${report.epoch} on ${options.homeDirectory} is ${report.state}, so this worker serves nothing until what the last epoch left is proven gone: ${unresolved.map(receipt => `${receipt.id} (${receipt.message})`).join(' ')}`,
-      hint: `Clear what the report names in ${options.homeDirectory}/cleanup/ledger.json (stop the pid it names, or move the path it could not prove aside), then run mao worker join again: a worker only serves a home it proved drained.`,
+      hint: `Clear what the report names in ${options.homeDirectory}/cleanup/ledger.json (stop the pid it names, or move the path it could not prove aside), then run notre worker join again: a worker only serves a home it proved drained.`,
     })
   }
   if (options.onJoined !== undefined) yield* options.onJoined

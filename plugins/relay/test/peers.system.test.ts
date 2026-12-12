@@ -34,7 +34,7 @@ const relayView = (frames: ReadonlyArray<{ readonly text: string }>) =>
 const twoInstallationsBehindNat = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-relay-peers-' })
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-relay-peers-' })
   const frames: Array<{ readonly from: 'host' | 'client'; readonly text: string }> = []
   const relay = yield* serveRelay({ tap: frame => frames.push(frame) })
   const b = yield* startInstallation({

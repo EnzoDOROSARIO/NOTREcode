@@ -87,7 +87,7 @@ so the table's numbers are not an estimate.
    purpose (a second model, a second bill, rubric variance). If the question becomes "does `high` plan better?", run
    those two, not these ten.
 4. **Close the measurement gap.** maocode parses `reasoning_tokens` from the provider into `Finish.usage.reasoningTokens`
-   but `usage.record` drops it, so neither `mao usage` nor `evals.results` can show reasoning tokens and this eval needed
+   but `usage.record` drops it, so neither `notre usage` nor `evals.results` can show reasoning tokens and this eval needed
    a local patch to see them. Adding `reasoningTokens` to the usage record and store (and `cachedTokens`/`reasoningTokens`
    to `EvalResult`) would make an effort eval a table on main instead of an instrumented run.
 
@@ -95,10 +95,10 @@ so the table's numbers are not an estimate.
 
 | What                                   | How                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Harness                                | `mao evals run` (`plugins/evals`), 10 project tasks from `.notrecode/evals/*.eval.json`, `repeats: 3`, one configuration per arm, two `evals.run` invocations (one per arm) started together at 22:12 Europe/Paris, both finished by 22:40                                                                                                                                                                                                                                                                                              |
+| Harness                                | `notre evals run` (`plugins/evals`), 10 project tasks from `.notrecode/evals/*.eval.json`, `repeats: 3`, one configuration per arm, two `evals.run` invocations (one per arm) started together at 22:12 Europe/Paris, both finished by 22:40                                                                                                                                                                                                                                                                                            |
 | Checkout                               | maocode `ee55a85f` (main@origin at run time) plus the uncommitted observation patch in Appendix B                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Model                                  | `opencode-go/deepseek-v4.1-flash` through the OpenCode Go gateway, exactly as `mao -p` calls it (`reasoning: 'reasoning_effort'` in `plugins/models/src/opencode-go.ts`)                                                                                                                                                                                                                                                                                                                                                                |
-| Arm `high`                             | `mao config set agent-loop.reasoningEffort high` in the run's scratch home → the turn names `reasoningEffort` → the body carries `"reasoning_effort": "high"`                                                                                                                                                                                                                                                                                                                                                                           |
+| Model                                  | `opencode-go/deepseek-v4.1-flash` through the OpenCode Go gateway, exactly as `notre -p` calls it (`reasoning: 'reasoning_effort'` in `plugins/models/src/opencode-go.ts`)                                                                                                                                                                                                                                                                                                                                                              |
+| Arm `high`                             | `notre config set agent-loop.reasoningEffort high` in the run's scratch home → the turn names `reasoningEffort` → the body carries `"reasoning_effort": "high"`                                                                                                                                                                                                                                                                                                                                                                         |
 | Arm `auto`                             | the setting is absent and `models.reasoningEfforts` is empty, so no `reasoning_effort` field is sent                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Proof of the arm                       | every model call's `Finish.reasoningEffort` was recorded: `auto` rows carry `null`, `high` rows carry `high` (raw JSON `usageCalls[].effort`; this is the same field `plugins/agent-loop/test/reasoning-effort.test.ts` pins)                                                                                                                                                                                                                                                                                                           |
 | Isolation                              | each run gets its own scratch home and workspace under `.tmp/scratch-<arm>/`, removed afterwards; the live `~/.notrecode` was never touched by a run                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -109,14 +109,14 @@ so the table's numbers are not an estimate.
 | Host                                   | this Mac (Apple M4, macOS), not cachyos: its load average sat at 21–28 all session and the rule is to use it only below 20. Both arms ran concurrently on the same host and network, so host conditions are shared; wall times are therefore comparable but absolute numbers include two concurrent agent loops                                                                                                                                                                                                                         |
 | Reasoning tokens, cache reads, account | measured from the provider's own `Finish` usage by the local patch in Appendix B: one JSONL line per model call with `inputTokens`, `cachedTokens`, `outputTokens`, `reasoningTokens`, `costMicros`, `account`, `effort`, tagged with the eval cell                                                                                                                                                                                                                                                                                     |
 | Cost                                   | exact, from `@maocode/models`' opencode-go catalog ($0.15/M input, $0.60/M output, $0.003/M cached input), summed per call by the provider path (`costMicros` on each `Finish`); `costEstimated` is false on every run                                                                                                                                                                                                                                                                                                                  |
-| Wall time                              | the harness' own `millis` per run: scratch setup, `mao` boot, the whole turn, and the scorer commands                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Wall time                              | the harness' own `millis` per run: scratch setup, `notre` boot, the whole turn, and the scorer commands                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 The 60 runs cost **$0.230** in total against the 900,000 µ$ ($0.90) each arm accepted.
 
 ### What each run actually did
 
 ```
-mao -p --output-format stream-json --yes --model opencode-go/deepseek-v4.1-flash '<task prompt>'
+notre -p --output-format stream-json --yes --model opencode-go/deepseek-v4.1-flash '<task prompt>'
 ```
 
 in a fresh home, with `agent-loop.questions` off, a 300,000 µ$ budget and a 420 s stop. The agent had maocode's own
@@ -195,7 +195,7 @@ index 6640dc9348..b781dd5369 100644
 +        const place = { cwd: workspace, home, script, cell: `${input.evalId}:${cell.task.id}:${cell.config.label}:${cell.attempt}` }
          // Runs before the scratch directory is removed: the home's process supervisor, and what the agent started under
          // it, outlive the turn and kept writing into the home and workspace while they were removed (ENOTEMPTY). A run
-         // that never started one has no registration file, and skips the extra `mao` start.
+         // that never started one has no registration file, and skips the extra `notre` start.
 diff --git a/plugins/models/src/models-plugin.ts b/plugins/models/src/models-plugin.ts
 index d9e8f341ee..37349aa136 100644
 --- a/plugins/models/src/models-plugin.ts
@@ -276,14 +276,14 @@ reasoningTokens, costMicros, measured}`.
 
 ```sh
 export NOTRECODE_HOME=$PWD/.tmp/home-auto               # a scratch home, never ~/.notrecode
-mao plugins enable evals
-mao trust --yes                                        # loads .notrecode/evals
-mao config set evals.accounts '[{"id":"opencode-go_mathias","kind":"api","provider":"opencode-go","secret":"secret:OPENCODE_GO_MATHIAS_API_KEY"},{"id":"opencode-go_alex","kind":"api","provider":"opencode-go","secret":"secret:OPENCODEX_OPENCODE_GO_API_KEY"}]'
-mao config set evals.cli '{"command":"node","args":["$PWD/apps/cli/src/main.ts"]}'
-mao config set evals.scratchRoot "$PWD/.tmp/scratch-auto"
+notre plugins enable evals
+notre trust --yes                                        # loads .notrecode/evals
+notre config set evals.accounts '[{"id":"opencode-go_mathias","kind":"api","provider":"opencode-go","secret":"secret:OPENCODE_GO_MATHIAS_API_KEY"},{"id":"opencode-go_alex","kind":"api","provider":"opencode-go","secret":"secret:OPENCODEX_OPENCODE_GO_API_KEY"}]'
+notre config set evals.cli '{"command":"node","args":["$PWD/apps/cli/src/main.ts"]}'
+notre config set evals.scratchRoot "$PWD/.tmp/scratch-auto"
 # arm "auto" (repeat with a second home and the setting for "high")
-mao evals estimate --input "$(cat .tmp/plan-auto.json)"
-mao evals run --input "$(cat .tmp/plan-auto.json)"
+notre evals estimate --input "$(cat .tmp/plan-auto.json)"
+notre evals run --input "$(cat .tmp/plan-auto.json)"
 ```
 
 The plans (`tasks`, `configs`, `repeats`, `budgetMicros`, `timeoutSeconds`, `acceptTotalMicros`) are echoed in the raw

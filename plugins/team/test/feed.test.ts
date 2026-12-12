@@ -73,7 +73,7 @@ const threadsOf = (world: { readonly a: Installation; readonly owner: Participan
     const steered = yield* create('Steerable plan')
     yield* world.a.kernel.invoke(teamVisibility, { team: world.team, thread: shared.id, level: 'team' }).pipe(as(world.owner))
     yield* world.a.kernel.invoke(teamVisibility, { team: world.team, thread: steered.id, level: 'steerable' }).pipe(as(world.owner))
-    const resourceOf = (thread: string) => `mao://${world.a.did.slice('did:key:'.length)}/thread/${thread}`
+    const resourceOf = (thread: string) => `notre://${world.a.did.slice('did:key:'.length)}/thread/${thread}`
     return { hidden, shared, steered, resourceOf }
   })
 

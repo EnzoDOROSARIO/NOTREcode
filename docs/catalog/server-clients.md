@@ -3,13 +3,13 @@ readme: plugins/server-clients/README.md
 recordings: plugins/server-clients/artifacts/server-clients-session.txt
 ---
 
-Who is connected to this installation's `mao serve` right now, what each client is running, and the history of past sessions. Answers "can another machine see which `mao` runs are ongoing here?" from the serving installation: `mao server clients --remote-url <address>` lists every session, `mao server history` reads the rows it kept, and the owner's inbox gets one item the first time a remote client connects from a machine never seen before. On by default; a process that runs no server stores nothing.
+Who is connected to this installation's `notre serve` right now, what each client is running, and the history of past sessions. Answers "can another machine see which `notre` runs are ongoing here?" from the serving installation: `notre server clients --remote-url <address>` lists every session, `notre server history` reads the rows it kept, and the owner's inbox gets one item the first time a remote client connects from a machine never seen before. On by default; a process that runs no server stores nothing.
 
 ## Use cases
 
 1. **See what a phone or a teammate is doing on this server**: each session names the participant, the transport (`websocket`, `relay`, `http`), how it proved who it is (`token`, `device`, `peer`), its address and host, and every in-flight call with the thread each touches, so a long-running turn is attributable to a person.
-2. **Check from a script or a reviewer agent**: `mao server clients` prints the same list and `server.activity` streams the answer on each open, close, or call boundary (at most four per second); `self` marks the caller's own session.
-3. **Audit after the fact**: `mao server history` lists one row per session, never per call, with when it opened and closed and how many calls it made, from any process on the installation's home. Rows past `historyDays` are pruned.
+2. **Check from a script or a reviewer agent**: `notre server clients` prints the same list and `server.activity` streams the answer on each open, close, or call boundary (at most four per second); `self` marks the caller's own session.
+3. **Audit after the fact**: `notre server history` lists one row per session, never per call, with when it opened and closed and how many calls it made, from any process on the installation's home. Rows past `historyDays` are pruned.
 4. **Notice a leaked token**: the first remote session of a never-seen `(participant, host)` pair puts one item in the owner's inbox; `notifyNewRemoteClient: false` turns it off.
 5. **Watch it in the web UI**: a status-bar chip counts the remote sessions and the turns running and opens the list of sessions, and a Clients panel shows who, what client, where, since when and the calls in flight with a History tab; both hide themselves when the token lacks `@admin` and work at 390 px.
 

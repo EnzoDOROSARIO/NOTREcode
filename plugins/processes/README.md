@@ -21,7 +21,7 @@ reattaches to the same supervisor instead of starting a second one.
 
 A process started with `terminal: { cols, rows }` runs `/bin/sh -c <command>` on a pseudo-terminal the supervisor owns (`src/supervisor/pty.ts`: under Node the prebuilt `@lydell/node-pty`, imported only there and only when a terminal starts, listed in `packages/transport/test/no-node-imports.test.ts`; under Bun, which the release binary and its supervisor run on, Bun's own PTY, since node-pty loses the session's output there; `test/pty-runtime.system.test.ts` runs one session in each). Its record says `terminal: true`, its output goes to the same log byte for byte (no header, so a replay redraws the screen), and it survives a page reload or a kernel restart like any process; `processes.stop` hangs it up and ends its group. `test/terminal.system.test.ts` proves keys, size and stop against a real supervisor.
 
-A process remembers the thread whose call started it; `mao processes list --thread <id>` shows only those.
+A process remembers the thread whose call started it; `notre processes list --thread <id>` shows only those.
 
 A record carries `status` (`running`, `exited`, `failed`, `stopped`, `orphaned`), `pid`, `exitCode`, `restarts`,
 `restart: { policy, maxRestarts }`, `startedAt`/`updatedAt`, and the absolute `log` path. Every error is a
@@ -151,7 +151,7 @@ Evidence: [desktop](../../apps/web/artifacts/preview-desktop.png), [phone](../..
 
 1. **The supervisor entry is TypeScript, except in the Node bundle and a compiled binary.** A source checkout spawns
    `node <src/supervisor/daemon.ts>` and relies on Node's type stripping and the workspace's `node_modules`. Neither a
-   compiled `mao` nor `node dist/mao.mjs` can run that file, so both re-enter their own entry as `__supervisor --home
+   compiled `notre` nor `node dist/notre.mjs` can run that file, so both re-enter their own entry as `__supervisor --home
    <home>`, which loads the same daemon module from the bundle (`apps/cli/src/main.ts`, `supervisor/entry.ts`); that
    re-entry is proven from a bundle copied out of the checkout by
    [`apps/cli/test/bundle-processes.system.test.ts`](../../apps/cli/test/bundle-processes.system.test.ts) (start a supervisor,

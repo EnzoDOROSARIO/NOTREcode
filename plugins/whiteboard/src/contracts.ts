@@ -110,7 +110,7 @@ const ConnectorShape = Schema.Struct({
 export const Shape = Schema.Union([BoxShape, TextShape, ConnectorShape])
 export type Shape = typeof Shape.Type
 
-const boardHint = 'list the boards with `mao whiteboard list` (or the whiteboard_list tool) and pick an existing id'
+const boardHint = 'list the boards with `notre whiteboard list` (or the whiteboard_list tool) and pick an existing id'
 
 export class BoardNotFound extends Schema.TaggedError<BoardNotFound>()('BoardNotFound', { message: Schema.String, hint: Schema.String }) {}
 export class BoardDeleted extends Schema.TaggedError<BoardDeleted>()('BoardDeleted', { message: Schema.String, hint: Schema.String }) {}

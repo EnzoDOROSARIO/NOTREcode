@@ -10,7 +10,7 @@
 │                              ││                                                                                      │
 │              ┌─ Health · failing · 2 ─────────────────────────────────────────────────────────────────┐              │
 │              │ › ✗ usage.record · 3× Check that the SQLite database under NOTRECODE_HOME is writable, … │              │
-│              │   ✓ inbox.observer    Run `mao doctor` for the check that failed, then retry the deli… │              │
+│              │   ✓ inbox.observer    Run `notre doctor` for the check that failed, then retry the deli… │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │
 │              │ [d] Dismiss twice  [esc] close                                                         │              │

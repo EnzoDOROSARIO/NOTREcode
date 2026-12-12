@@ -4,7 +4,7 @@
     {
       "id": "catalog",
       "title": "The component kit and the design tokens as one query",
-      "summary": "kit.catalog lists every component a package declares in its ./kit-entries (group, import, props, usage, examples and the states they show) and every token of the design preset with its --mao-* variable, the semantic colors and elevation painted per theme and scheme; query keeps what holds every word, and a kit source that fails to load is named while the rest still list.",
+      "summary": "kit.catalog lists every component a package declares in its ./kit-entries (group, import, props, usage, examples and the states they show) and every token of the design preset with its --notre-* variable, the semantic colors and elevation painted per theme and scheme; query keeps what holds every word, and a kit source that fails to load is named while the rest still list.",
       "surfaces": ["agent", "mcp"],
       "operations": ["kit.catalog"],
       "proof": [

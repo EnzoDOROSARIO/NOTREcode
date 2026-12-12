@@ -9,7 +9,7 @@ import { exposedPlan } from '../src/exposed/plan.ts'
 import { runCliIn, scratch, type Scratch } from './harness.ts'
 
 /**
- * The obvious-or-guided rule (AGENTS.md 11) for the `mao` command line: every command group answers when run bare, a
+ * The obvious-or-guided rule (AGENTS.md 11) for the `notre` command line: every command group answers when run bare, a
  * command that needs an argument shows what to pass, and a typo of a subcommand, a global flag or an operation id names
  * the command that was meant instead of a dead end.
  */
@@ -80,8 +80,8 @@ const warmManifest = (dirs: Scratch) => run(dirs, ['health', 'list', '--json'])
 /** The hand-written tree as the parser sees it: its top-level names, and those with subcommands (the groups). */
 const handWritten = (): HandWrittenTree => {
   const tree = cliTree.handWritten()
-  const subcommands = Option.getOrUndefined(CommandSpec.resolve(tree, ['mao']))?.subcommands ?? []
-  const isGroup = (name: string) => (Option.getOrUndefined(CommandSpec.resolve(tree, ['mao', name]))?.subcommands.length ?? 0) > 0
+  const subcommands = Option.getOrUndefined(CommandSpec.resolve(tree, ['notre']))?.subcommands ?? []
+  const isGroup = (name: string) => (Option.getOrUndefined(CommandSpec.resolve(tree, ['notre', name]))?.subcommands.length ?? 0) > 0
   return {
     names: new Set(subcommands.map(sub => sub.name)),
     groups: subcommands.map(sub => sub.name).filter(isGroup),
@@ -110,9 +110,9 @@ describe('a bare command group answers', () => {
       assert.isAbove(groups.length, 20, 'the group list covers the hand-written tree and the exposed one')
       for (const group of groups) {
         const bare = yield* run(dirs, [group])
-        assert.isAbove(bare.text.trim().length, 0, `mao ${group} printed nothing`)
-        assert.notInclude(bare.text, 'unknown command', `mao ${group} bare: ${bare.text}`)
-        if (bare.failure?.code === 'missing_required') assert.include(bare.text, 'USAGE', `mao ${group} bare prints its help: ${bare.text}`)
+        assert.isAbove(bare.text.trim().length, 0, `notre ${group} printed nothing`)
+        assert.notInclude(bare.text, 'unknown command', `notre ${group} bare: ${bare.text}`)
+        if (bare.failure?.code === 'missing_required') assert.include(bare.text, 'USAGE', `notre ${group} bare prints its help: ${bare.text}`)
       }
     }),
   )
@@ -122,8 +122,8 @@ describe('a bare command group answers', () => {
       const dirs = yield* scratch
       for (const command of needAnArgument) {
         const bare = yield* run(dirs, [command])
-        assert.strictEqual(bare.exitCode, 2, `mao ${command} bare exits 2: ${bare.text}`)
-        assert.include(bare.text, 'USAGE', `mao ${command} bare prints its help: ${bare.text}`)
+        assert.strictEqual(bare.exitCode, 2, `notre ${command} bare exits 2: ${bare.text}`)
+        assert.include(bare.text, 'USAGE', `notre ${command} bare prints its help: ${bare.text}`)
       }
     }),
   )
@@ -140,8 +140,8 @@ describe('a typo names what was meant', () => {
         const groupHelp = yield* run(dirs, [group, '--help'])
         if (!section(groupHelp.stdout, 'SUBCOMMANDS').includes('list')) continue
         const typo = yield* run(dirs, [group, 'lsit'])
-        assert.include(typo.text, 'Did you mean', `mao ${group} lsit suggests one: ${typo.text}`)
-        assert.include(typo.text, 'list', `mao ${group} lsit lists the word it meant: ${typo.text}`)
+        assert.include(typo.text, 'Did you mean', `notre ${group} lsit suggests one: ${typo.text}`)
+        assert.include(typo.text, 'list', `notre ${group} lsit lists the word it meant: ${typo.text}`)
         checked += 1
       }
       assert.isAbove(checked, 3, 'some group has a `list` subcommand to mistype')
@@ -153,7 +153,7 @@ describe('a typo names what was meant', () => {
       const dirs = yield* scratch
       const typo = yield* run(dirs, ['status', '--jsno'])
       assert.strictEqual(typo.exitCode, 2, typo.text)
-      assert.include(typo.text, 'Did you mean --json?', `mao status --jsno: ${typo.text}`)
+      assert.include(typo.text, 'Did you mean --json?', `notre status --jsno: ${typo.text}`)
     }),
   )
 
@@ -163,19 +163,19 @@ describe('a typo names what was meant', () => {
       // `agents add` names no verb under `agents`: the line without the flag names the word, its group and the exit code.
       const without = yield* run(dirs, ['agents', 'add'])
       const withHelp = yield* run(dirs, ['agents', 'add', '--help'])
-      assert.isAbove(without.exitCode, 0, `mao agents add: ${without.text}`)
-      assert.include(without.failure?.message ?? '', 'add', `mao agents add: ${without.text}`)
+      assert.isAbove(without.exitCode, 0, `notre agents add: ${without.text}`)
+      assert.include(without.failure?.message ?? '', 'add', `notre agents add: ${without.text}`)
       // `--help` was answered before the parser reported the word, so the group's help printed and the exit code was 0.
-      assert.strictEqual(withHelp.stdout.trim(), '', `mao agents add --help printed help: ${withHelp.text}`)
-      assert.strictEqual(withHelp.exitCode, without.exitCode, `mao agents add --help: ${withHelp.text}`)
+      assert.strictEqual(withHelp.stdout.trim(), '', `notre agents add --help printed help: ${withHelp.text}`)
+      assert.strictEqual(withHelp.exitCode, without.exitCode, `notre agents add --help: ${withHelp.text}`)
       assert.strictEqual(withHelp.failure?.message, without.failure?.message)
       assert.strictEqual(withHelp.failure?.hint, without.failure?.hint)
       // A near-miss keeps the did-you-mean list the parser builds from the group's real subcommands.
       const nearMiss = yield* run(dirs, ['agents', 'lst'])
       const nearMissHelp = yield* run(dirs, ['agents', 'lst', '--help'])
-      assert.include(nearMissHelp.text, 'Did you mean', `mao agents lst --help: ${nearMissHelp.text}`)
-      assert.strictEqual(nearMissHelp.failure?.message, nearMiss.failure?.message, `mao agents lst --help: ${nearMissHelp.text}`)
-      assert.strictEqual(nearMissHelp.exitCode, nearMiss.exitCode, `mao agents lst --help: ${nearMissHelp.text}`)
+      assert.include(nearMissHelp.text, 'Did you mean', `notre agents lst --help: ${nearMissHelp.text}`)
+      assert.strictEqual(nearMissHelp.failure?.message, nearMiss.failure?.message, `notre agents lst --help: ${nearMissHelp.text}`)
+      assert.strictEqual(nearMissHelp.exitCode, nearMiss.exitCode, `notre agents lst --help: ${nearMissHelp.text}`)
     }),
   )
 
@@ -187,29 +187,29 @@ describe('a typo names what was meant', () => {
       const dirs = yield* scratch
       const helped = yield* run(dirs, ['threads', 'list', '--help'])
       assert.strictEqual(helped.exitCode, 0, helped.text)
-      assert.include(helped.stdout, 'USAGE', `mao threads list --help: ${helped.text}`)
-      assert.include(helped.stdout, 'mao threads list', `mao threads list --help: ${helped.text}`)
+      assert.include(helped.stdout, 'USAGE', `notre threads list --help: ${helped.text}`)
+      assert.include(helped.stdout, 'notre threads list', `notre threads list --help: ${helped.text}`)
       // The regression: the flag was stripped and the command ran, printing its output instead of its help.
-      assert.notInclude(helped.stdout, '"next"', `mao threads list --help ran the command: ${helped.text}`)
+      assert.notInclude(helped.stdout, '"next"', `notre threads list --help ran the command: ${helped.text}`)
       // A word that really names no subcommand is still judged below the same generated path: `--help` never prints the
       // group's help for it, and the parser names the word and suggests the verb (no boot, so not the pre-boot guard's
       // wording, which a run without the flag reaches).
       const unknown = yield* run(dirs, ['threads', 'lst', '--help'])
-      assert.isAbove(unknown.exitCode, 0, `mao threads lst --help: ${unknown.text}`)
-      assert.include(unknown.text, 'lst', `mao threads lst --help: ${unknown.text}`)
-      assert.include(unknown.text, 'list', `mao threads lst --help: ${unknown.text}`)
-      assert.notInclude(unknown.stdout, 'USAGE', `mao threads lst --help printed help: ${unknown.text}`)
-      assert.strictEqual(helped.stderr.trim(), '', `mao threads list --help warned: ${helped.text}`)
+      assert.isAbove(unknown.exitCode, 0, `notre threads lst --help: ${unknown.text}`)
+      assert.include(unknown.text, 'lst', `notre threads lst --help: ${unknown.text}`)
+      assert.include(unknown.text, 'list', `notre threads lst --help: ${unknown.text}`)
+      assert.notInclude(unknown.stdout, 'USAGE', `notre threads lst --help printed help: ${unknown.text}`)
+      assert.strictEqual(helped.stderr.trim(), '', `notre threads list --help warned: ${helped.text}`)
     }),
   )
 
-  live('an unknown operation names the operation it meant, from ops run and from mao tool', () =>
+  live('an unknown operation names the operation it meant, from ops run and from notre tool', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       const fromOps = yield* run(dirs, ['ops', 'run', 'threads.lst'])
-      assert.include(fromOps.text, 'threads.list', `mao ops run threads.lst: ${fromOps.text}`)
+      assert.include(fromOps.text, 'threads.list', `notre ops run threads.lst: ${fromOps.text}`)
       const fromTool = yield* run(dirs, ['tool', 'threads.lst'])
-      assert.include(fromTool.text, 'threads.list', `mao tool threads.lst: ${fromTool.text}`)
+      assert.include(fromTool.text, 'threads.list', `notre tool threads.lst: ${fromTool.text}`)
     }),
   )
 })
@@ -232,7 +232,7 @@ describe('a generated command takes the id it acts on as an argument', () => {
         assert.deepStrictEqual(
           command.positionals.map(positional => positional.field.key.join('.')),
           [identifier],
-          `mao ${command.path.join(' ')} takes <${identifier}>`,
+          `notre ${command.path.join(' ')} takes <${identifier}>`,
         )
         checked += 1
       }
@@ -240,14 +240,14 @@ describe('a generated command takes the id it acts on as an argument', () => {
     }),
   )
 
-  live('mao accounts quota <account> reads the account positionally, and --account still works', () =>
+  live('notre accounts quota <account> reads the account positionally, and --account still works', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       const positional = yield* run(dirs, ['accounts', 'quota', 'codex-default'])
       assert.notInclude(positional.text, 'Unexpected positional argument', positional.text)
-      assert.include(positional.text, 'AccountNotFound', `mao accounts quota codex-default: ${positional.text}`)
+      assert.include(positional.text, 'AccountNotFound', `notre accounts quota codex-default: ${positional.text}`)
       const flagged = yield* run(dirs, ['accounts', 'quota', '--account', 'codex-default'])
-      assert.include(flagged.text, 'AccountNotFound', `mao accounts quota --account codex-default: ${flagged.text}`)
+      assert.include(flagged.text, 'AccountNotFound', `notre accounts quota --account codex-default: ${flagged.text}`)
     }),
   )
 })

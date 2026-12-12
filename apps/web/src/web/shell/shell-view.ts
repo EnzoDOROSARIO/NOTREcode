@@ -241,7 +241,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       ? null
       : h.div
           .key(`setup:${step.title}`)
-          .children(SetupNoticeChild(h, { key: `setup:${step.title}`, props: { title: step.title, hint: step.hint, command: step.command ?? 'mao setup' } }))
+          .children(SetupNoticeChild(h, { key: `setup:${step.title}`, props: { title: step.title, hint: step.hint, command: step.command ?? 'notre setup' } }))
 
   /** The first-run card: keyed by each report, so a new one mounts the card with fresh props. */
   const onboardingCard = (h: H, model: ShellModel) => {

@@ -124,7 +124,7 @@ const commandFor = (options: { readonly settings: IsolationSettings; readonly ro
       reason: `it is not granted network access and this host cannot take it away: ${denial.reason}`,
       hint:
         denial.hint ??
-        `Grant it the network (mao plugins enable ${options.plugin} --grant net), install the platform's sandbox (sandbox-exec on macOS, unshare on Linux) or set plugins.isolationNetwork.denyWrapper to a command prefix that denies the network; to run such plugins with the network anyway, set plugins.isolationNetwork.allowUnenforced to true.`,
+        `Grant it the network (notre plugins enable ${options.plugin} --grant net), install the platform's sandbox (sandbox-exec on macOS, unshare on Linux) or set plugins.isolationNetwork.denyWrapper to a command prefix that denies the network; to run such plugins with the network anyway, set plugins.isolationNetwork.allowUnenforced to true.`,
     })
   })
 
@@ -244,7 +244,7 @@ export const makeIsolatedPlugin = (options: {
               return yield* denied({
                 operationId: request.operationId,
                 reason: `${plugin} runs isolated and its grant does not list ${request.operationId}`,
-                hint: `Add "${request.operationId}" to capabilities.access.operations in ${plugin}'s maocode.plugin.json, then grant it: mao plugins enable ${plugin} --grant operation:${request.operationId}`,
+                hint: `Add "${request.operationId}" to capabilities.access.operations in ${plugin}'s maocode.plugin.json, then grant it: notre plugins enable ${plugin} --grant operation:${request.operationId}`,
               })
             const kernel = context?.kernel ?? Option.getOrUndefined(yield* Effect.option(handleRef.current))
             if (kernel === undefined)
@@ -274,7 +274,7 @@ export const makeIsolatedPlugin = (options: {
               return yield* denied({
                 operationId: 'secrets.resolve',
                 reason: `${plugin} runs isolated and its grant does not list the secret ${alias}`,
-                hint: `Add "${alias}" to capabilities.access.secrets in ${plugin}'s maocode.plugin.json, then grant it: mao plugins enable ${plugin} --grant secret:${alias}`,
+                hint: `Add "${alias}" to capabilities.access.secrets in ${plugin}'s maocode.plugin.json, then grant it: notre plugins enable ${plugin} --grant secret:${alias}`,
               })
             const value = yield* Effect.exit(settings.resolveSecret(`secret:${alias}`))
             return yield* remoteOf(value, text => Effect.succeed(text), undefined)

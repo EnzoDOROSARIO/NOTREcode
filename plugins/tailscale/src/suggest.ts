@@ -3,12 +3,12 @@ import { serversSuggest } from '@maocode/web-app/contracts'
 import { Effect } from 'effect'
 import type { Machine, TailscaleUnavailable } from './contracts.ts'
 
-/** Computers that can run `mao serve`; phones and tablets cannot, so they are never offered. */
+/** Computers that can run `notre serve`; phones and tablets cannot, so they are never offered. */
 const desktopOs = new Set(['macos', 'linux', 'windows', 'freebsd'])
 
-const suggestionOf = (machine: Machine, maoPort: number) => ({
+const suggestionOf = (machine: Machine, notrePort: number) => ({
   name: machine.name,
-  url: `http://${machine.dnsName}:${maoPort}`,
+  url: `http://${machine.dnsName}:${notrePort}`,
   source: 'tailscale',
   online: machine.online,
   os: machine.os === '' ? null : machine.os,
@@ -21,7 +21,7 @@ const suggestionOf = (machine: Machine, maoPort: number) => ({
  */
 export const suggestMachines = (options: {
   readonly machines: Effect.Effect<ReadonlyArray<Machine>, TailscaleUnavailable>
-  readonly maoPort: number
+  readonly notrePort: number
 }): EachContribution =>
   whenLoaded(
     contribute(serversSuggest).around({
@@ -31,7 +31,7 @@ export const suggestMachines = (options: {
           const before = yield* next(input)
           const found = yield* options.machines.pipe(
             Effect.map(machines => ({
-              machines: machines.filter(machine => desktopOs.has(machine.os.toLowerCase())).map(machine => suggestionOf(machine, options.maoPort)),
+              machines: machines.filter(machine => desktopOs.has(machine.os.toLowerCase())).map(machine => suggestionOf(machine, options.notrePort)),
               notes: [],
             })),
             Effect.catch(error => Effect.succeed({ machines: [], notes: [{ source: 'tailscale', message: `${error.message}. ${error.hint}` }] })),

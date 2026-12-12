@@ -4,7 +4,7 @@
     {
       "id": "signals",
       "title": "See what keeps failing and what keeps being slow",
-      "summary": "The plugin records friction from the call path: failed mutations keyed by operation and error tag (queries only with `collectors.queries`), calls slower than `self-improve.slowMs`, rejected approvals, retried runs, and a human correction right after an agent message. `improve.signals` ranks the keys by hits and threads and opens with `mao improve signals`; successes and the plugin's own operations are never recorded.",
+      "summary": "The plugin records friction from the call path: failed mutations keyed by operation and error tag (queries only with `collectors.queries`), calls slower than `self-improve.slowMs`, rejected approvals, retried runs, and a human correction right after an agent message. `improve.signals` ranks the keys by hits and threads and opens with `notre improve signals`; successes and the plugin's own operations are never recorded.",
       "surfaces": ["cli", "agent"],
       "operations": ["improve.record", "improve.signals"],
       "settings": ["self-improve.slowMs", "self-improve.collectors", "self-improve.ignoreErrors"],
@@ -105,7 +105,7 @@
     {
       "id": "bounds-and-redaction",
       "title": "Bounded memory, and no credential in an excerpt",
-      "summary": "The store keeps at most `self-improve.maxEvents` events, dropping the oldest, and every excerpt is clipped and redacted: credential shapes never reach a signal, so `mao improve signals` is safe to paste in a report.",
+      "summary": "The store keeps at most `self-improve.maxEvents` events, dropping the oldest, and every excerpt is clipped and redacted: credential shapes never reach a signal, so `notre improve signals` is safe to paste in a report.",
       "surfaces": ["agent"],
       "operations": ["improve.record", "improve.signals"],
       "settings": ["self-improve.maxEvents"],
@@ -150,7 +150,7 @@
     {
       "id": "retro",
       "title": "The retro runs on a trigger, off until you enable it, and never past its budget",
-      "summary": "A trigger fires `improve.retro`, which runs one review only when `retro.enabled` is set, at most once per `retro.cooldownMinutes`, and only after `review.minEvents` new friction events; while the budget `retro.budgetId` names has nothing left (or cannot be read) it spends nothing. Every fire and every skip writes a row with its reason, and `improve.retros` (mao improve retros) lists them. `.notrecode/triggers/self-improve.json` ships the nightly and after-friction triggers disabled until a person turns them on.",
+      "summary": "A trigger fires `improve.retro`, which runs one review only when `retro.enabled` is set, at most once per `retro.cooldownMinutes`, and only after `review.minEvents` new friction events; while the budget `retro.budgetId` names has nothing left (or cannot be read) it spends nothing. Every fire and every skip writes a row with its reason, and `improve.retros` (notre improve retros) lists them. `.notrecode/triggers/self-improve.json` ships the nightly and after-friction triggers disabled until a person turns them on.",
       "surfaces": ["cli", "agent"],
       "operations": ["improve.retro", "improve.retros"],
       "settings": ["self-improve.retro", "self-improve.review"],

@@ -34,7 +34,7 @@ const peerRequests = (spans: ReadonlyArray<Tracer.NativeSpan>) => spans.filter(s
 const startPairWithThread = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-remote-cached-pair-' })
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-remote-cached-pair-' })
   const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite') })
   const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite') })
   const bob = yield* b.participant('bob')
@@ -57,7 +57,7 @@ describe.concurrent('federation: cached shared threads are readable without a ne
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-remote-cached-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-remote-cached-' })
         const aScope = yield* Scope.make()
         // A closes before the cached read: the answer must come from B's own row, never from the owner.
         const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite') }).pipe(Effect.provideService(Scope.Scope, aScope))
@@ -117,7 +117,7 @@ describe.concurrent('federation: cached shared threads are readable without a ne
 const startPairWithGrant = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-feed-cache-pair-' })
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-feed-cache-pair-' })
   const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite') })
   const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite') })
   const bob = yield* b.participant('bob')
@@ -135,7 +135,7 @@ describe.concurrent('federation: a feed row lives in the shared-thread cache', (
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-feed-cache-gone-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-feed-cache-gone-' })
         const aScope = yield* Scope.make()
         // A closes after the feed and before the read: the row must come from B's cache, never from the owner.
         const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite') }).pipe(Effect.provideService(Scope.Scope, aScope))
@@ -221,7 +221,7 @@ describe.concurrent('federation: a feed row lives in the shared-thread cache', (
 const startProbeFixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-probe-targets-' })
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-probe-targets-' })
   const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite') })
   const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite') })
   const bob = yield* b.participant('bob')

@@ -18,7 +18,7 @@ council through the official CLIs, read-only, answers verbatim below: Claude Opu
 ## Side by side on today's landed range
 
 Window: `0dc8b92da66e` (last revision of 2026-12-06) to `74756e87dbee` (main@origin, 10:4x), 214 landed revisions,
-run on a scratch home (`mao plugins enable workstream`, then `mao workstream changelog|recap --from … --to … --json`).
+run on a scratch home (`notre plugins enable workstream`, then `notre workstream changelog|recap --from … --to … --json`).
 
 |                                  | `workstream.changelog`                                                                                                                                                                                                                                                     | `changelog` skill (the agent, reading the 214 subjects by area)           |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
@@ -55,7 +55,7 @@ scroll, a file jump from anywhere, and a Files viewer that reads like a document
 
 ####### Server and sharing
 
-1. `mao serve restart` swaps to a new build without interrupting running turns.
+1. `notre serve restart` swaps to a new build without interrupting running turns.
 2. Share opens as a popover (a bottom sheet on a phone), lists its links after a reload, and Reset link ends the old one.
 3. Share can make the server reachable from the internet through a tunnel you choose; status says why each tunnel can or cannot start, and every copied link uses the public address.
 4. After an update, the Update panel offers Restart server, and the rail's Update item counts new revisions.
@@ -84,8 +84,8 @@ scroll, a file jump from anywhere, and a Files viewer that reads like a document
 
 ####### CLI and TUI
 
-1. `mao chat --permission-mode`; completions never boot the app; `mao -p` waits for the subagents its turn started.
-2. The TUI and `mao threads show` show the first answer's receipt.
+1. `notre chat --permission-mode`; completions never boot the app; `notre -p` waits for the subagents its turn started.
+2. The TUI and `notre threads show` show the first answer's receipt.
 
 ####### Plans and work
 

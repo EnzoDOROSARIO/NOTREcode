@@ -5,14 +5,14 @@ import { Deferred, Effect, Fiber, FileSystem, Logger, Option, Path, Ref, Schema,
 import { ServedAddress, served } from '../src/served.ts'
 
 /**
- * `<home>/servers/served.json` is how everything else finds the running `mao serve`: `mao web login` mints a link from it,
- * `mao serve --restart` waits for the successor to record itself in it, and a second `mao serve` reads it to tell a home it
+ * `<home>/servers/served.json` is how everything else finds the running `notre serve`: `notre web login` mints a link from it,
+ * `notre serve --restart` waits for the successor to record itself in it, and a second `notre serve` reads it to tell a home it
  * already serves from one an older build holds. A record that is silently not written leaves those commands waiting on a
  * file that never appears (five minutes of `serve restart` on 2026-12-07), and a stop that removes a successor's record
  * leaves a home that serves and claims nobody does.
  */
 
-/** A case over real files and the real host, with the layers a `mao` command runs on. */
+/** A case over real files and the real host, with the layers a `notre` command runs on. */
 const live = (name: string, test: () => Effect.Effect<void, unknown, FileSystem.FileSystem | Path.Path | Scope.Scope>, timeout: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
@@ -60,7 +60,7 @@ const watchedRecord = (options: {
       }),
   }) satisfies FileSystem.FileSystem
 
-describe('the address file a `mao serve` records', () => {
+describe('the address file a `notre serve` records', () => {
   live(
     'a record that cannot be written is reported, not swallowed',
     () =>

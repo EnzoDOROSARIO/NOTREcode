@@ -42,7 +42,7 @@
           "servers",
           "add"
         ],
-        "summary": "Pair a remote `mao serve`: redeem the one-time code from its `mao web login` for a token stored through the secret store, recorded in web-app.servers.",
+        "summary": "Pair a remote `notre serve`: redeem the one-time code from its `notre web login` for a token stored through the secret store, recorded in web-app.servers.",
         "module": "./cli/servers",
         "export": "addCommand",
         "operations": [

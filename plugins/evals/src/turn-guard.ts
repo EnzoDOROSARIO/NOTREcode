@@ -10,7 +10,7 @@ export interface TurnPrice {
 export type TurnStop = 'budget' | 'timeout'
 
 /**
- * The `mao -p --output-format stream-json` lines that carry what the agent wrote: a text delta, and a tool call's input
+ * The `notre -p --output-format stream-json` lines that carry what the agent wrote: a text delta, and a tool call's input
  * (a CLI agent's file writes and commands are output tokens too, and they stream even when its prose does not).
  */
 const StreamLine = Schema.fromJsonString(

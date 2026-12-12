@@ -55,7 +55,7 @@ const rows: ReadonlyArray<BoardRow> = [
     plan: null,
     attention: { action: 'decide', since: null },
     next: 'decide',
-    command: 'mao workstream asks decide ak000002 --words "…" --apply',
+    command: 'notre workstream asks decide ak000002 --words "…" --apply',
   }),
   row({
     id: 'tm000002',
@@ -80,7 +80,7 @@ const rows: ReadonlyArray<BoardRow> = [
     commits: [{ id: 'cccccccc1111', onTrunk: true, at: at - 50 * hour }],
     attention: { action: 'close', since: at - 50 * hour },
     next: 'close',
-    command: 'mao workstream asks close ak000001 --words "…" --apply',
+    command: 'notre workstream asks close ak000001 --words "…" --apply',
   }),
   row({
     id: 'tm000001',

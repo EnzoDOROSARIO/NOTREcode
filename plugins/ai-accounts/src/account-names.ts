@@ -2,7 +2,7 @@ import type { AccountKind } from './contracts.ts'
 
 /**
  * The names a person reads an account by. A stored `displayName` is what the person, DSH or an adoption gave; a profile
- * note ("DSH account claude_work; Claude Code's own login, adopted with `mao accounts adopt`") or a route slug
+ * note ("DSH account claude_work; Claude Code's own login, adopted with `notre accounts adopt`") or a route slug
  * (`claude_work_c956f3cb…`) is not a name, so the account is named from its provider and what its id tells apart.
  */
 

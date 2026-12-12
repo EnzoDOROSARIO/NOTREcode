@@ -5,7 +5,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { build } from 'vite'
 
 /**
- * mao-live restarted on a new build while the owner's page stayed open, and the next view he opened said "This view could
+ * notre-live restarted on a new build while the owner's page stayed open, and the next view he opened said "This view could
  * not load (TypeError: Failed to fetch dynamically imported module: …/assets/thread-list-….js). Reload the page": the
  * old build's chunks were gone. The page now checks the served build when a lazy import fails (`build-skew.ts`), keeps
  * what it drew and offers the reload; the person presses it and lands on the new build with the address kept.
@@ -13,7 +13,7 @@ import { build } from 'vite'
  * Two real Vite builds of one page, served to a real Chromium from whichever build is current: each carries its build's
  * `/views/manifest.json` and `maocode-build` meta, which is what the page's check compares (before, the fixture served
  * neither, so the check always answered "current" and this suite proved nothing). The test swaps the build under the open
- * page, as `mao serve` restarting on a new checkout does, then presses the reload the way the shell's card does. 30 s:
+ * page, as `notre serve` restarting on a new checkout does, then presses the reload the way the shell's card does. 30 s:
  * two builds and one reload.
  */
 const fixture = `${import.meta.dirname}/fixtures/build-skew`
@@ -90,7 +90,7 @@ describe('a page whose build is replaced under it', () => {
         yield* Effect.promise(() => page.locator('#build', { hasText: 'build A' }).waitFor())
         navigations = 0
 
-        // `mao serve` restarted on another build: build A's chunks are gone, and the page's check names build B.
+        // `notre serve` restarted on another build: build A's chunks are gone, and the page's check names build B.
         served = builds.B
         yield* Effect.promise(() => page.click('#open'))
         yield* Effect.promise(() => page.locator('#updates', { hasText: '1' }).waitFor({ timeout: 10_000 }))

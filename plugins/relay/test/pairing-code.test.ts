@@ -113,7 +113,7 @@ describe('the code pairing method', () => {
           const { kernel, store, doorOf, join, parked } = yield* installation
           const { door } = yield* doorOf()
           const code = PairingDoors.format(door)
-          assert.include(code, 'mao-door-1:')
+          assert.include(code, 'notre-door-1:')
           assert.deepStrictEqual(Option.getOrThrow(PairingDoors.parse(code)), door)
 
           const joined = yield* join(door, 'laptop')
@@ -228,6 +228,6 @@ describe('the code pairing method', () => {
     assert.deepStrictEqual(Option.getOrThrow(PairingDoors.parse(`${text}\n`)), door)
     assert.isTrue(Option.isNone(PairingDoors.parse('K7QM-2XFD')))
     assert.isTrue(Option.isNone(PairingDoors.parse(`${text}x`)))
-    assert.isTrue(Option.isNone(PairingDoors.parse(`mao-door-1:${Base64Url.encode(new TextEncoder().encode('{}'))}`)))
+    assert.isTrue(Option.isNone(PairingDoors.parse(`notre-door-1:${Base64Url.encode(new TextEncoder().encode('{}'))}`)))
   })
 })

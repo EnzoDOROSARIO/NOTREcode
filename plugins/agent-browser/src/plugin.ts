@@ -27,7 +27,7 @@ import { browserPanelUi } from './ui-metadata.ts'
  * a browser it cannot start is a refusal that names the fix.
  *
  * The installation reaches it through the `agent-browser` runtime built-in
- * (`packages/runtime/src/agent-browser-builtin.ts`), which owns the switch a person flips (`mao plugins enable
+ * (`packages/runtime/src/agent-browser-builtin.ts`), which owns the switch a person flips (`notre plugins enable
  * agent-browser`), exposes these nine operations on every channel from one declaration and closes a thread's browser
  * when that thread is archived or purged. This module keeps its own `enabled` option for an embedder that loads it
  * directly.
@@ -43,7 +43,7 @@ const off = () =>
   Effect.fail(
     new BrowserRefused({
       message: browserOffMessage,
-      hint: 'Turn it on where a browser may run: `mao plugins enable agent-browser` (an embedder passing `agent-browser.enabled` does the same). It starts its own Chromium in a fresh profile and never opens the browser you are signed into.',
+      hint: 'Turn it on where a browser may run: `notre plugins enable agent-browser` (an embedder passing `agent-browser.enabled` does the same). It starts its own Chromium in a fresh profile and never opens the browser you are signed into.',
     }),
   )
 

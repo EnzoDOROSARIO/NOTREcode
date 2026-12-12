@@ -65,13 +65,13 @@ const lowerHeaders = (headers: Readonly<Record<string, string>>) => {
   return out
 }
 
-/** maocode's own cookies (`mao_portal_…` and the rest of the `mao_` family) never reach the local app. */
-const withoutMaoCookies = (cookie: string | undefined) => {
+/** maocode's own cookies (`notre_portal_…` and the rest of the `notre_` family) never reach the local app. */
+const withoutNotreCookies = (cookie: string | undefined) => {
   if (cookie === undefined) return undefined
   const kept = cookie
     .split(';')
     .map(part => part.trim())
-    .filter(part => part.length > 0 && !(part.split('=')[0]?.trim().toLowerCase().startsWith('mao_') ?? false))
+    .filter(part => part.length > 0 && !(part.split('=')[0]?.trim().toLowerCase().startsWith('notre_') ?? false))
   return kept.length === 0 ? undefined : kept.join('; ')
 }
 
@@ -83,13 +83,13 @@ const requestHeaders = (options: PortalForwardOptions, request: PortalRequest) =
       continue
     forwarded[name] = value
   }
-  const cookie = withoutMaoCookies(incoming.cookie)
+  const cookie = withoutNotreCookies(incoming.cookie)
   if (cookie !== undefined) forwarded.cookie = cookie
   forwarded['accept-encoding'] = 'identity'
   forwarded.host = `127.0.0.1:${options.port}`
   forwarded['x-forwarded-host'] = incoming.host ?? new URL(options.origin).host
   forwarded['x-forwarded-proto'] = new URL(options.origin).protocol.replace(':', '')
-  forwarded['x-mao-portal-viewer'] = options.viewer
+  forwarded['x-notre-portal-viewer'] = options.viewer
   return forwarded
 }
 

@@ -17,7 +17,7 @@ import { TestClock } from 'effect/testing'
 import { type PortalsPluginOptions, portalsOpen, portalsTicket, portalsPlugin } from '../src/index.ts'
 
 /**
- * The browser gateway `mao serve` runs: one listener per open portal on its own origin, where a ticket buys an
+ * The browser gateway `notre serve` runs: one listener per open portal on its own origin, where a ticket buys an
  * `HttpOnly` cookie exactly once and every request after it is forwarded to the owner's local port as the cookie's
  * participant. These tests use a real HTTP app, a real listener and real `fetch` calls, so the ticket, cookie, expiry and
  * revoke paths are proven end to end instead of mocked.
@@ -39,7 +39,7 @@ const fixturePort = Effect.gen(function* () {
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
       const cookie = request.headers.cookie ?? ''
-      return HttpServerResponse.text(JSON.stringify({ path: request.url, cookie, viewer: request.headers['x-mao-portal-viewer'] ?? '' }))
+      return HttpServerResponse.text(JSON.stringify({ path: request.url, cookie, viewer: request.headers['x-notre-portal-viewer'] ?? '' }))
     }),
   )
   return Number(new URL(HttpServer.formatAddress(server.address)).port)
@@ -58,7 +58,7 @@ const open = (kernel: KernelShape, thread: string, port: number, ttlSeconds: num
 const ticket = (kernel: KernelShape, who: Invocation, id: string) => kernel.invoke(portalsTicket, { id }).pipe(withInvocation(who))
 
 const cookieOf = (response: Response) => {
-  const header = response.headers.getSetCookie().find(value => value.startsWith('mao_portal_'))
+  const header = response.headers.getSetCookie().find(value => value.startsWith('notre_portal_'))
   assert.isDefined(header, 'the ticket exchange sets the portal cookie')
   return header.split(';')[0] ?? ''
 }
@@ -111,7 +111,7 @@ describe('portal gateway', () => {
       yield* share(kernel, thread.id, 'guest:inv_a:*')
       const portal = yield* open(kernel, thread.id, port, 3_600)
       const { url } = yield* ticket(kernel, guest, portal.id)
-      assert.include(url, '/__mao_portal/enter?t=')
+      assert.include(url, '/__notre_portal/enter?t=')
 
       const first = yield* Effect.promise(() => browse(url))
       assert.strictEqual(first.entered.status, 302, 'the ticket redirects to the portal origin')
@@ -120,7 +120,7 @@ describe('portal gateway', () => {
       const body: { readonly path: string; readonly cookie: string; readonly viewer: string } = JSON.parse(first.body)
       assert.strictEqual(body.path, '/')
       assert.strictEqual(body.viewer, 'human', 'the app learns the viewer kind, never the participant id')
-      assert.notInclude(body.cookie, 'mao_portal_', 'the portal cookie never reaches the carried app')
+      assert.notInclude(body.cookie, 'notre_portal_', 'the portal cookie never reaches the carried app')
 
       // One ticket, one browser session: the same URL again is refused, and the cookie that came from it still works.
       const replay = yield* Effect.promise(() => fetch(url, { redirect: 'manual' }))
@@ -172,7 +172,7 @@ describe('portal gateway', () => {
       assert.strictEqual(bare.status, 401)
       const text = yield* Effect.promise(() => bare.text())
       assert.include(text, 'needs a fresh link')
-      assert.include(text, 'mao portals ticket', 'the page names the command that fixes it')
+      assert.include(text, 'notre portals ticket', 'the page names the command that fixes it')
     }),
   )
 })

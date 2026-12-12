@@ -1,7 +1,7 @@
 # Marketplace, onboarding and publishing (2026-12-05)
 
 Owner round 28, item 5: "a real marketplace: feature list + screenshots per plugin, discover, preview, quick install;
-polish `mao setup` like Linear; a publishing story (GitHub, npm, custom registries, R2, atproto)". What the best
+polish `notre setup` like Linear; a publishing story (GitHub, npm, custom registries, R2, atproto)". What the best
 software does, what maocode does today, and what to copy. Decisions live in
 [plans/work/marketplace-plan.md](../../plans/work/marketplace-plan.md). Anything marked _(recall)_ was remembered, not
 re-read today (golden rule 19).
@@ -74,7 +74,7 @@ Source: [Linear onboarding teardown (Supademo)](https://supademo.com/user-flow-e
 
 1. A short window sequence: hotkey choice, import from Spotlight/Alfred, a few recommended extensions with toggles,
    then "Try it" with ⌘K. Import from the tool you used before is the key step.
-2. What maocode takes: **import from the tool you used before** — accounts from DSH (`mao accounts import --from dsh`
+2. What maocode takes: **import from the tool you used before** — accounts from DSH (`notre accounts import --from dsh`
    exists) — and a small "recommended plugins" step with toggles.
 
 ### t3code first run _(recall; `~/.references/t3code`)_
@@ -85,7 +85,7 @@ Source: [Linear onboarding teardown (Supademo)](https://supademo.com/user-flow-e
 
 ### maocode today
 
-1. `mao setup` walks every plugin's onboarding steps (`plugins/plugin-manager/src/cli/setup-walk.ts`), with
+1. `notre setup` walks every plugin's onboarding steps (`plugins/plugin-manager/src/cli/setup-walk.ts`), with
    `--yes` for unattended runs; the web first-run card (`apps/web/src/web/views/onboarding-component.ts`) is a
    checklist of the same steps.
 2. Missing: an explicit "import accounts from DSH" step at the top, "first project", "first thread" as steps of their
@@ -111,23 +111,23 @@ refused or misread as git.
 
 ## 4. Element table
 
-| Element                      | Best at                        | maocode today                                          | Verdict                                                                             |
-| ---------------------------- | ------------------------------ | ------------------------------------------------------ | ----------------------------------------------------------------------------------- |
-| Search-first list            | Raycast, VS Code               | Discover has no search                                 | **copy**: search box on top, filters by name, pitch, features, tags                 |
-| Category filter              | Raycast labels, VS Code `@cat` | Plugins page has area chips; Discover none             | **copy**: area chips (the Settings categories) as a single-select row               |
-| Card                         | VS Code row, Obsidian card     | a bare name + on/off chip                              | **copy**: glyph, name, pitch, feature count, state, one-click switch on the card    |
-| Install from the card        | VS Code, Raycast ⌘⏎            | only on the detail page                                | **copy**: the card's button enables (or turns off) without opening the page         |
-| Details: what it adds        | VS Code Feature Contributions  | `plugins.anatomy` exists, shown only in Settings       | **copy**: "Adds" section from `plugins.anatomy` (panels, commands, CLI, settings)   |
-| Details: screenshots         | Raycast strip                  | docs projection only, never in the app                 | **copy**: a horizontal 16:10 strip, phone shot beside it                            |
-| Details: features            | (none does this well)          | `features.json` per plugin, only in docs               | **ours**: the features list with surfaces, from the same file                       |
-| Preview before switching off | (none)                         | `plugins.impact`                                       | **ours**: the confirm line names what goes off with it                              |
-| Catalog availability         | every store is online          | "no catalog in this build"                             | **fix**: the build carries its catalog (generated), never a docs-build dependency   |
-| Ratings, installs, reviews   | VS Code, JetBrains, Obsidian   | none                                                   | **skip** for now: no registry to count; revisit with a public index                 |
-| Onboarding order             | Linear                         | `mao setup` walks every plugin's steps in plugin order | **adapt**: accounts (import from DSH) → first project → first thread, then the rest |
+| Element                      | Best at                        | maocode today                                            | Verdict                                                                             |
+| ---------------------------- | ------------------------------ | -------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Search-first list            | Raycast, VS Code               | Discover has no search                                   | **copy**: search box on top, filters by name, pitch, features, tags                 |
+| Category filter              | Raycast labels, VS Code `@cat` | Plugins page has area chips; Discover none               | **copy**: area chips (the Settings categories) as a single-select row               |
+| Card                         | VS Code row, Obsidian card     | a bare name + on/off chip                                | **copy**: glyph, name, pitch, feature count, state, one-click switch on the card    |
+| Install from the card        | VS Code, Raycast ⌘⏎            | only on the detail page                                  | **copy**: the card's button enables (or turns off) without opening the page         |
+| Details: what it adds        | VS Code Feature Contributions  | `plugins.anatomy` exists, shown only in Settings         | **copy**: "Adds" section from `plugins.anatomy` (panels, commands, CLI, settings)   |
+| Details: screenshots         | Raycast strip                  | docs projection only, never in the app                   | **copy**: a horizontal 16:10 strip, phone shot beside it                            |
+| Details: features            | (none does this well)          | `features.json` per plugin, only in docs                 | **ours**: the features list with surfaces, from the same file                       |
+| Preview before switching off | (none)                         | `plugins.impact`                                         | **ours**: the confirm line names what goes off with it                              |
+| Catalog availability         | every store is online          | "no catalog in this build"                               | **fix**: the build carries its catalog (generated), never a docs-build dependency   |
+| Ratings, installs, reviews   | VS Code, JetBrains, Obsidian   | none                                                     | **skip** for now: no registry to count; revisit with a public index                 |
+| Onboarding order             | Linear                         | `notre setup` walks every plugin's steps in plugin order | **adapt**: accounts (import from DSH) → first project → first thread, then the rest |
 
 ## 5. What none of them do that maocode needs
 
-1. The same catalog on every channel: `mao plugins discover`, the web Discover page and an agent's `plugins.catalog`
+1. The same catalog on every channel: `notre plugins discover`, the web Discover page and an agent's `plugins.catalog`
    tool read one source.
 2. Proof per feature: each feature links the test and the screenshot that prove it.
 3. Off-by-default plugins that spend tokens say so on the card before the switch.

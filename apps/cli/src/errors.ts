@@ -8,9 +8,9 @@ export { CliFailure, type ErrorCode, errorCodes } from '@maocode/cli-plugin'
 
 const inputHint = (error: InvalidInput): string => {
   const replaced = replacedOperations.get(error.operationId)
-  const description = `\`mao ops describe ${error.operationId}\` prints the exact input.`
+  const description = `\`notre ops describe ${error.operationId}\` prints the exact input.`
   if (replaced === undefined) return `Run ${description}`
-  return `Run \`mao ${replaced} --help\` for the flags it takes; ${description}`
+  return `Run \`notre ${replaced} --help\` for the flags it takes; ${description}`
 }
 
 /** Typed operation errors cross the kernel boundary as `OperationFailed`; their hint and message are plain fields. */
@@ -67,7 +67,7 @@ const isParseFailure = (value: unknown): boolean => chainOf(value).some(link => 
 
 /**
  * The plugin that serves one operation, as the exposed manifest's `origin` records it. The operation id is no source for
- * it: `agent.tools` belongs to the `agent-loop` plugin, and `mao plugins update agent` names nothing.
+ * it: `agent.tools` belongs to the `agent-loop` plugin, and `notre plugins update agent` names nothing.
  */
 interface OperationOrigin {
   readonly plugin: string
@@ -87,19 +87,19 @@ const unreadable = (operationId?: string): string =>
 
 /**
  * A shape the CLI could not read is a version disagreement between two programs, said as such. The recovery path names
- * the plugin the manifest says serves the operation — `mao upgrade` for one of maocode's own, `mao plugins update` for an
- * installed one — and, when this invocation read no manifest, only `mao doctor`, which is true whatever the answer was.
+ * the plugin the manifest says serves the operation — `notre upgrade` for one of maocode's own, `notre plugins update` for an
+ * installed one — and, when this invocation read no manifest, only `notre doctor`, which is true whatever the answer was.
  */
 const unreadableHint = (operationId: string | undefined): string => {
   const owner = operationId === undefined ? undefined : invocation.owners?.get(operationId)
   if (operationId === undefined || owner === undefined) {
     return operationId === undefined
-      ? 'Run `mao doctor` to see which plugin versions this installation reads, then retry the command.'
-      : `Run \`mao doctor\` to see which plugin serves ${operationId} and which versions this installation reads, then retry the command.`
+      ? 'Run `notre doctor` to see which plugin versions this installation reads, then retry the command.'
+      : `Run \`notre doctor\` to see which plugin serves ${operationId} and which versions this installation reads, then retry the command.`
   }
   return owner.kind === 'builtin'
-    ? `Update NOTREcode (\`mao upgrade\`): ${operationId} comes from its built-in ${owner.plugin} plugin. If that does not change it, \`mao doctor\` says which versions answered.`
-    : `Update the plugin that serves ${operationId} (\`mao plugins update ${owner.plugin}\`); if that does not change it, \`mao doctor\` says which versions answered.`
+    ? `Update NOTREcode (\`notre upgrade\`): ${operationId} comes from its built-in ${owner.plugin} plugin. If that does not change it, \`notre doctor\` says which versions answered.`
+    : `Update the plugin that serves ${operationId} (\`notre plugins update ${owner.plugin}\`); if that does not change it, \`notre doctor\` says which versions answered.`
 }
 
 /**
@@ -235,13 +235,13 @@ const unknownOperationHint = (operationId: string): string => {
   const at = operationId.indexOf('.')
   const plugin = invocation.owners?.get(operationId)?.plugin ?? (at > 0 ? operationId.slice(0, at) : undefined)
   return plugin === undefined
-    ? 'Run `mao ops` to list the operations this installation provides.'
-    : `Enable the plugin that serves ${operationId} (mao plugins enable ${plugin}); if it is on already, mao plugins history says what its file did and mao plugins update ${plugin} reinstalls it. \`mao ops\` lists what this installation provides.`
+    ? 'Run `notre ops` to list the operations this installation provides.'
+    : `Enable the plugin that serves ${operationId} (notre plugins enable ${plugin}); if it is on already, notre plugins history says what its file did and notre plugins update ${plugin} reinstalls it. \`notre ops\` lists what this installation provides.`
 }
 
 /**
  * The recovery path is `errorHint`'s, the one table every channel reads (the operation's own hint, then the wire hint,
- * then a `mao` command). The CLI keeps its own wording only where this invocation knows more: the plugin its manifest
+ * then a `notre` command). The CLI keeps its own wording only where this invocation knows more: the plugin its manifest
  * says serves an unknown operation, the command that replaces an operation at the boundary, an answer this generation
  * cannot decode.
  */
@@ -261,7 +261,7 @@ const renderWireError = (error: WireError): CliFailure => {
       return failure(
         oneSentence(`invalid input for ${error.operationId}: ${error.message}`),
         error.message.includes('streamEncoded')
-          ? `Use \`mao ops watch ${error.operationId} [json]\` for a streaming operation.`
+          ? `Use \`notre ops watch ${error.operationId} [json]\` for a streaming operation.`
           : error.by === 'boundary' || error.hint === undefined
             ? inputHint(error)
             : error.hint,
@@ -292,7 +292,7 @@ const renderRejected = (error: GenerationRejected): CliFailure =>
   )
 
 /**
- * A command that names its operation (generated ones, `mao <group> <verb>`) says what failed without repeating the
+ * A command that names its operation (generated ones, `notre <group> <verb>`) says what failed without repeating the
  * operation id: `ThreadNotFound (thread nope)`, as the hand-written commands it replaced did. `ops run` keeps the id. A
  * decode failure still names the operation, because "an answer it could not read" says nothing without the caller.
  */
@@ -309,7 +309,7 @@ const isCliFailure = Schema.is(CliFailure)
 const isWireError = Schema.is(WireError)
 
 /** The last-resort recovery path for a failure that carries none of its own. */
-const genericHint = 'Run the command with `--help`, or `mao ops` to see what is available.'
+const genericHint = 'Run the command with `--help`, or `notre ops` to see what is available.'
 
 /**
  * Renders any call failure: a kernel wire error, an operation's own typed error (every contract error carries a

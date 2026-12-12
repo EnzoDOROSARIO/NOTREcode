@@ -38,7 +38,7 @@ describe('pools', () => {
     Effect.gen(function* () {
       const kernel = yield* localInstallation()
       const pool = yield* kernel.invoke(poolsCreate, { id: 'team' }).pipe(as(alice))
-      assert.match(pool.resource ?? '', /^mao:\/\/z.+\/pool\/team$/)
+      assert.match(pool.resource ?? '', /^notre:\/\/z.+\/pool\/team$/)
       yield* kernel.invoke(poolsJoin, { pool: 'team' }).pipe(as(bob))
       const offer = yield* kernel.invoke(poolsOffer, { pool: 'team', offer: scriptedOffer }).pipe(as(bob))
       assert.strictEqual(offer.concurrency, 1, 'a model offer is a semaphore of one by default')
@@ -81,7 +81,7 @@ describe('pools', () => {
       assert.include(reason, 'OperationDenied')
       assert.include(reason, 'reciprocity: bob gave 0 and took 0 units in pool fair')
       assert.include(reason, '(20 left, 50 wanted)')
-      assert.include(reason, 'mao pools offer fair', 'the refusal says what to do')
+      assert.include(reason, 'notre pools offer fair', 'the refusal says what to do')
 
       yield* kernel.invoke(poolsOffer, { pool: 'fair', offer: scriptedOffer }).pipe(as(bob))
       const aliceLease = yield* kernel.invoke(poolsLease, { pool: 'fair', need: modelNeed }).pipe(as(alice))
@@ -166,7 +166,7 @@ describe('pools', () => {
       const kernel = yield* localInstallation()
       yield* kernel.invoke(poolsCreate, { id: 'team' }).pipe(as(alice))
       const outsider = yield* Effect.exit(kernel.invoke(poolsLease, { pool: 'team', need: modelNeed }).pipe(as(bob)))
-      assert.include(failureOf(outsider), 'mao pools join')
+      assert.include(failureOf(outsider), 'notre pools join')
 
       const offerOf = (id: string, owner: string, price: number, active: number) => ({
         offer: {
@@ -215,7 +215,7 @@ describe('pools', () => {
   it.effect("an offer's quota limit refuses a call once the owner's recorded plan window passes it, before anything runs", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
-      const profilesRoot = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-pools-profiles-' })
+      const profilesRoot = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-pools-profiles-' })
       // No test may start a real subscription CLI: the binary does not exist, and the quota comes from a recorded reading.
       const cli = { claude: { binary: '/nonexistent/claude' } }
       const kernel = yield* localInstallation({ plugins: [aiAccountsPlugin({ profilesRoot, cli, probeOnSelect: false })] })

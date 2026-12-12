@@ -274,7 +274,7 @@ const empty = {
   stats: { files: 0, additions: 0, deletions: 0, binary: 0 },
   repos: [],
   truncated: false,
-  note: 'This thread has no workspace yet: create one with `mao workspaces create --thread <thread> --project <path>` (or let the agent create one) and its change set appears here.',
+  note: 'This thread has no workspace yet: create one with `notre workspaces create --thread <thread> --project <path>` (or let the agent create one) and its change set appears here.',
 }
 
 /** The person's pending comment on a line of the change set: an annotation draft naming the file (`annotations.list`). */

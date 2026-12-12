@@ -61,7 +61,7 @@ describe('the hand-edit scan', () => {
       text: [
         'const a = \'Set "federation": { "enabled": true } in ~/.notrecode/config.json, then start a server.\'',
         'const b = \'Add { "token": "secret:ALIAS", "participant": { "id": "me" } } under server.tokens.\'',
-        "const c = 'Run `mao config set server.port 8080`, or pass --port.'",
+        "const c = 'Run `notre config set server.port 8080`, or pass --port.'",
       ].join('\n'),
     })
     assert.deepStrictEqual(

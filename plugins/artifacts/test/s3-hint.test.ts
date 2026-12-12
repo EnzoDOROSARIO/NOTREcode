@@ -6,8 +6,8 @@ import { artifactsPlugin } from '../src/plugin.ts'
 
 /**
  * A bucket-backed installation that cannot be used says how to make it usable. The hint is commands a person runs, not
- * a JSON document to hand-edit: `mao config set artifacts.<store> '<block>'` writes the block in one command, and each
- * credential is a `secret:<ALIAS>` reference whose value `mao secrets set <ALIAS>` stores, never a credential in the
+ * a JSON document to hand-edit: `notre config set artifacts.<store> '<block>'` writes the block in one command, and each
+ * credential is a `secret:<ALIAS>` reference whose value `notre secrets set <ALIAS>` stores, never a credential in the
  * text.
  */
 const FailureShape = Schema.Struct({ _tag: Schema.String, message: Schema.String, hint: Schema.String })
@@ -30,18 +30,18 @@ const hintOf = (kind: 's3' | 'r2') =>
 
 const spansOf = (hint: string) => [...hint.matchAll(/`([^`]+)`/gu)].map(match => match[1] ?? '')
 
-const commandsOf = (hint: string) => spansOf(hint).filter(span => span.startsWith('mao '))
+const commandsOf = (hint: string) => spansOf(hint).filter(span => span.startsWith('notre '))
 
 const quotedOf = (command: string) => /'([^']*)'/u.exec(command)?.[1]
 
 const SecretRef = /^secret:[A-Za-z0-9_]+$/u
 
 describe('S3 and R2 configuration hint', () => {
-  it.live('names the block as one `mao config set` command whose JSON parses, and a `mao secrets set` for each credential', () =>
+  it.live('names the block as one `notre config set` command whose JSON parses, and a `notre secrets set` for each credential', () =>
     Effect.forEach(['s3', 'r2'] as const, kind =>
       Effect.gen(function* () {
         const hint = yield* hintOf(kind)
-        const block = commandsOf(hint).find(command => command.startsWith(`mao config set artifacts.${kind}`))
+        const block = commandsOf(hint).find(command => command.startsWith(`notre config set artifacts.${kind}`))
         assert.isDefined(block, `the hint writes the block with one command: ${hint}`)
         const parsed = JSON.parse(quotedOf(block ?? '') ?? 'null')
         assert.deepStrictEqual(
@@ -51,7 +51,7 @@ describe('S3 and R2 configuration hint', () => {
         for (const field of ['accessKeyId', 'secretAccessKey'] as const) {
           const reference: string = parsed[field]
           if (!SecretRef.test(reference)) return assert.fail(`${field} is a secret reference, never a credential: ${reference}`)
-          assert.include(hint, `mao secrets set ${reference.slice('secret:'.length)}`, `the hint names where ${reference} is stored`)
+          assert.include(hint, `notre secrets set ${reference.slice('secret:'.length)}`, `the hint names where ${reference} is stored`)
         }
       }),
     ),
@@ -63,7 +63,7 @@ describe('S3 and R2 configuration hint', () => {
         // A `{` outside a code span is the defect this replaced: an object to paste into a config file by hand.
         const outside = spansOf(hint).reduce((rest, span) => rest.replaceAll(span, ''), hint)
         assert.notInclude(outside, '{', `no JSON block outside a command: ${outside}`)
-        assert.notInclude(hint, 'export NOTRECODE_SECRET_<', 'the value goes in through `mao secrets set`, not an export')
+        assert.notInclude(hint, 'export NOTRECODE_SECRET_<', 'the value goes in through `notre secrets set`, not an export')
       }),
     ),
   )

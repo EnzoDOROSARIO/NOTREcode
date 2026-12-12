@@ -188,7 +188,7 @@ const apiAccount = (options: {
   },
 })
 
-/** The key this installation stores for `secret:COMMANDCODE_KEY`: written where `mao secrets set` writes it. */
+/** The key this installation stores for `secret:COMMANDCODE_KEY`: written where `notre secrets set` writes it. */
 const storedKey = 'synthetic-commandcode-key-4f1c'
 
 const writeKey = (dirs: Scratch) =>

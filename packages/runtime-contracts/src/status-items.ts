@@ -2,7 +2,7 @@ import { Effect, Option, Schema } from 'effect'
 
 /**
  * A status-bar item as data (`StatusItem`) and the one reader of its text, in a module of its own: the web status bar,
- * the TUI status line and `mao status` all draw an item with `StatusItems.text`, and a thin client imports this without
+ * the TUI status line and `notre status` all draw an item with `StatusItems.text`, and a thin client imports this without
  * the rest of the UI contracts.
  */
 
@@ -25,7 +25,7 @@ export const countOf = (answer: Schema.Json, field: string | undefined): number 
 }
 
 /**
- * A status-bar item with no code of its own (golden rule 16): the web status bar, the TUI status line and `mao status`
+ * A status-bar item with no code of its own (golden rule 16): the web status bar, the TUI status line and `notre status`
  * draw it from the answer of the query `query` names (`PanelBadge`'s read: `input`, a dotted `field`, re-read on each
  * `watch` event or every 30 s on a visible page). `label`'s first template that fills is its text: `{count}` is the
  * count `field` reads (a whole number, or a list's rows), `{path}` a field of the answer; while `field` counts zero, or

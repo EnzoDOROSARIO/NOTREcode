@@ -39,18 +39,19 @@ describe('models from the CLI', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const mao = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
+        const notre = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) =>
+          runCliIn({ home: dirs.home, project: dirs.project, args, env })
         const secrets = { NOTRECODE_SECRET_OPENCODE_GO_KEY: 'fake-not-a-real-key', NOTRECODE_SECRET_ANTHROPIC_API_KEY: 'fake-not-a-real-key' }
-        const set = yield* mao(['config', 'set', 'models.accounts', JSON.stringify(accounts)])
+        const set = yield* notre(['config', 'set', 'models.accounts', JSON.stringify(accounts)])
         assert.isTrue(set.success, set.output)
 
-        const listed = yield* mao(['models', 'list'], secrets)
+        const listed = yield* notre(['models', 'list'], secrets)
         assert.isTrue(listed.success, listed.output)
         assert.include(listed.stdout, 'ready\topencode-go/deepseek-v4.1-flash', 'a configured opencode-go account is ready')
         assert.include(listed.stdout, 'ready\tanthropic/claude-haiku-4-5', 'a configured anthropic account is ready')
         assert.include(listed.stdout, 'no account\tdeepseek/deepseek-chat', 'a provider without an account stays unavailable')
 
-        const filtered = yield* mao(['models', 'list', '--provider', 'opencode-go'], secrets)
+        const filtered = yield* notre(['models', 'list', '--provider', 'opencode-go'], secrets)
         assert.isTrue(filtered.success, filtered.output)
         // An OpenCode Go key buys a plan: the listing is every model the plan serves, and only that provider's.
         const rows = filtered.stdout.trim().split('\n')
@@ -61,7 +62,7 @@ describe('models from the CLI', () => {
         )
         assert.include(filtered.stdout, 'ready\topencode-go/deepseek-v4.1-flash')
 
-        const recommended = yield* mao(['models', 'recommend'], secrets)
+        const recommended = yield* notre(['models', 'recommend'], secrets)
         assert.isTrue(recommended.success, recommended.output)
         // Every row of the OpenCode Go plan costs the same, so its curated model leads, not its cheapest catalog row.
         assert.strictEqual(JSON.parse(recommended.stdout).recommended, 'opencode-go/deepseek-v4.1-flash')
@@ -75,11 +76,12 @@ describe('models from the CLI', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const baseUrl = yield* rejectingProvider
-        const mao = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
+        const notre = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) =>
+          runCliIn({ home: dirs.home, project: dirs.project, args, env })
 
-        const set = yield* mao(['config', 'set', 'models.accounts', JSON.stringify([{ id: 'stub', provider: 'acme', baseUrl, apiKey: 'secret:ACME_KEY' }])])
+        const set = yield* notre(['config', 'set', 'models.accounts', JSON.stringify([{ id: 'stub', provider: 'acme', baseUrl, apiKey: 'secret:ACME_KEY' }])])
         assert.isTrue(set.success, set.output)
-        const rejected = yield* mao(['-p', 'hi', '--model', 'acme/stub-model'], { NOTRECODE_SECRET_ACME_KEY: 'fake-not-a-real-key' })
+        const rejected = yield* notre(['-p', 'hi', '--model', 'acme/stub-model'], { NOTRECODE_SECRET_ACME_KEY: 'fake-not-a-real-key' })
         assert.isFalse(rejected.success, rejected.output)
         const rendered = `${rejected.output}\n${rejected.failure?.message ?? ''}\n${rejected.failure?.hint ?? ''}`
         assert.include(
@@ -118,10 +120,10 @@ describe('models from the CLI', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
-        const added = yield* mao(['accounts', 'add', '--kind', 'api', '--provider', 'opencode-go', '--secret', 'secret:OPENCODE_GO_KEY', '--id', 'alex'])
+        const notre = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const added = yield* notre(['accounts', 'add', '--kind', 'api', '--provider', 'opencode-go', '--secret', 'secret:OPENCODE_GO_KEY', '--id', 'alex'])
         assert.isTrue(added.success, added.output)
-        const listed = yield* mao(['accounts', 'list'])
+        const listed = yield* notre(['accounts', 'list'])
         assert.isTrue(listed.success, listed.output)
         assert.match(listed.stdout, /^alex\s+api\s+local\s+on\s+unchecked\b/mu, 'the ON column shows the enabled state')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -147,29 +149,29 @@ describe('models from the CLI', () => {
             plugins: { builtin: { 'ai-accounts': { config: { cli: { codex: { binary: shim }, claude: { binary: claudeShim } } } } } },
           }),
         )
-        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
-        const added = yield* mao(['accounts', 'add', '--kind', 'codex', '--id', 'codex-test'])
+        const notre = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const added = yield* notre(['accounts', 'add', '--kind', 'codex', '--id', 'codex-test'])
         assert.isTrue(added.success, added.output)
-        const claude = yield* mao(['accounts', 'add', '--kind', 'claude', '--id', 'claude-test'])
+        const claude = yield* notre(['accounts', 'add', '--kind', 'claude', '--id', 'claude-test'])
         assert.isTrue(claude.success, claude.output)
-        const aliases = yield* mao(['models', 'list', '--provider', 'claude-code'])
+        const aliases = yield* notre(['models', 'list', '--provider', 'claude-code'])
         for (const id of ['opus', 'sonnet', 'haiku', 'fable']) assert.include(aliases.stdout, `\tclaude-code/${id}\tclaude-code\tClaude Code CLI`)
         assert.notInclude(aliases.stdout, '\tcodex/')
-        const listed = yield* mao(['models', 'list', '--provider', 'codex'])
+        const listed = yield* notre(['models', 'list', '--provider', 'codex'])
         assert.notInclude(listed.stdout, '\tclaude-code/')
         assert.isTrue(listed.success, listed.output)
         assert.include(listed.stdout, '\tcodex/gpt-6.1-sol\tcodex')
         assert.notInclude(listed.stdout, 'no model from provider codex')
         // QA 2026-12-11 codex-b D: with the quota spent, the Codex ids came last, under every `no account` row and a
         // `ready … answers via` line.
-        const spent = yield* mao([
+        const spent = yield* notre([
           'ops',
           'run',
           'accounts.markRefused',
           JSON.stringify({ account: 'codex-test', refusal: 'quota', message: 'plan spent: Session' }),
         ])
         assert.isTrue(spent.success, spent.output)
-        const all = yield* mao(['models', 'list'])
+        const all = yield* notre(['models', 'list'])
         assert.isTrue(all.success, all.output)
         const lines = all.stdout.split('\n')
         const firstCodex = lines.findIndex(line => line.includes('\tcodex\tCodex CLI'))
@@ -188,10 +190,10 @@ describe('models from the CLI', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
-        const added = yield* mao(['accounts', 'add', '--kind', 'api', '--provider', 'deepseek', '--secret', 'secret:DEEPSEEK_API_KEY', '--id', 'ds'])
+        const notre = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const added = yield* notre(['accounts', 'add', '--kind', 'api', '--provider', 'deepseek', '--secret', 'secret:DEEPSEEK_API_KEY', '--id', 'ds'])
         assert.isTrue(added.success, added.output)
-        const listed = yield* mao(['models', 'list', '--provider', 'deepseek'])
+        const listed = yield* notre(['models', 'list', '--provider', 'deepseek'])
         assert.isTrue(listed.success, listed.output)
         assert.include(listed.stdout, 'ready\tdeepseek/deepseek-chat', 'an ai-accounts API key serves its provider')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

@@ -18,14 +18,14 @@ const describeLoads = (report: TrustReport) =>
     for (const file of loads.files) yield* out.line(`file    .notrecode/${file}`)
     for (const file of loads.large) yield* out.line(`large   .notrecode/${file} (fingerprinted by size, mtime and its first and last 64 KiB)`)
     for (const plugin of loads.plugins) yield* out.line(`plugin  ${plugin}`)
-    for (const file of loads.hooks) yield* out.line(`hooks   ${file} (each still needs mao hooks approve)`)
+    for (const file of loads.hooks) yield* out.line(`hooks   ${file} (each still needs notre hooks approve)`)
     for (const directory of loads.directories) yield* out.line(`plugins ${directory.directory}${directory.exists ? '' : ' (missing)'}`)
   })
 
 const summary = (report: TrustReport) => `${report.status}\t${report.source}\t${report.project}`
 
 /**
- * `mao trust`: shows what the project would load, asks once (or `--yes`), then records the human grant. An already
+ * `notre trust`: shows what the project would load, asks once (or `--yes`), then records the human grant. An already
  * trusted project is reported unchanged, so the command is safe to repeat.
  */
 const grant = (target: RemoteTarget, options: { readonly yes: boolean }) =>
@@ -44,10 +44,11 @@ const grant = (target: RemoteTarget, options: { readonly yes: boolean }) =>
         question: `Trust ${before.project}? Its .notrecode/ plugins and hooks will run as you.`,
         unattended: {
           message: `${before.project} is ${before.status} and nobody can be asked (stdin is not a terminal, or --json)`,
-          hint: 'Re-run `mao trust --yes` to trust it, or `mao trust status` to see what it would load first.',
+          hint: 'Re-run `notre trust --yes` to trust it, or `notre trust status` to see what it would load first.',
         },
       })
-      if (!accepted) return yield* cliErrors.failure(`${before.project} stays ${before.status}`, 'Run `mao trust` again when you want its .notrecode/ to load.')
+      if (!accepted)
+        return yield* cliErrors.failure(`${before.project} stays ${before.status}`, 'Run `notre trust` again when you want its .notrecode/ to load.')
       const granted = yield* caller.invoke(trustGrant, { confirm: true }).pipe(Effect.mapError(cliErrors.renderError))
       yield* render(granted, out.line(`${summary(granted)}\ttrusted; its .notrecode/ loads from the next command`))
     }),

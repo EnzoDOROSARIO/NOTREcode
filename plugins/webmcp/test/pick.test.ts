@@ -4,11 +4,11 @@ import { PagePick } from '../src/pick.ts'
 
 const fixture = () => {
   document.body.innerHTML = [
-    '<form data-part="composer" data-mao-source="apps/web/src/web/views/composer-view.ts:12" data-mao-component="Composer">',
+    '<form data-part="composer" data-notre-source="apps/web/src/web/views/composer-view.ts:12" data-notre-component="Composer">',
     '  <input id="token" value="hunter2">',
     '  <div contenteditable="true">secret draft</div>',
     '  <span data-webmcp-sensitive>sk-private</span>',
-    '  <button id="send" type="submit" aria-label="Send" data-mao-source="apps/web/src/web/views/composer-view.ts:30" data-mao-component="Composer">',
+    '  <button id="send" type="submit" aria-label="Send" data-notre-source="apps/web/src/web/views/composer-view.ts:30" data-notre-component="Composer">',
     '    <svg><path></path></svg><span id="label">Send now</span>',
     '  </button>',
     '</form>',

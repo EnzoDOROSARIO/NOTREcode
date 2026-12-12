@@ -42,7 +42,7 @@ export default definePlugin({
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
 
-const mao = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+const notre = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
 /** A plugin source directory inside this package, so its imports resolve the way an installed one's do. */
 const writeSource = (source: string) =>
@@ -64,41 +64,41 @@ describe('project plugin settings', () => {
         const path = yield* Path.Path
         const source = path.join(dirs.root, 'trophy-source')
         yield* writeSource(source)
-        const installed = yield* mao(dirs, ['plugins', 'install', source, '--grant', 'trusted', '--yes'])
+        const installed = yield* notre(dirs, ['plugins', 'install', source, '--grant', 'trusted', '--yes'])
         assert.isTrue(installed.success, installed.output)
         const fs = yield* FileSystem.FileSystem
         yield* fs.makeDirectory(path.join(dirs.project, '.notrecode'), { recursive: true })
         yield* dirs.write('.notrecode/config.json', '{}')
-        const trusted = yield* mao(dirs, ['trust', '--yes'])
+        const trusted = yield* notre(dirs, ['trust', '--yes'])
         assert.isTrue(trusted.success, trusted.output)
-        const disabled = yield* mao(dirs, ['plugins', 'disable', 'trophy', '--project'])
+        const disabled = yield* notre(dirs, ['plugins', 'disable', 'trophy', '--project'])
         assert.isTrue(disabled.success, disabled.output)
         assert.include(
           disabled.stdout,
-          'If the next command still shows the old value, run mao trust status, then mao trust in this project to review and load the changed config.',
+          'If the next command still shows the old value, run notre trust status, then notre trust in this project to review and load the changed config.',
         )
         yield* recordOutput({
           name: 'plugins-project-scope',
-          command: 'mao plugins disable trophy --project',
+          command: 'notre plugins disable trophy --project',
           text: disabled.output,
           replace: [[dirs.root, '<root>']],
         })
-        const status = yield* mao(dirs, ['trust', 'status', '--json'])
+        const status = yield* notre(dirs, ['trust', 'status', '--json'])
         assert.isTrue(status.success, status.output)
         assert.strictEqual(Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ status: Schema.String })))(status.stdout).status, 'changed')
-        const reviewed = yield* mao(dirs, ['trust', '--yes'])
+        const reviewed = yield* notre(dirs, ['trust', '--yes'])
         assert.isTrue(reviewed.success, reviewed.output)
-        const list = yield* mao(dirs, ['plugins', 'list', 'trophy', '--json'])
+        const list = yield* notre(dirs, ['plugins', 'list', 'trophy', '--json'])
         assert.isTrue(list.success, list.output)
         const rows = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String }))))(list.stdout)
         assert.strictEqual(rows.find(row => row.id === 'trophy')?.status, 'disabled')
-        assert.isFalse((yield* mao(dirs, ['trophy', 'count'])).success)
+        assert.isFalse((yield* notre(dirs, ['trophy', 'count'])).success)
         const other = path.join(dirs.root, 'other')
         yield* fs.makeDirectory(other, { recursive: true })
         assert.isTrue((yield* runCliIn({ home: dirs.home, project: other, args: ['trophy', 'count'] })).success)
         const configured = yield* runCliIn({ home: dirs.home, project: other, args: ['plugins', 'configure', 'trophy', '{"label":"test"}', '--project'] })
         assert.isTrue(configured.success, configured.output)
-        assert.include(configured.stdout, 'run mao trust status, then mao trust in this project')
+        assert.include(configured.stdout, 'run notre trust status, then notre trust in this project')
       }),
     120_000,
   )

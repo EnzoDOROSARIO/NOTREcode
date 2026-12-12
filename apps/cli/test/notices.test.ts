@@ -19,7 +19,7 @@ const untrusted = Effect.gen(function* () {
   return dirs
 })
 
-const maoIn = (dirs: Scratch, options: { readonly terminal: boolean }, ...args: ReadonlyArray<string>) =>
+const notreIn = (dirs: Scratch, options: { readonly terminal: boolean }, ...args: ReadonlyArray<string>) =>
   runCliIn({ home: dirs.home, project: dirs.project, args, terminal: options.terminal })
 
 const notice = 'project triggers in'
@@ -44,7 +44,7 @@ describe('a notice a plugin raises', () => {
       Effect.gen(function* () {
         const dirs = yield* untrusted
         const log = collected()
-        const first = yield* log.capturing(maoIn(dirs, { terminal: true }, 'threads', 'list'))
+        const first = yield* log.capturing(notreIn(dirs, { terminal: true }, 'threads', 'list'))
 
         assert.isTrue(first.success, first.output)
         // What the bug was: the untrusted-project report arrived as a logger record on the command's own stderr. The
@@ -61,14 +61,14 @@ describe('a notice a plugin raises', () => {
         assert.notInclude(first.stderr, '(#')
         assert.strictEqual(occurrences(first.stderr, notice), 1, `exactly one notice line, got: ${JSON.stringify(first.stderr)}`)
         assert.include(first.stderr, 'not trusted')
-        assert.include(first.stderr, 'mao trust', 'the notice names the one command that loads it')
+        assert.include(first.stderr, 'notre trust', 'the notice names the one command that loads it')
         // One line: the scene, then the next step, with no record header above it.
         assert.strictEqual(first.stderr.trimEnd().split('\n').length, 1, first.stderr)
 
         // Golden rule 9: the proof of the one line, recorded beside the command that prints it.
         yield* recordOutput({
           name: 'notices',
-          command: 'mao threads list  # in a project with an untrusted .notrecode/',
+          command: 'notre threads list  # in a project with an untrusted .notrecode/',
           text: first.output,
           replace: [
             [dirs.home, '<home>'],
@@ -78,7 +78,7 @@ describe('a notice a plugin raises', () => {
         })
 
         // Remembered per project per installation: the next command says nothing about it again.
-        const second = yield* maoIn(dirs, { terminal: true }, 'threads', 'list')
+        const second = yield* notreIn(dirs, { terminal: true }, 'threads', 'list')
         assert.notInclude(second.stderr, notice, 'a shown notice stays quiet')
       }),
     20_000,
@@ -89,17 +89,17 @@ describe('a notice a plugin raises', () => {
     () =>
       Effect.gen(function* () {
         const piped = yield* untrusted
-        const redirected = yield* maoIn(piped, { terminal: false }, 'threads', 'list')
+        const redirected = yield* notreIn(piped, { terminal: false }, 'threads', 'list')
         assert.notInclude(redirected.stderr, notice, 'a piped command prints no notice')
 
         const json = yield* untrusted
-        const asJson = yield* maoIn(json, { terminal: true }, 'threads', 'list', '--json')
+        const asJson = yield* notreIn(json, { terminal: true }, 'threads', 'list', '--json')
         assert.isTrue(asJson.success, asJson.output)
         assert.strictEqual(occurrences(asJson.stderr, notice), 0, '--json keeps stderr for the envelope')
         assert.doesNotThrow(() => JSON.parse(asJson.stdout))
 
         const quiet = yield* untrusted
-        const hushed = yield* maoIn(quiet, { terminal: true }, 'threads', 'list', '--quiet')
+        const hushed = yield* notreIn(quiet, { terminal: true }, 'threads', 'list', '--quiet')
         assert.notInclude(hushed.stderr, notice, '--quiet says nothing a person did not ask for')
       }),
     20_000,
@@ -110,12 +110,12 @@ describe('a notice a plugin raises', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* untrusted
-        const status = yield* maoIn(dirs, { terminal: true }, 'trust', 'status')
+        const status = yield* notreIn(dirs, { terminal: true }, 'trust', 'status')
         assert.isTrue(status.success, status.output)
         assert.include(status.stdout, 'untrusted', 'the state of the project is the answer')
-        assert.include(`${status.stdout}${status.stderr}`, 'mao trust', 'and the command that loads it')
+        assert.include(`${status.stdout}${status.stderr}`, 'notre trust', 'and the command that loads it')
 
-        const doctor = yield* maoIn(dirs, { terminal: true }, 'doctor')
+        const doctor = yield* notreIn(dirs, { terminal: true }, 'doctor')
         assert.isTrue(doctor.success, doctor.output)
         assert.match(doctor.stdout, /trust\s+\S+ is untrusted/u)
         assert.notMatch(doctor.stderr, logLine, 'a check reports through its own finding, not a logger record')

@@ -31,7 +31,7 @@ describe('discord mirrors in several servers', () => {
         })
         yield* gateway.hello(60_000)
         yield* gateway.next
-        yield* gateway.dispatch({ t: 'READY', s: 1, d: { user: { id: 'bot-1', username: 'maobot' }, application: { id: 'app-1' } } })
+        yield* gateway.dispatch({ t: 'READY', s: 1, d: { user: { id: 'bot-1', username: 'notrebot' }, application: { id: 'app-1' } } })
         const registered = [(yield* discord.nextCall).path, (yield* discord.nextCall).path].sort()
         assert.deepStrictEqual(registered, ['/applications/app-1/guilds/guild-1/commands', '/applications/app-1/guilds/guild-9/commands'])
         yield* gateway.dispatch({ t: 'MESSAGE_CREATE', s: 2, d: messageCreate({ id: 'm-x', channel: 't-x', guild: 'guild-x', content: 'elsewhere' }) })

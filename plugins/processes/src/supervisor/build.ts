@@ -3,7 +3,7 @@ import { Effect, FileSystem, Path } from 'effect'
 
 declare global {
   /** Injected into the Node bundle by `apps/cli/build.ts` (see `apps/cli/src/shared-server/build-id.ts`). */
-  var MAO_BUILD_ID: string | undefined
+  var NOTRE_BUILD_ID: string | undefined
 }
 
 /**
@@ -27,13 +27,13 @@ const encoder = new TextEncoder()
 
 /**
  * Which code a supervisor runs, recorded in its registration next to the protocol. Two builds can speak the same
- * protocol and still differ (mao-live 2026-12-06: the login-shell HOME fix landed, the server restarted on it, and the
+ * protocol and still differ (notre-live 2026-12-06: the login-shell HOME fix landed, the server restarted on it, and the
  * supervisor started before it kept opening shells without HOME). The bundle's injected id, else
  * `source-<16 hex sha256 of the supervisor's sources>`, so a checkout whose supervisor code did not change keeps its
  * supervisor and its shells. `unknown` when the sources cannot be read; both sides then agree, as before build ids.
  */
 export const supervisorBuild: Effect.Effect<string, never, FileSystem.FileSystem | Path.Path> = Effect.gen(function* () {
-  const injected = globalThis.MAO_BUILD_ID
+  const injected = globalThis.NOTRE_BUILD_ID
   if (injected !== undefined) return injected
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path

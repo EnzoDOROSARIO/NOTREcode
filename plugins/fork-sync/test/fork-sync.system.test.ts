@@ -102,7 +102,7 @@ describe('fork-sync against real git', () => {
         assert.strictEqual(before.checkout?.vcs, 'git')
         assert.isFalse(before.upstream.present)
         assert.isFalse(before.fetched)
-        assert.include(before.next ?? '', 'mao fork fetch')
+        assert.include(before.next ?? '', 'notre fork fetch')
 
         const fetched = yield* sync.fetch()
         assert.isTrue(fetched.upstream.present)
@@ -138,7 +138,7 @@ describe('fork-sync against real git', () => {
         assert.strictEqual(done.status.behind, 0)
         assert.strictEqual(done.status.ahead, 2, 'its own revision and the merge')
         assert.isFalse(done.status.due)
-        assert.include(done.next.join('\n'), 'mao serve')
+        assert.include(done.next.join('\n'), 'notre serve')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )

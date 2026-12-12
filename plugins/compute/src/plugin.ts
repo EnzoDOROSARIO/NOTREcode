@@ -114,7 +114,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
             error =>
               new ComputeFailure({
                 message: `could not destroy ${machineId}: ${describe(error)}`,
-                hint: `The machine stays draining and its cost is not settled: run \`mao compute release ${machineId} --confirm\` again once ${provider} answers, or remove it by hand on the ${provider} side (its handle is in compute.get).`,
+                hint: `The machine stays draining and its cost is not settled: run \`notre compute release ${machineId} --confirm\` again once ${provider} answers, or remove it by hand on the ${provider} side (its handle is in compute.get).`,
               }),
           ),
         )
@@ -231,7 +231,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
             error =>
               new ComputeFailure({
                 message: `provisioning run for ${machineId} failed to start: ${describe(error)}`,
-                hint: 'Check that the runs plugin is enabled (mao plugins list) and its database is writable, then retry.',
+                hint: 'Check that the runs plugin is enabled (notre plugins list) and its database is writable, then retry.',
               }),
           ),
         )
@@ -239,7 +239,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
         if (machine.state === 'ready') return machine
         return yield* new ComputeFailure({
           message: `machine ${machineId} is ${machine.state}: ${machine.reason ?? run.reason ?? 'provisioning did not finish'}`,
-          hint: `\`mao runs timeline ${runId}\` shows the failing step; fix the provider (mao compute providers) and provision again. A failed machine was cleaned up.`,
+          hint: `\`notre runs timeline ${runId}\` shows the failing step; fix the provider (notre compute providers) and provision again. A failed machine was cleaned up.`,
         })
       })
 
@@ -251,7 +251,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
           return yield* new ComputeNotConfigured({
             provider: info.provider,
             message: `${info.provider} is not configured`,
-            hint: info.hint ?? `Configure the ${info.provider} adapter (mao config edit), then retry.`,
+            hint: info.hint ?? `Configure the ${info.provider} adapter (notre config edit), then retry.`,
           })
         const machineId = input.machineId ?? `${info.provider}-${(yield* Random.nextIntBetween(0, 0xffffff)).toString(16).padStart(6, '0')}`
         return yield* runProvisioning({ machineId, provider: info.provider, spec: input.spec ?? {}, costMicrosPerHour: info.costMicrosPerHour })
@@ -263,7 +263,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
         if (parent.machine.state !== 'ready' || parent.handle === null)
           return yield* new ComputeFailure({
             message: `machine ${input.machineId} is ${parent.machine.state}, not ready`,
-            hint: 'Fork a ready machine (mao compute list --states ready), or provision one first.',
+            hint: 'Fork a ready machine (notre compute list --states ready), or provision one first.',
           })
         const handle = parent.handle
         const info = (yield* invoke(computeProviders, {})).find(candidate => candidate.provider === parent.machine.provider)
@@ -271,7 +271,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
           return yield* new ComputeNotConfigured({
             provider: parent.machine.provider,
             message: `${parent.machine.provider} cannot fork machines`,
-            hint: 'Fork needs a provider with the fork capability (`mao compute providers`), such as microvm on a smolvm or microsandbox host.',
+            hint: 'Fork needs a provider with the fork capability (`notre compute providers`), such as microvm on a smolvm or microsandbox host.',
           })
         const suffix = (yield* Random.nextIntBetween(0, 0xfff)).toString(16).padStart(3, '0')
         const count = input.count ?? 1
@@ -333,7 +333,9 @@ export const computePlugin = (options: ComputeOptions = {}) =>
               confirm: true,
               reason: `idle for ${now - (machine.lastUsedAt ?? machine.createdAt)} ms (TTL ${machine.idleTtlMs} ms)`,
             }).pipe(
-              Effect.catchCause(cause => Effect.logWarning(`compute could not release idle machine ${machine.id}; release it with mao compute release`, cause)),
+              Effect.catchCause(cause =>
+                Effect.logWarning(`compute could not release idle machine ${machine.id}; release it with notre compute release`, cause),
+              ),
             ),
           { discard: true },
         )
@@ -346,7 +348,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
           draining,
           entry =>
             release({ machineId: entry.machine.id, reason: entry.machine.reason ?? 'release resumed after a restart' }).pipe(
-              Effect.ignore({ log: 'Warn', message: `compute could not finish releasing ${entry.machine.id}; release it with mao compute release` }),
+              Effect.ignore({ log: 'Warn', message: `compute could not finish releasing ${entry.machine.id}; release it with notre compute release` }),
             ),
           {
             discard: true,
@@ -386,7 +388,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
                   hint:
                     'hint' in error && typeof error.hint === 'string'
                       ? error.hint
-                      : 'Check `mao compute providers` and the on-demand policy (fleet.compute.onDemand).',
+                      : 'Check `notre compute providers` and the on-demand policy (fleet.compute.onDemand).',
                 }),
             ),
           )

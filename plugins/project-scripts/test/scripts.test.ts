@@ -43,7 +43,7 @@ describe('project scripts', () => {
         assert.include(missing.hint, 'dev, test')
       }
       const none = yield* (yield* kernelWith({})).invoke(projectScriptsRun, { id: 'dev' }).pipe(Effect.flip)
-      if (none._tag === 'ScriptNotFound') assert.include(none.hint, 'mao config set project-scripts.scripts')
+      if (none._tag === 'ScriptNotFound') assert.include(none.hint, 'notre config set project-scripts.scripts')
     }).pipe(Effect.scoped),
   )
 

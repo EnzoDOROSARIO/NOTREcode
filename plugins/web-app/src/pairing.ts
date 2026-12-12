@@ -6,9 +6,9 @@ import { HttpClient, HttpClientRequest } from 'effect/http'
 import { WebServerFailure, type serversAdd, type serversCheck } from './contracts.ts'
 
 /**
- * Pairing a remote `mao serve` (`servers.check`, `servers.add`): the one-time code minted on the server (`mao web login`,
- * or the link `mao serve` prints) becomes a token stored through the secret store and recorded in `web-app.servers`,
- * the entries `web.servers` lists and `--server` reads. `mao servers add` and the web UI's Add a machine both call these.
+ * Pairing a remote `notre serve` (`servers.check`, `servers.add`): the one-time code minted on the server (`notre web login`,
+ * or the link `notre serve` prints) becomes a token stored through the secret store and recorded in `web-app.servers`,
+ * the entries `web.servers` lists and `--server` reads. `notre servers add` and the web UI's Add a machine both call these.
  */
 
 const failure = (message: string, hint: string) => new WebServerFailure({ message, hint })
@@ -27,10 +27,10 @@ const Health = Schema.Struct({ status: Schema.Literal('ok') })
 const malformed = (reason: string) =>
   failure(
     `the configured servers are not a list of {name, url, token}: ${reason}`,
-    `Fix ${serversConfigKey} with \`mao config set ${serversConfigKey} '[]'\`, then pair the server again with \`mao servers add <name> <url> --code <code>\`.`,
+    `Fix ${serversConfigKey} with \`notre config set ${serversConfigKey} '[]'\`, then pair the server again with \`notre servers add <name> <url> --code <code>\`.`,
   )
 
-/** A login link carries its code after `#login=`; a bare address is accepted too, so both `mao web login` shapes work. */
+/** A login link carries its code after `#login=`; a bare address is accepted too, so both `notre web login` shapes work. */
 const codeOf = (value: string) => {
   const marker = '#login='
   const at = value.indexOf(marker)
@@ -53,7 +53,7 @@ const nameFrom = (url: URL) => {
 const unreachable = (url: string, error: { readonly message: string }) =>
   failure(
     `could not reach ${url}: ${error.message}`,
-    'Check the address and that `mao serve` listens there; on another machine, `mao doctor --remote-url <url>` says what answers.',
+    'Check the address and that `notre serve` listens there; on another machine, `notre doctor --remote-url <url>` says what answers.',
   )
 
 const originOf = (typed: string) =>
@@ -62,7 +62,7 @@ const originOf = (typed: string) =>
     Effect.mapError(error =>
       failure(
         `${typed === '' ? 'an empty address' : typed} is not an http(s) URL: ${error.message}`,
-        'Pass the address `mao serve` printed, like http://127.0.0.1:7340 or https://box.tail1234.ts.net:7340.',
+        'Pass the address `notre serve` printed, like http://127.0.0.1:7340 or https://box.tail1234.ts.net:7340.',
       ),
     ),
   )
@@ -82,7 +82,7 @@ export const checkServer = (input: typeof serversCheck.input.Type) =>
     if (!healthy)
       return yield* failure(
         `${url.origin} answered, but not as a maocode server (HTTP ${String(response.status)})`,
-        'Check the port: `mao serve` prints the address it listens on, and `mao doctor --remote-url <url>` says what answers there.',
+        'Check the port: `notre serve` prints the address it listens on, and `notre doctor --remote-url <url>` says what answers there.',
       )
     return { url: url.origin, code: link.code !== undefined, name: nameFrom(url) }
   }).pipe(Effect.withSpan('server check'))
@@ -107,14 +107,14 @@ const redeem = Effect.fn('server redeem')(function* (options: { readonly url: UR
     return yield* failure(
       refusal === undefined ? `${origin} refused the code with HTTP ${String(response.status)}` : `${origin} refused the code: ${refusal.error}`,
       refusal?.hint ??
-        'Run `mao web login` on the server (or read the one-use link `mao serve` printed) and pass its `#login=` code again; a code works once and expires after ten minutes.',
+        'Run `notre web login` on the server (or read the one-use link `notre serve` printed) and pass its `#login=` code again; a code works once and expires after ten minutes.',
     )
   }
   const redeemed = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Redeemed))(body).pipe(
     Effect.mapError(() =>
       failure(
         `${origin} answered something other than a session token`,
-        'The server and this command must run the same version; restart `mao serve` and retry.',
+        'The server and this command must run the same version; restart `notre serve` and retry.',
       ),
     ),
   )
@@ -127,7 +127,7 @@ const configured = Effect.gen(function* () {
   const answer = yield* kernel
     .invokeEncoded('config.get', { key: serversConfigKey })
     .pipe(
-      Effect.mapError(error => failure(`the configured servers cannot be read: ${error.message}`, 'Run `mao doctor` to see why the config cannot be read.')),
+      Effect.mapError(error => failure(`the configured servers cannot be read: ${error.message}`, 'Run `notre doctor` to see why the config cannot be read.')),
     )
   const found = yield* Schema.decodeUnknownEffect(ConfigSettings)(answer).pipe(
     Effect.mapError(error => malformed(`config.get answered something else: ${error.message}`)),
@@ -146,12 +146,12 @@ export const addServer = (input: typeof serversAdd.input.Type) =>
     if (code === undefined || code.length === 0)
       return yield* failure(
         'no one-time code was given',
-        'Run `mao web login` on the server (or read the link `mao serve` printed), then pass its `#login=` code with --code <code>.',
+        'Run `notre web login` on the server (or read the link `notre serve` printed), then pass its `#login=` code with --code <code>.',
       )
     const name = input.name.trim()
     const current = yield* configured
     if (current.some(entry => entry.name === name) && input.replace !== true)
-      return yield* failure(`a server is already named ${name}`, `Remove it with \`mao servers remove ${name} --yes\`, or pair it again with --replace.`)
+      return yield* failure(`a server is already named ${name}`, `Remove it with \`notre servers remove ${name} --yes\`, or pair it again with --replace.`)
     const url = yield* originOf(link.url)
     const alias = aliasOf(name)
     // Validated before the code is spent and the secret written, so a bad name leaves nothing behind.
@@ -165,7 +165,7 @@ export const addServer = (input: typeof serversAdd.input.Type) =>
       .invoke(secretsSet, { value: token, alias, replace: true })
       .pipe(
         Effect.mapError(error =>
-          failure(`the token could not be stored: ${error.message}`, error.hint ?? 'Run `mao secrets` to see which secret store is ready.'),
+          failure(`the token could not be stored: ${error.message}`, error.hint ?? 'Run `notre secrets` to see which secret store is ready.'),
         ),
       )
     const next = [...current.filter(entry => entry.name !== name), { name, url: url.origin, token: stored.reference }]
@@ -173,7 +173,7 @@ export const addServer = (input: typeof serversAdd.input.Type) =>
       .invokeEncoded('config.set', { key: serversConfigKey, value: next.map(entry => ({ name: entry.name, url: entry.url, token: entry.token })) })
       .pipe(
         Effect.mapError(error =>
-          failure(`the server list could not be written: ${error.message}`, 'Run `mao doctor` to see why the config cannot be written.'),
+          failure(`the server list could not be written: ${error.message}`, 'Run `notre doctor` to see why the config cannot be written.'),
         ),
       )
     return { name, url: url.origin, reference: stored.reference }

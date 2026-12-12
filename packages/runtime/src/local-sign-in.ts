@@ -71,7 +71,7 @@ const remoteBindRefusal = (host: string): { readonly problem: string; readonly h
     ? undefined
     : {
         problem: `web-auth is off, so binding ${host} would let every machine that reaches it use this installation without signing in`,
-        hint: 'Turn sign-in on with `mao plugins enable web-auth`, or serve this machine only with `mao config set server.host 127.0.0.1`.',
+        hint: 'Turn sign-in on with `notre plugins enable web-auth`, or serve this machine only with `notre config set server.host 127.0.0.1`.',
       }
 
 export class LocalSignIn {
@@ -96,7 +96,7 @@ export class LocalSignIn {
   static readonly fromThisMachine = (request: HttpServerRequest.HttpServerRequest): boolean =>
     OwnerTokens.isLoopbackHost(splitHost(request.headers['host'] ?? '').name) && !forwarded(request)
 
-  /** `mao serve` says it before booting, and the server again on a live rebind. */
+  /** `notre serve` says it before booting, and the server again on a live rebind. */
   static readonly remoteBindRefusal = remoteBindRefusal
 
   static readonly refuseRemoteBind = (config: MaocodeConfig, file: string) => {
@@ -105,7 +105,7 @@ export class LocalSignIn {
   }
 
   /**
-   * Who the page speaks for: the participant of the owner credential `mao serve` minted, so the owner's own authority
+   * Who the page speaks for: the participant of the owner credential `notre serve` minted, so the owner's own authority
    * applies to it; the installation's participant when there is none.
    */
   static readonly participantOf = (config: MaocodeConfig): Participant =>
@@ -137,11 +137,11 @@ export class LocalSignIn {
       options.mode === 'no-sign-in'
         ? {
             error: 'this server signs nobody in, so it only answers pages opened at its own loopback address',
-            hint: `${open}, or turn sign-in on with \`mao plugins enable web-auth\`.`,
+            hint: `${open}, or turn sign-in on with \`notre plugins enable web-auth\`.`,
           }
         : {
             error: 'only a page opened at this server’s own loopback address gets its credential without signing in',
-            hint: `${open}, or sign this browser in with a link from \`mao web login\`.`,
+            hint: `${open}, or sign this browser in with a link from \`notre web login\`.`,
           },
       { status: 403, headers: noStore },
     )

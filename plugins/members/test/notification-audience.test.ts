@@ -211,7 +211,7 @@ describe('members notification audience', () => {
   it.effect('the Team audience passes on: membership never guesses a roster it does not own', () =>
     Effect.gen(function* () {
       const kernel = yield* membersKernel()
-      const refused = yield* Effect.flip(kernel.invoke(notificationsAudience, request({ _tag: 'Team', team: 'mao://key/team/1' })).pipe(withInvocation(root)))
+      const refused = yield* Effect.flip(kernel.invoke(notificationsAudience, request({ _tag: 'Team', team: 'notre://key/team/1' })).pipe(withInvocation(root)))
       if (refused._tag !== 'NotificationAudienceUnsupported') return assert.fail('expected an unsupported audience')
       assert.strictEqual(refused.audience, 'Team')
       assert.include(refused.message, 'no loaded plugin decides the Team audience', 'membership passed it on, and nothing here decides it')

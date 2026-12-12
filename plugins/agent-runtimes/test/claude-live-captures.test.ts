@@ -88,7 +88,7 @@ const states = (entries: ReadonlyArray<Entry>, uuid: string) =>
 
 describe('recorded claude live sessions', () => {
   it.layer(NodeServices.layer)(it => {
-    // plans/work/runtime-hardening.md R2: `mao doctor` compares the installed claude with the versions maocode recorded,
+    // plans/work/runtime-hardening.md R2: `notre doctor` compares the installed claude with the versions maocode recorded,
     // so the list the protocol declares is exactly the versions these captures name in their first record.
     it.effect('the versions the claude-code protocol says it was recorded on are the versions of these captures', () =>
       Effect.gen(function* () {
@@ -138,7 +138,7 @@ describe('recorded claude live sessions', () => {
       }),
     )
 
-    // plans/work/runtime-hardening.md R9: recorded through `mao serve` with claudeSessions on, on the real subscription.
+    // plans/work/runtime-hardening.md R9: recorded through `notre serve` with claudeSessions on, on the real subscription.
     it.effect('real-warm-steer: a plain steer during a real Bash tool joins that turn, three turns on one warm process', () =>
       Effect.gen(function* () {
         const entries = yield* read('real-warm-steer')

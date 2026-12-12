@@ -5,17 +5,17 @@ import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
 <StarlightPage frontmatter={{ title: 'Build your profile', tableOfContents: false, template: 'splash' }}>
   <p>
     Turn built-in plugins on or off, set the settings that matter to you, and copy the result: an import string for
-    <code>mao config import</code>, a named profile file, or plain <code>mao config set</code> lines. It runs in your
+    <code>notre config import</code>, a named profile file, or plain <code>notre config set</code> lines. It runs in your
     browser; the link keeps your choices.
   </p>
-  <div id="mao-builder" data-ready="false"><noscript>The profile builder needs JavaScript; the plugin catalog pages list every setting.</noscript></div>
+  <div id="notre-builder" data-ready="false"><noscript>The profile builder needs JavaScript; the plugin catalog pages list every setting.</noscript></div>
 </StarlightPage>
 
 <script>
   import data from '../generated/builder-data.json'
   import { mountBuilder } from '../../../src/builder-view.ts'
 
-  const root = document.getElementById('mao-builder')
+  const root = document.getElementById('notre-builder')
   if (root !== null) {
     mountBuilder(root, data)
     root.dataset.ready = 'true'
@@ -23,32 +23,32 @@ import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
 </script>
 
 <style is:global>
-  .mao-builder {
+  .notre-builder {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 26rem);
     gap: 1.5rem;
     align-items: start;
   }
-  .mao-result {
+  .notre-result {
     position: sticky;
     top: calc(var(--sl-nav-height) + 1rem);
     max-height: calc(100vh - var(--sl-nav-height) - 2rem);
     overflow: auto;
   }
   @media (max-width: 60rem) {
-    .mao-builder {
+    .notre-builder {
       grid-template-columns: minmax(0, 1fr);
     }
-    .mao-result {
+    .notre-result {
       position: static;
       max-height: none;
       padding-bottom: 4rem;
     }
-    .mao-summary {
+    .notre-summary {
       display: flex;
     }
   }
-  .mao-summary {
+  .notre-summary {
     display: none;
     position: fixed;
     inset: auto 0 0 0;
@@ -61,16 +61,16 @@ import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
     font-weight: 600;
     text-decoration: none;
   }
-  .mao-toolbar {
+  .notre-toolbar {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
     margin-bottom: 1rem;
   }
-  .mao-builder input[type='search'],
-  .mao-builder input[type='text'],
-  .mao-builder input[type='number'],
-  .mao-builder select {
+  .notre-builder input[type='search'],
+  .notre-builder input[type='text'],
+  .notre-builder input[type='number'],
+  .notre-builder select {
     width: 9rem;
     min-height: 44px;
     padding: 0 0.75rem;
@@ -80,13 +80,13 @@ import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
     color: var(--sl-color-white);
     font: inherit;
   }
-  .mao-toolbar input[type='search'],
-  .mao-toolbar select {
+  .notre-toolbar input[type='search'],
+  .notre-toolbar select {
     flex: 1 1 12rem;
     width: auto;
     min-width: 0;
   }
-  .mao-builder button {
+  .notre-builder button {
     min-height: 44px;
     padding: 0 1rem;
     border: 1px solid var(--sl-color-gray-5);
@@ -96,60 +96,60 @@ import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
     font: inherit;
     cursor: pointer;
   }
-  .mao-builder input[type='checkbox'] {
+  .notre-builder input[type='checkbox'] {
     width: 22px;
     height: 22px;
     margin: 11px;
     accent-color: var(--sl-color-accent);
   }
-  .mao-plugins {
+  .notre-plugins {
     display: grid;
     gap: 0.75rem;
   }
-  .mao-plugin {
+  .notre-plugin {
     border: 1px solid var(--sl-color-gray-5);
     border-radius: 8px;
     padding: 0.5rem 1rem 0.75rem 0.25rem;
     margin: 0;
   }
-  .mao-plugin[hidden] {
+  .notre-plugin[hidden] {
     display: none;
   }
-  .mao-plugin-head {
+  .notre-plugin-head {
     display: flex;
     align-items: center;
     gap: 0.5rem;
     flex-wrap: wrap;
   }
-  .mao-plugin-head label {
+  .notre-plugin-head label {
     min-height: 44px;
     display: flex;
     align-items: center;
     cursor: pointer;
   }
-  .mao-plugin-head a {
+  .notre-plugin-head a {
     margin-left: auto;
     min-height: 44px;
     display: flex;
     align-items: center;
   }
-  .mao-plugin > .mao-explain,
-  .mao-settings {
+  .notre-plugin > .notre-explain,
+  .notre-settings {
     margin: 0.25rem 0 0 2.75rem;
   }
-  .mao-badge {
+  .notre-badge {
     font-size: var(--sl-text-xs);
     padding: 0.1rem 0.5rem;
     border-radius: 999px;
     border: 1px solid var(--sl-color-gray-5);
   }
-  .mao-badge.on {
+  .notre-badge.on {
     color: var(--sl-color-green-high, #4cc38a);
   }
-  .mao-badge.off {
+  .notre-badge.off {
     color: var(--sl-color-gray-3);
   }
-  .mao-setting {
+  .notre-setting {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 0 0.75rem;
@@ -158,55 +158,55 @@ import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
     border-top: 1px solid var(--sl-color-gray-6);
     margin: 0;
   }
-  .mao-setting > p {
+  .notre-setting > p {
     grid-column: 1 / -1;
     margin: 0;
   }
-  .mao-explain {
+  .notre-explain {
     color: var(--sl-color-gray-2);
     font-size: var(--sl-text-sm);
   }
-  .mao-meta {
+  .notre-meta {
     color: var(--sl-color-gray-3);
     font-size: var(--sl-text-xs);
   }
-  .mao-error {
+  .notre-error {
     color: var(--sl-color-red-high, #ff6b6b);
     font-size: var(--sl-text-sm);
   }
-  .mao-error:empty {
+  .notre-error:empty {
     display: none;
   }
-  .mao-settings > summary {
+  .notre-settings > summary {
     min-height: 44px;
     display: flex;
     align-items: center;
     cursor: pointer;
   }
-  .mao-name {
+  .notre-name {
     display: flex;
     align-items: center;
     gap: 0.5rem;
     margin-bottom: 1rem;
   }
-  .mao-name input {
+  .notre-name input {
     flex: 1;
     width: auto;
   }
-  .mao-output {
+  .notre-output {
     margin: 0 0 1.25rem;
   }
-  .mao-output-head {
+  .notre-output-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
   }
-  .mao-output h3 {
+  .notre-output h3 {
     font-size: var(--sl-text-base);
     margin: 0;
   }
-  .mao-output pre {
+  .notre-output pre {
     margin-top: 0.5rem;
     max-height: 18rem;
     overflow: auto;
@@ -218,20 +218,20 @@ import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
     border-radius: 8px;
     background: var(--sl-color-gray-6);
   }
-  .mao-builder button:disabled {
+  .notre-builder button:disabled {
     opacity: 0.5;
     cursor: default;
   }
-  .mao-diff {
+  .notre-diff {
     list-style: none;
     padding: 0;
     font-family: var(--sl-font-mono);
     font-size: var(--sl-text-sm);
   }
-  .mao-diff .add {
+  .notre-diff .add {
     color: var(--sl-color-green-high, #4cc38a);
   }
-  .mao-diff .remove {
+  .notre-diff .remove {
     color: var(--sl-color-red-high, #ff6b6b);
   }
 </style>

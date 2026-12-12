@@ -53,5 +53,5 @@ const parseInstant = (value: number | string): number | undefined => {
   return Number.isNaN(parsed) ? undefined : parsed
 }
 
-/** Durations (`30m`, `2 hours`) and instants (ISO, epoch millis) as triggers and `mao wake` read them. */
+/** Durations (`30m`, `2 hours`) and instants (ISO, epoch millis) as triggers and `notre wake` read them. */
 export const Durations = { parse: parseDuration, describe: describeDuration, parseInstant }

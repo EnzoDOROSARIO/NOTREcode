@@ -47,9 +47,9 @@ the keychain, and do not reuse `~/.copilot`.
 3. **Create and sign in profile A**, with a first subscription:
 
    ```sh
-   mao accounts add --kind copilot --id copilot-a
-   mao accounts login --account copilot-a --mode interactive   # browser flow, or add --device-code on a headless host
-   mao accounts status --account copilot-a
+   notre accounts add --kind copilot --id copilot-a
+   notre accounts login --account copilot-a --mode interactive   # browser flow, or add --device-code on a headless host
+   notre accounts status --account copilot-a
    ```
 
    `copilot login` writes into `COPILOT_HOME` (what the account's profile environment sets); running the CLI by hand
@@ -64,10 +64,10 @@ the keychain, and do not reuse `~/.copilot`.
    whether they differed (`yes`), whether they are visibly the same account (`no` — the keychain is shared and the claim
    is false), or that you could not tell (`unknown` — proves nothing either way).
 
-6. **Return to A.** Take a turn as A again and record `mao accounts status --account copilot-a`.
+6. **Return to A.** Take a turn as A again and record `notre accounts status --account copilot-a`.
 
-7. **Negative control.** `mao accounts add --kind copilot --id copilot-signed-out`, never log it in, and record
-   `mao accounts status --account copilot-signed-out` — it must be `unauthenticated`.
+7. **Negative control.** `notre accounts add --kind copilot --id copilot-signed-out`, never log it in, and record
+   `notre accounts status --account copilot-signed-out` — it must be `unauthenticated`.
 
 8. **Write the receipt** to `verification/results/copilot-two-accounts/receipt.json` (gitignored, like every other
    `verification/results/` artifact):

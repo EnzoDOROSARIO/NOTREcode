@@ -33,7 +33,7 @@ const sofar = (fiber: Fiber.Fiber<string, unknown>) =>
   )
 
 /**
- * plans/17 P3 "Bun authenticated codec/stream parity": the shipped artifact is `dist/mao.mjs`, and half its installs run
+ * plans/17 P3 "Bun authenticated codec/stream parity": the shipped artifact is `dist/notre.mjs`, and half its installs run
  * it under Bun rather than Node. Bun must answer a Node client exactly as Node does — the bearer token accepted on
  * `POST /invoke/<id>` (200) and refused when it names nothing the config knows (401), and a live `threads.watch` whose
  * wake comes from a write made by a second Bun-side process, both on one home and one SQLite event bus.
@@ -41,7 +41,7 @@ const sofar = (fiber: Fiber.Fiber<string, unknown>) =>
  * The client is the Node one (`@maocode/transport/client` in this process); the server and the writer are Bun. If Bun
  * cannot boot the bundle the test fails with Bun's own exit code and stderr, because that is the finding, not a skip.
  */
-describe('bun dist/mao.mjs serve', () => {
+describe('bun dist/notre.mjs serve', () => {
   it.live(
     'serves the authenticated transport: 200, an unknown token refused with 401, and a live threads.watch wake',
     context =>
@@ -60,7 +60,7 @@ describe('bun dist/mao.mjs serve', () => {
           const work = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-l13-' })
           const dist = path.join(work, 'dist')
           const home = path.join(work, 'home')
-          const bundle = path.join(dist, 'mao.mjs')
+          const bundle = path.join(dist, 'notre.mjs')
           yield* fs.makeDirectory(home, { recursive: true })
           yield* fs.writeFileString(
             path.join(home, 'config.json'),
@@ -220,7 +220,7 @@ describe('bun dist/mao.mjs serve', () => {
             `threads.watch: Upserted <thread> (threads new, updatedAt ${createdAt})`,
             `threads.watch: Upserted <thread> (threads send, updatedAt ${afterFirst})`,
             '',
-            `# Bun ${bunVersion.value} boots dist/mao.mjs and serves the transport Node does: the bearer token accepted, an unknown`,
+            `# Bun ${bunVersion.value} boots dist/notre.mjs and serves the transport Node does: the bearer token accepted, an unknown`,
             '# one refused with 401, and a threads.watch woken by a write a second Bun process made. `<port>`, `<thread>`,',
             '# `<message>` and `<ms>` change every run; refresh with NOTRECODE_SCREENSHOTS=1 when Bun or the transport moves.',
           ]

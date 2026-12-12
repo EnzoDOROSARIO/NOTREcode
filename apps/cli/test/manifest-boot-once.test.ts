@@ -5,7 +5,7 @@ import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { runMainIn, scratch, type Scratch } from './harness.ts'
 
 /**
- * One boot per invocation: the runtime a stale manifest needs is the runtime the command runs on. `mao threads list` on a
+ * One boot per invocation: the runtime a stale manifest needs is the runtime the command runs on. `notre threads list` on a
  * fresh home resolved plugins twice from sources (2 643 ms + 11 ms), because the boot that wrote the manifest closed and
  * `threads list` booted its own. The boot now hands its kernel to the command (`SharedRuntime`) and closes when the
  * command ends.

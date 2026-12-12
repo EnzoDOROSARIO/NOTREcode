@@ -76,7 +76,7 @@ const kernelWith = (options: {
       version: '1.0.0',
       setup: Effect.succeed([
         subscriptionRoute({
-          // The shipped `agent-loop.agents` default, Vibe included: `mao accounts adopt` creates `vibe-default` there.
+          // The shipped `agent-loop.agents` default, Vibe included: `notre accounts adopt` creates `vibe-default` there.
           agents: { 'claude-code': 'claude', codex: 'codex', vibe: 'vibe' },
           list: Effect.succeed(options.accounts),
           // The CLI's own status command, as `accounts.status` runs it: the adopted Codex login is signed in, and a kind
@@ -124,14 +124,14 @@ describe('models.recommend with adopted subscriptions (dogfooding F7)', () => {
   it.effect('names the signed-in subscription agent as the cheapest usable route, checking a just-adopted login once', () =>
     Effect.gen(function* () {
       const checked: Array<string> = []
-      // What `mao setup --yes` adopted in the dogfooding walk: Codex and OpenCode, never checked; OpenCode has no runtime.
+      // What `notre setup --yes` adopted in the dogfooding walk: Codex and OpenCode, never checked; OpenCode has no runtime.
       const kernel = yield* kernelWith({ accounts: [view('codex-default', 'codex', null), view('opencode-default', 'opencode', null)], checked })
       const recommended = yield* kernel.invoke(modelsRecommend, {})
       assert.deepStrictEqual(recommended.agents, ['codex'])
       assert.isTrue(recommended.usable, 'an adopted, signed-in subscription answers, so setup may call itself complete')
       assert.isNull(recommended.recommended, 'no API model: a live install offers no offline demo')
       assert.include(recommended.reason, 'your codex subscription runs turns through its official CLI as agent codex')
-      assert.include(recommended.reason, '`mao config set agent-loop.defaultAgent codex`')
+      assert.include(recommended.reason, '`notre config set agent-loop.defaultAgent codex`')
       assert.deepStrictEqual(checked, ['codex-default'], 'only kinds with a runtime are checked')
     }),
   )
@@ -162,7 +162,7 @@ describe('models.recommend with adopted subscriptions (dogfooding F7)', () => {
 
   it.effect('offers a Mistral Vibe login whose CLI cannot be asked, and names it as the runtime to turn on first', () =>
     Effect.gen(function* () {
-      // The Linux first run: the only login on the machine is Vibe, and `mao accounts status vibe-default` can only
+      // The Linux first run: the only login on the machine is Vibe, and `notre accounts status vibe-default` can only
       // answer `unknown` (the driver has no status command), so keeping only `authenticated` dropped the one account
       // there was and the fresh machine was told nothing could answer.
       const unchecked: Array<string> = []
@@ -171,7 +171,7 @@ describe('models.recommend with adopted subscriptions (dogfooding F7)', () => {
       assert.deepStrictEqual([missing.agents, missing.runtimesMissing], [[], ['vibe']])
       assert.isFalse(missing.usable, 'a login whose runtime is off cannot answer yet')
       assert.include(missing.reason, 'your vibe subscription is not a model')
-      assert.include(missing.reason, '`mao plugins enable agent-runtimes`')
+      assert.include(missing.reason, '`notre plugins enable agent-runtimes`')
       assert.deepStrictEqual(unchecked, [], 'a kind with no status command is not asked: the answer is always `unknown`')
 
       const loadedChecked: Array<string> = []
@@ -181,7 +181,7 @@ describe('models.recommend with adopted subscriptions (dogfooding F7)', () => {
       assert.isTrue(offered.usable, 'the vibe runtime answers, though no API model does')
       assert.isNull(offered.recommended, 'Vibe stays an agent, never an API model')
       assert.include(offered.reason, 'your vibe subscription runs turns through its official CLI as agent vibe')
-      assert.include(offered.reason, '`mao config set agent-loop.defaultAgent vibe`')
+      assert.include(offered.reason, '`notre config set agent-loop.defaultAgent vibe`')
       assert.deepStrictEqual(loadedChecked, [])
     }),
   )
@@ -219,13 +219,13 @@ describe('models.recommend with adopted subscriptions (dogfooding F7)', () => {
 
   it.effect('names a signed-in subscription whose runtime is not loaded, so setup turns the runtimes on first', () =>
     Effect.gen(function* () {
-      // `claude-code` has no runtime in this harness, like the CLI before `mao plugins enable agent-runtimes`.
+      // `claude-code` has no runtime in this harness, like the CLI before `notre plugins enable agent-runtimes`.
       const kernel = yield* kernelWith({ accounts: [view('claude-default', 'claude', 'authenticated')] })
       const recommended = yield* kernel.invoke(modelsRecommend, {})
       assert.deepStrictEqual([recommended.agents, recommended.runtimesMissing], [[], ['claude-code']])
       assert.isFalse(recommended.usable, 'a login whose runtime is off cannot answer yet')
       assert.include(recommended.reason, 'your claude subscription is not a model')
-      assert.include(recommended.reason, '`mao plugins enable agent-runtimes`')
+      assert.include(recommended.reason, '`notre plugins enable agent-runtimes`')
     }),
   )
 })

@@ -1,7 +1,7 @@
 /**
  * `installation.backup` on a home of hundreds of MB: what it costs, and whether the restored home is byte-equal.
  *
- *   node bench/backup/run.ts [--phase all|generate|backup|restore] [--mb 500] [--root /tmp/mao-backup-bench]
+ *   node bench/backup/run.ts [--phase all|generate|backup|restore] [--mb 500] [--root /tmp/notre-backup-bench]
  *
  * The archive is built whole in memory — every included file is read into one `Uint8Array`, tarred and gzipped into a
  * second one — so `installation.backup` on a 500 MB home is the case that decides its peak RSS. This generates such a
@@ -218,7 +218,7 @@ const program = Effect.gen(function* () {
   const args = yield* (yield* Stdio.Stdio).args
   const phase = flag(args, '--phase') ?? 'all'
   const mb = Number(flag(args, '--mb') ?? 500)
-  const root = flag(args, '--root') ?? '/tmp/mao-backup-bench'
+  const root = flag(args, '--root') ?? '/tmp/notre-backup-bench'
   const home = `${root}/home`
   const fresh = `${root}/fresh`
   const archive = `${root}/archive/maocode-backup.tar.gz`

@@ -119,7 +119,7 @@ const exposureEntries = [
         { label: 'SCOPE', value: '{scope.kind}' },
         { label: 'UPDATED', value: '{updatedAt|time}' },
       ],
-      empty: 'No spaces yet; create one with `mao spaces create <title> --scope thread --ref <thread>`.',
+      empty: 'No spaces yet; create one with `notre spaces create <title> --scope thread --ref <thread>`.',
     },
   },
   {
@@ -210,7 +210,7 @@ const exposureEntries = [
         { label: 'PAGE', value: '{page.path}' },
         { label: 'SNIPPET', value: '{snippet}' },
       ],
-      empty: 'no page matches; search with another word, or read the tree with `mao spaces get <space>`.',
+      empty: 'no page matches; search with another word, or read the tree with `notre spaces get <space>`.',
     },
   },
   {
@@ -240,14 +240,14 @@ const exposureEntries = [
         { label: 'MODE', value: '{mode}' },
         { label: 'PINNED BY', value: '{pinnedBy}' },
       ],
-      empty: 'the thread pins no page; pin one with `mao spaces pin <thread> <page>`.',
+      empty: 'the thread pins no page; pin one with `notre spaces pin <thread> <page>`.',
     },
   },
   { _tag: 'Tool', operation: spacesLink.id, title: 'Link a page to a thread', cli: { positional: ['page', 'thread'], capabilities: [] } },
   {
     _tag: 'Internal',
     operation: spacesWatch.id,
-    reason: 'subscription: the space panel and `mao spaces watch` follow it; spaces.get returns the same tree once',
+    reason: 'subscription: the space panel and `notre spaces watch` follow it; spaces.get returns the same tree once',
   },
   {
     _tag: 'Internal',
@@ -293,7 +293,7 @@ const requireDrafts: Effect.Effect<void, SpacesDependencyMissing, Kernel> = Effe
   return yield* Effect.fail(
     new SpacesDependencyMissing({
       plugin: 'drafts',
-      hint: 'run `mao plugins enable drafts`: a page body is a drafts document, so spaces cannot create or edit one without that plugin',
+      hint: 'run `notre plugins enable drafts`: a page body is a drafts document, so spaces cannot create or edit one without that plugin',
     }),
   )
 }).pipe(Effect.asVoid)
@@ -309,7 +309,7 @@ const requireArtifacts: Effect.Effect<void, SpacesDependencyMissing, Kernel> = E
   return yield* Effect.fail(
     new SpacesDependencyMissing({
       plugin: 'artifacts',
-      hint: 'run `mao plugins enable artifacts`: a page stores its images, videos and files as artifacts, so spaces cannot keep or release media without that plugin',
+      hint: 'run `notre plugins enable artifacts`: a page stores its images, videos and files as artifacts, so spaces cannot keep or release media without that plugin',
     }),
   )
 }).pipe(Effect.asVoid)

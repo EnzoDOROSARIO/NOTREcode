@@ -198,7 +198,7 @@ const detected = (logins: ReadonlyArray<DetectedLogin>) => {
 const found = [detected([adoptable]), { operation: 'accounts.list', reply: ok(accounts.slice(0, 1)) }]
 
 const refusal =
-  'no grant on this machine covers web-dev: it can neither read nor update the CLIs here. — Its owner grants it here: `mao harness grant --recipient web-dev --yes` on this machine, then retry.'
+  'no grant on this machine covers web-dev: it can neither read nor update the CLIs here. — Its owner grants it here: `notre harness grant --recipient web-dev --yes` on this machine, then retry.'
 
 export default defineScenes({
   plugin: 'ai-accounts',

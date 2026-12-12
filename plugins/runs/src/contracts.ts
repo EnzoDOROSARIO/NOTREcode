@@ -20,7 +20,7 @@ export class RunNotFound extends Schema.TaggedError<RunNotFound>()('RunNotFound'
   runId: Schema.String,
   message: Schema.String,
   hint: Schema.String.pipe(
-    Schema.withConstructorDefault(Effect.succeed('Run `mao runs list` and pass the id it prints (a unique prefix of at least 8 characters works too).')),
+    Schema.withConstructorDefault(Effect.succeed('Run `notre runs list` and pass the id it prints (a unique prefix of at least 8 characters works too).')),
   ),
 }) {}
 
@@ -39,7 +39,7 @@ export class RunStateConflict extends Schema.TaggedError<RunStateConflict>()('Ru
   state: RunState,
   message: Schema.String,
   hint: Schema.String.pipe(
-    Schema.withConstructorDefault(Effect.succeed('Read the run with `mao runs show <id>` and send a request its current state accepts.')),
+    Schema.withConstructorDefault(Effect.succeed('Read the run with `notre runs show <id>` and send a request its current state accepts.')),
   ),
 }) {}
 
@@ -67,7 +67,7 @@ export class StaleEpoch extends Schema.TaggedError<StaleEpoch>()('StaleEpoch', {
 export class RunBodyFailed extends Schema.TaggedError<RunBodyFailed>()('RunBodyFailed', {
   message: Schema.String,
   hint: Schema.String.pipe(
-    Schema.withConstructorDefault(Effect.succeed('Read the reason with `mao runs show <id>`, fix the cause, then retry it with `mao runs retry <id>`.')),
+    Schema.withConstructorDefault(Effect.succeed('Read the reason with `notre runs show <id>`, fix the cause, then retry it with `notre runs retry <id>`.')),
   ),
 }) {}
 
@@ -131,7 +131,7 @@ export class ApprovalChanged extends Schema.TaggedError<ApprovalChanged>()('Appr
   approval: Schema.String,
   message: Schema.String,
   hint: Schema.String.pipe(
-    Schema.withConstructorDefault(Effect.succeed('Changed, review again: read the call with `mao runs get <id>` (or on the card) and approve it once more.')),
+    Schema.withConstructorDefault(Effect.succeed('Changed, review again: read the call with `notre runs get <id>` (or on the card) and approve it once more.')),
   ),
 }) {}
 
@@ -484,7 +484,7 @@ export const runsRecover = defineOperation({
   id: 'runs.recover',
   kind: 'mutation',
   description:
-    "Resumes every run left queued or running by a crash or restart; the runtime calls it at boot. Bounded: each restart counts against the run's `maxRedrives` (default 3), and a run past it is failed with `runs.get`'s reason naming `mao runs retry`, instead of being redriven forever. In a runtime scoped to a project it resumes only that project's runs: a run from before runs recorded their project follows its thread's project, and one whose thread belongs elsewhere stays parked (reported, with the reason). Drifted runs are reported, not re-pinned: resume them with runs.resume. Runs only when the user asked.",
+    "Resumes every run left queued or running by a crash or restart; the runtime calls it at boot. Bounded: each restart counts against the run's `maxRedrives` (default 3), and a run past it is failed with `runs.get`'s reason naming `notre runs retry`, instead of being redriven forever. In a runtime scoped to a project it resumes only that project's runs: a run from before runs recorded their project follows its thread's project, and one whose thread belongs elsewhere stays parked (reported, with the reason). Drifted runs are reported, not re-pinned: resume them with runs.resume. Runs only when the user asked.",
   input: Schema.Struct({ concurrency: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 }))) }),
   output: RecoveryReport,
   error: RunError,
@@ -1058,7 +1058,7 @@ export const elsewherePlaces = (report: ElsewhereReport): ReadonlyArray<Elsewher
       kind: 'server',
       id: `server:${server.name}`,
       label: server.name,
-      detail: 'paired server · mao servers list',
+      detail: 'paired server · notre servers list',
       state: 'unknown',
       hint: null,
       thread: null,
@@ -1068,7 +1068,7 @@ export const elsewherePlaces = (report: ElsewhereReport): ReadonlyArray<Elsewher
       kind: 'machine',
       id: `machine:${machine.peerId}`,
       label: machine.peerId,
-      detail: `${machine.kind} · ${machine.machineId} · mao harness peers`,
+      detail: `${machine.kind} · ${machine.machineId} · notre harness peers`,
       state: 'unknown',
       hint: null,
       thread: null,
@@ -1088,7 +1088,7 @@ export const elsewherePlaces = (report: ElsewhereReport): ReadonlyArray<Elsewher
       kind: 'worker',
       id: `worker:${worker.id}`,
       label: worker.id,
-      detail: `${worker.slots} ${worker.slots === 1 ? 'slot' : 'slots'}, ${worker.outstanding} outstanding${worker.draining ? ', draining' : ''} · mao fleet workers`,
+      detail: `${worker.slots} ${worker.slots === 1 ? 'slot' : 'slots'}, ${worker.outstanding} outstanding${worker.draining ? ', draining' : ''} · notre fleet workers`,
       state: worker.outstanding > 0 ? 'running' : 'idle',
       hint: null,
       thread: null,
@@ -1146,7 +1146,7 @@ export const runsBody = defineOperation({
 })
 
 /**
- * The runs operations a CLI or an agent may call, in one list: what `mao ops list` shows for this plugin. The run engine's
+ * The runs operations a CLI or an agent may call, in one list: what `notre ops list` shows for this plugin. The run engine's
  * internal operations (`runs.driving`, `runs.compensate`, `runs.replay`, …) stay out of it.
  */
 export const operations = [

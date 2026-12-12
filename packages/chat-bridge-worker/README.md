@@ -47,14 +47,14 @@ Credentials: Alchemy's Cloudflare login (`pnpm exec alchemy login`, an OAuth pro
 machine) or `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` (Workers Scripts edit) in CI. The Worker's three secrets
 come from the environment at deploy time and are bound as `secret_text`:
 
-1. `DISCORD_BOT_TOKEN` — the bot token mao-live uses, `secret:DISCORD_BOT_TOKEN`.
+1. `DISCORD_BOT_TOKEN` — the bot token notre-live uses, `secret:DISCORD_BOT_TOKEN`.
 2. `DISCORD_PUBLIC_KEY` and `DISCORD_APPLICATION_ID` — read from Discord with the bot token (`GET /applications/@me`,
    `verify_key` and `id`); neither is secret, the key is bound as one anyway.
 3. `RELAY_TOKEN` — `secret:CHAT_BRIDGE_RELAY_TOKEN`, a random value (`openssl rand -hex 32`) stored with
-   `mao secrets set CHAT_BRIDGE_RELAY_TOKEN` on this Mac and on mao-live (stdin or the masked prompt), which is what
+   `notre secrets set CHAT_BRIDGE_RELAY_TOKEN` on this Mac and on notre-live (stdin or the masked prompt), which is what
    `chat-bridge.relayToken` reads.
 
-On macOS, where `mao secrets` keeps both in the keychain (service `maocode`), from `packages/chat-bridge-worker`:
+On macOS, where `notre secrets` keeps both in the keychain (service `maocode`), from `packages/chat-bridge-worker`:
 
 ```sh
 export DISCORD_BOT_TOKEN="$(security find-generic-password -s maocode -a DISCORD_BOT_TOKEN -w)"
@@ -71,11 +71,11 @@ Check it:
 
 1. `curl https://maocode-chat-bridge.astahmer.workers.dev/health` → `{"ok":true}`.
 2. `curl -H "Authorization: Bearer $RELAY_TOKEN" https://maocode-chat-bridge.astahmer.workers.dev/relay/status` →
-   `configured.botToken: true`, `applicationId: true`, no places, `servers: 0` until mao-live dials it.
+   `configured.botToken: true`, `applicationId: true`, no places, `servers: 0` until notre-live dials it.
 3. Discord accepts the endpoint: `PATCH /applications/@me` with
    `{"interactions_endpoint_url": "<url>/discord/interactions"}` answers 200 only after the Worker answered Discord's
    signed PING with a PONG (checked 2026-12-06, then cleared again: see the switch below for why).
-4. The slash commands are guild commands mao-live registers itself when it connects
+4. The slash commands are guild commands notre-live registers itself when it connects
    (`GET /applications/<id>/guilds/<guild>/commands` lists `/model`, `/effort`, `/profile`); the deploy does not touch
    them.
 
@@ -86,18 +86,18 @@ and rows written per day against the table linked above.
 
 Remove it: clear the Interactions Endpoint URL (below), then `pnpm exec alchemy destroy --stage prod --yes alchemy.run.ts`.
 
-## Switch mao-live to the relay (the owner)
+## Switch notre-live to the relay (the owner)
 
 `chat-bridge.transport` picks how a maocode server hears Discord: `gateway` (default) holds Discord's Gateway itself,
 `relay` dials out to this Worker. Posting, thread creation, history catch-up and the single-listener lock still use
-Discord's REST API from mao-live with `secret:DISCORD_BOT_TOKEN`, so keep that token there. While the Interactions
+Discord's REST API from notre-live with `secret:DISCORD_BOT_TOKEN`, so keep that token there. While the Interactions
 Endpoint URL is set, Discord sends slash commands only to the Worker, never over the Gateway: that is why the URL is
-empty until mao-live is on the relay. `CHAT_BRIDGE_RELAY_TOKEN` is already stored on mao-live (2026-12-06). On mao-live
+empty until notre-live is on the relay. `CHAT_BRIDGE_RELAY_TOKEN` is already stored on notre-live (2026-12-06). On notre-live
 (`ssh cachyos`, `cd ~/.notrecode`, `NOTRECODE_HOME=~/.notrecode`):
 
-1. `mao config set chat-bridge.relayUrl https://maocode-chat-bridge.astahmer.workers.dev`
-2. `mao config set chat-bridge.transport relay`, then `systemctl --user restart maocode-serve`.
-3. `mao chat-bridge status` → `discord: ready`. `curl -H "Authorization: Bearer $RELAY_TOKEN" <worker>/relay/status`
+1. `notre config set chat-bridge.relayUrl https://maocode-chat-bridge.astahmer.workers.dev`
+2. `notre config set chat-bridge.transport relay`, then `systemctl --user restart maocode-serve`.
+3. `notre chat-bridge status` → `discord: ready`. `curl -H "Authorization: Bearer $RELAY_TOKEN" <worker>/relay/status`
    → `servers: 1`, and `places` lists the configured channel, every mirrored thread and every added channel.
 4. Set the Interactions Endpoint URL, from this Mac (Discord sends a signed PING and saves only on the Worker's PONG):
 
@@ -115,17 +115,17 @@ empty until mao-live is on the relay. `CHAT_BRIDGE_RELAY_TOKEN` is already store
    long silence); `/model` answers at once.
 
 What changes: only one server consumes the relay, through the same lock message as the Gateway listener (a second
-server, in either transport, reports `standby` and `mao chat-bridge takeover` moves it). The server dials
+server, in either transport, reports `standby` and `notre chat-bridge takeover` moves it). The server dials
 `wss://<worker>/relay/socket`; when that socket cannot get through (a proxy refusing WebSockets) it pulls
 `GET /relay/events` every 2 s and tries the socket again every 5 minutes. Each event is acked only after maocode handled
 it, so a restart replays what was not. A wrong relay token stops the listener with `refused` and the repair in
-`mao chat-bridge status`. A mirror removed while the server runs is still read until the next reconnect or new mirror.
+`notre chat-bridge status`. A mirror removed while the server runs is still read until the next reconnect or new mirror.
 
 Roll back, in this order:
 
 1. Clear the endpoint, so slash commands go back to the Gateway: the `curl -X PATCH` above with
    `-d '{"interactions_endpoint_url":null}'`.
-2. On mao-live: `mao config set chat-bridge.transport gateway`, then `systemctl --user restart maocode-serve`.
+2. On notre-live: `notre config set chat-bridge.transport gateway`, then `systemctl --user restart maocode-serve`.
 
 Tuning: `POLL_ACTIVE_MS` (≥ 1000; 1000 is affordable on the $5 plan), `POLL_IDLE_MS`, `POLL_ACTIVE_WINDOW_MS` are read
 from the environment at deploy time (defaults 2000, 60000, 300000); `POLL_MAX_PER_TICK` (≤ 45; Workers Free allows 50

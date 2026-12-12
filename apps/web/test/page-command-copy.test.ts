@@ -55,7 +55,7 @@ describe('a Copy page command', () => {
       yield* Effect.promise(() => navigator.clipboard.writeText('kept'))
       const kernel = yield* makeKernel([serving(null)])
       const answer = yield* PaletteTools.answer(client(kernel), { _tag: 'Operation', operation: where.id, input: {}, copy: 'server.url' })
-      assert.deepStrictEqual(answer, { _tag: 'Failed', message: 'fixture.where answered no server.url to copy: run `mao fixture where` to see why.' })
+      assert.deepStrictEqual(answer, { _tag: 'Failed', message: 'fixture.where answered no server.url to copy: run `notre fixture where` to see why.' })
       assert.strictEqual(yield* Effect.promise(() => navigator.clipboard.readText()), 'kept')
     }),
   )

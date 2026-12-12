@@ -96,8 +96,8 @@ describe('a spent default route names the account that already answers (QA 2026-
         assert.match(refused.message, /no claude account can run claude-code: claude-a \(quota exhausted/)
         // And now the working route, with both ways to use it.
         assert.include(refused.hint, 'Codex is signed in')
-        assert.include(refused.hint, '`mao chat --agent codex …`')
-        assert.include(refused.hint, '`mao config set agent-loop.defaultAgent codex`')
+        assert.include(refused.hint, '`notre chat --agent codex …`')
+        assert.include(refused.hint, '`notre config set agent-loop.defaultAgent codex`')
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
   )

@@ -6,12 +6,12 @@ Run small deterministic tasks under several agent configurations (model, agent p
 
 ## Use cases
 
-1. **Prove the pipeline for free**: `mao evals run --configs '[{"label":"executor","preset":"executor"}]' --dry --budget-micros 1 --accept-total-micros 0` replays scripted transcripts at zero tokens.
-2. **See the cost first**: `mao evals estimate --configs '[{"label":"flash","model":"opencode-go/deepseek-v4.1-flash"}]' --budget-micros 200000` prints one estimate per run and the total.
-3. **Compare configurations**: run the same tasks with and without a preset, or on two models, then read `mao evals results`.
+1. **Prove the pipeline for free**: `notre evals run --configs '[{"label":"executor","preset":"executor"}]' --dry --budget-micros 1 --accept-total-micros 0` replays scripted transcripts at zero tokens.
+2. **See the cost first**: `notre evals estimate --configs '[{"label":"flash","model":"opencode-go/deepseek-v4.1-flash"}]' --budget-micros 200000` prints one estimate per run and the total.
+3. **Compare configurations**: run the same tasks with and without a preset, or on two models, then read `notre evals results`.
 
 ## Key settings
 
 1. `evals.tasks`: replaces the task set.
-2. `evals.cli`: how a run starts NOTREcode in its scratch home (default `mao` on PATH).
+2. `evals.cli`: how a run starts NOTREcode in its scratch home (default `notre` on PATH).
 3. `evals.scratchRoot`: where runs make their scratch directories (default the system temporary directory).

@@ -96,7 +96,7 @@ export const dshLivePlugin = (options: SessionsSettings = {}, timing: DshLiveTim
     setup: Effect.gen(function* () {
       const settings = yield* Schema.decodeUnknownEffect(SessionsSettings)(options)
       if (settings.dshLive !== true) {
-        const off = new DshLiveDisabled({ hint: 'Turn it on with `mao config set sessions.dshLive true`.' })
+        const off = new DshLiveDisabled({ hint: 'Turn it on with `notre config set sessions.dshLive true`.' })
         return [
           contribute(sessionsDshList).impl({ name: 'off', strength: 'default', run: () => Effect.fail(off) }),
           contribute(sessionsDshGet).impl({ name: 'off', strength: 'default', run: () => Effect.fail(off) }),
@@ -396,7 +396,7 @@ export const dshLivePlugin = (options: SessionsSettings = {}, timing: DshLiveTim
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              const notFound = new SessionNotFound({ id: input.thread, hint: 'List DSH sessions with `mao sessions dsh-list`.' })
+              const notFound = new SessionNotFound({ id: input.thread, hint: 'List DSH sessions with `notre sessions dsh-list`.' })
               const session = sessionOf(input.thread)
               if (Option.isNone(session)) return yield* notFound
               const row = yield* summaryOf(session.value)

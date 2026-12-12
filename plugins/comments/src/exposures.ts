@@ -15,9 +15,9 @@ const comments = {
 
 const one = { _tag: 'Text', lines: ['{id|head:8}\t{anchor.id|head:8}\t{text|firstLine|head:60}'] } as const
 
-const threadArgument = [{ field: 'thread', env: 'MAO_THREAD_ID' }]
+const threadArgument = [{ field: 'thread', env: 'NOTRE_THREAD_ID' }]
 
-/** The comments on every channel: agent tools, MCP tools, `mao comments list|add|resolve` and the web palette. */
+/** The comments on every channel: agent tools, MCP tools, `notre comments list|add|resolve` and the web palette. */
 export const exposures = whenLoaded(
   exposeTools({
     name: 'comments',

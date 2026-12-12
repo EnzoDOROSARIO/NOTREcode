@@ -76,15 +76,15 @@ latin variable woff2, Geist preloaded, `font-display: optional` so the text neve
 [docs/research/base-controls-2026-12-06.md](../../docs/research/base-controls-2026-12-06.md)). Other scripts fall back to
 the system face. Form controls inherit the page's face (preset globals), never the browser's 13.33 px system font.
 
-| Token (`--mao-text-*`) | Size | Use                                              |
-| ---------------------- | ---- | ------------------------------------------------ |
-| `3xs`                  | 11   | tiny meta in dense rows (never body)             |
-| `2xs`, `xs`            | 12   | meta, counts, kbd, badges                        |
-| `sm`                   | 13   | secondary text, tool rows, settings descriptions |
-| `md`                   | 13   | controls, sidebar rows, card titles (DSH's UI)   |
-| `base`                 | 14   | chat prose, body (DSH's prose)                   |
-| `lg`                   | 18   | view titles in sheets                            |
-| `xl`                   | 22   | empty-state and onboarding titles                |
+| Token (`--notre-text-*`) | Size | Use                                              |
+| ------------------------ | ---- | ------------------------------------------------ |
+| `3xs`                    | 11   | tiny meta in dense rows (never body)             |
+| `2xs`, `xs`              | 12   | meta, counts, kbd, badges                        |
+| `sm`                     | 13   | secondary text, tool rows, settings descriptions |
+| `md`                     | 13   | controls, sidebar rows, card titles (DSH's UI)   |
+| `base`                   | 14   | chat prose, body (DSH's prose)                   |
+| `lg`                     | 18   | view titles in sheets                            |
+| `xl`                     | 22   | empty-state and onboarding titles                |
 
 Line heights `none 1`, `snug 1.35` (titles), `tight 1.5` (rows), `code 1.55`, `base 1.6` (prose). Tracking
 `normal` everywhere under 16 px; `display -0.02em` only from 22 px. Numbers that change use `tabular-nums`.
@@ -119,7 +119,7 @@ would overlap the title. On the pane rule it reads as the phone does: 12 px inse
 
 ## Color
 
-Semantic tokens only (`--mao-color-*`). Light is the base; dark follows `prefers-color-scheme` until the user picks a
+Semantic tokens only (`--notre-color-*`). Light is the base; dark follows `prefers-color-scheme` until the user picks a
 scheme (`data-scheme` on `<html>`), and a built-in theme (`data-theme`: `warm`, `contrast`) repaints the same tokens in
 both schemes. The table is the default theme (DSH's tones, `--dshx-tone-N` as sRGB); the others are in "Themes".
 
@@ -188,16 +188,16 @@ dialog), `control` (none: a bordered control at rest has no shadow). On dark eac
 
 ## Motion
 
-| Token                     | Value                           | Use                                     |
-| ------------------------- | ------------------------------- | --------------------------------------- |
-| `--mao-duration-fast`     | 120 ms                          | hover, press, toggles                   |
-| `--mao-duration-base`     | 160 ms                          | popovers, tooltips, menu from a pointer |
-| `--mao-duration-moderate` | 200 ms                          | tab indicator, chevrons                 |
-| `--mao-duration-slow`     | 280 ms                          | drawer, sheets                          |
-| `--mao-ease-out`          | cubic-bezier(0.23, 1, 0.32, 1)  | everything entering                     |
-| `--mao-ease-in-out`       | cubic-bezier(0.77, 0, 0.175, 1) | on-screen movement                      |
-| `--mao-ease-drawer`       | cubic-bezier(0.32, 0.72, 0, 1)  | drawer, sheets                          |
-| `--mao-ease-hover`        | ease                            | color changes                           |
+| Token                       | Value                           | Use                                     |
+| --------------------------- | ------------------------------- | --------------------------------------- |
+| `--notre-duration-fast`     | 120 ms                          | hover, press, toggles                   |
+| `--notre-duration-base`     | 160 ms                          | popovers, tooltips, menu from a pointer |
+| `--notre-duration-moderate` | 200 ms                          | tab indicator, chevrons                 |
+| `--notre-duration-slow`     | 280 ms                          | drawer, sheets                          |
+| `--notre-ease-out`          | cubic-bezier(0.23, 1, 0.32, 1)  | everything entering                     |
+| `--notre-ease-in-out`       | cubic-bezier(0.77, 0, 0.175, 1) | on-screen movement                      |
+| `--notre-ease-drawer`       | cubic-bezier(0.32, 0.72, 0, 1)  | drawer, sheets                          |
+| `--notre-ease-hover`        | ease                            | color changes                           |
 
 1. Transition named properties only (`background-color, color, border-color, transform, opacity`); never `all`,
    never width/height/top/left.

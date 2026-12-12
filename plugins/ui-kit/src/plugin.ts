@@ -16,7 +16,7 @@ export const uiKitPlugin = () =>
     version: '0.1.0',
     operations: [...kitOperations],
     setup: Effect.succeed([
-      // The one query joins the tool list once the entry is on, as its built-in entry says: `mao kit catalog`.
+      // The one query joins the tool list once the entry is on, as its built-in entry says: `notre kit catalog`.
       whenLoaded(
         exposeTools({
           name: 'ui-kit',

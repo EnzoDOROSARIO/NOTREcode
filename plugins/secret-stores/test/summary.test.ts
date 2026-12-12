@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { secretStoreSummary } from '../src/plugin.ts'
 
 /**
- * `mao doctor`'s secrets line named the store twice on macOS: "new keys go to the macOS keychain (the macOS keychain
+ * `notre doctor`'s secrets line named the store twice on macOS: "new keys go to the macOS keychain (the macOS keychain
  * (service maocode-…))", because the probe's location already starts with the backend's own label.
  */
 describe('the doctor line naming where a new key goes', () => {

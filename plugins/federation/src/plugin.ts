@@ -126,7 +126,7 @@ const asThreadsFailure = (error: FederationStorageFailure) => new ThreadsStorage
 const requiresThreads = () =>
   new ThreadsStorageFailure({
     message: '@maocode/federation needs @maocode/threads in the same kernel to answer a local thread or message call',
-    hint: 'Load the threads plugin in this installation (`mao plugins enable threads`) and retry; nothing was changed.',
+    hint: 'Load the threads plugin in this installation (`notre plugins enable threads`) and retry; nothing was changed.',
   })
 
 /** The title of a cached row a feed listed: the feed stores a title, and a `threads.get` answer carries one too. */
@@ -156,7 +156,7 @@ export interface FederationOptions {
   readonly redaction?: RedactionSettings | undefined
   /**
    * Remote threads in `threads.list`: the threads another installation shared with the calling participant appear
-   * beside the local ones, marked by their owner-keyed `mao://` id and with `project: null`.
+   * beside the local ones, marked by their owner-keyed `notre://` id and with `project: null`.
    */
   readonly remoteThreads?:
     | {
@@ -178,7 +178,7 @@ export interface FederationOptions {
 
 /**
  * Location transparency for threads: callers keep invoking `messages.*` with a thread id. A plain id stays local; an
- * owner-keyed `mao://…` id resolves to the current host, and only the host writes. The local `threads` writer stays the
+ * owner-keyed `notre://…` id resolves to the current host, and only the host writes. The local `threads` writer stays the
  * implementation for local work, so federation never re-implements storage.
  */
 export const makeFederationPlugin = (options: FederationOptions = {}) =>
@@ -354,7 +354,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
           if (parsed === undefined) {
             return yield* new ThreadNotFound({
               thread: resource,
-              hint: 'a federated call must name an owner-keyed resource id (mao://…/thread/…), not a local thread id',
+              hint: 'a federated call must name an owner-keyed resource id (notre://…/thread/…), not a local thread id',
             })
           }
           const known = yield* hostRecordOf(resource)
@@ -947,7 +947,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 return yield* new UnknownResource({
                   resource: input.resource,
                   reason: 'the resource id is malformed',
-                  hint: 'use an owner-keyed id of the form mao://<owner key>/thread/<thread id>',
+                  hint: 'use an owner-keyed id of the form notre://<owner key>/thread/<thread id>',
                 })
               }
               const thread = yield* ThreadsMirror.readThread({ sql, thread: parsed.thread })
@@ -1004,7 +1004,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                   unknownSettings: split.unknown,
                   redacted: shipped.redacted,
                   revokedCapabilities: revoked.length,
-                  hint: `Nothing moved yet. Call hosting.export again with confirm: true (mao hosting export … --yes) to move the thread.${unknownHint}${redactionHint}`,
+                  hint: `Nothing moved yet. Call hosting.export again with confirm: true (notre hosting export … --yes) to move the thread.${unknownHint}${redactionHint}`,
                 } satisfies ExportPreview
               const record: HostRecord = {
                 resource: input.resource,

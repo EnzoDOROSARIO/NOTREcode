@@ -235,7 +235,7 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
       new AgentNotFound({
         agent: id ?? defaultId,
         known,
-        hint: `Use one of ${known.join(', ')} (agents.list). External agents are not agent-loop agents: \`mao plugins enable agent-runtimes\` loads claude-code, codex, copilot, opencode and vibe. To add an agent to the loop itself, configure agent-loop.agents.`,
+        hint: `Use one of ${known.join(', ')} (agents.list). External agents are not agent-loop agents: \`notre plugins enable agent-runtimes\` loads claude-code, codex, copilot, opencode and vibe. To add an agent to the loop itself, configure agent-loop.agents.`,
       }),
     )
   }
@@ -248,8 +248,8 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
         agent: agent.id,
         hint:
           agent.id === defaultAgentId
-            ? `Run \`mao setup\` to connect a model, or \`mao config set agent-loop.defaultModel <provider/model>\` (\`mao models list\` shows the ids); a call may also pass model.`
-            : `Pick a model for @${agent.id} in the Agents panel, or \`mao agents save --agent.handle ${agent.id} --agent.model <provider/model>\` (\`mao models list\` shows the ids); a call may also pass model.`,
+            ? `Run \`notre setup\` to connect a model, or \`notre config set agent-loop.defaultModel <provider/model>\` (\`notre models list\` shows the ids); a call may also pass model.`
+            : `Pick a model for @${agent.id} in the Agents panel, or \`notre agents save --agent.handle ${agent.id} --agent.model <provider/model>\` (\`notre models list\` shows the ids); a call may also pass model.`,
       }),
     )
   }

@@ -1,10 +1,10 @@
 import type { Json } from './redaction.ts'
 
 /**
- * `mao://<owner>/thread/<thread>/run/<runId>`: a run the owner installation holds. The thread part is the resource whose
+ * `notre://<owner>/thread/<thread>/run/<runId>`: a run the owner installation holds. The thread part is the resource whose
  * grant authorizes the call, so routing a run needs no extra registry, and the id never collides with a local run id.
  */
-const remoteRunPattern = /^(mao:\/\/z[1-9A-HJ-NP-Za-km-z]+\/thread\/[A-Za-z0-9_-]+)\/run\/([^/\s]+)$/
+const remoteRunPattern = /^(notre:\/\/z[1-9A-HJ-NP-Za-km-z]+\/thread\/[A-Za-z0-9_-]+)\/run\/([^/\s]+)$/
 
 /** Payload fields of a run record: they name things inside one installation and are passed through as the host wrote them. */
 const opaqueKeys = new Set(['input', 'output', 'pin'])

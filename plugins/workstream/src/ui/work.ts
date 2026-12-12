@@ -565,7 +565,7 @@ const rowFrame = {
   _hover: { backgroundColor: 'bg-hover' },
   _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
   '&[data-caret="true"]': { backgroundColor: 'bg-hover' },
-  '&[aria-current="true"]': { backgroundColor: 'bg-active', $raw: { boxShadow: 'inset 2px 0 0 var(--mao-color-accent)' } },
+  '&[aria-current="true"]': { backgroundColor: 'bg-active', $raw: { boxShadow: 'inset 2px 0 0 var(--notre-color-accent)' } },
   // A narrow pane or a phone: the glyph, the title on one line, the rail; every row one height (council round 20).
   paneCompact: { height: '40px', paddingInlineStart: '12px', paddingInlineEnd: '12px' },
   phone: { height: '44px', minHeight: '44px', paddingInlineStart: '12px', paddingInlineEnd: '12px' },
@@ -962,7 +962,7 @@ const styles = {
     zIndex: 2,
     width: '24px',
     pointerEvents: 'none',
-    $raw: { backgroundImage: 'linear-gradient(to right, transparent, var(--mao-color-bg))' },
+    $raw: { backgroundImage: 'linear-gradient(to right, transparent, var(--notre-color-bg))' },
     // A phone's next lane is a peek: a wide, visible fade over it, so it reads as more board (council round 19).
     phone: { width: '56px' },
   }),

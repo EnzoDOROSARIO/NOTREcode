@@ -18,14 +18,14 @@ const unknownArtifactBase = (): string | null => null
 export const viewer = {
   participant: Option.none<string>(),
   /**
-   * This page came from `mao serve` (`<meta name="maocode-served">`), so it is a client of another machine's
+   * This page came from `notre serve` (`<meta name="maocode-served">`), so it is a client of another machine's
    * installation: the first-run checklist is that installation's own shell work, not the browser's.
    */
   served: false,
   /**
    * This page reached the installation from another machine: served, and its origin is not this machine's loopback
    * (`remoteView`). The first-run card is the host's own shell work, so the empty page names
-   * `mao setup` on the host instead of drawing it.
+   * `notre setup` on the host instead of drawing it.
    */
   remote: false,
   /**

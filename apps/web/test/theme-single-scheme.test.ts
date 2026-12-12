@@ -36,12 +36,12 @@ describe('A theme made for one scheme', () => {
       yield* paint({ mode: 'light', name: 'night-reef' })
       assert.strictEqual(root().dataset['scheme'], 'dark', 'a dark-only theme paints dark on a light page')
       assert.strictEqual(root().style.colorScheme, 'dark')
-      assert.isNotNull(document.getElementById('mao-theme-decoration'), 'and draws its picture')
+      assert.isNotNull(document.getElementById('notre-theme-decoration'), 'and draws its picture')
       assert.strictEqual(root().dataset['schemeMode'], 'light', 'the person’s mode is kept for the switch')
 
       yield* paint({ mode: 'dark', name: 'honu-lagoon' })
       assert.strictEqual(root().dataset['scheme'], 'light', 'a light-only theme paints light on a dark page')
-      assert.isNotNull(document.getElementById('mao-theme-decoration'))
+      assert.isNotNull(document.getElementById('notre-theme-decoration'))
 
       yield* paint({ mode: 'light', name: 'koi-pond' })
       assert.strictEqual(root().dataset['scheme'], 'light', 'a theme with both keeps the page’s mode')

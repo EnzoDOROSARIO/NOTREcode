@@ -552,7 +552,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           if (snapshot === undefined)
             return yield* new DiskFailure({
               message: 'nothing has been walked yet, so there is no preview to show',
-              hint: 'Run `mao disk scan`, or open the Storage panel once so the first walk starts.',
+              hint: 'Run `notre disk scan`, or open the Storage panel once so the first walk starts.',
             })
           return previewPrune({ ids, stores: snapshot.stores, scannedAt: snapshot.at, staleAfterMs: settings.staleAfterMs })
         })
@@ -564,7 +564,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
             return yield* new DiskReclaimRefused({
               reason: 'not-a-person',
               message: 'only a person can prune the shared store',
-              hint: 'Ask the person to run it: `mao disk reclaim --id <store> --yes`, or the Storage panel’s Reclaim button.',
+              hint: 'Ask the person to run it: `notre disk reclaim --id <store> --yes`, or the Storage panel’s Reclaim button.',
             })
           const receipt = yield* previewOf(input.ids).pipe(
             Effect.catch(error => Effect.fail(new DiskReclaimRefused({ reason: 'failed', message: error.message, hint: error.hint }))),
@@ -579,7 +579,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
             return yield* new DiskReclaimRefused({
               reason: 'not-found',
               message: 'nothing in the selection can be pruned',
-              hint: 'Preview a shared store the last walk measured: `mao disk` lists them.',
+              hint: 'Preview a shared store the last walk measured: `notre disk` lists them.',
             })
           const before = yield* volume().pipe(
             Effect.catch(error => Effect.fail(new DiskReclaimRefused({ reason: 'failed', message: error.message, hint: error.hint }))),
@@ -667,7 +667,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
             suggestion:
               fits || candidate === undefined
                 ? null
-                : `Reclaim “${candidate.title}” (${Math.max(1, Math.round(candidate.uniqueBytes / 1024 ** 2))} MB, ${candidate.state}) to make room; \`mao disk preview --id ${candidate.thread}\` shows the receipt.`,
+                : `Reclaim “${candidate.title}” (${Math.max(1, Math.round(candidate.uniqueBytes / 1024 ** 2))} MB, ${candidate.state}) to make room; \`notre disk preview --id ${candidate.thread}\` shows the receipt.`,
           }
         })
 
@@ -684,7 +684,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           if (Option.isNone(answer))
             return yield* new DiskFailure({
               message: 'the new root could not be saved',
-              hint: 'Load the config built-in (it serves `config.set`), or run `mao config set disk.roots <json>` with the roots you want.',
+              hint: 'Load the config built-in (it serves `config.set`), or run `notre config set disk.roots <json>` with the roots you want.',
             })
           yield* Ref.set(configuredRoots, next)
           return {

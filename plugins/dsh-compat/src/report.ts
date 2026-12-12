@@ -210,7 +210,7 @@ export const buildReport = (input: ReportInput): DshReport => {
       }.`
     if (state === 'failed' || state === 'waiting')
       return `${pkg.name} did not activate (${runner.error ?? state}); fix it in its workspace or port it with the migrate-dsh-plugin skill.`
-    if (importable) return `Import it: mao dsh import ${pkg.root}${profile === undefined ? '' : ` --profile ${profile.source}`}`
+    if (importable) return `Import it: notre dsh import ${pkg.root}${profile === undefined ? '' : ` --profile ${profile.source}`}`
     return `${pkg.name} loads, but registers nothing maocode serves (no tools or guards); nothing to import.`
   }
   const hint = hintOf()

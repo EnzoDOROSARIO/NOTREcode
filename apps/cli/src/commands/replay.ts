@@ -11,17 +11,17 @@ import { version } from '../version.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
- * `mao replay`: the two surfaces a person needs to keep and share what happened. `record` runs the real TUI with the
+ * `notre replay`: the two surfaces a person needs to keep and share what happened. `record` runs the real TUI with the
  * session written through `@maocode/tui`'s recorder — every call, answer, input and frame — so the file opens later
  * without this machine, this home or a kernel. `play` opens that file in the TUI player: the recorded frames drawn full
  * screen, with play/pause, step and jump, and no connection at all.
  *
  * A recording is scrubbed by the projectors in `apps/tui/src/replay/scene.ts`: an operation's declared fields are written,
  * everything else is dropped and named as a gap, and a value that is not plain JSON is a gap rather than a redacted
- * marker. A `.maoreplay` is a data artifact, never executable, and nothing here can reach a network.
+ * marker. A `.notrereplay` is a data artifact, never executable, and nothing here can reach a network.
  */
 
-/** The depth a bare `--color` or no flag resolves to: `NO_COLOR`, `COLORTERM` and `TERM`, read like `mao tui` does. */
+/** The depth a bare `--color` or no flag resolves to: `NO_COLOR`, `COLORTERM` and `TERM`, read like `notre tui` does. */
 const sourceColor: Effect.Effect<ColorDepth> = Effect.gen(function* () {
   const names = ['NO_COLOR', 'COLORTERM', 'TERM'] as const
   const values = yield* Effect.forEach(names, name =>
@@ -45,7 +45,7 @@ const homeOf = Effect.gen(function* () {
 })
 
 export interface ReplayRecordOptions {
-  /** The file to write; omitted writes `<home>/replays/<timestamp>.maoreplay`. */
+  /** The file to write; omitted writes `<home>/replays/<timestamp>.notrereplay`. */
   readonly out: string | undefined
   readonly color: string | undefined
   /** `--mouse` / `--no-mouse`; undefined keeps the TUI's default (on). */
@@ -56,7 +56,7 @@ export interface ReplayRecordOptions {
 const gapLine = (gap: { readonly operation: string; readonly field: string; readonly reason: string }) => `  gap ${gap.operation}.${gap.field}: ${gap.reason}`
 
 /**
- * `mao replay record`: the real TUI, recorded. The session ends where the person ends it, and the archive is written
+ * `notre replay record`: the real TUI, recorded. The session ends where the person ends it, and the archive is written
  * then — never mid-call, because the recorder waits for the loop to settle before it writes its footer.
  */
 export const record = (options: ReplayRecordOptions) =>
@@ -66,7 +66,7 @@ export const record = (options: ReplayRecordOptions) =>
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const color = yield* colorDepth(options.color)
-      const target = options.out ?? path.join(yield* homeOf, 'replays', `${new Date().toISOString().replace(/[:.]/gu, '-')}.maoreplay`)
+      const target = options.out ?? path.join(yield* homeOf, 'replays', `${new Date().toISOString().replace(/[:.]/gu, '-')}.notrereplay`)
       const file = path.resolve(target)
       yield* fs.makeDirectory(path.dirname(file), { recursive: true })
       const terminal = yield* Terminal.Terminal
@@ -76,7 +76,7 @@ export const record = (options: ReplayRecordOptions) =>
       const recording = yield* startTuiRecording({
         size,
         projectors: tuiReplayProjectors,
-        producer: { name: 'mao tui', revision: version },
+        producer: { name: 'notre tui', revision: version },
       })
       const participant = runtime.config.participant
       const connection = kernelConnection({ kernel, participant, invocation: () => localInvocation({ participant, project }) })
@@ -96,7 +96,7 @@ export const record = (options: ReplayRecordOptions) =>
       if (outcome.kind !== 'written')
         return yield* cliErrors.failure(
           `the recording could not be written: ${outcome.error.message}`,
-          'Nothing was written. Run `mao replay record --out <file>` again and quit the TUI with q or ctrl+c.',
+          'Nothing was written. Run `notre replay record --out <file>` again and quit the TUI with q or ctrl+c.',
           'invalid_value',
         )
       yield* fs.writeFileString(file, outcome.bytes)
@@ -116,7 +116,7 @@ export interface ReplayPlayOptions {
 }
 
 /**
- * `mao replay play <file>`: the recording, not the machine. Every answer comes from the archive, so the frames are what
+ * `notre replay play <file>`: the recording, not the machine. Every answer comes from the archive, so the frames are what
  * the session drew, at the depth this terminal has; the player never opens a connection.
  */
 export const play = (options: ReplayPlayOptions) =>
@@ -129,14 +129,14 @@ export const play = (options: ReplayPlayOptions) =>
     if (!exists)
       return yield* cliErrors.failure(
         `${options.file} does not exist`,
-        'Record one with `mao replay record`, or ask for the `.maoreplay` a bug report attached.',
+        'Record one with `notre replay record`, or ask for the `.notrereplay` a bug report attached.',
         'not_found',
       )
     const archive = yield* fs
       .readFileString(file)
       .pipe(
         Effect.mapError(() =>
-          cliErrors.failure(`could not read ${options.file}`, 'Check the path and its permissions, then run `mao replay play` again.', 'not_found'),
+          cliErrors.failure(`could not read ${options.file}`, 'Check the path and its permissions, then run `notre replay play` again.', 'not_found'),
         ),
       )
     const color = yield* colorDepth(options.color)

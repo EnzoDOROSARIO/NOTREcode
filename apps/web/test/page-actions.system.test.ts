@@ -90,7 +90,7 @@ describe('page actions: the palette and WebMCP share one list', () => {
               yield* ok('page.layout.command', { command: 'splitRight', panel: fresh ?? '' })
               yield* ok('page.layout.activate', { panel: original ?? '' })
               yield* ok('page.thread.new')
-              yield* Effect.promise(() => page.locator('mao-composer-editor[placeholder^="Ask anything"]').nth(1).waitFor())
+              yield* Effect.promise(() => page.locator('notre-composer-editor[placeholder^="Ask anything"]').nth(1).waitFor())
               // Since chunk F the checklist is an Effect UI island: wait for its mount, then count what the two panels drew.
               yield* Effect.promise(() => page.locator('#onboarding-title').waitFor())
               assert.strictEqual(yield* Effect.promise(() => page.locator('#onboarding:not([hidden])').count()), 1, 'one checklist, in the focused one')

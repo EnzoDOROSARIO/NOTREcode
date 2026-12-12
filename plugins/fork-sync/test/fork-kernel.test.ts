@@ -18,7 +18,7 @@ describe('fork-sync through the kernel', () => {
       const kernel = yield* makeKernel([forkSyncPlugin({ checkout: '/nonexistent/maocode' })])
       const refused = yield* Effect.flip(kernel.invoke(forkSync, { confirm: true }).pipe(asAgent))
       assert.include(refused.message, 'only a person can sync the maocode fork')
-      assert.include(refused._tag === 'ForkSyncFailed' ? refused.hint : '', 'mao fork sync --yes')
+      assert.include(refused._tag === 'ForkSyncFailed' ? refused.hint : '', 'notre fork sync --yes')
       // A person gets past the guard: here the checkout is missing, which the engine says.
       const missing = yield* Effect.flip(kernel.invoke(forkSync, { confirm: true }))
       assert.include(missing.message, 'does not run from a checkout')

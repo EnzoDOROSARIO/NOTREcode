@@ -125,7 +125,7 @@ const keyedKinds: ReadonlySet<string> = new Set(['opencode-go', 'mistral', 'comm
 /** The alias a keyed row's key would live under in maocode's own secret store, from the variable DSH named. */
 const aliasOf = (row: DshAccountRow) => (row.keyVariable ?? `${row.kind}_API_KEY`).replace(/[^A-Za-z0-9_]/gu, '_').toUpperCase()
 
-const loginSteps = (account: string, kind: string) => `mao accounts add --id ${account} --kind ${kind}, then mao accounts login ${account}`
+const loginSteps = (account: string, kind: string) => `notre accounts add --id ${account} --kind ${kind}, then notre accounts login ${account}`
 
 /**
  * A keyed row binds `secret:<the variable DSH names>` when this installation resolves that name (maocode's own stores, or
@@ -139,11 +139,11 @@ const keyedPlacement = (row: DshAccountRow, account: string, knownSecrets: Reado
   if (knownSecrets.has(rowKey)) return { _tag: 'secret', kind: 'api', secret: `secret:${rowKey}`, provider: providerOf(row.kind) }
   const subscription =
     row.kind === 'opencode-go'
-      ? ` Or use the OpenCode Go subscription through its official CLI: mao accounts add --id ${account} --kind opencode, then mao accounts login ${account}.`
+      ? ` Or use the OpenCode Go subscription through its official CLI: notre accounts add --id ${account} --kind opencode, then notre accounts login ${account}.`
       : ''
   return stayed(
     `the ${row.kind} key DSH names (${row.keyVariable === null ? 'none' : `$${row.keyVariable}`}) is neither in maocode's secrets nor in the keys DSH saved`,
-    `Store it once: mao secrets set ${aliasOf(row)}, then re-run (or bind another alias: --secrets '{"${row.instanceId}":"secret:ALIAS"}').${subscription}`,
+    `Store it once: notre secrets set ${aliasOf(row)}, then re-run (or bind another alias: --secrets '{"${row.instanceId}":"secret:ALIAS"}').${subscription}`,
   )
 }
 
@@ -184,7 +184,7 @@ const placementFor = (row: DshAccountRow, account: string, knownSecrets: Readonl
         return { _tag: 'secret', kind: 'copilot', secret: `secret:${dshRowAlias(row.instanceId)}`, provider: null }
       return stayed(
         'DSH holds no Copilot sign-in for this row, and it names no Copilot CLI home to adopt',
-        `mao accounts add --id ${account} --kind copilot, then mao accounts login ${account} signs it in through the official CLI; or attach an existing COPILOT_HOME: --homes '{"${row.instanceId}":"/absolute/home"}'.`,
+        `notre accounts add --id ${account} --kind copilot, then notre accounts login ${account} signs it in through the official CLI; or attach an existing COPILOT_HOME: --homes '{"${row.instanceId}":"/absolute/home"}'.`,
       )
     default:
       return stayed(
@@ -222,7 +222,7 @@ const explicitFor = (options: {
       `${loginSteps(options.account, options.row.kind)} uses its official CLI.`,
     )
   const alias = bound.slice('secret:'.length)
-  if (!options.knownSecrets.has(alias)) return stayed(`the secret alias ${alias} is not set on this installation`, `mao secrets set ${alias}, then re-run.`)
+  if (!options.knownSecrets.has(alias)) return stayed(`the secret alias ${alias} is not set on this installation`, `notre secrets set ${alias}, then re-run.`)
   return { _tag: 'secret', kind: 'api', secret: bound, provider: providerOf(options.row.kind) }
 }
 
@@ -302,7 +302,7 @@ const importAccounts = Effect.fn('dsh accounts import')(function* (options: Impo
     Effect.mapError(() =>
       failed(
         'the accounts this installation holds could not be read',
-        'Enable the ai-accounts built-in (mao plugins enable ai-accounts), then re-run: it reserves the ids and homes an import must not overwrite.',
+        'Enable the ai-accounts built-in (notre plugins enable ai-accounts), then re-run: it reserves the ids and homes an import must not overwrite.',
       ),
     ),
   )
@@ -420,8 +420,8 @@ const importAccounts = Effect.fn('dsh accounts import')(function* (options: Impo
       attachable === 0
         ? 'No DSH row names a home or an existing secret maocode can attach. Each row above says what it needs and what to run; nothing was written.'
         : options.apply
-          ? `${counts.imported} account(s) imported from ${counts.rows} DSH row(s): \`mao accounts list\` shows them, \`mao accounts login <id>\` signs one in through its official CLI.`
-          : `${attachable} DSH row(s) can be attached (${counts.home} home(s), ${counts.secret} secret(s)); nothing was written. Re-run with \`mao accounts import-from dsh --apply\` to create them.`,
+          ? `${counts.imported} account(s) imported from ${counts.rows} DSH row(s): \`notre accounts list\` shows them, \`notre accounts login <id>\` signs one in through its official CLI.`
+          : `${attachable} DSH row(s) can be attached (${counts.home} home(s), ${counts.secret} secret(s)); nothing was written. Re-run with \`notre accounts import-from dsh --apply\` to create them.`,
   } satisfies ImportResult
 })
 
@@ -465,7 +465,7 @@ const place = (input: {
       return yield* done(
         conflicted(
           `an account named ${account} already exists here (a ${held.kind} account)`,
-          `Keep it, or \`mao accounts remove ${account} --confirm\` first: an import never overwrites an account.`,
+          `Keep it, or \`notre accounts remove ${account} --confirm\` first: an import never overwrites an account.`,
         ),
       )
     if (chosen._tag !== 'home') return yield* done(chosen)
@@ -522,7 +522,7 @@ const personOnly = Effect.gen(function* () {
 const refusedCaller = (participant: { readonly kind: string; readonly id: string }) =>
   failed(
     `only a person at this installation may import DSH accounts (${participant.kind} ${participant.id} asked)`,
-    'Run `mao accounts import-from dsh` yourself (add --apply to create the accounts), or press Import from DSH in Settings › AI accounts; an agent, a remote caller or a project config cannot read the DSH store or attach a CLI home.',
+    'Run `notre accounts import-from dsh` yourself (add --apply to create the accounts), or press Import from DSH in Settings › AI accounts; an agent, a remote caller or a project config cannot read the DSH store or attach a CLI home.',
   )
 
 /** One environment variable, as the process the runtime booted in sees it; absent is absent, never a failure. */
@@ -577,7 +577,7 @@ export const importFromDsh = Effect.fn('accounts import-from dsh')(function* (in
   })
 })
 
-/** `mao accounts import-from dsh [--apply]`, the agent tool, the MCP tool and the palette row: one declaration. */
+/** `notre accounts import-from dsh [--apply]`, the agent tool, the MCP tool and the palette row: one declaration. */
 export const importFromExposure: Exposure = {
   _tag: 'Tool',
   operation: accountsImportFrom.id,

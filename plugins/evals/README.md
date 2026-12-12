@@ -5,12 +5,12 @@ configurations (model, agent preset), each run isolated, cost-gated and recorded
 passes as often as Terra at a fifth of the cost" is a row in a table with a command behind it. Inspect AI's task / solver
 / scorer split on maocode's own CLI ([plan](../../plans/work/agent-profiles-and-evals.md) §5).
 
-**Off by default**: a real eval spends tokens, money and machine time. Turn it on with `mao plugins enable evals`.
+**Off by default**: a real eval spends tokens, money and machine time. Turn it on with `notre plugins enable evals`.
 
 | Operation        | Kind     | What it does                                                                                                                |
 | ---------------- | -------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `evals.tasks`    | query    | The task set (built in, then task files) with each task's source and content hash, and the files skipped with why.          |
-| `evals.new`      | mutation | Writes `<name>.eval.json` to edit: a task that runs dry at once (`mao evals new <name>`).                                   |
+| `evals.new`      | mutation | Writes `<name>.eval.json` to edit: a task that runs dry at once (`notre evals new <name>`).                                 |
 | `evals.estimate` | query    | One estimate per run (task × configuration × repeat), the total, and why `evals.run` would refuse the plan. Spends nothing. |
 | `evals.run`      | mutation | Runs the plan and stores one row per run: pass, detail, cost, tokens, time.                                                 |
 | `evals.results`  | query    | The stored table of one eval (default: the newest), with totals per configuration.                                          |
@@ -30,7 +30,7 @@ passes as often as Terra at a fifth of the cost" is a row in a table with a comm
 3. **Accepted total** (`acceptTotalMicros`, required): `evals.estimate` shows the total first; a plan estimated above
    what you accepted is refused. A model with no known price cannot be gated, so its real runs are refused.
 4. **Accounts by copy** (`accounts`): a real run signs in to a subscription with a copy of the official CLI's own
-   credential file, put in a private profile of the run and registered under the same id (`mao accounts add
+   credential file, put in a private profile of the run and registered under the same id (`notre accounts add
    --profile-dir`), then removed with the run. The file is copied as is, never read for a token (golden rule 7); when the
    CLI rotated it during the run (a refreshed OAuth token), the copy is written back so the original stays valid. Only
    the credential file is copied, so the CLI's own instructions, memory and sessions (`~/.codex/AGENTS.md`,
@@ -41,21 +41,21 @@ passes as often as Terra at a fifth of the cost" is a row in a table with a comm
 6. **Dry runs** (`dry: true`) replay each task's scripted transcript instead of a model: the whole pipeline (scratch home,
    budget, preset, turn, file check, usage, table) at zero tokens.
 
-A run starts `mao` in its scratch home three or four times: `budgets set`, `presets set` when the configuration names a
+A run starts `notre` in its scratch home three or four times: `budgets set`, `presets set` when the configuration names a
 preset, `-p <prompt> --output-format stream-json --yes`, and `usage.report` for the turn's thread.
 
 ## Configurations
 
 A configuration names a `model`, and may add a `preset`, an `agent` (`codex`, `opencode`, `claude-code`: the official CLI
-on the run's account copy, with full access inside the scratch workspace), a role `template` (`mao agents templates`:
-its brief opens the prompt, its preset applies unless `preset` is set) and `price`, the API-equivalent rate (µ$ per million input and output tokens) of a subscription model `mao models list`
+on the run's account copy, with full access inside the scratch workspace), a role `template` (`notre agents templates`:
+its brief opens the prompt, its preset applies unless `preset` is set) and `price`, the API-equivalent rate (µ$ per million input and output tokens) of a subscription model `notre models list`
 does not price, so its runs can be estimated and gated. The brief rides in the prompt because a CLI agent
 gets no maocode system prompt or tools (`agent-runtimes`); its preset therefore restricts only the native agent.
 
 `plugins` and `settings` change what each run's scratch home loads before the turn: `plugins: ["codemode"]` runs
-`mao plugins enable codemode`, `settings: { "codemode.toolMode": "codemode" }` runs `mao config set` per key. A setting
+`notre plugins enable codemode`, `settings: { "codemode.toolMode": "codemode" }` runs `notre config set` per key. A setting
 the home refuses fails that run with the key and the reason. Each row also counts the model's tool calls in the turn
-(`toolCalls`, the `tool_call` lines of `mao -p --output-format stream-json`); a `code.run` program's own calls count as
+(`toolCalls`, the `tool_call` lines of `notre -p --output-format stream-json`); a `code.run` program's own calls count as
 one. `subagents` counts the threads other than the turn's own that spent tokens in the run's home: the children its
 `agent.delegate` or `workflows.run` calls started, so a row says whether a configuration actually split the work.
 
@@ -78,8 +78,8 @@ checks and its scripted solution passes them.
 ## Task files
 
 A task is a data file, `<name>.eval.json`, in a project's `.notrecode/evals/` (versioned with the roles and skills it
-tests; loaded once the project is trusted, `mao trust`) or in `<home>/evals/`. A project's file replaces an
-installation's or a built-in task of the same id. `mao evals new <name>` writes one that runs dry at once:
+tests; loaded once the project is trusted, `notre trust`) or in `<home>/evals/`. A project's file replaces an
+installation's or a built-in task of the same id. `notre evals new <name>` writes one that runs dry at once:
 
 ```json
 {
@@ -124,13 +124,13 @@ compare, and its budget is its own. The estimate shows the judge's share; a judg
 scores 0 with the reason instead of running. The judge reads only the prompt, the rubric and the submission, never the
 run's thread. Each row records the judge model and what it spent, apart from the run's cost.
 
-## Settings (`mao config search evals`)
+## Settings (`notre config search evals`)
 
 | Key           | Default                   | Meaning                                                                                                                                                                                                                                                       |
 | ------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `tasks`       | the three above           | Replaces the task set whole.                                                                                                                                                                                                                                  |
 | `accounts`    | none                      | `{ id, kind, credentials }` per subscription account a run signs in with (`codex`, `opencode`, `claude`; `credentials` is the CLI's credential file). An API-key account is `{ id, kind: "api", provider, secret: "secret:ALIAS" }`, registered by reference. |
-| `cli`         | `{ command: "mao" }`      | How a run starts maocode in its scratch home.                                                                                                                                                                                                                 |
+| `cli`         | `{ command: "notre" }`    | How a run starts maocode in its scratch home.                                                                                                                                                                                                                 |
 | `scratchRoot` | the system temp directory | Where runs make their scratch directories.                                                                                                                                                                                                                    |
 
 ## Reuse
@@ -141,7 +141,7 @@ attempt), read from the same operations.
 
 ## Tests
 
-`pnpm exec vitest run plugins/evals/test/evals.system.test.ts` (system: it starts this checkout's `mao`): the three tasks
+`pnpm exec vitest run plugins/evals/test/evals.system.test.ts` (system: it starts this checkout's `notre`): the three tasks
 run dry under the `executor` preset at 0 µ$, every scratch directory is gone afterwards, and `evals.results` reads the
 rows back; a run reads its own copy of an account's credential file and a copy it rotated is written back; a transcript that never writes its file fails with the file named; an unpriced real run and a plan above the
 accepted total are refused before a scratch directory exists.

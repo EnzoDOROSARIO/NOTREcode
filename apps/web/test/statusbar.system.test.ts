@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { expect, type Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
 import { behindCheckout, git } from './checkout-fixture.ts'
-import { click, maoCli, openMenu, openSession, openThreads, platform, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { click, notreCli, openMenu, openSession, openThreads, platform, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * Owner round 9 on the real app: the status bar's `Update · N` while the maocode checkout is behind (dshfiles' Update
@@ -38,7 +38,7 @@ describe('web: status bar update chip and rail foot', () => {
           const checkout = yield* behindCheckout(incoming)
           const { open, paths, pageErrors, home } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
           // The running server reloads on the config change and follows the fixture from its next generation.
-          yield* maoCli(home, ['plugins', 'configure', 'plugin-manager', JSON.stringify({ updates: { checkout } })])
+          yield* notreCli(home, ['plugins', 'configure', 'plugin-manager', JSON.stringify({ updates: { checkout } })])
           yield* fs.makeDirectory(path.join(paths.artifacts, 'statusbar'), { recursive: true })
           const start = yield* git(checkout, 'rev-parse', 'HEAD')
 

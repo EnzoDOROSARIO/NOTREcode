@@ -1,10 +1,10 @@
 # @maocode/notification-os
 
 OS notifications with one-click actions for the person at this machine. Off by default: a popup interrupts the user
-and spawns a process. Enable it on the machine that runs `mao serve` inside a desktop session:
+and spawns a process. Enable it on the machine that runs `notre serve` inside a desktop session:
 
 ```sh
-mao plugins enable notification-os
+notre plugins enable notification-os
 ```
 
 It observes the neutral `notify.publish` and shows only events the receiver (the inbox center) accepted, of the kinds in
@@ -29,21 +29,21 @@ second time. It adds no operation and no hook on any other one.
 
 ## Forward to a phone or a mailbox
 
-A headless `mao serve` (a VPS, an ssh session) has no desktop notifier to talk to. Set `forward` instead and the plugin
+A headless `notre serve` (a VPS, an ssh session) has no desktop notifier to talk to. Set `forward` instead and the plugin
 runs that command on any platform, in place of the desktop notifier:
 
 ```sh
 # a phone, through ntfy
-mao config set plugins.builtin.notification-os.config.forward '["ntfy","publish","my-topic","{title} · {message}"]'
+notre config set plugins.builtin.notification-os.config.forward '["ntfy","publish","my-topic","{title} · {message}"]'
 # a mailbox, through the local mailer
-mao config set plugins.builtin.notification-os.config.forward '["mail","-s","{title} · {message}","me@example.com"]'
+notre config set plugins.builtin.notification-os.config.forward '["mail","-s","{title} · {message}","me@example.com"]'
 ```
 
 `{title}` and `{message}` (the match code) are replaced inside each argument, in one pass, and the argv runs directly:
 never through a shell, and a `{message}` that appears inside the title stays literal. The privacy rule is unchanged, so
 the body, the payload and the browser's request id are never passed.
 
-There are no buttons: approve from `mao approve <code>` or the web inbox, and the request stays there until then. A
+There are no buttons: approve from `notre approve <code>` or the web inbox, and the request stays there until then. A
 command that exits non-zero logs one warning naming the setting and the request stays in the inbox. Secrets stay in the
 tool's own configuration (ntfy's `client.yml`, your mail client), never in this setting.
 
@@ -63,8 +63,8 @@ notify-send body is markup-escaped and `--` ends its options.
 
 ## A server without a desktop
 
-`notify-send` talks to the session's notification daemon over D-Bus. A `mao serve` running as a **systemd user service
+`notify-send` talks to the session's notification daemon over D-Bus. A `notre serve` running as a **systemd user service
 in a graphical login** inherits `DBUS_SESSION_BUS_ADDRESS` (`unix:path=/run/user/<uid>/bus`) and works. One started over
 ssh, as a system service or on a headless machine has no session bus: the first notification logs one warning with the
-recovery path and every request still waits in the inbox, `mao web requests` and the web bell. On macOS the same holds
+recovery path and every request still waits in the inbox, `notre web requests` and the web bell. On macOS the same holds
 for ssh and root launchd daemons: notifications belong to the logged-in GUI user.

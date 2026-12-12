@@ -7,9 +7,9 @@ import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * What a read says when nothing on this installation hosts a coordinator: the subject an empty result would print, and
- * one command to change that. Both lines fit 80 cells, and the switches the hint does not name are in `mao help fleet`.
+ * one command to change that. Both lines fit 80 cells, and the switches the hint does not name are in `notre help fleet`.
  */
-const noCoordinator = () => failure('no fleet coordinator on this installation', '`mao config set fleet.enabled true` — then `mao serve` hosts it.')
+const noCoordinator = () => failure('no fleet coordinator on this installation', '`notre config set fleet.enabled true` — then `notre serve` hosts it.')
 
 /**
  * The failure this CLI's own target resolution raises for a `--server` name nothing is paired under: it names the flag
@@ -20,7 +20,7 @@ const unpaired = (error: CliFailure) => error.message.startsWith('no server is n
 /**
  * A disabled plugin explains how to enable it instead of answering "unknown operation": the fleet coordinator rides on
  * the running server, so the server that hosts it decides. A fleet that is off there raises `not_found`, and the address
- * or token this installation is missing raises its own failure before the call is made (both end up naming `mao serve`,
+ * or token this installation is missing raises its own failure before the call is made (both end up naming `notre serve`,
  * the fix for either, and the command the person typed, so the hint is about the fleet and not about a generic server).
  */
 export const onFleet = <A>(call: Effect.Effect<A, CliFailure>): Effect.Effect<A, CliFailure> =>
@@ -71,7 +71,7 @@ const workerTable = (workers: ReadonlyArray<WorkerSummary>) => ({
   ]),
 })
 
-/** What `mao fleet enroll` was asked for: the id a token binds to, absent when any worker may spend it. */
+/** What `notre fleet enroll` was asked for: the id a token binds to, absent when any worker may spend it. */
 interface EnrollOptions {
   readonly workerId: string | undefined
 }
@@ -86,7 +86,7 @@ const enroll = Effect.fn('fleet enroll')(function* (options: EnrollOptions) {
   const server = yield* Server
   const out = yield* Output
   const enrollment = yield* onFleet(server.invoke(fleetEnroll, options.workerId === undefined ? {} : { workerId: options.workerId }))
-  const join = `mao worker join ${enrollment.url} --token ${enrollment.token}`
+  const join = `notre worker join ${enrollment.url} --token ${enrollment.token}`
   const seconds = Math.round(enrollment.expiresInMs / 1000)
   yield* render(enrollment, out.line(options.workerId === undefined ? join : `${join} --id ${options.workerId}`))
   yield* out.status(
@@ -111,7 +111,7 @@ const workers = () =>
             presentation.emptyState({
               subject: 'no workers connected',
               scope: 'to this coordinator',
-              next: { command: 'mao fleet enroll', why: 'prints the join command for the other machine' },
+              next: { command: 'notre fleet enroll', why: 'prints the join command for the other machine' },
             }),
             line => out.line(line),
           )
@@ -120,13 +120,13 @@ const workers = () =>
             const table = TableLayout.lines({ table: workerTable(connected), after: [], width })
             yield* Effect.forEach(table, row => out.line(row.text), { discard: true })
             yield* out.status(
-              `${TextKit.plural({ count: connected.length, one: 'worker' })} · ${total(worker => worker.slots)} slots · ${total(worker => worker.cpus)} cpus · ${total(worker => worker.cachedBlobs)} cached blobs · \`mao tests run\` plans against these`,
+              `${TextKit.plural({ count: connected.length, one: 'worker' })} · ${total(worker => worker.slots)} slots · ${total(worker => worker.cpus)} cpus · ${total(worker => worker.cachedBlobs)} cached blobs · \`notre tests run\` plans against these`,
             )
           }),
     )
   })
 
-/** `mao fleet enroll`: the token and the join line for the machine that will run the work. */
+/** `notre fleet enroll`: the token and the join line for the machine that will run the work. */
 export const fleetEnrollCommand = defineCliCommand({
   args: noFields,
   flags: Schema.Struct({

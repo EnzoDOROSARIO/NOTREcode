@@ -48,10 +48,10 @@ describe('projects', () => {
         'files are not listed',
       )
       assert.strictEqual(dev.parent, home)
-      const filtered = yield* browse('~/dev/mao')
+      const filtered = yield* browse('~/dev/notre')
       assert.deepStrictEqual(
         [filtered.directory, filtered.filter, filtered.folders.map(folder => folder.path)],
-        [path.join(home, 'dev'), 'mao', [path.join(home, 'dev', 'maocode')]],
+        [path.join(home, 'dev'), 'notre', [path.join(home, 'dev', 'maocode')]],
       )
       assert.deepStrictEqual(
         (yield* browse('~/.c')).folders.map(folder => folder.name),
@@ -86,7 +86,7 @@ describe('projects', () => {
 
       const unknown = yield* Effect.flip(kernel.invoke(projectsMove, { path: path.join(home, 'nowhere') }))
       assert.strictEqual(unknown._tag, 'ProjectUnavailable')
-      assert.include(unknown._tag === 'ProjectUnavailable' ? unknown.hint : '', 'mao projects list')
+      assert.include(unknown._tag === 'ProjectUnavailable' ? unknown.hint : '', 'notre projects list')
     }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 
@@ -149,7 +149,7 @@ describe('projects', () => {
       const kernel = yield* makeKernelWithBus([makePortableThreadsPlugin()])
       const failure = yield* Effect.flip(kernel.invoke(projectsBrowse, {}))
       assert.strictEqual(failure._tag, 'ProjectUnavailable')
-      assert.include(failure.hint, 'mao serve')
+      assert.include(failure.hint, 'notre serve')
     }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 })

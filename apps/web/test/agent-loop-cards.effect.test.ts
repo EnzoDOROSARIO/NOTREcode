@@ -73,7 +73,7 @@ describe('the agent loop timeline bodies on Effect UI', () => {
         assert.strictEqual(frame.getAttribute('sandbox'), 'allow-scripts')
         const srcdoc = frame.getAttribute('srcdoc') ?? ''
         assert.include(srcdoc, "default-src 'none'")
-        assert.include(srcdoc, '--mao-color-bg:')
+        assert.include(srcdoc, '--notre-color-bg:')
       }
       const ready = [...shown.querySelectorAll('button')].find(button => button.textContent === 'Answer')
       assert.isTrue(ready instanceof HTMLButtonElement && !ready.disabled)

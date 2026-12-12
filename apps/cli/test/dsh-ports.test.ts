@@ -7,7 +7,7 @@ import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
  * The DSH plugins ported natively (plans/22-dsh-ports.md) on the CLI channel: each built-in enabled, its generated
  * commands run, and the output recorded under apps/cli/artifacts/ with `NOTRECODE_SCREENSHOTS=1`.
  */
-describe('mao policies, references, todos: native DSH ports', () => {
+describe('notre policies, references, todos: native DSH ports', () => {
   it.live(
     'enable each port, then save, list, check, attach and read through the generated commands',
     () =>
@@ -17,25 +17,25 @@ describe('mao policies, references, todos: native DSH ports', () => {
         const dirs = yield* scratch
         const docs = path.join(dirs.root, 'docs')
         yield* fs.makeDirectory(docs)
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult) =>
           recordOutput({
             name,
-            command: `mao ${args.map(arg => (arg.includes(' ') || arg.startsWith('[') ? `'${arg}'` : arg)).join(' ')}`.replaceAll(dirs.root, '<tmp>'),
+            command: `notre ${args.map(arg => (arg.includes(' ') || arg.startsWith('[') ? `'${arg}'` : arg)).join(' ')}`.replaceAll(dirs.root, '<tmp>'),
             text: `${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`}`,
             replace: [[dirs.root, '<tmp>']],
           })
         const step = (name: string, ...args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
-            const result = yield* mao(...args)
+            const result = yield* notre(...args)
             assert.isTrue(result.success, `${args.join(' ')}\n${result.output}${result.failure?.message ?? ''}`)
             yield* record(name, args, result)
             return result
           })
 
         yield* step('dsh-ports-enable', 'plugins', 'enable', 'policies')
-        yield* mao('plugins', 'enable', 'references')
-        yield* mao('plugins', 'enable', 'agent-plan')
+        yield* notre('plugins', 'enable', 'references')
+        yield* notre('plugins', 'enable', 'agent-plan')
 
         yield* step(
           'policies-save',

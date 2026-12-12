@@ -8,4 +8,4 @@ readme: plugins/inspect/README.md
 
 1. **Which plugin drew this?**: Alt+click a chip or button; the card names its plugin, version hash and the layer that turned it on.
 2. **Make it go away**: Hide this item writes `web.regions`; Disable plugin opens Settings › Plugins, which turns it off through its impact dialog and offers Undo.
-3. **Ask from an agent**: `mao ui provenance thread.composer.dock` lists every plugin item of the composer's dock with its origin.
+3. **Ask from an agent**: `notre ui provenance thread.composer.dock` lists every plugin item of the composer's dock with its origin.

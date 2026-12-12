@@ -32,7 +32,7 @@ export const bootFailureView = (input: { readonly error: unknown; readonly secur
     return {
       title: 'This page could not start',
       message,
-      steps: ['Reload the page.', `If it keeps failing, run \`mao serve --port ${port}\` again and open the link it prints.`],
+      steps: ['Reload the page.', `If it keeps failing, run \`notre serve --port ${port}\` again and open the link it prints.`],
       hint: 'The error above is what stopped it; the server log has the rest.',
     }
   }
@@ -42,7 +42,7 @@ export const bootFailureView = (input: { readonly error: unknown; readonly secur
     steps: [
       `Run this server over HTTPS: \`tailscale serve --bg ${port}\`, then open the https:// link it prints.`,
       `Or tunnel it to loopback: \`ssh -N -L ${port}:127.0.0.1:${port} <user>@<this host>\`, then open http://127.0.0.1:${port}.`,
-      'Then run `mao web login` and open the new link.',
+      'Then run `notre web login` and open the new link.',
     ],
     hint: 'A browser only exposes the APIs this page needs (WebCrypto, the clipboard, service workers) on https, localhost or a tailnet HTTPS origin; plain HTTP on a LAN address has none of them.',
   }

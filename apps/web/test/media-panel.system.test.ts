@@ -45,7 +45,7 @@ type SendInput = {
 
 const Id = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
 
-const mao = (options: { readonly home: string; readonly project: string; readonly args: ReadonlyArray<string> }) =>
+const notre = (options: { readonly home: string; readonly project: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const [code, stdout, stderr] = yield* Effect.scoped(
@@ -64,15 +64,15 @@ const mao = (options: { readonly home: string; readonly project: string; readonl
         )
       }),
     )
-    if (Number(code) !== 0) return yield* Effect.die(new Error(`mao ${options.args.join(' ')} exited ${Number(code)}: ${stderr}`))
+    if (Number(code) !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${Number(code)}: ${stderr}`))
     return yield* Schema.decodeUnknownEffect(Id)(stdout).pipe(Effect.orDie)
   })
 
 /** One thread: a before/after pair a person attached, then a message naming an image in the workspace. */
 const seed = (options: { readonly home: string; readonly project: string }) =>
   Effect.gen(function* () {
-    const thread = (yield* mao({ ...options, args: ['threads', 'new', 'Media proof', '--json'] })).id
-    const send = (input: SendInput) => mao({ ...options, args: ['ops', 'run', 'messages.send', JSON.stringify({ thread, ...input }), '--json'] })
+    const thread = (yield* notre({ ...options, args: ['threads', 'new', 'Media proof', '--json'] })).id
+    const send = (input: SendInput) => notre({ ...options, args: ['ops', 'run', 'messages.send', JSON.stringify({ thread, ...input }), '--json'] })
     yield* send({
       parts: [{ _tag: 'Text', text: 'The header before and after the fix' }],
       attachments: [

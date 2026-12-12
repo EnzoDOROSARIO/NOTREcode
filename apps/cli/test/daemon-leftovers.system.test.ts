@@ -4,12 +4,12 @@ import { Clock, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * The shared terminal server (`mao server run`, the daemon a terminal starts on demand) leaves a process behind that no
- * thread owns: `leftovers.list` has to name it, and its own slot files are the only place `mao server status` reads it
+ * The shared terminal server (`notre server run`, the daemon a terminal starts on demand) leaves a process behind that no
+ * thread owns: `leftovers.list` has to name it, and its own slot files are the only place `notre server status` reads it
  * from. So the daemon records itself in the installation's ownership ledger with its pid and command line, and drops the
  * record again when it stops cleanly — a daemon that was killed keeps it, which is the leftover worth reporting.
  *
- * The test starts the real `mao` twice on a fresh home: `server run` for the daemon, `server stop` (a drain, the clean
+ * The test starts the real `notre` twice on a fresh home: `server run` for the daemon, `server stop` (a drain, the clean
  * stop a person uses) to let it exit. Only the pid this test started is signalled, and the daemon outlives nothing here:
  * its scope kills it if an assertion fails first.
  */
@@ -68,7 +68,7 @@ describe('the shared server and the ownership ledger', () => {
           // A short project-idle window is the daemon's tick (half of it): the drain then takes about a second instead of
           // the five a default tick does, while the idle window stays long enough that the daemon never exits on its own.
           const env = { NOTRECODE_HOME: home, NOTRECODE_SHARED_SERVER_IDLE_MS: '60000', NOTRECODE_SHARED_SERVER_PROJECT_IDLE_MS: '2000' }
-          const mao = (args: ReadonlyArray<string>) =>
+          const notre = (args: ReadonlyArray<string>) =>
             spawner.spawn(
               ChildProcess.make(globalThis.process.execPath, [entry, ...args], {
                 env,
@@ -78,7 +78,7 @@ describe('the shared server and the ownership ledger', () => {
                 killSignal: 'SIGKILL',
               }),
             )
-          const daemon = yield* mao(['server', 'run'])
+          const daemon = yield* notre(['server', 'run'])
           const pid = Number(daemon.pid)
           // Its own words are the slot log in a real installation; here they are drained so the pipe never fills.
           yield* Effect.forkScoped(Stream.runDrain(daemon.stderr))
@@ -94,8 +94,8 @@ describe('the shared server and the ownership ledger', () => {
           // Nobody in particular started it and it serves no thread: its own pid is the owner a scan judges.
           assert.deepInclude(record?.owner, { thread: null, pid })
 
-          // `mao server stop` drains it: the daemon exits on its own, which is the clean stop that drops the record.
-          const stop = yield* mao(['server', 'stop'])
+          // `notre server stop` drains it: the daemon exits on its own, which is the clean stop that drops the record.
+          const stop = yield* notre(['server', 'stop'])
           assert.strictEqual(Number(yield* stop.exitCode), 0)
           assert.strictEqual(Number(yield* daemon.exitCode), 0, 'a drained daemon exits 0')
           const after = yield* waitUntil(ledgerOf(file), entries => !entries.some(entry => entry.id === id), 10_000)

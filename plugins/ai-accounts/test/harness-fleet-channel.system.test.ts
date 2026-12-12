@@ -81,7 +81,7 @@ describe('a fleet update over the transport', () => {
                 ['peer-offline', false, 'unreachable', 'missing'],
               ],
             )
-            assert.include(ungranted.machines[0]?.hint ?? '', 'mao harness grant --recipient installation:coordinator')
+            assert.include(ungranted.machines[0]?.hint ?? '', 'notre harness grant --recipient installation:coordinator')
             // The offline row says what to fix, not just that it failed.
             assert.include(ungranted.machines[1]?.hint ?? '', stopped)
 

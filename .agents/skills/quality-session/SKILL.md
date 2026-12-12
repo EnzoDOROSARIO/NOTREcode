@@ -45,7 +45,7 @@ sessions, or in parallel by handing each to an executor.
 | CLI     | installs, `--help`, setup, threads, plugins, doctor, serve | macOS, Linux               |
 | Web     | first message, palette, settings, plugins, phone at 390    | macOS, Linux               |
 | TUI     | panes, overlays, keys, palette, resize, reconnect          | macOS, Linux (tmux)        |
-| Remote  | this Mac against a `mao serve` on the Linux box            | macOS client, Linux server |
+| Remote  | this Mac against a `notre serve` on the Linux box          | macOS client, Linux server |
 
 Rotate surfaces the commits touched: re-running one surface on one host mostly re-finds known findings, so change the
 host or the account state (no model, no organization, no plugins) to reach new ones.
@@ -53,7 +53,7 @@ host or the account state (no model, no organization, no plugins) to reach new o
 ## 3. Isolate first, then drive
 
 Three rules, no exceptions: scratch `NOTRECODE_HOME`, own project directory, own ports. Never `~/.notrecode`, never the
-live `mao serve` on 7340. Recipes per host, including the Linux box's tmpfs limit and the pairing commands:
+live `notre serve` on 7340. Recipes per host, including the Linux box's tmpfs limit and the pairing commands:
 [references/setup.md](references/setup.md).
 
 How to drive each surface — bundle build, offline model, tmux `capture-pane`, Playwright at 1280 and 390, `curl` for
@@ -95,17 +95,17 @@ status. Plus a "what worked, do not regress" list and a limits section. Full for
 These broke in real sessions, are fixed, and each regressed once already — run them first, and file a regression as a
 blocker:
 
-1. `mao plugins install docs/guide/hello-plugin` in a fresh home — untrusted as well as `--grant trusted`.
-2. `mao plugins disable hello` then `mao plugins enable hello`, then `mao plugins info hello`.
-3. `mao --help` in an empty directory: generated commands (`doctor`, `profiles`, `approve`) must be there.
+1. `notre plugins install docs/guide/hello-plugin` in a fresh home — untrusted as well as `--grant trusted`.
+2. `notre plugins disable hello` then `notre plugins enable hello`, then `notre plugins info hello`.
+3. `notre --help` in an empty directory: generated commands (`doctor`, `profiles`, `approve`) must be there.
 4. Web, fresh home: send the first message with no model account — it must answer, not print `AgentModelMissing`.
 5. Web at 390: the phone header, the drawer and a failed run's space.
 6. TUI: `?` opens help, an overlay paints its rectangle, `/budgets` exists, `capture-pane` never shows the frame
    through an overlay.
-7. Remote: `mao web servers`, `mao web open <name>`, `mao tui --url <paired address>` (the pairing supplies the token),
-   `mao threads new --server <name>` (say which project it was filed under).
-8. `mao doctor` exits non-zero on `worst: fail`; `mao setup` piped exits non-zero while incomplete.
-9. `mao serve` on a project with no `.notrecode`: no warning, and a 404 for a path nobody built.
+7. Remote: `notre web servers`, `notre web open <name>`, `notre tui --url <paired address>` (the pairing supplies the token),
+   `notre threads new --server <name>` (say which project it was filed under).
+8. `notre doctor` exits non-zero on `worst: fail`; `notre setup` piped exits non-zero while incomplete.
+9. `notre serve` on a project with no `.notrecode`: no warning, and a 404 for a path nobody built.
 
 ## 6. Fix the cheapest real problems, hand the rest on
 

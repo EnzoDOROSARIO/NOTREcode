@@ -193,7 +193,7 @@ Every verdict carries two more clauses, both advice and never a refusal (2026-12
 [docs/research/land-parity-2026-12-08.md](../../docs/research/land-parity-2026-12-08.md) #5):
 
 - `untested N (<paths>)`: the changed files no selected unit file read, from main-check's traced-reader record
-  (`reads.json`). It names the escape that landed `mao fleet drain` with no recorded edge to
+  (`reads.json`). It names the escape that landed `notre fleet drain` with no recorded edge to
   `apps/cli/test/contract.test.ts` while main went red. A file a deferred test would have read counts as untested; a gate
   with no recorded file list or no read trace says `untested unknown`, never zero.
 - `test lock: edited E, removed R, added A, newly skipped S (<paths>)`: what the line did to test files — the ones it

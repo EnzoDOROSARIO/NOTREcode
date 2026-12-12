@@ -40,7 +40,7 @@ export const orderProviders =
   }
 
 const setupHint = (providers: ReadonlyArray<SearchProvider>) =>
-  `No web search provider is configured. \`mao web providers\` lists what each needs (${providers.map(provider => `${provider.id}: ${provider.setup}`).join('; ')}); add one under web-tools.search with \`mao config edit\`.`
+  `No web search provider is configured. \`notre web providers\` lists what each needs (${providers.map(provider => `${provider.id}: ${provider.setup}`).join('; ')}); add one under web-tools.search with \`notre config edit\`.`
 
 /** `web.search`: tries the configured providers in order, falling back on failure; `provider` pins one. */
 export const makeSearch = (options: { readonly defaultLimit: number }) => (input: SearchInput) =>
@@ -81,6 +81,6 @@ export const makeSearch = (options: { readonly defaultLimit: number }) => (input
     return yield* new WebSearchFailed({
       provider: last?.provider ?? 'none',
       message: `every configured provider failed: ${skipped.map(each => `${each.provider}: ${each.error}`).join('; ')}`,
-      hint: `Fix the provider named first, or add another to ${configKey}. \`mao web providers\` shows what is configured.`,
+      hint: `Fix the provider named first, or add another to ${configKey}. \`notre web providers\` shows what is configured.`,
     })
   }).pipe(Effect.withSpan('web search'))

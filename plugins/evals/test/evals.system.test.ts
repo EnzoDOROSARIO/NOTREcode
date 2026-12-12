@@ -10,8 +10,8 @@ import { modelsPlugin, scriptedModels } from '@maocode/models'
 import { builtin, builtinPlugins, local, type Runtime } from '@maocode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 
-/** The repository's own `mao`, so a run starts the code under test rather than an installed release. */
-const mao = new URL('../../../apps/cli/src/main.ts', import.meta.url).pathname
+/** The repository's own `notre`, so a run starts the code under test rather than an installed release. */
+const notre = new URL('../../../apps/cli/src/main.ts', import.meta.url).pathname
 
 /** A home for the installation that runs the eval, and the directory its runs make their scratch homes in. */
 const scratch = Effect.gen(function* () {
@@ -23,15 +23,15 @@ const scratch = Effect.gen(function* () {
   return { home: path.join(root, 'home'), runs, left: fs.readDirectory(runs) }
 })
 
-/** One process on `home` with the evals built-in switched on, starting runs with this checkout's `mao`. */
+/** One process on `home` with the evals built-in switched on, starting runs with this checkout's `notre`. */
 const session = <A, E>(
   options: { readonly home: string; readonly evals: EvalsOptions; readonly judgeTurns?: ReadonlyArray<{ readonly text: ReadonlyArray<string> }> },
   use: Effect.Effect<A, E, Kernel | Runtime>,
 ) =>
   Effect.gen(function* () {
     const host = yield* Host
-    const evals: EvalsOptions = { cli: { command: host.execPath, args: ['--no-warnings', mao] }, ...options.evals }
-    // A priced scripted model, so the estimate has a price to gate on; the runs themselves start their own `mao`.
+    const evals: EvalsOptions = { cli: { command: host.execPath, args: ['--no-warnings', notre] }, ...options.evals }
+    // A priced scripted model, so the estimate has a price to gate on; the runs themselves start their own `notre`.
     const models = builtin({
       id: 'models',
       description: 'Models with a priced scripted provider.',
@@ -93,9 +93,9 @@ const twoCalls: EvalTask = {
   ],
 }
 
-// Each run starts `mao` three times on its own scratch home (budget, turn, usage): about 3 s each on an Apple M4.
+// Each run starts `notre` three times on its own scratch home (budget, turn, usage): about 3 s each on an Apple M4.
 // Measured 76.7 s on cachyos (12 cores, three system files in parallel) for the zero-token test that starts nine
-// `mao` processes; CircleCI's 4-vCPU runner hit the old 120 s cap (pipeline 1107, system-2). 240 s is that 76.7 s plus
+// `notre` processes; CircleCI's 4-vCPU runner hit the old 120 s cap (pipeline 1107, system-2). 240 s is that 76.7 s plus
 // the CI box's roughly 3x, so a machine that is merely slow reports nothing red and a hang still fails.
 const timeout = 240_000
 
@@ -174,7 +174,7 @@ describe('evals', () => {
                   id: 'c1',
                   name: 'shell_run',
                   params: {
-                    command: `cat ${copy} > seen.json && printf '{"rotated":true}\\n' > ${copy} && "${process.execPath}" --no-warnings ${mao} accounts list --json | grep -c '"id": "go-eval"' > api.txt`,
+                    command: `cat ${copy} > seen.json && printf '{"rotated":true}\\n' > ${copy} && "${process.execPath}" --no-warnings ${notre} accounts list --json | grep -c '"id": "go-eval"' > api.txt`,
                   },
                 },
               ],
@@ -259,7 +259,7 @@ describe('evals', () => {
             assert.include(unpriced.hint, 'evals.estimate')
             const estimate = yield* kernel.invoke(evalsEstimate, { configs: [{ label: 'nowhere', model: 'nowhere/model' }], budgetMicros: 1_000_000 })
             assert.include(estimate.refusals.join('\n'), 'nowhere/model')
-            assert.include(estimate.refusals.join('\n'), 'mao config set models.prices', 'the refusal names a setting mao config knows')
+            assert.include(estimate.refusals.join('\n'), 'notre config set models.prices', 'the refusal names a setting notre config knows')
             // A priced model: the estimate is shown before the run, and a run above the accepted total never starts.
             const priced = { configs: [{ label: 'flash', model: 'scripted/default' }], budgetMicros: 1_000_000 }
             const shown = yield* kernel.invoke(evalsEstimate, priced)
@@ -405,7 +405,7 @@ describe('evals', () => {
                 {
                   id: 'c1',
                   name: 'shell_run',
-                  params: { command: `"${process.execPath}" --no-warnings ${mao} config get agent-loop.questions > questions.txt` },
+                  params: { command: `"${process.execPath}" --no-warnings ${notre} config get agent-loop.questions > questions.txt` },
                 },
               ],
             },

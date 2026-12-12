@@ -17,7 +17,7 @@ const readOnlyTools = [
 ]
 
 /** The step a refused executor call names: a person widens this one thread, or does the step themselves. */
-const widen = 'switch this thread to a wider preset (`mao presets set none <thread>`), or run the step yourself'
+const widen = 'switch this thread to a wider preset (`notre presets set none <thread>`), or run the step yourself'
 
 const shellRule = (match: string, reason: string, grant: string): CallRule => ({ tool: 'shell.run', match, reason, grant })
 
@@ -48,10 +48,10 @@ const executorRules: ReadonlyArray<CallRule> = [
     tool,
     match: '',
     reason: 'executors never change the installation configuration, plugins or accounts',
-    grant: `make the change yourself (\`mao config set\`, \`mao plugins …\`), or ${widen}`,
+    grant: `make the change yourself (\`notre config set\`, \`notre plugins …\`), or ${widen}`,
   })),
   shellRule(
-    String.raw`\bmao\s+(?:config\s+(?:set|unset|import)|plugins\s+(?:install|enable|disable|remove|configure|update))\b`,
+    String.raw`\bnotre\s+(?:config\s+(?:set|unset|import)|plugins\s+(?:install|enable|disable|remove|configure|update))\b`,
     'executors never change the installation configuration or plugins',
     `make the change yourself, or ${widen}`,
   ),

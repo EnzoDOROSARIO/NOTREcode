@@ -13,10 +13,10 @@ const drafts = {
   ],
 } as const
 
-const threadArgument = [{ field: 'threadId', env: 'MAO_THREAD_ID' }]
+const threadArgument = [{ field: 'threadId', env: 'NOTRE_THREAD_ID' }]
 
 /**
- * The drafts on every channel: agent tools, MCP tools, `mao annotations list|add|update|remove|reveal|send` and the web
+ * The drafts on every channel: agent tools, MCP tools, `notre annotations list|add|update|remove|reveal|send` and the web
  * palette. Deleting is destructive (it takes `confirm: true`); every write prints the drafts it leaves.
  */
 export const exposures = whenLoaded(

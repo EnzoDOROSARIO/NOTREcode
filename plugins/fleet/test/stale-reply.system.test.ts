@@ -84,7 +84,7 @@ describe('fleet stale reply', () => {
               assert.deepStrictEqual(outcomes(run.results), yield* expectedOutcomes)
 
               // Resuming the frozen worker cannot bring back the generation it was fenced from: its connection is gone, so
-              // the daemon joins again as a new session (`mao worker join` reconnects, 0878a0eb1) rather than answering
+              // the daemon joins again as a new session (`notre worker join` reconnects, 0878a0eb1) rather than answering
               // anything on the old one. That rejoin is the event, so nothing below waits on time.
               yield* signal(victim.pid, 'SIGCONT')
               yield* firstEvent(rejoined, 'WorkerJoined', event => event.workerId === victim.workerId)

@@ -49,7 +49,7 @@ const parseDuration = (text: string) => {
 const encodeWireError = Schema.encodeUnknownEffect(Schema.toCodecJson(WireError))
 const toJson = Schema.decodeUnknownEffect(Schema.Json)
 
-const notFound = (envelopeId: string) => new EnvelopeNotFound({ envelopeId, hint: 'List envelopes with envelopes.list (`mao envelopes list`).' })
+const notFound = (envelopeId: string) => new EnvelopeNotFound({ envelopeId, hint: 'List envelopes with envelopes.list (`notre envelopes list`).' })
 
 const isActive = (envelope: Envelope, now: number) => envelope.revokedAt === null && envelope.expiresAt > now
 
@@ -88,7 +88,7 @@ export const envelopesPlugin = definePlugin({
           .invoke(threadsGet, { thread: input.threadId })
           .pipe(
             Effect.mapError(
-              () => new EnvelopeInvalid({ message: `thread ${input.threadId} was not found`, hint: 'Pass a thread id from `mao threads list`.' }),
+              () => new EnvelopeInvalid({ message: `thread ${input.threadId} was not found`, hint: 'Pass a thread id from `notre threads list`.' }),
             ),
           )
         const envelope: Envelope = {

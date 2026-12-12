@@ -3,7 +3,7 @@ import { InspectOptions } from './settings.ts'
 /**
  * The `inspect` built-in entry, as data (the runtime builds it with its own `builtin()`, `builtin-entries.gen.ts`). Off by
  * default while it is a proof of concept: it adds a page-wide Alt+click listener and three operations.
- * `mao plugins enable inspect` turns it on.
+ * `notre plugins enable inspect` turns it on.
  */
 export const inspectBuiltin = {
   id: 'inspect',

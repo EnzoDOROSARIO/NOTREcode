@@ -198,7 +198,7 @@ export const makeJevClassifier = (options: { readonly config: JevConfig; readonl
             onFailure: error => ({
               _tag: 'Missing' as const,
               message: error.message,
-              hint: error.hint ?? 'Write the key with `mao secrets set DSH_JEV_MEMORY`, or turn `decide.jev.enabled` off.',
+              hint: error.hint ?? 'Write the key with `notre secrets set DSH_JEV_MEMORY`, or turn `decide.jev.enabled` off.',
             }),
             onSuccess: key => ({ _tag: 'Key' as const, key }),
           }),

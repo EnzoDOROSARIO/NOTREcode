@@ -9,7 +9,7 @@ import { session } from './harness.ts'
 
 /** A web-token participant: the person chats through the SDK, not through this installation's own CLI. */
 const me = human('me', { correlationId: 'me' })
-/** The installation's own participant: every `mao` process (and so `mao inbox`) runs as this identity. */
+/** The installation's own participant: every `notre` process (and so `notre inbox`) runs as this identity. */
 const local = human('local', { correlationId: 'local' })
 
 const ask = (prompt: string, maxOutputTokens: number): ModelRequest => ({
@@ -50,7 +50,7 @@ const spendThroughMe = Effect.gen(function* () {
 
 describe('budget alert recipients', () => {
   it.live(
-    'an installation budget crossed by a token participant also alerts the installation owner, so `mao inbox` sees it',
+    'an installation budget crossed by a token participant also alerts the installation owner, so `notre inbox` sees it',
     () =>
       session(
         {

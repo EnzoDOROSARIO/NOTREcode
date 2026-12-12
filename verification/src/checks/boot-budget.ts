@@ -68,8 +68,8 @@ export class BootBudget {
    */
   static judge(options: { readonly report: BootReport; readonly budgetMs: number }): BootVerdict {
     const measurements = [
-      { metric: 'mao ops', bestMs: options.report.opsBestMs, medianMs: options.report.opsMedianMs },
-      { metric: 'mao threads list', bestMs: options.report.threadsListBestMs, medianMs: options.report.threadsListMedianMs },
+      { metric: 'notre ops', bestMs: options.report.opsBestMs, medianMs: options.report.opsMedianMs },
+      { metric: 'notre threads list', bestMs: options.report.threadsListBestMs, medianMs: options.report.threadsListMedianMs },
     ]
     const over = measurements
       .filter(measurement => !(measurement.bestMs < options.budgetMs))
@@ -93,7 +93,7 @@ const acceptanceFile = 'acceptance/test/01-minimal-local-cli-boots-fast.test.ts'
 
 export const bootBudgetCheck: Check = {
   id: 'acceptance/boot-budget',
-  title: '`mao ops` and `mao threads list` boot under the 200 ms cold budget on this machine, with the assertion on',
+  title: '`notre ops` and `notre threads list` boot under the 200 ms cold budget on this machine, with the assertion on',
   cost: 'machine',
   slow: true,
   ledger: 'T14',

@@ -14,7 +14,7 @@ phone the tab shows in place of the page, and still reads the item's provenance)
    **Settings layer** (which layer turned the plugin on and arranges the region) and **Actions** (Hide item with Undo,
    Disable plugin… through the Plugins page, Plugin settings).
 
-Picking again retargets the one Inspect tab; Escape ends the mode, and the tab closes like any tab. Off by default (a proof of concept): `mao plugins enable inspect`.
+Picking again retargets the one Inspect tab; Escape ends the mode, and the tab closes like any tab. Off by default (a proof of concept): `notre plugins enable inspect`.
 
 | Desktop: hover outline and infobar                                              | Desktop: the Inspect tab in the right dock                                      |
 | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
@@ -26,7 +26,7 @@ Picking again retargets the one Inspect tab; Escape ends the mode, and the tab c
 
 ## Every channel
 
-1. `ui.provenance { regionId, itemId? }` — the query behind the panel: `mao ui provenance thread.composer.dock`, MCP,
+1. `ui.provenance { regionId, itemId? }` — the query behind the panel: `notre ui provenance thread.composer.dock`, MCP,
    an agent tool. The shell's own items (`core:*`) are not plugins and are not listed.
 2. `inspect.hide { regionId, itemId, hidden }` — hides or shows one item through `web.regions` (installation layer);
    the panel's Undo calls it with `hidden: false`.
@@ -39,7 +39,7 @@ turn a plugin off.
 
 ## Settings
 
-`inspect.outlines` (per installation; `mao config set inspect.outlines true`): inspect mode. Alt+click pins either way.
+`inspect.outlines` (per installation; `notre config set inspect.outlines true`): inspect mode. Alt+click pins either way.
 
 ## How it plugs in
 

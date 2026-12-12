@@ -60,7 +60,7 @@ const fakeGitLab = (options: { readonly merged?: boolean } = {}) =>
 
 const token: SecretsShape = { resolve: () => Effect.succeed(Redacted.make('fixture-token-never-printed')) }
 const missingToken: SecretsShape = {
-  resolve: ref => Effect.fail(new SecretNotFound({ ref, variable: 'NOTRECODE_SECRET_GITLAB', message: 'not set', hint: 'mao secrets set GITLAB' })),
+  resolve: ref => Effect.fail(new SecretNotFound({ ref, variable: 'NOTRECODE_SECRET_GITLAB', message: 'not set', hint: 'notre secrets set GITLAB' })),
 }
 
 describe('GitLab forge adapter', () => {
@@ -149,7 +149,7 @@ describe('GitLab forge adapter', () => {
       const refused = yield* Effect.result(ForgeSelection.of({ remote: 'git@code.example:grp/proj.git', apiBase: undefined }))
       if (refused._tag !== 'Failure') assert.fail('an unknown host must refuse')
       assert.include(refused.failure.message, 'code.example')
-      assert.include(refused.failure.hint, 'mao config set workspace.pullRequests.apiBase')
+      assert.include(refused.failure.hint, 'notre config set workspace.pullRequests.apiBase')
       assert.include(refused.failure.hint, 'https://code.example/api/v4')
     }),
   )
@@ -164,7 +164,7 @@ describe('GitLab forge adapter', () => {
       const result = yield* Effect.result(forge.list({}))
       if (result._tag !== 'Failure') assert.fail('a missing token must refuse')
       assert.include(result.failure.message, 'secret:GITLAB is not set')
-      assert.include(result.failure.hint, 'mao secrets set GITLAB')
+      assert.include(result.failure.hint, 'notre secrets set GITLAB')
       assert.deepStrictEqual(gitlab.requests, [])
     }).pipe(Effect.provide(FetchHttpClient.layer), Effect.provideService(Secrets, missingToken)),
   )

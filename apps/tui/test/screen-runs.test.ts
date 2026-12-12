@@ -198,7 +198,7 @@ describe('the runs screen', () => {
         assert.notInclude(listed.text, 'Approve', 'approving stays on the approval card')
         const [shippedRow, heldRow] = rowsOf(listed)
         assert.include(shippedRow?.detail ?? '', 'exit status 3: the compiler rejected line 3', 'the row carries the reason the run failed')
-        assert.include(shippedRow?.detail ?? '', 'run-ship', 'and the id a person pastes into `mao runs show`')
+        assert.include(shippedRow?.detail ?? '', 'run-ship', 'and the id a person pastes into `notre runs show`')
         assert.include(heldRow?.detail ?? '', 'Waiting for event ship.approved', 'a waiting run names what it waits on')
         assert.include(heldRow?.detail ?? '', 'since ', 'and since when it is waiting')
         yield* snapshot('runs', listed)

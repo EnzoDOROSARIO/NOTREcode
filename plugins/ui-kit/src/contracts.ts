@@ -43,7 +43,7 @@ const TokenPaint = Schema.Struct({ theme: Schema.String, light: Schema.String, d
 
 export const KitToken = Schema.Struct({
   name: Schema.String,
-  /** The custom property a plugin's own CSS reads: `--mao-radius-md`. */
+  /** The custom property a plugin's own CSS reads: `--notre-radius-md`. */
   variable: Schema.String,
   /** The value it paints by default (light, default theme). */
   value: Schema.String,
@@ -76,7 +76,7 @@ export const kitCatalog = defineOperation({
   id: 'kit.catalog',
   kind: 'query',
   description:
-    "The UI component kit and the design tokens: every shared component's group, import, props, usage snippet and examples (the variants and states it shows), and every token (semantic colors per theme and scheme, radii, spacing, type scale, shadows) with its `--mao-*` variable. `query` keeps the components and tokens whose words hold every word typed. Read-only.",
+    "The UI component kit and the design tokens: every shared component's group, import, props, usage snippet and examples (the variants and states it shows), and every token (semantic colors per theme and scheme, radii, spacing, type scale, shadows) with its `--notre-*` variable. `query` keeps the components and tokens whose words hold every word typed. Read-only.",
   input: Schema.Struct({
     query: Schema.optionalKey(
       Schema.String.annotate({ description: 'Words a component (title, group, import, keywords, description) or a token (name, variable, value) must hold.' }),

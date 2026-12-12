@@ -123,12 +123,12 @@ export const runGate = Effect.fn('lkg gate')(function* (input: GateInput) {
     Effect.gen(function* () {
       const run = (args: ReadonlyArray<string>, home: string) => exec({ command: runtime.command, args: [...runtime.args, ...args], home })
       const booted = yield* run(['--version'], freshHome)
-      const version = /^mao (\S+)/m.exec(booted.stdout)?.[1]
+      const version = /^notre (\S+)/m.exec(booted.stdout)?.[1]
       const ok = yield* record({
         name: 'boots',
         runtime: runtime.name,
         ok: booted.exitCode === 0 && version !== undefined,
-        detail: version === undefined ? failure(booted) : `mao ${version}`,
+        detail: version === undefined ? failure(booted) : `notre ${version}`,
       })
       if (!ok || version === undefined) return Option.none<string>()
 
@@ -193,7 +193,7 @@ export const runGate = Effect.fn('lkg gate')(function* (input: GateInput) {
       return Option.some(version)
     })
 
-  const passed = yield* runtimeChecks({ name: 'node', command: input.node, args: [path.join(input.dist, 'mao.mjs')] })
+  const passed = yield* runtimeChecks({ name: 'node', command: input.node, args: [path.join(input.dist, 'notre.mjs')] })
   const finish = (migrations: ReadonlyArray<MigrationRef>) =>
     Effect.gen(function* () {
       const all = yield* Ref.get(checks)
@@ -212,7 +212,7 @@ export const runGate = Effect.fn('lkg gate')(function* (input: GateInput) {
     if (Option.isNone(binary)) return yield* finish([])
   }
 
-  const fresh = yield* exec({ command: input.node, args: [path.join(input.dist, 'mao.mjs'), 'plugins', 'list', '--json'], home: freshHome })
+  const fresh = yield* exec({ command: input.node, args: [path.join(input.dist, 'notre.mjs'), 'plugins', 'list', '--json'], home: freshHome })
   const known = fresh.exitCode === 0 ? yield* LkgData.readMigrations(path.join(freshHome, 'data', 'notrecode.sqlite')) : []
   const newer = LkgData.migrationsNewerThan({ data, known })
   const compatible = fresh.exitCode === 0 && known.length > 0 && newer.length === 0

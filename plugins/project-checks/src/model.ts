@@ -33,7 +33,7 @@ const freshness = (receiptRevision: string | null, currentRevision: string | nul
   return receiptRevision === currentRevision ? 'current' : 'stale'
 }
 
-const runHint = (threadId: string | null) => `run \`mao checks run${threadId === null ? '' : ` --thread ${threadId}`}\``
+const runHint = (threadId: string | null) => `run \`notre checks run${threadId === null ? '' : ` --thread ${threadId}`}\``
 
 /** Done when the newest receipt covered every required check, all of them passed, and the workspace has not moved since. */
 const done = (input: {

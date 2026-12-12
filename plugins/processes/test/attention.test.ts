@@ -51,7 +51,7 @@ describe('process terminal notifications', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const home = yield* fs.makeTempDirectoryScoped({ prefix: 'processes-attention-' })
-      yield* Effect.provide(body(home), SqlitePlatform.node({ filename: path.join(home, 'mao.db') }))
+      yield* Effect.provide(body(home), SqlitePlatform.node({ filename: path.join(home, 'notre.db') }))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

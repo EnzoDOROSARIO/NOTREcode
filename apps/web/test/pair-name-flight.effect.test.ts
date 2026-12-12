@@ -63,7 +63,7 @@ describe('the pairing page keeps the name it was given', () => {
       s.type(name, 'Pixel')
       s.click(submit)
       s.expectExact(PairThisDevice.make({ link, name: 'Pixel' }))
-      s.resolve(PairThisDevice, PairMessage.Failed({ message: 'the relay refused the pairing — Run `mao pair` for a fresh link.' }))
+      s.resolve(PairThisDevice, PairMessage.Failed({ message: 'the relay refused the pairing — Run `notre pair` for a fresh link.' }))
       s.expect(page).toHaveAttribute('data-phase', 'failed')
       s.expect(name).toBeDisabled(false)
       s.expect(submit).toBeDisabled(false)

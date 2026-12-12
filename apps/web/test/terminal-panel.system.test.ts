@@ -72,7 +72,7 @@ describe('Terminal panel', () => {
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['ok'] }]), {
             devArgs: ['--token', 'web-test-owner'],
-            // The terminal is the owner's: the page holds the owner's credential, as `mao serve` at this machine gives it.
+            // The terminal is the owner's: the page holds the owner's credential, as `notre serve` at this machine gives it.
             env: { NOTRECODE_WEB_OWNER: '1' },
           })
 

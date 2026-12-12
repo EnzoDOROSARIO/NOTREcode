@@ -152,7 +152,7 @@ describe('goals', () => {
                 inbox.items.map(item => item.title),
                 'Goal blocked: round-limit',
               )
-              assert.include(inbox.items.find(item => item.title === 'Goal blocked: round-limit')?.body ?? '', 'mao goals extend')
+              assert.include(inbox.items.find(item => item.title === 'Goal blocked: round-limit')?.body ?? '', 'notre goals extend')
 
               const refused = yield* Effect.flip(kernel.invoke(goalsResume, { threadId: thread.id }))
               assert.strictEqual(refused._tag, 'GoalsRefused', 'a goal out of rounds is extended, not resumed')
@@ -349,7 +349,7 @@ describe('goals', () => {
             script: completesAt(2),
             use: Effect.gen(function* () {
               const kernel = yield* Kernel
-              // No supervisor: a one-shot `mao goals create`. Round 1 starts and ends; nothing continues it here.
+              // No supervisor: a one-shot `notre goals create`. Round 1 starts and ends; nothing continues it here.
               const thread = yield* kernel.invoke(threadsCreate, { title: 'restart' })
               yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Count to two.' })
               const goal = yield* goalWhere(kernel, thread.id, each => each.rounds === 1)

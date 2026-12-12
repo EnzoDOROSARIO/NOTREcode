@@ -35,7 +35,7 @@ const plan = parse(
     '- [ ] **NOT STARTED** Untouched `line` — queue C ^tm000004',
     '- [ ] Threaded line ^tm000005',
     '- [x] Ticked line ^tm000006',
-    '- [ ] **IN FLIGHT** `mao chat --permission-mode` — `typwxyuu` in agent-web-ux ^tm000007',
+    '- [ ] **IN FLIGHT** `notre chat --permission-mode` — `typwxyuu` in agent-web-ux ^tm000007',
     '',
   ].join('\n'),
 )

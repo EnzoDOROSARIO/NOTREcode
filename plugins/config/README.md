@@ -2,7 +2,7 @@
 
 Settings as operations (golden rules 2 and 5): a registry of every setting with its Schema, default, description and
 scopes; where each effective value comes from; what differs from the defaults; validated writes; and a versioned,
-shareable export that never carries a secret. The CLI (`mao config …`), the web Settings › General tab, agents and MCP
+shareable export that never carries a secret. The CLI (`notre config …`), the web Settings › General tab, agents and MCP
 call the same `config.*` operations.
 
 ![Settings › General on a desktop](../../apps/web/artifacts/config-desktop-01-general.png)
@@ -11,7 +11,7 @@ call the same `config.*` operations.
 | ---------------------------------------------------------- | ----------------------------------------------------------- |
 | ![](../../apps/web/artifacts/config-phone-02-modified.png) | ![](../../apps/web/artifacts/portable-phone-03-preview.png) |
 
-Recorded CLI sessions: [`apps/cli/artifacts/config-session.txt`](../../apps/cli/artifacts/config-session.txt), and [`apps/cli/artifacts/config-live.txt`](../../apps/cli/artifacts/config-live.txt) (a running `mao serve` applying `mao config set` from another shell, without a restart).
+Recorded CLI sessions: [`apps/cli/artifacts/config-session.txt`](../../apps/cli/artifacts/config-session.txt), and [`apps/cli/artifacts/config-live.txt`](../../apps/cli/artifacts/config-live.txt) (a running `notre serve` applying `notre config set` from another shell, without a restart).
 
 ## Operations
 
@@ -20,11 +20,11 @@ Recorded CLI sessions: [`apps/cli/artifacts/config-session.txt`](../../apps/cli/
 | `config.schema` `{ plugin?, key? }`                                                  | query        | Every plugin's settings: key, description, JSON Schema, default (or `hasDefault: false` when the plugin computes it), scopes, `apply` (`live` / `reconnect` / `restart`), `secret`, the env variable that overrides it.                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `config.get` `{ key?, plugin?, project?, thread? }`                                  | query        | Effective values with `source` (`default`, `installation`, `project`, `thread`, `env`), every layer that sets it (with its file and whether it loads), `modified`, and a `note` when a merge rule decided (stricter approval, concatenated directories, a project config replacing a plugin config whole, an untrusted project, an env override).                                                                                                                                                                                                                                                                                                                 |
 | `config.set` / `config.unset` `{ key, value?, scope?, thread? }`                     | mutation     | Writes one key at `installation` (default), `project` or `thread`. The whole resulting file is validated first (file Schema with unknown keys rejected, project-only restrictions, known built-in ids, the built-in's own config Schema); nothing is written when it fails. Returns the previous value, the new effective value, `restartRequired`, and `live`: what the running runtime did (`generation`, `pendingRestart`, or `failed` with a hint when it kept its previous settings). `--thread <id>` alone means the thread scope. `approvals.mode` and `trust.*` change only for a human caller. `unset` removes the key and every object it leaves empty. |
-| `config.diff` `{ plugins?, thread? }`                                                | query        | Registered settings that differ from their defaults and pending untrusted ones, grouped by plugin, with value, default and source; an installed plugin's own config is `mao plugins info <id>`, its grants `mao plugins permissions <id>`.                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `config.diff` `{ plugins?, thread? }`                                                | query        | Registered settings that differ from their defaults and pending untrusted ones, grouped by plugin, with value, default and source; an installed plugin's own config is `notre plugins info <id>`, its grants `notre plugins permissions <id>`.                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `config.search` `{ query, modified?, limit? }`                                       | query        | Every word must match the key, plugin or description (case and accents ignored, key matches rank first); `@modified` in the query or `modified: true` keeps non-defaults.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `config.export` `{ plugins?, keys?, scopes?, includePlugins?, full?, project? }`     | query        | `{ document, share, bytes, redacted }`: the versioned document below, plus a `mao1.` share string when it fits `config.shareMaxBytes`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `config.export` `{ plugins?, keys?, scopes?, includePlugins?, full?, project? }`     | query        | `{ document, share, bytes, redacted }`: the versioned document below, plus a `notre1.` share string when it fits `config.shareMaxBytes`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `config.import` `{ document \| share, plugins?, mode?, apply?, confirm?, project? }` | mutation     | Without `apply`: a preview (the changes, unknown plugins with install hints, secrets this side cannot resolve) and nothing written. `apply: true` needs `confirm: true` (no default). `merge` (default) keeps local settings the document does not name; `replace` unsets them within the selected plugins and scopes.                                                                                                                                                                                                                                                                                                                                            |
-| `config.write` `{ document, scope?, dryRun? }`                                       | mutation     | Replaces a whole scope file after validating it (the `mao config edit` flow); reports the keys that changed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `config.write` `{ document, scope?, dryRun? }`                                       | mutation     | Replaces a whole scope file after validating it (the `notre config edit` flow); reports the keys that changed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `config.location` `{ scope? }`                                                       | query        | Where a scope is stored and its raw document.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `config.changes`                                                                     | subscription | Every write this process makes, as it is made; the web view reloads on it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
@@ -50,8 +50,8 @@ Recorded CLI sessions: [`apps/cli/artifacts/config-session.txt`](../../apps/cli/
 ```
 
 1. `settings` holds what the installation and project files set (thread values stay local). Credentials are config values only as `secret:ALIAS` references (Schema-enforced); `secrets` lists the aliases the importer must provide (`NOTRECODE_SECRET_<ALIAS>`). As a backstop, a string that looks like a credential (provider key prefixes, JWTs, long opaque strings, or any non-reference under a `token`/`secret`/`password`/`apiKey` field) is replaced by `secret:REDACTED_<FIELD>` and listed in `redacted`.
-2. By default `plugins.builtin` lists only switches that differ from their default and `plugins.installed` only `plugins.list` rows that are not built-in (installed and hot plugins), so a share string stays under `config.shareMaxBytes`; `full: true` (`mao config export --full`) lists every built-in and every row. The importer lists ids it does not have, with the source named in the document (directory, git URL or `npm:<package>`).
-3. The share string is `mao1.` + base64url(gzip(JSON)), compressed with the web platform's `CompressionStream`, so the same code runs on Node, Bun, workerd and in the browser. An unknown `version` is refused with the upgrade hint.
+2. By default `plugins.builtin` lists only switches that differ from their default and `plugins.installed` only `plugins.list` rows that are not built-in (installed and hot plugins), so a share string stays under `config.shareMaxBytes`; `full: true` (`notre config export --full`) lists every built-in and every row. The importer lists ids it does not have, with the source named in the document (directory, git URL or `npm:<package>`).
+3. The share string is `notre1.` + base64url(gzip(JSON)), compressed with the web platform's `CompressionStream`, so the same code runs on Node, Bun, workerd and in the browser. An unknown `version` is refused with the upgrade hint.
 
 ## Named user profiles (`profiles.*`)
 
@@ -83,17 +83,17 @@ committed copy: the runtime refuses a project profile that carries one, with the
 profile may carry](#what-a-shared-profile-may-carry)). The active
 profile's `accounts` block is references only, and `@maocode/ai-accounts` reconciles it into the account store on first
 use (`accounts.declare`): a declaration matching an unused official CLI login adopts it, one with none gets its own
-profile directory to sign in to, and `mao doctor` names any declaration still missing with the command that creates it.
+profile directory to sign in to, and `notre doctor` names any declaration still missing with the command that creates it.
 
 ### Selecting one
 
 Strongest first:
 
-1. `mao --profile <name> <command>` or `NOTRECODE_PROFILE=<name>`: this invocation only. The flag is read only before
-   the command, so `mao dsh import --profile` keeps meaning a DSH profile.
-2. The installation's choice for this project: `profile.projects[<absolute path>]` (`mao profiles use <name> --this-project`),
+1. `notre --profile <name> <command>` or `NOTRECODE_PROFILE=<name>`: this invocation only. The flag is read only before
+   the command, so `notre dsh import --profile` keeps meaning a DSH profile.
+2. The installation's choice for this project: `profile.projects[<absolute path>]` (`notre profiles use <name> --this-project`),
    stored in the installation file, never in the repository.
-3. The installation default: `profile.default` (`mao profiles use <name>`).
+3. The installation default: `profile.default` (`notre profiles use <name>`).
 4. The project's suggestion: `profile.default` in `.notrecode/config.json` (committed). Anyone's own choice beats it.
 5. None: the defaults (`minimal`).
 
@@ -170,17 +170,17 @@ shows the composition in one line (`full + web[plugins]`). `profiles.create --us
 
 Anything a reader cannot honour fails with its own error and a next step, never a raw Schema message:
 
-| Refused                                     | Error tag                   | The hint says                                               |
-| ------------------------------------------- | --------------------------- | ----------------------------------------------------------- |
-| a loop, or a chain deeper than 8            | `ProfileCycle`              | which entry closes the loop, in the file that closes it     |
-| a profile that does not exist               | `ProfileMissing`            | create it, or pick one from `mao profiles list`             |
-| a `format`/`version` this build cannot read | `ProfileVersionUnsupported` | `mao upgrade`, or ask for a version 1 `mao profiles export` |
-| an unknown part (`full[nope]`)              | `ProfileOverlayIncomplete`  | the parts a profile has: `plugins, approvals, accounts`     |
-| a part the named profile never sets         | `ProfileOverlayIncomplete`  | keep only what it defines, or drop the brackets             |
-| `extends` and `use` on one document         | `ProfileOverlayIncomplete`  | `extends` for one parent, `use` for several                 |
+| Refused                                     | Error tag                   | The hint says                                                   |
+| ------------------------------------------- | --------------------------- | --------------------------------------------------------------- |
+| a loop, or a chain deeper than 8            | `ProfileCycle`              | which entry closes the loop, in the file that closes it         |
+| a profile that does not exist               | `ProfileMissing`            | create it, or pick one from `notre profiles list`               |
+| a `format`/`version` this build cannot read | `ProfileVersionUnsupported` | `notre upgrade`, or ask for a version 1 `notre profiles export` |
+| an unknown part (`full[nope]`)              | `ProfileOverlayIncomplete`  | the parts a profile has: `plugins, approvals, accounts`         |
+| a part the named profile never sets         | `ProfileOverlayIncomplete`  | keep only what it defines, or drop the brackets                 |
+| `extends` and `use` on one document         | `ProfileOverlayIncomplete`  | `extends` for one parent, `use` for several                     |
 
-At boot these fold into one `InvalidConfig` (`config_invalid`) with the same message and hint, so `mao doctor` and a failed
-`mao` command name the same fix; `profiles.*` reports them in its own error family. The plan and its resolved order are in
+At boot these fold into one `InvalidConfig` (`config_invalid`) with the same message and hint, so `notre doctor` and a failed
+`notre` command name the same fix; `profiles.*` reports them in its own error family. The plan and its resolved order are in
 [plans/09-decisions.md](../../plans/09-decisions.md).
 
 `config` takes what a project may set (plugin switches, plugin configs, plugin directories, `load`, the approval mode);
@@ -196,7 +196,7 @@ previous one serving if the edit is rejected). Recorded: [`apps/cli/artifacts/pr
 `full` turns on tracing, budgets, backlog, task-collab, prompt-stash, policies, references and agent-plan. Left out on
 purpose: plugins that open the installation to others or the network (relay, members, discovery, pools, drafts), run
 foreign code (external-hooks, dsh-compat), act on remote services by themselves (pr-steward, watchtower), read other
-tools' files (sessions), and the capability built-ins every `mao` command already turns on when it needs them (models,
+tools' files (sessions), and the capability built-ins every `notre` command already turns on when it needs them (models,
 tools, agent-loop…): forcing those on would slow every one-shot command.
 
 ### Operations
@@ -204,27 +204,27 @@ tools, agent-loop…): forcing those on would slow every one-shot command.
 | Operation                                                                                                                              | Kind     | What                                                                                                                                                                                                                                                                                                                     |
 | -------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `profiles.list` `{ project? }`                                                                                                         | query    | Every profile (built-in, home, project; a hidden project copy marked `shadowed`), what each turns on and off, the active one and how it was chosen, and `chosen` (the setup check).                                                                                                                                      |
-| `profiles.get` `{ name }` (`mao profiles show`)                                                                                        | query    | The document, where it lives, what it is composed from, what each composed document contributed (`contributions`), the effective settings and every setting it changes against the defaults.                                                                                                                             |
+| `profiles.get` `{ name }` (`notre profiles show`)                                                                                      | query    | The document, where it lives, what it is composed from, what each composed document contributed (`contributions`), the effective settings and every setting it changes against the defaults.                                                                                                                             |
 | `profiles.diff` `{ name, against? }`                                                                                                   | query    | Setting by setting against the defaults or another profile.                                                                                                                                                                                                                                                              |
 | `profiles.create` `{ name, place?, extends?, use?, fromCurrent?, enable?, disable?, packs?, approvals?, layout?, theme?, overwrite? }` | mutation | Writes a profile (default: the project when there is one). `extends` starts from one profile, `use` from several (`"full"`, `"strict[plugins]"`); `fromCurrent` snapshots the plugin switches and approval mode the files set now; `packs` turns on the built-in plugins of `packs.list` packs. Validated as boot would. |
 | `profiles.use` `{ name? \| clear, thisProject? }`                                                                                      | mutation | Sets `profile.default` (or this project's entry) in the installation file and applies it live. A profile carrying an approval mode is switched only by a person.                                                                                                                                                         |
-| `profiles.export` `{ name, resolved? }`                                                                                                | query    | The document and a `maoprofile1.` share string; `resolved` flattens `extends`.                                                                                                                                                                                                                                           |
+| `profiles.export` `{ name, resolved? }`                                                                                                | query    | The document and a `notreprofile1.` share string; `resolved` flattens `extends`.                                                                                                                                                                                                                                         |
 | `profiles.import` `{ document \| share, name?, place?, apply?, confirm? }`                                                             | mutation | Preview (diff, built-ins this side lacks, whether it replaces one), then `apply` + `confirm` writes it.                                                                                                                                                                                                                  |
 | `profiles.remove` `{ name, place?, confirm: true }`                                                                                    | mutation | Deletes a stored profile and clears the installation's choice of it.                                                                                                                                                                                                                                                     |
 
-All eight are exposed (`profileExposures`): agent tools, MCP tools, `mao profiles …` and palette actions. `mao profile
-use <name>` and `mao profile list` are aliases of those two, unlisted in help so one spelling is documented. `mao setup`
+All eight are exposed (`profileExposures`): agent tools, MCP tools, `notre profiles …` and palette actions. `notre profile
+use <name>` and `notre profile list` are aliases of those two, unlisted in help so one spelling is documented. `notre setup`
 offers two steps from the `config` built-in: **Pick a profile** (`profiles.use`, choices from `profiles.list`) and
 **Make your own profile** (`profiles.create --from-current`, left for the user in an unattended setup).
 
 ### Switching, in each channel
 
-| Channel | Where                                                                                                                                                                                   |
-| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CLI     | `mao profile use <name>` (installation default, `--this-project` for this project only), `mao profile use --clear`, `mao profile list` (the active one and where every row comes from). |
-| Web     | Settings › Profiles: the same list, one button per profile, applied through `profiles.use`.                                                                                             |
-| TUI     | The palette's **Open Profiles** row and `/profiles` (`src/tui/profiles.ts`): rows from `profiles.list`, `u` switches the selected one, `d` returns to the defaults.                     |
-| Service | `mao serve install --profile <name>` writes `--profile <name>` into the unit's `ExecStart` (or the launchd `ProgramArguments`), so an installed server starts on it.                    |
+| Channel | Where                                                                                                                                                                                         |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI     | `notre profile use <name>` (installation default, `--this-project` for this project only), `notre profile use --clear`, `notre profile list` (the active one and where every row comes from). |
+| Web     | Settings › Profiles: the same list, one button per profile, applied through `profiles.use`.                                                                                                   |
+| TUI     | The palette's **Open Profiles** row and `/profiles` (`src/tui/profiles.ts`): rows from `profiles.list`, `u` switches the selected one, `d` returns to the defaults.                           |
+| Service | `notre serve install --profile <name>` writes `--profile <name>` into the unit's `ExecStart` (or the launchd `ProgramArguments`), so an installed server starts on it.                        |
 
 Every switch applies **live** in the running process: `profiles.use` writes `profile.default` and applies the next
 plugin generation make-before-break, so enabled and disabled plugins, their settings and the server's routes change
@@ -242,7 +242,7 @@ tracing on, `workspace.autoWorkspace` (DSH `isolateByDefault`), inbox desktop no
 (Claude, Codex, OpenCode Go, Copilot) stay in the personal `~/.notrecode/profiles/alex.json`, which layers over this
 committed profile by name. Its `notes` list what did not map (unported DSH plugins, installation-level fleet/relay, the
 default model, the workbench layout). The DSH profile configures no `@dshfiles/policies` rules, so there was nothing to
-convert (`mao dsh policies ~/.dsh/profiles/web` previews any added later).
+convert (`notre dsh policies ~/.dsh/profiles/web` previews any added later).
 
 ## Storage (golden rule 6)
 
@@ -265,7 +265,7 @@ convert (`mao dsh policies ~/.dsh/profiles/web` previews any added later).
 `pnpm exec vitest run plugins/config` (unit):
 
 1. Registry: runtime keys with defaults, scopes and JSON Schemas; built-in switches and fields with their file paths; secret settings; annotation defaults and a `live` setting.
-2. Provenance: default, installation (with its file), project, an untrusted project (listed, not loaded, with the `mao trust` note), `NOTRECODE_TRUST_ALL` as the env layer; merge rules: stricter approval with the overruled layer named, concatenated directories, a project's empty plugin config shadowing the installation's, a thread layer.
+2. Provenance: default, installation (with its file), project, an untrusted project (listed, not loaded, with the `notre trust` note), `NOTRECODE_TRUST_ALL` as the env layer; merge rules: stricter approval with the overruled layer named, concatenated directories, a project's empty plugin config shadowing the installation's, a thread layer.
 3. Writes: validated before writing (range, type: file unchanged), project scope refused for installation keys, unknown key with a suggestion, unset prunes empty objects; the same service over the in-memory store.
 4. Diff grouped by plugin, `diff { plugins }`, search by words and `@modified`.
 5. Export/import round trip: secrets as references (`secrets: ["CLI_TOKEN"]`), the share string decoded, the preview writes nothing and names the missing secret, `apply` without `confirm` refused, apply then re-export equal; per-plugin export, `replace` unsetting only the selected plugin's keys, an unknown plugin with its install hint, a newer `version` and a garbled share string refused; credential redaction; `config.write` dry run, unknown and project-only keys refused.
@@ -284,7 +284,7 @@ disk applying through the watcher. Breaking the suggested-approvals rule or the 
 test. `apps/cli/test/profiles.test.ts` records
 the CLI session and validates this repository's `alex` profile against the CLI's built-in Schemas.
 
-Also: `apps/cli/test/config.test.ts` (recorded session), `apps/cli/test/config-thread.test.ts` (thread values reach the approvals guard, the agent loop's model and code mode's tool mode, other threads unchanged; code mode enabled live), `apps/cli/test/config-live.system.test.ts` (a real `mao serve` applies `mao config set` from another process; records `config-live.txt`), `apps/web/test/config.system.test.ts` (desktop and phone, screenshots above).
+Also: `apps/cli/test/config.test.ts` (recorded session), `apps/cli/test/config-thread.test.ts` (thread values reach the approvals guard, the agent loop's model and code mode's tool mode, other threads unchanged; code mode enabled live), `apps/cli/test/config-live.system.test.ts` (a real `notre serve` applies `notre config set` from another process; records `config-live.txt`), `apps/web/test/config.system.test.ts` (desktop and phone, screenshots above).
 
 ## Open
 
@@ -292,6 +292,6 @@ Also: `apps/cli/test/config.test.ts` (recorded session), `apps/cli/test/config-t
    SDK's local runtime reaches `profiles.*` only with `config: true`; `config.resolve` reports a profile-set value as
    `profile`, like `config.get`, and a profile file edited in an editor applies live through the file store's watchers.
 1. **A SQLite store sees another process's writes at the next apply**: its `changes` carry the writes made through it. Polling `config_documents.updated_at` would make a second writer live too.
-2. **The web thread header does not set thread values yet**; `mao config set --thread`, `config.set` from an agent or MCP, and the Settings page with a thread id do.
+2. **The web thread header does not set thread values yet**; `notre config set --thread`, `config.set` from an agent or MCP, and the Settings page with a thread id do.
 3. **Built-in field descriptions** for the CLI capability built-ins live in `builtinFieldNotes` (registry) because their Schemas carry them as comments; annotating those Schemas (`description`, `default`) would retire the table.
 4. **The web form edits one key at a time**; nested objects and arrays use a JSON field (validated on change). The `secret` settings show their references; no secret value ever reaches the page.

@@ -14,7 +14,7 @@ const harnessLead: ReadonlyArray<OnboardingStep> = [
     hint: 'Trust the project so its .notrecode/ config and plugins load; you see what would load first.',
     check: { operation: 'runtime.info', path: 'trust.status', anyOf: ['trusted', null] },
     action: { operation: 'trust.grant', input: { confirm: true }, label: 'Trust project' },
-    command: 'mao trust',
+    command: 'notre trust',
   },
 ]
 
@@ -23,10 +23,10 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
   {
     id: 'model-source',
     title: 'Connect a model',
-    hint: 'Adopt a Claude Code or Codex login (mao accounts adopt) or add an API key; until then nothing answers a turn.',
+    hint: 'Adopt a Claude Code or Codex login (notre accounts adopt) or add an API key; until then nothing answers a turn.',
     check: { operation: 'models.recommend', path: 'usable', anyOf: [true] },
     action: { operation: 'accounts.adopt', input: {}, label: 'Adopt logins' },
-    command: 'mao accounts adopt',
+    command: 'notre accounts adopt',
     // Required: nothing answers a turn without it (the offline demo is a test model). Signing in is the owner's decision,
     // so the unattended run leaves it and names it as the next step.
     unattended: 'leave',
@@ -42,7 +42,7 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
       label: 'Set approvals',
       prompts: [{ key: 'mode', label: 'Approval mode', default: 'ask', choices: ['ask', 'auto-edit', 'full-access'] }],
     },
-    command: 'mao config set approvals.mode ask',
+    command: 'notre config set approvals.mode ask',
   },
   {
     id: 'network-sandbox',
@@ -55,7 +55,7 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
       label: 'Allow network',
       prompts: [{ key: 'target', label: 'Plugin to grant net (or allowUnenforced for all)', choicesFrom: { operation: 'plugins.isolation', path: 'choices' } }],
     },
-    command: 'mao plugins enable <id> --grant net',
+    command: 'notre plugins enable <id> --grant net',
     unattended: 'leave',
   },
   {
@@ -75,7 +75,7 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
         { key: 'secret', label: 'Secret alias (the key is read from NOTRECODE_SECRET_<alias>)', default: 'ANTHROPIC_KEY' },
       ],
     },
-    // Its command is built from the two answers above (`commandOf`): `mao plugins configure models '<json>'` is not a
+    // Its command is built from the two answers above (`commandOf`): `notre plugins configure models '<json>'` is not a
     // line anybody types, and the card cut it off.
     optional: true,
     unattended: 'leave',
@@ -119,13 +119,13 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
     unattended: 'leave',
   },
   {
-    // The step that makes `mao serve` work from instinct: the same minting the CLI does on loopback, with the web UI.
+    // The step that makes `notre serve` work from instinct: the same minting the CLI does on loopback, with the web UI.
     id: 'serve-web',
     title: 'Serve this installation and the web UI',
-    hint: 'Mint the owner server token (stored in NOTRECODE_HOME/secrets, mode 0600, never printed) and serve on 127.0.0.1; `mao serve` then prints a one-use web login link.',
+    hint: 'Mint the owner server token (stored in NOTRECODE_HOME/secrets, mode 0600, never printed) and serve on 127.0.0.1; `notre serve` then prints a one-use web login link.',
     check: chosen('server.tokens'),
     action: { operation: 'server.ownerToken', input: {}, label: 'Mint the owner token' },
-    command: 'mao serve',
+    command: 'notre serve',
     optional: true,
     // Minting a credential is the owner's decision: unattended setup leaves it, like adopting a login.
     unattended: 'leave',
@@ -259,10 +259,10 @@ const answerOf = (prompts: ReadonlyMap<string, ResolvedPrompt>, key: string): st
 
 /**
  * The steps whose command is built from the answers their prompts offer, because their action writes config or a store
- * rather than setting one value: the flags `mao help` prints, so the line is one a person can paste.
+ * rather than setting one value: the flags `notre help` prints, so the line is one a person can paste.
  *
- * Dogfooding: setup printed `mao config set agent-loop.defaultModel <provider/model>`, `mao config set
- * agent-loop.defaultAgent <codex|claude-code>` and `mao plugins configure models '{"accounts":[…]'`, none of which
+ * Dogfooding: setup printed `notre config set agent-loop.defaultModel <provider/model>`, `notre config set
+ * agent-loop.defaultAgent <codex|claude-code>` and `notre plugins configure models '{"accounts":[…]'`, none of which
  * anybody can paste (the last one was also cut off in the web card). For these steps the command is the one that does
  * the same from a terminal, with the defaults the prompts offer.
  */
@@ -271,14 +271,14 @@ const derivedCommands: ReadonlyMap<string, (prompts: ReadonlyMap<string, Resolve
     'harness/recommended-plugins',
     prompts => {
       const picked = prompts.get('plugins')?.default ?? null
-      return picked === null || !commandValue.test(picked) ? null : `mao plugins apply-recommended ${picked}`
+      return picked === null || !commandValue.test(picked) ? null : `notre plugins apply-recommended ${picked}`
     },
   ],
   [
     'harness/first-thread',
     prompts => {
       const route = answerOf(prompts, 'account')
-      return route === null ? 'mao onboarding explain-repo' : `mao onboarding explain-repo --route ${route}`
+      return route === null ? 'notre onboarding explain-repo' : `notre onboarding explain-repo --route ${route}`
     },
   ],
   [
@@ -286,7 +286,7 @@ const derivedCommands: ReadonlyMap<string, (prompts: ReadonlyMap<string, Resolve
     prompts => {
       const provider = answerOf(prompts, 'provider')
       const secret = answerOf(prompts, 'secret')
-      return provider === null || secret === null ? null : `mao accounts add --kind api --provider ${provider} --secret secret:${secret}`
+      return provider === null || secret === null ? null : `notre accounts add --kind api --provider ${provider} --secret secret:${secret}`
     },
   ],
 ])
@@ -342,7 +342,7 @@ const evaluateStep = (plugin: string, step: OnboardingStep, registered: Readonly
         command: commandOf(plugin, step, null),
         action: null,
         status: 'unavailable',
-        hint: `${step.check.operation} is not loaded: enable the plugin that serves it (mao plugins list), then check again.`,
+        hint: `${step.check.operation} is not loaded: enable the plugin that serves it (notre plugins list), then check again.`,
       } satisfies OnboardingStepStatus
     const kernel = yield* Kernel
     const output = yield* Effect.result(

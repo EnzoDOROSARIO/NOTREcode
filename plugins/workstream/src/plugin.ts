@@ -208,7 +208,7 @@ const exposures = exposeTools({
 
 const noRoot = new WorkstreamFailure({
   message: 'no repository to read: maocode runs outside a project and no root was given',
-  hint: 'Pass --root <repository>, or run `mao` from inside the jj repository.',
+  hint: 'Pass --root <repository>, or run `notre` from inside the jj repository.',
 })
 
 /** The repository the caller named, else the project the runtime runs in (`runtime.info`). */
@@ -305,7 +305,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           if (missing.length > 0)
             return yield* new WorkstreamFailure({
               message: `no work file under ${roots.join(', ')} holds ${missing.join(', ')}`,
-              hint: 'Check the id (`^id` on a checklist line, `id:` in front matter); `mao workstream check` lists the work files it reads.',
+              hint: 'Check the id (`^id` on a checklist line, `id:` in front matter); `notre workstream check` lists the work files it reads.',
             })
           return ids.flatMap(id => {
             const node = nodes.get(id)
@@ -384,7 +384,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           if (found === undefined)
             return yield* new WorkstreamFailure({
               message: `no ask ^${id} in the work files under ${roots.join(', ')}`,
-              hint: 'Capture it first (`mao workstream asks capture --apply`), or list the asks `node --run plans:check` reads.',
+              hint: 'Capture it first (`notre workstream asks capture --apply`), or list the asks `node --run plans:check` reads.',
             })
           return { files, ...found }
         }).pipe(Effect.provideContext(services))
@@ -752,14 +752,14 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               if (caller.kind === 'agent')
                 return yield* new WorkstreamFailure({
                   message: 'only the person closes or declines an ask',
-                  hint: 'Ask the owner to close it (`mao workstream asks close <id> --state closed-by-owner --words "..."`); a machine writes up to landed, never past it.',
+                  hint: 'Ask the owner to close it (`notre workstream asks close <id> --state closed-by-owner --words "..."`); a machine writes up to landed, never past it.',
                 })
               const root = yield* rootOf(input.root)
               const found = yield* locateAsk(root, input.id)
               if (found.ask.state === 'closed-by-owner' || found.ask.state === 'declined')
                 return yield* new WorkstreamFailure({
                   message: `ask ^${input.id} is already ${found.ask.state}`,
-                  hint: 'A terminal ask does not move again; capture a new ask instead (`mao workstream asks capture`), or read this one with `mao workstream asks get`.',
+                  hint: 'A terminal ask does not move again; capture a new ask instead (`notre workstream asks capture`), or read this one with `notre workstream asks get`.',
                 })
               const next: AskLine = { ...found.ask, state: input.state, answer: input.answer ?? found.ask.answer, reason: input.words, claimed: false }
               if (input.apply !== true) return { applied: false, ask: yield* viewOfAsk({ root, files: found.files, ask: next, path: found.path }) }
@@ -782,14 +782,14 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               if (caller.kind === 'agent')
                 return yield* new WorkstreamFailure({
                   message: 'only the person decides an ask',
-                  hint: 'Ask the owner to decide it (`mao workstream asks decide <id> --option A --by owner`, or --words when it carries no question); a machine writes up to landed, never past it.',
+                  hint: 'Ask the owner to decide it (`notre workstream asks decide <id> --option A --by owner`, or --words when it carries no question); a machine writes up to landed, never past it.',
                 })
               const root = yield* rootOf(input.root)
               const found = yield* locateAsk(root, input.id)
               if (found.ask.state === 'closed-by-owner' || found.ask.state === 'declined')
                 return yield* new WorkstreamFailure({
                   message: `ask ^${input.id} is already ${found.ask.state}`,
-                  hint: 'A terminal ask does not move again; capture a new ask instead (`mao workstream asks capture`), or read this one with `mao workstream asks get`.',
+                  hint: 'A terminal ask does not move again; capture a new ask instead (`notre workstream asks capture`), or read this one with `notre workstream asks get`.',
                 })
               const at = (input.question ?? 1) - 1
               const question = found.ask.questions[at]
@@ -800,7 +800,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                   if (input.words === undefined)
                     return yield* new WorkstreamFailure({
                       message: `ask ^${input.id} carries no question to pick an option from`,
-                      hint: 'Pass the decision in the person\'s words (`mao workstream asks decide <id> --words "..."`), or write a question with its options under the ask line first.',
+                      hint: 'Pass the decision in the person\'s words (`notre workstream asks decide <id> --words "..."`), or write a question with its options under the ask line first.',
                     })
                   return { ...found.ask, state: 'decided' as const, reason: input.words, claimed: false }
                 }

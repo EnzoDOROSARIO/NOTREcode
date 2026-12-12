@@ -22,7 +22,7 @@ import { isInjected } from './messages.ts'
 import { makeRecordWriter } from './writer.ts'
 
 /**
- * Records a real TUI session into a `.maoreplay`. The live connection is wrapped ({@link recordingConnection}) so every
+ * Records a real TUI session into a `.notrereplay`. The live connection is wrapped ({@link recordingConnection}) so every
  * call and answer is written; the loop's two seams say where each message came from — `input` for what the user did,
  * `generated` for what an answer produced — which is exactly the `ui-input` / `witness` split a replay needs, and the
  * frame seam writes one `render` boundary per frame drawn. Nothing about the session changes: same loop, same kernel,

@@ -2,7 +2,7 @@
 
 Generated thread titles. After the first answer in a thread a person started, the cheapest model this installation can call names the thread in a few words ("Fix the OAuth login redirect" instead of "the login page loops back to /login after the google…"). Ported from DSH's `dsh-session-title` with its first-prompt provider (MIT, © 2026 DeepSeek): the same instruction and answer parsing, adapted to read the start of the first answer too.
 
-A built-in, **off by default**: every new thread would spend a model call on its own. Turn it on with `mao plugins enable thread-titles` or its switch in Settings › Plugins. Until then every surface (web, TUI, `mao chat`, `mao -p`, the REPL) titles a new thread from its first message with the same rule, `ThreadTitles.fromMessage` in `@maocode/threads/titles`.
+A built-in, **off by default**: every new thread would spend a model call on its own. Turn it on with `notre plugins enable thread-titles` or its switch in Settings › Plugins. Until then every surface (web, TUI, `notre chat`, `notre -p`, the REPL) titles a new thread from its first message with the same rule, `ThreadTitles.fromMessage` in `@maocode/threads/titles`.
 
 ## Operations
 
@@ -15,7 +15,7 @@ A built-in, **off by default**: every new thread would spend a model call on its
 
 1. Once, on the first agent message with text in the first 50 messages of the thread (`threads.retitle`).
 2. Only a thread a person created: a fork, an import or a thread an agent started (a subagent) keeps its name.
-3. Only while the title is still `ThreadTitles.fromMessage(first message)`: a thread created with its own title (`mao chat --title`, a backlog item) or renamed by a person keeps it. The title is read again just before the rename, so a rename made while the model answered wins too.
+3. Only while the title is still `ThreadTitles.fromMessage(first message)`: a thread created with its own title (`notre chat --title`, a backlog item) or renamed by a person keeps it. The title is read again just before the rename, so a rename made while the model answered wins too.
 4. A failure (no model, a refused answer, a provider error) logs one warning and keeps the first-message title.
 
 ## Replacing the title source

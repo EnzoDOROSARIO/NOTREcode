@@ -50,12 +50,12 @@ export interface JoinOptions {
   readonly keepAwake: boolean
 }
 
-/** `mao worker join`'s flags, named so the mapping onto the daemon's options can be read on its own. */
+/** `notre worker join`'s flags, named so the mapping onto the daemon's options can be read on its own. */
 const JoinFlags = Schema.Struct({
   token: Schema.optionalKey(
     Schema.String.annotate({
       description:
-        'Enrollment token from `mao fleet enroll`; falls back to NOTRECODE_ENROLLMENT_TOKEN, then to the credential this home kept for this coordinator and id.',
+        'Enrollment token from `notre fleet enroll`; falls back to NOTRECODE_ENROLLMENT_TOKEN, then to the credential this home kept for this coordinator and id.',
     }),
   ),
   id: Schema.optionalKey(Schema.String.annotate({ description: "Worker id, unique per coordinator (default: this machine's hostname)." })),
@@ -93,7 +93,7 @@ const join = (options: JoinOptions) =>
     const out = yield* Output
     const workerId = options.id ?? defaultWorkerId(yield* (yield* Host).hostname)
     // The coordinator's name for this worker is what an operator matches against `fleet workers`.
-    titleProcess(`mao worker ${workerId}`)
+    titleProcess(`notre worker ${workerId}`)
     const worker = joinWorker(
       {
         url: options.url,
@@ -133,7 +133,7 @@ const tokenOf = (flag: string | undefined) =>
 
 export const workerJoinCommand = defineCliCommand({
   args: Schema.Struct({
-    url: Schema.String.annotate({ description: 'Coordinator WebSocket URL from `mao fleet enroll`.' }),
+    url: Schema.String.annotate({ description: 'Coordinator WebSocket URL from `notre fleet enroll`.' }),
   }),
   flags: JoinFlags,
   prepare: () => Effect.succeed({ boot: 'none' as const, value: undefined }),
@@ -172,7 +172,7 @@ const bytesUnder = (directory: string) =>
     return sizes.reduce((total, size) => total + size, 0)
   })
 
-/** What `mao worker cache clear` was asked for: the worker id or the home itself, and the confirmation. */
+/** What `notre worker cache clear` was asked for: the worker id or the home itself, and the confirmation. */
 interface CacheClearOptions {
   readonly id: string | undefined
   readonly home: string | undefined
@@ -199,11 +199,11 @@ const clearWorkerCache = Effect.fn('fleet worker cache clear')(function* (option
   if (!options.confirm)
     return yield* failure(
       `clearing the cache of ${subject} deletes its blobs and materialized snapshots`,
-      'Run it again with --confirm; a worker home is `<maocode home>/workers/<id>` and `mao fleet workers` lists the ids that joined.',
+      'Run it again with --confirm; a worker home is `<maocode home>/workers/<id>` and `notre fleet workers` lists the ids that joined.',
     )
   const missingHome = failure(
-    'mao worker cache clear needs --id <id> or --home <dir>',
-    '`mao fleet workers` lists the worker ids that joined; a worker started with --home names a directory of its own.',
+    'notre worker cache clear needs --id <id> or --home <dir>',
+    '`notre fleet workers` lists the worker ids that joined; a worker started with --home names a directory of its own.',
   )
   if (options.id === undefined && options.home === undefined) return yield* missingHome
   // A home this machine served by hand (`--home`) wins: a worker home is not always under the installation home.
@@ -240,14 +240,14 @@ const clearWorkerCache = Effect.fn('fleet worker cache clear')(function* (option
 })
 
 /**
- * `mao worker cache clear`: the hygiene command a drained machine was missing, local to the machine that served the
+ * `notre worker cache clear`: the hygiene command a drained machine was missing, local to the machine that served the
  * worker. It boots no profile — it reads a directory, and the worker it belongs to may not be running at all.
  */
 export const workerCacheClearCommand = defineCliCommand({
   args: Schema.Struct({}),
   flags: Schema.Struct({
     id: Schema.optionalKey(Schema.String.annotate({ description: 'Worker id whose home to clear (default home: <maocode home>/workers/<id>).' })),
-    home: Schema.optionalKey(Schema.String.annotate({ description: 'The worker home to clear instead of --id, as `mao worker join --home` named it.' })),
+    home: Schema.optionalKey(Schema.String.annotate({ description: 'The worker home to clear instead of --id, as `notre worker join --home` named it.' })),
     confirm: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Required: the blobs and materialized snapshots it deletes cannot be restored.' })),
   }),
   prepare: () => Effect.succeed({ boot: 'none' as const, value: undefined }),

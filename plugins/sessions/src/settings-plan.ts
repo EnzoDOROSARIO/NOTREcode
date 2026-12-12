@@ -163,7 +163,7 @@ const denyRules = (input: PlanInput): ReadonlyArray<ImportItem> => {
           operation: null,
           input: null,
           secrets: [],
-          reason: `maocode has no equivalent of \`${text}\`; add the rule with \`mao policies save\``,
+          reason: `maocode has no equivalent of \`${text}\`; add the rule with \`notre policies save\``,
         },
       ]
     return mapped.map(rule => ruleItem(text, rule))
@@ -236,7 +236,7 @@ const modeItem = (input: PlanInput): ReadonlyArray<ImportItem> => {
         operation: null,
         input: null,
         secrets: [],
-        reason: `the ${input.source} approval mode has no equivalent: ${mapped.unsupported}; set one with \`mao config set approvals.mode\``,
+        reason: `the ${input.source} approval mode has no equivalent: ${mapped.unsupported}; set one with \`notre config set approvals.mode\``,
       },
     ]
   const target = mapped.mode
@@ -316,7 +316,7 @@ const modelItem = (input: PlanInput): ReadonlyArray<ImportItem> => {
         operation: null,
         input: null,
         secrets: [],
-        reason: `no such model in \`mao models list\` (${target}); set one there with \`mao config set agent-loop.defaultModel\``,
+        reason: `no such model in \`notre models list\` (${target}); set one there with \`notre config set agent-loop.defaultModel\``,
       },
     ]
   const status: ImportStatus = input.current.model === target ? 'same' : 'new'
@@ -398,7 +398,7 @@ const serverItem = (input: PlanInput, server: HarnessMcpServer): ImportItem => {
       operation: null,
       input: null,
       secrets: [],
-      reason: `\`${server.name}\` does not match an MCP server name (lower-case letters, digits, \`_\` and \`-\`, at most 32); add it with \`mao mcp servers add\``,
+      reason: `\`${server.name}\` does not match an MCP server name (lower-case letters, digits, \`_\` and \`-\`, at most 32); add it with \`notre mcp servers add\``,
     }
   if (server.transport.kind === 'http' && server.transport.url.includes('?'))
     return {
@@ -410,7 +410,7 @@ const serverItem = (input: PlanInput, server: HarnessMcpServer): ImportItem => {
       operation: null,
       input: null,
       secrets: [],
-      reason: 'the query string often carries a token; add it with `mao mcp servers add` after moving the token to a secret',
+      reason: 'the query string often carries a token; add it with `notre mcp servers add` after moving the token to a secret',
     }
   const planned = transportInput(name, server.transport)
   const existing = input.current.servers === null ? undefined : input.current.servers.get(name)

@@ -5,7 +5,7 @@ import { ProjectScript } from './settings.ts'
 
 /**
  * `projectScripts.*`: the run actions a project declares (t3code's project scripts) as operations, so the thread header's
- * ▶ menu, the palette, the CLI (`mao scripts run dev`) and an agent run the same thing. A run is a `processes.start` named
+ * ▶ menu, the palette, the CLI (`notre scripts run dev`) and an agent run the same thing. A run is a `processes.start` named
  * `script:<id>`, idempotent by name: pressing Dev twice keeps one dev server.
  */
 
@@ -32,7 +32,7 @@ export const projectScriptsRun = defineOperation({
   description:
     "Runs one of the project's scripts under the process supervisor (`processes.start`), in the thread's workspace when a thread is named. Idempotent: while it runs, the running process is returned instead of a second one. Its output is in `processes.logs`. Runs only when the user asked.",
   input: Schema.Struct({
-    id: Schema.String.annotate({ description: 'The script, as `mao scripts list` names it (`dev`).' }),
+    id: Schema.String.annotate({ description: 'The script, as `notre scripts list` names it (`dev`).' }),
     thread: Schema.optionalKey(Schema.String.annotate({ description: 'The thread whose workspace it runs in; default the calling thread.' })),
   }),
   output: Schema.Struct({ process: Process, previewUrl: Schema.NullOr(Schema.String) }),
@@ -44,7 +44,7 @@ export const projectScriptsStop = defineOperation({
   kind: 'mutation',
   description:
     "Stops one of the project's scripts (`processes.stop`), keeping its log. A script that is not running is returned as it is. Runs only when the user asked.",
-  input: Schema.Struct({ id: Schema.String.annotate({ description: 'The script, as `mao scripts list` names it (`dev`).' }) }),
+  input: Schema.Struct({ id: Schema.String.annotate({ description: 'The script, as `notre scripts list` names it (`dev`).' }) }),
   output: Schema.Struct({ process: Process }),
   error: Schema.Union([ScriptNotFound, ProcessesError]),
 })

@@ -81,7 +81,7 @@ describe('checks.select', () => {
   )
 
   it.live(
-    'is exposed as one tool entry, which is what generates the agent tool, the MCP tool and `mao checks select`',
+    'is exposed as one tool entry, which is what generates the agent tool, the MCP tool and `notre checks select`',
     () =>
       Effect.gen(function* () {
         const path = yield* Path.Path

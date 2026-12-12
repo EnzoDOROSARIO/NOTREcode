@@ -16,10 +16,10 @@ const AgentBrowserConfig = Schema.Struct({
 })
 
 /** A thread id positional that falls back to the thread of the agent turn the command runs in. */
-const threadArgument = { field: 'threadId', env: 'MAO_THREAD_ID' }
+const threadArgument = { field: 'threadId', env: 'NOTRE_THREAD_ID' }
 
 /**
- * The nine browser operations on every channel from one declaration: agent tool, MCP tool, generated `mao browser …`
+ * The nine browser operations on every channel from one declaration: agent tool, MCP tool, generated `notre browser …`
  * command with flags from the Schemas, and a web palette action. A snapshot prints the page title and its URL, so an
  * agent reads what it is looking at before it clicks a ref.
  */
@@ -96,7 +96,7 @@ const closeOn = (threadId: string) =>
 
 /**
  * The thread browser (`browser.*`). Off by default: a browser is a process and machine time this installation chooses to
- * spend, and the isolation the plan owes (OS sandbox, egress and portal grants) is not proven yet. `mao plugins enable
+ * spend, and the isolation the plan owes (OS sandbox, egress and portal grants) is not proven yet. `notre plugins enable
  * agent-browser` turns it on, and its nine operations then reach agents, MCP, the CLI and the palette from one
  * declaration. Closing, archiving or purging a thread closes that thread's browser and removes its profile.
  */

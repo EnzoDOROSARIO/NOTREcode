@@ -34,7 +34,7 @@ const decodeFacts = Schema.decodeUnknownEffect(Schema.toCodecJson(threadsFacts.o
 const decodeEvent = Schema.decodeUnknownOption(Schema.toCodecJson(ThreadsEvent))
 
 /** Only the server's own threads: a row it holds for yet another installation is that installation's to list. */
-const ownRow = (thread: Thread) => !thread.id.startsWith(prefix) && !thread.id.startsWith('mao://')
+const ownRow = (thread: Thread) => !thread.id.startsWith(prefix) && !thread.id.startsWith('notre://')
 
 export interface ServerThreadOptions {
   readonly servers: ReadonlyArray<WebServer>

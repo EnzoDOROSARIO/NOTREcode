@@ -18,7 +18,7 @@ const rows = (output: Schema.Json, _also?: Schema.Json, context: ScreenRowsConte
   const tool = status.inhibitor === 'none' ? 'no sleep inhibitor' : status.inhibitor
   const work = status.holders.length === 1 ? 'one piece of work is' : `${status.holders.length} pieces of work are`
   // One header line: held or not, by which tool. A machine that runs work without holding it says so instead of claiming
-  // an idle one, and `unavailable` carries the fix `mao doctor` reports for it.
+  // an idle one, and `unavailable` carries the fix `notre doctor` reports for it.
   const header: ScreenRow = status.inhibited
     ? { key: 'hold', label: `◐ held by ${status.inhibitor}`, detail: `${work} holding it · until it ends`, data: {} }
     : status.holders.length > 0

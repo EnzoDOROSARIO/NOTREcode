@@ -193,7 +193,7 @@ export const remoteThreadLineage = (options: ThreadLineageOptions): ReadonlyArra
       if (parsed === undefined) {
         return yield* new InvalidRecord({
           reason: `the routed lineage call names ${resource}, which is not an owner-keyed thread id`,
-          hint: 'route lineage calls with a mao://<owner>/thread/<id> id from an accepted invitation',
+          hint: 'route lineage calls with a notre://<owner>/thread/<id> id from an accepted invitation',
         })
       }
       const known = yield* store.hostRecord(resource).pipe(Effect.orElseSucceed(() => undefined))
@@ -382,7 +382,7 @@ export const remoteThreadLineage = (options: ThreadLineageOptions): ReadonlyArra
         : ((error._tag === 'PeerCallFailed' ? hostFailure(failure.error, error) : undefined) ??
           new ThreadsStorageFailure({
             message: `${failure.operation} could not be answered by the installation hosting the thread: ${describePeerError(error)}`,
-            hint: 'check that the owner installation is running and shares this thread with you (`mao threads remote list`), then retry',
+            hint: 'check that the owner installation is running and shares this thread with you (`notre threads remote list`), then retry',
           }))
 
   const unreadable = (operation: string) => (message: string) =>

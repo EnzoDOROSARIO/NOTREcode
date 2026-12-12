@@ -1,9 +1,9 @@
 import { Effect, FileSystem, Path, Schema } from 'effect'
 
 /**
- * The contract table `mao ops` lists, generated from the packages a build ships.
+ * The contract table `notre ops` lists, generated from the packages a build ships.
  *
- * `apps/cli/src/registry.ts` named 38 plugin contract modules in one hand-written list of static imports, so every `mao`
+ * `apps/cli/src/registry.ts` named 38 plugin contract modules in one hand-written list of static imports, so every `notre`
  * command paid for the whole table and a distribution could not change it. This generator writes the same table as data:
  * one lazy row per module, so listing an operation imports the module that holds it and a command that never lists one
  * imports nothing.
@@ -17,17 +17,17 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
  *    declaring its plugins one by one).
  * 3. The module must export the operations the row reads, as an array or one by one.
  *
- * Membership is the one thing this file still states by hand, and deliberately: `mao ops list` shows the operations a
+ * Membership is the one thing this file still states by hand, and deliberately: `notre ops list` shows the operations a
  * person may call, and that set is a product decision, not a property of the manifest. The CLI's 379 ids are exactly the
- * ones `registry.ts` listed, plus the twelve account commands `mao --help` offers and `registry.ts` never reached; the 27
+ * ones `registry.ts` listed, plus the twelve account commands `notre --help` offers and `registry.ts` never reached; the 27
  * operations whose arrays it never listed (`artifacts.*`, `compute.adapter.*`, `web.*`) stay out until the owner answers
- * whether `mao ops` should offer them.
+ * whether `notre ops` should offer them.
  */
 
 /** The file this generator owns. `regen` writes it; nobody edits it. */
 export const contractLoadersFile = 'apps/cli/src/contract-loaders.gen.ts'
 
-/** One module whose operations `mao ops` lists, in the order the kernel arranges them. */
+/** One module whose operations `notre ops` lists, in the order the kernel arranges them. */
 export interface ContractModule {
   /** The plugin package the row imports, as `packages/runtime/distribution.json` names it. */
   readonly package: string
@@ -51,7 +51,7 @@ export const contractModules: ReadonlyArray<ContractModule> = [
   { package: '@maocode/models', subpath: 'contracts' },
   { package: '@maocode/tools-core', subpath: 'contracts', array: 'toolOperations' },
   { package: '@maocode/tools-core', subpath: 'contracts', array: 'approvalOperations' },
-  // Opening any file on the machine (owner round 108): `mao ops run fs.open`, reachable from the owner's page too.
+  // Opening any file on the machine (owner round 108): `notre ops run fs.open`, reachable from the owner's page too.
   { package: '@maocode/tools-core', subpath: 'contracts', array: 'anyPathOperations' },
   { package: '@maocode/instructions', subpath: 'contracts' },
   { package: '@maocode/memory', subpath: 'contracts' },
@@ -97,7 +97,7 @@ export const contractModules: ReadonlyArray<ContractModule> = [
   { package: '@maocode/ui-kit', subpath: 'contracts', array: 'kitOperations' },
   { package: '@maocode/ai-accounts', subpath: 'provision-contracts', array: 'provisionOperations' },
   { package: '@maocode/ai-accounts', subpath: 'panel-contracts', array: 'accountPanelOperations' },
-  // The account commands `mao --help` offers and `plugins/mcp/src/harness-exposures.ts` exposes as tools, named one by one:
+  // The account commands `notre --help` offers and `plugins/mcp/src/harness-exposures.ts` exposes as tools, named one by one:
   // `accountsOperations` also holds the model-routing seam (`accounts.rank`, `accounts.select`, `accounts.markRefused`,
   // `accounts.observeRateLimits`), which has no command and no tool, so a row reading that array would list internals.
   {
@@ -151,7 +151,7 @@ const rowOf = (module: ContractModule): string =>
 
 /** The declaration a wide values row names: the exports it reads, typed by the module it imports. */
 const helperOf = (module: ContractModule): ReadonlyArray<string> => [
-  `/** The \`${module.package}/${module.subpath}\` exports \`mao ops\` lists one by one, kept off the row that names them. */`,
+  `/** The \`${module.package}/${module.subpath}\` exports \`notre ops\` lists one by one, kept off the row that names them. */`,
   `const ${helperNameOf(module)} = (module: typeof import('${module.package}/${module.subpath}')): ReadonlyArray<AnyOperation> => [`,
   ...(module.values ?? []).map(name => `  module.${name},`),
   ']',
@@ -167,8 +167,8 @@ export const renderContractLoaders = (modules: ReadonlyArray<ContractModule>): s
     "import type { AnyOperation } from '@maocode/kernel'",
     '',
     '/**',
-    ' * One contract module `mao ops` lists, and the import that reads it. The import is the row: V8 compiles a chunk only',
-    ' * when a registry command asks for it, so `mao threads list` never reads a plugin contract module it has no use for.',
+    ' * One contract module `notre ops` lists, and the import that reads it. The import is the row: V8 compiles a chunk only',
+    ' * when a registry command asks for it, so `notre threads list` never reads a plugin contract module it has no use for.',
     ' */',
     'export interface ContractRow {',
     '  /** The plugin package the row reads: one `packages/runtime/distribution.json` ships and `apps/cli` declares. */',
@@ -178,7 +178,7 @@ export const renderContractLoaders = (modules: ReadonlyArray<ContractModule>): s
     '}',
     '',
     ...modules.filter(wideRow).flatMap(helperOf),
-    "/** Every contract module `mao ops` lists; the runtime's own operations are added beside these (`contracts.ts`). */",
+    "/** Every contract module `notre ops` lists; the runtime's own operations are added beside these (`contracts.ts`). */",
     'export const contractRows: ReadonlyArray<ContractRow> = [',
     ...modules.map(rowOf),
     ']',

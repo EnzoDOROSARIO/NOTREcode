@@ -68,11 +68,11 @@ export interface CapabilityBuiltinsOptions {
   /** The id those models answer as when a file names one (`scripted/alt`): the model a scripted turn that names none starts on. */
   readonly scriptedModel?: string | undefined
   /**
-   * Export the calling turn's context (`MAO_THREAD_ID`, `MAO_RUN_ID`, `MAO_CLI`, …) into every `shell.run`, so a nested
-   * `mao` call targets the same run and project. The CLI turns it on; every other profile exports nothing.
+   * Export the calling turn's context (`NOTRE_THREAD_ID`, `NOTRE_RUN_ID`, `NOTRE_CLI`, …) into every `shell.run`, so a nested
+   * `notre` call targets the same run and project. The CLI turns it on; every other profile exports nothing.
    */
   readonly turnContext?: boolean
-  /** `mao chat new --workspace`: provision each new thread's JJ workspace in `threads.create`. */
+  /** `notre chat new --workspace`: provision each new thread's JJ workspace in `threads.create`. */
   readonly autoWorkspace?: boolean
   /** Defaults the agent loop starts from, under its config: the dev app's one default agent and its tool list. */
   readonly agentLoop?: AgentLoopSettings
@@ -489,7 +489,7 @@ const sessionsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
             label: 'Enable source',
             prompts: [{ key: 'source', label: 'Source', default: 'claude', choices: ['claude', 'codex', 'opencode', 'pi'] }],
           },
-          command: 'mao sessions enable claude && mao sessions index',
+          command: 'notre sessions enable claude && notre sessions index',
           optional: true,
           // Reading another tool's session files is the user's call, never an unattended default.
           unattended: 'leave',
@@ -500,7 +500,7 @@ const sessionsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
           hint: 'Index the enabled sources and import the three most recent sessions as maocode threads, to pick up where you left off.',
           check: { operation: 'sessions.sources', path: 'importedExternal' },
           action: { operation: 'sessions.importRecent', input: { limit: 3 }, label: 'Import 3 sessions' },
-          command: 'mao sessions index && mao sessions import <id>',
+          command: 'notre sessions index && notre sessions import <id>',
           optional: true,
           unattended: 'leave',
         },
@@ -517,7 +517,7 @@ const sessionsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
   })
 
 /**
- * Several accounts per provider through the official CLIs. Imported only when enabled (`mao setup` and the commands
+ * Several accounts per provider through the official CLIs. Imported only when enabled (`notre setup` and the commands
  * that route turns turn it on); its onboarding step adopts the CLI logins already on this machine.
  */
 const aiAccountsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
@@ -539,7 +539,7 @@ const aiAccountsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
           // Done when the preview has no account left to attach: an imported row reads as held, not as one to import.
           check: { operation: 'accounts.importFrom', input: { source: 'dsh' }, path: 'counts.home', anyOf: [0] },
           action: { operation: 'accounts.importFrom', input: { source: 'dsh', apply: true }, label: 'Import from DSH' },
-          command: 'mao accounts import-from dsh --apply',
+          command: 'notre accounts import-from dsh --apply',
           optional: true,
           // Creating accounts is the owner's decision: unattended setup leaves it, like adopting a login.
           unattended: 'leave',
@@ -553,7 +553,7 @@ const aiAccountsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
           // Done once any detected login has an account: `adopted` counts them, so the second login adopted counts too.
           check: { operation: 'accounts.detect', path: 'adopted' },
           action: { operation: 'accounts.adopt', input: {}, label: 'Adopt logins' },
-          command: 'mao accounts adopt',
+          command: 'notre accounts adopt',
           optional: true,
         },
         {
@@ -564,7 +564,7 @@ const aiAccountsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
           // Done when no signed-in subscription waits for a runtime (`runtimesMissing` empty) or models are not loaded.
           check: { operation: 'models.recommend', path: 'runtimesMissing', anyOf: [[], null] },
           action: { operation: 'plugins.enable', input: { id: 'agent-runtimes' }, label: 'Turn on the runtimes' },
-          command: 'mao plugins enable agent-runtimes',
+          command: 'notre plugins enable agent-runtimes',
           optional: true,
         },
       ],
@@ -586,7 +586,7 @@ const aiAccountsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
 const AgentRuntimesConfig = Schema.Struct({
   auth: Schema.Literals(['cli', 'oidc'])
     // Annotated before the decoding default: annotating after it leaves both on the decoded side, where the settings
-    // registry's JSON Schema read drops them (`mao config search` then shows `agent-runtimes auth.`).
+    // registry's JSON Schema read drops them (`notre config search` then shows `agent-runtimes auth.`).
     .annotate({
       description:
         "Vibe authentication: oidc (default) bills the subscription's browser login and drops MISTRAL_API_KEY from the turn; cli keeps the CLI's environment, so an API-key login (and its API credit) is used.",
@@ -624,7 +624,7 @@ const AgentRuntimesConfig = Schema.Struct({
   }),
   mcpGateway: Schema.Boolean.annotate({
     description:
-      "Hand each Claude Code, Codex and OpenCode turn on this machine maocode's own MCP server (`mao mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",
+      "Hand each Claude Code, Codex and OpenCode turn on this machine maocode's own MCP server (`notre mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",
     default: true,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   globalInstructions: Schema.Boolean.annotate({
@@ -698,7 +698,7 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
               Effect.provideService(CliLedger, { home: runtimeConfig.home }),
               Effect.provideService(PlainChatRoot, `${runtimeConfig.home}/chats`),
             )
-            // Started the way this server starts `mao` itself: a service manager's `PATH` often holds no `mao`.
+            // Started the way this server starts `notre` itself: a service manager's `PATH` often holds no `notre`.
             return gateway && config.mcpGateway
               ? Effect.flatMap(McpGatewayServers.of(runtimeConfig.home), mcp => Effect.provideService(homedSetup, McpGateway, mcp))
               : homedSetup
@@ -714,7 +714,7 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
         homed(withSetupServices<EventBus, PlatformServices>(opencodeRuntime({ ...modelOf('opencode'), ...turnOptions, ...setup }), platform), true),
         homed(withSetupServices<EventBus, PlatformServices>(piRuntime({ ...modelOf('pi'), ...turnOptions, ...setup }), platform), false),
         homed(withSetupServices<EventBus, PlatformServices>(vibeRuntime({ auth, ...modelOf('vibe'), ...turnOptions, ...setup }), platform), false),
-        // The keeper registry these runtimes share: the draining `mao serve` hands their CLI turns over through it.
+        // The keeper registry these runtimes share: the draining `notre serve` hands their CLI turns over through it.
         keeperPlugin(),
       ]
     },

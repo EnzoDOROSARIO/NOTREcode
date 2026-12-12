@@ -1,6 +1,6 @@
 /**
  * Import-free but for the build stamp (itself import-free), so the entry (`main.ts`) inlines both and answers
- * `mao --version` without loading a chunk: the package version alone, and the commit `apps/cli/build.ts` built the
+ * `notre --version` without loading a chunk: the package version alone, and the commit `apps/cli/build.ts` built the
  * bundle from when it recorded one.
  */
 import { maocodeVersion } from '@maocode/runtime-contracts/build-stamp'
@@ -9,4 +9,4 @@ import { maocodeVersion } from '@maocode/runtime-contracts/build-stamp'
 export const version = maocodeVersion
 
 /** The build stamp, short enough for one line: `0.0.1 (source 2721c4a4)`, or the bare version from a source run. */
-export const versionLabel = globalThis.MAO_SOURCE_COMMIT === undefined ? version : `${version} (source ${globalThis.MAO_SOURCE_COMMIT.slice(0, 12)})`
+export const versionLabel = globalThis.NOTRE_SOURCE_COMMIT === undefined ? version : `${version} (source ${globalThis.NOTRE_SOURCE_COMMIT.slice(0, 12)})`

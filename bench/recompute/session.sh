@@ -21,17 +21,17 @@ timed() { # timed <label> <cmd…>: wall ms of one command, appended to wall.tsv
 dir="$(python3 -c 'import json,sys;print(json.loads(open(sys.argv[1]).read().strip().splitlines()[-1])["dir"])' "$out/up.json")"
 export NOTRECODE_VERIFY_DIR="$dir"
 trap '"${S[@]}" down --dir "$dir" >/dev/null 2>&1' EXIT
-mao() { "${S[@]}" mao -- "$@"; }
-mao plugins enable tracing >>"$out/cli.log" 2>&1 || { echo "tracing not enabled"; tail -5 "$out/cli.log"; exit 1; }
+notre() { "${S[@]}" notre -- "$@"; }
+notre plugins enable tracing >>"$out/cli.log" 2>&1 || { echo "tracing not enabled"; tail -5 "$out/cli.log"; exit 1; }
 
-for i in 1 2 3; do timed "mao --help #$i" mao --help; done
-for i in 1 2 3; do timed "mao threads list #$i" mao threads list; done
-for i in 1 2; do timed "mao doctor #$i" mao doctor; done
-timed "threads new" mao threads new "recompute session"
-thread="$(mao threads list --json 2>/dev/null | python3 -c 'import json,sys,re;print(re.search(r"\"id\":\s*\"([^\"]+)\"",sys.stdin.read()).group(1))')"
-for i in 1 2 3; do timed "turn #$i" mao --resume "$thread" -p "turn $i: summarise the repository"; done
+for i in 1 2 3; do timed "notre --help #$i" notre --help; done
+for i in 1 2 3; do timed "notre threads list #$i" notre threads list; done
+for i in 1 2; do timed "notre doctor #$i" notre doctor; done
+timed "threads new" notre threads new "recompute session"
+thread="$(notre threads list --json 2>/dev/null | python3 -c 'import json,sys,re;print(re.search(r"\"id\":\s*\"([^\"]+)\"",sys.stdin.read()).group(1))')"
+for i in 1 2 3; do timed "turn #$i" notre --resume "$thread" -p "turn $i: summarise the repository"; done
 for i in 1 2; do timed "web open thread #$i" "${S[@]}" shot --name "open-$i" --click "recompute session" --viewport desktop; done
-timed "mao tui --help" mao tui --help
+timed "notre tui --help" notre tui --help
 
 python3 - "$out" "$dir" <<'EOF'
 import collections, glob, json, sqlite3, statistics, sys

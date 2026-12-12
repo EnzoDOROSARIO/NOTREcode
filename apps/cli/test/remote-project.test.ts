@@ -33,31 +33,31 @@ describe('a remote thread records a project on the server, never the caller’s 
         const remote = yield* startCli({ home: server.home, project: server.project, args: ['serve', '--port', '0'], env })
         const url = yield* remote.nextLine
         yield* Effect.addFinalizer(() => remote.stop)
-        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: client.home, project: client.project, args, env })
+        const notre = (args: ReadonlyArray<string>) => runCliIn({ home: client.home, project: client.project, args, env })
 
         // The caller's cwd is a different directory: the recorded project must be the server's, not this one.
         assert.notStrictEqual(client.project, server.project)
-        const implicit = yield* mao(['threads', 'new', 'remote default', '--remote-url', url, '--json'])
+        const implicit = yield* notre(['threads', 'new', 'remote default', '--remote-url', url, '--json'])
         assert.isTrue(implicit.success, implicit.output)
         const created = Schema.decodeUnknownSync(Thread)(implicit.stdout)
         assert.strictEqual(created.project, server.project)
 
         // The text answer says which project it used and how to file it elsewhere: the caller's directory means nothing
         // on the server, and a thread under a project the caller never created is a surprise, not a default (QA #3).
-        const named = yield* mao(['threads', 'new', 'remote named', '--remote-url', url])
+        const named = yield* notre(['threads', 'new', 'remote named', '--remote-url', url])
         assert.isTrue(named.success, named.output)
         assert.include(named.output, `project ${server.project}`, 'the project it used is named')
         assert.include(named.output, 'the server', "and that it is the server's own")
         assert.include(named.output, '--project', 'with the flag that files it elsewhere')
 
         // An explicit path on the server is recorded as given, and checked there by the server.
-        const explicit = yield* mao(['threads', 'new', 'remote explicit', '--project', server.project, '--remote-url', url, '--json'])
+        const explicit = yield* notre(['threads', 'new', 'remote explicit', '--project', server.project, '--remote-url', url, '--json'])
         assert.isTrue(explicit.success, explicit.output)
         assert.strictEqual(Schema.decodeUnknownSync(Thread)(explicit.stdout).project, server.project)
 
         // A path that exists here but not on the server: the server refuses with the path and the next step.
         const missing = `${server.root}/not-a-project-${String(Date.now())}`
-        const refused = yield* mao(['threads', 'new', 'remote missing', '--project', missing, '--remote-url', url, '--json'])
+        const refused = yield* notre(['threads', 'new', 'remote missing', '--project', missing, '--remote-url', url, '--json'])
         assert.isFalse(refused.success, 'a missing server path is refused')
         assert.include(refused.failure?.message ?? '', missing)
         assert.include(refused.failure?.message ?? '', 'does not exist')

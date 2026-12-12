@@ -22,7 +22,7 @@ import { frameMatching } from './screen-frames.ts'
  * What the Checkpoints screen says about the patch it holds, in the three ways `checkpoints.diff` can answer: the patch
  * was cut at the size bound, nothing changed at all, or the files changed while the checkpoint holds no patch for them.
  * The first two are different claims and must never collapse into one, and reading more is a read-only next step, never
- * a rewind (`mao checkpoints diff --thread <thread> --checkpoint <id> --max-bytes <n>`, which the help calls read-only).
+ * a rewind (`notre checkpoints diff --thread <thread> --checkpoint <id> --max-bytes <n>`, which the help calls read-only).
  */
 
 const artifacts = process.env['NOTRECODE_SCREENSHOTS'] === '1'
@@ -146,7 +146,9 @@ const record = (evidence: ReadonlyArray<Evidence>) =>
     if (!artifacts) return
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const header = ['$ mao tui, scratch home, scripted model; checkpoints.diff answered three ways, frames at 80x24 and the cut patch at 120x40', ''].join('\n')
+    const header = ['$ notre tui, scratch home, scripted model; checkpoints.diff answered three ways, frames at 80x24 and the cut patch at 120x40', ''].join(
+      '\n',
+    )
     const body = evidence.map(entry => `${entry.name}\n${entry.seen.text.trimEnd()}\n`).join('\n')
     yield* fs.writeFileString(path.join(import.meta.dirname, '..', 'artifacts', 'h3-checkpoint-diff.txt'), header + body)
   })
@@ -191,7 +193,7 @@ describe('the checkpoint diff result', () => {
         assert.include(cut.text, '2 files, +45 −1 · 2 messages after', 'the file counts and message count survive the cut')
         assert.include(payload(cut), '… the patch was cut at the size bound: this view is incomplete.')
         assert.include(payload(cut), 'read-only next step:')
-        assert.include(payload(cut), 'mao checkpoints diff --thread t-1 --checkpoint cp2 --max-bytes 5000000')
+        assert.include(payload(cut), 'notre checkpoints diff --thread t-1 --checkpoint cp2 --max-bytes 5000000')
         assert.notInclude(payload(cut), 'rewind', 'a cut patch is never read by rewinding')
         assert.notInclude(payload(cut), 'narrow the work')
 
@@ -212,7 +214,7 @@ describe('the checkpoint diff result', () => {
         assert.include(missing.text, '2 files, +45 −1 · 0 messages after', 'the changed files and their counts are still the answer')
         assert.notInclude(payload(missing), 'nothing changed', 'files did change; only their patch is absent')
         assert.include(payload(missing), '… this diff is incomplete: the checkpoint holds no patch for these files.')
-        assert.include(payload(missing), 'mao checkpoints diff --thread t-1 --checkpoint cp2')
+        assert.include(payload(missing), 'notre checkpoints diff --thread t-1 --checkpoint cp2')
         assert.notInclude(payload(missing), 'rewind')
 
         // The same cut patch at the wide size, so both evidence sizes carry the hint.

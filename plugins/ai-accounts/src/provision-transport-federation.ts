@@ -14,7 +14,7 @@ import type { ProvisionTransportShape } from './provision-transport.ts'
  * Three decisions shape it:
  *
  * 1. **The resource carries the authority, not the call.** A copy is addressed to
- *    `mao://<target installation>/account-provision/<device id>`, a resource the target owns. Its owner grants one verb
+ *    `notre://<target installation>/account-provision/<device id>`, a resource the target owns. Its owner grants one verb
  *    on it — `peers.accounts.provisionCopy` — to this installation's did, and the call is authorized against that grant
  *    before the kernel sees it. The input names no url and no did: the only address is the owner-keyed resource id.
  * 2. **The envelope is the payload, unchanged.** Nothing here seals or opens: `accounts.provision.send` sealed to the
@@ -50,14 +50,14 @@ export const accountProvisionPeerOperations: ReadonlyArray<{
  * confirmed `devices.list` id to the resource its target's owner shared, and the target answers as its own device id.
  */
 export const accountProvisionResourceOf = (options: { readonly owner: string; readonly deviceId: string }): string =>
-  `mao://${options.owner.slice('did:key:'.length)}/${accountProvisionResourceKind}/${options.deviceId}`
+  `notre://${options.owner.slice('did:key:'.length)}/${accountProvisionResourceKind}/${options.deviceId}`
 
 /**
  * The only shape the peer call accepts as an address: an owner-keyed resource of this kind. A url, a bare did or a local
  * device id is refused at the boundary, because the authority a copy needs is the grant on this resource.
  */
 const AccountProvisionResource = Schema.String.check(
-  Schema.isPattern(/^mao:\/\/[1-9A-HJ-NP-Za-km-z]+\/account-provision\/[A-Za-z0-9_:.-]+$/),
+  Schema.isPattern(/^notre:\/\/[1-9A-HJ-NP-Za-km-z]+\/account-provision\/[A-Za-z0-9_:.-]+$/),
   Schema.isMaxLength(400),
 )
 
@@ -153,7 +153,7 @@ const installationDid = (kernel: KernelShape): Effect.Effect<string, ProvisionFa
       failure(
         'transport',
         'this installation answers no federation identity, so no owner can grant a provisioning copy to anyone',
-        'Enable the federation plugin (`mao plugins enable federation`) on both machines, then retry.',
+        'Enable the federation plugin (`notre plugins enable federation`) on both machines, then retry.',
       ),
     ),
     Effect.flatMap(decoded =>
@@ -237,7 +237,7 @@ export const federatedProvisionTransport = (options: FederatedProvisionTransport
         return yield* failure(
           'transport',
           `no provisioning channel is configured for ${header.target.deviceId}, so nothing was sent`,
-          `Map that machine to the resource its owner shared (\`mao://<their installation>/account-provision/<their device id>\`) in the deployment settings, then send again. The approval stands until it expires.`,
+          `Map that machine to the resource its owner shared (\`notre://<their installation>/account-provision/<their device id>\`) in the deployment settings, then send again. The approval stands until it expires.`,
         )
       const kernel = yield* options.kernel
       const self = yield* installationDid(kernel)
@@ -253,13 +253,13 @@ export const federatedProvisionTransport = (options: FederatedProvisionTransport
         return yield* failure(
           'transport',
           'the target answered a shape this version cannot read, so the arrival here is unknown',
-          'Update maocode on both installations, then read the receipt on that machine with `mao accounts provision list`.',
+          'Update maocode on both installations, then read the receipt on that machine with `notre accounts provision list`.',
         )
       if (decoded.receipt !== delivery.receipt || decoded.state !== 'received')
         return yield* failure(
           'transport',
           `the target answered receipt ${decoded.receipt} in state ${decoded.state}, not the arrival of ${delivery.receipt}`,
-          'Read both machines (`mao accounts provision list`) and revoke what should not stand.',
+          'Read both machines (`notre accounts provision list`) and revoke what should not stand.',
         )
     }).pipe(Effect.withSpan('accounts provision federated copy', { attributes: { receipt: delivery.receipt } })),
 })
@@ -294,7 +294,7 @@ export const federatedProvisionIngress = (options: FederatedProvisionIngressOpti
           return yield* failure(
             'not-owner',
             'the copy carried no grant, so this machine cannot tell who was allowed to make it',
-            "Ask this machine's owner for an invitation (`mao capabilities grant --resource <the account-provision resource> --grantee <their did> --operation peers.accounts.provisionCopy`), accept it there, then send again.",
+            "Ask this machine's owner for an invitation (`notre capabilities grant --resource <the account-provision resource> --grantee <their did> --operation peers.accounts.provisionCopy`), accept it there, then send again.",
           )
         if (grant.resource !== input.target || grant.issuer !== self)
           return yield* failure(
@@ -326,7 +326,7 @@ export const federatedProvisionIngress = (options: FederatedProvisionIngressOpti
           return yield* failure(
             'invalid',
             `the envelope is bound to receipt ${header.receipt}, not ${input.delivery.receipt}`,
-            'Send the receipt the sender planned, or read the one that arrived with `mao accounts provision list`.',
+            'Send the receipt the sender planned, or read the one that arrived with `notre accounts provision list`.',
           )
         if (header.target.deviceId !== options.localDeviceId)
           return yield* failure(

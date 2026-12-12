@@ -46,7 +46,7 @@ import {
  * answer nobody; and a turn whose record holds no launch is proof that no CLI ran. A keeper nobody launches within
  * `attachTimeoutMs` exits without running anything.
  *
- * Golden rule 13: it is titled `mao keeper <run> for <home>`, and it exits when its CLI ended and the attached server
+ * Golden rule 13: it is titled `notre keeper <run> for <home>`, and it exits when its CLI ended and the attached server
  * said it is done, once a server's `Kill` stopped the CLI, or when no server attached for `attachTimeoutMs` (it then stops
  * the CLI first). Stopping is the CLI's whole process group: SIGTERM, then SIGKILL after a grace. It removes its record
  * and the directories the turn handed it on the way out.
@@ -79,7 +79,7 @@ const program = Effect.gen(function* () {
   const stdio = yield* Stdio.Stdio
   const first = yield* stdio.stdin.pipe(Stream.decodeText(), Stream.splitLines, Stream.runHead)
   const spec = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(KeeperSpec))(Option.getOrElse(first, () => ''))
-  titleProcess(`mao keeper ${spec.runId} for ${spec.owner.home}`)
+  titleProcess(`notre keeper ${spec.runId} for ${spec.owner.home}`)
 
   const lines: Array<string> = []
   const printed = yield* SubscriptionRef.make(0)
@@ -359,7 +359,7 @@ const program = Effect.gen(function* () {
   yield* leave
 })
 
-/** The keeper run to completion: from a source checkout below, or as `mao __keeper` from a bundle or a compiled binary. */
+/** The keeper run to completion: from a source checkout below, or as `notre __keeper` from a bundle or a compiled binary. */
 export const runKeeper = (): void => NodeRuntime.runMain({})(Effect.scoped(program).pipe(Effect.provide(NodeServices.layer)))
 
 if (globalThis.process?.argv[1]?.endsWith('keeper-main.ts') === true) {

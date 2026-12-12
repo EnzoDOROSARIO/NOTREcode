@@ -46,7 +46,7 @@ export const launchEditor = (options: {
   const failed = (detail: string) =>
     refused(
       `${program} could not start: ${detail}`,
-      'Check that the editor still starts from a terminal on this machine (`mao host editors` lists what was found), then try again.',
+      'Check that the editor still starts from a terminal on this machine (`notre host editors` lists what was found), then try again.',
     )
   return Effect.scoped(
     Effect.gen(function* () {

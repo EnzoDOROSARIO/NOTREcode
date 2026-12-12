@@ -34,11 +34,11 @@ const alive = (pid: number) =>
 
 const dead = (pid: number) => eventually(alive(pid).pipe(Effect.map(running => (running ? undefined : true))), `process ${pid} exited`)
 
-/** Reads `mao server status --json`, which is what a person reads with their eyes in the human form. */
+/** Reads `notre server status --json`, which is what a person reads with their eyes in the human form. */
 const status = (dirs: { readonly home: string; readonly project: string }) =>
   Effect.gen(function* () {
     const run = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['server', 'status', '--json'] })
-    assert.isTrue(run.success, `mao server status: ${run.stderr}`)
+    assert.isTrue(run.success, `notre server status: ${run.stderr}`)
     // SAFETY: this test owns both sides; `server status --json` is the command's only stdout, and the assertions below
     // name every field they read.
     return JSON.parse(run.stdout) as {
@@ -86,7 +86,7 @@ const touchProject = (options: { readonly url: string; readonly token: string; r
     }).pipe(Effect.flatMap(client => client.invoke(runtimeInfo, {}))),
   )
 
-describe('mao server', () => {
+describe('notre server', () => {
   it.live(
     'starts from this shell, reports every hosted project, unloads one, and reloads another without stopping the daemon',
     () =>
@@ -118,7 +118,7 @@ describe('mao server', () => {
 
         // `restart` from a shell with no daemon: drains nothing, then starts one this shell resolved.
         const restarted = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['server', 'restart'] })
-        assert.isTrue(restarted.success, `mao server restart: ${restarted.stderr}${restarted.stdout}`)
+        assert.isTrue(restarted.success, `notre server restart: ${restarted.stderr}${restarted.stdout}`)
         const [first] = yield* eventually(
           sharedServerSlots.allSlots(dirs.home).pipe(Effect.map(slots => (slots.length === 0 ? undefined : slots))),
           'restart started a daemon',
@@ -138,7 +138,7 @@ describe('mao server', () => {
 
         // Unload one project: it leaves the daemon, which stays up for the other.
         const unloaded = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['server', 'unload', paReal] })
-        assert.isTrue(unloaded.success, `mao server unload: ${unloaded.stderr}`)
+        assert.isTrue(unloaded.success, `notre server unload: ${unloaded.stderr}`)
         const afterUnload = yield* status(dirs)
         assert.strictEqual(afterUnload.servers[0]?.pid, slot.server.pid, 'unloading a project never stops the daemon')
         assert.deepStrictEqual(
@@ -149,7 +149,7 @@ describe('mao server', () => {
 
         // Reload the other project from the configuration on disk: the daemon and the project both survive it.
         const reloaded = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['server', 'reload', pbReal] })
-        assert.isTrue(reloaded.success, `mao server reload: ${reloaded.stderr}`)
+        assert.isTrue(reloaded.success, `notre server reload: ${reloaded.stderr}`)
         const afterReload = yield* eventually(
           status(dirs).pipe(Effect.map(read => (read.servers[0]?.projects.some(project => project.project === pbReal) ? read : undefined))),
           'the reloaded project is hosted again',
@@ -162,7 +162,7 @@ describe('mao server', () => {
         const refused = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['server', 'unload', yield* fs.realPath(pc)] })
         assert.isFalse(refused.success, 'unloading a project no daemon hosts fails')
         assert.include(refused.failure?.message ?? '', 'hosts', 'the refusal says no daemon hosts that project')
-        assert.include(refused.failure?.hint ?? '', 'mao server status', 'the hint names the command that lists what is hosted')
+        assert.include(refused.failure?.hint ?? '', 'notre server status', 'the hint names the command that lists what is hosted')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     // Spawns the CLI from sources four times (restart, status ×3, unload, reload) and the daemon twice: each boot ~1.5 s.
     60_000,
@@ -191,7 +191,7 @@ describe('mao server', () => {
             ),
         )
         const restarted = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['server', 'restart'] })
-        assert.isTrue(restarted.success, `mao server restart: ${restarted.stderr}`)
+        assert.isTrue(restarted.success, `notre server restart: ${restarted.stderr}`)
         const [first] = yield* eventually(
           sharedServerSlots.allSlots(dirs.home).pipe(Effect.map(slots => (slots.length === 0 ? undefined : slots))),
           'restart started a daemon',
@@ -200,13 +200,13 @@ describe('mao server', () => {
 
         // `stop` drains: the daemon exits on its own once it is idle, without a signal.
         const stopped = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['server', 'stop', '--yes'] })
-        assert.isTrue(stopped.success, `mao server stop: ${stopped.stderr}`)
+        assert.isTrue(stopped.success, `notre server stop: ${stopped.stderr}`)
         yield* dead(pid)
         assert.deepStrictEqual(yield* sharedServerSlots.allSlots(dirs.home), [], 'the stopped daemon removed its slot files')
 
         // `stop --now` on a fresh daemon escalates rather than waiting for the idle window; --yes is required off a terminal.
         const again = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['server', 'restart'] })
-        assert.isTrue(again.success, `mao server restart: ${again.stderr}`)
+        assert.isTrue(again.success, `notre server restart: ${again.stderr}`)
         const [second] = yield* eventually(
           sharedServerSlots.allSlots(dirs.home).pipe(Effect.map(slots => (slots.length === 0 ? undefined : slots))),
           'restart started a second daemon',
@@ -216,7 +216,7 @@ describe('mao server', () => {
         assert.isFalse(unattended.success, 'stopping now asks first when nobody can answer')
         assert.include(unattended.failure?.hint ?? '', '--yes', 'the refusal names the flag that answers it')
         const killed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['server', 'stop', '--now', '--yes'] })
-        assert.isTrue(killed.success, `mao server stop --now: ${killed.stderr}`)
+        assert.isTrue(killed.success, `notre server stop --now: ${killed.stderr}`)
         yield* dead(secondPid)
       }).pipe(Effect.scoped, Effect.provide(platform)),
     // Spawns the CLI from sources four times and two daemons, and waits for both to exit.
@@ -237,7 +237,7 @@ describe('mao server', () => {
         yield* Effect.addFinalizer(() => killDaemons(pids))
 
         const restarted = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['server', 'restart'] })
-        assert.isTrue(restarted.success, `mao server restart: ${restarted.stderr}`)
+        assert.isTrue(restarted.success, `notre server restart: ${restarted.stderr}`)
         const [first] = yield* eventually(
           sharedServerSlots.allSlots(dirs.home).pipe(Effect.map(slots => (slots.length === 0 ? undefined : slots))),
           'restart started a daemon',
@@ -309,7 +309,7 @@ describe('mao server', () => {
         assert.deepStrictEqual(stale?.changedConfig, [script], 'the changed scripted-model file is reported')
         const human = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['server', 'status'] })
         assert.isTrue(human.success, human.stderr)
-        assert.include(human.stdout, `mao server reload ${paReal}`, 'the human form names the command that reloads the project')
+        assert.include(human.stdout, `notre server reload ${paReal}`, 'the human form names the command that reloads the project')
 
         const reloaded = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['server', 'reload', paReal] })
         assert.isTrue(reloaded.success, reloaded.failure === undefined ? reloaded.stderr : `${reloaded.failure.message}\nhint: ${reloaded.failure.hint}`)

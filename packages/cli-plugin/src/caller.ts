@@ -2,9 +2,9 @@ import type { OperationDef, StreamKind, UnaryKind } from '@maocode/kernel'
 import { Context, type Effect, type Schema, type Stream } from 'effect'
 import type { CliFailure } from './errors.ts'
 
-/** One unary call, wherever it runs: this process's kernel, or the installation's running `mao serve`. */
+/** One unary call, wherever it runs: this process's kernel, or the installation's running `notre serve`. */
 export interface CallerShape {
-  /** Where these calls run: `false` for this process's kernel, `true` for the installation's `mao serve`. A command that fills an input from this machine (a project path from the current directory) reads it before naming one the other side must resolve. */
+  /** Where these calls run: `false` for this process's kernel, `true` for the installation's `notre serve`. A command that fills an input from this machine (a project path from the current directory) reads it before naming one the other side must resolve. */
   readonly remote: boolean
   readonly invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I) => Effect.Effect<O, CliFailure>
   /**
@@ -15,7 +15,7 @@ export interface CallerShape {
   readonly invokeTyped: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I) => Effect.Effect<O, CliFailure | E>
   /**
    * One call by operation id with a JSON input, answering the encoded output: a command that names its operation at
-   * runtime (`ops run`, `mao tool`, `plugins add`'s onboarding) does not know its Schema, and the side that runs it
+   * runtime (`ops run`, `notre tool`, `plugins add`'s onboarding) does not know its Schema, and the side that runs it
    * decodes the input. A failure keeps the operation id the caller named, the way `ops run` prints it.
    */
   readonly invokeEncoded: (operationId: string, input: Schema.Json) => Effect.Effect<Schema.Json, CliFailure>

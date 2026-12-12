@@ -84,7 +84,7 @@ const failure = (reason: ProvisionFailure['reason'], message: string, hint: stri
 const notEnrolled = (message: string, hint: string) => failure('not-enrolled', message, hint)
 
 const unknownReceipt = (id: string) =>
-  failure('unknown-receipt', `no provisioning receipt ${id}`, 'List the receipts with `mao accounts provision list` and use one of those ids.')
+  failure('unknown-receipt', `no provisioning receipt ${id}`, 'List the receipts with `notre accounts provision list` and use one of those ids.')
 
 const transport = (message: string, hint: string) => failure('transport', message, hint)
 
@@ -105,25 +105,25 @@ export const enrollmentOf = (options: {
       enrolled: false,
       failure: notEnrolled(
         `no machine ${options.deviceId} is paired with this installation`,
-        'Pair the machine first (`mao pair` on it), then check `mao devices list` and use the id it prints.',
+        'Pair the machine first (`notre pair` on it), then check `notre devices list` and use the id it prints.',
       ),
     }
   if (device.revokedAt !== null)
     return {
       enrolled: false,
-      failure: notEnrolled(`machine ${device.name} (${device.id}) was revoked`, 'Pair it again with a fresh link (`mao pair`), then plan again.'),
+      failure: notEnrolled(`machine ${device.name} (${device.id}) was revoked`, 'Pair it again with a fresh link (`notre pair`), then plan again.'),
     }
   if (device.expiresAt !== null && device.expiresAt <= options.now)
     return {
       enrolled: false,
-      failure: notEnrolled(`machine ${device.name} (${device.id}) expired`, 'Pair it again with a fresh link (`mao pair`), then plan again.'),
+      failure: notEnrolled(`machine ${device.name} (${device.id}) expired`, 'Pair it again with a fresh link (`notre pair`), then plan again.'),
     }
   if (device.confirmedAt === null)
     return {
       enrolled: false,
       failure: notEnrolled(
         `machine ${device.name} (${device.id}) is waiting for its owner to compare the match code`,
-        'Compare the code on both screens and confirm it (`mao devices confirm <id> --code XXXX-XXXX`), then plan again.',
+        'Compare the code on both screens and confirm it (`notre devices confirm <id> --code XXXX-XXXX`), then plan again.',
       ),
     }
   return { enrolled: true, label: device.name }
@@ -199,7 +199,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
           ? Effect.fail(
               notEnrolled(
                 'nothing is enrolled with this installation: no pairing registry answers, so no other machine can be provisioned',
-                'Enable the pairing registry (`mao plugins enable relay`), pair the machine (`mao pair`), then check `mao devices list`.',
+                'Enable the pairing registry (`notre plugins enable relay`), pair the machine (`notre pair`), then check `notre devices list`.',
               ),
             )
           : Effect.die(error),
@@ -208,7 +208,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
     if (Option.isNone(listed))
       return yield* notEnrolled(
         'the pairing registry answered in a shape this build does not read, so no machine counts as enrolled',
-        'Check that the relay plugin is up to date (`mao doctor`), then retry.',
+        'Check that the relay plugin is up to date (`notre doctor`), then retry.',
       )
     return listed.value.devices
   })
@@ -228,7 +228,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
       return yield* failure(
         'not-owner',
         'only the installation owner may approve or read provisionings',
-        "Approve it from the owner's own session (`mao accounts provision approve <receipt> --digest <digest>`), or ask them to.",
+        "Approve it from the owner's own session (`notre accounts provision approve <receipt> --digest <digest>`), or ask them to.",
       )
     const kernel = yield* Kernel
     const me = yield* kernel.invokeEncoded('members.me', {}).pipe(
@@ -244,7 +244,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
     return yield* failure(
       'not-owner',
       'only the installation owner may approve or read provisionings',
-      "Approve it from the owner's own session (`mao accounts provision approve <receipt> --digest <digest>`), or ask them to.",
+      "Approve it from the owner's own session (`notre accounts provision approve <receipt> --digest <digest>`), or ask them to.",
     )
   })
 
@@ -264,13 +264,13 @@ export const makeProvision = (deps: ProvisionDeps) => {
     Effect.gen(function* () {
       const stored = yield* deps.accounts.get(input.account).pipe(Effect.mapError(storage))
       if (Option.isNone(stored))
-        return yield* failure('unknown-account', `no account ${input.account}`, 'List the accounts with `mao accounts list` and use one of those ids.')
+        return yield* failure('unknown-account', `no account ${input.account}`, 'List the accounts with `notre accounts list` and use one of those ids.')
       const account = stored.value.account
       if (account.host !== localHost)
         return yield* failure(
           'not-local',
           `account ${account.id} lives on ${account.host}, so its credential is not on this machine`,
-          `Provision it from ${account.host}, or add a local account with \`mao accounts add\`.`,
+          `Provision it from ${account.host}, or add a local account with \`notre accounts add\`.`,
         )
       const credential = credentialOf(account)
       const rule = provisionRule(deps.policy, credential.provider, credential.credentialKind)
@@ -306,7 +306,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
         return yield* failure(
           'no-secret',
           `account ${account.id} has no secret reference, so there is no key to copy`,
-          `Add the key first (\`mao accounts add --kind api --provider ${credential.provider} --secret secret:ALIAS\`), then plan again.`,
+          `Add the key first (\`notre accounts add --kind api --provider ${credential.provider} --secret secret:ALIAS\`), then plan again.`,
         )
       const targetLabel = yield* enrolledTarget(input.target)
       const now = yield* deps.now
@@ -407,7 +407,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
             return Effect.fail(
               transport(
                 'no key registry answers this installation, so nothing can be sealed for the machine',
-                'Enable it (`mao plugins enable drop`), open maocode once on that machine so it registers its key, then send again.',
+                'Enable it (`notre plugins enable drop`), open maocode once on that machine so it registers its key, then send again.',
               ),
             )
           const decoded = MessageOf(error)
@@ -425,7 +425,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
       if (Option.isNone(decoded))
         return yield* transport(
           'the key registry answered in a shape this build does not read, so nothing can be sealed for the machine',
-          'Check that the drop plugin is up to date (`mao doctor`), then send again.',
+          'Check that the drop plugin is up to date (`notre doctor`), then send again.',
         )
       if (decoded.value.key === null)
         return yield* transport(
@@ -445,13 +445,13 @@ export const makeProvision = (deps: ProvisionDeps) => {
         return yield* failure(
           'no-secret',
           `account ${receipt.account} has no secret reference now, so there is nothing to seal`,
-          `Add the key again (\`mao accounts add --kind api --provider ${receipt.provider} --secret secret:ALIAS\`), or revoke this plan.`,
+          `Add the key again (\`notre accounts add --kind api --provider ${receipt.provider} --secret secret:ALIAS\`), or revoke this plan.`,
         )
       if (Option.isNone(deps.secrets))
         return yield* failure(
           'no-secret',
           'no secret store answers on this machine, so the credential cannot be read to send it',
-          `Enable it (\`mao plugins enable secret-stores\`) and set ${reference}, then send again.`,
+          `Enable it (\`notre plugins enable secret-stores\`) and set ${reference}, then send again.`,
         )
       const resolved = yield* Effect.result(deps.secrets.value.resolve(reference))
       if (resolved._tag === 'Failure')
@@ -511,7 +511,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
         return yield* failure(
           'invalid',
           `the delivery is bound to receipt ${header.receipt}, not ${receipt}`,
-          'Ask the owner to send the receipt you named, or read the one that arrived with `mao accounts provision list`.',
+          'Ask the owner to send the receipt you named, or read the one that arrived with `notre accounts provision list`.',
         )
       if (header.expiresAt <= now)
         return yield* failure(
@@ -529,7 +529,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
         return yield* failure(
           'storage',
           'no secret store answers on this machine, so the credential has nowhere to go and nothing was written',
-          'Enable it (`mao plugins enable secret-stores`), then ask for the send again.',
+          'Enable it (`notre plugins enable secret-stores`), then ask for the send again.',
         )
       const privateKey = yield* Effect.result(deps.secrets.value.resolve(provisioningKeyAlias))
       if (privateKey._tag === 'Failure')
@@ -545,7 +545,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
               failure(
                 'storage',
                 'no secret store is loaded, so the credential has nowhere to go and nothing was written',
-                'Enable it (`mao plugins enable secret-stores`) on this machine, then ask for the send again.',
+                'Enable it (`notre plugins enable secret-stores`) on this machine, then ask for the send again.',
               ),
             )
           const decoded = MessageOf(error)
@@ -554,7 +554,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
                 failure(
                   'storage',
                   `the credential could not be written to this machine: ${decoded.value.message}`,
-                  decoded.value.hint ?? 'Run `mao doctor`, then ask for the send again.',
+                  decoded.value.hint ?? 'Run `notre doctor`, then ask for the send again.',
                 ),
               )
             : Effect.die(error)
@@ -565,7 +565,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
         return yield* failure(
           'storage',
           'the secret store answered in a shape this build does not read, so nothing is recorded here',
-          'Check that the secret-stores plugin is up to date (`mao doctor`), then run `mao secrets list`.',
+          'Check that the secret-stores plugin is up to date (`notre doctor`), then run `notre secrets list`.',
         )
       const received: ProvisionReceipt = {
         receipt,
@@ -676,7 +676,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
           'already-delivered',
           `receipt ${receipt.receipt} already arrived, so it cannot be recalled from here`,
           receipt.destination.kind === 'secret-store'
-            ? `Remove the credential on that machine (\`mao secrets remove ${receipt.destination.alias}\` there).`
+            ? `Remove the credential on that machine (\`notre secrets remove ${receipt.destination.alias}\` there).`
             : "Sign that machine's CLI out there; nothing of its login was ever sent.",
         )
       if (provisionStep(receipt.state, 'revoke') === null) return receipt

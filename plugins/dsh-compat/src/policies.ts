@@ -5,7 +5,7 @@ import type { ConvertedPolicy, UnconvertedPolicy } from './contracts.ts'
  * `@dshfiles/policies` rules (settings namespace `dshfiles-policies`, a profile row's `config.rules`) as native
  * `policies` rules. DSH names tools by their agent tool name (`bash`, `apply_patch`, `mcp__server__tool`); the native
  * plugin matches operation ids, so the known tools are renamed and the pattern is kept verbatim (it runs over the call's
- * input as JSON, whose fields may differ: `mao policies check` confirms each one).
+ * input as JSON, whose fields may differ: `notre policies check` confirms each one).
  */
 
 const DshRule = Schema.Struct({
@@ -69,7 +69,7 @@ const convert = (config: Schema.Json): ConvertedPolicies => {
       unconverted.push({
         name,
         tool: from,
-        reason: `no maocode operation is known for the DSH tool ${from}; save it by hand with the operation id (mao policies save)`,
+        reason: `no maocode operation is known for the DSH tool ${from}; save it by hand with the operation id (notre policies save)`,
       })
       continue
     }

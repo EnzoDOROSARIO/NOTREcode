@@ -5,7 +5,7 @@ import { Effect, Schema, type Scope } from 'effect'
 import { runCliIn, scratch } from './harness.ts'
 
 /**
- * Every Tab in a shell runs `mao __complete`, so what that call boots is what a person waits for between keystrokes.
+ * Every Tab in a shell runs `notre __complete`, so what that call boots is what a person waits for between keystrokes.
  * The kernel already writes one `plugin setup` row per plugin a boot sets up, and one row per boot phase
  * (`NOTRECODE_BOOT_TRACE=1`); the counter reads that real instrumentation rather than trusting a call site, and it is
  * armed here because a test drives `runCli` directly, bypassing `start.ts` (the one place that arms it from the
@@ -35,10 +35,10 @@ describe('what a completion boots', () => {
    * The words a person tabs through: a command name, a group's verb, and a flag. All three are plain data — the command
    * table, the generated plan and the spec effect/cli parses with — so none of them builds a runtime layer.
    *
-   * A top-level empty word and a generated root (`mao backl<Tab>`) are deliberately not asserted here: from a source
+   * A top-level empty word and a generated root (`notre backl<Tab>`) are deliberately not asserted here: from a source
    * checkout the shipped snapshot is the last build's, which this checkout may already have moved past, so the table a
    * command word is listed from is refreshed by one boot (`exposed/manifest.ts#snapshotIsTheTable` waits for
-   * `MAO_BUILD_ID`). On the bundle both answer with no plugin set up; the numbers are in this change's body.
+   * `NOTRE_BUILD_ID`). On the bundle both answer with no plugin set up; the numbers are in this change's body.
    */
   live('a command word, a group verb and a flag answer with no runtime layer', () =>
     Effect.gen(function* () {

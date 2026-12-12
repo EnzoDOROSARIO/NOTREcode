@@ -9,7 +9,7 @@ const statusLines = [
 ]
 
 /**
- * The steward's operations as tools (agents, MCP, `mao pr-steward …`, the web palette). `merge` is destructive and
+ * The steward's operations as tools (agents, MCP, `notre pr-steward …`, the web palette). `merge` is destructive and
  * refuses every caller but a person, so offering it to agents only lets them ask for it.
  */
 export const prStewardExposures: ReadonlyArray<Exposure> = [
@@ -33,7 +33,11 @@ export const prStewardExposures: ReadonlyArray<Exposure> = [
     render: {
       _tag: 'Text',
       lines: [
-        { each: '', lines: ['{id}\t{phase}\t{summary}'], empty: 'no PR stewards; `mao pr-steward watch owner/repo --number 12 --thread <thread>` starts one.' },
+        {
+          each: '',
+          lines: ['{id}\t{phase}\t{summary}'],
+          empty: 'no PR stewards; `notre pr-steward watch owner/repo --number 12 --thread <thread>` starts one.',
+        },
       ],
     },
   },

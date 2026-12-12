@@ -15,14 +15,14 @@ const manifest = (id: string, promotedAt: string): LkgManifest => ({
   promotedAt,
   source: null,
   node: 'node',
-  entries: { node: 'dist/mao.mjs', bun: null },
+  entries: { node: 'dist/notre.mjs', bun: null },
   migrations: [{ plugin: 'threads', id: '0001' }],
   checks: [],
 })
 
 const Settings = Schema.fromJsonString(Schema.Struct({ autoFallback: Schema.Boolean, keep: Schema.Number, gateTests: Schema.Array(Schema.String) }))
 
-describe('mao lkg (in-process)', () => {
+describe('notre lkg (in-process)', () => {
   it.effect('status, list and rollback on an empty store say how to pin a build', () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -30,13 +30,13 @@ describe('mao lkg (in-process)', () => {
         const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['lkg', 'status'] })
         assert.strictEqual(status.exitCode, 0, status.stderr)
         // An empty store is an empty result: what is missing, then the one command that fills it.
-        assert.include(status.stdout, 'no build is pinned\nnext: mao lkg promote — builds this checkout and gates it first')
+        assert.include(status.stdout, 'no build is pinned\nnext: notre lkg promote — builds this checkout and gates it first')
         assert.include(status.stdout, 'autoFallback off')
         const json = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['lkg', 'status', '--json'] })
         assert.include(json.stdout, '"current": null')
         const rollback = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['lkg', 'rollback'] })
         assert.strictEqual(rollback.exitCode, 4)
-        assert.include(rollback.failure?.hint ?? '', '`mao lkg list`')
+        assert.include(rollback.failure?.hint ?? '', '`notre lkg list`')
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   )
@@ -83,10 +83,10 @@ describe('mao lkg (in-process)', () => {
         const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['lkg', 'status'] })
         assert.strictEqual(status.exitCode, 0, status.stderr)
         // The age is the vocabulary's (`relativeAge`); the absolute stamp stays in `--json`, which is what a script reads.
-        assert.match(status.stdout, /^current {4}newer · mao 0\.0\.1 · promoted 3d ago$/mu)
+        assert.match(status.stdout, /^current {4}newer · notre 0\.0\.1 · promoted 3d ago$/mu)
         assert.include((yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['lkg', 'status', '--json'] })).stdout, newer)
         // One command with its target: the previous build, not "work out which id to pass".
-        assert.include(status.stdout, 'rollback   mao lkg rollback older')
+        assert.include(status.stdout, 'rollback   notre lkg rollback older')
         // Nothing a person reads runs past the 80 cells a pipe and a CI log are readable at.
         assert.deepStrictEqual(
           status.stdout
@@ -99,8 +99,8 @@ describe('mao lkg (in-process)', () => {
         // `lkg list`: the marker says which build the launcher runs, and each build's source gets its own line.
         const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['lkg', 'list'] })
         assert.strictEqual(listed.exitCode, 0, listed.stderr)
-        assert.include(listed.stdout, '* newer\n  mao 0.0.1 · promoted 3d ago · unknown (promoted with --from)')
-        assert.include(listed.stdout, '  older\n  mao 0.0.1 · promoted 3d ago')
+        assert.include(listed.stdout, '* newer\n  notre 0.0.1 · promoted 3d ago · unknown (promoted with --from)')
+        assert.include(listed.stdout, '  older\n  notre 0.0.1 · promoted 3d ago')
         assert.deepStrictEqual(
           listed.stdout
             .trimEnd()

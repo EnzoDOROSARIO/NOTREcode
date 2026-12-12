@@ -122,7 +122,7 @@ export class LoadBoard extends Command.Service<LoadBoard>()('workspaces-island/L
               Effect.succeed(
                 WorkspacesMessage.Failed({
                   message:
-                    'The workspaces did not answer within 30 s. Retry; if it hangs again, `mao ops run workspaces.landing` in a terminal shows what it waits on.',
+                    'The workspaces did not answer within 30 s. Retry; if it hangs again, `notre ops run workspaces.landing` in a terminal shows what it waits on.',
                 }),
               ),
           }),
@@ -781,7 +781,7 @@ const emptyView = WorkspacesDef.fragment((h, model: WorkspacesModel) => {
     PanelParts.empty(h, {
       icon: panelIcons.branch,
       title: 'No thread workspace yet',
-      text: 'The command palette’s “Workspaces: Create” makes one for a thread; from a terminal, mao workspaces create does the same.',
+      text: 'The command palette’s “Workspaces: Create” makes one for a thread; from a terminal, notre workspaces create does the same.',
     }),
   )
 })

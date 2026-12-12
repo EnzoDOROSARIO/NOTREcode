@@ -17,7 +17,7 @@ const untilLine = (stream: { readonly nextLine: Effect.Effect<string> }, prefix:
   }).pipe(Effect.timeout('10 seconds'))
 
 /**
- * The boot record `mao serve` writes (`<home>/servers/served.json`), read once it exists: the address it bound is known
+ * The boot record `notre serve` writes (`<home>/servers/served.json`), read once it exists: the address it bound is known
  * only after it printed it, so the file's appearance is the signal.
  */
 const servedRecord = (home: string) =>
@@ -54,7 +54,7 @@ const brokenProject = Effect.gen(function* () {
   return dirs
 })
 
-describe('mao serve --safe', () => {
+describe('notre serve --safe', () => {
   live(
     'boots core plugins only and records safe mode with the way out',
     () =>
@@ -65,7 +65,7 @@ describe('mao serve --safe', () => {
         const record = yield* servedRecord(dirs.home)
         const address = Option.getOrUndefined(record)
 
-        assert.isDefined(address, '`mao serve` records the address it bound')
+        assert.isDefined(address, '`notre serve` records the address it bound')
         assert.strictEqual(address?.url, url, 'the record names the address it printed')
         assert.strictEqual(address?.safe, true, 'safe mode reaches the served host, so the page can say so')
         assert.strictEqual(
@@ -81,7 +81,7 @@ describe('mao serve --safe', () => {
 
         yield* recordOutput({
           name: 'serve-safe',
-          command: 'mao serve --safe --port 0',
+          command: 'notre serve --safe --port 0',
           text: [
             'safe mode: core plugins only, no profile or project plugins (no profile settings, no project config, no plugin files). Drop --safe or unset NOTRECODE_SAFE to boot normally.',
             url,

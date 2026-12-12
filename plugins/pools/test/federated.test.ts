@@ -15,7 +15,7 @@ const modelNeed = { _tag: 'Model' as const, model: 'scripted/default' }
 const startPair = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-pools-fed-' })
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-pools-fed-' })
   const start = (name: string) =>
     startInstallation({ databasePath: path.join(directory, `${name}.sqlite`), plugins: [memoryUsage, modelsPlugin(), scripted(name), poolsPlugin()] })
   const a = yield* start('A')
@@ -53,7 +53,7 @@ describe('pools across installations', () => {
         // Bob offers B's model; the account stays on B, A only gets a grant to run pools.execute there.
         const offer = yield* b.kernel.invoke(poolsOffer, { pool: resource, offer: scriptedOffer }).pipe(as(bob))
         assert.strictEqual(offer.installation, b.did)
-        assert.match(offer.id, /^mao:\/\/z.+\/pool-offer\//)
+        assert.match(offer.id, /^notre:\/\/z.+\/pool-offer\//)
 
         const lease = yield* a.kernel.invoke(poolsLease, { pool: 'team', need: modelNeed }).pipe(as(alice))
         assert.strictEqual(lease.offer, offer.id)
@@ -103,7 +103,7 @@ describe('pools across installations', () => {
         const refused = yield* Effect.exit(b.kernel.invoke(poolsLease, { pool: resource, need: modelNeed }).pipe(as(bob)))
         const reason = failureOf(refused)
         assert.include(reason, 'reciprocity')
-        assert.include(reason, 'mao pools offer team')
+        assert.include(reason, 'notre pools offer team')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Two installations with real loopback HTTP servers and a dozen signed round trips: ~0.2 s idle, past 2 s on a loaded machine.
     loopbackTimeout,

@@ -42,7 +42,7 @@ What these numbers say, and one thing they do not:
   cheap, the derivation is not, and the thread view now reuses cached rows for the timeline, earlier count and approval lookup. That is the web's copy of what
   [the TUI's frame bench](../tui-frame/README.md) measured and fixed.
 - `firstRenderMs` is the **dev** entry, so it includes Vite compiling the dependency graph on first request (10-16 s). It
-  is not the production page's first render; that number needs the built bundle (`mao serve` on the CLI's embedded
+  is not the production page's first render; that number needs the built bundle (`notre serve` on the CLI's embedded
   assets), and is the next measurement, not this one.
 
 ## Measured 2026-11-30 after row-cache fix

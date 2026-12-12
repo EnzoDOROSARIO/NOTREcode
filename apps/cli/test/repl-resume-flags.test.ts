@@ -4,14 +4,14 @@ import { Effect, Option, Schema, type Scope } from 'effect'
 import { runCliIn, scratch, type Scratch } from './harness.ts'
 
 /**
- * `mao -r` with no id off a terminal, `mao repl -c` and a short id prefix (QA 2026-11-26): `-r` alone was "Missing value
- * for flag --resume", `mao repl -c` was "Unrecognized flag: -c", and `--resume` only took the whole id.
+ * `notre -r` with no id off a terminal, `notre repl -c` and a short id prefix (QA 2026-11-26): `-r` alone was "Missing value
+ * for flag --resume", `notre repl -c` was "Unrecognized flag: -c", and `--resume` only took the whole id.
  */
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
-// Each seeded `mao` boot loads the full CLI profile; the REPL runs after them still in-process.
+// Each seeded `notre` boot loads the full CLI profile; the REPL runs after them still in-process.
 const boots = 60_000
 
 const idOf = (output: string): string => /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/u.exec(output)?.[0] ?? ''
@@ -49,7 +49,7 @@ const seed = (dirs: Scratch) =>
 
 const repl = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, lines: ['/exit'] })
 
-describe('mao --resume without an id, and the repl flags', () => {
+describe('notre --resume without an id, and the repl flags', () => {
   live(
     'off a terminal, -r with no id continues the most recent thread and says so in one line',
     () =>
@@ -68,7 +68,7 @@ describe('mao --resume without an id, and the repl flags', () => {
   )
 
   live(
-    'mao repl -c continues the most recent thread of the project',
+    'notre repl -c continues the most recent thread of the project',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -83,7 +83,7 @@ describe('mao --resume without an id, and the repl flags', () => {
   )
 
   live(
-    'mao repl --resume takes the short id prefix the REPL prompt prints',
+    'notre repl --resume takes the short id prefix the REPL prompt prints',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -97,7 +97,7 @@ describe('mao --resume without an id, and the repl flags', () => {
   )
 
   live(
-    'a bare mao -r parses as help off a terminal, not as a missing flag value',
+    'a bare notre -r parses as help off a terminal, not as a missing flag value',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch

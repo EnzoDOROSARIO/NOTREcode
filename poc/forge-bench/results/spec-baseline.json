@@ -11,8 +11,8 @@
     "NOTRECODE_SECRET_BENCH_TOKEN": "bench-only"
   },
   "variants": [
-    { "name": "baseline", "command": ["node", "/tmp/forge/out/baseline/mao.mjs"], "env": {} },
-    { "name": "compile-cache", "command": ["node", "/tmp/forge/out/baseline/mao.mjs"], "env": { "NODE_COMPILE_CACHE": "/tmp/forge/bench/cc" } }
+    { "name": "baseline", "command": ["node", "/tmp/forge/out/baseline/notre.mjs"], "env": {} },
+    { "name": "compile-cache", "command": ["node", "/tmp/forge/out/baseline/notre.mjs"], "env": { "NODE_COMPILE_CACHE": "/tmp/forge/bench/cc" } }
   ],
   "workloads": [
     { "id": "version", "args": ["--version"] },

@@ -50,7 +50,7 @@ const entries: ReadonlyArray<ActivityEntry> = [
     level: 'error',
     title: 'turn failed: the model call timed out',
     detail: 'The provider answered after the run gave up waiting; the turn can be resumed.',
-    inspect: 'mao runs show run_7f3a',
+    inspect: 'notre runs show run_7f3a',
   }),
   entry({
     id: 'decision:dec_5c1d',
@@ -59,7 +59,7 @@ const entries: ReadonlyArray<ActivityEntry> = [
     level: 'warn',
     title: 'agent asked before writing src/app.ts',
     detail: 'The policy defers a write outside the thread workspace to the person at the keyboard.',
-    inspect: 'mao traces list',
+    inspect: 'notre traces list',
   }),
   entry({
     id: 'health:usage.record|the usage write failed',
@@ -76,7 +76,7 @@ const entries: ReadonlyArray<ActivityEntry> = [
     at: now - 400_000,
     level: 'info',
     title: 'nightly-review fired',
-    inspect: 'mao triggers history trg_nightly',
+    inspect: 'notre triggers history trg_nightly',
   }),
   entry({
     id: 'plugin:@maocode/skills@3',
@@ -85,7 +85,7 @@ const entries: ReadonlyArray<ActivityEntry> = [
     level: 'info',
     title: 'skills generation 3 loaded',
     detail: 'Loaded from content hash 9c1f; the previous generation drained.',
-    inspect: 'mao plugins history',
+    inspect: 'notre plugins history',
   }),
   entry({
     id: 'session:srv_42',
@@ -93,7 +93,7 @@ const entries: ReadonlyArray<ActivityEntry> = [
     at: now - 600_000,
     level: 'info',
     title: 'server session srv_42 opened',
-    inspect: 'mao server history',
+    inspect: 'notre server history',
   }),
 ]
 

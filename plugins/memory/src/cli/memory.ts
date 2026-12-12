@@ -2,7 +2,7 @@ import { Caller, defineCliCommand, Output, render } from '@maocode/cli-plugin'
 import { Effect, Schema } from 'effect'
 import { memoryNote, AnyNoteScope, NoteKind } from '../contracts.ts'
 
-/** `mao memory note`: the flags keep the defaults the command always had (project scope, project kind, no tags). */
+/** `notre memory note`: the flags keep the defaults the command always had (project scope, project kind, no tags). */
 export const note = defineCliCommand({
   args: Schema.Struct({ text: Schema.String.annotate({ description: 'The note; credential shapes are redacted before storage.' }) }),
   flags: Schema.Struct({

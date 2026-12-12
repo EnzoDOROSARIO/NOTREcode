@@ -5,7 +5,7 @@ import type { Plugin } from 'rolldown'
 import { gzip, readAssetFiles } from './src/asset-files.ts'
 
 /**
- * The built web UI as a `mao` artifact carries it: every file of `apps/web/dist`, gzipped and base64-encoded, so a binary
+ * The built web UI as a `notre` artifact carries it: every file of `apps/web/dist`, gzipped and base64-encoded, so a binary
  * with no checkout on disk still answers `GET /`. `apps/cli/build.ts` inlines this map into
  * `plugins/web-app/src/embedded-assets.ts`, the placeholder `assets-source.ts` reads before the disk.
  *
@@ -58,7 +58,7 @@ const readWebAssets = (options: { readonly directory: string }): Effect.Effect<W
   })
 
 /** The lock lives under `node_modules` (`dist/` is what the build empties) and names the file a stale one removed. */
-const lockOf = (path: Path.Path, root: string): string => path.join(root, 'node_modules', '.cache', 'mao-web-dist.lock')
+const lockOf = (path: Path.Path, root: string): string => path.join(root, 'node_modules', '.cache', 'notre-web-dist.lock')
 
 const catchLock = (error: PlatformError.PlatformError): WebAssetsFailure =>
   error.reason._tag === 'AlreadyExists'
@@ -135,7 +135,7 @@ export const prepareWebAssets = (options: {
  * with the generated map. The rest of the graph is untouched.
  */
 export const webAssetsPlugin = (assets: WebAssets): Plugin => ({
-  name: 'mao-web-assets',
+  name: 'notre-web-assets',
   load(id) {
     if (!id.replaceAll('\\', '/').endsWith('/plugins/web-app/src/embedded-assets.ts')) return null
     return `export const embeddedAssets = ${JSON.stringify(assets.assets)}\n`

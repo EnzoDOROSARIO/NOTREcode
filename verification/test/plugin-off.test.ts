@@ -62,7 +62,7 @@ describe('the any-plugin-off matrix', () => {
 
   it('tells a guided refusal from a crash and from a bare error', () => {
     expect(judgeCommand({ exitCode: 0, stdout: 'ok', stderr: '' }).verdict).toBe('ok')
-    expect(judgeCommand({ exitCode: 2, stdout: '', stderr: 'error: doctor is disabled\nhint: mao plugins enable doctor' }).verdict).toBe('guided')
+    expect(judgeCommand({ exitCode: 2, stdout: '', stderr: 'error: doctor is disabled\nhint: notre plugins enable doctor' }).verdict).toBe('guided')
     expect(judgeCommand({ exitCode: 1, stdout: '', stderr: 'error: boom' }).verdict).toBe('broken')
     expect(judgeCommand({ exitCode: 1, stdout: '', stderr: 'Error: x\n    at run (file.ts:1:2)\nhint: y' }).verdict).toBe('broken')
     expect(judgeCommand({ exitCode: 1, stdout: '', stderr: '', acceptExit: [1] }).verdict).toBe('ok')
@@ -91,13 +91,13 @@ describe('the any-plugin-off matrix', () => {
     expect(judgePage({ ...page, connected: true }).verdict).toBe('broken')
     expect(judgePage({ ...page, signIn: true }).verdict).toBe('guided')
     expect(judgePage(page).verdict).toBe('broken')
-    expect(judgePage({ ...page, text: 'Turn the web app on: mao plugins enable web-app' }).verdict).toBe('guided')
+    expect(judgePage({ ...page, text: 'Turn the web app on: notre plugins enable web-app' }).verdict).toBe('guided')
     expect(judgePage({ ...page, connected: true, palette: true, pageErrors: ['TypeError: x'] }).verdict).toBe('broken')
   })
 
   it('counts only a recovery that ran as a way back', () => {
     expect(judgeRecovery({ id: 'activity', run: { exitCode: 0, stdout: '', stderr: '' } }).verdict).toBe('ok')
-    const circular = { exitCode: 4, stdout: '', stderr: 'error: plugins.enable is not registered\nhint: mao plugins enable plugin-manager' }
+    const circular = { exitCode: 4, stdout: '', stderr: 'error: plugins.enable is not registered\nhint: notre plugins enable plugin-manager' }
     expect(judgeRecovery({ id: 'plugin-manager', run: circular }).verdict).toBe('broken')
   })
 

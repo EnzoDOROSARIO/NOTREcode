@@ -4,7 +4,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Best of · 1 ────────────────────────────────────────────────────────────┐ │
-│ │ › ○ no fan-out yet no fan-out on this thread yet: `mao best-of start --… │ │
+│ │ › ○ no fan-out yet no fan-out on this thread yet: `notre best-of start --… │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

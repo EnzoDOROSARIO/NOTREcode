@@ -216,7 +216,7 @@ describe('config composition: named failures', () => {
       const problem = problemOf(yield* Effect.flip(disk.resolve('mine')))
       assert.strictEqual(problem._tag, 'ProfileMissing')
       assert.include(problem.message, 'ghost')
-      assert.include(problem.hint ?? '', 'mao profiles list')
+      assert.include(problem.hint ?? '', 'notre profiles list')
     }),
   )
 
@@ -246,7 +246,7 @@ describe('config composition: named failures', () => {
       const problem = problemOf(yield* Effect.flip(disk.resolve('future')))
       assert.strictEqual(problem._tag, 'ProfileVersionUnsupported')
       assert.include(problem.message, 'version 2')
-      assert.include(problem.hint ?? '', 'mao upgrade')
+      assert.include(problem.hint ?? '', 'notre upgrade')
     }),
   )
 

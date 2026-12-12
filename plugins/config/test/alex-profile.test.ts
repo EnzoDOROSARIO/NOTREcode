@@ -6,7 +6,7 @@ import { Effect, FileSystem, Path, Result, Schema } from 'effect'
 /**
  * plans/17 UP4: the committed `.notrecode/profiles/alex.json` maps the user's daily DSH setup onto maocode settings.
  * Nothing decoded it, so a plugin id the profile names — a built-in renamed, a DSH package mapped to a name no plugin
- * answers to, a typo — stayed in the file and `mao profiles use alex` would drop it in silence.
+ * answers to, a typo — stayed in the file and `notre profiles use alex` would drop it in silence.
  *
  * Three rules: the file is a `notrecode.profile` document the runtime Schema reads, every plugin id it names under
  * `config.plugins.builtin` is either a built-in of this build or named in the profile's own `notes` (which is where the
@@ -15,7 +15,7 @@ import { Effect, FileSystem, Path, Result, Schema } from 'effect'
  *
  * The third rule is the one the 16:10 notification landing needed: it removed `inbox.desktopNotifications` (delivery
  * moved to `notification-os`, pre-release, no migration) while the committed profile still set it, and nothing read a
- * profile's plugin config before the boot did: `mao doctor` and `mao serve --restart` then refused the whole
+ * profile's plugin config before the boot did: `notre doctor` and `notre serve --restart` then refused the whole
  * configuration with `Expected no excess property — at ["desktopNotifications"]`, naming a key and no file.
  */
 
@@ -109,7 +109,7 @@ describe('.notrecode/profiles/alex.json', () => {
       assert.deepStrictEqual(
         problems,
         [],
-        'migrate each named key with the plugin that removed it (or delete the switch), so `mao doctor` and `mao serve` boot',
+        'migrate each named key with the plugin that removed it (or delete the switch), so `notre doctor` and `notre serve` boot',
       )
     }).pipe(Effect.provide(NodeServices.layer)),
   )

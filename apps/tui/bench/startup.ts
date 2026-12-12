@@ -3,7 +3,7 @@
  * process start to the first frame and to `connected` (the local runtime booted and answered).
  *
  *   node apps/tui/bench/startup.ts [runs=7]            # the sources, as `node src/main.ts` runs them
- *   node apps/tui/bench/startup.ts [runs=7] --bundle   # a rolldown bundle with the compile cache, as `mao` ships
+ *   node apps/tui/bench/startup.ts [runs=7] --bundle   # a rolldown bundle with the compile cache, as `notre` ships
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'

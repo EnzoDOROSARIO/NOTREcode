@@ -8,7 +8,7 @@ import { servedBundle, setupLeft } from './served-app.ts'
 
 /**
  * Multiplayer M9 on the real app (plans/work/multiplayer.md §8.5): the shared composer's etiquette between two browsers.
- * One real `mao serve`; Sam (the owner) at 1280 px and Lee (a member invitation) at 390 px on one thread whose run parks
+ * One real `notre serve`; Sam (the owner) at 1280 px and Lee (a member invitation) at 390 px on one thread whose run parks
  * on a write. Sam sends; Lee's page follows Sam's turn, so its seat names the thread's agent as the agent directory does ("Queue for maocode", `agents.ofThread`), never its id. Lee's steer right after
  * Sam's send asks inline ("Sam sent just now · Steer anyway · Queue") and Lee queues; Sam's steer right after Lee's edit
  * asks the same way. Then both press Queue on one shared revision at once, and the queue holds it once (`drafts.claim`).
@@ -47,8 +47,8 @@ const connected = (page: Page) =>
   )
 
 /**
- * A loopback port the OS hands out and takes back again: `mao serve` then binds that exact port, so the invitation link
- * (`invites.create` refuses a loopback origin) names the address `mao serve` really answers on.
+ * A loopback port the OS hands out and takes back again: `notre serve` then binds that exact port, so the invitation link
+ * (`invites.create` refuses a loopback origin) names the address `notre serve` really answers on.
  */
 const tailnetHost = 'mates.tail1234.ts.net'
 const browserArgs = [`--host-resolver-rules=MAP ${tailnetHost} 127.0.0.1`] as const
@@ -73,7 +73,7 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
   })
 
 /**
- * `mao serve` from the run's shared bundle (`served-app.ts`), which carries the page in memory. A source `mao serve`
+ * `notre serve` from the run's shared bundle (`served-app.ts`), which carries the page in memory. A source `notre serve`
  * reads `apps/web/dist` once, on the first request, and other system files rebuild that directory in parallel
  * (`emptyOutDir`): a read that met an emptied or half-written dist kept a page with no `index.html` or no scripts for the
  * server's whole life, and the viewer's browser drew nothing. It binds the config's port, so the invitation's origin is
@@ -107,7 +107,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       Stream.runHead,
     )
     if (Option.isNone(line))
-      return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
+      return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
     return { child, url: line.value }
   })
 
@@ -220,7 +220,7 @@ describe('web: the shared composer’s etiquette', () => {
           )
           const serve = yield* Effect.acquireRelease(
             startServe({
-              bundle: path.join(yield* servedBundle, 'mao.mjs'),
+              bundle: path.join(yield* servedBundle, 'notre.mjs'),
               home: serveHome,
               outside,
               env: { NOTRECODE_SECRET_OWNER: ownerToken, NOTRECODE_SCRIPTED_MODEL: scriptFile },
@@ -354,7 +354,7 @@ describe('web: the shared composer’s etiquette', () => {
           assert.strictEqual(overflow.scroll, overflow.client, 'the phone page does not scroll sideways at 390 px')
           assert.deepStrictEqual(pageErrors, [], 'no page errors on either page')
         }).pipe(Effect.scoped),
-      // A whole web build, a real `mao serve`, two Chromium contexts, a shared draft and a run parked on its approval.
+      // A whole web build, a real `notre serve`, two Chromium contexts, a shared draft and a run parked on its approval.
       240_000,
     )
   })

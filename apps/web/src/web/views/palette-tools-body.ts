@@ -241,7 +241,7 @@ const refusalOf = (error: unknown): string | undefined =>
   Option.match(Schema.decodeUnknownOption(TransportRefusal)(error), {
     onNone: () => undefined,
     onSome: refusal =>
-      `${refusal.operationId} — this browser session may not run it. Run \`mao tool ${refusal.operationId} '<json>'\` on the host, supplying the tool input.`,
+      `${refusal.operationId} — this browser session may not run it. Run \`notre tool ${refusal.operationId} '<json>'\` on the host, supplying the tool input.`,
   })
 
 /** The one line a failed call shows: a refusal for lack of grant names the command, every other failure describes itself. */
@@ -274,7 +274,7 @@ const answerState = (result: {
 const copied = (options: { readonly answer: Schema.Json; readonly field: string; readonly operation: string }) => {
   const text = PageCommandRuns.copiedTextOf(options.answer, options.field)
   if (text === undefined)
-    return Effect.succeed(failed(`${options.operation} answered no ${options.field} to copy: run \`mao ${options.operation.replace('.', ' ')}\` to see why.`))
+    return Effect.succeed(failed(`${options.operation} answered no ${options.field} to copy: run \`notre ${options.operation.replace('.', ' ')}\` to see why.`))
   return Effect.map(copyText(text), done => (done ? answered('') : failed(`The browser refused the clipboard: copy it by hand: ${text}`)))
 }
 

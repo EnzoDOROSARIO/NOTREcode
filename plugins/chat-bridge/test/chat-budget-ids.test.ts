@@ -46,7 +46,7 @@ describe('naming one binding', () => {
   })
 
   it('gives a binding spelled like another’s hashed id an id of its own', () => {
-    // A binding may be written as the full budget id it read somewhere (a log line, `mao budgets status`). That spelling
+    // A binding may be written as the full budget id it read somewhere (a log line, `notre budgets status`). That spelling
     // is one binding's id, never every binding's: reading `chat.<slug>-<digest>` back as a binding cannot name the
     // binding whose digest it is, or the copy would spend the original's cap.
     const hashed = ChatBudget.bindingId('Discord:Guild 7 / General')

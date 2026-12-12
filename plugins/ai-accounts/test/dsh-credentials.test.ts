@@ -41,7 +41,7 @@ describe('the DSH credentials backend', () =>
         yield* fs.writeFileString(`${root}/.credentials.yaml`, 'refs: [not, a, map]\n')
         const broken = yield* Effect.flip(dshCredentialsBackend({ dshHome: root, vibeHome: null, commandCodeHome: null, fs }).names)
         assert.strictEqual(broken._tag, 'SecretBackendFailure')
-        assert.include(broken.hint, 'mao secrets set')
+        assert.include(broken.hint, 'notre secrets set')
       }),
     )
     it.effect('DSH_<ROW> answers the key DSH uses for a Copilot, Mistral or Command Code row, the way DSH finds it', () =>

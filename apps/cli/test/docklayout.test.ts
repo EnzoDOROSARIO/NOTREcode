@@ -24,20 +24,20 @@ const twoPanels = JSON.stringify({
   states: {},
 })
 
-describe('mao docklayout', () => {
+describe('notre docklayout', () => {
   it.live(
     'saves, lists, reads and removes layout presets, reads a device layout and lists UI contributions from the generated commands',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         const transcript: Array<string> = []
         const run = (...args: ReadonlyArray<string>) =>
-          Effect.tap(mao(...args), result =>
+          Effect.tap(notre(...args), result =>
             Effect.sync(() => {
               const shown = result.failure === undefined ? result.output.trim() : `error: ${result.failure.message}\n${result.failure.hint}`
               transcript.push(
-                `$ mao ${args.map(arg => (arg.startsWith('{') ? '\'{"document":…}\'' : arg)).join(' ')}\n${shown.replace(/\b1\d{12}\b/gu, '<epoch>')}\n`,
+                `$ notre ${args.map(arg => (arg.startsWith('{') ? '\'{"document":…}\'' : arg)).join(' ')}\n${shown.replace(/\b1\d{12}\b/gu, '<epoch>')}\n`,
               )
             }),
           )
@@ -67,7 +67,7 @@ describe('mao docklayout', () => {
 
         yield* recordOutput({
           name: 'docklayout-presets',
-          command: 'mao docklayout … (one home: save, list, get, refused save, device layout, ui contributions, remove)',
+          command: 'notre docklayout … (one home: save, list, get, refused save, device layout, ui contributions, remove)',
           text: transcript.join('\n'),
           replace: [[dirs.root, '<root>']],
         })

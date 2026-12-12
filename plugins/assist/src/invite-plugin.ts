@@ -4,7 +4,7 @@ import { Effect, Queue, Ref } from 'effect'
 import { AssistDeliverRefused, type AssistDelivery, assistDeliver } from './contracts.ts'
 
 /**
- * The helper's side of an invite (A4): it contributes `assist.deliver` to the kernel `mao assist` runs, so the host a
+ * The helper's side of an invite (A4): it contributes `assist.deliver` to the kernel `notre assist` runs, so the host a
  * one-liner reached can hand its pairing link over, and nothing else.
  *
  * The operation does not pair here: it puts the delivery on a queue the command consumes, because the command owns the
@@ -16,7 +16,7 @@ import { AssistDeliverRefused, type AssistDelivery, assistDeliver } from './cont
  */
 
 export interface AssistInviteOptions {
-  /** Where a delivery waits for `mao assist` to pair with it. */
+  /** Where a delivery waits for `notre assist` to pair with it. */
   readonly deliveries: Queue.Queue<AssistDelivery>
 }
 
@@ -38,7 +38,7 @@ export const assistInvitePlugin = (options: AssistInviteOptions) =>
                 const caller = (yield* CurrentInvocation).participant.id
                 if (caller.startsWith('did:key:')) return Verdict.allow
                 return Verdict.deny(
-                  `${operation.id} is delivered by the paired host of an invite, not by a local caller: run \`mao assist\` and let the other person's line print its own request`,
+                  `${operation.id} is delivered by the paired host of an invite, not by a local caller: run \`notre assist\` and let the other person's line print its own request`,
                 )
               }),
           }),
@@ -62,7 +62,7 @@ export const assistInvitePlugin = (options: AssistInviteOptions) =>
               if (known.has(input.invite))
                 return yield* new AssistDeliverRefused({
                   message: `invite ${input.invite} already delivered a pairing link`,
-                  hint: 'Run `mao assist` again on the helper’s machine for a fresh one-line command; an invite is single use.',
+                  hint: 'Run `notre assist` again on the helper’s machine for a fresh one-line command; an invite is single use.',
                 })
               yield* Ref.update(delivered, current => new Set([...current, input.invite]))
               yield* Queue.offer(options.deliveries, input)

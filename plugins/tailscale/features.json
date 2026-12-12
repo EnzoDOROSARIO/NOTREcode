@@ -4,7 +4,7 @@
     {
       "id": "tailnet-machines",
       "title": "Use this tailnet's machines in maocode",
-      "summary": "tailscale.machines reads `tailscale status --json` and answers this tailnet's machines: online first, this machine left out, each with its MagicDNS name, OS, first 100.x address and when it was last seen. `mao tailscale machines` prints the table; the MCP tool and the palette call the same read. A Tailscale that is missing, logged out or not running answers one typed error with the step that fixes it (install it, `tailscale up`, `sudo tailscale set --operator=$USER`), and while the plugin is enabled `mao doctor` adds a `tailscale` finding with the same hint. Off by default; runs only `tailscale status`, `serve` and `file cp`, never funnel.",
+      "summary": "tailscale.machines reads `tailscale status --json` and answers this tailnet's machines: online first, this machine left out, each with its MagicDNS name, OS, first 100.x address and when it was last seen. `notre tailscale machines` prints the table; the MCP tool and the palette call the same read. A Tailscale that is missing, logged out or not running answers one typed error with the step that fixes it (install it, `tailscale up`, `sudo tailscale set --operator=$USER`), and while the plugin is enabled `notre doctor` adds a `tailscale` finding with the same hint. Off by default; runs only `tailscale status`, `serve` and `file cp`, never funnel.",
       "surfaces": ["server", "cli"],
       "operations": ["tailscale.machines"],
       "settings": ["tailscale.binary", "tailscale.timeoutSeconds"],
@@ -22,25 +22,25 @@
         {
           "kind": "unit",
           "file": "plugins/tailscale/test/machines.test.ts",
-          "test": "adds a tailscale finding to `mao doctor`, with the install hint when the program is missing"
+          "test": "adds a tailscale finding to `notre doctor`, with the install hint when the program is missing"
         },
         {
           "kind": "cli",
-          "recording": "plugins/tailscale/evidence/mao-tailscale-machines.txt"
+          "recording": "plugins/tailscale/evidence/notre-tailscale-machines.txt"
         }
       ],
       "evidence": {
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["plugins/tailscale/evidence/mao-tailscale-machines.txt"]
+          "recordings": ["plugins/tailscale/evidence/notre-tailscale-machines.txt"]
         }
       }
     },
     {
       "id": "serve-on-tailnet",
       "title": "Serve this maocode over HTTPS on the tailnet",
-      "summary": "tailscale.serve.status lists every HTTPS port the tailnet serves, what its / handler proxies and whether that is this installation's mao serve, plus whether a Funnel is on (read-only). tailscale.serve.start publishes this mao serve port with `tailscale serve --bg --yes --https=<p> http://127.0.0.1:<server.port>` and answers the ts.net URL; a port already proxying another target is refused with the retry port named, and already serving ours is success. tailscale.serve.stop removes only the entry proxying this port; another target is refused with the command to remove it by hand. `server.port` is read per call. The plugin never runs funnel.",
+      "summary": "tailscale.serve.status lists every HTTPS port the tailnet serves, what its / handler proxies and whether that is this installation's notre serve, plus whether a Funnel is on (read-only). tailscale.serve.start publishes this notre serve port with `tailscale serve --bg --yes --https=<p> http://127.0.0.1:<server.port>` and answers the ts.net URL; a port already proxying another target is refused with the retry port named, and already serving ours is success. tailscale.serve.stop removes only the entry proxying this port; another target is refused with the command to remove it by hand. `server.port` is read per call. The plugin never runs funnel.",
       "surfaces": ["server", "cli"],
       "operations": ["tailscale.serve.status", "tailscale.serve.start", "tailscale.serve.stop"],
       "settings": ["tailscale.serveHttpsPort"],
@@ -48,7 +48,7 @@
         {
           "kind": "unit",
           "file": "plugins/tailscale/test/serve.test.ts",
-          "test": "reports every HTTPS entry and marks the one that proxies this maoserve port"
+          "test": "reports every HTTPS entry and marks the one that proxies this notreserve port"
         },
         {
           "kind": "unit",
@@ -72,24 +72,24 @@
         },
         {
           "kind": "cli",
-          "recording": "plugins/tailscale/evidence/mao-tailscale-serve.txt"
+          "recording": "plugins/tailscale/evidence/notre-tailscale-serve.txt"
         }
       ],
       "evidence": {
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["plugins/tailscale/evidence/mao-tailscale-serve.txt"]
+          "recordings": ["plugins/tailscale/evidence/notre-tailscale-serve.txt"]
         }
       }
     },
     {
       "id": "tailnet-add-machine",
       "title": "Offer this tailnet's computers in Add a machine…",
-      "summary": "While the plugin is on, Add a machine… lists this tailnet's computers (macOS, Linux, Windows; phones left out), online first, through web-app's generic servers.suggest, which this plugin wraps. Picking one fills `http://<name>.<tailnet>.ts.net:7340` (`tailscale.maoPort`) and its name and runs Test connection. A missing or logged-out Tailscale is one note with its fix, never a failure. `mao servers suggest` prints the same list.",
+      "summary": "While the plugin is on, Add a machine… lists this tailnet's computers (macOS, Linux, Windows; phones left out), online first, through web-app's generic servers.suggest, which this plugin wraps. Picking one fills `http://<name>.<tailnet>.ts.net:7340` (`tailscale.notrePort`) and its name and runs Test connection. A missing or logged-out Tailscale is one note with its fix, never a failure. `notre servers suggest` prints the same list.",
       "surfaces": ["server", "agent"],
       "operations": ["servers.suggest"],
-      "settings": ["tailscale.maoPort"],
+      "settings": ["tailscale.notrePort"],
       "proof": [
         {
           "kind": "unit",
@@ -101,7 +101,7 @@
     {
       "id": "taildrop",
       "title": "Send a drop to a tailnet machine with Taildrop",
-      "summary": "While drop is on, its targets list this tailnet's Taildrop hosts (`<host> · Taildrop`), and a text or file sent to one runs `tailscale file cp` with the bytes on stdin; a text arrives as `note-<id>.txt`. Drop keeps the owner-only rule, the size limits, the safe file name and the audit trail; a refused send says what Tailscale printed and how to check the host. `mao drop send` and the Drops panel pick the targets up with no change.",
+      "summary": "While drop is on, its targets list this tailnet's Taildrop hosts (`<host> · Taildrop`), and a text or file sent to one runs `tailscale file cp` with the bytes on stdin; a text arrives as `note-<id>.txt`. Drop keeps the owner-only rule, the size limits, the safe file name and the audit trail; a refused send says what Tailscale printed and how to check the host. `notre drop send` and the Drops panel pick the targets up with no change.",
       "surfaces": ["server"],
       "operations": ["drop.channel.deliver", "drop.targets"],
       "proof": [

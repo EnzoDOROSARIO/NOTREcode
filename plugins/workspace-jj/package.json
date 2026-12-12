@@ -84,7 +84,7 @@
         "json": "Workspace {thread, project, name, path, base, createdAt}",
         "complete": "thread",
         "env": {
-          "thread": "MAO_THREAD_ID"
+          "thread": "NOTRE_THREAD_ID"
         }
       }
     ],

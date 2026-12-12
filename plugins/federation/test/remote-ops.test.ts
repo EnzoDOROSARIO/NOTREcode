@@ -33,7 +33,7 @@ describe('RemoteRunIds', () => {
     assert.deepStrictEqual(RemoteRunIds.parse(id), { resource, runId: 'run_local' })
     assert.isUndefined(RemoteRunIds.parse(resource), 'a thread resource names no run')
     assert.isUndefined(RemoteRunIds.parse('run_local'), 'a local run id is not remote')
-    assert.isUndefined(RemoteRunIds.parse('mao://z6MkfV3/thread/t1/run/'), 'an empty run id is not a run')
+    assert.isUndefined(RemoteRunIds.parse('notre://z6MkfV3/thread/t1/run/'), 'an empty run id is not a run')
   })
 
   it('qualify names the thread and every run id in a host answer as resources, and leaves opaque payloads alone', () => {

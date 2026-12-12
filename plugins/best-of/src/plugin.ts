@@ -200,7 +200,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
       const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
 
       /**
-       * What a batch id, or the unique prefix a person copies out of `mao best-of list`, names. The list prints the first
+       * What a batch id, or the unique prefix a person copies out of `notre best-of list`, names. The list prints the first
        * eight characters, so every read accepts them back.
        */
       const resolveBatch = (raw: string) =>
@@ -218,10 +218,10 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
             batch: raw,
             hint:
               resolution._tag === 'TooShort'
-                ? 'Pass at least eight characters of the batch id, as `mao best-of list` prints it.'
+                ? 'Pass at least eight characters of the batch id, as `notre best-of list` prints it.'
                 : resolution._tag === 'Ambiguous'
-                  ? `That prefix names ${resolution.candidates.length} batches: pass more of the id (mao best-of list prints each).`
-                  : 'List this thread’s batches with `mao best-of list`, or start one with `mao best-of start`.',
+                  ? `That prefix names ${resolution.candidates.length} batches: pass more of the id (notre best-of list prints each).`
+                  : 'List this thread’s batches with `notre best-of list`, or start one with `notre best-of start`.',
           })
         })
 
@@ -233,7 +233,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
           if (row === undefined)
             return yield* new BestOfNotFound({
               batch: given,
-              hint: 'List this thread’s batches with `mao best-of list`, or start one with `mao best-of start`.',
+              hint: 'List this thread’s batches with `notre best-of list`, or start one with `notre best-of start`.',
             })
           return toBatch(row, yield* candidatesOf(id))
         })
@@ -279,7 +279,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
             return yield* new BestOfRefused({ message: 'bestof.start needs a coordinator thread', hint: 'Pass threadId, or call it from an agent turn.' })
           const parent = yield* kernel
             .invoke(threadsGet, { thread: parentId })
-            .pipe(Effect.mapError(error => describeFailure('threads.get', error, 'Create the thread first with `mao threads create`.')))
+            .pipe(Effect.mapError(error => describeFailure('threads.get', error, 'Create the thread first with `notre threads create`.')))
           const project = input.project ?? parent.project
           const projectPath = project ?? undefined
           const isolated = (input.workspace ?? 'isolated') === 'isolated'
@@ -298,7 +298,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
           if (open >= maxOpenPerThread)
             return yield* new BestOfRefused({
               message: `thread ${parentId} already has ${TextKit.plural({ count: open, one: 'open batch', many: 'open batches' })}`,
-              hint: 'Cancel it with `mao best-of cancel <batch>` (bestof.cancel), then start this one.',
+              hint: 'Cancel it with `notre best-of cancel <batch>` (bestof.cancel), then start this one.',
             })
           const turn = yield* callerTurn
           const agent = input.agent ?? Option.getOrUndefined(Option.map(turn, value => value.agent))
@@ -488,7 +488,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
                 message: `keep names ${unknown.length === 1 ? 'attempt' : 'attempts'} this batch does not have: ${unknown.join(', ')} (${
                   indices.length === 0 ? 'it has none' : `its attempts are ${indices.join(', ')}`
                 })`,
-                hint: 'Read the attempt indices with `mao best-of compare <batch>` (best-of.compare), then pass them again.',
+                hint: 'Read the attempt indices with `notre best-of compare <batch>` (best-of.compare), then pass them again.',
               })
           }
           if (comparison.candidates.length > 0 && keep.length === 0)
@@ -528,7 +528,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
                     : describeFailure(
                         'workspaces.remove',
                         outcome.error,
-                        'Keep this attempt with `mao best-of discard <batch> --keep <index>`, or land its change with `mao workspaces integrate` first.',
+                        'Keep this attempt with `notre best-of discard <batch> --keep <index>`, or land its change with `notre workspaces integrate` first.',
                       )
                 return {
                   index: candidate.index,
@@ -537,7 +537,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
                   removed: false,
                   reason:
                     refused === undefined
-                      ? 'the workspace could not be removed: retry with `mao best-of discard <batch> --keep <index>`, or remove it with `mao workspaces remove --force`.'
+                      ? 'the workspace could not be removed: retry with `notre best-of discard <batch> --keep <index>`, or remove it with `notre workspaces remove --force`.'
                       : `${refused.message}. ${refused.hint}`,
                 } satisfies BestOfDiscard
               }),

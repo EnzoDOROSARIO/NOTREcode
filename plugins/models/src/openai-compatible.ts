@@ -69,7 +69,7 @@ const decodeDeepSeekUsage = Schema.decodeUnknownOption(DeepSeekUsage)
  * DeepSeek counts the prompt tokens it served from its cache in `prompt_cache_hit_tokens` (and the rest in
  * `prompt_cache_miss_tokens`), where OpenAI puts them in `prompt_tokens_details.cached_tokens`
  * (https://api-docs.deepseek.com/guides/kv_cache). The compat SDK reads only the OpenAI field, so a DeepSeek turn would
- * report every prompt token as uncached and `mao context` would show 0 % cached. Copy the count into the OpenAI shape on
+ * report every prompt token as uncached and `notre context` would show 0 % cached. Copy the count into the OpenAI shape on
  * the way past. DeepSeek's own number wins when both are present: it is the server that counted.
  */
 const usageWithCacheRead = (usage: JsonObject): JsonObject => {

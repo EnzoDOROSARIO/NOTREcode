@@ -98,7 +98,7 @@ const expectedText = (report: Report) => {
   ].join('\n')
 }
 
-describe('mao doctor', () => {
+describe('notre doctor', () => {
   it.live(
     'tools holds a checkout to the pinned pnpm: a release below it fails with the upgrade, the pinned one is ok',
     () =>
@@ -132,9 +132,9 @@ describe('mao doctor', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const dirs = yield* scratch
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
-        const json = yield* mao('doctor', '--json')
+        const json = yield* notre('doctor', '--json')
         assert.isTrue(json.success, json.output)
         const report = reportOf(json.stdout)
         assert.deepStrictEqual(
@@ -174,12 +174,12 @@ describe('mao doctor', () => {
             check: 'model',
             status: 'warn',
             summary: 'no model account: nothing answers a turn yet',
-            hint: 'mao setup (adopt a login) or mao accounts adopt',
+            hint: 'notre setup (adopt a login) or notre accounts adopt',
           },
         )
         assert.strictEqual(report.worst, 'warn')
 
-        const text = yield* mao('doctor')
+        const text = yield* notre('doctor')
         assert.isTrue(text.success, text.output)
         // The report a person reads, byte for byte from the report the same home answered: the failures, then the
         // warnings with the command that fixes each, then how many checks passed.
@@ -189,7 +189,7 @@ describe('mao doctor', () => {
         assert.notInclude(text.stdout, 'worst: warn')
         yield* recordOutput({
           name: 'doctor',
-          command: 'mao doctor',
+          command: 'notre doctor',
           text: text.stdout,
           replace: [
             [dirs.home, '<home>'],
@@ -219,7 +219,7 @@ describe('mao doctor', () => {
 
         // An invalid config never reaches a check: the runtime refuses to boot, names the file and exits 1.
         yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ server: { port: 'nope' } }))
-        const invalid = yield* mao('doctor')
+        const invalid = yield* notre('doctor')
         assert.strictEqual(invalid.exitCode, 1)
         assert.include(invalid.failure?.message ?? '', 'config.json')
         assert.isFalse(invalid.success)
@@ -247,7 +247,7 @@ describe('mao doctor', () => {
         const model = reportOf(missing.stdout).findings.find(finding => finding.check === 'model')
         assert.strictEqual(model?.status, 'fail', 'a default agent nothing serves cannot answer a turn')
         assert.include(model?.summary ?? '', 'codex')
-        assert.include(model?.hint ?? '', 'mao plugins enable agent-runtimes')
+        assert.include(model?.hint ?? '', 'notre plugins enable agent-runtimes')
 
         yield* fs.writeFileString(path.join(dirs.home, 'config.json'), configWith(true))
         const served = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['doctor', '--json'] })
@@ -308,7 +308,7 @@ describe('mao doctor', () => {
         assert.notInclude(JSON.stringify(findings), client.home)
         yield* serving.stop
       }),
-    // `mao serve` plus two full CLI profiles in this process (SQLite, every capability): over 2 s at load 30.
+    // `notre serve` plus two full CLI profiles in this process (SQLite, every capability): over 2 s at load 30.
     60_000,
   )
 
@@ -329,7 +329,7 @@ describe('mao doctor', () => {
         assert.include(text.stdout, '  ✗ plugins')
         assert.include(text.stdout, 'next: ')
         assert.strictEqual(text.exitCode, 1)
-        assert.include(text.stderr, 'mao doctor reported worst fail')
+        assert.include(text.stderr, 'notre doctor reported worst fail')
         // --json keeps the report on stdout and the failure envelope on stderr, and still exits 1.
         const json = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['doctor', '--json'] })
         assert.strictEqual(json.exitCode, 1)

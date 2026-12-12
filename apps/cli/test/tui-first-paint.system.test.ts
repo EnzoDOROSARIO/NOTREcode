@@ -5,7 +5,7 @@ import { spawnPty } from './pty.ts'
 import { platform } from './shared-server.ts'
 
 /**
- * `mao tui` used to show a person nothing until it had picked a runtime: the thin client attaches to a shared server, the
+ * `notre tui` used to show a person nothing until it had picked a runtime: the thin client attaches to a shared server, the
  * in-process one boots a kernel, and either way the first byte on screen was the loop's empty `○ connecting` frame. The
  * frame a previous session left is one file read (`app/first-frame.ts`), so the command paints it before that decision
  * and the boot a plugin can hold never hides it.
@@ -39,7 +39,7 @@ import { Effect } from 'effect'
 export default definePlugin({ id: 'hold', version: '1.0.0', setup: Effect.never })
 `
 
-describe('mao tui paints the cached first frame', () => {
+describe('notre tui paints the cached first frame', () => {
   it.live(
     'the threads the last session left are on screen while the boot is still held by a plugin',
     () =>
@@ -73,13 +73,13 @@ describe('mao tui paints the cached first frame', () => {
         )
         const frame = yield* terminal.waitFor(
           cached.title,
-          '`mao tui` drew nothing while its boot was still running: the cached frame must not wait for a runtime',
+          '`notre tui` drew nothing while its boot was still running: the cached frame must not wait for a runtime',
           '20 seconds',
         )
         // The alternate screen: a frame, not a line of output, painted before the command picked anything.
         assert.include(frame, '\u001b[?1049h')
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    // One PTY `mao tui` whose boot is held open, and the 20 s window the first frame has to appear in.
+    // One PTY `notre tui` whose boot is held open, and the 20 s window the first frame has to appear in.
     120_000,
   )
 })

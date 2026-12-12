@@ -4,11 +4,11 @@ The full-screen terminal UI: sidebar threads with search, a timeline with Markdo
 
 ```sh
 node apps/tui/src/main.ts                                    # local runtime (this project, ~/.notrecode)
-NOTRECODE_TOKEN=… node apps/tui/src/main.ts --url http://host:7340   # a server started with `mao serve`
+NOTRECODE_TOKEN=… node apps/tui/src/main.ts --url http://host:7340   # a server started with `notre serve`
 node apps/tui/src/main.ts --help
 ```
 
-`mao tui` is the intended entry (the CLI wires it; see "Hook for `mao tui`" below). Flags: `--url`, `--token-env NAME` (default `NOTRECODE_TOKEN`; a token is never taken from argv, so `ps` never shows it), `--home`, `--project`, `--color auto|truecolor|256|16|none`, `--mouse` / `--no-mouse` (default: the `tui.mouse` setting, on), `--measure`.
+`notre tui` is the intended entry (the CLI wires it; see "Hook for `notre tui`" below). Flags: `--url`, `--token-env NAME` (default `NOTRECODE_TOKEN`; a token is never taken from argv, so `ps` never shows it), `--home`, `--project`, `--color auto|truecolor|256|16|none`, `--mouse` / `--no-mouse` (default: the `tui.mouse` setting, on), `--measure`.
 
 Recorded output: [artifacts/](artifacts/) (`*.txt` plain frames, `*.ansi` the truecolor bytes, `cat` them in a terminal), refreshed with `NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run apps/tui/test/flows.test.ts`. Screens at fixed sizes: [test/\_\_screens\_\_/](test/__screens__/).
 
@@ -81,7 +81,7 @@ The TUI keeps its own table ([src/app/slash.ts](src/app/slash.ts)) with the REPL
 
 ## Mouse
 
-SGR mouse reporting (DEC modes 1000 + 1002 + 1006; 1002 is what reports a drag) is on unless `tui.mouse` is `false` (`mao config set tui.mouse false`), `--no-mouse` is given, or `TERM` names a terminal that cannot report it (`dumb`, `linux`, `vt*`). Every frame records what each drawn region, row and button stands for (`Frame.hits`); a report is resolved against the frame the user saw ([src/app/loop.ts](src/app/loop.ts)), so a click lands on what was drawn there.
+SGR mouse reporting (DEC modes 1000 + 1002 + 1006; 1002 is what reports a drag) is on unless `tui.mouse` is `false` (`notre config set tui.mouse false`), `--no-mouse` is given, or `TERM` names a terminal that cannot report it (`dumb`, `linux`, `vt*`). Every frame records what each drawn region, row and button stands for (`Frame.hits`); a report is resolved against the frame the user saw ([src/app/loop.ts](src/app/loop.ts)), so a click lands on what was drawn there.
 
 The TUI also reads stdin bytes itself ([src/input/raw.ts](src/input/raw.ts)) and requests the kitty keyboard protocol (`CSI > 1 u`, flag 1: disambiguate escape codes) plus xterm's modifyOtherKeys level 2 (`CSI > 4 ; 2 m`) on entry, popping both on exit. Terminals that support neither ignore the requests and their legacy sequences still decode. Ghostty and kitty support both; Ghostty's docs list the kitty keyboard protocol as a supported terminal feature ([ghostty.org/docs/features](https://ghostty.org/docs/features)), and its `mouse-shift-capture` option can force shift+drag to reach the terminal even when an application asks for mouse reports ([ghostty.org/docs/config/reference](https://ghostty.org/docs/config/reference)). This is why the parser handles the kitty `CSI code;mods u` form, modifyOtherKeys `CSI 27;mods;code ~`, and the legacy CSI/SS3 forms together.
 
@@ -142,7 +142,7 @@ OpenTUI wraps a one-line row by default and truncates with `...` where we end wi
 2. **View and paint** ([src/app/view.ts](src/app/view.ts), [src/render/paint.ts](src/render/paint.ts)). The view draws the model into a fresh cell grid (grapheme, style); `Paint.frame` compares it with the previous grid and writes only changed runs (short unchanged gaps are rewritten instead of paying a cursor move), re-emitting SGR only where the style changes, inside one DEC 2026 synchronized update. A resize repaints in full.
 3. **Colors and tokens** ([src/render/style.ts](src/render/style.ts), [src/render/design-style.ts](src/render/design-style.ts)). Each frame is encoded for the terminal's depth: truecolor, the nearest xterm-256 index (cube or gray ramp), the nearest of 16, or none. `--color none` / `NO_COLOR` / `TERM=dumb` switch to the monochrome theme (bold and inverse only), so selection never depends on color. Every selected row also carries a `›` marker. The colors themselves are the maocode design tokens, shared with the web ([Design tokens](#design-tokens-decided-2026-11-26)).
 4. **Paste blocks** ([src/app/pastes.ts](src/app/pastes.ts)). A bracketed paste of four or more lines (or over 400 characters) inserts a `[pasted 42 lines]` marker in the composer and keeps the full text beside it. The view draws a `▸` header (or `▾` plus the text when expanded) and records the header row as a hit target; a click toggles it, Enter on a collapsed marker expands it, and submit always expands every surviving marker, so the message holds the full paste. Adapted from opencode's prompt paste summary (`[Pasted ~N lines]`, expanded on submit), with inline expansion instead of submit-only.
-5. **Input** ([src/input/raw.ts](src/input/raw.ts), [src/input/stdin.ts](src/input/stdin.ts)). `mao tui` reads raw stdin chunks and decodes them itself: the kitty keyboard protocol (modifier bitmask, functional keys, super for `cmd+←→`), xterm modifyOtherKeys, the legacy CSI/SS3 arrows/home/end/F-keys, C0 control bytes and meta-prefixed keys. Node's readline keypress parser drops the sequence of keys it cannot name (a kitty `ctrl+a` arrives as one unnamed key with no text), so it cannot carry these; the terminal service still provides size and display. Bracketed pastes are one event and SGR mouse reports are one event, and the composer's field model keeps an `anchor` so shift+arrows extend a selection that typing replaces. The palette moved from `ctrl+k` to `ctrl+p` (and `ctrl+k` now deletes to the line end, as in readline). Ported ideas, no code: opencode's TUI enables the kitty protocol through OpenTUI (`useKittyKeyboard: {}`) and copies selections on release (`src/app/selection.ts`).
+5. **Input** ([src/input/raw.ts](src/input/raw.ts), [src/input/stdin.ts](src/input/stdin.ts)). `notre tui` reads raw stdin chunks and decodes them itself: the kitty keyboard protocol (modifier bitmask, functional keys, super for `cmd+←→`), xterm modifyOtherKeys, the legacy CSI/SS3 arrows/home/end/F-keys, C0 control bytes and meta-prefixed keys. Node's readline keypress parser drops the sequence of keys it cannot name (a kitty `ctrl+a` arrives as one unnamed key with no text), so it cannot carry these; the terminal service still provides size and display. Bracketed pastes are one event and SGR mouse reports are one event, and the composer's field model keeps an `anchor` so shift+arrows extend a selection that typing replaces. The palette moved from `ctrl+k` to `ctrl+p` (and `ctrl+k` now deletes to the line end, as in readline). Ported ideas, no code: opencode's TUI enables the kitty protocol through OpenTUI (`useKittyKeyboard: {}`) and copies selections on release (`src/app/selection.ts`).
 6. **Timeline rows** ([src/app/timeline.ts](src/app/timeline.ts), ported from the web's `timeline.ts`): user messages, prose, one row per tool call with its result folded in, and the running step's streamed text until its durable message (stamped `{ runId, step }`) arrives. Markdown blocks (`parseBlocks`, ported from the web) are drawn as rows: code blocks on a shaded background with their language, never wrapped.
 7. **Fast first frame.** `main.ts` imports neither the runtime nor the contracts: the first frame is drawn, then `app/commands.ts` (kernel contracts, transport client) and, locally, `@maocode/sdk`'s runtime are imported. A lazy `Connection` loads its target on the first call.
 8. **Resize-safe, 80×24.** Layout is computed from the size on every frame (`Layout.of`), shared with mouse hit-testing. The sidebar shows from 80 columns (24 wide, 32 from 120), hides below (ctrl+b shows it); the composer grows to 8 rows; below 40×10 the screen says what it needs.
@@ -216,23 +216,23 @@ label joins the one accent (the design system has no second accent), inline code
 | `node apps/tui/bench/startup.ts 7 --bundle`  | 46 ms       | 176 ms                  | 193 ms         |
 | `node apps/tui/bench/startup.ts 7` (sources) | 264 ms      | 1231 ms                 | 1005 ms        |
 
-The bundle is how `mao` ships (rolldown + compile cache); running the sources pays for the `effect` barrel and TypeScript stripping. Medians of 7 runs; the machine was loaded, so treat them as upper bounds.
+The bundle is how `notre` ships (rolldown + compile cache); running the sources pays for the `effect` barrel and TypeScript stripping. Medians of 7 runs; the machine was loaded, so treat them as upper bounds.
 
 After moving the theme onto the shared tokens (2026-11-26), the TUI still draws its first frame in the same time: sources 433 ms (was 488 ms) and bundle 100–118 ms (was 82–134 ms), medians of 7 interleaved runs against a baseline worktree at `main@origin`; the spread is the machine's load, and `@maocode/design/tokens` imports nothing. The re-measurement is in [artifacts/startup.txt](artifacts/startup.txt).
 
 ## Palette operations
 
-An exposed operation chosen in the palette opens with its JSON input prefilled from its schema (`@maocode/runtime-contracts/schema-fields`, the fields the CLI's flags and the web form come from: each required field with an empty value of its type, the destructive opt-in set), the caret in the first empty string. Its result shows with the exposure's `render` spec (the text `mao <group> <verb>` prints; a formatter spec is one more call), else pretty JSON. Rows rank by what was typed: an exact label first, then labels starting with it, then labels containing it, then fuzzy matches on label and detail (`rankByLabel` in [src/app/fuzzy.ts](src/app/fuzzy.ts)), so `runs.kinds` picks `runs.kinds` and not a longer fuzzy hit such as `runs.diffRecords`. Proof: [test/operations.test.ts](test/operations.test.ts).
+An exposed operation chosen in the palette opens with its JSON input prefilled from its schema (`@maocode/runtime-contracts/schema-fields`, the fields the CLI's flags and the web form come from: each required field with an empty value of its type, the destructive opt-in set), the caret in the first empty string. Its result shows with the exposure's `render` spec (the text `notre <group> <verb>` prints; a formatter spec is one more call), else pretty JSON. Rows rank by what was typed: an exact label first, then labels starting with it, then labels containing it, then fuzzy matches on label and detail (`rankByLabel` in [src/app/fuzzy.ts](src/app/fuzzy.ts)), so `runs.kinds` picks `runs.kinds` and not a longer fuzzy hit such as `runs.diffRecords`. Proof: [test/operations.test.ts](test/operations.test.ts).
 
-## Hook for `mao tui`
+## Hook for `notre tui`
 
-The CLI owns `mao tui` (wired 2026-11-24: [apps/cli/src/commands/tui.ts](../cli/src/commands/tui.ts), and `cli.defaultInterface: tui` makes bare `mao` open it). Its command entry (`path: 'tui'`, `target: local('Full-screen terminal UI over the kernel operations')`, `repl: false`) runs:
+The CLI owns `notre tui` (wired 2026-11-24: [apps/cli/src/commands/tui.ts](../cli/src/commands/tui.ts), and `cli.defaultInterface: tui` makes bare `notre` open it). Its command entry (`path: 'tui'`, `target: local('Full-screen terminal UI over the kernel operations')`, `repl: false`) runs:
 
 ```ts
 import { kernelConnection, parseArguments, runTui, usage } from '@maocode/tui'
 import * as NodeTerminal from '@effect/platform-node/NodeTerminal'
 
-// argv: the words after `mao tui`; env: the process environment.
+// argv: the words after `notre tui`; env: the process environment.
 const parsed = parseArguments(argv, env) // { _tag: 'Run' | 'Help' | 'Invalid' }
 // Local: reuse the CLI's booted kernel (no second runtime) …
 const connection = kernelConnection({ kernel, participant, invocation: () => localInvocation({ participant, project }) })
@@ -270,4 +270,4 @@ Tests wait on frames (`makeFrames().until(predicate)`: a `SubscriptionRef` of dr
 2. Grapheme width is a table (CJK, Hangul, emoji ranges, VS16), not the full East Asian Width data; rare symbols may be measured one column off (T-TUI2).
 3. No scrollback search, no copy mode beyond the drag selection above, no image rendering; the review card shows counts, not the diff, and the `/review` screen reads the thread's whole change set, not one file or one turn.
 4. Quitting while this process drives a run (after `runs.approve` locally) leaves the run to boot recovery (`runs.recover`) instead of interrupting it first as the CLI's Ctrl-C does.
-5. The palette runs an operation with a JSON input line; flags generated from the input Schema (as `mao` does) would be friendlier.
+5. The palette runs an operation with a JSON input line; flags generated from the input Schema (as `notre` does) would be friendlier.

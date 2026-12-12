@@ -102,7 +102,7 @@ export class ComputeProviderUnknown extends Schema.TaggedError<ComputeProviderUn
   known: Schema.Array(Schema.String),
   hint: Schema.String.pipe(
     Schema.withConstructorDefault(
-      Effect.succeed('Pick a provider from `mao compute providers`, or enable its adapter plugin (compute-local, compute-ssh, compute-docker).'),
+      Effect.succeed('Pick a provider from `notre compute providers`, or enable its adapter plugin (compute-local, compute-ssh, compute-docker).'),
     ),
   ),
 }) {}
@@ -115,7 +115,7 @@ export class ComputeNotConfigured extends Schema.TaggedError<ComputeNotConfigure
 
 export class MachineNotFound extends Schema.TaggedError<MachineNotFound>()('MachineNotFound', {
   machineId: Schema.String,
-  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('List machines with `mao compute list` and pass an existing id.'))),
+  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('List machines with `notre compute list` and pass an existing id.'))),
 }) {}
 
 export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()('ComputeFailure', {
@@ -309,7 +309,7 @@ export const operations = [
 ] as const
 
 /**
- * What a runtime serves to clients, and what `mao ops list` shows for this plugin: the adapter seams stay in-process, so
+ * What a runtime serves to clients, and what `notre ops list` shows for this plugin: the adapter seams stay in-process, so
  * `operations` (the plugin's own registration list) is not the CLI's list.
  */
 export const clientOperations = [computeProviders, computeProvision, computeList, computeGet, computeRelease, computeFork] as const

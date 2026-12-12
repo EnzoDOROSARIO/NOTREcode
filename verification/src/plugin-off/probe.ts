@@ -21,12 +21,12 @@ import {
 
 /**
  * The process half of the any-plugin-off matrix: every row boots a fresh scratch home whose `config.json` turns the row's
- * closure off, then drives the real surfaces — `mao --help`, `mao doctor --json`, `mao serve --port 0` and the page it
- * serves in Chromium, `mao mcp serve` over stdio, `mao tui` in a pty — with a sealed environment (no provider key, no
+ * closure off, then drives the real surfaces — `notre --help`, `notre doctor --json`, `notre serve --port 0` and the page it
+ * serves in Chromium, `notre mcp serve` over stdio, `notre tui` in a pty — with a sealed environment (no provider key, no
  * `~/.notrecode`, the scripted model). Nothing is mocked; nothing outlives the row's scope.
  */
 
-/** Where the row's processes come from: the built bundle (`mao.mjs`, it carries the web UI) and the source entry the pty runs. */
+/** Where the row's processes come from: the built bundle (`notre.mjs`, it carries the web UI) and the source entry the pty runs. */
 export interface Binaries {
   readonly bundle: string
 }
@@ -112,13 +112,13 @@ const runCli = (options: { readonly binaries: Binaries; readonly install: Instal
         { concurrency: 'unbounded' },
       ).pipe(Effect.timeoutOption('90 seconds'))
       return Option.match(result, {
-        onNone: (): Run => ({ exitCode: -1, stdout: '', stderr: `mao ${options.args.join(' ')} did not finish in 90 s` }),
+        onNone: (): Run => ({ exitCode: -1, stdout: '', stderr: `notre ${options.args.join(' ')} did not finish in 90 s` }),
         onSome: ([exitCode, stdout, stderr]): Run => ({ exitCode: Number(exitCode), stdout, stderr }),
       })
     }),
   ).pipe(Effect.catch(error => Effect.succeed<Run>({ exitCode: -1, stdout: '', stderr: `could not start: ${error.message}` })))
 
-/** The built-ins a fresh installation runs, as `mao plugins list --json` prints them. */
+/** The built-ins a fresh installation runs, as `notre plugins list --json` prints them. */
 export const enabledBuiltins = Effect.fn('plugin-off enabled builtins')(function* (options: { readonly binaries: Binaries; readonly root: string }) {
   const fresh = yield* install({ root: options.root, name: 'list' })
   const run = yield* runCli({ binaries: options.binaries, install: fresh, args: ['plugins', 'list', '--json'] })
@@ -127,7 +127,7 @@ export const enabledBuiltins = Effect.fn('plugin-off enabled builtins')(function
 })
 
 /**
- * The direct dependents of `id`, read from `mao plugins disable <id>` on a fresh installation: the refusal names them, a
+ * The direct dependents of `id`, read from `notre plugins disable <id>` on a fresh installation: the refusal names them, a
  * disable that goes through has none. This is the path a person takes, so the report also says what they were told.
  */
 const dependentsOf = Effect.fn('plugin-off dependents of')(function* (options: { readonly binaries: Binaries; readonly root: string; readonly id: string }) {
@@ -159,7 +159,7 @@ export const dependentsGraph = Effect.fn('plugin-off dependents graph')(function
   return graph
 })
 
-/** `mao serve --port 0`, its address and, when the web sign-in serves one, an owner login link minted the way the CLI does. */
+/** `notre serve --port 0`, its address and, when the web sign-in serves one, an owner login link minted the way the CLI does. */
 const serve = Effect.fn('plugin-off serve')(function* (options: { readonly binaries: Binaries; readonly install: Install }) {
   const path = yield* Path.Path
   const fs = yield* FileSystem.FileSystem
@@ -273,7 +273,7 @@ const readPage = Effect.fn('plugin-off read page')(function* (options: { readonl
   })
 })
 
-/** `mao mcp serve` over stdio: initialize, then `tools/list`; `ok` when it lists at least one tool. */
+/** `notre mcp serve` over stdio: initialize, then `tools/list`; `ok` when it lists at least one tool. */
 const mcpTools = (options: { readonly binaries: Binaries; readonly install: Install }) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -320,7 +320,7 @@ const mcpTools = (options: { readonly binaries: Binaries; readonly install: Inst
     }),
   ).pipe(Effect.catch(error => Effect.succeed<Outcome>({ verdict: 'broken', note: `mcp serve: ${String(error)}`.slice(0, 200) })))
 
-/** `mao tui` in a pty, in-process: `ok` once the status line reads `● idle`; an exit is judged like any refusal. */
+/** `notre tui` in a pty, in-process: `ok` once the status line reads `● idle`; an exit is judged like any refusal. */
 const tuiReady = (options: { readonly install: Install }) =>
   Effect.scoped(
     Effect.gen(function* () {

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, maoCli, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**
  * A burst of commands is one row from its first call to its last, in the real app at 1280 and 390 px (owner
@@ -52,7 +52,7 @@ describe('web: a burst of commands is one row while it runs', () => {
             ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['shell.run'] }])],
             ['config', 'set', 'approvals.mode', 'full-access'],
           ])
-            yield* maoCli(home, args)
+            yield* notreCli(home, args)
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* fill(page, '#message-draft', `Patch on ${viewport.name}`)

@@ -28,7 +28,7 @@ const RowKey = Schema.Struct({
  * it with what it wanted to do, that nothing is published, and the two commands that publish the first task.
  */
 const nothingPublished = (refused: string) =>
-  `${refused}: nothing is published here yet; publish a backlog item as a task first: \`mao tool backlog.create title="…"\`, then \`mao tool tasks.publish item=<id>\``
+  `${refused}: nothing is published here yet; publish a backlog item as a task first: \`notre tool backlog.create title="…"\`, then \`notre tool tasks.publish item=<id>\``
 
 const keyOf = (row: ScreenRow, refused: string) => {
   if (row.key === 'nothing-published') throw new Error(nothingPublished(refused))
@@ -61,7 +61,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
       key: 'nothing-published',
       label: '○ no tasks published',
       detail:
-        'publish a backlog item as a task: `mao tool backlog.create title="…"`, then `mao tool tasks.publish item=<id>` names its pool and how a pass counts',
+        'publish a backlog item as a task: `notre tool backlog.create title="…"`, then `notre tool tasks.publish item=<id>` names its pool and how a pass counts',
       data: { task: '', state: 'open', contributions: 0 },
     },
   ]
@@ -77,7 +77,7 @@ const detailText = (output: Schema.Json): string => {
     `verification: ${verificationText(task)} · a pass ${task.doneWhen === 'verified' ? 'marks the item done' : 'moves it to review, where a person marks it done'}`,
     `${contributors(task)} · ${contributions(task.contributions)}${task.lastVerification === null ? '' : ` · last verification ${task.lastVerification}`}`,
     ...(detail.contributors.length === 0
-      ? ['no contributor holds a claim · time to contribute with `c`, then `mao tool tasks.contribute task=<id> summary="…"`']
+      ? ['no contributor holds a claim · time to contribute with `c`, then `notre tool tasks.contribute task=<id> summary="…"`']
       : detail.contributors.map(entry => `claim: ${entry.participant.id} until ${moment(entry.until)}`)),
     ...detail.contributions.map(
       entry =>
@@ -104,7 +104,7 @@ const verifyInput = (row: ScreenRow): Schema.Json => {
   if (key.state === 'completed') throw new Error('that task already passed its verification: publish another item to check the work again')
   if (key.state === 'cancelled') throw new Error('that task was withdrawn: nothing verifies it now; publish another item instead')
   if (key.contributions === 0)
-    throw new Error(`nothing to verify yet: record the work first with \`mao tool tasks.contribute task=${key.task} summary="…"\`, then press v`)
+    throw new Error(`nothing to verify yet: record the work first with \`notre tool tasks.contribute task=${key.task} summary="…"\`, then press v`)
   return { task: key.task }
 }
 
@@ -116,7 +116,7 @@ const claimedText = (output: Schema.Json): string => {
   const contributor = ScreenSpecs.decode(Contributor, output)
   return [
     `claimed by ${claimedBy(contributor)} until ${moment(contributor.until)}`,
-    `contribute what you did with \`mao tool tasks.contribute task=${contributor.task} summary="…"\`, then v verifies it`,
+    `contribute what you did with \`notre tool tasks.contribute task=${contributor.task} summary="…"\`, then v verifies it`,
   ].join('\n')
 }
 
@@ -138,7 +138,7 @@ const verifiedText = (output: Schema.Json): string => {
 
 const receiptsText = (output: Schema.Json): string => {
   const receipts = ScreenSpecs.decode(Schema.Array(TaskReceipt), output)
-  if (receipts.length === 0) return 'no receipts yet: contribute to the task first (`mao tool tasks.contribute task=<id> summary="…"`)'
+  if (receipts.length === 0) return 'no receipts yet: contribute to the task first (`notre tool tasks.contribute task=<id> summary="…"`)'
   return receipts
     .map(
       receipt =>

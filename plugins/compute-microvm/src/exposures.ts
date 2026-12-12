@@ -1,7 +1,7 @@
 import type { Exposure } from '@maocode/mcp/contracts'
 import { microvmImageBuild, microvmProbe } from './contracts.ts'
 
-/** Every channel: agent tool, MCP tool, `mao compute microvm probe` and a palette action. */
+/** Every channel: agent tool, MCP tool, `notre compute microvm probe` and a palette action. */
 export const microvmExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',

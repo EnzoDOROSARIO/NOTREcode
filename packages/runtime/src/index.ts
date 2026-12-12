@@ -40,7 +40,7 @@ export {
   type LoadedConfig,
   loadInstallation,
   MaocodeConfig,
-  maoCommandFor,
+  notreCommandFor,
   mergeConfig,
   PluginSourceName,
   ActiveProfile,
@@ -133,7 +133,7 @@ export const local = (options: ProfileOptions = {}) => runtimeLayer('local', opt
 export const server = (options: ProfileOptions = {}) => runtimeLayer('server', options)
 
 /**
- * The worker profile: the built-ins without hot plugins, boot recovery or a server. A worker daemon (`mao worker join`)
+ * The worker profile: the built-ins without hot plugins, boot recovery or a server. A worker daemon (`notre worker join`)
  * runs `@maocode/fleet`'s outbound loop with no kernel or storage at all; this profile is where a future worker-side
  * plugin that needs the kernel loads, with plans pinned by its coordinator.
  */

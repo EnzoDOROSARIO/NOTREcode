@@ -10,7 +10,7 @@ import { writeScreenshotReported } from './screenshot-write.ts'
 import { setupLeft } from './served-app.ts'
 
 /**
- * Managing the fleet's machines on a real `mao serve` that coordinates a fleet (the r28 fleet gaps): a host renamed in the
+ * Managing the fleet's machines on a real `notre serve` that coordinates a fleet (the r28 fleet gaps): a host renamed in the
  * Fleet panel reads by its name with its id beside it, Forget host… shows what forgetting removes before anything goes,
  * and the Host panel's machine picker offers that fleet worker, which it cannot read, and says so with what it last
  * reported and the step that makes it readable. With `NOTRECODE_SCREENSHOTS=1` it refreshes
@@ -51,7 +51,7 @@ const startServe = (options: { readonly home: string; readonly env: Readonly<Rec
       Stream.filter(candidate => candidate.startsWith('{')),
       Stream.runHead,
     )
-    if (Option.isNone(line)) return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address`))
+    if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
     return { child, url: (yield* Schema.decodeUnknownEffect(Endpoints)(line.value)).url }
   })
 
@@ -63,7 +63,7 @@ const call = (options: { readonly home: string; readonly url: string; readonly e
       concurrency: 'unbounded',
     })
     const code = yield* child.exitCode
-    if (code !== 0) return yield* Effect.die(new Error(`mao ${options.args.join(' ')} exited ${code}: ${out} ${err}`))
+    if (code !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${code}: ${out} ${err}`))
   })
 
 const shoot = (page: Page, plugin: string, name: string) =>
@@ -168,7 +168,7 @@ describe('web: managing fleet machines', () => {
             yield* seeAttached(page, '#host-panel [data-host-tile="cpu"]')
             yield* pickMachine(page, 'worker:emi')
             yield* seeText(page, '#host-panel [data-host-unreadable="emi"]', 'Emi’s Windows box is not readable from here')
-            yield* seeText(page, '#host-panel [data-host-unreadable="emi"]', 'mao pair')
+            yield* seeText(page, '#host-panel [data-host-unreadable="emi"]', 'notre pair')
             // The pick is in the URL, so a link opens the machine it names.
             yield* Effect.promise(() => page.waitForURL(url => [...url.searchParams.values()].includes('worker:emi'), { timeout: 10_000 }))
             yield* shoot(page, 'host-monitor', `host-${viewport.name}-worker.png`)
@@ -176,7 +176,7 @@ describe('web: managing fleet machines', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      // Boots Vite and its runtime, a real `mao serve` coordinating a fleet, and Chromium at two viewports.
+      // Boots Vite and its runtime, a real `notre serve` coordinating a fleet, and Chromium at two viewports.
       240_000,
     )
   })

@@ -199,7 +199,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
           if (scope !== undefined && requested !== undefined && requested !== scope)
             return yield* new ThreadWatchRefused({
               message: `thread ${scope} may not read or mute the subscriptions of thread ${requested}`,
-              hint: 'A thread reads and mutes only its own subscriptions; a person changes another thread’s with `mao threads subscriptions --thread-id <id>`.',
+              hint: 'A thread reads and mutes only its own subscriptions; a person changes another thread’s with `notre threads subscriptions --thread-id <id>`.',
             })
           const thread = scope ?? requested
           if (thread === undefined)

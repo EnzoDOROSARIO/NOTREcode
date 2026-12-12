@@ -24,7 +24,7 @@ import { Canvas } from '../src/render/screen.ts'
  * labeled and never counted as one.
  */
 
-const threadResource = 'mao://z6Mkowner/thread/t-1'
+const threadResource = 'notre://z6Mkowner/thread/t-1'
 
 // A plugin screen is in the registry once its module loaded, which is what opening it does.
 ScreenRegistry.remember(elsewhereScreen)
@@ -69,7 +69,7 @@ const cached: Schema.Json = {
   shared: [sharedThread],
   team: null,
   runs: null,
-  unreachable: [{ name: 'studio', reason: 'Run `mao pairing list` on that machine and reopen the app.' }],
+  unreachable: [{ name: 'studio', reason: 'Run `notre pairing list` on that machine and reopen the app.' }],
 }
 
 /** The same sources once a probe answered: the run the studio machine is on joins the shared thread. */
@@ -79,7 +79,7 @@ const probed: Schema.Json = {
   workers: null,
   shared: [sharedThread],
   team: null,
-  runs: [{ owner: 'studio', threadId: 'mao://z6Mkpeer/thread/t-9', title: 'Probe the watcher', state: 'running', updatedAt: 0 }],
+  runs: [{ owner: 'studio', threadId: 'notre://z6Mkpeer/thread/t-9', title: 'Probe the watcher', state: 'running', updatedAt: 0 }],
   unreachable: [],
 }
 
@@ -90,11 +90,11 @@ const partial: Schema.Json = {
   workers: null,
   shared: [sharedThread],
   team: null,
-  runs: [{ owner: 'studio', threadId: 'mao://z6Mkpeer/thread/t-9', title: 'Probe the watcher', state: 'running', updatedAt: 0 }],
-  unreachable: [{ name: 'studio', reason: 'Run `mao pairing list` on that machine and reopen the app.' }],
+  runs: [{ owner: 'studio', threadId: 'notre://z6Mkpeer/thread/t-9', title: 'Probe the watcher', state: 'running', updatedAt: 0 }],
+  unreachable: [{ name: 'studio', reason: 'Run `notre pairing list` on that machine and reopen the app.' }],
 }
 
-const teamThread = { owner: 'Bo', threadId: 'mao://z6Mkbo/thread/t-7', title: 'Split the quota ledger', state: 'running', updatedAt: 0 }
+const teamThread = { owner: 'Bo', threadId: 'notre://z6Mkbo/thread/t-7', title: 'Split the quota ledger', state: 'running', updatedAt: 0 }
 
 /**
  * The same sources once a check answered some of them: the held share answered idle, the paired server's check stopped
@@ -184,7 +184,7 @@ describe('the elsewhere screen', () => {
       screen.overlay.rows.map(row => row.key),
       ['server:vps', 'unreachable:studio', `shared:Ada:${threadResource}`],
     )
-    assert.include(screen.overlay.rows[1]?.detail ?? '', 'Run `mao pairing list`', 'a silent machine names the next step')
+    assert.include(screen.overlay.rows[1]?.detail ?? '', 'Run `notre pairing list`', 'a silent machine names the next step')
     assert.include(screen.overlay.rows[2]?.detail ?? '', 'cached share', 'a cached thread says it is cached, not answered')
 
     const frame = frameOf(screen)
@@ -219,7 +219,7 @@ describe('the elsewhere screen', () => {
     assert.include(text, 'probed · 4 known · 1 answered · 2 active · 1 unanswered')
     assert.include(
       text,
-      '✗ studio · did not answer — Run `mao pairing list`',
+      '✗ studio · did not answer — Run `notre pairing list`',
       'a place that did not answer says so on its own row, with the step that unblocks it',
     )
     assert.include(text, '▶ Fix the watcher race · Ada · cached share', 'a cached share stays labeled and out of the answer count')
@@ -256,7 +256,7 @@ describe('the elsewhere screen', () => {
     const { text: empty } = probeOf(nothing)
     assert.include(empty, 'probe unavailable')
     assert.notInclude(empty, 'press p', 'a press nobody could run is not an invitation to press it again')
-    assert.include(empty, 'mao ops describe runs.elsewhere', 'the unavailable answer names where the next step is')
+    assert.include(empty, 'notre ops describe runs.elsewhere', 'the unavailable answer names where the next step is')
   })
 
   it('Enter opens the thread a row names, and a row naming none opens nothing', () => {
@@ -276,7 +276,7 @@ describe('the elsewhere screen', () => {
     assert.strictEqual(empty.overlay.rows.length, 1)
     assert.strictEqual(empty.overlay.rows[0]?.label, 'No places known here', 'nothing known is not "nothing runs"')
     assert.include(empty.overlay.rows[0]?.detail ?? '', 'press p', 'the empty row names the press that asks the peers')
-    assert.include(empty.overlay.rows[0]?.detail ?? '', 'mao servers list', 'the empty row names where the places come from')
+    assert.include(empty.overlay.rows[0]?.detail ?? '', 'notre servers list', 'the empty row names where the places come from')
     const frame = frameOf(empty)
     assert.include(frame, 'No places known here')
     assert.include(frame, '[p] Probe')
@@ -305,7 +305,7 @@ const frame80 = (output: Schema.Json): string => {
 }
 
 const transcript = [
-  '$ mao tui, scratch home, scripted model; /elsewhere at 80x24, five answers of runs.elsewhere',
+  '$ notre tui, scratch home, scripted model; /elsewhere at 80x24, five answers of runs.elsewhere',
   '',
   '# runs: null — nothing here knows a place yet: the press that asks, not a claim that nothing runs',
   frame80(nothing),

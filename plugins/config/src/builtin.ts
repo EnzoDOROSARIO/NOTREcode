@@ -5,7 +5,7 @@ import { Schema } from 'effect'
 const ConfigPluginSettings = Schema.Struct({
   shareMaxBytes: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_048_576 })).annotate({
-      description: 'Largest export, in share-string characters, that config.export also returns as a pasteable mao1. string.',
+      description: 'Largest export, in share-string characters, that config.export also returns as a pasteable notre1. string.',
       default: 4096,
     }),
   ),
@@ -41,7 +41,7 @@ export const withConfigBuiltin = (
             label: 'Use profile',
             prompts: [{ key: 'profile', label: 'Profile', default: 'minimal', choicesFrom: { operation: 'profiles.list', path: 'profiles' } }],
           },
-          command: 'mao profiles use <name>',
+          command: 'notre profiles use <name>',
           optional: true,
         },
         {
@@ -55,7 +55,7 @@ export const withConfigBuiltin = (
             label: 'Create profile',
             prompts: [{ key: 'name', label: 'Profile name (lower-case, e.g. your first name)' }],
           },
-          command: 'mao profiles create <name> --from-current && mao profiles use <name>',
+          command: 'notre profiles create <name> --from-current && notre profiles use <name>',
           optional: true,
           // Naming it is the user's call.
           unattended: 'leave',

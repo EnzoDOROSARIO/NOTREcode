@@ -2,7 +2,7 @@
 
 Long-running goals per thread (gap H11): a goal keeps its thread's agent working across automatic continuation rounds
 until it is complete (with evidence), blocked, paused, out of rounds, out of budget or stalled. Durable in SQLite,
-continued by a trigger (`@maocode/triggers`), on every channel (agent tool, MCP, `mao goals …`, web palette, the web
+continued by a trigger (`@maocode/triggers`), on every channel (agent tool, MCP, `notre goals …`, web palette, the web
 thread header and the TUI status line).
 
 Ported from DSH's goal domain and tools (`@deepseek-ai/dsh-tool-goal` through the
@@ -21,7 +21,7 @@ line: [`apps/tui/test/__screens__/thread-goal-100x30.txt`](../../apps/tui/test/_
 ## Operations
 
 Every operation but the two internal ones is exposed (`exposeTools`): an agent tool (`goals_get`, `goals_complete`, …),
-an MCP tool, a `mao goals …` command with a render spec, and a web palette action. `goals.get/list/watch/pause/resume`
+an MCP tool, a `notre goals …` command with a render spec, and a web palette action. `goals.get/list/watch/pause/resume`
 are in the runtime's `@default` client exposure (the goal row above the composer, `goals.row`).
 
 | Operation        | Kind         | What                                                                                                                                                                                                                      |
@@ -40,17 +40,17 @@ are in the runtime's `@default` client exposure (the goal row above the composer
 | `goals.progress` | query        | Internal seam: `{ fingerprint, signals }` of what a round produced; the default reads the round's agent messages. Another plugin adds a diff or a test run with a `finalize`.                                             |
 
 ```sh
-mao goals create <thread> --objective 'Ship the release notes.' --max-rounds 10
-mao goals show [thread]            # MAO_THREAD_ID inside an agent turn
-mao goals list [--thread <id>] [--phase paused]
-mao goals pause <id> --reason '…' | resume <id> | complete <id> --evidence '…'
-mao goals block <id> --reason '…' | extend <id> --rounds 5 --justification '…' | update <id> --objective '…'
+notre goals create <thread> --objective 'Ship the release notes.' --max-rounds 10
+notre goals show [thread]            # NOTRE_THREAD_ID inside an agent turn
+notre goals list [--thread <id>] [--phase paused]
+notre goals pause <id> --reason '…' | resume <id> | complete <id> --evidence '…'
+notre goals block <id> --reason '…' | extend <id> --rounds 5 --justification '…' | update <id> --objective '…'
 ```
 
 ## How a goal runs
 
 1. `goals.create` stores the goal and one trigger, `goal-<id>`, with the `goal.turns` source (contributed here) and the
-   action `Invoke goals.continue`. Its history (`mao triggers history goal-<id>`) says why each round ran or not.
+   action `Invoke goals.continue`. Its history (`notre triggers history goal-<id>`) says why each round ran or not.
 2. Whenever an agent turn of the thread ends (completed, failed or cancelled), the trigger fires `goals.continue`:
    1. a turn already counted, a goal not active, or another turn still running: nothing;
    2. a cancelled turn (a person interrupted): **paused** (`cancelled`);
@@ -59,7 +59,7 @@ mao goals block <id> --reason '…' | extend <id> --rounds 5 --justification '�
       and tool calls, is an idle round; `stallRounds` (3) idle rounds in a row: **paused** (`stalled`) and the owner
       gets an inbox notification — unless `stallAdvice` is `decide` and the judge sees progress on that round, which
       defers the pause by exactly one round (the history line says `deferred`, next to the judge's reason);
-   5. all `maxRounds` used: **blocked** (`round-limit`), notification with the `mao goals extend` command;
+   5. all `maxRounds` used: **blocked** (`round-limit`), notification with the `notre goals extend` command;
    6. otherwise the next `<goal_round>` prompt (objective, `Round: n/max`, the tool rules) is posted by the trigger and
       `agent.run` starts the turn with the agent and model of the thread's last turn. A refused `agent.run` pauses
       (`budget`).
@@ -69,7 +69,7 @@ mao goals block <id> --reason '…' | extend <id> --rounds 5 --justification '�
 
 **Restart.** The goal, its counters and the last turn it accounted are rows; the trigger's cursor is durable. The
 `goal.turns` source first looks at the thread's newest turn when it starts, so a turn that ended while no supervisor
-ran (a one-shot `mao goals create`, a crash) still continues the goal in the next process; the dedup key
+ran (a one-shot `notre goals create`, a crash) still continues the goal in the next process; the dedup key
 (`run:<id>:<state>`) and `goals.continue`'s own bookkeeping make each turn count once.
 
 **Budgets.** `maxCostMicros` creates a `trigger`-scoped budget `goal-<id8>` on the goal's trigger (window `total`), so
@@ -129,7 +129,7 @@ default because it spends model tokens on every stall.
 
 1. Rounds continue on each turn end until the agent calls `goals_complete` with evidence (round 3); history, round
    prompts posted by the trigger, trigger disabled after.
-2. The round limit blocks at 2/2 with an inbox notification naming `mao goals extend`; resume is refused; extend
+2. The round limit blocks at 2/2 with an inbox notification naming `notre goals extend`; resume is refused; extend
    reopens one more round.
 3. The blocked rule end to end (three consecutive `goals_block` rounds), one report per round, a person blocks at once.
 4. Stall: four identical rounds pause the goal (`stalled`) with a notification; an agent cannot resume; a person can,
@@ -157,7 +157,7 @@ screenshots `apps/web/artifacts/{desktop,phone}-goal-*.png`) and the TUI screen 
 ## Open
 
 1. `goals.watch` is in-process (a `PubSub`): a watcher on another process sees changes after reconnecting only.
-2. Rounds need a supervisor (`mao serve`, the REPL, the web server, `mao triggers run`); a one-shot `mao goals create`
+2. Rounds need a supervisor (`notre serve`, the REPL, the web server, `notre triggers run`); a one-shot `notre goals create`
    starts round 1 and the next process continues.
 3. `goals.progress` reads messages only; a workspace diff or test-run signal is a `finalize` another plugin can add.
 4. The TUI status line reloads the goal when the followed run ends or a thread opens, not on every round.

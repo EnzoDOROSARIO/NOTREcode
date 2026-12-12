@@ -60,7 +60,7 @@ describe('a token granted runs.start but not a kind’s start operation', () => 
             assert.include(refused.reason, gatedKind)
             assert.include(refused.reason, 'agent.run', 'names the operation the kind needs')
             assert.include(refused.reason, 'server.expose', 'names how to grant it to a token')
-            assert.include(refused.reason, 'mao pair --expose agent.run', 'names how to grant it to a paired device')
+            assert.include(refused.reason, 'notre pair --expose agent.run', 'names how to grant it to a paired device')
             // Refused at admit: no run row was written.
             assert.deepStrictEqual(yield* client.invokeById('runs.list', {}), [])
           }).pipe(

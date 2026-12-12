@@ -84,7 +84,7 @@
         {
           "kind": "system",
           "file": "apps/web/test/server-clients.system.test.ts",
-          "test": "a remote mao shows live in the chip, the Clients panel folds its sessions into one device row, and it moves to Seen before once gone, at 1280 and 390 px"
+          "test": "a remote notre shows live in the chip, the Clients panel folds its sessions into one device row, and it moves to Seen before once gone, at 1280 and 390 px"
         },
         {
           "kind": "screenshot",
@@ -118,7 +118,7 @@
         {
           "kind": "system",
           "file": "apps/web/test/server-clients.system.test.ts",
-          "test": "a remote mao shows live in the chip, the Clients panel folds its sessions into one device row, and it moves to Seen before once gone, at 1280 and 390 px"
+          "test": "a remote notre shows live in the chip, the Clients panel folds its sessions into one device row, and it moves to Seen before once gone, at 1280 and 390 px"
         },
         {
           "kind": "screenshot",
@@ -157,7 +157,7 @@
         {
           "kind": "system",
           "file": "apps/web/test/server-clients.system.test.ts",
-          "test": "a remote mao shows live in the chip, the Clients panel folds its sessions into one device row, and it moves to Seen before once gone, at 1280 and 390 px"
+          "test": "a remote notre shows live in the chip, the Clients panel folds its sessions into one device row, and it moves to Seen before once gone, at 1280 and 390 px"
         },
         {
           "kind": "screenshot",

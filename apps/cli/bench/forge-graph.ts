@@ -9,7 +9,7 @@
  * Every `.mjs` file is hashed with its chunk-name hashes (`-CkjvHWRB.mjs`) blanked, then the two builds' hashes are
  * compared as multisets: equal content under another hash name is the same code, so the "identical" count is the
  * evidence that a change did not move the graph. Each build stamps a random build id into the entry
- * (`globalThis.MAO_BUILD_ID`), which renames every chunk whose hash covers it, so two builds of one source still differ
+ * (`globalThis.NOTRE_BUILD_ID`), which renames every chunk whose hash covers it, so two builds of one source still differ
  * in a few files (4 of 607 on 2026-12-06, the entry among them): compare a change against that floor, not against zero.
  * Startup and RSS are measured apart (hyperfine, GNU time); `apps/cli/bench/forge-graph.md` holds a run.
  */
@@ -43,7 +43,7 @@ const filesOf = Effect.fn('forge graph read')(function* (dist: string) {
 
 const kib = (bytes: number) => `${(bytes / 1024).toFixed(1)} KiB`
 const total = (files: ReadonlyArray<{ readonly bytes: number }>) => files.reduce((sum, file) => sum + file.bytes, 0)
-const entryBytes = (files: ReadonlyArray<{ readonly name: string; readonly bytes: number }>) => files.find(file => file.name === 'mao.mjs')?.bytes ?? 0
+const entryBytes = (files: ReadonlyArray<{ readonly name: string; readonly bytes: number }>) => files.find(file => file.name === 'notre.mjs')?.bytes ?? 0
 
 const quantile = (values: ReadonlyArray<number>, q: number) => {
   const sorted = values.toSorted((left, right) => left - right)
@@ -75,7 +75,7 @@ const program = Effect.gen(function* () {
 
   yield* Console.log('| | base | head |')
   yield* Console.log('| --- | ---: | ---: |')
-  yield* Console.log(`| entry \`mao.mjs\` | ${entryBytes(baseFiles)} B | ${entryBytes(headFiles)} B |`)
+  yield* Console.log(`| entry \`notre.mjs\` | ${entryBytes(baseFiles)} B | ${entryBytes(headFiles)} B |`)
   yield* Console.log(`| emitted files | ${baseFiles.length} | ${headFiles.length} |`)
   yield* Console.log(`| emitted bytes | ${kib(total(baseFiles))} | ${kib(total(headFiles))} |`)
   yield* Console.log('')
@@ -106,7 +106,7 @@ const program = Effect.gen(function* () {
   yield* Console.log(
     Option.match(Option.fromUndefinedOr(largest), {
       onNone: () => '',
-      onSome: row => `largest closure: mao ${row.command} (${row.packages.length} plugin packages)`,
+      onSome: row => `largest closure: notre ${row.command} (${row.packages.length} plugin packages)`,
     }),
   )
 })

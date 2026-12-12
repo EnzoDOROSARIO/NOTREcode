@@ -265,7 +265,7 @@ export const requestsContributions = (options: RequestsOptions) =>
             failure(
               'not-found',
               `no organization ${id}`,
-              'List the organizations you belong to with `mao orgs list`, or create one with `mao orgs create <id>`.',
+              'List the organizations you belong to with `notre orgs list`, or create one with `notre orgs create <id>`.',
             ),
           )
         : Effect.succeed(found)
@@ -282,15 +282,15 @@ export const requestsContributions = (options: RequestsOptions) =>
               'forbidden',
               `${subject} is not an owner or admin of ${org}`,
               fromPeer
-                ? `Only an owner or admin of ${org} answers this request, also when it reaches them from another installation: ask one to run it there (mao members requests ${org}).`
-                : `Ask an owner or admin of ${org} to decide it; \`mao members requests ${org}\` lists what waits.`,
+                ? `Only an owner or admin of ${org} answers this request, also when it reaches them from another installation: ask one to run it there (notre members requests ${org}).`
+                : `Ask an owner or admin of ${org} to decide it; \`notre members requests ${org}\` lists what waits.`,
             ),
           )
     const requireMember = (known: Snapshot, org: string, subject: string) =>
       options.installationOwners.has(subject) || known.memberships.some(row => row.org === org && row.participant === subject)
         ? Effect.void
         : Effect.fail(
-            failure('forbidden', `${subject} is not a member of ${org}`, `Ask an owner or admin of ${org} for an invitation (mao members invite ${org}).`),
+            failure('forbidden', `${subject} is not a member of ${org}`, `Ask an owner or admin of ${org} for an invitation (notre members invite ${org}).`),
           )
 
     const sourceOf = (request: MembershipRequest): MemberSource =>
@@ -343,7 +343,7 @@ export const requestsContributions = (options: RequestsOptions) =>
               yield* options.requireHuman({
                 participant: who.participant,
                 action: `set how people join ${input.org}`,
-                hint: `Ask the person to run \`mao orgs join-policy set ${input.org} ${input.policy}\` themselves.`,
+                hint: `Ask the person to run \`notre orgs join-policy set ${input.org} ${input.policy}\` themselves.`,
               })
               const known = yield* snapshot
               const org = yield* orgOf(known, input.org)
@@ -368,14 +368,14 @@ export const requestsContributions = (options: RequestsOptions) =>
                 return yield* failure(
                   'conflict',
                   `${subject} is already ${membership.role} in ${org.id}`,
-                  `Nothing to ask for: \`mao orgs get ${org.id}\` shows the organization and its members.`,
+                  `Nothing to ask for: \`notre orgs get ${org.id}\` shows the organization and its members.`,
                 )
               const policy = (yield* policyOf(org.id)) ?? 'request'
               if (policy === 'invite')
                 return yield* failure(
                   'forbidden',
                   `${org.id} admits members by invitation code only`,
-                  `Ask an owner or admin of ${org.id} for an invitation (mao members invite ${org.id}), then accept it with \`mao members accept <code>\`.`,
+                  `Ask an owner or admin of ${org.id} for an invitation (notre members invite ${org.id}), then accept it with \`notre members accept <code>\`.`,
                 )
               const waiting = yield* pending({ org: org.id, participant: subject, kind: 'join' })
               // Asking twice is one request: the second ask answers the one already waiting.
@@ -433,20 +433,20 @@ export const requestsContributions = (options: RequestsOptions) =>
                 return yield* failure(
                   'not-found',
                   `no request ${input.request}`,
-                  'List what waits with `mao members requests <org>`; a request decided or withdrawn is answered once and never again.',
+                  'List what waits with `notre members requests <org>`; a request decided or withdrawn is answered once and never again.',
                 )
               const org = yield* orgOf(known, request.org)
               yield* options.requireHuman({
                 participant: who.participant,
                 action: `answer a request to join ${org.id}`,
-                hint: `Ask the person to run \`mao members decide ${request.id} --allow --yes\` themselves (drop --allow to refuse it).`,
+                hint: `Ask the person to run \`notre members decide ${request.id} --allow --yes\` themselves (drop --allow to refuse it).`,
               })
               yield* requireAdmin(known, org.id, who.subject.id, who.participant.installation !== undefined)
               if (request.kind === 'hire' && !isOwner(known, org.id, who.subject.id))
                 return yield* failure(
                   'forbidden',
                   `only an owner of ${org.id} approves hiring an agent; ${who.subject.id} is not one`,
-                  `Ask an owner of ${org.id} to run \`mao members decide ${request.id} --allow --yes\`.`,
+                  `Ask an owner of ${org.id} to run \`notre members decide ${request.id} --allow --yes\`.`,
                 )
               const at = yield* Clock.currentTimeMillis
               const answered = yield* answer({ id: request.id, state: input.allow ? 'allowed' : 'refused', by: who.subject.id, at })
@@ -454,7 +454,7 @@ export const requestsContributions = (options: RequestsOptions) =>
                 return yield* failure(
                   'conflict',
                   `request ${request.id} is already ${request.state}`,
-                  `List what still waits with \`mao members requests ${org.id}\`; asking again files a new request.`,
+                  `List what still waits with \`notre members requests ${org.id}\`; asking again files a new request.`,
                 )
               if (!input.allow) return { request: answered, membership: null }
               return {
@@ -476,7 +476,7 @@ export const requestsContributions = (options: RequestsOptions) =>
               const known = yield* snapshot
               const request = yield* byId(input.request)
               if (request === undefined)
-                return yield* failure('not-found', `no request ${input.request}`, 'List your own requests with `mao members requests`.')
+                return yield* failure('not-found', `no request ${input.request}`, 'List your own requests with `notre members requests`.')
               if (request.participant !== who.subject.id && !options.installationOwners.has(who.subject.id)) {
                 const org = yield* orgOf(known, request.org)
                 if (!isAdmin(known, org.id, who.subject.id))
@@ -492,7 +492,7 @@ export const requestsContributions = (options: RequestsOptions) =>
                 return yield* failure(
                   'conflict',
                   `request ${request.id} is already ${request.state}`,
-                  'List your requests with `mao members requests`; a decided request stands, and asking again files a new one.',
+                  'List your requests with `notre members requests`; a decided request stands, and asking again files a new one.',
                 )
               return answered
             }),
@@ -520,7 +520,7 @@ export const requestsContributions = (options: RequestsOptions) =>
               yield* options.requireHuman({
                 participant: who.participant,
                 action: `set who hires agents into ${input.org}`,
-                hint: `Ask the person to run \`mao orgs hiring set ${input.org} ${input.policy}\` themselves.`,
+                hint: `Ask the person to run \`notre orgs hiring set ${input.org} ${input.policy}\` themselves.`,
               })
               const known = yield* snapshot
               const org = yield* orgOf(known, input.org)
@@ -528,7 +528,7 @@ export const requestsContributions = (options: RequestsOptions) =>
                 return yield* failure(
                   'forbidden',
                   `only an owner of ${org.id} sets who hires agents; ${who.subject.id} is not one`,
-                  `Ask an owner of ${org.id} to run \`mao orgs hiring set ${org.id} ${input.policy}\`.`,
+                  `Ask an owner of ${org.id} to run \`notre orgs hiring set ${org.id} ${input.policy}\`.`,
                 )
               yield* options.store.setHiring({ org: org.id, policy: input.policy })
               return { org: org.id, policy: input.policy }
@@ -545,7 +545,7 @@ export const requestsContributions = (options: RequestsOptions) =>
               yield* options.requireHuman({
                 participant: who.participant,
                 action: `hire ${input.participant} into ${input.org}`,
-                hint: `Ask the person to run \`mao members hire ${input.org} ${input.participant} --role ${input.role}\` themselves.`,
+                hint: `Ask the person to run \`notre members hire ${input.org} ${input.participant} --role ${input.role}\` themselves.`,
               })
               const known = yield* snapshot
               const org = yield* orgOf(known, input.org)
@@ -554,20 +554,20 @@ export const requestsContributions = (options: RequestsOptions) =>
                 return yield* failure(
                   'invalid',
                   'an agent is hired as admin, member, commenter, viewer or a custom role, never owner',
-                  `Hire it as admin (mao members hire ${org.id} ${input.participant} --role admin); an owner may promote it later with mao members update.`,
+                  `Hire it as admin (notre members hire ${org.id} ${input.participant} --role admin); an owner may promote it later with notre members update.`,
                 )
               if (!Policy.isBuiltinRole(input.role) && !known.roles.some(role => role.org === org.id && role.name === input.role))
                 return yield* failure(
                   'invalid',
                   `${org.id} has no role ${input.role}`,
-                  `Use admin, member or viewer, or define it first: mao orgs roles set ${org.id} ${input.role} --operations 'messages.*'.`,
+                  `Use admin, member or viewer, or define it first: notre orgs roles set ${org.id} ${input.role} --operations 'messages.*'.`,
                 )
               const member = known.memberships.find(row => row.org === org.id && row.participant === input.participant && row.project === null)
               if (member !== undefined)
                 return yield* failure(
                   'conflict',
                   `${input.participant} is already ${member.role} in ${org.id}`,
-                  `Change its role instead: mao members update ${org.id} ${input.participant} --role ${input.role}.`,
+                  `Change its role instead: notre members update ${org.id} ${input.participant} --role ${input.role}.`,
                 )
               const waiting = yield* pending({ org: org.id, participant: input.participant, kind: 'hire' })
               if (waiting !== undefined) return waiting
@@ -598,7 +598,7 @@ export const requestsContributions = (options: RequestsOptions) =>
     ]
   })
 
-/** One declaration of the join-request family: agent tools, MCP tools, generated `mao orgs …` / `mao members …` commands and palette actions. */
+/** One declaration of the join-request family: agent tools, MCP tools, generated `notre orgs …` / `notre members …` commands and palette actions. */
 export const requestsExposures = exposeTools({
   name: 'members-requests',
   entries: [
@@ -630,7 +630,7 @@ export const requestsExposures = exposeTools({
         _tag: 'Text',
         lines: [
           '{org}: {state|map:pending=your request is waiting,allowed=you are a member now,refused=the organization refused it,withdrawn=you withdrew it}',
-          { status: 'next: `mao members requests {org}` lists what waits; `mao members withdraw {id}` cancels yours.' },
+          { status: 'next: `notre members requests {org}` lists what waits; `notre members withdraw {id}` cancels yours.' },
         ],
       },
     },
@@ -644,7 +644,7 @@ export const requestsExposures = exposeTools({
           {
             each: '',
             lines: ['{id}\t{kind}\t{participant}\t{state}\t{createdAt|time}[[ — {note}]]'],
-            empty: 'no request waits: a person asks with `mao members request <org>`.',
+            empty: 'no request waits: a person asks with `notre members request <org>`.',
           },
         ],
       },
@@ -686,7 +686,7 @@ export const requestsExposures = exposeTools({
         _tag: 'Text',
         lines: [
           '{participant} → {org} as {role}: {state|map:pending=waits for an owner,allowed=hired}',
-          { status: '[[next: an owner runs `mao members decide {id} --allow --yes`]]' },
+          { status: '[[next: an owner runs `notre members decide {id} --allow --yes`]]' },
         ],
       },
     },

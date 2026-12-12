@@ -49,7 +49,7 @@ const styles = {
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
     // The four grid lines: one quarter of the plot apart, in the border colour.
-    $raw: { backgroundImage: 'linear-gradient(to bottom, var(--mao-color-border) 1px, transparent 1px)', backgroundSize: '100% 25%' },
+    $raw: { backgroundImage: 'linear-gradient(to bottom, var(--notre-color-border) 1px, transparent 1px)', backgroundSize: '100% 25%' },
   }),
   columns: css.class({ position: 'absolute', inset: 0, display: 'flex', alignItems: 'flex-end', gap: 0.25 }),
   column: css.class({

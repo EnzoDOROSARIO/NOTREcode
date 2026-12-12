@@ -2,14 +2,14 @@
  * The marks Find in thread paints on a thread's timeline (dshfiles' `revealFindHit`, MIT, `@dshfiles/chat`
  * `find-reveal.ts`): every occurrence of the query in the loaded rows, the current one stronger, as CSS Custom
  * Highlights so a redraw of the timeline cannot lose or duplicate a wrapping element. The look is the design preset's
- * (`::highlight(mao-find)` and `mao-find-current`).
+ * (`::highlight(notre-find)` and `notre-find-current`).
  *
  * It searches the rows as they are drawn, not the message's stored parts: Markdown renders the text a reader sees, and a
  * selection's text differs from its source (line breaks, inline code). A query occurrence inside one message is numbered
  * in reading order, which is what the find bar's `occurrence` names.
  */
 
-const findHighlights = { all: 'mao-find', current: 'mao-find-current' } as const
+const findHighlights = { all: 'notre-find', current: 'notre-find-current' } as const
 
 /** One view painting marks: its own token, so closing one thread's bar never clears another tab's marks. */
 export interface MarkOwner {

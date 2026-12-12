@@ -14,7 +14,7 @@ import { Socket } from 'effect/socket'
 import { type CliResult, type CliStream, recordOutput, runCliIn, scratch, type Scratch, startCli } from './harness.ts'
 
 /**
- * `mao assist` and `mao get-help --join` together: the helper starts a session for a machine with nothing installed, the
+ * `notre assist` and `notre get-help --join` together: the helper starts a session for a machine with nothing installed, the
  * host runs the line, and both sides meet through the helper's relay. No GitHub download happens here: the one-liner is
  * parsed, not executed (its script is proven against a local file server in `plugins/assist/test/invite.test.ts`), and
  * the release server only answers `SHA256SUMS`.
@@ -29,7 +29,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, TestService
 
 const settle = (home: string, project: string, args: ReadonlyArray<string>): Effect.Effect<CliResult> => runCliIn({ home, project, args })
 
-/** Points a scratch installation at the loopback relay, the way `mao config set` does for a real one. */
+/** Points a scratch installation at the loopback relay, the way `notre config set` does for a real one. */
 const installRelay = (dirs: Scratch, relay: { readonly wsUrl: string }) =>
   Effect.gen(function* () {
     for (const [key, value] of [
@@ -38,18 +38,18 @@ const installRelay = (dirs: Scratch, relay: { readonly wsUrl: string }) =>
       ['relay.appUrl', 'https://app.maocode.test/'],
     ] as const) {
       const result = yield* settle(dirs.home, dirs.project, ['config', 'set', key, value])
-      if (!result.success) throw new Error(`mao config set ${key} failed: ${result.output}`)
+      if (!result.success) throw new Error(`notre config set ${key} failed: ${result.output}`)
     }
   })
 
 const awaitStatus = (stream: CliStream, needle: string, seconds = 20) =>
   stream.stderr.pipe(Effect.repeat({ until: text => text.includes(needle), schedule: Schedule.spaced('20 millis') }), Effect.timeout(Duration.seconds(seconds)))
 
-/** A local release server: `mao assist` reads only `SHA256SUMS` at mint time; the host never downloads in tests. */
+/** A local release server: `notre assist` reads only `SHA256SUMS` at mint time; the host never downloads in tests. */
 const releaseServer = () =>
   Effect.gen(function* () {
     const context = yield* Layer.build(NodeHttpServer.layerTest)
-    const sums = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'].map(name => `${'a'.repeat(64)}  mao-${name}`).join('\n')
+    const sums = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'].map(name => `${'a'.repeat(64)}  notre-${name}`).join('\n')
     const baseUrl = yield* Effect.gen(function* () {
       yield* HttpServer.serveEffect(
         Effect.gen(function* () {
@@ -111,7 +111,7 @@ const openSession = (scope: 'read' | 'files' | 'shell', options: { readonly temp
     return { helper, host, assisting, helped, line, blob, invite } satisfies Opened
   })
 
-describe('mao assist: the helper’s session for a machine with nothing installed', () => {
+describe('notre assist: the helper’s session for a machine with nothing installed', () => {
   live(
     'the host runs the line, the pairing comes back over the peer link, both screens show one code, and the credentials never outlive the session',
     () =>
@@ -136,7 +136,7 @@ describe('mao assist: the helper’s session for a machine with nothing installe
         ]
         yield* recordOutput({
           name: 'assist-one-liner',
-          command: 'mao assist --name alex --scope read --minutes 5 --release-url <release-url>',
+          command: 'notre assist --name alex --scope read --minutes 5 --release-url <release-url>',
           text: line,
           replace: linePlaceholders,
         })
@@ -148,7 +148,7 @@ describe('mao assist: the helper’s session for a machine with nothing installe
         yield* helped.send('y')
         yield* awaitStatus(helped, 'session live for alex')
 
-        // `mao assist list` reads the session the helper's process keeps: the same id, without either secret.
+        // `notre assist list` reads the session the helper's process keeps: the same id, without either secret.
         const listed = yield* runCliIn({ home: opened.helper.home, project: opened.helper.project, args: ['assist', 'list'] })
         assert.isTrue(listed.success, listed.output)
         const sessionId = /sess_[0-9a-f-]{36}/u.exec(listed.stdout)?.[0] ?? ''
@@ -210,13 +210,13 @@ describe('mao assist: the helper’s session for a machine with nothing installe
 
         const fromSetting = yield* startCli({ home: helper.home, project: helper.project, args: ['assist'] })
         const settingLine = yield* fromSetting.nextLine.pipe(Effect.timeout(Duration.seconds(20)))
-        assert.include(settingLine, `${release.baseUrl}/mao-`, 'the one-liner downloads from assist.releaseBaseUrl')
+        assert.include(settingLine, `${release.baseUrl}/notre-`, 'the one-liner downloads from assist.releaseBaseUrl')
         yield* fromSetting.stop
 
         const flagBase = `${release.baseUrl}/flag`
         const fromFlag = yield* startCli({ home: helper.home, project: helper.project, args: ['assist', '--release-url', flagBase] })
         const flagLine = yield* fromFlag.nextLine.pipe(Effect.timeout(Duration.seconds(20)))
-        assert.include(flagLine, `${flagBase}/mao-`, '--release-url wins over the configured base')
+        assert.include(flagLine, `${flagBase}/notre-`, '--release-url wins over the configured base')
         yield* fromFlag.stop
       }),
     30_000,
@@ -227,22 +227,22 @@ describe('mao assist: the helper’s session for a machine with nothing installe
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const bogus = yield* settle(dirs.home, dirs.project, ['get-help', '--join', 'mao-invite-1:not-base64url', '--yes'])
+        const bogus = yield* settle(dirs.home, dirs.project, ['get-help', '--join', 'notre-invite-1:not-base64url', '--yes'])
         assert.isFalse(bogus.success)
-        assert.include(bogus.failure?.message ?? '', 'not a `mao-invite-1:` line')
+        assert.include(bogus.failure?.message ?? '', 'not a `notre-invite-1:` line')
         const homeless = yield* settle(dirs.home, dirs.project, ['get-help', '--temporary-home', '--yes'])
         assert.include(homeless.failure?.message ?? '', '--temporary-home needs --join')
         assert.include(homeless.failure?.hint ?? '', '--join')
         const missing = yield* settle(dirs.home, dirs.project, ['assist', 'mcp', 'sess_00000000-0000-0000-0000-000000000000'])
         assert.isFalse(missing.success)
         assert.include(missing.failure?.message ?? '', 'no live help session')
-        assert.include(missing.failure?.hint ?? '', 'mao assist list')
+        assert.include(missing.failure?.hint ?? '', 'notre assist list')
       }),
     20_000,
   )
 
   live(
-    'mao assist mcp lists exactly the granted operations, runs a read on the host, and turns the host’s refusal into an MCP error',
+    'notre assist mcp lists exactly the granted operations, runs a read on the host, and turns the host’s refusal into an MCP error',
     () =>
       Effect.gen(function* () {
         // A host with maocode installed runs `get-help --join` itself: no --temporary-home, so it keeps its own home.
@@ -256,7 +256,7 @@ describe('mao assist: the helper’s session for a machine with nothing installe
         const files = yield* fs.readDirectory(path.join(opened.helper.home, 'assist'))
         const sessionId = path.basename(files[0] ?? '', '.json')
 
-        // `mao assist mcp <session>` on stdin: the same server an MCP client spawns. Its tool list is the host's grant.
+        // `notre assist mcp <session>` on stdin: the same server an MCP client spawns. Its tool list is the host's grant.
         const recording = path.join(opened.host.project, 'recording.txt')
         yield* fs.writeFileString(recording, 'the host let this be read\n')
         const calls = [
@@ -289,7 +289,7 @@ describe('mao assist: the helper’s session for a machine with nothing installe
           }),
         )
         // Closing stdin ends the server (its transport sees EOF): a normal end, so the process exits 0, never like a Ctrl-C.
-        assert.strictEqual(served.exitCode, 0, `mao assist mcp exited ${served.exitCode} on a closed stdin`)
+        assert.strictEqual(served.exitCode, 0, `notre assist mcp exited ${served.exitCode} on a closed stdin`)
         assert.isTrue(yield* fs.exists(path.join(opened.helper.home, 'assist', `${sessionId}.json`)), 'the session file outlives one server run')
         const responses = served.stdout
           .split('\n')
@@ -310,7 +310,7 @@ describe('mao assist: the helper’s session for a machine with nothing installe
         ].join('\n')
         yield* recordOutput({
           name: 'assist-session-mcp',
-          command: 'mao assist mcp <session>  (stdin: initialize, tools/list, tools/call fs.read)',
+          command: 'notre assist mcp <session>  (stdin: initialize, tools/list, tools/call fs.read)',
           text: transcript,
           replace: [
             [sessionId, '<session>'],
@@ -318,7 +318,7 @@ describe('mao assist: the helper’s session for a machine with nothing installe
           ],
         })
 
-        // A real MCP client, the same plugin `mao mcp` uses: it spawns `mao assist mcp <session>` and lists its tools.
+        // A real MCP client, the same plugin `notre mcp` uses: it spawns `notre assist mcp <session>` and lists its tools.
         const kernel = yield* makeKernel([mcpPlugin({ connectTimeout: '20 seconds' })])
         const status = yield* kernel.invokeEncoded('mcp.servers.add', {
           server: {

@@ -121,7 +121,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
         new SecretBackendFailure({
           backend: row.id,
           message,
-          hint: `Run \`mao secrets backends\` to see ${row.id}'s state and enable the plugin that provides it, then retry.`,
+          hint: `Run \`notre secrets backends\` to see ${row.id}'s state and enable the plugin that provides it, then retry.`,
         })
 
       /** How one row reads: this plugin's backend directly, or another plugin's backend through its seams. */
@@ -230,7 +230,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
             const remedy =
               working.length === 0
                 ? 'No store here can be written'
-                : `Store the key in a store that works here instead: ${working.join(', ')} (\`mao config set secret-stores.writeTo ${working[0]}\`)`
+                : `Store the key in a store that works here instead: ${working.join(', ')} (\`notre config set secret-stores.writeTo ${working[0]}\`)`
             return yield* Effect.fail(
               new SecretBackendFailure({
                 backend: writeTo ?? 'none',
@@ -242,7 +242,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
                       : `${writeTo} is ${named.state}, so a new key cannot be stored there`,
                 hint:
                   writeTo !== undefined
-                    ? `${remedy}. Run \`mao secrets backends\` to see ${writeTo}'s state and the command that fixes it.`
+                    ? `${remedy}. Run \`notre secrets backends\` to see ${writeTo}'s state and the command that fixes it.`
                     : blocked.length === 0
                       ? 'Enable a secret store plugin (secret-stores registers the plain file store on every platform).'
                       : `Make a store usable first: ${blockedHint(blocked.map(row => ({ backend: row.id, next: row.next ?? '' })))}.`,
@@ -255,7 +255,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
               new SecretBackendFailure({
                 backend: target.id,
                 message: `${target.label} cannot be written`,
-                hint: 'Set secret-stores.writeTo to a writable backend (`mao secrets backends` says which are).',
+                hint: 'Set secret-stores.writeTo to a writable backend (`notre secrets backends` says which are).',
               }),
             )
           if (input.replace === true)
@@ -292,7 +292,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
                 ref: `secret:${input.alias}`,
                 variable: secretVariable(`secret:${input.alias}`, {}),
                 message: `nothing stores ${input.alias}`,
-                hint: 'Run `mao secrets list` for every alias this installation knows, and `mao secrets backends` to see which stores are readable.',
+                hint: 'Run `notre secrets list` for every alias this installation knows, and `notre secrets backends` to see which stores are readable.',
               }),
             )
           const drop = entryOf(first).remove
@@ -324,7 +324,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
             summary: 'no store is ready, so a pasted key has nowhere to go',
             hint:
               blocked.length === 0
-                ? 'Enable the secret-stores plugin (`mao plugins enable secret-stores`).'
+                ? 'Enable the secret-stores plugin (`notre plugins enable secret-stores`).'
                 : `Make a store usable first: ${blocked
                     .map(entry => entry.probe.next)
                     .filter((next): next is string => next !== null)
@@ -344,7 +344,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
             summary: `keys are stored in plain text at ${chosen.probe.location}`,
             hint:
               blocked.length === 0
-                ? `Enable a keyring backend for ${platform} so keys stop living in a plain file (\`mao secrets backends\` lists what is available).`
+                ? `Enable a keyring backend for ${platform} so keys stop living in a plain file (\`notre secrets backends\` lists what is available).`
                 : `Make the keyring usable so keys stop living in a plain file: ${blocked
                     .map(entry => entry.probe.next)
                     .filter((next): next is string => next !== null)

@@ -4,7 +4,7 @@
     {
       "id": "continuation",
       "title": "A goal keeps the thread working, round after round",
-      "summary": "goals.create stores an objective and one trigger: whenever a turn of the thread ends, the trigger accounts it and posts the next `<goal_round>` prompt, then starts the next turn with the thread's agent and model. A person starts round 1 at once and a goal with `start: false` waits for a turn to end. goals.get and goals.list show the phase, rounds and history; `mao goals create|show|list` do the same from a terminal, and an empty Goals panel offers New goal: a thread from threads.list and an objective run goals.create.",
+      "summary": "goals.create stores an objective and one trigger: whenever a turn of the thread ends, the trigger accounts it and posts the next `<goal_round>` prompt, then starts the next turn with the thread's agent and model. A person starts round 1 at once and a goal with `start: false` waits for a turn to end. goals.get and goals.list show the phase, rounds and history; `notre goals create|show|list` do the same from a terminal, and an empty Goals panel offers New goal: a thread from threads.list and an objective run goals.create.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["goals.create", "goals.get", "goals.list", "goals.continue"],
       "settings": ["goals.defaultMaxRounds", "goals.roundsPerHour"],

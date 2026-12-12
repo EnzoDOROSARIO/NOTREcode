@@ -215,7 +215,7 @@ const columnOf = (node: HTMLElement): HTMLElement | null => {
 }
 
 /** The width the page carries, while the handle has one written on it (not a class default to measure). */
-const appliedWidthKey = 'maoDocumentWidth'
+const appliedWidthKey = 'notreDocumentWidth'
 
 /** The page's own default width, read from its class before the handle wrote one on it. */
 const measureColumn = (column: HTMLElement): number => {

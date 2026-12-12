@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { buildCli, installation, jjEnvironment, jjRepository, maoOk, platform } from './support/installation.ts'
+import { buildCli, installation, jjEnvironment, jjRepository, notreOk, platform } from './support/installation.ts'
 
 const Context = Schema.Struct({
   system: Schema.String,
@@ -16,7 +16,7 @@ const long = (label: string) => `${label} ${'x'.repeat(20_000)}`
 
 describe('criterion 2: an agent runs end to end (loop, tools, compaction, JJ workspace isolation, memory)', () => {
   it.live(
-    '`mao chat` on a JJ repository: the turn edits a file inside its own workspace, the memory digest is in its prompt, and a long thread compacts',
+    '`notre chat` on a JJ repository: the turn edits a file inside its own workspace, the memory digest is in its prompt, and a long thread compacts',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -31,11 +31,11 @@ describe('criterion 2: an agent runs end to end (loop, tools, compaction, JJ wor
         const chat = (turns: Schema.Json, args: ReadonlyArray<string>) =>
           Effect.andThen(
             where.writeText(script, JSON.stringify(turns)),
-            maoOk(cli, where, ['chat', ...args], { ...jjEnvironment, NOTRECODE_SCRIPTED_MODEL: script }),
+            notreOk(cli, where, ['chat', ...args], { ...jjEnvironment, NOTRECODE_SCRIPTED_MODEL: script }),
           )
 
         // Memory: a note saved from the CLI is filed for this project and reaches the next prompt as the digest.
-        yield* maoOk(cli, where, ['memory', 'note', 'Deploys go to the Hetzner VPS, never to staging'])
+        yield* notreOk(cli, where, ['memory', 'note', 'Deploys go to the Hetzner VPS, never to staging'])
 
         // Loop + tools + workspace isolation: read, edit (parks for approval; --yes approves), answer.
         const edited = yield* chat(
@@ -56,12 +56,12 @@ describe('criterion 2: an agent runs end to end (loop, tools, compaction, JJ wor
         assert.notStrictEqual(workspace, project)
         assert.strictEqual(yield* fs.readFileString(path.join(workspace, 'notes.txt')), 'goodbye\n', 'the edit landed in the thread workspace')
         assert.strictEqual(yield* fs.readFileString(path.join(project, 'notes.txt')), 'hello\n', 'the project working copy is untouched')
-        const threadId = (yield* maoOk(cli, where, ['threads', 'list'])).stdout.split('\t')[0] ?? ''
-        const workspaces = yield* maoOk(cli, where, ['workspaces', 'list'])
+        const threadId = (yield* notreOk(cli, where, ['threads', 'list'])).stdout.split('\t')[0] ?? ''
+        const workspaces = yield* notreOk(cli, where, ['workspaces', 'list'])
         assert.include(workspaces.stdout, `${threadId}\tmain\t${workspace}`)
 
         const contextOf = (thread: string) =>
-          Effect.flatMap(maoOk(cli, where, ['op', 'run', 'agent.context', JSON.stringify({ threadId: thread })], { NOTRECODE_SCRIPTED_MODEL: script }), ran =>
+          Effect.flatMap(notreOk(cli, where, ['op', 'run', 'agent.context', JSON.stringify({ threadId: thread })], { NOTRECODE_SCRIPTED_MODEL: script }), ran =>
             decodeContext(ran.stdout.trim()),
           )
         const context = yield* contextOf(threadId)
@@ -81,12 +81,12 @@ describe('criterion 2: an agent runs end to end (loop, tools, compaction, JJ wor
         const contextWindow = Math.ceil((context.estimatedTokens + 12_500) / threshold)
         yield* where.writeConfig({ plugins: { builtin: { 'agent-loop': { config: { compaction: { contextWindow, threshold } } } } } })
         yield* chat([{ text: ['first ok'] }], ['new', long('first')])
-        const longThread = (yield* maoOk(cli, where, ['threads', 'list'])).stdout.split('\t')[0] ?? ''
+        const longThread = (yield* notreOk(cli, where, ['threads', 'list'])).stdout.split('\t')[0] ?? ''
         yield* chat([{ text: ['second ok'] }], [longThread, long('second')])
         const before = yield* contextOf(longThread)
         // The summary call is the first model call of the third turn; the answer is the second.
         yield* chat([{ text: ['Summary: the user sent two long inputs.'] }, { text: ['third ok'] }], [longThread, long('third')])
-        const shown = yield* maoOk(cli, where, ['threads', 'show', longThread])
+        const shown = yield* notreOk(cli, where, ['threads', 'show', longThread])
         assert.include(shown.stdout, '[agent.compaction]', 'a compaction marker message was written; stored messages are unchanged')
         assert.include(shown.stdout, 'first xxxx', 'the summarized message is still stored')
         const after = yield* contextOf(longThread)

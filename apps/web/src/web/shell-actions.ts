@@ -570,7 +570,7 @@ const pluginOff = (entry: Pick<PluginOwned, 'plugin'>, state: { readonly enabled
 
 /** Why a view whose plugin is off refuses, in the same string shape the Processes opener returns: the way back, named. */
 const refusal = (entry: PluginOwned): string =>
-  `${entry.label} is off: turn on the ${entry.plugin} plugin in Settings › Plugins, or run mao plugins enable ${entry.plugin}.`
+  `${entry.label} is off: turn on the ${entry.plugin} plugin in Settings › Plugins, or run notre plugins enable ${entry.plugin}.`
 
 /**
  * One action per registered core island: its panel opens in the layout (the layout keeps the tab), its Settings section
@@ -967,7 +967,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     name: 'picker.agent',
     title: 'Run the thread as another agent',
     description:
-      "Makes the focused thread's next turns run as the agent profile `agent` names (`mao agents list`), with its instructions and policy, on the model route the thread's model picker chose; the thread keeps it. Run only when the user asked.",
+      "Makes the focused thread's next turns run as the agent profile `agent` names (`notre agents list`), with its instructions and policy, on the model route the thread's model picker chose; the thread keeps it. Run only when the user asked.",
     input: Schema.Struct({ agent: Schema.String.annotate({ description: 'The agent profile’s handle, without the @.' }) }),
     run: call => [call.m.PickerAgent({ agent: call.input.agent })],
   }),
@@ -1241,7 +1241,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Choose the machine the new thread runs on',
     description:
-      "Sets the machine the new thread on the focused new-thread page runs on, as its start bar does: `''` is this server, else a paired server's name (web.servers, `mao servers add`). The folder starts again from that machine's own folder. A thread that exists never moves.",
+      "Sets the machine the new thread on the focused new-thread page runs on, as its start bar does: `''` is this server, else a paired server's name (web.servers, `notre servers add`). The folder starts again from that machine's own folder. A thread that exists never moves.",
     input: Schema.Struct({ host: Schema.String }),
     run: call => {
       const thread = currentThread(call.model)
@@ -1286,7 +1286,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       return toThreadView(call, [ThreadViewMessage.OpenedAdd({ flow: 'machine', source: call.input.url ?? '', parent: '' })])
     },
     palette: query =>
-      query.threadId === '' ? [{ label: 'Add a machine…', keywords: 'pair server remote host runs on mao serve', input: {}, onQuery: true }] : [],
+      query.threadId === '' ? [{ label: 'Add a machine…', keywords: 'pair server remote host runs on notre serve', input: {}, onQuery: true }] : [],
   }),
   action({
     name: 'composer.starter',
@@ -1841,7 +1841,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     title: 'Turn a plugin off from Settings',
     description:
       'Opens Settings on Plugins and turns one plugin off the way its switch does: when other plugins need it, the impact dialog says what goes with it and asks first; the page then names what changed and offers Undo. Runs only when the user asked.',
-    input: Schema.Struct({ id: Schema.String.check(Schema.isNonEmpty()).annotate({ description: 'The plugin id, as `mao plugins list` prints it.' }) }),
+    input: Schema.Struct({ id: Schema.String.check(Schema.isNonEmpty()).annotate({ description: 'The plugin id, as `notre plugins list` prints it.' }) }),
     run: call => [
       call.m.OpenedSettings(),
       call.m.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.Opened({ value: 'plugins', push: call.model.panels.phone }) }),

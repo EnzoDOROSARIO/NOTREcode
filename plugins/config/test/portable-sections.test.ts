@@ -92,7 +92,7 @@ describe('config export sections (portability R2)', () => {
         exported.skipped.map(skip => skip.section),
         ['packs', 'themes'],
       )
-      assert.include(exported.skipped[0]?.reason, 'mao plugins enable plugin-manager')
+      assert.include(exported.skipped[0]?.reason, 'notre plugins enable plugin-manager')
       const plain = yield* source.service.export({})
       assert.isUndefined(plain.document.sections, 'no section unless asked')
 
@@ -126,7 +126,7 @@ describe('config export sections (portability R2)', () => {
       const ownerless = yield* side('ownerless', { owners: false })
       const skipped = yield* ownerless.service.import({ document: exported.document, apply: true, confirm: true })
       assert.isTrue(skipped.sections.every(change => change.action === 'skipped'))
-      assert.include(skipped.sections[0]?.hint, 'mao plugins enable docklayout')
+      assert.include(skipped.sections[0]?.hint, 'notre plugins enable docklayout')
     }),
   )
 
@@ -146,7 +146,7 @@ describe('config export sections (portability R2)', () => {
         preview.sections.map(change => [change.section, change.item, change.action]),
         [['compositions', 'active composition', 'propose']],
       )
-      assert.include(preview.sections[0]?.hint, 'mao compositions approve')
+      assert.include(preview.sections[0]?.hint, 'notre compositions approve')
       yield* target.service.import({ document: exported.document, apply: true, confirm: true })
       const pending = (yield* target.kernel.invoke(compositionsProposals, { status: 'pending' })).proposals
       assert.lengthOf(pending, 1)

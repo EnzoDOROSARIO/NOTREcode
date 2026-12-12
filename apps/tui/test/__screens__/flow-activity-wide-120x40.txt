@@ -9,7 +9,7 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │              ┌─ Activity · 4 ─────────────────────────────────────────────────────────────────────────┐              │
-│              │   ✗ frontend build failed         build · 2m ago · a thread · → mao runs show run_01   │              │
+│              │   ✗ frontend build failed         build · 2m ago · a thread · → notre runs show run_01   │              │
 │              │ › ! release note is still a draft note · 15m ago                                       │              │
 │              │   ● review requested on #412      note · 40m ago                                       │              │
 │              │   ● docs built                    build · 3h ago                                       │              │

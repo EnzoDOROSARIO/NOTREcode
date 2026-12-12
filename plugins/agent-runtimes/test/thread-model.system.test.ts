@@ -47,7 +47,7 @@ const turnInputOf = (runId: string) =>
   })
 
 /**
- * The thread layer `mao config set agent-loop.defaultModel <model> --thread <id>` writes, for `values`: it overrides the
+ * The thread layer `notre config set agent-loop.defaultModel <model> --thread <id>` writes, for `values`: it overrides the
  * runtime's live resolver for that one key and hands every other key to it, so `resolveSetting` runs its real precedence
  * (a thread value only for the thread that set one) without a settings store.
  */
@@ -261,7 +261,7 @@ describe.concurrent('the model a thread asks an external CLI to run', () => {
           // Refused at the call, before a run exists: the reason names the provider and the way to pick a model.
           assert.strictEqual(refused._tag, 'OperationDenied')
           assert.include('reason' in refused ? refused.reason : '', 'opencode-go')
-          assert.include('reason' in refused ? refused.reason : '', 'mao models list')
+          assert.include('reason' in refused ? refused.reason : '', 'notre models list')
           assert.deepStrictEqual(answersOf(yield* messagesOf(threadId), claudeCodeAgentId), [])
         }),
       ),

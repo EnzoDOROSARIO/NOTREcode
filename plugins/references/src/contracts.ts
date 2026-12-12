@@ -6,7 +6,7 @@ import { Schema } from 'effect'
  * `@dshfiles/references` 0.1.0 (MIT): `src/reference-schema.ts` (wire shapes), `src/api.ts` (the five methods) and
  * `src/references.ts` (kinds, clone, prompt text). The DSH tools `references_list`, `reference_save`, … are the
  * operations `references.list`, `references.save`, …; the `/reference` slash command is the generated
- * `mao references …` command.
+ * `notre references …` command.
  */
 
 const ReferenceName = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,47}$/u)).annotate({

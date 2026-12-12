@@ -34,7 +34,7 @@ const variable = (name: string) =>
  * finalizer), then the process exits 130. The listener is gone after the first signal, so a second Ctrl-C gets Node's
  * default and leaves at once. The REPL reads keys in raw mode, so its Ctrl-C is a key press it handles itself.
  *
- * `quiet` is a command a service manager stops (`mao serve`): no Ctrl-C prompt, since nobody typed it and stdin is not a
+ * `quiet` is a command a service manager stops (`notre serve`): no Ctrl-C prompt, since nobody typed it and stdin is not a
  * terminal under systemd.
  */
 const interruptOnSignal = (command: Fiber.Fiber<number>, options: { readonly quiet: boolean }) =>
@@ -49,7 +49,7 @@ const interruptOnSignal = (command: Fiber.Fiber<number>, options: { readonly qui
 
 /**
  * Commands a service manager stops with SIGTERM/SIGINT: the stop is a successful shutdown, not an interrupt (130). Without
- * this, every `systemctl --user stop` and `restart` of `mao serve` exits 130 and systemd marks the unit failed (F4).
+ * this, every `systemctl --user stop` and `restart` of `notre serve` exits 130 and systemd marks the unit failed (F4).
  */
 const stopsOnSignal = (args: ReadonlyArray<string>): boolean => args[0] === 'serve' || (args[0] === 'server' && args[1] === 'run')
 
@@ -63,7 +63,7 @@ const boot = Effect.gen(function* () {
   const args = yield* stdio.args
   // A plugin file loaded later in this process imports maocode's own packages: register them before any command runs.
   yield* registerPluginApi
-  // Only the build `mao-lkg` started does any work here (it compares itself with the installation's data).
+  // Only the build `notre-lkg` started does any work here (it compares itself with the installation's data).
   if ((yield* variable('NOTRECODE_LKG_ID')) !== '')
     yield* Effect.flatMap(
       Effect.promise(() => import('./lkg/launcher.ts')),

@@ -29,8 +29,8 @@ const freePort = Effect.scoped(
   }),
 )
 
-/** One `mao` command as a user runs it: a real process on an installation's home, its whole output captured. */
-const mao = (options: { readonly args: ReadonlyArray<string>; readonly cwd: string; readonly env: Record<string, string> }) =>
+/** One `notre` command as a user runs it: a real process on an installation's home, its whole output captured. */
+const notre = (options: { readonly args: ReadonlyArray<string>; readonly cwd: string; readonly env: Record<string, string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const path = yield* Path.Path
@@ -55,7 +55,7 @@ const mao = (options: { readonly args: ReadonlyArray<string>; readonly cwd: stri
     )
   })
 
-/** `mao serve` on one home: answers the address it printed and stays up until the test's scope closes. */
+/** `notre serve` on one home: answers the address it printed and stays up until the test's scope closes. */
 const serve = (installation: Installation) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -135,7 +135,7 @@ const scrubsOf = (input: {
   const key = (did: string) => did.slice('did:key:'.length)
   const issuer = /"issuer":"(did:key:[^"]+)"/u.exec(input.share)?.[1] ?? ''
   const agentDid = /the agent acts as (did:key:[^\s;]+)/u.exec(input.share)?.[1] ?? ''
-  const shared = /"resource":"mao:\/\/([1-9A-HJ-NP-Za-km-z]+)\/agent\//u.exec(input.share)?.[1] ?? ''
+  const shared = /"resource":"notre:\/\/([1-9A-HJ-NP-Za-km-z]+)\/agent\//u.exec(input.share)?.[1] ?? ''
   const signatures = [...input.share.matchAll(/"signature":"([A-Za-z0-9_-]+)"/gu)].map(match => match[1] ?? '')
   return [
     // Full dids first: a bare key is a substring of the did that names the same installation.
@@ -153,7 +153,7 @@ const scrubsOf = (input: {
   ]
 }
 
-describe('mao agents send --via peer between two served installations', () => {
+describe('notre agents send --via peer between two served installations', () => {
   it.live(
     'a mail to a peer’s shared agent travels through the peer route, its agent reads it, and its answer comes back as `answered` on the sender',
     () =>
@@ -186,10 +186,10 @@ describe('mao agents send --via peer between two served installations', () => {
         const run = (who: 'A' | 'B', args: ReadonlyArray<string>, options: { readonly status?: (text: string) => string } = {}) =>
           Effect.gen(function* () {
             const where = who === 'A' ? a : b
-            const result = yield* mao({ args, cwd: where.project, env: who === 'A' ? a.env : envB })
+            const result = yield* notre({ args, cwd: where.project, env: who === 'A' ? a.env : envB })
             const status = result.exitCode === 0 && options.status !== undefined ? options.status(result.stderr) : ''
             const rendered = result.exitCode === 0 ? `${result.stdout}${status}` : `${result.stdout}${result.stderr}`
-            transcript.push(`[${who}] $ mao ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${rendered}`)
+            transcript.push(`[${who}] $ notre ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${rendered}`)
             return result
           })
 
@@ -213,7 +213,7 @@ describe('mao agents send --via peer between two served installations', () => {
 
         const shared = yield* run('B', ['agents', 'share', 'default', '--with', participantOfA, '--scope', 'invoke'], { status: statusLines })
         assert.strictEqual(shared.exitCode, 0, shared.stderr)
-        const agentResource = /mao:\/\/[1-9A-HJ-NP-Za-km-z]+\/agent\/default/u.exec(shared.stdout)?.[0] ?? assert.fail(shared.stdout)
+        const agentResource = /notre:\/\/[1-9A-HJ-NP-Za-km-z]+\/agent\/default/u.exec(shared.stdout)?.[0] ?? assert.fail(shared.stdout)
 
         const discovered = yield* run('A', ['peers', 'discover', urlB, '--accept'])
         assert.strictEqual(discovered.exitCode, 0, discovered.stderr)
@@ -233,7 +233,7 @@ describe('mao agents send --via peer between two served installations', () => {
         // The answer travels back over the reply address the peer route attached to the mail.
         const answered = yield* run('B', ['agents', 'send', '--reply-to', peerMailId, '--body', '4, from B'])
         assert.strictEqual(answered.exitCode, 0, answered.stderr)
-        assert.match(answered.stdout, /^message \S+ to mao:\/\/\S+\/thread\/[0-9a-f-]{36}: delivered$/mu)
+        assert.match(answered.stdout, /^message \S+ to notre:\/\/\S+\/thread\/[0-9a-f-]{36}: delivered$/mu)
 
         // Both ends, after the push landed: the peer answered, and the sender's mail says so.
         const peerInbox = yield* run('B', ['agents', 'read', '--box', 'all'])
@@ -252,12 +252,13 @@ describe('mao agents send --via peer between two served installations', () => {
 
         yield* recordOutput({
           name: 'agent-mail-peer-session',
-          command: 'mao agents share (B) / mao peers discover (A) / mao agents send --via peer (A) / mao agents send --reply-to (B) / mao agents mail (A)',
+          command:
+            'notre agents share (B) / notre peers discover (A) / notre agents send --via peer (A) / notre agents send --reply-to (B) / notre agents mail (A)',
           text: transcript.join('\n'),
           replace: scrubsOf({ participantOfA, installationOfA, share: `${shared.stdout}${shared.stderr}`, urlA, urlB, root }),
         })
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Two `mao serve` processes and ten CLI processes from source, each booting a runtime on its own home (~45 s).
+    // Two `notre serve` processes and ten CLI processes from source, each booting a runtime on its own home (~45 s).
     120_000,
   )
 })

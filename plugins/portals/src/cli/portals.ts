@@ -7,7 +7,7 @@ import { portalsAttach } from '../contracts.ts'
 const portInput = (port: number | undefined) => (port === undefined ? {} : { port })
 
 /**
- * `mao portals attach`: serve one portal on this machine through the owner installation's relay, printing the distinct
+ * `notre portals attach`: serve one portal on this machine through the owner installation's relay, printing the distinct
  * origin a browser opens and the loopback form for curl or Safari, then holding the listener until Ctrl-C. This is the
  * viewer side of a portal: nothing is forwarded until the owner's installation admits this one as a paired reader.
  */
@@ -19,15 +19,15 @@ const attach = (options: { readonly link: string; readonly port: number | undefi
     // The terminal's columns, or the 80 a phone terminal gives the CLI: a portal URL is long enough to wrap.
     const width = settings.width === undefined || settings.width <= 0 ? 80 : settings.width
     // A disabled plugin serves no operation, and the CLI's group refusal used to say so: keep that answer, with the way
-    // back to a working `mao portals attach`, instead of reporting the operation id the kernel cannot resolve.
+    // back to a working `notre portals attach`, instead of reporting the operation id the kernel cannot resolve.
     const events = caller.stream(portalsAttach, { link: options.link, ...portInput(options.port) }).pipe(
       Stream.catchIf(
         error => error.code === 'not_found',
         () =>
           Stream.fail(
             failure(
-              'the portals plugin is built in and disabled, so mao portals is not a command',
-              'Enable it: mao plugins enable portals. See what it does: mao plugins info portals.',
+              'the portals plugin is built in and disabled, so notre portals is not a command',
+              'Enable it: notre plugins enable portals. See what it does: notre plugins info portals.',
               'unknown_command',
             ),
           ),
@@ -54,7 +54,7 @@ const attach = (options: { readonly link: string; readonly port: number | undefi
 export const portalsAttachCommand = defineCliCommand({
   args: Schema.Struct({
     link: Schema.String.annotate({
-      description: 'The `mao-portal:…` link the owner installation printed (`mao portals link <id>` there).',
+      description: 'The `notre-portal:…` link the owner installation printed (`notre portals link <id>` there).',
     }),
   }),
   flags: Schema.Struct({

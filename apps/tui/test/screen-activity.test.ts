@@ -12,7 +12,7 @@ import { frameMatching } from './screen-frames.ts'
 
 /**
  * The Activity screen (channel-parity rank 7, the TUI half): one timeline of what happened in this installation, the same
- * `activity.list` read `mao activity` prints. Newest first, `w` and `e` narrow it by level, and Enter on an entry that names
+ * `activity.list` read `notre activity` prints. Newest first, `w` and `e` narrow it by level, and Enter on an entry that names
  * a thread opens that thread. Two kinds have an owner here (a fixture contributing the internal `activity.scan` seam), and
  * the real activity plugin fans out over them, so the screen is proven against the merge it really renders.
  */
@@ -142,7 +142,7 @@ describe('the activity screen', () => {
             title: 'frontend build failed',
             detail: 'tsc exited 2',
             thread: threadId,
-            inspect: 'mao runs show run_01',
+            inspect: 'notre runs show run_01',
           }),
           entry({
             id: 'note:release',
@@ -178,7 +178,7 @@ describe('the activity screen', () => {
         assert.notInclude(errors.text, 'release note is still a draft', 'the warning dropped')
         assert.notInclude(errors.text, 'review requested on #412', 'the info entries dropped')
         assert.include(errors.text, 'tsc exited 2', 'the detail reads in the result')
-        assert.include(errors.text, '→ mao runs show run_01', 'the command that digs in is named')
+        assert.include(errors.text, '→ notre runs show run_01', 'the command that digs in is named')
         const afterErrors = (yield* Ref.get(calls)).filter(call => call.operation === 'activity.list')
         assert.strictEqual(afterErrors.length, beforeErrors + 1, 'one read, no reload')
         assert.deepStrictEqual(afterErrors.at(-1), { operation: 'activity.list', input: { since: '7d', level: 'error' } })

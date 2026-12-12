@@ -16,8 +16,8 @@ const lastKnownGood = 'apps/cli/src/lkg'
 const setup = ['apps/cli/src/commands/setup.ts'] as const
 
 /**
- * The one plugin module `mao setup` names, reviewed: the guided walk itself is the plugin manager's
- * (`@maocode/plugin-manager/cli/setup-walk`), so `mao setup` and `mao plugins add` run one engine instead of two copies
+ * The one plugin module `notre setup` names, reviewed: the guided walk itself is the plugin manager's
+ * (`@maocode/plugin-manager/cli/setup-walk`), so `notre setup` and `notre plugins add` run one engine instead of two copies
  * of the prompts. Everything else a bootstrap file imports stays a library's or a plugin's contract, and this list is
  * where a second one would have to be argued.
  */
@@ -88,7 +88,7 @@ describe('the bootstrap imports no plugin', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it.effect('`mao setup` names a library, a contract or its one reviewed walk module, never a plugin entry', () =>
+  it.effect('`notre setup` names a library, a contract or its one reviewed walk module, never a plugin entry', () =>
     Effect.gen(function* () {
       const root = yield* checkout
       const found = yield* crossings(root, named(root, setup))

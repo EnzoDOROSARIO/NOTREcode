@@ -56,7 +56,7 @@ describe('native DSH ports beside their dsh-compat imports', () => {
         const id = DshNaming.operationIdOf({ packageName: entry.packageName, toolName: tool })
         assert.isFalse(nativeIds.has(id), id)
         assert.isFalse(nativeTools.has(DshNaming.toolNameOf(id)), id)
-        // The generated command group is the id's first segment: `mao dsh-policies …` vs `mao policies …`.
+        // The generated command group is the id's first segment: `notre dsh-policies …` vs `notre policies …`.
         assert.strictEqual(id.split('.')[0], compatPlugin)
       }
       for (const operation of entry.native.operations) assert.isFalse(operation.id.startsWith('dsh-'), operation.id)

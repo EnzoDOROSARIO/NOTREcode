@@ -39,13 +39,13 @@ const remedies: ReadonlyMap<string, string> = new Map(
     // transport lost
     Disconnected: 'the connection dropped; retry when the dot turns green',
     // the page has no token of its own to re-mint: the host command does
-    Unauthenticated: 'the session ended — open a fresh link from `mao web login` on the host',
+    Unauthenticated: 'the session ended — open a fresh link from `notre web login` on the host',
     // an error the browser threw around a call, which is a lost socket in this page's words
     TransportError: 'the connection dropped; retry when the dot turns green',
     // run gone
     RunNotFound: 'send a new message, or ⌘K › Traces to see how it ended',
     // model missing
-    AgentModelMissing: 'no model is connected yet — add an AI account, or run mao setup on the host',
+    AgentModelMissing: 'no model is connected yet — add an AI account, or run notre setup on the host',
     // permission denied
     OperationDenied: 'this install does not allow it; ask the owner to expose it, or ⌘K › Traces to see the refusal',
     // budget exceeded

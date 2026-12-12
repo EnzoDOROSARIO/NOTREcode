@@ -38,7 +38,7 @@ const catalog: CatalogData = {
       version: '0.1.0',
       enabledByDefault: false,
       permissions: ['net', 'fs'],
-      operations: [{ id: 'backlog.list', kind: 'query', description: 'Items.', destructive: false, readOnly: true, commands: ['mao backlog list'] }],
+      operations: [{ id: 'backlog.list', kind: 'query', description: 'Items.', destructive: false, readOnly: true, commands: ['notre backlog list'] }],
       settings: [setting('backlog.enabled'), setting('backlog.reviewMode')],
     },
     {

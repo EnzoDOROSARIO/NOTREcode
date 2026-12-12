@@ -302,7 +302,7 @@ const personOnly = Effect.fn('clients caller check')(function* (options: { reado
     session: options.session,
     reason: 'not-a-person',
     message: `${caller.kind} "${caller.id}" cannot ${options.action} a client of this server`,
-    hint: 'Only a person ends or revokes a connection: ask the user to do it from the Clients panel or with mao clients.',
+    hint: 'Only a person ends or revokes a connection: ask the user to do it from the Clients panel or with notre clients.',
   })
 })
 
@@ -349,7 +349,7 @@ const clientActions = (options: {
           session,
           reason: 'not-connected',
           message: `no open session ${session}`,
-          hint: 'It may have closed already: mao server clients lists the sessions open now.',
+          hint: 'It may have closed already: notre server clients lists the sessions open now.',
         })
       return { registry: options.registry, record }
     })
@@ -420,7 +420,7 @@ const clientActions = (options: {
             session: input.session,
             reason: 'current-browser',
             message: 'this is the browser you are using: revoking its login signs it out',
-            hint: 'Pass self: true (mao clients revoke --self true) to sign this browser out, or revoke it from another one.',
+            hint: 'Pass self: true (notre clients revoke --self true) to sign this browser out, or revoke it from another one.',
           })
       }
       if (input.confirm !== true) return { ...answer, revoked: false }
@@ -430,13 +430,13 @@ const clientActions = (options: {
             session: input.session,
             reason: 'no-devices',
             message: 'devices.revoke is not loaded, so no device can be revoked here',
-            hint: 'Enable the relay plugin (mao plugins enable relay), then revoke again.',
+            hint: 'Enable the relay plugin (notre plugins enable relay), then revoke again.',
           })
         yield* delegated({
           session: input.session,
           operation: 'devices.revoke',
           input: { id: found.target, confirm: true },
-          hint: 'mao devices list shows the paired devices; revoke it there.',
+          hint: 'notre devices list shows the paired devices; revoke it there.',
         })
         return { ...answer, revoked: true }
       }
@@ -445,13 +445,13 @@ const clientActions = (options: {
           session: input.session,
           reason: 'no-logins',
           message: 'web.revoke is not loaded, so no browser login can be revoked here',
-          hint: 'Enable the web-auth plugin (mao plugins enable web-auth), then revoke again.',
+          hint: 'Enable the web-auth plugin (notre plugins enable web-auth), then revoke again.',
         })
       yield* delegated({
         session: input.session,
         operation: 'web.revoke',
         input: { id: found.target, confirm: true },
-        hint: 'mao web sessions lists the browser logins; revoke it there.',
+        hint: 'notre web sessions lists the browser logins; revoke it there.',
       })
       // The login's every socket would be refused on its next call; closing them now makes the revoke visible at once.
       for (const record of open.registry.snapshot()) if (record.login === found.target) open.registry.disconnect(record.id)
@@ -470,7 +470,7 @@ const clientActions = (options: {
           session: '',
           reason: 'not-connected',
           message: 'this call comes from no session this server tracks',
-          hint: 'Rename from the page or the mao that is connected to this server: its clients popover, or mao clients rename <name> --remote-url <address>.',
+          hint: 'Rename from the page or the notre that is connected to this server: its clients popover, or notre clients rename <name> --remote-url <address>.',
         })
       const typed = input.name?.trim() ?? ''
       const name = typed === '' ? null : typed
@@ -534,7 +534,7 @@ const exposures = exposeTools({
       operation: clientsDisconnect.id,
       title: 'Disconnect a client of this server',
       cli: { path: ['clients', 'disconnect'], positional: ['session'], capabilities: [] },
-      render: { _tag: 'Text', lines: ['Disconnected {session}. It may dial again; mao clients revoke {session} keeps a paired device out.'] },
+      render: { _tag: 'Text', lines: ['Disconnected {session}. It may dial again; notre clients revoke {session} keeps a paired device out.'] },
     },
     {
       _tag: 'Tool',
@@ -565,7 +565,7 @@ const exposures = exposeTools({
     {
       _tag: 'Internal',
       operation: serverActivity.id,
-      reason: 'subscription: tools are unary calls; follow it with `mao ops watch server.activity`',
+      reason: 'subscription: tools are unary calls; follow it with `notre ops watch server.activity`',
     },
   ],
 })

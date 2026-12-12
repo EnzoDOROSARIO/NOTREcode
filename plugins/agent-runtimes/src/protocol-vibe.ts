@@ -277,7 +277,7 @@ const vibeArgs = (input: ExternalProtocolArgs) => [
  * the way back when the default is not served to this account.
  */
 const vibeFailureHint =
-  'For sign-in, use Vibe 3.1.5 or newer and run `mao accounts login <account>`. `agent-runtimes.auth` oidc is the built-in default (subscription browser login); an API-key login needs `mao config set agent-runtimes.auth cli`. If Vibe rejected the model, pick another alias with `vibe` /model and set the runtime option { model: "<alias>" }.'
+  'For sign-in, use Vibe 3.1.5 or newer and run `notre accounts login <account>`. `agent-runtimes.auth` oidc is the built-in default (subscription browser login); an API-key login needs `notre config set agent-runtimes.auth cli`. If Vibe rejected the model, pick another alias with `vibe` /model and set the runtime option { model: "<alias>" }.'
 
 // Vibe's OIDC mode resolves the browser session instead of looking in dotenv or the OS keyring for an API key.
 export const vibeSubscriptionEnvironment = { VIBE_CLI_OIDC_ENABLED: '1', MISTRAL_API_KEY: null } as const

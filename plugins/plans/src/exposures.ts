@@ -16,7 +16,7 @@ import {
 
 const planLine = '{id|head:8}\t{state}\t{steps} steps\t{title|firstLine|head:60}[[\t{currentStep}]]'
 
-/** One plan in full: the CLI's `mao plans show`, the TUI header and the palette print the same lines. */
+/** One plan in full: the CLI's `notre plans show`, the TUI header and the palette print the same lines. */
 const detail = (at = '') => [
   `plan {${at}id} · {${at}state} · {${at}steps} steps[[ · step {${at}currentStep}]]`,
   `thread {${at}threadId} · run {${at}runId}`,
@@ -24,10 +24,10 @@ const detail = (at = '') => [
   { each: 'steps', lines: ['  {key}\t{state}\t{rounds} rounds\t{condition._tag}[[\t{title}]]'] },
 ]
 
-const threadArgument = [{ field: 'threadId', env: 'MAO_THREAD_ID' }]
+const threadArgument = [{ field: 'threadId', env: 'NOTRE_THREAD_ID' }]
 
 /**
- * Every plan operation on every channel (agent tool, MCP tool, `mao plans …`, the web palette) from this one
+ * Every plan operation on every channel (agent tool, MCP tool, `notre plans …`, the web palette) from this one
  * declaration. A run that changes the plan prints the plan; `plans.get` prints its steps and their conditions.
  */
 export const planExposures: ReadonlyArray<Exposure> = [
@@ -38,7 +38,7 @@ export const planExposures: ReadonlyArray<Exposure> = [
     render: {
       _tag: 'Text',
       lines: [
-        { when: '{plan|missing:none}', lines: ['no plan on this thread; `mao plans start <thread>` starts one from its todos.'] },
+        { when: '{plan|missing:none}', lines: ['no plan on this thread; `notre plans start <thread>` starts one from its todos.'] },
         { when: '{plan.plan.id}', lines: detail('plan.plan.') },
       ],
     },
@@ -47,7 +47,10 @@ export const planExposures: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: plansList.id,
     cli: { capabilities: [], flags: { threadId: 'thread' } },
-    render: { _tag: 'Text', lines: [{ each: '', lines: [planLine], empty: 'no plans yet; `mao plans start {@input.threadId|default:<thread>}` starts one.' }] },
+    render: {
+      _tag: 'Text',
+      lines: [{ each: '', lines: [planLine], empty: 'no plans yet; `notre plans start {@input.threadId|default:<thread>}` starts one.' }],
+    },
   },
   {
     _tag: 'Tool',
@@ -64,7 +67,7 @@ export const planExposures: ReadonlyArray<Exposure> = [
       lines: [
         'draft · {title} · {steps|count} steps',
         { each: 'steps', lines: ['  {key}\t{condition._tag}[[\t{title}]]'] },
-        'start it with: mao plans start, passing this draft as the plan',
+        'start it with: notre plans start, passing this draft as the plan',
       ],
     },
   },

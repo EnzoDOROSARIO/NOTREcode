@@ -414,7 +414,7 @@ describe('accounts on a remote host', () => {
         // loaded the read names the server that hosts the fleet instead of answering.
         const quota = yield* Effect.flip(kernel.invoke(accountsQuota, { account: 'claude-r' }))
         assert.strictEqual(quota._tag, 'AccountCliFailure')
-        assert.match(quota.hint ?? '', /--remote.*mao serve/)
+        assert.match(quota.hint ?? '', /--remote.*notre serve/)
         const login = yield* kernel.invoke(accountsLogin, { account: 'claude-r' })
         assert.match(login.instructions, /on worker worker-1/)
         assert.strictEqual((yield* Effect.flip(kernel.invoke(accountsLogin, { account: 'claude-r', mode: 'interactive' })))._tag, 'InvalidAccount')
@@ -455,7 +455,7 @@ describe('accounts on a remote host', () => {
         const { kernel } = yield* kernelWithFakes()
         const failure = yield* Effect.flip(kernel.invoke(accountsAdd, { id: 'claude-r', kind: 'claude', host: 'worker-1', profileDir: '/srv/p/claude-r' }))
         assert(failure._tag === 'InvalidAccount')
-        assert.match(failure.hint, /--remote.*mao serve/)
+        assert.match(failure.hint, /--remote.*notre serve/)
       }),
     spawns,
   )

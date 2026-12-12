@@ -63,7 +63,7 @@ export const OperationMeta = Schema.Struct({
   kind: Schema.Literals(['query', 'mutation', 'stream', 'subscription']),
   description: Schema.optionalKey(Schema.String),
   version: Schema.optionalKey(Schema.String),
-  /** JSON Schema of the real input and output, so tools.list, MCP and generated `mao` flags describe the operation. */
+  /** JSON Schema of the real input and output, so tools.list, MCP and generated `notre` flags describe the operation. */
   inputSchema: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
   outputSchema: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
 })

@@ -15,7 +15,7 @@ One thread and everything it holds moves off a machine and back, with no push, n
 | dirty   | A dirty JJ change (edited file, untracked file) leaves with its **change id** and comes back with the same one.                              |
 | collide | A case-sensitive source with `Collision.md` **and** `collision.md` is refused by a case-insensitive target, and the source keeps both files. |
 | busy    | `Busy`, set from a second device, makes the target ineligible; clearing it makes it eligible again.                                          |
-| move    | `mao fleet drain <from> --to <to> --confirm --request-id … --json` commits, and the status agrees with it.                                   |
+| move    | `notre fleet drain <from> --to <to> --confirm --request-id … --json` commits, and the status agrees with it.                                 |
 | gates   | The bytes, the file count, the move duration and the checkpoint age of each direction are recorded.                                          |
 | stop    | A finish-only drain ends with nothing outstanding and leaves no live process on the machine it emptied.                                      |
 

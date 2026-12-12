@@ -4,9 +4,9 @@ import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { runCliIn, runMainIn, scratch, type Scratch } from './harness.ts'
 
 /**
- * QA 2026-11-28, M4: `mao hello greet Ada` on a disabled plugin answered `unknown command "hello"` with a line about
+ * QA 2026-11-28, M4: `notre hello greet Ada` on a disabled plugin answered `unknown command "hello"` with a line about
  * plugin commands in general, and a plugin whose file failed to load answered `hello.greet: UnknownOperation` with
- * `Run mao ops`. Neither named the plugin, and neither said how to get it back.
+ * `Run notre ops`. Neither named the plugin, and neither said how to get it back.
  */
 
 const manifest = {
@@ -45,7 +45,7 @@ export default definePlugin({
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
 
-const mao = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+const notre = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
 /** A plugin source directory inside this package, so its imports resolve the way an installed one's do. */
 const writeSource = (source: string, overrides: Readonly<Record<string, string>> = {}) =>
@@ -67,15 +67,15 @@ describe('a plugin command whose plugin is not serving', () => {
         const path = yield* Path.Path
         const source = path.join(dirs.root, 'greeter-source')
         yield* writeSource(source)
-        const installed = yield* mao(dirs, ['plugins', 'install', source, '--disabled', '--grant', 'trusted', '--yes'])
+        const installed = yield* notre(dirs, ['plugins', 'install', source, '--disabled', '--grant', 'trusted', '--yes'])
         assert.isTrue(installed.success, installed.output)
 
-        const refused = yield* mao(dirs, ['greeter', 'greet', 'Ada'])
+        const refused = yield* notre(dirs, ['greeter', 'greet', 'Ada'])
         assert.isFalse(refused.success, refused.output)
         assert.strictEqual(refused.exitCode, 2, 'a usage failure, as every unknown command is')
         assert.include(refused.failure?.message ?? '', 'greeter plugin is disabled')
-        assert.include(refused.failure?.hint ?? '', 'mao plugins enable greeter')
-        assert.include(refused.failure?.hint ?? '', 'mao plugins update greeter', 'and how to reinstall it when enabling does not help')
+        assert.include(refused.failure?.hint ?? '', 'notre plugins enable greeter')
+        assert.include(refused.failure?.hint ?? '', 'notre plugins update greeter', 'and how to reinstall it when enabling does not help')
         assert.notInclude(refused.failure?.message ?? '', 'Unexpected positional arguments')
       }),
     120_000,
@@ -89,7 +89,7 @@ describe('a plugin command whose plugin is not serving', () => {
         const path = yield* Path.Path
         const source = path.join(dirs.root, 'greeter-source')
         yield* writeSource(source)
-        const installed = yield* mao(dirs, ['plugins', 'install', source, '--grant', 'trusted', '--yes'])
+        const installed = yield* notre(dirs, ['plugins', 'install', source, '--grant', 'trusted', '--yes'])
         assert.isTrue(installed.success, installed.output)
 
         // The installed entry throws on import: the next generation cannot serve greeter.greet, and the command table
@@ -97,11 +97,11 @@ describe('a plugin command whose plugin is not serving', () => {
         const fs = yield* FileSystem.FileSystem
         yield* fs.writeFileString(path.join(dirs.home, 'plugins', 'greeter', 'greeter.plugin.ts'), 'throw new Error("broken on purpose")\n')
 
-        const refused = yield* mao(dirs, ['greeter', 'greet', 'Ada'])
+        const refused = yield* notre(dirs, ['greeter', 'greet', 'Ada'])
         assert.isFalse(refused.success, refused.output)
         assert.include(refused.failure?.message ?? '', 'greeter.greet: UnknownOperation')
-        assert.include(refused.failure?.hint ?? '', 'mao plugins history')
-        assert.include(refused.failure?.hint ?? '', 'mao plugins update greeter')
+        assert.include(refused.failure?.hint ?? '', 'notre plugins history')
+        assert.include(refused.failure?.hint ?? '', 'notre plugins update greeter')
       }),
     120_000,
   )
@@ -119,24 +119,24 @@ describe('a built-in plugin that is off', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const disabled = yield* mao(dirs, ['plugins', 'disable', 'ai-accounts'])
+        const disabled = yield* notre(dirs, ['plugins', 'disable', 'ai-accounts'])
         assert.isTrue(disabled.success, disabled.output)
 
         // `accounts` is not a plugin id: `ai-accounts` is. The word is the group its operations are exposed under.
-        const refused = yield* mao(dirs, ['accounts', 'list'])
+        const refused = yield* notre(dirs, ['accounts', 'list'])
         assert.isFalse(refused.success, refused.output)
         assert.strictEqual(refused.exitCode, 2, 'a usage failure, as every unknown command is')
         assert.strictEqual(refused.failure?.code, 'unknown_command')
         assert.include(refused.failure?.message ?? '', 'the ai-accounts plugin is built in and disabled')
-        assert.include(refused.failure?.message ?? '', 'mao accounts list is not a command')
-        assert.include(refused.failure?.hint ?? '', 'mao plugins enable ai-accounts')
+        assert.include(refused.failure?.message ?? '', 'notre accounts list is not a command')
+        assert.include(refused.failure?.hint ?? '', 'notre plugins enable ai-accounts')
         assert.notInclude(refused.failure?.message ?? '', 'Did you mean', 'a command a person turned off is not a typo')
       }),
     120_000,
   )
 
   live(
-    'a group whose plugin ships off names it, and `mao help <group>` answers the same way (M4)',
+    'a group whose plugin ships off names it, and `notre help <group>` answers the same way (M4)',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -145,13 +145,13 @@ describe('a built-in plugin that is off', () => {
           ['traces', 'list'],
           ['help', 'traces'],
         ]) {
-          const refused = yield* mao(dirs, args)
+          const refused = yield* notre(dirs, args)
           assert.isFalse(refused.success, refused.output)
-          assert.strictEqual(refused.exitCode, 2, `mao ${args.join(' ')} is a usage failure`)
+          assert.strictEqual(refused.exitCode, 2, `notre ${args.join(' ')} is a usage failure`)
           assert.strictEqual(refused.failure?.code, 'unknown_command')
           assert.include(refused.failure?.message ?? '', 'the tracing plugin is built in and disabled')
-          assert.include(refused.failure?.message ?? '', 'mao traces is not a command')
-          assert.include(refused.failure?.hint ?? '', 'mao plugins enable tracing')
+          assert.include(refused.failure?.message ?? '', 'notre traces is not a command')
+          assert.include(refused.failure?.hint ?? '', 'notre plugins enable tracing')
           assert.notInclude(refused.stderr, 'USAGE', 'the root help is not an answer about a group')
         }
       }),
@@ -164,17 +164,17 @@ describe('a built-in plugin that is off', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         // `code` is code-intel's group and stays a real command; `code.run` is codemode's, off by default.
-        const served = yield* mao(dirs, ['code', '--help'])
+        const served = yield* notre(dirs, ['code', '--help'])
         assert.isTrue(served.success, served.output)
-        assert.include(served.stdout, 'mao code', 'the group another plugin serves keeps its help')
+        assert.include(served.stdout, 'notre code', 'the group another plugin serves keeps its help')
 
-        const refused = yield* mao(dirs, ['code', 'run', '--json', '{"source":"1+1"}'])
+        const refused = yield* notre(dirs, ['code', 'run', '--json', '{"source":"1+1"}'])
         assert.isFalse(refused.success, refused.output)
         assert.strictEqual(refused.exitCode, 2, 'a usage failure, as every unknown command is')
         assert.strictEqual(refused.failure?.code, 'unknown_command')
         assert.include(refused.failure?.message ?? '', 'the codemode plugin is built in and disabled')
-        assert.include(refused.failure?.message ?? '', 'mao code run is not a command')
-        assert.include(refused.failure?.hint ?? '', 'mao plugins enable codemode')
+        assert.include(refused.failure?.message ?? '', 'notre code run is not a command')
+        assert.include(refused.failure?.hint ?? '', 'notre plugins enable codemode')
         assert.notInclude(refused.failure?.message ?? '', 'Unknown subcommand')
       }),
     120_000,
@@ -185,19 +185,19 @@ describe('a built-in plugin that is off', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        // `mao drop`, `mao drop list`, `mao drop targets` and `mao drop send <target>` are hand-written commands in
+        // `notre drop`, `notre drop list`, `notre drop targets` and `notre drop send <target>` are hand-written commands in
         // `cli.ts` whose handlers call `drop.*`: the table lists them whatever this installation enabled, so the guard
         // answered nothing and the boot reported `drop.list: UnknownOperation — drop.list is not registered in this
-        // generation`. A misspelt verb below the group (`mao drop lsit`) stays the parser's, which names the verb meant.
+        // generation`. A misspelt verb below the group (`notre drop lsit`) stays the parser's, which names the verb meant.
         for (const args of [['drop'], ['drop', 'list'], ['drop', 'targets'], ['drop', 'send', 'someone']]) {
-          const refused = yield* mao(dirs, args)
+          const refused = yield* notre(dirs, args)
           assert.isFalse(refused.success, refused.output)
-          assert.strictEqual(refused.exitCode, 2, `mao ${args.join(' ')} is a usage failure, as every off plugin's is`)
+          assert.strictEqual(refused.exitCode, 2, `notre ${args.join(' ')} is a usage failure, as every off plugin's is`)
           assert.strictEqual(refused.failure?.code, 'unknown_command')
           assert.include(refused.failure?.message ?? '', 'the drop plugin is built in and disabled')
-          assert.include(refused.failure?.message ?? '', 'mao drop is not a command')
-          assert.include(refused.failure?.hint ?? '', 'mao plugins enable drop')
-          assert.include(refused.failure?.hint ?? '', 'mao plugins info drop')
+          assert.include(refused.failure?.message ?? '', 'notre drop is not a command')
+          assert.include(refused.failure?.hint ?? '', 'notre plugins enable drop')
+          assert.include(refused.failure?.hint ?? '', 'notre plugins info drop')
           assert.notInclude(refused.failure?.message ?? '', 'UnknownOperation', 'the kernel kind is not a person’s answer')
           assert.notInclude(refused.failure?.message ?? '', 'generation')
         }
@@ -216,11 +216,11 @@ describe('a built-in plugin that is off', () => {
         assert.strictEqual(envelope.ok, false)
         assert.strictEqual(envelope.error.code, 'unknown_command')
         assert.include(envelope.error.message, 'the drop plugin is built in and disabled')
-        assert.include(envelope.error.hint, 'mao plugins enable drop')
+        assert.include(envelope.error.hint, 'notre plugins enable drop')
 
-        // A command the plugin's own package contributes keeps its own answer (`mao budgets` explains how to define one).
-        const budgets = yield* mao(dirs, ['budgets'])
-        assert.include(budgets.failure?.hint ?? '', 'mao budgets set')
+        // A command the plugin's own package contributes keeps its own answer (`notre budgets` explains how to define one).
+        const budgets = yield* notre(dirs, ['budgets'])
+        assert.include(budgets.failure?.hint ?? '', 'notre budgets set')
       }),
     120_000,
   )
@@ -230,14 +230,14 @@ describe('a built-in plugin that is off', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const refused = yield* mao(dirs, ['ops', 'describe', 'code.run'])
+        const refused = yield* notre(dirs, ['ops', 'describe', 'code.run'])
         assert.isFalse(refused.success, refused.output)
         assert.strictEqual(refused.exitCode, 4, 'a missing operation, as every unknown target is')
         assert.strictEqual(refused.failure?.code, 'not_found')
         const said = `${refused.failure?.message ?? ''}\n${refused.failure?.hint ?? ''}`
         assert.include(said, 'codemode')
-        assert.include(said, 'mao plugins enable codemode')
-        assert.include(said, 'mao ops list', 'and where to read the operations this installation does provide')
+        assert.include(said, 'notre plugins enable codemode')
+        assert.include(said, 'notre ops list', 'and where to read the operations this installation does provide')
       }),
     120_000,
   )
@@ -248,12 +248,12 @@ describe('a built-in plugin that is off', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         // `layout` is a declared group summary with no operation behind it: no plugin owns the word, so no plugin is named.
-        const refused = yield* mao(dirs, ['layout'])
+        const refused = yield* notre(dirs, ['layout'])
         assert.isFalse(refused.success, refused.output)
         assert.strictEqual(refused.exitCode, 2)
         assert.include(refused.failure?.message ?? '', 'nothing in this build serves the layout group')
-        assert.include(refused.failure?.hint ?? '', 'mao --help --all')
-        assert.notInclude(refused.failure?.hint ?? '', 'mao plugins enable', 'no plugin claims the word, so none is named')
+        assert.include(refused.failure?.hint ?? '', 'notre --help --all')
+        assert.notInclude(refused.failure?.hint ?? '', 'notre plugins enable', 'no plugin claims the word, so none is named')
         assert.notInclude(refused.stderr, 'USAGE', 'the root help is not an answer about a group')
       }),
     120_000,
@@ -264,11 +264,11 @@ describe('a built-in plugin that is off', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const typo = yield* mao(dirs, ['thraeds'])
+        const typo = yield* notre(dirs, ['thraeds'])
         assert.isFalse(typo.success, typo.output)
         assert.strictEqual(typo.exitCode, 2)
         assert.include(typo.failure?.hint ?? '', 'Did you mean threads?')
-        const grouped = yield* mao(dirs, ['runs', 'inspect', 'x'])
+        const grouped = yield* notre(dirs, ['runs', 'inspect', 'x'])
         assert.isFalse(grouped.success, grouped.output)
         assert.include(
           `${grouped.failure?.message ?? ''} ${grouped.failure?.hint ?? ''}`,
@@ -292,13 +292,13 @@ describe('a built-in plugin that is off', () => {
         const path = yield* Path.Path
         const source = path.join(dirs.root, 'greeter-source')
         yield* writeSource(source)
-        const installed = yield* mao(dirs, ['plugins', 'install', source, '--grant', 'trusted', '--yes'])
+        const installed = yield* notre(dirs, ['plugins', 'install', source, '--grant', 'trusted', '--yes'])
         assert.isTrue(installed.success, installed.output)
 
         const fs = yield* FileSystem.FileSystem
         yield* fs.writeFileString(path.join(dirs.home, 'plugins', 'greeter', 'greeter.plugin.ts'), 'throw new Error("broken on purpose")\n')
 
-        const listed = yield* mao(dirs, ['plugins', 'list', 'greeter'])
+        const listed = yield* notre(dirs, ['plugins', 'list', 'greeter'])
         assert.isTrue(listed.success, listed.output)
         assert.include(listed.output, 'greeter is enabled but not serving', 'the row already said it is configured on')
         assert.include(listed.output, '1 of 1 enabled', 'a configured-on plugin is enabled even when its file does not load')

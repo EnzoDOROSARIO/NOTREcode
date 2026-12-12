@@ -1,24 +1,24 @@
-$ mao config set plugins.builtin.inbox.config.webPush.vapidKey secret:VAPID
+$ notre config set plugins.builtin.inbox.config.webPush.vapidKey secret:VAPID
 error: no setting is named plugins.builtin.inbox.config.webPush.vapidKey
-hint: Did you mean plugins.load? `mao config search plugins.load` shows it with its value and where that comes from.
+hint: Did you mean plugins.load? `notre config search plugins.load` shows it with its value and where that comes from.
 [exit 1]
 
-$ mao config set plugins.builtin.inbox.config.webPush.subject secret:DEMO_ANTHROPIC
+$ notre config set plugins.builtin.inbox.config.webPush.subject secret:DEMO_ANTHROPIC
 error: no setting is named plugins.builtin.inbox.config.webPush.subject
-hint: Did you mean plugins.load? `mao config search plugins.load` shows it with its value and where that comes from.
+hint: Did you mean plugins.load? `notre config search plugins.load` shows it with its value and where that comes from.
 [exit 1]
 
-$ mao secrets
+$ notre secrets
 WEB_DEV_TOKEN           missing  NOTRECODE_SECRET_WEB_DEV_TOKEN
   installation: server.tokens[0].token
 [exit 0]
 
-$ mao config set secrets.DEMO_VAR DEMO_VAR
+$ notre config set secrets.DEMO_VAR DEMO_VAR
 error: no setting is named secrets.DEMO_VAR
-hint: Did you mean secrets.enabled? `mao config search secrets.enabled` shows it with its value and where that comes from.
+hint: Did you mean secrets.enabled? `notre config search secrets.enabled` shows it with its value and where that comes from.
 [exit 1]
 
-$ mao secrets
+$ notre secrets
 WEB_DEV_TOKEN           missing  NOTRECODE_SECRET_WEB_DEV_TOKEN
   installation: server.tokens[0].token
 [exit 0]

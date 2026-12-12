@@ -4,7 +4,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { openSession, platform, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
- * The replay page a person opens: `?replay=<a served .maoreplay>` draws the recorded turn in the real thread view, with
+ * The replay page a person opens: `?replay=<a served .notrereplay>` draws the recorded turn in the real thread view, with
  * play/pause, step, seek and speed, and a banner that says it is a replay. The archive sits beside the app
  * (`test/fixtures/replay/`, served by the dev server as a plain file), and the same page takes one from the file picker,
  * which is how a replay attached to a bug report is opened.
@@ -21,7 +21,7 @@ const viewports: ReadonlyArray<Viewport> = [
 ]
 
 /** The archive as the dev server serves it: the app's own origin, one plain file. */
-const servedPath = '/test/fixtures/replay/thread-turn.maoreplay'
+const servedPath = '/test/fixtures/replay/thread-turn.notrereplay'
 
 /** The recording's own waypoints: the draft, the submit, and the boundary after the last record. */
 const draft = '1/3 · UpdatedDraft'
@@ -45,7 +45,7 @@ const step = (page: Page, control: string, expected: string) =>
     yield* seePosition(page, expected)
   })
 
-const fixturePath = Effect.map(Path.Path, path => path.join(import.meta.dirname, 'fixtures', 'replay', 'thread-turn.maoreplay'))
+const fixturePath = Effect.map(Path.Path, path => path.join(import.meta.dirname, 'fixtures', 'replay', 'thread-turn.notrereplay'))
 
 /** The archive's own bytes, what the page copies: read once, compared against the clipboard. */
 const servedArchive = Effect.gen(function* () {
@@ -110,7 +110,7 @@ describe('web: replay page', () => {
           yield* seeVisible(page, '#replay-file')
           yield* Effect.promise(() => page.locator('#replay-file').setInputFiles(file))
           yield* seeVisible(page, '#replay-banner')
-          assert.strictEqual(yield* banner(page), 'Replay | thread-turn.maoreplay · t1 · offline, not live')
+          assert.strictEqual(yield* banner(page), 'Replay | thread-turn.notrereplay · t1 · offline, not live')
           yield* Effect.promise(() => page.locator('#replay-thread', { hasText: 'Hello there' }).first().waitFor({ state: 'visible', timeout: 5_000 }))
           yield* seePosition(page, draft)
           yield* Effect.promise(() => page.close())

@@ -5,10 +5,10 @@ import { Commands } from '../command.ts'
 
 /**
  * `plans/17-verification-debt.md` AS1: the release workflow publishes four binaries, and only the runner's own asset
- * (`mao-linux-x64`) was ever executed: the checksums prove the bytes, they never prove that an arm64 Linux or an x64
+ * (`notre-linux-x64`) was ever executed: the checksums prove the bytes, they never prove that an arm64 Linux or an x64
  * macOS binary starts. Bun cross-compiles every target on one host (it downloads the target's runtime), so this check
  * builds the two assets a Mac can execute — `linux-arm64` under `qemu-aarch64`, `darwin-x64` under Rosetta (`arch
- * -x86_64`) — and reads each one's `mao --version`, the same smoke the workflow runs on the one asset it can run.
+ * -x86_64`) — and reads each one's `notre --version`, the same smoke the workflow runs on the one asset it can run.
  *
  * The version it must print is the one the binary embeds (`apps/cli/src/version.ts`), so a stale or mislabelled asset is
  * caught here and not by a user who downloaded it.
@@ -40,9 +40,9 @@ export class ReleaseBinaries {
     return /export const version = '([^']+)'/u.exec(source)?.[1]
   }
 
-  /** The version a `--version` answer names, bare (`mao 0.0.2`) or stamped (`mao 0.0.2 (source 2721c4a4f1b9)`). */
+  /** The version a `--version` answer names, bare (`notre 0.0.2`) or stamped (`notre 0.0.2 (source 2721c4a4f1b9)`). */
   static printedVersion(printed: string): string | undefined {
-    return /^mao (\S+)/u.exec(printed.trim())?.[1]
+    return /^notre (\S+)/u.exec(printed.trim())?.[1]
   }
 
   /** Whether this asset starts and prints the version it was built with; `line` names both when it does not. */
@@ -101,7 +101,7 @@ export const foreignBinaries: Check = {
 
       const verdicts: Array<BinaryVerdict> = []
       for (const entry of foreignTargets) {
-        const binary = path.join(out, `mao-${entry.target}`)
+        const binary = path.join(out, `notre-${entry.target}`)
         const launcher = entry.launcher.split(' ')
         const ran = yield* Commands.run({
           command: launcher[0] ?? entry.launcher,
@@ -112,7 +112,7 @@ export const foreignBinaries: Check = {
           timeoutMs: 120_000,
         })
         yield* Checks.requireThat(ran.exitCode === 0, `${entry.launcher} ${binary} --version exited ${ran.exitCode}`, Checks.tail(ran.stdout, ran.stderr))
-        const verdict = ReleaseBinaries.judge({ binary: `mao-${entry.target}`, expected, printed: ran.stdout })
+        const verdict = ReleaseBinaries.judge({ binary: `notre-${entry.target}`, expected, printed: ran.stdout })
         yield* Checks.requireThat(verdict.ok, verdict.line, Checks.tail(ran.stdout, ran.stderr))
         verdicts.push(verdict)
       }

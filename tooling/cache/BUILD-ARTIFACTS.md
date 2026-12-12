@@ -7,7 +7,7 @@ would have written.
 
 ```sh
 node tooling/cache/build-bundle.ts web --out-dir /tmp/web-build   # the UI, from the same builder `node apps/cli/build.ts` embeds
-node tooling/cache/build-bundle.ts cli --out-dir /tmp/cli-build   # mao.mjs + isolation/ + the embedded web, setup and plugin UI
+node tooling/cache/build-bundle.ts cli --out-dir /tmp/cli-build   # notre.mjs + isolation/ + the embedded web, setup and plugin UI
 ```
 
 `--out-dir` must not exist yet: a restore renames a complete directory into place, so half a bundle is never visible.
@@ -97,7 +97,7 @@ Cold (build and publish) and warm (verify, download, rename; no builder) on **vi
 
 The `cli` lane's cold run includes the web build it embeds. Every file hash matched, including `chunks/` and
 `isolation/`, and the restored `.source-commit` is the original `2cb894e3c4cc9ea6c4dcf18dc990e78f2542d5bc`. The restored
-bundle answers `--version` with its original build stamp (`mao 0.0.2 (source 2cb894e3c4cc)`) and, booted once on
+bundle answers `--version` with its original build stamp (`notre 0.0.2 (source 2cb894e3c4cc)`) and, booted once on
 `serve --port 0`, answers `GET /` with `200` and its embedded page (4322 B) — a cached build is never re-stamped or
 promoted as newly built.
 

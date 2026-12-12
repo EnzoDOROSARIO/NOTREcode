@@ -2,7 +2,7 @@
 
 A plan is an ordered list of steps, each an instruction plus the win condition that makes it done (gap from
 `plans/32-plans-as-steps.md`). It runs as one durable `plan.run`, so it survives a restart, waits for a person or an
-event without a process holding the thread, and journals every round. On every channel: agent tool, MCP, `mao plans …`
+event without a process holding the thread, and journals every round. On every channel: agent tool, MCP, `notre plans …`
 and the web palette, from one declaration (`exposures.ts`).
 
 A goal (`@maocode/goals`) stays its own plugin: it is the loop with prose as its stop rule, a plan is the loop with a
@@ -49,11 +49,11 @@ Three plans to copy and adapt live in [examples/](examples/): a dependency upgra
 | `plans.previewOrders` | query        | A batch of 1–32 executor orders as inspectable data: refuses ownership that is not exact and disjoint, answers the canonical packet, its count and one stable digest. Starts nothing.               |
 
 ```sh
-mao plans start <thread> --steps-from todos
-mao plans show [thread]          # MAO_THREAD_ID inside an agent turn
-mao plans list [--thread <id>] | pause <id> | resume <id> | cancel <id> --reason '…'
-mao plans approve <id> | reject <id> --reason '…' | extend <id> --rounds 5 --justification '…'
-mao plans preview-orders --title 'Batch R12' --landing gr9-12-typed-executor-orders --base <40-hex> --orders '<json>'
+notre plans start <thread> --steps-from todos
+notre plans show [thread]          # NOTRE_THREAD_ID inside an agent turn
+notre plans list [--thread <id>] | pause <id> | resume <id> | cancel <id> --reason '…'
+notre plans approve <id> | reject <id> --reason '…' | extend <id> --rounds 5 --justification '…'
+notre plans preview-orders --title 'Batch R12' --landing gr9-12-typed-executor-orders --base <40-hex> --orders '<json>'
 ```
 
 ## Executor orders are data

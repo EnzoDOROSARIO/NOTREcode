@@ -45,7 +45,7 @@ export const mergeHomes = Effect.fn('accounts merge homes')(function* (input: {
       () =>
         new AccountStoreFailure({
           message: 'the accounts were folded, but their references in runs, threads or config files were not all rewritten',
-          hint: 'Restart maocode: its boot finishes the rewrite (`mao serve restart`); `mao doctor` then shows what is left.',
+          hint: 'Restart maocode: its boot finishes the rewrite (`notre serve restart`); `notre doctor` then shows what is left.',
         }),
     ),
   )
@@ -75,7 +75,7 @@ const homesFinding = (groups: ReadonlyArray<typeof SharedHome.Type>): DoctorFind
         check: 'cli-homes',
         status: 'warn',
         summary: groups.map(group => `${[group.kept, ...group.folded].join(', ')} share the CLI home ${group.profileDir}`).join('; '),
-        hint: '`mao accounts merge-homes` shows which id each home keeps; `mao accounts merge-homes --yes` folds the others into it, runs and threads included.',
+        hint: '`notre accounts merge-homes` shows which id each home keeps; `notre accounts merge-homes --yes` folds the others into it, runs and threads included.',
       }
 
 /** The doctor is another plugin: selected by id, so ai-accounts loads without it. */

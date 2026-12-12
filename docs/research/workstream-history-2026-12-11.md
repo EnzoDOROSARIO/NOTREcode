@@ -14,7 +14,7 @@ plan.
 2. **The board reads the owner's checkout, not main.** `workstream.board` reads the working-copy files of each project
    root (`WorkstreamRepo.workingFiles`, `plugins/workstream/src/plugin.ts`). The live :7340 server's root is
    `~/dev/maocode`, whose `@` is an empty `wip` on top of a day-old revision (`8a6ee224`, 2026-12-11), so even what
-   landed on main does not show until that checkout moves. Evidence: `mao workstream board --json` →
+   landed on main does not show until that checkout moves. Evidence: `notre workstream board --json` →
    `projects[0].root = /Users/astahmer/dev/maocode`, and that checkout's `open-work-2026-12-07.md` has 612 lines against
    639 on `main@origin` `caf01a85`.
 3. **There is no history to show.** Each item's sheet has an Activity section (`plugins/workstream/src/ui/work.ts`
@@ -70,7 +70,7 @@ revision's first line as the reason.
 | H3    | Item sheet Activity merges edit events with threads and commits, Linear rows, old → new, word diff folded                                                                           | `ui/work.ts`                                                              | `work-ui.effect.test.ts`: an item moved twice shows two state rows in time order; captures 1280 and 390                                          |
 | H4    | Board "since you last looked": per-person cursor (last seen trunk commit) in the workstream store, count line, grouped feed with kind and actor filters, `since` in the URL state   | `store.ts` (migration), `ui/work.ts`, `apps/web/src/web/url-state.ts` use | two panels keep their own filters; a cursor moves only on an explicit "mark seen"                                                                |
 | H5    | `workstream.restore { item, at, confirm }`: without `confirm`, the diff it would write; with it, a new revision in a workspace that writes the old line back and a `restored` event | `plugin.ts`, `contracts.ts`                                               | no `confirm` changes no file; with it the work file at `@` holds the old line and history shows `restored`                                       |
-| H6    | `mao workstream history --since <rev                                                                                                                                                | time>` and the recap skill read H1                                        | generated CLI, `.agents/skills/work-recap`                                                                                                       | `obvious:check` row; recorded CLI output |
+| H6    | `notre workstream history --since <rev                                                                                                                                              | time>` and the recap skill read H1                                        | generated CLI, `.agents/skills/work-recap`                                                                                                       | `obvious:check` row; recorded CLI output |
 
 Visual council (`replicate-best` §5) gates H3 and H4 before they land. Open for the owner: whether the cursor is per
 person or per device, and whether H0 should instead make the board read `trunk()` by default (the working copy shows a

@@ -154,13 +154,13 @@ Median, range, and the ratio to the in-process floor of the same box:
 2. **Streaming contributions** (`impl`/`around` of stream and subscription operations) are refused when an isolated plugin loads, with a hint to grant `trusted`; `Kernel.stream` from the child is not carried. `contributeEach` covers only the operations the child knows (Isolation 11).
 3. **Foreign operation definitions.** The child decodes only the operations it knows; a contract with non-JSON types (dates, bigints) owned by another plugin reaches it in encoded form unless the plugin exports it in `contracts`.
 4. **One child per plugin per generation.** A reload of any plugin restarts every isolated child; keeping a child across generations when its shim did not change would remove that cost.
-5. **Isolated plugins defining operations** register them host-side with JSON contracts (`Schema.Json`), so `mao` flags, MCP schemas and the palette see untyped input for them.
+5. **Isolated plugins defining operations** register them host-side with JSON contracts (`Schema.Json`), so `notre` flags, MCP schemas and the palette see untyped input for them.
 
 ## Relation to the CLI's last known good build
 
 This package is the plugin-level fallback: one hot plugin file goes back to its previous version while the process keeps
-running. When the CLI build itself cannot start, nothing here can run; the process-level fallback is `mao lkg` /
-`mao-lkg`, a pinned, health-gated CLI build that uses the same home and therefore the same plugin history. How the two
+running. When the CLI build itself cannot start, nothing here can run; the process-level fallback is `notre lkg` /
+`notre-lkg`, a pinned, health-gated CLI build that uses the same home and therefore the same plugin history. How the two
 compose: [apps/cli/README.md](../../apps/cli/README.md#last-known-good-build).
 
 ## Tests
@@ -178,5 +178,5 @@ compose: [apps/cli/README.md](../../apps/cli/README.md#last-known-good-build).
 5. **Probation passing is not recorded.** An entry is `good` once superseded without condemnation; a separate "survived probation" mark and outcome could be added if a UI needs it.
 6. **History is bounded by `historyLimit`** (default 200 entries; runtime config `plugins.historyLimit`). A commit past it drops the oldest entries except the active one and every entry that refuses content (a condemned version stays refused), then removes the blobs no kept entry references (`test/history-retention.test.ts`). An entry dropped this way can no longer be reverted to.
 
-How each surface (web, TUI, MCP, REPL, `mao serve`, the shared daemon) follows a new generation, and the TUI's code
-swap under `mao tui --hot`: [docs/guide/hot-reload.md](../../docs/guide/hot-reload.md).
+How each surface (web, TUI, MCP, REPL, `notre serve`, the shared daemon) follows a new generation, and the TUI's code
+swap under `notre tui --hot`: [docs/guide/hot-reload.md](../../docs/guide/hot-reload.md).

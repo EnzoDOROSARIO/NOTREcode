@@ -190,7 +190,7 @@ describe('a device widening its own grant', () => {
           // The approval capability it was refused, minted through a link it opens itself.
           const approving = yield* Effect.flip(device.invoke(devicesPair, { expose: ['@default'], approve: true }))
           assert.strictEqual(approving._tag, 'OperationDenied')
-          assert.include(approving._tag === 'OperationDenied' ? approving.reason : '', 'mao devices pair --approve')
+          assert.include(approving._tag === 'OperationDenied' ? approving.reason : '', 'notre devices pair --approve')
           assert.isTrue(approving._tag === 'OperationDenied' && approving.by.endsWith('paired-device'), 'the relay guard refuses it')
 
           // An entry it holds nothing of: `shell.run` is in no group, so the device never had it.
@@ -224,7 +224,7 @@ describe('a device widening its own grant', () => {
             forever._tag === 'Failure' && forever.failure._tag === 'OperationDenied' && forever.failure.by.endsWith('paired-device'),
             'the relay guard refuses a never-expiring child',
           )
-          assert.include(forever._tag === 'Failure' && forever.failure._tag === 'OperationDenied' ? forever.failure.reason : '', 'mao devices pair --expires')
+          assert.include(forever._tag === 'Failure' && forever.failure._tag === 'OperationDenied' ? forever.failure.reason : '', 'notre devices pair --expires')
           const longer = yield* Effect.result(device.invoke(devicesPair, { expose: ['@default'], deviceTtlSeconds: 7_200 }))
           assert.isTrue(longer._tag === 'Failure' && longer.failure._tag === 'OperationDenied', 'a child outliving its parent is refused')
           const offer = yield* Effect.result(device.invoke(pairingOffer, { method: 'link', grant: { expose: ['@default'] } }))
@@ -249,7 +249,7 @@ describe('a device widening its own grant', () => {
           const device = yield* clientOf(yield* pairDevice({ link: yield* pair(['@default', '@admin']), name: 'phone' }))
           const approving = yield* Effect.flip(device.invoke(pairingOffer, { method: 'link', grant: { expose: ['@default'], approve: true } }))
           assert.strictEqual(approving._tag, 'OperationDenied')
-          assert.include(approving._tag === 'OperationDenied' ? approving.reason : '', 'mao devices pair --approve')
+          assert.include(approving._tag === 'OperationDenied' ? approving.reason : '', 'notre devices pair --approve')
           const wider = yield* Effect.flip(device.invoke(pairingOffer, { method: 'link', grant: { expose: ['shell.run'] } }))
           assert.strictEqual(wider._tag, 'OperationDenied')
           const own = yield* device.invoke(pairingOffer, { method: 'link', grant: { expose: ['@default'] } })

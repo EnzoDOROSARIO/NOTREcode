@@ -3,8 +3,8 @@
 import type { AnyOperation } from '@maocode/kernel'
 
 /**
- * One contract module `mao ops` lists, and the import that reads it. The import is the row: V8 compiles a chunk only
- * when a registry command asks for it, so `mao threads list` never reads a plugin contract module it has no use for.
+ * One contract module `notre ops` lists, and the import that reads it. The import is the row: V8 compiles a chunk only
+ * when a registry command asks for it, so `notre threads list` never reads a plugin contract module it has no use for.
  */
 export interface ContractRow {
   /** The plugin package the row reads: one `packages/runtime/distribution.json` ships and `apps/cli` declares. */
@@ -13,14 +13,14 @@ export interface ContractRow {
   readonly operations: () => Promise<ReadonlyArray<AnyOperation>>
 }
 
-/** The `@maocode/web-app/contracts` exports `mao ops` lists one by one, kept off the row that names them. */
+/** The `@maocode/web-app/contracts` exports `notre ops` lists one by one, kept off the row that names them. */
 const webAppContractsValues = (module: typeof import('@maocode/web-app/contracts')): ReadonlyArray<AnyOperation> => [
   module.serversCheck,
   module.serversAdd,
   module.serversSuggest,
 ]
 
-/** The `@maocode/ai-accounts/contracts` exports `mao ops` lists one by one, kept off the row that names them. */
+/** The `@maocode/ai-accounts/contracts` exports `notre ops` lists one by one, kept off the row that names them. */
 const aiAccountsContractsValues = (module: typeof import('@maocode/ai-accounts/contracts')): ReadonlyArray<AnyOperation> => [
   module.accountsList,
   module.accountsAdd,
@@ -36,7 +36,7 @@ const aiAccountsContractsValues = (module: typeof import('@maocode/ai-accounts/c
   module.accountsDeclare,
 ]
 
-/** Every contract module `mao ops` lists; the runtime's own operations are added beside these (`contracts.ts`). */
+/** Every contract module `notre ops` lists; the runtime's own operations are added beside these (`contracts.ts`). */
 export const contractRows: ReadonlyArray<ContractRow> = [
   { package: '@maocode/config', operations: () => import('@maocode/config/contracts').then(module => module.operations) },
   { package: '@maocode/threads', operations: () => import('@maocode/threads/contracts').then(module => module.operations) },

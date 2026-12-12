@@ -113,7 +113,7 @@ const hostsOf = api => {
         const decoded = decodeEnrollment(output)
         return decoded._tag === 'Some'
           ? {
-              command: `mao worker join ${decoded.value.url} --token ${decoded.value.token}`,
+              command: `notre worker join ${decoded.value.url} --token ${decoded.value.token}`,
               expiresAt: Date.now() + decoded.value.expiresInMs,
               now: Date.now(),
             }
@@ -315,10 +315,10 @@ const statusOf = host => {
   return { tone: 'success', label: 'Online' }
 }
 const toneColor = {
-  success: 'var(--mao-color-success, #2f9e44)',
-  accent: 'var(--mao-color-accent)',
-  warning: 'var(--mao-color-warning, #d9480f)',
-  muted: 'var(--mao-color-fg-subtle)',
+  success: 'var(--notre-color-success, #2f9e44)',
+  accent: 'var(--notre-color-accent)',
+  warning: 'var(--notre-color-warning, #d9480f)',
+  muted: 'var(--notre-color-fg-subtle)',
 }
 
 /** What the host is and has, in one line: platform, cores, slots, free disk and memory it last reported. */
@@ -343,7 +343,7 @@ const rootStyle = {
   minWidth: '0',
   margin: '0 auto',
   padding: '24px',
-  color: 'var(--mao-color-fg)',
+  color: 'var(--notre-color-fg)',
   font: 'inherit',
 }
 const headerStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }
@@ -351,9 +351,9 @@ const titleRowStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'center',
 const titleStyle = { margin: '0', fontSize: '20px', fontWeight: '600', lineHeight: '1.3' }
 const countStyle = {
   padding: '2px 6px',
-  borderRadius: 'var(--mao-radius-sm, 3px)',
-  border: '1px solid var(--mao-color-border)',
-  color: 'var(--mao-color-fg-muted)',
+  borderRadius: 'var(--notre-radius-sm, 3px)',
+  border: '1px solid var(--notre-color-border)',
+  color: 'var(--notre-color-fg-muted)',
   fontSize: '12px',
 }
 // An inline style has no media rule: this is 44 px under a 600 px wide viewport (a phone's finger) and the desktop's
@@ -365,10 +365,10 @@ const buttonStyle = primary => ({
   justifyContent: 'center',
   minHeight: touchHeight(32),
   padding: '0 12px',
-  border: primary ? '1px solid transparent' : '1px solid var(--mao-color-border-strong)',
-  borderRadius: 'var(--mao-radius-md, 4px)',
-  background: primary ? 'var(--mao-color-fg)' : 'var(--mao-color-bg-raised)',
-  color: primary ? 'var(--mao-color-bg)' : 'var(--mao-color-fg)',
+  border: primary ? '1px solid transparent' : '1px solid var(--notre-color-border-strong)',
+  borderRadius: 'var(--notre-radius-md, 4px)',
+  background: primary ? 'var(--notre-color-fg)' : 'var(--notre-color-bg-raised)',
+  color: primary ? 'var(--notre-color-bg)' : 'var(--notre-color-fg)',
   font: 'inherit',
   fontSize: '13px',
   fontWeight: '500',
@@ -377,8 +377,8 @@ const buttonStyle = primary => ({
 const dangerButtonStyle = {
   ...buttonStyle(false),
   border: '1px solid transparent',
-  background: 'var(--mao-color-danger, #c92a2a)',
-  color: 'var(--mao-color-bg)',
+  background: 'var(--notre-color-danger, #c92a2a)',
+  color: 'var(--notre-color-bg)',
 }
 const forgetStyle = {
   display: 'flex',
@@ -386,12 +386,12 @@ const forgetStyle = {
   alignItems: 'center',
   gap: '8px',
   padding: '8px 10px',
-  border: '1px solid var(--mao-color-border)',
-  borderRadius: 'var(--mao-radius-md, 4px)',
-  background: 'var(--mao-color-bg)',
+  border: '1px solid var(--notre-color-border)',
+  borderRadius: 'var(--notre-radius-md, 4px)',
+  background: 'var(--notre-color-bg)',
   minWidth: '0',
 }
-const idStyle = { color: 'var(--mao-color-fg-subtle)', fontFamily: 'var(--mao-font-mono, ui-monospace, monospace)', fontSize: '12px' }
+const idStyle = { color: 'var(--notre-color-fg-subtle)', fontFamily: 'var(--notre-font-mono, ui-monospace, monospace)', fontSize: '12px' }
 const listStyle = {
   display: 'flex',
   flexDirection: 'column',
@@ -399,12 +399,12 @@ const listStyle = {
   padding: '0',
   listStyle: 'none',
   minWidth: '0',
-  border: '1px solid var(--mao-color-border)',
-  borderRadius: 'var(--mao-radius-lg, 6px)',
-  background: 'var(--mao-color-bg-raised)',
+  border: '1px solid var(--notre-color-border)',
+  borderRadius: 'var(--notre-radius-lg, 6px)',
+  background: 'var(--notre-color-bg-raised)',
   overflow: 'hidden',
 }
-const itemStyle = first => ({ borderTop: first ? '0' : '1px solid var(--mao-color-border)', minWidth: '0' })
+const itemStyle = first => ({ borderTop: first ? '0' : '1px solid var(--notre-color-border)', minWidth: '0' })
 const rowStyle = {
   display: 'grid',
   gridTemplateColumns: '10px minmax(0, 1fr) auto',
@@ -428,35 +428,35 @@ const nameRowStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', 
 const nameStyle = { fontWeight: '600', overflowWrap: 'anywhere' }
 const badgeStyle = tone => ({
   padding: '0 6px',
-  borderRadius: 'var(--mao-radius-sm, 3px)',
-  border: '1px solid var(--mao-color-border)',
-  color: tone === 'warning' ? toneColor.warning : 'var(--mao-color-fg-muted)',
+  borderRadius: 'var(--notre-radius-sm, 3px)',
+  border: '1px solid var(--notre-color-border)',
+  color: tone === 'warning' ? toneColor.warning : 'var(--notre-color-fg-muted)',
   fontSize: '12px',
   lineHeight: '18px',
   whiteSpace: 'nowrap',
 })
-const metaStyle = { color: 'var(--mao-color-fg-muted)', fontSize: '12px', overflowWrap: 'anywhere' }
-const noteStyle = { color: 'var(--mao-color-fg)', fontSize: '12px', overflowWrap: 'anywhere' }
-const seenStyle = { color: 'var(--mao-color-fg-subtle)', fontSize: '12px', whiteSpace: 'nowrap', marginTop: '2px' }
+const metaStyle = { color: 'var(--notre-color-fg-muted)', fontSize: '12px', overflowWrap: 'anywhere' }
+const noteStyle = { color: 'var(--notre-color-fg)', fontSize: '12px', overflowWrap: 'anywhere' }
+const seenStyle = { color: 'var(--notre-color-fg-subtle)', fontSize: '12px', whiteSpace: 'nowrap', marginTop: '2px' }
 const controlsStyle = { display: 'flex', flexDirection: 'column', gap: '12px', padding: '4px 16px 16px 36px', minWidth: '0' }
 const fieldStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', minWidth: '0' }
-const labelStyle = { minWidth: '72px', color: 'var(--mao-color-fg-muted)', fontSize: '12px', fontWeight: '500' }
+const labelStyle = { minWidth: '72px', color: 'var(--notre-color-fg-muted)', fontSize: '12px', fontWeight: '500' }
 const segmentedStyle = {
   display: 'inline-flex',
   gap: '2px',
   padding: '2px',
-  borderRadius: 'var(--mao-radius-md, 4px)',
-  background: 'var(--mao-color-bg-muted)',
+  borderRadius: 'var(--notre-radius-md, 4px)',
+  background: 'var(--notre-color-bg-muted)',
 }
 const segmentStyle = selected => ({
   minHeight: touchHeight(28),
   minWidth: '44px',
   padding: '0 10px',
   border: '0',
-  borderRadius: 'var(--mao-radius-sm, 3px)',
-  background: selected ? 'var(--mao-color-bg-raised)' : 'transparent',
-  boxShadow: selected ? '0 0 0 1px var(--mao-color-border)' : 'none',
-  color: selected ? 'var(--mao-color-fg)' : 'var(--mao-color-fg-muted)',
+  borderRadius: 'var(--notre-radius-sm, 3px)',
+  background: selected ? 'var(--notre-color-bg-raised)' : 'transparent',
+  boxShadow: selected ? '0 0 0 1px var(--notre-color-border)' : 'none',
+  color: selected ? 'var(--notre-color-fg)' : 'var(--notre-color-fg-muted)',
   font: 'inherit',
   fontSize: '12px',
   fontWeight: '500',
@@ -468,10 +468,10 @@ const noteInputStyle = {
   minWidth: '0',
   height: touchHeight(32),
   padding: '6px 8px',
-  border: '1px solid var(--mao-color-border-strong)',
-  borderRadius: 'var(--mao-radius-md, 4px)',
-  background: 'var(--mao-color-bg)',
-  color: 'var(--mao-color-fg)',
+  border: '1px solid var(--notre-color-border-strong)',
+  borderRadius: 'var(--notre-radius-md, 4px)',
+  background: 'var(--notre-color-bg)',
+  color: 'var(--notre-color-fg)',
   font: 'inherit',
   fontSize: '13px',
 }
@@ -480,17 +480,17 @@ const joinStyle = {
   flexDirection: 'column',
   gap: '8px',
   padding: '12px 16px',
-  border: '1px solid var(--mao-color-border)',
-  borderRadius: 'var(--mao-radius-lg, 6px)',
-  background: 'var(--mao-color-bg-raised)',
+  border: '1px solid var(--notre-color-border)',
+  borderRadius: 'var(--notre-radius-lg, 6px)',
+  background: 'var(--notre-color-bg-raised)',
 }
 const codeBoxStyle = { position: 'relative', minWidth: '0' }
 const codeStyle = {
   margin: '0',
   padding: '8px 40px 8px 10px',
-  borderRadius: 'var(--mao-radius-md, 4px)',
-  background: 'var(--mao-color-bg-muted)',
-  fontFamily: 'var(--mao-font-mono, ui-monospace, monospace)',
+  borderRadius: 'var(--notre-radius-md, 4px)',
+  background: 'var(--notre-color-bg-muted)',
+  fontFamily: 'var(--notre-font-mono, ui-monospace, monospace)',
   fontSize: '12px',
   whiteSpace: 'pre-wrap',
   wordBreak: 'break-all',
@@ -512,9 +512,9 @@ const copyButtonStyle = {
   height: touchHeight(28),
   padding: '0',
   border: '0',
-  borderRadius: 'var(--mao-radius-sm, 3px)',
+  borderRadius: 'var(--notre-radius-sm, 3px)',
   background: 'transparent',
-  color: 'var(--mao-color-fg-muted)',
+  color: 'var(--notre-color-fg-muted)',
   cursor: 'pointer',
 }
 const glyphStyle = icon => ({
@@ -534,22 +534,22 @@ const candidateRowStyle = first => ({
   columnGap: '10px',
   minHeight: '44px',
   padding: '6px 12px',
-  borderTop: first ? '0' : '1px solid var(--mao-color-border)',
+  borderTop: first ? '0' : '1px solid var(--notre-color-border)',
 })
 const noticeStyle = {
   margin: '0',
   padding: '32px 24px',
-  border: '1px dashed var(--mao-color-border-strong)',
-  borderRadius: 'var(--mao-radius-lg, 6px)',
-  color: 'var(--mao-color-fg-muted)',
+  border: '1px dashed var(--notre-color-border-strong)',
+  borderRadius: 'var(--notre-radius-lg, 6px)',
+  color: 'var(--notre-color-fg-muted)',
   textAlign: 'center',
 }
 const errorStyle = {
   margin: '0',
   padding: '10px 12px',
-  borderRadius: 'var(--mao-radius-md, 4px)',
-  background: 'var(--mao-color-danger-subtle)',
-  color: 'var(--mao-color-danger-ink)',
+  borderRadius: 'var(--notre-radius-md, 4px)',
+  background: 'var(--notre-color-danger-subtle)',
+  color: 'var(--notre-color-danger-ink)',
   overflowWrap: 'anywhere',
 }
 
@@ -908,7 +908,7 @@ const effectUi = api => {
                       .attr('data-fleet-join-loopback', '')
                       .style(errorStyle)
                       .children(
-                        `Only this machine can reach ${loopbackHost(state.join.command)}: run mao config set fleet.listen '{"host":"<this machine's tailnet address>","port":0}' here, then add the machine again.`,
+                        `Only this machine can reach ${loopbackHost(state.join.command)}: run notre config set fleet.listen '{"host":"<this machine's tailnet address>","port":0}' here, then add the machine again.`,
                       ),
                   ]),
               h.div.style(fieldStyle).children(

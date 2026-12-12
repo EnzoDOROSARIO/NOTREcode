@@ -139,7 +139,7 @@ const outside = (window: ZoomWindow, share: number) => window.from + share * (wi
 
 export const Scrub = { rail, seek, step, actors, files, zoom, within, outside, shows, noFilter, fit } as const
 
-/** What a person asks of the scrubber: the thread's Replay mode and the `.maoreplay` page each turn these into their own moves. */
+/** What a person asks of the scrubber: the thread's Replay mode and the `.notrereplay` page each turn these into their own moves. */
 export const ScrubberEvents = UiSchema.TaggedEnum({
   Sought: { at: Schema.String },
   Stepped: { by: Schema.Int },

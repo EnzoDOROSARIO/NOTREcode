@@ -61,7 +61,7 @@ const ownerOf = (thread: string) => Effect.map(Effect.service(CurrentInvocation)
 const notFound = (id: string) =>
   new AnnotationNotFound({
     message: `no draft annotation ${id} on this thread`,
-    hint: 'It was sent or deleted already; `mao annotations list <thread>` names the drafts that are left.',
+    hint: 'It was sent or deleted already; `notre annotations list <thread>` names the drafts that are left.',
   })
 
 /**
@@ -97,7 +97,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
         () =>
           new AnnotationThreadUnknown({
             message: `no thread ${request.threadId} to annotate`,
-            hint: 'Check the id: `mao threads list` prints the threads this installation holds.',
+            hint: 'Check the id: `notre threads list` prints the threads this installation holds.',
           }),
       ),
     )
@@ -108,7 +108,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
     if (drafts.length >= maxDrafts)
       return yield* new AnnotationLimit({
         message: `this thread already holds ${String(maxDrafts)} draft annotations`,
-        hint: 'Send the message that carries them, or delete some with `mao annotations remove <thread> --id <id> --confirm`.',
+        hint: 'Send the message that carries them, or delete some with `notre annotations remove <thread> --id <id> --confirm`.',
       })
     // Strictly after the newest draft, so two added in one millisecond keep the order they were made in.
     const createdAt = Math.max(yield* Clock.currentTimeMillis, (drafts.at(-1)?.createdAt ?? 0) + 1)
@@ -229,7 +229,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
   const unknownThread = (thread: string) =>
     new AnnotationThreadUnknown({
       message: `no thread ${thread} to send the annotations to`,
-      hint: 'Check the id: `mao threads list` prints the threads this installation holds, or send with `--to new`.',
+      hint: 'Check the id: `notre threads list` prints the threads this installation holds, or send with `--to new`.',
     })
 
   /**
@@ -243,7 +243,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
     if (drafts.length === 0)
       return yield* new AnnotationNotFound({
         message: 'no draft annotations on this thread to send',
-        hint: 'Comment on lines in the Files panel or select a passage of the thread first; `mao annotations list <thread>` names the drafts.',
+        hint: 'Comment on lines in the Files panel or select a passage of the thread first; `notre annotations list <thread>` names the drafts.',
       })
     const kernel = yield* Kernel
     const source = yield* kernel.invoke(threadsGet, { thread: request.threadId }).pipe(Effect.mapError(() => unknownThread(request.threadId)))

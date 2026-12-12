@@ -4,7 +4,7 @@ import { SetupScreens } from '../src/web/views/setup-screens.ts'
 
 /**
  * The full-page setup flow's screens as data: one decision per screen (Raycast's and Linear's first run), each screen
- * one or a few `onboarding.status` steps, so the page walks the steps `mao setup` walks.
+ * one or a few `onboarding.status` steps, so the page walks the steps `notre setup` walks.
  */
 
 const step = (over: Partial<OnboardingStepStatus> & Pick<OnboardingStepStatus, 'plugin' | 'id'>): OnboardingStepStatus => ({
@@ -65,7 +65,7 @@ describe('setup screens', () => {
     assert.strictEqual(SetupScreens.status(byId('budgets/cap')!), 'skipped')
     assert.strictEqual(SetupScreens.status(byId('theme')!), 'none')
     assert.strictEqual(SetupScreens.index(screens, 'nope'), 0)
-    // A place `mao setup` saved names a step: the page opens the screen that asks it (owner round 37, resumable setup).
+    // A place `notre setup` saved names a step: the page opens the screen that asks it (owner round 37, resumable setup).
     assert.strictEqual(screens[SetupScreens.index(screens, 'harness/model-source')]?.id, 'accounts')
     assert.strictEqual(screens[SetupScreens.index(screens, 'harness/first-thread')]?.id, 'thread')
   })

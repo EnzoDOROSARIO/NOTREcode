@@ -6,8 +6,8 @@ import { ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Option, Path, Ref, Schedule, Schema, Stream } from 'effect'
 
 /**
- * The persistent coordinator lane, proved without a service manager: a coordinator (`mao serve`) and a worker
- * (`mao worker join`) as real OS processes on disposable homes, and the two claims the systemd unit and the launchd agent
+ * The persistent coordinator lane, proved without a service manager: a coordinator (`notre serve`) and a worker
+ * (`notre worker join`) as real OS processes on disposable homes, and the two claims the systemd unit and the launchd agent
  * rest on ([docs/guide/fleet-coordinator-service.md](../../../docs/guide/fleet-coordinator-service.md)).
  *
  * 1. **A restart preserves the attempt.** One submitted landing is one queue row with one attempt. The coordinator is
@@ -38,7 +38,7 @@ const identity = {
 /** The CLI entry this worktree runs, so the coordinator and the worker are the binary a service file would exec. */
 const cliMain = (path: Path.Path) => path.join(import.meta.dirname, '..', 'src', 'main.ts')
 
-/** Where `mao worker join` keeps the credential a reboot rejoins with: `NOTRECODE_HOME/workers/<id>` (`homeFor`). */
+/** Where `notre worker join` keeps the credential a reboot rejoins with: `NOTRECODE_HOME/workers/<id>` (`homeFor`). */
 const joinCredentialOf = (path: Path.Path, home: string) => path.join(home, 'workers', 'w1', 'join-credential.json')
 
 /**
@@ -80,7 +80,7 @@ const startProcess = (input: { readonly args: ReadonlyArray<string>; readonly en
     }
   })
 
-/** One `mao` command run to completion as its own process: the submitting terminal, and every read this test makes. */
+/** One `notre` command run to completion as its own process: the submitting terminal, and every read this test makes. */
 const runCli = (input: { readonly home: string; readonly project: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
@@ -167,18 +167,18 @@ const decodeEntries = Schema.decodeUnknownOption(Schema.Array(entryRow))
 const Enrollment = Schema.Struct({ url: Schema.String, token: Schema.String })
 const decodeEnrollment = Schema.decodeUnknownOption(Enrollment)
 
-/** The enrollment one `mao fleet enroll --json` answered, refusing anything else rather than guessing. */
+/** The enrollment one `notre fleet enroll --json` answered, refusing anything else rather than guessing. */
 const enrollmentOf = (ran: { readonly stdout: string }) => {
   const decoded = Option.flatMap(firstJson(ran.stdout), decodeEnrollment)
-  if (Option.isNone(decoded)) assert.fail(`mao fleet enroll --json printed no enrollment: ${ran.stdout}`)
+  if (Option.isNone(decoded)) assert.fail(`notre fleet enroll --json printed no enrollment: ${ran.stdout}`)
   return decoded.value
 }
 
-/** The live sessions one `mao fleet workers --json` answered, and none while the command itself still fails. */
+/** The live sessions one `notre fleet workers --json` answered, and none while the command itself still fails. */
 const workersOf = (ran: { readonly stdout: string }): ReadonlyArray<WorkerRow> =>
   Option.getOrElse(Option.flatMap(firstJson(ran.stdout), decodeWorkers), (): ReadonlyArray<WorkerRow> => [])
 
-/** The queue rows one `mao integrations list --json` answered, and none while the command itself still fails. */
+/** The queue rows one `notre integrations list --json` answered, and none while the command itself still fails. */
 const entriesOf = (ran: { readonly stdout: string }): ReadonlyArray<EntryRow> =>
   Option.getOrElse(Option.flatMap(firstJson(ran.stdout), decodeEntries), (): ReadonlyArray<EntryRow> => [])
 
@@ -219,7 +219,7 @@ describe('the persistent fleet coordinator lane', () => {
         const fleetPort = yield* freePort
         const cli = (args: ReadonlyArray<string>) => runCli({ ...dirs, args })
 
-        // Trusted (a scratch home has nobody to answer a trust question), the coordinator hosted by `mao serve` because
+        // Trusted (a scratch home has nobody to answer a trust question), the coordinator hosted by `notre serve` because
         // `fleet.enabled` says so, and the integration queue on: the row this test restarts under.
         yield* fs.makeDirectory(home, { recursive: true })
         yield* fs.writeFileString(
@@ -245,7 +245,7 @@ describe('the persistent fleet coordinator lane', () => {
         const startCoordinator = (port: number) => startProcess({ args: ['serve', '--host', '127.0.0.1', '--port', String(port)], env: serveEnv, cwd: project })
         const awaitAddress = (coordinator: { readonly output: Effect.Effect<string> }) =>
           Effect.gen(function* () {
-            yield* waitUntil('`mao serve` to print the address it bound', coordinator.output.pipe(Effect.map(text => /^ws:\/\//mu.test(text))))
+            yield* waitUntil('`notre serve` to print the address it bound', coordinator.output.pipe(Effect.map(text => /^ws:\/\//mu.test(text))))
             const text = yield* coordinator.output
             const line = text.split('\n').find(candidate => candidate.startsWith('ws://')) ?? ''
             return Number(line.slice(line.lastIndexOf(':') + 1))
@@ -258,7 +258,7 @@ describe('the persistent fleet coordinator lane', () => {
         assert.isAbove(servePort, 0, 'the first coordinator bound an ephemeral port, which this test then pins')
 
         const enrolled = yield* cli(['fleet', 'enroll', '--worker-id', 'w1', '--json'])
-        assert.strictEqual(enrolled.code, 0, `mao fleet enroll failed: ${enrolled.output}`)
+        assert.strictEqual(enrolled.code, 0, `notre fleet enroll failed: ${enrolled.output}`)
         const enrollment = enrollmentOf(enrolled)
         assert.include(enrollment.url, `:${fleetPort}`, 'the coordinator answers on the port the config pins')
 
@@ -267,7 +267,7 @@ describe('the persistent fleet coordinator lane', () => {
           env: serveEnv,
           cwd: project,
         })
-        yield* waitUntil('the worker to appear in `mao fleet workers`', workers.pipe(Effect.map(rows => rows.length === 1)))
+        yield* waitUntil('the worker to appear in `notre fleet workers`', workers.pipe(Effect.map(rows => rows.length === 1)))
 
         // The credential the machine keeps: owner-only, bound to this coordinator's origin and this worker id.
         const credential = joinCredentialOf(path, home)
@@ -278,18 +278,18 @@ describe('the persistent fleet coordinator lane', () => {
 
         // ── One queue row, submitted by its own short-lived client and landed by the coordinator. ──
         const created = yield* cli(['threads', 'new', 'persistent lane'])
-        assert.strictEqual(created.code, 0, `mao threads new failed: ${created.output}`)
+        assert.strictEqual(created.code, 0, `notre threads new failed: ${created.output}`)
         const thread = created.stdout.trim().split('\n')[0] ?? ''
-        assert.isNotEmpty(thread, `mao threads new printed nothing: ${created.output}`)
+        assert.isNotEmpty(thread, `notre threads new printed nothing: ${created.output}`)
         const workspace = yield* cli(['workspaces', 'create', thread])
-        assert.strictEqual(workspace.code, 0, `mao workspaces create failed: ${workspace.output}`)
+        assert.strictEqual(workspace.code, 0, `notre workspaces create failed: ${workspace.output}`)
         const workspacePath = workspace.stdout.trim().split('\n')[0] ?? ''
         yield* fs.writeFileString(path.join(workspacePath, 'lane.txt'), 'persistent lane\n')
         const snapshotted = yield* cli(['workspaces', 'snapshot', thread, '--message', 'persistent lane'])
-        assert.strictEqual(snapshotted.code, 0, `mao workspaces snapshot failed: ${snapshotted.output}`)
+        assert.strictEqual(snapshotted.code, 0, `notre workspaces snapshot failed: ${snapshotted.output}`)
 
         const queued = yield* cli(['integrations', 'enqueue', thread])
-        assert.strictEqual(queued.code, 0, `mao integrations enqueue failed: ${queued.output}`)
+        assert.strictEqual(queued.code, 0, `notre integrations enqueue failed: ${queued.output}`)
 
         const entries = cli(['integrations', 'list', '--json']).pipe(Effect.map(ran => entriesOf(ran)))
         yield* waitUntil(
@@ -304,7 +304,7 @@ describe('the persistent fleet coordinator lane', () => {
         assert.strictEqual(yield* git({ args: ['remote'], cwd: project }), '', 'the project has no remote at all')
 
         // ── The restart a unit performs: same home, same serve port, same coordinator port. ──
-        assert.strictEqual(yield* first.stop, 0, '`mao serve` drains and exits 0, which is why Restart=on-failure is enough')
+        assert.strictEqual(yield* first.stop, 0, '`notre serve` drains and exits 0, which is why Restart=on-failure is enough')
         const second = yield* startCoordinator(servePort)
         assert.strictEqual(yield* awaitAddress(second), servePort, 'the restarted coordinator took the port it had before')
 
@@ -344,9 +344,9 @@ describe('the persistent fleet coordinator lane', () => {
         assert.include(yield* relaunched.output, 'joined', `a home with a credential joins without a token: ${yield* relaunched.output}`)
 
         const drained = yield* cli(['fleet', 'drain', 'w1', '--confirm'])
-        assert.strictEqual(drained.code, 0, `mao fleet drain failed: ${drained.output}`)
+        assert.strictEqual(drained.code, 0, `notre fleet drain failed: ${drained.output}`)
         assert.include(drained.output, 'drained w1', 'the coordinator says what it drained')
-        assert.include(drained.output, 'mao fleet enroll', 'and names the command that brings the machine back')
+        assert.include(drained.output, 'notre fleet enroll', 'and names the command that brings the machine back')
 
         assert.strictEqual(yield* relaunched.exitCode, 0, 'a drained worker exits cleanly — the exit `Restart=on-failure` leaves alone')
         assert.isFalse(yield* fs.exists(credential), 'the drain spends the credential the machine joined with')
@@ -359,7 +359,7 @@ describe('the persistent fleet coordinator lane', () => {
         const afterDrain = yield* cli(['worker', 'join', enrollment.url, '--id', 'w1'])
         assert.isAbove(afterDrain.code, 0, `a drained machine has nothing left to rejoin with: ${afterDrain.output}`)
         assert.include(afterDrain.output, 'holds no join credential', 'and the refusal names the token it needs instead')
-        assert.include(afterDrain.output, 'mao fleet enroll', 'with the one command that mints it')
+        assert.include(afterDrain.output, 'notre fleet enroll', 'with the one command that mints it')
         assert.strictEqual((yield* workers).length, 0, 'a reluctant restart stays out of the fleet until a person enrolls it again')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     { timeout: 240_000 },

@@ -3,8 +3,8 @@
  * The entry imports only `version.ts` eagerly (import-free, so the bundler inlines it): the CLI loads from `start.ts` on
  * demand, so a build whose modules fail to load or evaluate still reaches the last-known-good fallback instead of a bare
  * stack trace (README "Last known good build"). If even the fallback cannot load (the breakage is in a chunk it
- * shares), the hint is printed without it. A bare `mao --version` answers here, loading no chunk; `--json --version`,
- * a build `mao-lkg` started and everything else take the full path. It also turns on Node's module compile cache before
+ * shares), the hint is printed without it. A bare `notre --version` answers here, loading no chunk; `--json --version`,
+ * a build `notre-lkg` started and everything else take the full path. It also turns on Node's module compile cache before
  * it loads its first chunk: a source checkout pays the TypeScript strip on every run, and a bundle pays a chunk graph's
  * compile, and the cache drops most of either (`@maocode/host/compile-cache`).
  */
@@ -13,14 +13,14 @@ import { claimProcessName, titleProcess } from '@maocode/host/process-name'
 import { versionLabel } from './version.ts'
 import { supervisorEntryOf } from './supervisor-entry.ts'
 
-/** A system monitor shows `mao <command>` from the first millisecond, before the command's own module loads. */
+/** A system monitor shows `notre <command>` from the first millisecond, before the command's own module loads. */
 const titleFromArgs = (args: ReadonlyArray<string>): string => {
   const [command] = args
-  // A leading global flag (`mao -p … tui`) names no command, and its value is not one either.
-  if (command === undefined || command.startsWith('-')) return 'mao'
-  if (command === '__supervisor') return 'mao supervisor'
-  if (command === '__keeper') return 'mao keeper'
-  return `mao ${command}`
+  // A leading global flag (`notre -p … tui`) names no command, and its value is not one either.
+  if (command === undefined || command.startsWith('-')) return 'notre'
+  if (command === '__supervisor') return 'notre supervisor'
+  if (command === '__keeper') return 'notre keeper'
+  return `notre ${command}`
 }
 
 /** Whether what the `supervisor` entry answered is the daemon this entry runs: one function, `runSupervisor`. */
@@ -28,10 +28,10 @@ const isSupervisor = (module: unknown): module is { readonly runSupervisor: () =
   typeof module === 'object' && module !== null && 'runSupervisor' in module && typeof module.runSupervisor === 'function'
 
 /**
- * `mao __supervisor`: the processes plugin's daemon, loaded by the name its manifest declares (`maocode.entries`) from the
+ * `notre __supervisor`: the processes plugin's daemon, loaded by the name its manifest declares (`maocode.entries`) from the
  * generated table instead of by its package, so this entry names no plugin and a build that ships a different set answers
  * with a hint rather than an import it cannot resolve. A compiled binary has no source supervisor to spawn, so it runs
- * the daemon from inside the bundle instead: `mao __supervisor --home <NOTRECODE_HOME>`.
+ * the daemon from inside the bundle instead: `notre __supervisor --home <NOTRECODE_HOME>`.
  */
 const startSupervisor = () =>
   import('./contributed-entries.gen.ts')
@@ -49,7 +49,7 @@ const isKeeper = (module: unknown): module is { readonly runKeeper: () => void }
   typeof module === 'object' && module !== null && 'runKeeper' in module && typeof module.runKeeper === 'function'
 
 /**
- * `mao __keeper`: the agent runtimes' per-turn keeper (`maocode.entries` "keeper"), re-entered from a bundle or a compiled
+ * `notre __keeper`: the agent runtimes' per-turn keeper (`maocode.entries` "keeper"), re-entered from a bundle or a compiled
  * binary that has no `keeper-main.ts` to spawn. It reads its spec on stdin, like the source entry.
  */
 const startKeeper = () =>
@@ -57,7 +57,7 @@ const startKeeper = () =>
     .then(table => {
       const load = table.contributedEntries.get('keeper')
       if (load === undefined)
-        throw new Error('this build ships no keeper: no plugin declares the "keeper" entry; enable agent-runtimes (mao plugins enable agent-runtimes)')
+        throw new Error('this build ships no keeper: no plugin declares the "keeper" entry; enable agent-runtimes (notre plugins enable agent-runtimes)')
       return load()
     })
     .then(module => {
@@ -69,7 +69,7 @@ const bootFailed = (error: unknown) =>
   import('./lkg/boot-failure.ts').then(
     module => module.handleBootFailure(error),
     () => {
-      console.error('hint: mao and its last-known-good fallback both failed to load; run the pinned build directly: mao-lkg <same arguments>')
+      console.error('hint: notre and its last-known-good fallback both failed to load; run the pinned build directly: notre-lkg <same arguments>')
       throw error
     },
   )
@@ -81,18 +81,18 @@ const args = globalThis.process?.argv.slice(2) ?? []
 // On macOS the setter costs ~10 ms, so a command is named there once it outlives a brief run (`afterMs`).
 claimProcessName()
 titleProcess(titleFromArgs(args), globalThis.process?.platform === 'darwin' ? { afterMs: 250 } : {})
-// The build `mao-lkg` starts takes the full path even here: its boot warns when the installation's data is newer.
+// The build `notre-lkg` starts takes the full path even here: its boot warns when the installation's data is newer.
 const launchedAsLkg = (globalThis.process?.env.NOTRECODE_LKG_ID ?? '') !== ''
 /** The opt-in boot trace is armed here: its first row predates the runtime it measures (`start.ts`). */
 const bootTrace = (globalThis.process?.env.NOTRECODE_BOOT_TRACE ?? '') === '1'
-/** `mao --version` answers from argv and loads no module, so a compile cache would cost it a directory and save nothing. */
+/** `notre --version` answers from argv and loads no module, so a compile cache would cost it a directory and save nothing. */
 const bareVersion = args.length === 1 && args[0] === '--version' && !launchedAsLkg
 
 /**
  * Where this run keeps Node's module compile cache, or `undefined` where it must not enable one.
  *
  * From a source checkout Node strips TypeScript (amaro, compiled to wasm) and compiles every module on every run: 678 ms
- * of strip in a `threads list`, 1 180 ms in a `mao tui`. The compile cache keeps the compiled bytes on disk keyed by each
+ * of strip in a `threads list`, 1 180 ms in a `notre tui`. The compile cache keeps the compiled bytes on disk keyed by each
  * file's content hash, so it drops the strip and most of the compile and an edited file simply misses. It only covers
  * modules compiled after the call, so it is enabled here, before the first chunk loads.
  *
@@ -137,13 +137,13 @@ if (
 const compileCache = bareVersion || printingCompletions ? undefined : compileCacheRoot()
 if (compileCache !== undefined) {
   // Before the first chunk loads: the cache only covers the modules compiled after this call.
-  const directory = enableCompileCache({ root: compileCache, build: globalThis.MAO_BUILD_ID })
+  const directory = enableCompileCache({ root: compileCache, build: globalThis.NOTRE_BUILD_ID })
   // The opt-in trace names the directory a startup number read, so a profile says which cache it measured. It is written
   // here rather than into the table: the table's own module loads with the runtime below, and loading it this early would
   // time that load as the row.
   if (bootTrace) console.error(`compile cache ${directory}`)
 }
-if (bareVersion) console.log(`mao ${versionLabel}`)
+if (bareVersion) console.log(`notre ${versionLabel}`)
 // A compiled binary embeds its modules in `$bunfs`, so the supervisor, a `.ts` entry the processes plugin spawns through
 // `node` from a source checkout, cannot start there. It runs the same daemon module from inside the bundle instead, by the
 // name the plugin's manifest gives it (`startSupervisor`).

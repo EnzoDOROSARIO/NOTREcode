@@ -52,7 +52,7 @@ describe('processes-supervisor', () => {
             const disabled = yield* left.invoke(pluginsDisable, { id: 'processes' })
             assert.deepStrictEqual(
               disabled.followUps?.map(followUp => followUp.next),
-              ['mao processes shutdown --yes'],
+              ['notre processes shutdown --yes'],
             )
             assert.include(disabled.followUps?.[0]?.message ?? '', '1 process keeps running')
             // Another plugin's disable says nothing about processes.

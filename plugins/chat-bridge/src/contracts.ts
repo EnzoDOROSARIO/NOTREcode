@@ -343,9 +343,9 @@ export const chatBridgeRoute = defineOperation({
     'Set what the turns the owner starts from a mirrored chat thread run on: `model` (a `models.list` id), `effort` (low, medium, high) and `agent` (an `agents.list` profile). An omitted field keeps its value; an empty string clears it back to the thread default. The Discord slash commands /model, /effort and /profile call the same thing. Runs only when the user asked.',
   input: Schema.Struct({
     thread: Schema.NonEmptyString.annotate({ description: 'The mirrored maocode thread.' }),
-    model: Schema.optionalKey(Schema.String.annotate({ description: 'A model id from `mao models list`; empty clears it.' })),
+    model: Schema.optionalKey(Schema.String.annotate({ description: 'A model id from `notre models list`; empty clears it.' })),
     effort: Schema.optionalKey(Schema.Literals(['low', 'medium', 'high', '']).annotate({ description: 'Reasoning effort; empty clears it.' })),
-    agent: Schema.optionalKey(Schema.String.annotate({ description: 'An agent profile id from `mao agents list`; empty clears it.' })),
+    agent: Schema.optionalKey(Schema.String.annotate({ description: 'An agent profile id from `notre agents list`; empty clears it.' })),
   }),
   output: Schema.Struct({ binding: ChatBinding }),
   error: errors,
@@ -396,7 +396,7 @@ export const chatBridgeChannelsAvailable = defineOperation({
 
 const channelSettings = {
   profile: Schema.optionalKey(
-    Schema.String.annotate({ description: 'An agent profile id from `mao agents list`; empty clears it back to chat-bridge.profile.' }),
+    Schema.String.annotate({ description: 'An agent profile id from `notre agents list`; empty clears it back to chat-bridge.profile.' }),
   ),
   mode: Schema.optionalKey(
     ChatChannelMode.annotate({ description: '`threads`: a post opens a mirrored thread and a turn; `links`: each link in a post is researched and tracked.' }),
@@ -435,7 +435,7 @@ export const chatBridgeChannelsSet = defineOperation({
   description:
     'Change one listened chat channel: the agent profile its new threads run as, its mode (`threads` or `links`) and the project its threads work in. An omitted field keeps its value; an empty string clears it. Runs only when the user asked.',
   input: Schema.Struct({
-    channel: Schema.NonEmptyString.annotate({ description: 'A channel id from `mao chat-bridge channels list`.' }),
+    channel: Schema.NonEmptyString.annotate({ description: 'A channel id from `notre chat-bridge channels list`.' }),
     ...channelSettings,
     project: Schema.optionalKey(
       Schema.String.annotate({ description: 'An absolute path to the repository its threads work in and links are recorded in; empty clears it.' }),
@@ -536,7 +536,7 @@ export const chatBridgeTakeover = defineOperation({
 
 /**
  * The listener: hold the chat platform connection and add people's replies to their mirrored threads until interrupted.
- * Internal: `mao serve` runs it, so a one-shot CLI call never opens a second connection.
+ * Internal: `notre serve` runs it, so a one-shot CLI call never opens a second connection.
  */
 export const chatBridgeServe = defineOperation({
   id: 'chatBridge.serve',

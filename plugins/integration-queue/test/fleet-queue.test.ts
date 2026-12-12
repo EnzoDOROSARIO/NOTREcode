@@ -234,7 +234,7 @@ describe('landing writes', () => {
         Effect.gen(function* () {
           const error = yield* Effect.flip(kernel.invoke(landingDrop, { bookmark: 'l-r120-nope' }).pipe(withInvocation(alice)))
           assert.strictEqual(error._tag, 'LandingNotFound')
-          assert.include(error.hint, 'mao landing queue')
+          assert.include(error.hint, 'notre landing queue')
         }),
       ),
     20_000,

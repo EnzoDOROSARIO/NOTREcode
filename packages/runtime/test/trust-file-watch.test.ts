@@ -35,7 +35,7 @@ export default definePlugin({ id: 'hello', version: '1.0.0', operations: [say], 
   }
 })
 
-/** The trust store of a second process on the same home: a one-shot `mao trust` in another terminal. */
+/** The trust store of a second process on the same home: a one-shot `notre trust` in another terminal. */
 const otherProcess = (home: string) => makeProjectTrust({ home, policy: { default: 'ask', reaskOnChange: true } }).pipe(Effect.provide(Digest.layerWebCrypto))
 
 /** One runtime on `home`, as an entry point runs it. */

@@ -5,11 +5,11 @@ import { Schema } from 'effect'
 
 export { agentPresetsResolve, PresetResolution, PresetResolveFailed }
 
-/** `none` and `inherit` are reserved: they are choices (`mao presets set none|inherit`), not presets. */
+/** `none` and `inherit` are reserved: they are choices (`notre presets set none|inherit`), not presets. */
 export const PresetId = Schema.String.check(Schema.isPattern(/^(?!(none|inherit)$)[a-z0-9][a-z0-9-]{0,63}$/))
 
 /**
- * What `set` takes, a plain string so `mao presets set <id>` is positional: a preset id; `inherit` to drop the thread's own
+ * What `set` takes, a plain string so `notre presets set <id>` is positional: a preset id; `inherit` to drop the thread's own
  * choice (it follows the default again); `none` for no preset at all, even under a default (on a thread; for the default
  * itself `none` and `inherit` both unset it).
  */

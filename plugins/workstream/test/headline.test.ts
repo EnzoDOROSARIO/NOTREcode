@@ -16,10 +16,10 @@ describe('WorkstreamHeadline.of', () => {
   })
 
   it('drops inline code and emphasis marks from the words', () => {
-    assert.deepStrictEqual(WorkstreamHeadline.of('**IN FLIGHT** `mao chat --permission-mode` — `typwxyuu` in **agent-web-ux**'), {
-      title: 'mao chat --permission-mode',
+    assert.deepStrictEqual(WorkstreamHeadline.of('**IN FLIGHT** `notre chat --permission-mode` — `typwxyuu` in **agent-web-ux**'), {
+      title: 'notre chat --permission-mode',
       label: 'In flight',
-      note: 'mao chat --permission-mode — typwxyuu in agent-web-ux',
+      note: 'notre chat --permission-mode — typwxyuu in agent-web-ux',
     })
   })
 

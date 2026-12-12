@@ -6,7 +6,7 @@ import { Remote } from '../src/scratch/remote.ts'
 import { parse } from '../src/scratch/usage.ts'
 
 /**
- * `--url` drives an already-running `mao serve` on another machine: the flags decide which commands may take it, the
+ * `--url` drives an already-running `notre serve` on another machine: the flags decide which commands may take it, the
  * probe decides where the page comes from, and the token is a `secret:ALIAS` reference that never reaches the command
  * line or the output.
  */
@@ -45,8 +45,8 @@ describe('--url flag parsing', () => {
 
   it.effect('every local-only command refuses --url with a hint that says what to use instead', () =>
     Effect.gen(function* () {
-      for (const command of ['up', 'down', 'doctor', 'mao', 'map', 'processes']) {
-        const args = command === 'mao' ? ['mao', '--url', 'http://127.0.0.1:1', '--', 'status'] : [command, '--url', 'http://127.0.0.1:1']
+      for (const command of ['up', 'down', 'doctor', 'notre', 'map', 'processes']) {
+        const args = command === 'notre' ? ['notre', '--url', 'http://127.0.0.1:1', '--', 'status'] : [command, '--url', 'http://127.0.0.1:1']
         const failure = yield* usage(args)
         expect(failure.message).toBe(`${command} only applies to a local scratch instance, so it refuses --url`)
         expect(failure.hint).toContain('shot')
@@ -105,7 +105,7 @@ describe('--url and --token values', () => {
       for (const bad of ['', 'not a url', 'ftp://box']) {
         const result = yield* Effect.result(Remote.normalizeUrl(bad))
         expect(result._tag).toBe('Failure')
-        if (result._tag === 'Failure') expect(result.failure.hint).toContain('mao serve')
+        if (result._tag === 'Failure') expect(result.failure.hint).toContain('notre serve')
       }
     }).pipe(Effect.provide(NodeServices.layer)),
   )
@@ -124,12 +124,12 @@ describe('what a --url serves', () => {
     const bare = Remote.classify({ status: 200, contentType: 'text/html', body: '<html><head></head><body></body></html>' })
     expect(bare).toEqual({ kind: 'page', wsUrl: undefined, token: undefined })
 
-    // What `mao serve` itself answers: no page at all.
+    // What `notre serve` itself answers: no page at all.
     expect(Remote.classify({ status: 404, contentType: 'application/json', body: '{"_tag":"NotFound"}' })).toEqual({ kind: 'transport' })
   })
 
   it('takes the transport of a served page that declares none, instead of opening its sign-in screen', () => {
-    // `mao serve` answers `/` with the web app built in and the `maocode-served` marker, which sends the page to its own
+    // `notre serve` answers `/` with the web app built in and the `maocode-served` marker, which sends the page to its own
     // origin and a login session. A capture has no session: it must reach that installation through the transport it was
     // given, so the served marker alone does not make a page one to open as its own app.
     const served = Remote.classify({

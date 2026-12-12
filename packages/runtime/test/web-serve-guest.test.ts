@@ -13,7 +13,7 @@ import { Runtime, server } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 /**
- * The `@guest` ceiling the runtime wires for an invitation's browser sessions, over a real `mao serve` server profile in a
+ * The `@guest` ceiling the runtime wires for an invitation's browser sessions, over a real `notre serve` server profile in a
  * temp home: `web-app-builtin.ts` hands the resolver its ceiling names, and `server.ts` keeps the ceiling a browser
  * session brought instead of replacing it with `server.expose`. Neither half alone is safe: without the first a guest
  * cannot sign in at all, and without the second the guest is widened to everything the installation serves.
@@ -104,7 +104,7 @@ const invitation = (options: { readonly origin: string }) =>
     return { invited, minted }
   })
 
-describe('a browser guest on a real mao serve', () => {
+describe('a browser guest on a real notre serve', () => {
   it.layer(Layer.mergeAll(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer, platform), { excludeTestServices: true })(it => {
     it.effect(
       'web.guestLogin mints a link that redeems into a numbered guest session calling @guest operations on its thread',
@@ -231,7 +231,7 @@ describe('a browser guest on a real mao serve', () => {
             server: {
               host: '127.0.0.1',
               port: 0,
-              // No `expose`: the built-in `@default`, as `mao serve` leaves a fresh home.
+              // No `expose`: the built-in `@default`, as `notre serve` leaves a fresh home.
               tokens: [
                 { token: 'secret:SERVER_OWNER', participant: { id: 'owner', kind: 'human' } },
                 { token: 'secret:ALICE', participant: { id: 'alice', kind: 'human' } },

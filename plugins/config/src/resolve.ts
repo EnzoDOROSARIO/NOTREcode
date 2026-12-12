@@ -170,7 +170,7 @@ export const resolveSetting = (definition: SettingDefinition, layers: Layers): E
   }
 
   const inactive = setting.filter(layer => !layer.active)
-  if (inactive.length > 0 && note === null) note = 'The project is not trusted, so its value does not load; `mao trust` loads it.'
+  if (inactive.length > 0 && note === null) note = 'The project is not trusted, so its value does not load; `notre trust` loads it.'
 
   return {
     key: info.key,
@@ -236,7 +236,7 @@ export const validateDocument = Effect.fn('config validate')(function* (options:
         : Schema.decodeUnknownEffect(ProjectConfigFile)
   yield* decodeFile(document, decodeOptions).pipe(
     Effect.mapError(error =>
-      invalid({ key: null, message: error.message, hint: 'Fix the reported keys; `mao config schema` lists every setting and its type.' }),
+      invalid({ key: null, message: error.message, hint: 'Fix the reported keys; `notre config schema` lists every setting and its type.' }),
     ),
   )
   const builtin = getAt(document, ['plugins', 'builtin'])
@@ -257,7 +257,7 @@ export const validateDocument = Effect.fn('config validate')(function* (options:
         invalid({
           key: `${id}.config`,
           message: `plugins.builtin.${id}.config is invalid: ${error.message}`,
-          hint: `\`mao config schema --plugin ${id}\` shows what it accepts.`,
+          hint: `\`notre config schema --plugin ${id}\` shows what it accepts.`,
         }),
       ),
     )

@@ -153,14 +153,14 @@ describe('planning commands from exposure', () => {
       assert.deepStrictEqual(plan.get('notes.find')?.aliases, [])
       assert.deepStrictEqual(plan.get('notes.search')?.aliases, [])
       assert.deepStrictEqual(drops(operations), [
-        ['notes.find', 'notes list', true, 'mao notes find'],
-        ['notes.find', 'notes seek', true, 'mao notes find'],
-        ['notes.search', 'notes seek', true, 'mao notes search'],
-        ['notes.search', 'threads tail', true, 'mao notes search'],
+        ['notes.find', 'notes list', true, 'notre notes find'],
+        ['notes.find', 'notes seek', true, 'notre notes find'],
+        ['notes.search', 'notes seek', true, 'notre notes search'],
+        ['notes.search', 'threads tail', true, 'notre notes search'],
       ])
     })
 
-    it('3: two primaries on one path: neither gets it, both run with mao tool <id>, and neither counts as overridden', () => {
+    it('3: two primaries on one path: neither gets it, both run with notre tool <id>, and neither counts as overridden', () => {
       const operations = [
         exposed('notes.show', empty),
         exposed('acme.show', empty, { ...hot('acme'), cli: { path: ['acme', 'show'] } }),
@@ -168,8 +168,8 @@ describe('planning commands from exposure', () => {
       ]
       assert.deepStrictEqual(paths(operations), ['notes show'])
       assert.deepStrictEqual(drops(operations), [
-        ['acme.show', 'acme show', false, 'mao tool acme.show'],
-        ['acme.display', 'acme show', false, 'mao tool acme.display'],
+        ['acme.show', 'acme show', false, 'notre tool acme.show'],
+        ['acme.display', 'acme show', false, 'notre tool acme.display'],
       ])
       assert.include(exposedPlan.dropped({ operations })[0]?.reason ?? '', 'acme.display')
       assert.deepStrictEqual(exposedPlan.overrides({ operations }), [])
@@ -192,23 +192,23 @@ describe('planning commands from exposure', () => {
       assert.deepStrictEqual(paths(operations), ['acme run', 'acme short', 'backlog list', 'plist', 'acme peek'])
       assert.deepStrictEqual(exposedPlan.commands({ operations }).find(command => command.path[0] === 'plist')?.aliases, [['pk']])
       const reasons = new Map(exposedPlan.dropped({ operations }).map(each => [`${each.operation} ${each.path}`, each]))
-      assert.include(reasons.get('acme.steal threads steal')?.reason, 'own group `mao acme`')
-      assert.include(reasons.get('acme.short short')?.reason, 'own group `mao acme`')
-      assert.strictEqual(reasons.get('acme.short short')?.fallback, 'mao acme short')
+      assert.include(reasons.get('acme.steal threads steal')?.reason, 'own group `notre acme`')
+      assert.include(reasons.get('acme.short short')?.reason, 'own group `notre acme`')
+      assert.strictEqual(reasons.get('acme.short short')?.fallback, 'notre acme short')
       assert.include(reasons.get('threads.extra threads extra')?.reason, '`threads` is a built-in command name')
       assert.include(reasons.get('chat.extra chat extra')?.reason, '`chat` is a built-in command name')
       assert.include(reasons.get('backlog.more backlog more')?.reason, '`backlog` is a built-in command name')
       assert.strictEqual(reasons.get('threads.extra threads extra')?.plugin, 'acme')
-      assert.strictEqual(reasons.get('threads.extra threads extra')?.fallback, 'mao tool threads.extra')
+      assert.strictEqual(reasons.get('threads.extra threads extra')?.fallback, 'notre tool threads.extra')
       assert.deepStrictEqual(exposedPlan.commands({ operations }).find(command => command.exposed.operation === 'acme.short')?.aliases, [['acme', 's']])
     })
 
     it('5: the parsed tree has one command per kept path, so help and completion never pick between clashing ones', () => {
       const operations = [exposed('notes.show', empty, { cli: { aliases: [['notes', 'peek']] } }), exposed('notes.peek', empty)]
       const cli = cliTree.make({ commands: exposedPlan.commands({ operations }) })
-      const notes = Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', 'notes']))
+      const notes = Option.getOrUndefined(CommandSpec.resolve(cli, ['notre', 'notes']))
       assert.deepStrictEqual(notes?.subcommands.map(sub => sub.name).sort(), ['peek', 'show'])
-      assert.include(Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', 'notes', 'peek']))?.description ?? '', 'Calls notes.peek')
+      assert.include(Option.getOrUndefined(CommandSpec.resolve(cli, ['notre', 'notes', 'peek']))?.description ?? '', 'Calls notes.peek')
     })
   })
 
@@ -292,11 +292,11 @@ describe('planning commands from exposure', () => {
     const plan = exposedPlan.commands({ operations: [...operations, exposed('tools.search', { type: 'object', properties: { query: { type: 'string' } } })] })
     const cli = cliTree.make({ commands: plan })
     for (const command of plan) {
-      const spec = Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', ...command.path]))
-      assert.isDefined(spec, `mao ${command.path.join(' ')} parses`)
+      const spec = Option.getOrUndefined(CommandSpec.resolve(cli, ['notre', ...command.path]))
+      assert.isDefined(spec, `notre ${command.path.join(' ')} parses`)
     }
-    // `tools` is a hand-written leaf: the generated `tools search` became its subcommand, and `mao tools` still runs.
-    const tools = Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', 'tools']))
+    // `tools` is a hand-written leaf: the generated `tools search` became its subcommand, and `notre tools` still runs.
+    const tools = Option.getOrUndefined(CommandSpec.resolve(cli, ['notre', 'tools']))
     assert.deepStrictEqual(
       tools?.subcommands.map(sub => sub.name),
       ['search'],
@@ -321,8 +321,8 @@ describe('planning commands from exposure', () => {
     assert.isTrue(needsCurrent(['--json', 'triggers', 'create']))
     assert.isFalse(needsCurrent(['threads', 'show', '--json']))
     assert.isFalse(needsCurrent(['status']))
-    // A leaf command's positional is its argument, never a generated verb: `mao completions zsh` waited 12 min on a
-    // starting server inside mao-update, booting a runtime to refresh a table it never reads.
+    // A leaf command's positional is its argument, never a generated verb: `notre completions zsh` waited 12 min on a
+    // starting server inside notre-update, booting a runtime to refresh a table it never reads.
     assert.isFalse(needsCurrent(['completions', 'zsh']))
     assert.isFalse(needsCurrent(['-p', 'hello']))
     assert.isFalse(needsCurrent(['fix the failing test']))
@@ -379,7 +379,7 @@ describe('planning commands from exposure', () => {
             ['threads', 'tail'],
           ],
           flags: { includeRevoked: 'all', message: { name: 'message', aliases: ['m'] } },
-          positional: [{ field: 'reviewId', env: 'MAO_REVIEW_ID' }, 'paths', 'missing'],
+          positional: [{ field: 'reviewId', env: 'NOTRE_REVIEW_ID' }, 'paths', 'missing'],
         },
       },
     )
@@ -396,18 +396,18 @@ describe('planning commands from exposure', () => {
     assert.deepStrictEqual(
       command?.positionals.map(each => [each.field.flag, each.env, each.variadic]),
       [
-        ['review-id', 'MAO_REVIEW_ID', false],
+        ['review-id', 'NOTRE_REVIEW_ID', false],
         ['paths', undefined, true],
       ],
     )
     const cli = cliTree.make({ commands: command === undefined ? [] : [command] })
-    const shown = Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', 'review', 'show']))
+    const shown = Option.getOrUndefined(CommandSpec.resolve(cli, ['notre', 'review', 'show']))
     assert.deepStrictEqual(shown?.flags.find(flag => flag.name === 'message')?.aliases, ['m'])
     // The alias parses to the same command, and stays out of help and completion.
-    const group = Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', 'reviews']))
-    assert.isDefined(Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', 'reviews', 'get'])))
+    const group = Option.getOrUndefined(CommandSpec.resolve(cli, ['notre', 'reviews']))
+    assert.isDefined(Option.getOrUndefined(CommandSpec.resolve(cli, ['notre', 'reviews', 'get'])))
     assert.isTrue(group?.subcommands.find(sub => sub.name === 'get')?.unlisted)
-    // A one-word path is a top-level command (`mao ps` for processes.list).
+    // A one-word path is a top-level command (`notre ps` for processes.list).
     const [top] = exposedPlan.commands({ operations: [exposed('processes.list', { type: 'object', properties: {} }, { cli: { path: ['plist'] } })] })
     assert.deepStrictEqual(top?.path, ['plist'])
   })
@@ -416,7 +416,7 @@ describe('planning commands from exposure', () => {
 /**
  * WO-1 (#11): `thread.pullRequest.open`, `thread.pullRequest.list` and `workspaces.forgeInspection` shipped with a
  * README, a feature entry and a VISION line but no exposure entry, so no channel reached them (golden rule 3). The
- * snapshot below is what `mao --help`, the MCP server, the agent tools and the web palette all read.
+ * snapshot below is what `notre --help`, the MCP server, the agent tools and the web palette all read.
  */
 describe('the pull request family reaches every channel', () => {
   const builtin = (operation: string) => {
@@ -425,7 +425,7 @@ describe('the pull request family reaches every channel', () => {
     return found
   }
 
-  it('offers thread.pullRequest.open as a destructive `mao workspaces pr open` taking --confirm', () => {
+  it('offers thread.pullRequest.open as a destructive `notre workspaces pr open` taking --confirm', () => {
     const open = builtin('thread.pullRequest.open')
     assert.isFalse(open.readOnly)
     assert.isTrue(open.destructive, 'opening a pull request is visible to everyone with repository access')
@@ -448,7 +448,7 @@ describe('the pull request family reaches every channel', () => {
     assert.deepStrictEqual(inspection.cli?.path, ['workspaces', 'forge'])
   })
 
-  it('parses each command, taking the thread as an argument that falls back to $MAO_THREAD_ID', () => {
+  it('parses each command, taking the thread as an argument that falls back to $NOTRE_THREAD_ID', () => {
     const operations = ['thread.pullRequest.open', 'thread.pullRequest.list', 'workspaces.forgeInspection'].map(builtin)
     const plan = new Map(exposedPlan.commands({ operations }).map(command => [command.path.join(' '), command] as const))
     const cli = cliTree.make({ commands: [...plan.values()] })
@@ -458,12 +458,12 @@ describe('the pull request family reaches every channel', () => {
       ['workspaces', 'forge'],
     ]) {
       const command = plan.get(words.join(' '))
-      assert.isDefined(command, `mao ${words.join(' ')} is not planned`)
+      assert.isDefined(command, `notre ${words.join(' ')} is not planned`)
       assert.deepStrictEqual(
         command.positionals.map(argument => [argument.field.flag, argument.env]),
-        [['thread', 'MAO_THREAD_ID']],
+        [['thread', 'NOTRE_THREAD_ID']],
       )
-      assert.isDefined(Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', ...words])), `mao ${words.join(' ')} does not parse`)
+      assert.isDefined(Option.getOrUndefined(CommandSpec.resolve(cli, ['notre', ...words])), `notre ${words.join(' ')} does not parse`)
     }
     // The flags are the input fields, with the thread among them; the confirm opt-in is `--yes`, never a flag of its own.
     const open = plan.get('workspaces pr open')
@@ -564,7 +564,7 @@ export default definePlugin({
       name: 'notes',
       entries: [
         { _tag: 'Tool', operation: 'notes.add' },
-        // \`mao ps\` is built in: a plugin's alias outside its own group is dropped and reported.
+        // \`notre ps\` is built in: a plugin's alias outside its own group is dropped and reported.
         { _tag: 'Tool', operation: 'notes.list', cli: { aliases: [['ps']] } },
         { _tag: 'Tool', operation: 'notes.get' },
         { _tag: 'Tool', operation: 'notes.remove', destructive: true },
@@ -581,7 +581,7 @@ const failed = (result: CliResult) =>
 
 const Envelope = Schema.fromJsonString(Schema.Struct({ ok: Schema.Literal(false), error: Schema.Struct({ code: Schema.String, hint: Schema.String }) }))
 
-describe('a third-party plugin appears in mao with no CLI edit', () => {
+describe('a third-party plugin appears in notre with no CLI edit', () => {
   it.live(
     'install → generated help, flags, positional id, --json, missing flag, destructive --yes, completion, and gone after disable',
     () =>
@@ -599,18 +599,18 @@ describe('a third-party plugin appears in mao with no CLI edit', () => {
           yield* fs.writeFileString(path.join(source, name), text)
         }
         yield* fs.makeDirectory(project, { recursive: true })
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home, project, args })
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home, project, args })
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult) =>
           recordOutput({
             name,
-            command: `mao ${args.map(arg => (/[\s"]/u.test(arg) ? `'${arg}'` : arg)).join(' ')}`,
+            command: `notre ${args.map(arg => (/[\s"]/u.test(arg) ? `'${arg}'` : arg)).join(' ')}`,
             text: `${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`}`,
             replace: [[root, '<tmp>']],
           })
         const cacheDirectory = path.join(home, 'cache', 'cli-commands')
 
         // A hand-written command never needs the generated table: no boot to rebuild it, so no manifest is written.
-        const listed = yield* mao('status', '--json')
+        const listed = yield* notre('status', '--json')
         assert.isTrue(listed.success, listed.output)
         assert.isFalse(yield* fs.exists(cacheDirectory))
 
@@ -619,7 +619,7 @@ describe('a third-party plugin appears in mao with no CLI edit', () => {
         // `unshare` needs (unprivileged user namespaces are restricted there), and an untrusted install cannot start its
         // child, so it fails there while passing on a laptop. Generated commands are what this test is about; the
         // isolation tier has its own tests.
-        const installed = yield* mao('plugins', 'install', source, '--grant', 'trusted')
+        const installed = yield* notre('plugins', 'install', source, '--grant', 'trusted')
         // Printed in full: the buffered output is empty when the install fails before rendering, and the rendered failure
         // is the only text that says why (a plugin API shim that never got written, an isolated child that never started).
         assert.strictEqual(installed.exitCode, 0, failed(installed))
@@ -630,26 +630,26 @@ describe('a third-party plugin appears in mao with no CLI edit', () => {
         assert.isTrue(yield* fs.exists(shims), `install writes the plugin API shims beside the plugin: ${shims}`)
 
         // The installed plugin's group reaches the full tree (`--all`); the tiered screen keeps to declared everyday ones.
-        const help = yield* mao('--help', '--all')
+        const help = yield* notre('--help', '--all')
         assert.isTrue(help.success, help.output)
         assert.match(help.stdout, /GENERATED \(exposed operations\):[\s\S]*\bnotes\b/u)
         assert.lengthOf(yield* fs.readDirectory(cacheDirectory), 1)
 
         const groupHelpArgs = ['notes', 'add', '--help']
-        const groupHelp = yield* mao(...groupHelpArgs)
+        const groupHelp = yield* notre(...groupHelpArgs)
         assert.include(groupHelp.stdout, '--text string')
         assert.include(groupHelp.stdout, '(required) What to remember.')
         assert.include(groupHelp.stdout, '--tags string')
         assert.include(groupHelp.stdout, '(choices: low, high)')
         assert.include(groupHelp.stdout, '--due.day integer')
-        assert.include(groupHelp.stdout, "--json: the operation's encoded output (`mao ops describe notes.add` has its schema)")
+        assert.include(groupHelp.stdout, "--json: the operation's encoded output (`notre ops describe notes.add` has its schema)")
         yield* record('generated-help', groupHelpArgs, groupHelp)
 
         const addArgs = ['notes', 'add', '--text', 'buy milk', '--tags', 'home', '--tags', 'today', '--priority', 'high', '--due.day', '3', '--due.month', '12']
-        const added = yield* mao(...addArgs)
+        const added = yield* notre(...addArgs)
         assert.isTrue(added.success, added.output)
         yield* record('generated-command', addArgs, added)
-        const addedJson = yield* mao(...addArgs, '--json')
+        const addedJson = yield* notre(...addArgs, '--json')
         assert.deepStrictEqual(JSON.parse(addedJson.stdout), { id: 'n3', text: 'buy milk', tags: ['home', 'today'], priority: 'high' })
         // --input carries the whole object; a flag set on top of it wins.
         const merged = yield* runCliIn({
@@ -660,7 +660,7 @@ describe('a third-party plugin appears in mao with no CLI edit', () => {
         })
         assert.deepStrictEqual(JSON.parse(merged.stdout), { id: 'n3', text: 'from stdin', tags: [], priority: 'low' })
 
-        const got = yield* mao('notes', 'get', 'n2', '--json')
+        const got = yield* notre('notes', 'get', 'n2', '--json')
         assert.strictEqual(JSON.parse(got.stdout).text, 'second')
         // The REPL runs a generated command as a slash command, and lists it in /help.
         const repl = yield* runCliIn({ home, project, args: ['repl'], lines: ['/help', '/notes get n2', '/exit'] })
@@ -680,22 +680,22 @@ describe('a third-party plugin appears in mao with no CLI edit', () => {
         assert.match(refused.stderr, /--yes/u)
         yield* recordOutput({
           name: 'generated-destructive',
-          command: 'mao notes remove n1',
+          command: 'notre notes remove n1',
           text: `${refused.output}[exit ${refused.exitCode}]\n`,
           replace: [[root, '<tmp>']],
         })
-        const removed = yield* mao('notes', 'remove', 'n1', '--yes', '--json')
+        const removed = yield* notre('notes', 'remove', 'n1', '--yes', '--json')
         assert.deepStrictEqual(JSON.parse(removed.stdout), { removed: 'n1', confirmed: true })
 
-        const verbs = yield* mao('__complete', '--', 'notes', '')
+        const verbs = yield* notre('__complete', '--', 'notes', '')
         // Each verb with the letter it answers to (`notes l` is `notes list`): the alias parses, so it completes.
         assert.deepStrictEqual(verbs.stdout.trim().split('\n'), ['add', 'a', 'get', 'g', 'list', 'l', 'remove', 'r'])
-        const priorities = yield* mao('__complete', '--', 'notes', 'add', '--priority', '')
+        const priorities = yield* notre('__complete', '--', 'notes', 'add', '--priority', '')
         assert.deepStrictEqual(priorities.stdout.trim().split('\n'), ['low', 'high'])
-        const ids = yield* mao('__complete', '--', 'notes', 'get', '')
+        const ids = yield* notre('__complete', '--', 'notes', 'get', '')
         assert.deepStrictEqual(ids.stdout.trim().split('\n'), ['n1', 'n2'])
 
-        const exposedReport = yield* mao('ops', 'exposed', '--json')
+        const exposedReport = yield* notre('ops', 'exposed', '--json')
         const report = Schema.decodeUnknownSync(
           Schema.fromJsonString(
             Schema.Struct({
@@ -716,25 +716,25 @@ describe('a third-party plugin appears in mao with no CLI edit', () => {
         assert.deepInclude(report.commands, { path: 'presets list', operation: 'agentPresets.list' })
         assert.deepInclude(report.commands, { path: 'presets catalog', operation: 'presets.list' })
         assert.deepInclude(report.overridden, { operation: 'wake.me', by: 'wake' })
-        // The clash policy's drops are reported, with the plugin, here and in `mao plugins info`.
+        // The clash policy's drops are reported, with the plugin, here and in `notre plugins info`.
         assert.deepStrictEqual(report.dropped, [{ operation: 'notes.list', path: 'ps', alias: true, plugin: 'notes' }])
-        const info = yield* mao('plugins', 'info', 'notes')
+        const info = yield* notre('plugins', 'info', 'notes')
         assert.include(
           info.stdout,
-          "! mao ps (notes.list, alias) dropped: a plugin's commands stay under its own group `mao notes`; run it with mao notes list",
+          "! notre ps (notes.list, alias) dropped: a plugin's commands stay under its own group `notre notes`; run it with notre notes list",
         )
         // Every exposed operation is a command: generated, or overridden by a hand-written one that names it.
         for (const each of report.overridden) {
           const entry = commandTable.find(candidate => candidate.path === each.by)
           assert.isDefined(entry, `${each.operation} has a command`)
           const named = entry?.target.kind === 'operations' && entry.target.operations.includes(each.operation)
-          assert.isTrue(named || (entry?.replaces ?? []).includes(each.operation), `mao ${each.by} overrides ${each.operation} and names it`)
+          assert.isTrue(named || (entry?.replaces ?? []).includes(each.operation), `notre ${each.by} overrides ${each.operation} and names it`)
         }
 
         // Disabling the plugin changes config.json: the manifest is stale, the next --help rebuilds it without `notes`.
-        const disabled = yield* mao('plugins', 'disable', 'notes')
+        const disabled = yield* notre('plugins', 'disable', 'notes')
         assert.isTrue(disabled.success, disabled.output)
-        const after = yield* mao('--help')
+        const after = yield* notre('--help')
         assert.notMatch(after.stdout, /^\s+notes\s/mu)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Each command boots the full runtime with the plugin host importing the plugin from disk (about twenty boots).
@@ -807,7 +807,7 @@ export default definePlugin({
 `,
 } as const
 
-const mao = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+const notre = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
 /** The journal plugin's source directory, written from `journalFiles`. */
 const writeJournal = (source: string) =>
@@ -831,11 +831,11 @@ describe('a Formatter render spec renders through its operation', () => {
         yield* writeJournal(source)
         // Trusted, as the other CLI fixtures install: the plugin then runs in this process, so the test does not depend
         // on the host starting an isolated child.
-        const installed = yield* mao(dirs, ['plugins', 'install', source, '--grant', 'trusted'])
+        const installed = yield* notre(dirs, ['plugins', 'install', source, '--grant', 'trusted'])
         assert.isTrue(installed.success, installed.output)
 
         // The exposure names `journal.render`: the command prints the lines that operation answered, not the entry JSON.
-        const shown = yield* mao(dirs, ['journal', 'show', 'e1'])
+        const shown = yield* notre(dirs, ['journal', 'show', 'e1'])
         assert.isTrue(shown.success, shown.output)
         assert.strictEqual(shown.stdout.trim(), 'e1: a first entry')
         // A status line is not the result: it goes to stderr, as every rendered status line does. The formatter also saw
@@ -843,7 +843,7 @@ describe('a Formatter render spec renders through its operation', () => {
         assert.include(shown.stderr, '3 words in journal.show')
 
         // `--json` is the encoded output itself: a formatter never runs for a script.
-        const json = yield* mao(dirs, ['journal', 'show', 'e1', '--json'])
+        const json = yield* notre(dirs, ['journal', 'show', 'e1', '--json'])
         assert.isTrue(json.success, json.output)
         assert.deepStrictEqual(JSON.parse(json.stdout), { id: 'e1', text: 'a first entry', words: ['a', 'first', 'entry'] })
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -902,7 +902,7 @@ export default definePlugin({
     exposeTools({
       name: 'ledger',
       entries: [
-        { _tag: 'Tool', operation: 'ledger.list', render: { _tag: 'Table', rows: 'entries', columns, after: ['{@count} in this ledger; \`mao ledger show <id>\` shows one'] } },
+        { _tag: 'Tool', operation: 'ledger.list', render: { _tag: 'Table', rows: 'entries', columns, after: ['{@count} in this ledger; \`notre ledger show <id>\` shows one'] } },
         { _tag: 'Tool', operation: 'ledger.show', cli: { positional: ['id'] }, render: { _tag: 'Formatter', operation: 'ledger.explain' } },
         {
           _tag: 'Tool',
@@ -941,33 +941,33 @@ describe('a generated table reads as a table, not as raw JSON', () => {
         const path = yield* Path.Path
         const source = path.join(dirs.root, 'ledger-source')
         yield* writeLedger(source)
-        const installed = yield* mao(dirs, ['plugins', 'install', source, '--grant', 'trusted'])
+        const installed = yield* notre(dirs, ['plugins', 'install', source, '--grant', 'trusted'])
         assert.isTrue(installed.success, installed.output)
 
         // One row whose title is longer than a terminal, and a footer: the layout cuts the cell, alone, and keeps it.
-        const listed = yield* mao(dirs, ['ledger', 'list'])
+        const listed = yield* notre(dirs, ['ledger', 'list'])
         assert.isTrue(listed.success, listed.output)
         const lines = listed.stdout.trimEnd().split('\n')
         for (const line of lines) assert.isAtMost(columnsOf(line), 80, `too wide: ${line}`)
         assert.match(lines[0] ?? '', /^id\s+title$/u)
         assert.include(listed.stdout, '…', 'the long title is cut, and the cut is marked')
         assert.include(lines.at(-1) ?? '', '1 in this ledger')
-        assert.include(lines.at(-1) ?? '', 'mao ledger show <id>')
+        assert.include(lines.at(-1) ?? '', 'notre ledger show <id>')
         assert.strictEqual(listed.stderr, '')
 
         // A script gets the operation's encoded output, never the layout and never the footer.
-        const json = yield* mao(dirs, ['ledger', 'list', '--json'])
+        const json = yield* notre(dirs, ['ledger', 'list', '--json'])
         assert.deepStrictEqual(JSON.parse(json.stdout), { entries: [{ id: 'ledger-1', title: ledgerTitle }] })
 
         // `--quiet` hides human success, so there is nothing to format: a formatter that dies proves it never ran.
-        const quiet = yield* mao(dirs, ['ledger', 'show', 'ledger-1', '--quiet'])
+        const quiet = yield* notre(dirs, ['ledger', 'show', 'ledger-1', '--quiet'])
         assert.isTrue(quiet.success, quiet.output)
         assert.strictEqual(quiet.stdout, '')
         assert.strictEqual(quiet.stderr, '')
-        const shown = yield* mao(dirs, ['ledger', 'show', 'ledger-1', '--json'])
+        const shown = yield* notre(dirs, ['ledger', 'show', 'ledger-1', '--json'])
         assert.deepStrictEqual(JSON.parse(shown.stdout), { id: 'ledger-1', title: ledgerTitle })
         // The probe is wired: the same command without --json or --quiet calls it, and fails on purpose.
-        const probe = yield* mao(dirs, ['ledger', 'show', 'ledger-1'])
+        const probe = yield* notre(dirs, ['ledger', 'show', 'ledger-1'])
         assert.isFalse(probe.success, probe.output)
         assert.include(failed(probe), 'the ledger formatter must not run')
 
@@ -975,7 +975,7 @@ describe('a generated table reads as a table, not as raw JSON', () => {
         const failedCheck = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['ledger', 'check'] })
         assert.strictEqual(failedCheck.exitCode, 1)
         assert.include(failedCheck.stdout, 'worst: fail')
-        assert.include(failedCheck.stderr, 'mao ledger check reported worst fail')
+        assert.include(failedCheck.stderr, 'notre ledger check reported worst fail')
         for (const line of failedCheck.stdout.trimEnd().split('\n')) assert.isAtMost(columnsOf(line), 80, `too wide: ${line}`)
         const failedJson = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['ledger', 'check', '--json'] })
         assert.strictEqual(failedJson.exitCode, 1)
@@ -987,9 +987,9 @@ describe('a generated table reads as a table, not as raw JSON', () => {
   )
 })
 
-/** Golden rule 3: renaming an account was a web-only write; the same operation is `mao accounts update`. */
+/** Golden rule 3: renaming an account was a web-only write; the same operation is `notre accounts update`. */
 describe('accounts.update reaches every channel', () => {
-  it('offers accounts.update as `mao accounts update <account>`', () => {
+  it('offers accounts.update as `notre accounts update <account>`', () => {
     const update = builtinOperations.find(candidate => candidate.operation === 'accounts.update')
     assert.isDefined(update, 'accounts.update is exposed on no channel: add its Tool entry beside the operation')
     assert.isFalse(update?.readOnly)

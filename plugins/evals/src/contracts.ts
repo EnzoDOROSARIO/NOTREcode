@@ -8,7 +8,7 @@ const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 const Price = Schema.Struct({ inputPerMillion: Count, outputPerMillion: Count }).annotate({
   description:
-    'Micro-dollars per million input and output tokens: the API-equivalent rate of a subscription model `mao models list` does not price, so its runs can be estimated and gated.',
+    'Micro-dollars per million input and output tokens: the API-equivalent rate of a subscription model `notre models list` does not price, so its runs can be estimated and gated.',
 })
 
 /** One configuration a task runs under: the model it calls and the agent preset it runs with. */
@@ -16,31 +16,31 @@ export const EvalConfig = Schema.Struct({
   label: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9.-]{0,47}$/)).annotate({
     description: 'A short name for the configuration, shown in the table.',
   }),
-  model: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The model every run of this configuration calls (`mao models list`).' })),
+  model: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The model every run of this configuration calls (`notre models list`).' })),
   preset: Schema.optionalKey(
-    Schema.NonEmptyString.annotate({ description: 'The agent preset every run of this configuration runs with (`mao presets list`).' }),
+    Schema.NonEmptyString.annotate({ description: 'The agent preset every run of this configuration runs with (`notre presets list`).' }),
   ),
   agent: Schema.optionalKey(
     Schema.NonEmptyString.annotate({
       description:
-        'The agent each turn runs with (`mao agents list`): `codex`, `opencode` or `claude-code` run the official CLI on the run’s account copy, with full access inside the scratch workspace. Omitted: the default agent.',
+        'The agent each turn runs with (`notre agents list`): `codex`, `opencode` or `claude-code` run the official CLI on the run’s account copy, with full access inside the scratch workspace. Omitted: the default agent.',
     }),
   ),
   template: Schema.optionalKey(
     Schema.NonEmptyString.annotate({
-      description: 'A role template (`mao agents templates`): its brief opens each prompt, and its preset applies unless `preset` is set.',
+      description: 'A role template (`notre agents templates`): its brief opens each prompt, and its preset applies unless `preset` is set.',
     }),
   ),
   price: Schema.optionalKey(Price),
   plugins: Schema.optionalKey(
     Schema.Array(Schema.NonEmptyString).annotate({
-      description: 'Plugins each run’s scratch home enables before the turn (`mao plugins enable <id>`), such as `codemode`.',
+      description: 'Plugins each run’s scratch home enables before the turn (`notre plugins enable <id>`), such as `codemode`.',
     }),
   ),
   settings: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.Json).annotate({
       description:
-        'Settings each run’s scratch home sets before the turn, by key (`mao config set <key> <value>`), such as `{ "codemode.toolMode": "codemode" }`. A setting the home refuses fails the run with the reason.',
+        'Settings each run’s scratch home sets before the turn, by key (`notre config set <key> <value>`), such as `{ "codemode.toolMode": "codemode" }`. A setting the home refuses fails the run with the reason.',
     }),
   ),
 })
@@ -48,7 +48,7 @@ export type EvalConfig = typeof EvalConfig.Type
 
 /** The model that grades `judge` scorers, the same for every configuration so scores compare, with a budget of its own. */
 const EvalJudge = Schema.Struct({
-  model: Schema.NonEmptyString.annotate({ description: 'The model every judge scorer calls (`mao models list`).' }),
+  model: Schema.NonEmptyString.annotate({ description: 'The model every judge scorer calls (`notre models list`).' }),
   budgetMicros: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
     description: 'The judge’s hard budget for the whole eval, in micro-dollars: a judge call that would pass it scores 0 instead of running.',
   }),
@@ -57,7 +57,7 @@ const EvalJudge = Schema.Struct({
 
 /** What `evals.estimate` and `evals.run` take: the cross product of tasks and configurations, repeated. */
 const Plan = {
-  tasks: Schema.optionalKey(Schema.Array(Schema.String).annotate({ description: 'Task ids (`mao evals tasks`); omitted: every task.' })),
+  tasks: Schema.optionalKey(Schema.Array(Schema.String).annotate({ description: 'Task ids (`notre evals tasks`); omitted: every task.' })),
   configs: Schema.Array(EvalConfig)
     .check(Schema.isMinLength(1), Schema.isMaxLength(8))
     .annotate({ description: 'The configurations to compare; each task runs once under each.' }),

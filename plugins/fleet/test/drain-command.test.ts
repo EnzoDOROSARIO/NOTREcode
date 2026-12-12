@@ -21,7 +21,7 @@ import { live, startCluster } from './cluster.ts'
 
 /**
  * `fleet.drain` disconnects a worker and stops placing work on it, so it takes an explicit confirmation no default can
- * fill, and every channel that serves it says so: the kernel refuses the call at the boundary, and `mao fleet drain`
+ * fill, and every channel that serves it says so: the kernel refuses the call at the boundary, and `notre fleet drain`
  * refuses without `--confirm` before it reaches a server at all.
  */
 
@@ -37,7 +37,7 @@ const textOf = (error: unknown) =>
   typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string' ? error.message : String(error)
 
 /**
- * The `Server` service a command reaches `mao serve` through. The CLI's own one speaks HTTP to a running server, which a
+ * The `Server` service a command reaches `notre serve` through. The CLI's own one speaks HTTP to a running server, which a
  * unit test cannot own; this one forwards every call to the cluster's real kernel, so what the command sends (its input
  * and the address it aims at) is still the command's own.
  */
@@ -47,18 +47,20 @@ const recordingServer = (options: { readonly kernel: KernelShape; readonly calls
       options.calls.push({ operation: operation.id, input, target })
       return yield* options.kernel
         .invoke(operation, input)
-        .pipe(Effect.mapError(error => failure(textOf(error), 'Read the failure above, then run `mao fleet workers`.')))
+        .pipe(Effect.mapError(error => failure(textOf(error), 'Read the failure above, then run `notre fleet workers`.')))
     }),
 })
 
 /** A `Caller` that refuses: `fleet.drain` is served by the coordinator a server hosts, never by a local kernel. */
 const neverLocal: CallerShape = {
   remote: false,
-  invoke: () => Effect.fail(failure('mao fleet drain calls operations on the server, not through Caller', 'Run `mao fleet workers` to see the fleet.')),
-  invokeTyped: () => Effect.fail(failure('mao fleet drain calls operations on the server, not through Caller', 'Run `mao fleet workers` to see the fleet.')),
-  invokeEncoded: () => Effect.fail(failure('mao fleet drain calls operations on the server, not through Caller', 'Run `mao fleet workers` to see the fleet.')),
-  stream: () => Stream.fail(failure('mao fleet drain streams nothing', 'Run `mao fleet workers` to see the fleet.')),
-  streamEncoded: () => Stream.fail(failure('mao fleet drain streams nothing', 'Run `mao fleet workers` to see the fleet.')),
+  invoke: () => Effect.fail(failure('notre fleet drain calls operations on the server, not through Caller', 'Run `notre fleet workers` to see the fleet.')),
+  invokeTyped: () =>
+    Effect.fail(failure('notre fleet drain calls operations on the server, not through Caller', 'Run `notre fleet workers` to see the fleet.')),
+  invokeEncoded: () =>
+    Effect.fail(failure('notre fleet drain calls operations on the server, not through Caller', 'Run `notre fleet workers` to see the fleet.')),
+  stream: () => Stream.fail(failure('notre fleet drain streams nothing', 'Run `notre fleet workers` to see the fleet.')),
+  streamEncoded: () => Stream.fail(failure('notre fleet drain streams nothing', 'Run `notre fleet workers` to see the fleet.')),
 }
 
 /** What the command wrote: stdout and stderr kept apart, as a transcript marks the second with `! ` (artifacts/README). */
@@ -76,7 +78,7 @@ const recordingOutput = (recorded: Recorded): OutputShape => ({
 
 /** Nobody is asked anything: `--confirm` is a flag, and a refusal must not turn into a question. */
 const neverAsked: (options: ConfirmOptions) => Effect.Effect<boolean, CliFailure> = () =>
-  Effect.fail(failure('mao fleet drain confirms with --confirm, never by asking', 'Run it again with --confirm.'))
+  Effect.fail(failure('notre fleet drain confirms with --confirm, never by asking', 'Run it again with --confirm.'))
 
 /** The refusal a command rendered, decoded from the `unknown` its `run` signature leaves. */
 const rendered = Schema.decodeUnknownSync(CliFailure)
@@ -153,7 +155,7 @@ const keepRecording = (text: string) =>
     )
   })
 
-describe('mao fleet drain', () => {
+describe('notre fleet drain', () => {
   // 15 s: a real worker over a loopback WebSocket, as the other cluster tests take.
   it.live(
     'refuses without --confirm, and with it drains the worker on the server',
@@ -166,7 +168,7 @@ describe('mao fleet drain', () => {
           const drained: Recorded = { stdout: [], stderr: [] }
           const run = (recorded: Recorded, flags: { readonly confirm?: boolean; readonly timeout?: number }) =>
             fleetDrainCommand
-              .run({ args: { worker: 'worker-1' }, flags, prepared: undefined, usage: 'mao fleet drain worker-1' })
+              .run({ args: { worker: 'worker-1' }, flags, prepared: undefined, usage: 'notre fleet drain worker-1' })
               .pipe(
                 Effect.provideService(Caller, neverLocal),
                 Effect.provideService(Output, recordingOutput(recorded)),
@@ -178,7 +180,7 @@ describe('mao fleet drain', () => {
           const refused = rendered(yield* Effect.flip(run(refusal, {})))
           assert.include(refused.message, 'worker-1')
           assert.include(refused.hint, '--confirm')
-          assert.include(refused.hint, 'mao fleet workers')
+          assert.include(refused.hint, 'notre fleet workers')
           assert.deepStrictEqual(calls, [])
           assert.deepStrictEqual(
             (yield* cluster.kernel.invoke(fleetWorkers, {})).map(worker => worker.id),
@@ -199,8 +201,8 @@ describe('mao fleet drain', () => {
           // What a person reads, kept as the recording golden rule 9 asks for (artifacts/README: `! ` for stderr).
           yield* keepRecording(
             transcript([
-              { command: 'mao fleet drain worker-1', recorded: refusal, failure: refused },
-              { command: 'mao fleet drain worker-1 --confirm', recorded: drained },
+              { command: 'notre fleet drain worker-1', recorded: refusal, failure: refused },
+              { command: 'notre fleet drain worker-1 --confirm', recorded: drained },
             ]),
           )
         }),

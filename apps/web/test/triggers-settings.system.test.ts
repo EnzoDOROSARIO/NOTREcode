@@ -10,7 +10,7 @@ import { openSession, openSettings, platform, seeAttached, seeText, seeVisible, 
  * for — `triggers.get` then says one is disabled and the other is untouched.
  *
  * The triggers are made over the process's own transport (`POST /invoke/triggers.create` with the token the page
- * carries), which is the channel `mao wake` and a project trigger file use: Settings › Triggers is the installation's
+ * carries), which is the channel `notre wake` and a project trigger file use: Settings › Triggers is the installation's
  * list, so what it shows must be what those created, not rows a fixture seeded. The history exists because the trigger
  * fired — never because a timer was waited on: both sources are far enough away (`every 30m`, `after 1h`) that nothing
  * else fires during the test, and the action is a read (`threads.list`), so one fire costs nothing.

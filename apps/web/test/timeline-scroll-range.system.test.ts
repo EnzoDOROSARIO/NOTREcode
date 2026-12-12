@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { maoCli, openSession, platform, seeVisible, type Viewport } from './dev-session.ts'
+import { notreCli, openSession, platform, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * A long thread's scroll range while pages land (owner round 95). Dragging the thumb fast up a thread used to fight back:
@@ -146,7 +146,7 @@ describe('web: a long thread keeps its scroll range while its pages land', () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors, home } = yield* openSession('[]')
           const imported = yield* Schema.decodeEffect(Imported)(
-            yield* maoCli(home, ['ops', 'run', 'threads.import', JSON.stringify({ document: exported(Date.UTC(2026, 11, 1, 18)), asNew: true }), '--json']),
+            yield* notreCli(home, ['ops', 'run', 'threads.import', JSON.stringify({ document: exported(Date.UTC(2026, 11, 1, 18)), asNew: true }), '--json']),
           )
           for (const viewport of viewports) {
             const page = yield* open(viewport)

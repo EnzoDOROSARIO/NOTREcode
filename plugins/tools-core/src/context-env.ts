@@ -3,8 +3,8 @@ import { contribute, CurrentInvocation, Kernel, KernelHandle } from '@maocode/ke
 import { Context, Effect, Option, Schema } from 'effect'
 import { shellRun, workspaceRoot } from './contracts.ts'
 
-/** The variables a turn's shell commands see, so a nested `mao` call targets the same thread, run and project by default. */
-export const contextVariables = ['MAO_THREAD_ID', 'MAO_RUN_ID', 'MAO_PROJECT', 'MAO_WORKSPACE', 'MAO_HOME', 'MAO_CLI'] as const
+/** The variables a turn's shell commands see, so a nested `notre` call targets the same thread, run and project by default. */
+export const contextVariables = ['NOTRE_THREAD_ID', 'NOTRE_RUN_ID', 'NOTRE_PROJECT', 'NOTRE_WORKSPACE', 'NOTRE_HOME', 'NOTRE_CLI'] as const
 
 const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
 
@@ -15,7 +15,7 @@ const cliCommand = (host: HostShape): string => {
   return `${host.execPath} ${entry}`
 }
 
-/** `runtime.info`'s home, as far as this module asks: which installation a nested `mao` call belongs to. */
+/** `runtime.info`'s home, as far as this module asks: which installation a nested `notre` call belongs to. */
 const RuntimeHome = Schema.Struct({ home: Schema.String })
 
 /**
@@ -46,7 +46,7 @@ const installationHome: Effect.Effect<Option.Option<string>> = Effect.flatMap(Ke
  *
  * Every value comes from an operation, a service tag or the host, never from the CLI or another plugin: the run id out of
  * the runs scope, the workspace root out of `workspace.root`, the home out of `runtime.info`. A kernel that carries none
- * of them (a one-shot `mao` command outside a turn, a plugin test) exports what it has and nothing else.
+ * of them (a one-shot `notre` command outside a turn, a plugin test) exports what it has and nothing else.
  */
 export const contextEnv = (options: { readonly project: string }) =>
   Effect.gen(function* () {
@@ -62,12 +62,12 @@ export const contextEnv = (options: { readonly project: string }) =>
           const run = yield* Effect.serviceOption(RunScope)
           const root = yield* kernel.invoke(workspaceRoot, {}).pipe(Effect.option)
           const values: ReadonlyArray<readonly [string, string | undefined]> = [
-            ['MAO_THREAD_ID', invocation.scope.thread],
-            ['MAO_RUN_ID', Option.getOrUndefined(Option.map(run, scope => scope.runId))],
-            ['MAO_PROJECT', invocation.scope.project ?? options.project],
-            ['MAO_WORKSPACE', Option.getOrUndefined(Option.map(root, found => found.root))],
-            ['MAO_HOME', Option.getOrUndefined(yield* home)],
-            ['MAO_CLI', cli],
+            ['NOTRE_THREAD_ID', invocation.scope.thread],
+            ['NOTRE_RUN_ID', Option.getOrUndefined(Option.map(run, scope => scope.runId))],
+            ['NOTRE_PROJECT', invocation.scope.project ?? options.project],
+            ['NOTRE_WORKSPACE', Option.getOrUndefined(Option.map(root, found => found.root))],
+            ['NOTRE_HOME', Option.getOrUndefined(yield* home)],
+            ['NOTRE_CLI', cli],
           ]
           const exports = values.flatMap(([name, value]) => (value === undefined ? [] : [`export ${name}=${quote(value)};`]))
           return yield* next({

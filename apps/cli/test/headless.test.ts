@@ -121,7 +121,7 @@ const decodeLine = Schema.decodeUnknownSync(Schema.fromJsonString(Line))
  * test still takes a fresh scratch, so nothing is shared but the time, and the shared boot above keeps the plugin graph
  * out of the first test's budget (0.5–0.9 s for that test here, against 5.8–6.6 s paying it inside the run).
  */
-describe('mao -p', () => {
+describe('notre -p', () => {
   live(
     'stream-json from a stdin prompt: system, then deltas, tool_call, tool_result, and a completed result; seq strictly increasing',
     () =>
@@ -243,9 +243,9 @@ describe('mao -p', () => {
         assert.strictEqual(result.exitCode, 1)
         // The default stays `ask`; the hint names the explicit opt-ins, per run and per project, instead of loosening it.
         assert.include(result.failure?.hint ?? '', '--permission-mode auto-edit')
-        assert.include(result.failure?.hint ?? '', 'mao config set approvals.mode auto-edit --thread ')
+        assert.include(result.failure?.hint ?? '', 'notre config set approvals.mode auto-edit --thread ')
         assert.include(result.failure?.hint ?? '', '--yes')
-        assert.include(result.failure?.hint ?? '', 'mao runs approve')
+        assert.include(result.failure?.hint ?? '', 'notre runs approve')
         assert.strictEqual(yield* dirs.read('notes.txt'), 'hello world\n')
         // The parked approval's event line is an event like any other: it is flushed before the result, never after it.
         const lines = result.stdout
@@ -310,7 +310,7 @@ describe('mao -p', () => {
           env: yield* withScript(dirs, editScript, 'edit-parked.json'),
         })
         assert.strictEqual(parked.exitCode, 1)
-        const hinted = /mao config set approvals\.mode auto-edit --thread (\S+)`/u.exec(parked.failure?.hint ?? '')?.[1]
+        const hinted = /notre config set approvals\.mode auto-edit --thread (\S+)`/u.exec(parked.failure?.hint ?? '')?.[1]
         assert.strictEqual(hinted, decodeResult(parked.stdout).threadId, 'the hint names the parked thread, ready to copy')
         // The parked call still waits for its own answer, so the opt-in is shown on a thread with nothing parked.
         const created = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'opted in'] })
@@ -360,7 +360,7 @@ describe('mao -p', () => {
   )
 
   live(
-    '@path attaches the file, and a turn shell command sees MAO_THREAD_ID and MAO_RUN_ID',
+    '@path attaches the file, and a turn shell command sees NOTRE_THREAD_ID and NOTRE_RUN_ID',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -371,7 +371,7 @@ describe('mao -p', () => {
           args: ['-p', 'look at @spec.md', '--yes', '--output-format', 'json'],
           env: yield* withScript(
             dirs,
-            [{ toolCalls: [{ name: 'shell_run', params: { command: 'echo "thread=$MAO_THREAD_ID run=$MAO_RUN_ID"' } }] }, { text: ['ok'] }],
+            [{ toolCalls: [{ name: 'shell_run', params: { command: 'echo "thread=$NOTRE_THREAD_ID run=$NOTRE_RUN_ID"' } }] }, { text: ['ok'] }],
             'env.json',
           ),
         })
@@ -385,11 +385,11 @@ describe('mao -p', () => {
   )
 })
 
-describe('mao -p with an external agent', () => {
+describe('notre -p with an external agent', () => {
   /**
    * The answer of an external agent is written to the thread as messages, not to the agent event stream, so a headless
-   * printer that reads only the stream printed nothing: `result: ""`, `num_turns: 0`, while `mao threads messages` showed
-   * the reply. A script driving `mao -p --agent codex` got an empty answer from a successful turn.
+   * printer that reads only the stream printed nothing: `result: ""`, `num_turns: 0`, while `notre threads messages` showed
+   * the reply. A script driving `notre -p --agent codex` got an empty answer from a successful turn.
    */
   live(
     'prints the answer it posted to the thread and counts its turn',
@@ -419,8 +419,8 @@ describe('mao -p with an external agent', () => {
   )
 
   /**
-   * Dogfooding F2: `mao setup --yes` wrote `agent-loop.defaultAgent: codex` and said `✓ Use this agent: codex`, then
-   * `mao -p hi` answered through the native loop (`agent.turn`, the offline fallback): the setting renamed the native
+   * Dogfooding F2: `notre setup --yes` wrote `agent-loop.defaultAgent: codex` and said `✓ Use this agent: codex`, then
+   * `notre -p hi` answered through the native loop (`agent.turn`, the offline fallback): the setting renamed the native
    * agent instead of selecting the runtime agent that id names, so the fake CLI never ran.
    */
   live(
@@ -472,15 +472,15 @@ describe('mao -p with an external agent', () => {
   )
 })
 
-describe('mao -p on a fresh install', () => {
+describe('notre -p on a fresh install', () => {
   live(
-    'names mao setup as the next step, and never answers on the test-only offline demo',
+    'names notre setup as the next step, and never answers on the test-only offline demo',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['-p', 'hi'] })
         assert.isFalse(result.success, result.output)
-        assert.include(result.failure?.hint ?? '', 'Run `mao setup` to connect a model')
+        assert.include(result.failure?.hint ?? '', 'Run `notre setup` to connect a model')
         assert.notInclude(result.output, 'offline fallback')
       }),
     20_000,
@@ -491,7 +491,7 @@ describe('mao -p on a fresh install', () => {
  * The global `--json` and `--output-format` say the same thing two ways. `-p` must never answer with nothing because a
  * mode that suppresses the transcript was selected without the document that replaces it.
  */
-describe('mao -p output modes', () => {
+describe('notre -p output modes', () => {
   live(
     'the global --json prints the result document instead of dropping the answer, and names the flag that picks its shape',
     () =>

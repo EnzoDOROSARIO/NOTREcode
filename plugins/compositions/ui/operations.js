@@ -8,14 +8,14 @@ const invoke = (operation, input) =>
   new Promise((resolve, reject) => {
     const id = String(++seq)
     pending.set(id, { resolve, reject })
-    parent.postMessage({ type: 'mao.invoke', id, operation, input }, '*')
+    parent.postMessage({ type: 'notre.invoke', id, operation, input }, '*')
   })
 const list = document.getElementById('operations')
 const count = document.getElementById('count')
 const filter = document.getElementById('filter')
 const kinds = document.getElementById('kinds')
 const only = document.getElementById('only')
-/** The page's design tokens, sent with `mao.init` and again as `mao.theme`: the frame paints in the page's colours. */
+/** The page's design tokens, sent with `notre.init` and again as `notre.theme`: the frame paints in the page's colours. */
 const paint = theme => {
   if (theme === undefined || theme === null) return
   for (const [name, value] of Object.entries(theme.tokens ?? {})) document.documentElement.style.setProperty(name, value)
@@ -27,7 +27,7 @@ const text = (tag, content, className) => {
   if (className) element.className = className
   return element
 }
-// `view` is the panel's Table | Graph choice: the page keeps it in the address bar for this panel (`mao.url`), so a
+// `view` is the panel's Table | Graph choice: the page keeps it in the address bar for this panel (`notre.url`), so a
 // reload or a link reopens each Operations panel as it was.
 const state = { loaded: [], kind: '', only: '', open: new Set(), plans: new Map(), expanded: new Set(), view: 'table', graph: 'idle' }
 const views = new Set(['table', 'graph'])
@@ -50,7 +50,7 @@ const segmented = (element, options, value, pick) => {
 const badgeWords = { query: 'Query', mutation: 'Mutation', stream: 'Stream', subscription: 'Sub' }
 
 /** A card of the graph opens its plugin's page beside this panel. */
-const openPlugin = plugin => parent.postMessage({ type: 'mao.open', kind: 'plugin', params: { plugin }, beside: true }, '*')
+const openPlugin = plugin => parent.postMessage({ type: 'notre.open', kind: 'plugin', params: { plugin }, beside: true }, '*')
 
 /** The graph's script, fetched the first time someone picks Graph: the table needs none of it. */
 const loadGraph = () => {
@@ -124,7 +124,7 @@ const planView = operation => {
     graphed ? 'graph' : 'table',
     value => {
       state.view = value
-      parent.postMessage({ type: 'mao.url', values: { view: value } }, '*')
+      parent.postMessage({ type: 'notre.url', values: { view: value } }, '*')
       render()
       toggle.ownerDocument.querySelector(`li[data-operation="${CSS.escape(operation)}"] .plan-head button[data-value="${value}"]`)?.focus()
     },
@@ -284,14 +284,14 @@ addEventListener('keydown', event => {
 })
 addEventListener('message', event => {
   const data = event.data
-  if (data?.type === 'mao.init' || data?.type === 'mao.theme') paint(data.theme)
-  const view = data?.type === 'mao.init' ? data.url?.view : data?.type === 'mao.url' ? data.values?.view : undefined
+  if (data?.type === 'notre.init' || data?.type === 'notre.theme') paint(data.theme)
+  const view = data?.type === 'notre.init' ? data.url?.view : data?.type === 'notre.url' ? data.values?.view : undefined
   if (views.has(view) && view !== state.view) {
     state.view = view
-    if (data.type === 'mao.url') render()
+    if (data.type === 'notre.url') render()
   }
-  if (data?.type === 'mao.init') load()
-  if (data?.type !== 'mao.result') return
+  if (data?.type === 'notre.init') load()
+  if (data?.type !== 'notre.result') return
   const waiter = pending.get(data.id)
   pending.delete(data.id)
   if (waiter === undefined) return

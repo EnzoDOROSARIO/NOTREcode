@@ -392,7 +392,7 @@ export const runExternalProcess = <E>(
                   message: `delivery uncertain: the ${request.binary} that asked to run ${asked.value.tool} ended before the answer reached it, so the turn was cut short`,
                   hint:
                     request.freshTurnHint ??
-                    'Read what already happened (`mao runs show <runId>`), then start the turn again in a new CLI session: agent.run with `freshSession: true` sends the last message of the thread again.',
+                    'Read what already happened (`notre runs show <runId>`), then start the turn again in a new CLI session: agent.run with `freshSession: true` sends the last message of the thread again.',
                 })
               yield* Queue.offer(answers, prompt.answer(asked.value, allowed))
               return

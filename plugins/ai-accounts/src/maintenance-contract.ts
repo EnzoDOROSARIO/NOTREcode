@@ -29,7 +29,7 @@ export const GrantVerdict = Schema.Literals(['valid', 'missing', 'expired', 'rev
 export type GrantVerdict = typeof GrantVerdict.Type
 
 /**
- * One machine this installation may coordinate, as enrolled by its owner: a fleet worker or a paired `mao serve`. The
+ * One machine this installation may coordinate, as enrolled by its owner: a fleet worker or a paired `notre serve`. The
  * enrollment names who answers there; the grant that lets this installation ask lives on that machine, never here.
  */
 export const MaintenancePeer = Schema.Struct({
@@ -40,7 +40,7 @@ export const MaintenancePeer = Schema.Struct({
   /** The peer's own installation id, learned when it enrolled: a row naming another machine's id is not that machine. */
   machineId: Schema.String,
   /**
-   * How to reach it: the address its `mao serve` listens on, and the token this installation authenticates with there as
+   * How to reach it: the address its `notre serve` listens on, and the token this installation authenticates with there as
    * a `secret:ALIAS` reference. Null when the enrollment named neither, which is a machine nothing is sent to.
    */
   endpoint: Schema.NullOr(
@@ -186,7 +186,7 @@ export const harnessGrant = defineOperation({
     ttlMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 * 24 * 60 * 60 * 1000 }))).annotate({
       description: 'How long the grant lasts. Default: 12 hours, at most 30 days — a permission that never expires is not one to hand out.',
     }),
-    note: Schema.optionalKey(Schema.String).annotate({ description: 'Why it was granted, shown in `mao harness grants`.' }),
+    note: Schema.optionalKey(Schema.String).annotate({ description: 'Why it was granted, shown in `notre harness grants`.' }),
     confirm: Confirm,
   }),
   output: MaintenanceGrant,
@@ -199,7 +199,7 @@ export const harnessGrantRevoke = defineOperation({
   description:
     'Owner only: revoke a maintenance grant at once, so a queued or in-flight remote update is refused from its next check. Runs only when the user asked: it needs confirm:true.',
   input: Schema.Struct({
-    grantId: Schema.String.annotate({ description: 'The grant `mao harness grants` prints.' }),
+    grantId: Schema.String.annotate({ description: 'The grant `notre harness grants` prints.' }),
     confirm: Confirm,
   }),
   output: MaintenanceGrant,
@@ -232,14 +232,15 @@ export const harnessPeerEnroll = defineOperation({
   id: 'harness.peerEnroll',
   kind: 'mutation',
   description:
-    'Owner only: name a machine this installation may ask to update its own CLIs — a fleet worker or a paired `mao serve`. Enrollment records who answers there; the machine still has to grant this installation (harness.grant on that machine). Runs only when the user asked: it needs confirm:true.',
+    'Owner only: name a machine this installation may ask to update its own CLIs — a fleet worker or a paired `notre serve`. Enrollment records who answers there; the machine still has to grant this installation (harness.grant on that machine). Runs only when the user asked: it needs confirm:true.',
   input: Schema.Struct({
     peerId: Schema.String.annotate({ description: 'The peer id the fleet or pairing surface lists.' }),
     kind: MaintenancePeer.fields.kind,
     principal: Schema.String.annotate({ description: 'The principal this installation is known as there, as its channel authenticates it.' }),
-    machineId: Schema.String.annotate({ description: 'The peer installation id (`mao harness grants --json` on that machine prints it).' }),
+    machineId: Schema.String.annotate({ description: 'The peer installation id (`notre harness grants --json` on that machine prints it).' }),
     url: Schema.optionalKey(Schema.String).annotate({
-      description: 'The address its `mao serve` listens on (`ws://host:port`, as `mao serve` prints it). Without it the machine is enrolled but unreachable.',
+      description:
+        'The address its `notre serve` listens on (`ws://host:port`, as `notre serve` prints it). Without it the machine is enrolled but unreachable.',
     }),
     tokenRef: Schema.optionalKey(Schema.String).annotate({
       description: 'The token this installation authenticates with there, as `secret:ALIAS`. Never the token itself: a credential stays a reference.',

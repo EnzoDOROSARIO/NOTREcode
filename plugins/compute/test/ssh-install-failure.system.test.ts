@@ -137,9 +137,9 @@ describe('compute-ssh prepares the machine inside the journaled start', () => {
   it('the start script prepares the directory and installs before it reads the token or launches the worker', () => {
     const script = SshScripts.start({
       home: '/srv/m1',
-      command: ['mao', 'worker', 'join', 'ws://h:1'],
+      command: ['notre', 'worker', 'join', 'ws://h:1'],
       flags: ['--id', 'm1'],
-      install: 'curl -fsSL https://example.invalid/mao | sh',
+      install: 'curl -fsSL https://example.invalid/notre | sh',
     })
     const lines = script.split('\n')
     const at = (pattern: RegExp) => lines.findIndex(line => pattern.test(line))

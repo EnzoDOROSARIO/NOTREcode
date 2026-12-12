@@ -75,7 +75,7 @@ const denying = <Rule extends PolicyRule>(rules: ReadonlyArray<Rule>, call: { re
 }
 
 const refusal = (rule: PolicyRule): string =>
-  `Denied by policy “${rule.name}”${rule.reason === '' ? '' : `: ${rule.reason}`}. Policies are fixed by the user (\`mao policies list\`); no approval or retry can allow this call, so choose another approach or ask the user to change the policy.`
+  `Denied by policy “${rule.name}”${rule.reason === '' ? '' : `: ${rule.reason}`}. Policies are fixed by the user (\`notre policies list\`); no approval or retry can allow this call, so choose another approach or ask the user to change the policy.`
 
 /** Deny rules matched against one call. */
 export class PolicyMatch {

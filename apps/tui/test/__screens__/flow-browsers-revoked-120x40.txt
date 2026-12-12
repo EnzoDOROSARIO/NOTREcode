@@ -1,6 +1,6 @@
 ┌─ threads 0 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐
 │/ search      ┌─ web.revoke ───────────────────────────────────────────────────────────────────────────┐              │
-│ no threads ye│ test-browser is signed out · its next call is refused; `mao web login` mints a fresh   │              │
+│ no threads ye│ test-browser is signed out · its next call is refused; `notre web login` mints a fresh   │              │
 │              │ link                                                                                   │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │

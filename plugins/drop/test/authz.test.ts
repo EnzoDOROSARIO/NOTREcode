@@ -191,7 +191,7 @@ describe('drop authorization', () => {
       yield* setupMembers(kernel)
       const refused = yield* typedFailure(send(kernel, root, { target: { kind: 'device', deviceId: 'dev-1' }, payload: { kind: 'text', text: 'to my phone' } }))
       assert.strictEqual(refused.reason, 'not-found')
-      assert.include(refused.hint, 'mao pair')
+      assert.include(refused.hint, 'notre pair')
     }).pipe(Effect.provide(dropServices())),
   )
 

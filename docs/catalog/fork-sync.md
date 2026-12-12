@@ -6,6 +6,6 @@ Run NOTREcode from your own fork and keep it in step with upstream, as GitHub's 
 
 ## Use cases
 
-1. **Is my fork behind?**: `mao fork fetch` adds upstream as a remote when the checkout has none, fetches it and lists the releases and changes it landed, grouped as a changelog.
+1. **Is my fork behind?**: `notre fork fetch` adds upstream as a remote when the checkout has none, fetches it and lists the releases and changes it landed, grouped as a changelog.
 2. **When to sync**: the status bar shows `Upstream · N` once upstream released a version, landed a security fix or `fork-sync.suggestAfterChanges` user-visible changes; its tip says which.
-3. **Sync without surprises**: `mao fork preview` lists the files that would conflict; `mao fork sync --yes` merges (git) or rebases the working copy (jj) only when nothing does, and Settings › General › Fork has the same presses.
+3. **Sync without surprises**: `notre fork preview` lists the files that would conflict; `notre fork sync --yes` merges (git) or rebases the working copy (jj) only when nothing does, and Settings › General › Fork has the same presses.

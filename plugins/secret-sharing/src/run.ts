@@ -38,7 +38,7 @@ const refusalOf = (fault: Option.Option<PeerFault>) => {
   return failure(
     'owner-refused',
     `the owner machine refused the request (${Option.isSome(fault) ? fault.value._tag : 'unknown error'})`,
-    'Check that secret-sharing is enabled on the owner machine (`mao plugins enable secret-sharing`) and that it knows this machine, then retry.',
+    'Check that secret-sharing is enabled on the owner machine (`notre plugins enable secret-sharing`) and that it knows this machine, then retry.',
   )
 }
 
@@ -65,7 +65,7 @@ export const untilOwnerAnswers = Effect.fn('secret owner wait')(function* <A, E,
       return yield* failure(
         'owner-unreachable',
         `waiting for owner machine: it did not answer after ${waited} attempts`,
-        'Start maocode on the owner machine (`mao serve`) and check this machine reaches it, then run the command again. No value is cached here.',
+        'Start maocode on the owner machine (`notre serve`) and check this machine reaches it, then run the command again. No value is cached here.',
       )
     yield* Effect.sleep(Duration.millis(options.retryMs))
   }

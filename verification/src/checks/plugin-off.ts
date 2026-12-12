@@ -7,8 +7,8 @@ import { buildBundle, runMatrix } from '../plugin-off/run.ts'
 /**
  * PI6, the owner's golden rule of 2026-12-04: any built-in can be turned off, alone or in any combination, and what is
  * left still answers on every surface. The full matrix — the defaults, each enabled built-in alone (with whatever requires
- * it), the pairs of the core plugins and every built-in at once — each in a fresh scratch home driven through `mao
- * --help`, `mao doctor`, `mao serve` and its page in Chromium, `mao mcp serve` and `mao tui`. CI runs five rows of it on
+ * it), the pairs of the core plugins and every built-in at once — each in a fresh scratch home driven through `notre
+ * --help`, `notre doctor`, `notre serve` and its page in Chromium, `notre mcp serve` and `notre tui`. CI runs five rows of it on
  * every push (`verification/test/plugin-off.system.test.ts`); this is the rest.
  *
  * The report lands in `verification/results/plugin-off/<stamp>.md`; the check fails while any row has a broken surface,

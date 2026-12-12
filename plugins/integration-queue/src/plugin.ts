@@ -212,12 +212,12 @@ const conflictLine = (revision: { readonly changeId: string; readonly descriptio
   `${revision.changeId} ${revision.description.trim() === '' ? '(no description)' : revision.description}`
 
 const parkedNote = (entry: IntegrationEntry, conflicts: ReadonlyArray<string>) =>
-  `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: the rebase left conflicts in ${conflicts.join(', ')}. Resolve them in the thread workspace (\`jj status\`, \`jj resolve\`), snapshot (\`mao workspaces snapshot ${entry.thread}\`), then \`mao integrations enqueue ${entry.thread}\`.`
+  `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: the rebase left conflicts in ${conflicts.join(', ')}. Resolve them in the thread workspace (\`jj status\`, \`jj resolve\`), snapshot (\`notre workspaces snapshot ${entry.thread}\`), then \`notre integrations enqueue ${entry.thread}\`.`
 
 const refusedText = (entry: IntegrationEntry, reason: string) =>
   entry.checkRunId === null
-    ? `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: the checks could not run: ${reason}. Fix the project checks (\`mao checks list\`), then \`mao integrations enqueue ${entry.thread}\`.`
-    : `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: the checks failed: ${reason}. Read the receipt with \`mao checks get ${entry.checkRunId}\`, fix, then enqueue again.`
+    ? `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: the checks could not run: ${reason}. Fix the project checks (\`notre checks list\`), then \`notre integrations enqueue ${entry.thread}\`.`
+    : `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: the checks failed: ${reason}. Read the receipt with \`notre checks get ${entry.checkRunId}\`, fix, then enqueue again.`
 
 const failedText = (entry: IntegrationEntry, note: string | null) =>
   `Integration ${entry.id.slice(0, 8)} onto ${entry.base} could not land: ${note ?? 'the landing did not say why'}. Enqueue again.`
@@ -227,10 +227,10 @@ const failedText = (entry: IntegrationEntry, note: string | null) =>
  * landing would claim the base moved while the remote never heard of it.
  */
 const localOnlyPushText = (entry: IntegrationEntry) =>
-  `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: ${entry.project} has no scratch bookmark to stack on (a git base or a multi-repo project), so the queue can only land it locally, and \`integration-queue.remote.push\` is on: a local landing would never reach the remote. Land it with \`mao workspaces integrate ${entry.thread}\` and push ${entry.base} yourself, or turn the queue’s \`remote.push\` off.`
+  `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: ${entry.project} has no scratch bookmark to stack on (a git base or a multi-repo project), so the queue can only land it locally, and \`integration-queue.remote.push\` is on: a local landing would never reach the remote. Land it with \`notre workspaces integrate ${entry.thread}\` and push ${entry.base} yourself, or turn the queue’s \`remote.push\` off.`
 
 /** The command that puts a thread back in line: every stranded row's recovery names it, in the user's own words. */
-const enqueueCommand = (thread: string) => `\`mao integrations enqueue ${thread}\``
+const enqueueCommand = (thread: string) => `\`notre integrations enqueue ${thread}\``
 
 /**
  * A claim a dead process left, and nothing else: it was taken (the entry is `running`) but no landing started, so the
@@ -241,20 +241,20 @@ const claimGapText = (entry: IntegrationEntry) =>
 
 /** A landing that started and whose run ended without settling its row: the run's own words, then what to do. */
 const strandedText = (entry: IntegrationEntry, reason: string) =>
-  `Integration ${entry.id.slice(0, 8)} onto ${entry.base} stopped mid-landing: ${reason}. Inspect ${entry.base} (\`mao integrations list\`), then run ${enqueueCommand(entry.thread)}.`
+  `Integration ${entry.id.slice(0, 8)} onto ${entry.base} stopped mid-landing: ${reason}. Inspect ${entry.base} (\`notre integrations list\`), then run ${enqueueCommand(entry.thread)}.`
 
 /** The note a live landing carries once someone asked for its cancel: the driver applies it at its next boundary. */
 const cancelRequestedNote = 'cancel requested: the running landing applies it at its next activity boundary'
 
 /**
- * What a one-shot `mao integrations enqueue` records: the entry is durable, and the pump belongs to a process that
+ * What a one-shot `notre integrations enqueue` records: the entry is durable, and the pump belongs to a process that
  * outlives the call, so the row names the command that starts it instead of pretending a landing began.
  */
 const waitForServe =
-  'queued: a one-shot command does not pump the queue, so the landing starts when this installation’s long-lived runtime picks it up — start it with `mao serve`, then follow the entry with `mao integrations list`.'
+  'queued: a one-shot command does not pump the queue, so the landing starts when this installation’s long-lived runtime picks it up — start it with `notre serve`, then follow the entry with `notre integrations list`.'
 
 const flakyText = (entry: IntegrationEntry, flaky: ReadonlyArray<string>) =>
-  `Integration ${entry.id.slice(0, 8)} onto ${entry.base} landed with a flake: ${flaky.join(', ')} failed in the batch and passed alone. Read the receipt with \`mao checks get\` if it fails again.`
+  `Integration ${entry.id.slice(0, 8)} onto ${entry.base} landed with a flake: ${flaky.join(', ')} failed in the batch and passed alone. Read the receipt with \`notre checks get\` if it fails again.`
 
 /** What a landed entry carries: the cache's line when it skipped the checks, or the flake line when it accepted one. */
 const landedNote = (entry: IntegrationEntry, gateResult: ChecksOutput) => {
@@ -275,7 +275,7 @@ const sourceChangedText = (entry: IntegrationEntry, actual: string) => {
   const reviewed = entry.expectedSourceCommit === null || entry.expectedSourceCommit === undefined ? 'nothing' : entry.expectedSourceCommit.slice(0, 12)
   const found = actual === '' ? 'a revision the workspace no longer reports' : actual
   const pin = actual === '' ? '<commit id>' : actual
-  return `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: the expected source moved since it was reviewed (reviewed ${reviewed}, the working copy is at ${found}), so nothing of thread ${entry.thread} was stacked or checked. Review the new revision, then run \`mao integrations enqueue ${entry.thread} --expected-source-commit ${pin}\`.`
+  return `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: the expected source moved since it was reviewed (reviewed ${reviewed}, the working copy is at ${found}), so nothing of thread ${entry.thread} was stacked or checked. Review the new revision, then run \`notre integrations enqueue ${entry.thread} --expected-source-commit ${pin}\`.`
 }
 
 const recoveryText = (entry: IntegrationEntry) =>
@@ -292,7 +292,7 @@ const recoveryText = (entry: IntegrationEntry) =>
 export interface IntegrationQueueHost {
   /**
    * This boot lives for one call: it records an entry durably and pumps nothing, because a pump forked into it dies with
-   * the process and leaves its target claimed. `mao serve` owns the pump, and the entry waits for it.
+   * the process and leaves its target claimed. `notre serve` owns the pump, and the entry waits for it.
    */
   readonly submitOnly?: boolean
 }
@@ -326,7 +326,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
       const forkScope = yield* Effect.scope
       const paused = settings.paused === true
       // A one-shot boot submits and returns: a pump forked into it would die with the process and leave its target
-      // claimed, so `mao serve` (or any long-lived runtime) is the only host that pumps.
+      // claimed, so `notre serve` (or any long-lived runtime) is the only host that pumps.
       const submitOnly = host.submitOnly === true
       const requireChecks = settings.requireChecks === true
       const notify = settings.notify !== false
@@ -407,7 +407,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
               withInvocation(as),
               Effect.catchCause(cause =>
                 Effect.logWarning(
-                  `integration ${entry.id}: the parked event was not published; it is still ${entry.status}, read it with \`mao integrations list\``,
+                  `integration ${entry.id}: the parked event was not published; it is still ${entry.status}, read it with \`notre integrations list\``,
                   cause,
                 ),
               ),
@@ -420,7 +420,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
               withInvocation(as),
               Effect.catchCause(cause =>
                 Effect.logWarning(
-                  `integration ${entry.id}: the recovery was not posted to thread ${entry.thread}; it is still ${entry.status}, read it with \`mao integrations list\``,
+                  `integration ${entry.id}: the recovery was not posted to thread ${entry.thread}; it is still ${entry.status}, read it with \`notre integrations list\``,
                   cause,
                 ),
               ),
@@ -437,7 +437,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
             withInvocation(as),
             Effect.catchCause(cause =>
               Effect.logWarning(
-                `integration ${entry.id}: the requester was not notified; it is still ${entry.status}, read it with \`mao integrations list\``,
+                `integration ${entry.id}: the requester was not notified; it is still ${entry.status}, read it with \`notre integrations list\``,
                 cause,
               ),
             ),
@@ -833,7 +833,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
               error =>
                 new IntegrationWorkspaceUnavailable({
                   message: `thread ${thread} has no workspace to integrate: ${describeFailure(error)}`,
-                  hint: `Create it first (\`mao workspaces create ${thread} --project <path>\`), then enqueue again.`,
+                  hint: `Create it first (\`notre workspaces create ${thread} --project <path>\`), then enqueue again.`,
                 }),
             ),
           )
@@ -855,7 +855,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
                 expectedSourceCommit: input.expectedSourceCommit ?? null,
                 activeExpectedSourceCommit: queued,
                 message: `thread ${input.thread} already has integration ${existing.id.slice(0, 8)} queued for a ${queued === null ? 'source nobody pinned' : `source pinned at ${queued}`}`,
-                hint: `Cancel it (\`mao integrations cancel ${existing.id.slice(0, 8)}\`) and enqueue again to land another source, or read the queued one with \`mao integrations list ${input.thread}\`.`,
+                hint: `Cancel it (\`notre integrations cancel ${existing.id.slice(0, 8)}\`) and enqueue again to land another source, or read the queued one with \`notre integrations list ${input.thread}\`.`,
               })
             return existing
           }
@@ -915,7 +915,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
               reason: 'too-short',
               matches: [],
               message: `integration id ${resolution.prefix} is too short to name one entry`,
-              hint: `Pass at least the first ${minIdPrefix} characters \`mao integrations list\` prints, or the full id.`,
+              hint: `Pass at least the first ${minIdPrefix} characters \`notre integrations list\` prints, or the full id.`,
             })
           if (resolution._tag === 'Ambiguous')
             return yield* new IntegrationIdInvalid({
@@ -929,14 +929,14 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
             return yield* new IntegrationNotFound({
               id: resolution.prefix,
               message: `no integration ${resolution.prefix}`,
-              hint: 'List the queue with `mao integrations list`.',
+              hint: 'List the queue with `notre integrations list`.',
             })
           const entry = yield* store.get(resolution.id)
           if (entry === undefined)
             return yield* new IntegrationNotFound({
               id: resolution.id,
               message: `no integration ${resolution.id}`,
-              hint: 'List the queue with `mao integrations list`.',
+              hint: 'List the queue with `notre integrations list`.',
             })
           return entry
         })
@@ -991,7 +991,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
           status: entry.status,
           action: 'move',
           message: `integration ${entry.id.slice(0, 8)} ${why}`,
-          hint: 'Only a queued entry moves, within its own target’s line: `mao integrations list` shows the line.',
+          hint: 'Only a queued entry moves, within its own target’s line: `notre integrations list` shows the line.',
         })
 
       /** Reorders one target's waiting line; every entry whose place changed is published, so each open panel follows. */

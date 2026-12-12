@@ -38,7 +38,7 @@ describe('A theme whose decoration chunk is gone after a rebuild', () => {
       const exit = yield* paintWith(stale)
       assert.deepStrictEqual(exit, Exit.succeed(false))
       assert.strictEqual(document.documentElement.dataset['theme'], 'koi-pond')
-      assert.isNull(document.getElementById('mao-theme-decoration'))
+      assert.isNull(document.getElementById('notre-theme-decoration'))
       assert.isUndefined(document.documentElement.dataset['decorated'])
     }),
   )
@@ -48,7 +48,7 @@ describe('A theme whose decoration chunk is gone after a rebuild', () => {
       const exit = yield* paintWith(() => Promise.resolve({ themeDecorations: { '@maocode/themes/theme/koi-pond': stale } }))
       assert.deepStrictEqual(exit, Exit.succeed(false))
       assert.strictEqual(document.documentElement.dataset['theme'], 'koi-pond')
-      assert.isNull(document.getElementById('mao-theme-decoration'))
+      assert.isNull(document.getElementById('notre-theme-decoration'))
     }),
   )
 })

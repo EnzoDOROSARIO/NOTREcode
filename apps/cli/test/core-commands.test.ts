@@ -5,7 +5,7 @@ import { Effect, FileSystem, Path } from 'effect'
 /**
  * The command files `apps/cli` may still hold, and why. Every other command is a plugin's `cli` contribution: it is
  * declared in the plugin manifest (so help, completion and the typo guard never load it) and its module lives in the
- * plugin's package (`@maocode/budgets/cli/budgets`). A new hand-written file costs every `mao` boot and bypasses that
+ * plugin's package (`@maocode/budgets/cli/budgets`). A new hand-written file costs every `notre` boot and bypasses that
  * API, so adding one without a row here fails until the author moves it to the owning plugin — or records why the
  * bootstrap itself must keep it.
  *
@@ -13,27 +13,27 @@ import { Effect, FileSystem, Path } from 'effect'
  * a move. A row that says the latter is a move this list would hide, and the move deletes it instead.
  */
 const coreCommands = {
-  'chat.ts': 'keep: interactive turn loop (`mao chat`) is a REPL-family entry',
+  'chat.ts': 'keep: interactive turn loop (`notre chat`) is a REPL-family entry',
   'completion-scripts.ts': 'keep: installs shell completion',
   'completions.ts': 'keep: shell completion needs the command tree it completes',
-  'guide.ts': 'keep: the guide is help text (`mao guide`)',
+  'guide.ts': 'keep: the guide is help text (`notre guide`)',
   'headless.ts': 'keep: `-p/--print` one-shot turn entry',
   'lkg.ts': 'keep: last-known-good recovery must run without a kernel',
   'logs.ts': 'keep: reads this CLI’s own shared-server log slot',
-  'ops.ts': 'keep: registry introspection (`mao ops *`)',
+  'ops.ts': 'keep: registry introspection (`notre ops *`)',
   'plugin-history.ts': 'keep: `plugins revert` and `plugins forget` call the hot-plugin host, which is the boot a plugin cannot reach',
   'repl.ts': 'keep: the REPL entry',
-  'replay.ts': 'keep: `mao replay` records and plays a session offline, with no kernel reached',
-  'serve-install.ts': 'keep: `mao serve install` writes the service unit',
-  'serve-replace.ts': 'keep: `mao serve` meeting another build starts a local takeover from the invoking entry before booting a kernel',
+  'replay.ts': 'keep: `notre replay` records and plays a session offline, with no kernel reached',
+  'serve-install.ts': 'keep: `notre serve install` writes the service unit',
+  'serve-replace.ts': 'keep: `notre serve` meeting another build starts a local takeover from the invoking entry before booting a kernel',
   'serve-restart.ts':
-    'keep: the managed-service restart an update owes is a module the update path calls, not a command (`mao serve install` keeps its own beside it)',
-  'serve.ts': 'keep: `mao serve` entry',
-  'setup-web.ts': 'keep: `mao setup --web` finds or starts this home’s `mao serve` before any plugin loads',
+    'keep: the managed-service restart an update owes is a module the update path calls, not a command (`notre serve install` keeps its own beside it)',
+  'serve.ts': 'keep: `notre serve` entry',
+  'setup-web.ts': 'keep: `notre setup --web` finds or starts this home’s `notre serve` before any plugin loads',
   'setup.ts':
     'keep: guided onboarding routes the walk before any plugin loads; the walk engine is the plugin manager’s (`@maocode/plugin-manager/cli/setup-walk`)',
   'status.ts': 'keep: runtime.info is the runtime core, not a plugin',
-  'tools.ts': 'keep: the generic any-operation call (`mao tool`)',
+  'tools.ts': 'keep: the generic any-operation call (`notre tool`)',
   'trust.ts': 'keep: trust gates plugin loading itself',
   'tui.ts': 'keep: the TUI entry',
   'upgrade.ts': 'keep: upgrade must run without a kernel',

@@ -57,14 +57,14 @@ describe('approving a chat-started turn from its buttons', () => {
           yield* serving(kernel)
           yield* chat.say(say('d-1'))
           const ask = yield* chat.nextPost
-          assert.match(ask.text, /^The turn waits for an approval in maocode: `mao runs approve [0-9a-f]{8}`/u)
+          assert.match(ask.text, /^The turn waits for an approval in maocode: `notre runs approve [0-9a-f]{8}`/u)
           assert.include(ask.text, '> ', 'the line quotes what the run asks')
           const run = (yield* kernel.invoke(runsList, { threadId: thread.id, kind: 'agent.turn' }))[0]
           assert.isDefined(run)
           const key = (yield* kernel.invoke(runsGet, { runId: run.runId })).pendingApproval?.key ?? ''
           assert.deepStrictEqual(ask.buttons, [
-            { id: `mao:run:${run.runId}:approve:${key}`, label: 'Approve', style: 'success' },
-            { id: `mao:run:${run.runId}:deny:${key}`, label: 'Deny', style: 'danger' },
+            { id: `notre:run:${run.runId}:approve:${key}`, label: 'Approve', style: 'success' },
+            { id: `notre:run:${run.runId}:deny:${key}`, label: 'Deny', style: 'danger' },
           ])
 
           const refused = yield* chat.press({ id: 'p-1', button: ask.buttons?.[0]?.id ?? '', place: 'place-1', authorId: 'stranger' })
@@ -80,7 +80,7 @@ describe('approving a chat-started turn from its buttons', () => {
           assert.strictEqual((yield* chat.nextPost).text.split('\n').at(-1), 'deployed', 'the resumed turn answers in the mirror')
 
           const again = yield* chat.press({ id: 'p-3', button: ask.buttons?.[1]?.id ?? '', place: 'place-1', authorId: owner })
-          assert.deepStrictEqual(again, { _tag: 'Update', text: 'This approval was already answered; `mao runs show` has the outcome.' })
+          assert.deepStrictEqual(again, { _tag: 'Update', text: 'This approval was already answered; `notre runs show` has the outcome.' })
         }),
       ),
     timeout,

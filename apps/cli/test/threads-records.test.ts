@@ -26,7 +26,7 @@ const placeholders = (text: string, dirs: Scratch): ReadonlyArray<readonly [stri
 
 const scrub = (text: string) => text.replace(millisPattern, '<ms>')
 
-/** Collects `$ mao …` lines with what each printed, the way a session transcript reads. */
+/** Collects `$ notre …` lines with what each printed, the way a session transcript reads. */
 const session = (dirs: Scratch, env: Readonly<Record<string, string>> = {}) => {
   const lines: Array<string> = []
   return {
@@ -35,7 +35,7 @@ const session = (dirs: Scratch, env: Readonly<Record<string, string>> = {}) => {
       Effect.gen(function* () {
         const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args, env, ...options })
         const rendered = result.failure === undefined ? result.stdout : `${result.stdout}error: ${result.failure.message}\nhint: ${result.failure.hint}\n`
-        lines.push(`$ mao ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${rendered.trimEnd()}`)
+        lines.push(`$ notre ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${rendered.trimEnd()}`)
         return result
       }),
     text: () => scrub(lines.join('\n\n')),
@@ -59,10 +59,10 @@ const send = (run: ReturnType<typeof session>['run'], thread: string, text: stri
 
 /** The message ids in seq order, from an export document. */
 const threadMessages = (document: string) =>
-  // SAFETY: the document came from `mao threads export`, whose every message carries an id.
+  // SAFETY: the document came from `notre threads export`, whose every message carries an id.
   (JSON.parse(document) as { messages: ReadonlyArray<{ id: string }> }).messages.map(message => message.id)
 
-describe('mao threads: search, export/import, archive and purge', () => {
+describe('notre threads: search, export/import, archive and purge', () => {
   live(
     'search finds a title and a message, leaves an archived thread out until asked, and says when nothing matches',
     () =>
@@ -98,7 +98,7 @@ describe('mao threads: search, export/import, archive and purge', () => {
         assert.include(none.stdout, 'no thread matched.')
 
         const text = transcript.text()
-        yield* recordOutput({ name: 'threads-search', command: 'mao threads new|send|archive|search (one session)', text, replace: placeholders(text, dirs) })
+        yield* recordOutput({ name: 'threads-search', command: 'notre threads new|send|archive|search (one session)', text, replace: placeholders(text, dirs) })
       }),
     45_000,
   )
@@ -130,7 +130,7 @@ describe('mao threads: search, export/import, archive and purge', () => {
         assert.include(first ?? '', '日本語のとても長いメッセージ🙂'.repeat(9))
 
         // The hint is a command to paste, carrying the filter the reader chose and the cursor the page answered.
-        const copied = /^more messages: (mao .+)$/mu.exec(page.stderr)?.[1] ?? ''
+        const copied = /^more messages: (notre .+)$/mu.exec(page.stderr)?.[1] ?? ''
         assert.include(copied, '--limit 1')
         assert.include(copied, '--cursor 1')
         const rest = yield* transcript.run(copied.split(' ').slice(1))
@@ -180,7 +180,7 @@ describe('mao threads: search, export/import, archive and purge', () => {
 
         const exported = yield* transcript.run(['threads', 'export', thread])
         assert.isTrue(exported.success, exported.output)
-        // SAFETY: `mao threads export` prints the versioned document the assertions below check field by field.
+        // SAFETY: `notre threads export` prints the versioned document the assertions below check field by field.
         const document = JSON.parse(exported.stdout) as { format: string; version: number; messages: ReadonlyArray<unknown> }
         assert.strictEqual(document.format, 'maocode.threads.export')
         assert.strictEqual(document.version, 1)
@@ -207,7 +207,7 @@ describe('mao threads: search, export/import, archive and purge', () => {
         const text = transcript.text()
         yield* recordOutput({
           name: 'threads-export-import',
-          command: 'mao threads new|send|export|import|list|tree (one session)',
+          command: 'notre threads new|send|export|import|list|tree (one session)',
           text,
           replace: placeholders(text, dirs),
         })
@@ -231,7 +231,7 @@ describe('mao threads: search, export/import, archive and purge', () => {
 
         const hidden = yield* transcript.run(['threads', 'list'])
         assert.include(hidden.stdout, 'no threads yet', 'an archived thread leaves the default list')
-        assert.include(hidden.stdout, 'mao threads list --all', 'the empty list names the flag that shows the archived thread')
+        assert.include(hidden.stdout, 'notre threads list --all', 'the empty list names the flag that shows the archived thread')
         const all = yield* transcript.run(['threads', 'list', '--all'])
         assert.include(all.stdout, 'settled last month')
 
@@ -252,7 +252,7 @@ describe('mao threads: search, export/import, archive and purge', () => {
         const text = transcript.text()
         yield* recordOutput({
           name: 'threads-archive-purge',
-          command: 'mao threads new|send|archive|list|purgeable|purge (one session)',
+          command: 'notre threads new|send|archive|list|purgeable|purge (one session)',
           text,
           replace: placeholders(text, dirs),
         })
@@ -285,7 +285,7 @@ const overflowing = (text: string) =>
     .filter(line => line !== '')
     .filter(line => cellWidth(line) > columns)
 
-describe('mao threads: the screens a person reads at 80 columns', () => {
+describe('notre threads: the screens a person reads at 80 columns', () => {
   live(
     'threads show prints the title, a key/value block and the one command that adds a message',
     () =>
@@ -312,7 +312,7 @@ describe('mao threads: the screens a person reads at 80 columns', () => {
         assert.notMatch(shown.stdout, /\d{4}-\d\d-\d\dT\d\d:\d\d/u, 'a human screen prints an age, not a timestamp')
         // The empty state says what is missing, then the one command that fills it, for this thread.
         assert.match(shown.stdout, /^no messages yet\.$/mu, shown.stdout)
-        assert.match(shown.stdout, new RegExp(`^next: \`mao chat ${thread} "<text>"\`$`, 'mu'), shown.stdout)
+        assert.match(shown.stdout, new RegExp(`^next: \`notre chat ${thread} "<text>"\`$`, 'mu'), shown.stdout)
 
         // `--json` is the operation output, unchanged by the human screen: the same four keys as before this change.
         const json = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', thread, '--json'] })

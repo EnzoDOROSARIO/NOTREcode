@@ -57,7 +57,7 @@ const listOf = (name: string) =>
     }),
   )
 
-/** `safe mode: …`, the one line the dev host prints when it boots on core plugins only (`mao --safe` wording). */
+/** `safe mode: …`, the one line the dev host prints when it boots on core plugins only (`notre --safe` wording). */
 const safeModeNotice =
   'safe mode: core plugins only, no profile or project plugins (no profile settings, no project config, no plugin files). Drop --safe or unset NOTRECODE_SAFE to boot normally.'
 
@@ -102,7 +102,7 @@ const isJsonObject = (value: Json | undefined): value is { readonly [key: string
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /**
- * `--keep-config`: the settings already in the home (`mao config set` wrote them, validated) under this session's dev
+ * `--keep-config`: the settings already in the home (`notre config set` wrote them, validated) under this session's dev
  * config. Objects merge key by key; anywhere both set a value the dev config wins, so a seed never unseals the home.
  */
 export const layDevConfig = (options: { readonly seed: Json | undefined; readonly dev: Json }): Json => {
@@ -139,7 +139,7 @@ export const devConfig = (options: {
   readonly settingsOpensIn?: string | undefined
   /** `web.setupOpens`: the browser suites written against a fresh home's shell keep it from opening `?setup` (`never`). */
   readonly setupOpens?: string | undefined
-  /** `NOTRECODE_WEB_OWNER=1`: the page holds the owner's authority, as `mao serve` on loopback gives it (owner-only views). */
+  /** `NOTRECODE_WEB_OWNER=1`: the page holds the owner's authority, as `notre serve` on loopback gives it (owner-only views). */
   readonly owner?: boolean | undefined
 }) => {
   // `federation` is installation config, not a built-in: `NOTRECODE_WEB_ENABLE=federation` sets `federation.enabled`, with a
@@ -172,7 +172,7 @@ export const devConfig = (options: {
       host: '127.0.0.1',
       port: options.serverPort,
       tokens: [
-        // The owner's credential row `mao serve` mints: its participant is the dev page's, so that page is the owner.
+        // The owner's credential row `notre serve` mints: its participant is the dev page's, so that page is the owner.
         ...(options.owner === true ? [{ token: OwnerTokens.reference, participant: { ...devParticipant } }] : []),
         { token: 'secret:WEB_DEV_TOKEN', participant: { ...devParticipant } },
         ...(options.secondParticipant === undefined
@@ -209,7 +209,7 @@ export interface DevOptions {
   readonly coreTools: boolean
   /** `NOTRECODE_PROFILE`: the profile this session composes with (a home or trusted-project profile name). */
   readonly profile?: string | undefined
-  /** `mao --safe`: core plugins only, no profile or project config, no plugin files. `NOTRECODE_SAFE` says the same. */
+  /** `notre --safe`: core plugins only, no profile or project config, no plugin files. `NOTRECODE_SAFE` says the same. */
   readonly safe?: boolean | undefined
   /** Keep the settings already in the home's `config.json` and lay the dev config over them (`layDevConfig`). */
   readonly keepConfig?: boolean | undefined
@@ -256,7 +256,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   const settingsOpensIn = Option.getOrUndefined(yield* Config.option(Config.Literals(['tab', 'overlay'], 'NOTRECODE_WEB_SETTINGS_OPENS_IN')))
   // `NOTRECODE_WEB_SETUP_OPENS=never`: a fresh home's first visit stays on the shell instead of opening `?setup`.
   const setupOpens = Option.getOrUndefined(yield* Config.option(Config.Literals(['first-visit', 'never'], 'NOTRECODE_WEB_SETUP_OPENS')))
-  // `NOTRECODE_WEB_OWNER=1`: the page speaks as the installation owner (a terminal, approvals), as on `mao serve` at this machine.
+  // `NOTRECODE_WEB_OWNER=1`: the page speaks as the installation owner (a terminal, approvals), as on `notre serve` at this machine.
   const owner = Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_WEB_OWNER'))) === '1'
   if ((secondParticipant === undefined) !== (secondToken === undefined))
     return yield* Effect.die('NOTRECODE_WEB_SECOND_PARTICIPANT and NOTRECODE_WEB_SECOND_TOKEN go together')
@@ -285,7 +285,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
       2,
     )}\n`,
   )
-  // `--safe`, or `NOTRECODE_SAFE` in the shell: the runtime's own safe boot, so the dev host composes the same way `mao
+  // `--safe`, or `NOTRECODE_SAFE` in the shell: the runtime's own safe boot, so the dev host composes the same way `notre
   // --safe` does (profiles.ts reads the variable out of this provider).
   const envSafe = Option.getOrElse(yield* Config.option(Config.String('NOTRECODE_SAFE')), () => '') !== ''
   const safe = options.safe === true || envSafe
@@ -305,7 +305,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   if (safe) yield* Console.error(safeModeNotice)
 
   // A plugin file under a plugin directory imports maocode's packages through shims that read this process's copies, as
-  // under `mao serve` (`apps/cli/src/start.ts`): without it the dev kernel refuses every plugin file that imports one.
+  // under `notre serve` (`apps/cli/src/start.ts`): without it the dev kernel refuses every plugin file that imports one.
   const { registerPluginApiModules } = yield* Effect.promise(() => import('@maocode/runtime/plugin-api-registry'))
   registerPluginApiModules(() => import('@maocode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
 
@@ -361,7 +361,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
           open,
           warmup: { clientFiles: ['./src/web/entry.ts'] },
           // A plugin frame's document is the server's (`/ui/frame/<plugin>/<file>`, web-app's route) at the page's own
-          // origin, as `mao serve` serves it: without this Vite answers the app's index and the frame draws nothing.
+          // origin, as `notre serve` serves it: without this Vite answers the app's index and the frame draws nothing.
           proxy: { '/ui/frame/': wsUrl.replace(/^ws/u, 'http') },
         },
       }).then(created => created.listen()),

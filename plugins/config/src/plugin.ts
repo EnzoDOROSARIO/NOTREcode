@@ -57,7 +57,7 @@ const listFrom = (handle: KernelHandleShape, operation: 'plugins.list' | 'packs.
     if (!operations.some(each => each.id === operation)) return null
     const listed = yield* kernel.invokeEncoded(operation, {})
     return yield* Schema.decodeUnknownEffect(Schema.Json)(listed)
-  }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning(`${operation} failed; ${without}. Check \`mao ops run ${operation}\`.`, cause), null)))
+  }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning(`${operation} failed; ${without}. Check \`notre ops run ${operation}\`.`, cause), null)))
 
 const installedFrom = (handle: KernelHandleShape) => listFrom(handle, 'plugins.list', 'the export carries no installed plugin list')
 

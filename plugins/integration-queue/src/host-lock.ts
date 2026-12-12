@@ -32,7 +32,7 @@ export class HostLockUnavailable extends Schema.TaggedError<HostLockUnavailable>
 
 /** The recovery a failed lock names: the setting, what it must be, and how to prove the binary works. */
 const hostLockHint =
-  'Set `integration-queue.hostLockPath` to an existing, writable absolute path on this host’s local filesystem — one same path for every installation that lands here — and make sure `flock` (util-linux) is installed (`flock --version`). Re-enqueue the thread once the path is free (`mao integrations enqueue <thread>`).'
+  'Set `integration-queue.hostLockPath` to an existing, writable absolute path on this host’s local filesystem — one same path for every installation that lands here — and make sure `flock` (util-linux) is installed (`flock --version`). Re-enqueue the thread once the path is free (`notre integrations enqueue <thread>`).'
 
 /** The first non-empty line of what the child said: enough for a message, never a whole log. */
 const firstLine = (text: string) =>

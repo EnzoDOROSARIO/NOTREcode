@@ -33,11 +33,11 @@ export const storeImages = Effect.fn('tweet context store images')(function* (im
         error._tag === 'ResolutionError' && error.kind === 'UnknownOperation'
           ? new ImagesUnavailable({
               message: 'images cannot be stored: the artifacts plugin is off',
-              hint: 'Turn it on with `mao plugins enable artifacts`, then retry.',
+              hint: 'Turn it on with `notre plugins enable artifacts`, then retry.',
             })
           : new ImagesUnavailable({
               message: `images could not be stored: ${error.message}`,
-              hint: 'hint' in error && typeof error.hint === 'string' ? error.hint : 'Check `mao artifacts list` and the artifacts settings, then retry.',
+              hint: 'hint' in error && typeof error.hint === 'string' ? error.hint : 'Check `notre artifacts list` and the artifacts settings, then retry.',
             }),
       ),
     )

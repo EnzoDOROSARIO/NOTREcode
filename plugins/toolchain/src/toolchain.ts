@@ -4,7 +4,7 @@ import { Duration, Effect, FileSystem, Option, Path, Schema, type PlatformError,
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { ToolchainRequirements } from './contracts.ts'
 
-/** The `tools` row of `mao doctor`, in the shape of the doctor's `DoctorFinding`, which the doctor appends as it is. */
+/** The `tools` row of `notre doctor`, in the shape of the doctor's `DoctorFinding`, which the doctor appends as it is. */
 export interface ToolsFinding {
   readonly check: 'tools'
   readonly status: 'ok' | 'warn' | 'fail' | 'skipped'
@@ -14,7 +14,7 @@ export interface ToolsFinding {
 
 /**
  * One tool the harness needs on the machine it runs on, and the oldest release that still works. `Toolchain.requirements`
- * below is the one manifest: `mao doctor` reads it, and a fleet action will read the same rows instead of keeping a
+ * below is the one manifest: `notre doctor` reads it, and a fleet action will read the same rows instead of keeping a
  * second copy. A version that only lives in a CI workflow (jj's) or in an `engines` field nothing reads cannot answer
  * "is this machine good enough", which is what the floor is for.
  */
@@ -239,7 +239,7 @@ type ProcessSpawner = ChildProcessSpawner.ChildProcessSpawner['Service']
  * A directory with no `package.json` above it, where a probe asks the tool the machine has. Some tools answer
  * `--version` per directory: pnpm's `manage-package-manager-versions` re-executes the `packageManager` the cwd pins,
  * downloading it when the machine has another release, so a probe that inherited the caller's cwd read the project
- * `mao doctor` was started in (a reporter's Mac answered the shim's own `12.0.0`, a scratch project pinning `12.9.0`
+ * `notre doctor` was started in (a reporter's Mac answered the shim's own `12.0.0`, a scratch project pinning `12.9.0`
  * answered `12.9.0`) instead of the `12.23.0` on the machine. `none` only on a host with no file service, which has no
  * toolchain to read either.
  */
@@ -291,7 +291,7 @@ const runsFromCheckout = Effect.gen(function* () {
 
 /**
  * The developer tools maocode drives on a host, and how it reads and judges them. `requirements` is the one manifest;
- * `read` answers the `tools` finding every channel prints for `mao doctor` (golden rule 3).
+ * `read` answers the `tools` finding every channel prints for `notre doctor` (golden rule 3).
  */
 export class Toolchain {
   static readonly forInstallation = (deps: {
@@ -456,7 +456,7 @@ export class Toolchain {
   /**
    * The `tools` finding of this machine: each manifest row probed with its own `--version`, four at a time, from a
    * scratch directory that pins no `packageManager`, so the answer is the tool this machine has and never the project
-   * `mao doctor` was started in. Each row is held to the higher of the manifest's floor and the one the project this
+   * `notre doctor` was started in. Each row is held to the higher of the manifest's floor and the one the project this
    * runtime acts on raises in its `package.json`. A host with no process service (a Worker, a browser, the workerd
    * deployment) answers `skipped` instead of calling every tool missing: the toolchain there is baked into the image or
    * absent, and there is nothing to upgrade at runtime.

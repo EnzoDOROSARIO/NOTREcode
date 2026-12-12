@@ -3,7 +3,7 @@ import { AccountNames } from '../src/account-names.ts'
 
 /**
  * Owner round 37: the setup accounts step named accounts by their profile note ("DSH account claude_work; Claude Code's
- * own login, adopted with `mao accounts adopt`") and by DSH's route slugs (`claude_work_c956f3cb…`). A row reads as a
+ * own login, adopted with `notre accounts adopt`") and by DSH's route slugs (`claude_work_c956f3cb…`). A row reads as a
  * name a person gave or would give.
  */
 describe('AccountNames', () => {
@@ -20,8 +20,8 @@ describe('AccountNames', () => {
     const account = (displayName: string) => ({ kind: 'claude' as const, id: 'claude-work', provider: null, displayName })
     assert.strictEqual(AccountNames.readable(account('Claude V')), 'Claude V')
     assert.strictEqual(AccountNames.readable(account('Claude (existing login)')), 'Claude (existing login)')
-    assert.strictEqual(AccountNames.readable(account("DSH account claude_work; Claude Code's own login, adopted with `mao accounts adopt`")), 'Claude work')
-    assert.strictEqual(AccountNames.readable(account('Codex CLI profile, adopted with `mao accounts adopt`')), 'Claude work')
+    assert.strictEqual(AccountNames.readable(account("DSH account claude_work; Claude Code's own login, adopted with `notre accounts adopt`")), 'Claude work')
+    assert.strictEqual(AccountNames.readable(account('Codex CLI profile, adopted with `notre accounts adopt`')), 'Claude work')
   })
 
   it('names what an account is by its product, never "API key" for a provider it knows (owner round 51)', () => {

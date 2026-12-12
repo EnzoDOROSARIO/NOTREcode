@@ -68,7 +68,7 @@ describe('a standing approval for one MCP client', () => {
         // (a) By default the mutation still asks, and the refusal names the command that would stop the asking.
         const asked = yield* client.callTool({ name: release.id, arguments: {} })
         assert.isTrue(asked.isError)
-        const grant = /mao mcp approvals grant (\S+) deploy\.release/u.exec(textOf(asked))
+        const grant = /notre mcp approvals grant (\S+) deploy\.release/u.exec(textOf(asked))
         assert.isNotNull(grant)
         const name = grant[1] ?? ''
 

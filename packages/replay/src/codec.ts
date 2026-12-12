@@ -32,7 +32,7 @@ const malformed = (line: number, reason: string) =>
   new ReplayMalformed({
     line,
     reason,
-    hint: `Line ${line + 1} of the recording is not a .maoreplay v1 line: re-export it from the recording session, or pick another file.`,
+    hint: `Line ${line + 1} of the recording is not a .notrereplay v1 line: re-export it from the recording session, or pick another file.`,
   })
 
 /** A line before it is decoded: any JSON value, so version fields are read before a literal rejects them. */
@@ -47,14 +47,14 @@ const unsupportedMajor = (value: typeof VersionValue.Type) =>
   new ReplayUnsupported({
     field: 'formatVersion',
     value: shownVersion(value),
-    hint: 'This .maoreplay was written by another major version: open it with the app version that recorded it, or re-record it.',
+    hint: 'This .notrereplay was written by another major version: open it with the app version that recorded it, or re-record it.',
   })
 
 const unsupportedRecordVersion = (value: typeof VersionValue.Type) =>
   new ReplayUnsupported({
     field: 'recordVersion',
     value: shownVersion(value),
-    hint: 'This .maoreplay uses a newer record schema: update the app that plays it, then try again.',
+    hint: 'This .notrereplay uses a newer record schema: update the app that plays it, then try again.',
   })
 
 const emptyArchive = () =>

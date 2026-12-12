@@ -5,7 +5,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { ChildProcess } from 'effect/process'
 
 /**
- * `guest/maocode-guest-init.sh` outside a VM: a fake `curl` serves the MMDS document from files, a fake `mao` reports
+ * `guest/maocode-guest-init.sh` outside a VM: a fake `curl` serves the MMDS document from files, a fake `notre` reports
  * each start and stop through a FIFO, a fake `ip` logs its arguments. A new document (what the host PUTs into a VM
  * restored from a snapshot) must stop the inherited worker, move eth0 and start a worker with the new token.
  */
@@ -40,7 +40,7 @@ describe('guest init', () => {
           ].join('\n'),
         )
         yield* tool(
-          'mao',
+          'notre',
           [
             'id=$5',
             `printf '%s\\n' "$$" > ${dir}/pid-"$id"`,

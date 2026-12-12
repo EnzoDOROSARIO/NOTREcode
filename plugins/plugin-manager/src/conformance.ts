@@ -17,7 +17,7 @@ const resolved = (entry: BuiltinPlugin, config: Schema.Json) =>
       error =>
         new PluginOperationFailed({
           message: `the config of ${entry.id} does not decode: ${error.message}`,
-          hint: `Fix plugins.builtin.${entry.id}.config (mao plugins info ${entry.id} shows its schema), then run the conformance again.`,
+          hint: `Fix plugins.builtin.${entry.id}.config (notre plugins info ${entry.id} shows its schema), then run the conformance again.`,
         }),
     ),
   )

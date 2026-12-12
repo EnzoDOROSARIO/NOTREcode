@@ -4,7 +4,7 @@
     {
       "id": "panel",
       "title": "A Memory panel that lists, adds and searches notes",
-      "summary": "The Memory panel lists the notes of a scope newest first, adds the first one with its scope and kind, and shows a failed read as an alert instead of pretending the store is empty; the form keeps typing local until Add note, then the list is read again. Open it in the web UI, or run `mao memory note`.",
+      "summary": "The Memory panel lists the notes of a scope newest first, adds the first one with its scope and kind, and shows a failed read as an alert instead of pretending the store is empty; the form keeps typing local until Add note, then the list is read again. Open it in the web UI, or run `notre memory note`.",
       "surfaces": ["web", "agent"],
       "operations": ["memory.list", "memory.note"],
       "proof": [
@@ -86,7 +86,7 @@
     {
       "id": "archive",
       "title": "Archive a note instead of deleting it, and unarchive it later",
-      "summary": "Archive moves a note out of search and the digest without a confirmation and the notice offers Undo; the Archived tab lists archived notes with when and why, search finds them there, and Unarchive brings one back. `mao memory archive --ids <id>`, `mao memory unarchive --ids <id>`.",
+      "summary": "Archive moves a note out of search and the digest without a confirmation and the notice offers Undo; the Archived tab lists archived notes with when and why, search finds them there, and Unarchive brings one back. `notre memory archive --ids <id>`, `notre memory unarchive --ids <id>`.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["memory.archive", "memory.unarchive", "memory.list", "memory.search"],
       "proof": [
@@ -131,7 +131,7 @@
     {
       "id": "review",
       "title": "Review proposed memory changes before any is made",
-      "summary": "Suggest clean-up (`memory.clean`) and agents' passes (`memory.propose`) store a proposal and change no note; Settings › Memory › Review shows each item as a removed and an added line with its reason, and Apply or Skip one item or all of them. Only a person applies; an item whose note changed since is left alone; dropped and replaced notes are archived, never deleted. `mao memory proposals`, `mao memory apply <proposal> --yes`.",
+      "summary": "Suggest clean-up (`memory.clean`) and agents' passes (`memory.propose`) store a proposal and change no note; Settings › Memory › Review shows each item as a removed and an added line with its reason, and Apply or Skip one item or all of them. Only a person applies; an item whose note changed since is left alone; dropped and replaced notes are archived, never deleted. `notre memory proposals`, `notre memory apply <proposal> --yes`.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["memory.propose", "memory.clean", "memory.proposals", "memory.apply", "memory.dismiss"],
       "proof": [
@@ -176,7 +176,7 @@
     {
       "id": "forget",
       "title": "Forget a note for good, only from the CLI or an agent and only with confirm",
-      "summary": "`memory.forget` changes nothing without `confirm: true` and then removes the note with it: the privacy escape hatch for a note that should never have been stored. The panel and the TUI archive instead. `mao ops run memory.forget '{\"id\":\"<note>\",\"confirm\":true}'`.",
+      "summary": "`memory.forget` changes nothing without `confirm: true` and then removes the note with it: the privacy escape hatch for a note that should never have been stored. The panel and the TUI archive instead. `notre ops run memory.forget '{\"id\":\"<note>\",\"confirm\":true}'`.",
       "surfaces": ["agent"],
       "operations": ["memory.forget"],
       "proof": [

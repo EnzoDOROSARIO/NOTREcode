@@ -27,7 +27,7 @@ const labelOf = (options: { readonly path: Path.Path; readonly root: string; rea
   options.changed === undefined ? 'the saved module' : options.path.relative(options.root, options.changed)
 
 /**
- * `mao tui --hot`: the TUI's own screen modules loaded through Vite's server-side module runner, so an accepted save of a
+ * `notre tui --hot`: the TUI's own screen modules loaded through Vite's server-side module runner, so an accepted save of a
  * screen file becomes one more `HotCandidate` for the loop that is already running. Vite is only the loader here: the
  * swap, its validation and the revert on a defect stay in `hot/swap.ts` and `runtime.ts`.
  *

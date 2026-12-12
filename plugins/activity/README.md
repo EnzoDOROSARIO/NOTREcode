@@ -44,13 +44,13 @@ read it needs (`activityKindReads`), and before scanning a kind `activity.list` 
 3. A kind absent from `activityKindReads`: `withheld` too. A new kind is never readable by a restricted caller by
    forgetting to declare its read.
 
-The `withheld` message names the read and says how to get it: ask an admin, or run `mao activity` on the host.
+The `withheld` message names the read and says how to get it: ask an admin, or run `notre activity` on the host.
 
 ## Entry shape
 
 `{ id: '<kind>:<key>', kind, at, level: 'info'|'warn'|'error', title, detail, thread, project, inspect }`. Fields are
 enumerated, never spread from an owner's row; `title` is cut to 200 characters and `detail` to 500. `inspect` is the
-command that digs in (`mao runs inspect <id>`, `mao traces get <id>`), or `null` when the owner has no deeper read.
+command that digs in (`notre runs inspect <id>`, `notre traces get <id>`), or `null` when the owner has no deeper read.
 
 ## Exposure and panel
 

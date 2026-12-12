@@ -188,7 +188,7 @@ const maxShippedBytes = 8 * 1024 * 1024
 
 /**
  * A share audit row is a security record, but a storage failure must not change the answer the checks already reached:
- * the gap is logged as a warning (one line in `mao traces`), never dropped and never turned into a defect.
+ * the gap is logged as a warning (one line in `notre traces`), never dropped and never turned into a defect.
  */
 const auditFailure = Effect.ignore({ log: 'Warn', message: 'federation audit write failed' })
 
@@ -211,7 +211,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
     const parsed = ResourceIds.parseAny(resource)
     if (parsed === undefined || parsed.kind !== kind) {
       return Effect.fail(
-        new UnknownResource({ resource, reason: `not a ${kind} resource id`, hint: `use the id a share printed: mao://<owner>/${kind}/<name>` }),
+        new UnknownResource({ resource, reason: `not a ${kind} resource id`, hint: `use the id a share printed: notre://<owner>/${kind}/<name>` }),
       )
     }
     return Effect.succeed({ ...parsed, local: parsed.owner === self.did })
@@ -271,7 +271,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
             new ShareTargetMissing({
               target: agent,
               reason: wireReason(error),
-              hint: 'list the agents with `mao agents list`; sharing an agent needs the agent loop on this installation',
+              hint: 'list the agents with `notre agents list`; sharing an agent needs the agent loop on this installation',
             }),
         ),
       )
@@ -289,7 +289,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
             new ShareTargetMissing({
               target: worker,
               reason: wireReason(error),
-              hint: 'sharing a worker needs the fleet coordinator: set fleet.enabled, run `mao serve`, then `mao worker join` on the worker machine',
+              hint: 'sharing a worker needs the fleet coordinator: set fleet.enabled, run `notre serve`, then `notre worker join` on the worker machine',
             }),
         ),
       )
@@ -299,7 +299,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
         return yield* new ShareTargetMissing({
           target: worker,
           reason: `no connected worker is called ${worker} (connected: ${workers.map(each => each.id).join(', ') || 'none'})`,
-          hint: 'run `mao fleet workers` to see the connected ones; join it with `mao worker join <url> --token <t> --id <name>`',
+          hint: 'run `notre fleet workers` to see the connected ones; join it with `notre worker join <url> --token <t> --id <name>`',
         })
       }
       return found
@@ -372,7 +372,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
       }
       const thread = input.thread
       if (ResourceIds.ownerOf(thread) !== self.did) {
-        return yield* new InvalidRecord({ reason: 'a remote loop runs on a thread this installation owns', hint: 'pass one of your own mao:// thread ids' })
+        return yield* new InvalidRecord({ reason: 'a remote loop runs on a thread this installation owns', hint: 'pass one of your own notre:// thread ids' })
       }
       if (input.text !== undefined) yield* threadStep(thread, kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: input.text }] }))
       const described = yield* decodeRemoteAgent(yield* remote(input.agent, agentsRemoteDescribe.id, { agent: input.agent })).pipe(
@@ -404,12 +404,12 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
             })
           }
           // The paths are workspace-relative by contract (`ShippedFile`), so a write can only land under this temp root.
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-shared-worker-' }).pipe(
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-shared-worker-' }).pipe(
             Effect.mapError(
               error =>
                 new InvalidRecord({
                   reason: `the temp directory for the shipped workspace could not be made: ${error.message}`,
-                  hint: 'Check the owner installation home (free space, permissions: `mao doctor`), then retry the call.',
+                  hint: 'Check the owner installation home (free space, permissions: `notre doctor`), then retry the call.',
                 }),
             ),
           )
@@ -425,7 +425,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
                   error =>
                     new InvalidRecord({
                       reason: `shipped file ${file.path} could not be written: ${error.message}`,
-                      hint: 'Check free space and permissions on the owner installation home (`mao doctor`), then retry the call.',
+                      hint: 'Check free space and permissions on the owner installation home (`notre doctor`), then retry the call.',
                     }),
                 ),
               ),
@@ -441,7 +441,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
             })
             .pipe(
               Effect.mapError(
-                error => new ShareTargetMissing({ target: worker, reason: wireReason(error), hint: 'check `mao fleet workers` on the owner installation' }),
+                error => new ShareTargetMissing({ target: worker, reason: wireReason(error), hint: 'check `notre fleet workers` on the owner installation' }),
               ),
             )
           const run = yield* decodeFleetRun(raw).pipe(Effect.mapError(protocol('fleet.run')))
@@ -583,7 +583,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
             if (first.resource === undefined || first.parsed === undefined) {
               return yield* deny(
                 first.resource ?? '-',
-                `a federated call must name an owner-keyed resource id (mao://…/${first.entry.resourceKind ?? 'thread'}/…) in ${first.entry.resourceField}, not a local id`,
+                `a federated call must name an owner-keyed resource id (notre://…/${first.entry.resourceKind ?? 'thread'}/…) in ${first.entry.resourceField}, not a local id`,
               )
             }
             const kinds = [...new Set(bound.flatMap(candidate => (candidate.entry.resourceKind === undefined ? [] : [candidate.entry.resourceKind])))]
@@ -704,7 +704,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
               reason: 'too-short',
               matches: [],
               message: `share id ${resolution.prefix} is too short to name one grant`,
-              hint: `Pass at least the first ${minIdPrefix} characters \`mao shares list\` prints, or the full id.`,
+              hint: `Pass at least the first ${minIdPrefix} characters \`notre shares list\` prints, or the full id.`,
             })
           if (resolution._tag === 'Ambiguous')
             return yield* new CapabilityIdInvalid({
@@ -720,7 +720,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
             return yield* new UnknownResource({
               resource: capabilityId,
               reason: 'no share with this id was issued here',
-              hint: 'list them with `mao shares list`',
+              hint: 'list them with `notre shares list`',
             })
           }
           yield* kernel.invoke(capabilitiesRevoke, { resource: record.signed.capability.resource, capabilityId })
@@ -757,7 +757,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
       run: input =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          // A one-shot CLI shares while `mao serve` hosts the fleet: the grant is valid, the host checks the worker per call.
+          // A one-shot CLI shares while `notre serve` hosts the fleet: the grant is valid, the host checks the worker per call.
           if (Exit.isSuccess(yield* Effect.exit(kernel.operation('fleet.workers')))) yield* localWorker(input.worker)
           return yield* share({
             resource: ResourceIds.of({ owner: self.did, kind: 'worker', id: input.worker }),

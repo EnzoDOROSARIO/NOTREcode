@@ -27,7 +27,7 @@ describe('a session that quits in the batch that asked for a command', () => {
       yield* Effect.addFinalizer(() => live.close)
       const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
       const frames = yield* makeFrames
-      const recording = yield* startTuiRecording({ size: { columns: 80, rows: 24 }, projectors, producer: { name: 'mao tui', revision: 'test' } })
+      const recording = yield* startTuiRecording({ size: { columns: 80, rows: 24 }, projectors, producer: { name: 'notre tui', revision: 'test' } })
       const session = yield* runTui({
         connection: recording.connection(live),
         color: '256',

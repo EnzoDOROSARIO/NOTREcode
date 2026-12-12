@@ -2,7 +2,7 @@
 
 One declaration exposes an operation everywhere: plugins mark operations as **exposed tools** (and live state as
 **resources**); `tools.list` resolves the marks against the registry with JSON Schemas, and every channel reads it: the
-built-in **MCP server** (`mao mcp serve`, and a Streamable HTTP endpoint on the server profile), the `mao tools` / `mao tool`
+built-in **MCP server** (`notre mcp serve`, and a Streamable HTTP endpoint on the server profile), the `notre tools` / `notre tool`
 CLI commands, and agents. The same plugin is an **MCP client**: each configured server's tools become kernel operations
 `mcp.<server>.<tool>`, so agents and plugins call them like any operation. Server notifications become **events**
 (`events.watch`), the seam automations react to.
@@ -21,7 +21,7 @@ revisions `2025-11-25` (stateful: stdio, sessions, `resources/subscribe`) and `2
 | `tools.search`        | query        | `tools.list` ranked by `query` (BM25 over ids and descriptions, `/regex/`, `select:id,id`): ids and short descriptions.                                                      |
 | `tools.describe`      | query        | The calling contract (description, input JSON Schema) of exposed tools by id; unknown ids in `missing`.                                                                      |
 | `tools.call`          | mutation     | Run one exposed tool by id with its input, as the caller, under that tool's own guards; `ToolNotExposed` / `ToolCallFailed`.                                                 |
-| `tools.surface`       | query        | What a channel (`mcp`, `webmcp`) lists now: flat, or a core plus search/describe/call past `maxTools`/`maxTokens`, with token estimates (`mao tools surface mcp`).           |
+| `tools.surface`       | query        | What a channel (`mcp`, `webmcp`) lists now: flat, or a core plus search/describe/call past `maxTools`/`maxTokens`, with token estimates (`notre tools surface mcp`).         |
 | `mcp.servers.add`     | mutation     | Register a stdio command or HTTP URL server; header/env values may be `secret:ALIAS`; `replace: true` to change.                                                             |
 | `mcp.servers.list`    | query        | State (`connected` / `failed` / `disconnected`), registered operations, server info, last error with a hint.                                                                 |
 | `mcp.servers.remove`  | mutation     | `{ name, confirm: true }`: disconnect and unregister its tools (add again to undo).                                                                                          |
@@ -38,7 +38,7 @@ Default marks (`defaultExposures`, on by default): `runtime.info`, `threads.list
 subscription). Marks naming operations that are not loaded are skipped.
 
 **Every built-in operation is classified** in [src/harness-exposures.ts](src/harness-exposures.ts) (on with
-`defaultExposures`; turning that off leaves only what plugins mark themselves): a `Tool` (agent tool, MCP tool, generated `mao` command, web and TUI palette action) or an
+`defaultExposures`; turning that off leaves only what plugins mark themselves): a `Tool` (agent tool, MCP tool, generated `notre` command, web and TUI palette action) or an
 `{ _tag: 'Internal', operation, reason }` (a seam another operation drives, a boot step, an agent-only tool, a
 subscription), or a `{ _tag: 'View', operation, reason }` (an operation only the plugin's own views call: `tools.ids`
 returns it under `views` so it is discoverable; it is never listed as a tool and `@tools` never grants it). Plugins that mark their own operations keep doing so; two entries for one operation merge, the later
@@ -62,17 +62,17 @@ A `Tool` entry may carry, besides `readOnly`, `destructive` and `title`:
    2. `{ _tag: 'Table', rows?, columns: [{ label, value }], empty?, after? }`.
    3. `{ _tag: 'Formatter', operation }`: another operation renders, taking `{ operation, input, output }` and answering
       `{ lines: [{ status, text }] }` (`RenderFormatterInput` / `RenderFormatterOutput`).
-2. `cli` ([cli-naming.ts](../../packages/runtime-contracts/src/cli-naming.ts), `@maocode/runtime-contracts/cli-naming`): how the generated `mao` command is spelled.
+2. `cli` ([cli-naming.ts](../../packages/runtime-contracts/src/cli-naming.ts), `@maocode/runtime-contracts/cli-naming`): how the generated `notre` command is spelled.
    `path` replaces the id-derived path (`reviews.get` → `['review', 'show']`; one word is a top-level command);
    `aliases` are other paths to the same command, unlisted in help and completion (`[['reviews', 'get']]`, `[['ps']]`);
    `flags` maps a dotted input field to its flag name, or `{ name, aliases }` (`includeArchived: 'all'`,
    `message: { name: 'message', aliases: ['m'] }`); `positional` lists the arguments in order, each a field name or
-   `{ field, env }` read from the environment when omitted (`{ field: 'thread', env: 'MAO_THREAD_ID' }`), an array field
+   `{ field, env }` read from the environment when omitted (`{ field: 'thread', env: 'NOTRE_THREAD_ID' }`), an array field
    last takes every remaining argument (`code diagnostics <file…>`); `capabilities` narrows what the one-shot command
    boots (`[]`: the core profile of threads, runs, inbox, reviews…; `['tools', 'workspace']` adds those CLI
-   capabilities; omitted boots every one); `featured` lists the command as one of the everyday ones in `mao --help`;
-   `default` makes it the action a bare group runs (`inbox.list` → `mao inbox` is `mao inbox list` with its flags, and
-   `mao inbox --help` still lists the verbs below the word). `capabilities` is a naming field because it is the CLI's cost
+   capabilities; omitted boots every one); `featured` lists the command as one of the everyday ones in `notre --help`;
+   `default` makes it the action a bare group runs (`inbox.list` → `notre inbox` is `notre inbox list` with its flags, and
+   `notre inbox --help` still lists the verbs below the word). `capabilities` is a naming field because it is the CLI's cost
    of the same spelling:
    MCP, the web palette and the TUI call the operation in a runtime that is already up and ignore it, and a value the
    CLI does not know is skipped. Without `positional`, a required `id`-like string is the one argument.
@@ -107,19 +107,19 @@ return [
 ```
 
 ```sh
-mao tools                                   # what is exposed (same list as MCP tools/list)
-mao tool threads.create title="Fix login"   # key=value strings, key:=<json> for other types, or one JSON object
-mao mcp serve                               # stdio MCP server: claude mcp add maocode -- mao mcp serve
-mao mcp add github --env GITHUB_TOKEN=secret:GITHUB -- npx -y @modelcontextprotocol/server-github
-mao mcp add docs --url https://example.com/mcp --header authorization=secret:DOCS_TOKEN
-mao mcp list | mao mcp refresh [name] | mao mcp remove <name> --yes   # remove is destructive: it asks without --yes
+notre tools                                   # what is exposed (same list as MCP tools/list)
+notre tool threads.create title="Fix login"   # key=value strings, key:=<json> for other types, or one JSON object
+notre mcp serve                               # stdio MCP server: claude mcp add maocode -- notre mcp serve
+notre mcp add github --env GITHUB_TOKEN=secret:GITHUB -- npx -y @modelcontextprotocol/server-github
+notre mcp add docs --url https://example.com/mcp --header authorization=secret:DOCS_TOKEN
+notre mcp list | notre mcp refresh [name] | notre mcp remove <name> --yes   # remove is destructive: it asks without --yes
 ```
 
 Runtime built-in `mcp` (on by default), configured under `plugins.builtin.mcp.config`: `connectTimeoutSeconds` (10),
 `retainEvents` (256), `defaultExposures` (true), `callerWrites` (`ask`: every mutation an MCP caller runs asks unless
 `approvals.mode` is `full-access`, alias `full-auto`, which `approvals.getMode` resolves per thread and project; `guards`
 leaves it to the other guards), `http: { enabled, path }` (off; `/mcp`): the Streamable HTTP endpoint
-`mao serve` mounts beside the transport, authenticated by the same `server.tokens` bearer tokens.
+`notre serve` mounts beside the transport, authenticated by the same `server.tokens` bearer tokens.
 
 ## Tool surface: what a client's context pays
 
@@ -134,7 +134,7 @@ tokens. `tools.surface` ([src/surface.ts](src/surface.ts)) cuts it per channel, 
 2. The MCP server registers every tool and hides the deferred ones in `tools/list` per client: `flatClients` (default
    `claude-code`, which defers MCP tools with its own tool search, and `maocode`, whose agents search `mcp.*`) see all.
    `tools.call` is served by the named tool's own handler (same caller, guards and elicited approval).
-3. Configure under `plugins.builtin.mcp.config.surface` (`mao config set plugins.builtin.mcp.config.surface.mode flat`);
+3. Configure under `plugins.builtin.mcp.config.surface` (`notre config set plugins.builtin.mcp.config.surface.mode flat`);
    WebMCP has its own `webmcp.surface`. With the `full` profile a client without tool search now gets 11 tools, ~1.9k
    tokens ([apps/cli/artifacts/tool-context-mcp.txt](../../apps/cli/artifacts/tool-context-mcp.txt)).
 
@@ -142,7 +142,7 @@ tokens. `tools.surface` ([src/surface.ts](src/surface.ts)) cuts it per channel, 
 
 1. **Exposure is a contribution, not a kernel field.** `exposeTools` returns a `finalize` on `tools.exposed`, so marks follow
    plugin generations, are explainable (`ops explain tools.exposed`) and need no kernel change. Input schemas are the
-   `Schema.toJsonSchemaDocument` documents `mao ops describe` prints (byte-identical, tested). MCP requires an object
+   `Schema.toJsonSchemaDocument` documents `notre ops describe` prints (byte-identical, tested). MCP requires an object
    schema: an input that accepts `{}` but is not described as an object (`Schema.Struct({})`) is served as
    `{ type: 'object', properties: {} }`; other non-object inputs and streaming operations are not tools.
 2. **Same participants, guards and approvals.** The server never bypasses the kernel: stdio callers run as
@@ -163,7 +163,7 @@ tokens. `tools.surface` ([src/surface.ts](src/surface.ts)) cuts it per channel, 
    newline-delimited JSON-RPC transport but keeps them (and answers `ping`), so list changes and resource updates reach
    the harness. Configured `subscribe` URIs are subscribed after connecting.
 6. **Fast path.** The runtime imports `@maocode/mcp/plugin` (~3–12 ms on this M-series Mac, `node` import timing); the
-   client modules load only when a server is configured, and the server modules (~140 ms) only for `mao mcp serve` or
+   client modules load only when a server is configured, and the server modules (~140 ms) only for `notre mcp serve` or
    an enabled HTTP endpoint.
 
 ## Events and automations
@@ -173,7 +173,7 @@ tokens. `tools.surface` ([src/surface.ts](src/surface.ts)) cuts it per channel, 
 and retains the last `retainEvents` events, so a watch passing `after` resumes gap-free across reloads.
 [`@maocode/triggers`](../triggers/README.md)' `event` source subscribes with a filter (e.g.
 `{ sources: ['mcp:github'], types: ['notifications/resources/updated'] }`) and owns dedup and loop protection (plan 14
-D16/D17): `mao wake <thread> on event mcp:github --event notifications/resources/updated`. The hub's sequence restarts
+D16/D17): `notre wake <thread> on event mcp:github --event notifications/resources/updated`. The hub's sequence restarts
 with the process, so that source is live-only.
 
 ## Tests
@@ -192,9 +192,9 @@ with the process, so that source is live-only.
    lines, `empty` with the input, tables, and every built-in entry decodes with no operation both a tool and internal.
 5. [test/surface.test.ts](test/surface.test.ts): the surface selection, and through an MCP client on a 120-tool catalog
    a small `tools/list`, search → describe → `tools.call` of a hidden tool, guards kept, `claude-code` flat.
-   `apps/cli/test/tool-context.system.test.ts` proves the same with the real catalog over `mao mcp serve` and in a browser.
-6. CLI: `apps/cli/test/mcp.test.ts` (`mao tools`, `mao tool`, `mao mcp add/list/refresh/remove`) and
-   `apps/cli/test/mcp.system.test.ts` (an MCP client spawns `mao mcp serve`, creates and lists a thread).
+   `apps/cli/test/tool-context.system.test.ts` proves the same with the real catalog over `notre mcp serve` and in a browser.
+6. CLI: `apps/cli/test/mcp.test.ts` (`notre tools`, `notre tool`, `notre mcp add/list/refresh/remove`) and
+   `apps/cli/test/mcp.system.test.ts` (an MCP client spawns `notre mcp serve`, creates and lists a thread).
 
 ## Open
 
@@ -204,7 +204,7 @@ with the process, so that source is live-only.
 2. **Phones through the relay** get `@default` only: `@tools` (every exposed operation, resolved per generation by the
    runtime server) is not expanded by the relay's static `expandExposure`, so a paired phone's palette lists tools it
    cannot call.
-3. **CLI completions** for `mao tool` complete every operation id, not only exposed ones, and do not complete argument
+3. **CLI completions** for `notre tool` complete every operation id, not only exposed ones, and do not complete argument
    keys; both need a runtime boot that `__complete` avoids today.
 4. **Elicitation approve path is untested**: `McpTest` and the client here refuse server-to-client requests. The deny
    path (hint) is tested.
@@ -216,4 +216,4 @@ with the process, so that source is live-only.
    (MRTR) approvals are not served.
 7. **Remote resources and prompts** of client servers are not operations yet (`mcp.<server>.resources.read` would be
    cheap: `McpClient.readResource`).
-8. OAuth for remote MCP servers (`mao mcp login`) is deferred (plan 13).
+8. OAuth for remote MCP servers (`notre mcp login`) is deferred (plan 13).

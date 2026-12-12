@@ -14,7 +14,7 @@ type UpgradeInput = typeof toolchainUpgrade.input.Type
 const outputTailCharacters = 2000
 
 /** The setting that lets toolchain.upgrade run a step, as a person turns it on. */
-const enableCommand = 'mao config set doctor.toolchainUpgrade true'
+const enableCommand = 'notre config set doctor.toolchainUpgrade true'
 
 const refused = (message: string, hint: string) => new ToolchainUpgradeRefused({ message, hint })
 
@@ -24,7 +24,7 @@ const spawnerOf = (spawner: Option.Option<ProcessSpawner>) =>
       Effect.fail(
         refused(
           'this host cannot spawn a process, so it has no toolchain to raise',
-          'Raise the tool in the image this host runs, then run `mao doctor` there.',
+          'Raise the tool in the image this host runs, then run `notre doctor` there.',
         ),
       ),
     onSome: Effect.succeed,
@@ -38,7 +38,7 @@ const personOnly = Effect.gen(function* () {
   const participant = (yield* CurrentInvocation).participant
   const refusal = refused(
     `only a person at this installation may upgrade its tools (${participant.kind} ${participant.id} asked)`,
-    'Run `mao toolchain upgrade <tool>` yourself; `mao toolchain plan` shows what it would run.',
+    'Run `notre toolchain upgrade <tool>` yourself; `notre toolchain plan` shows what it would run.',
   )
   if (participant.kind !== 'human') return yield* refusal
   if (yield* callerRootedAtOwner) return
@@ -73,7 +73,7 @@ const noPlan = (row: ToolRow) => {
   if (status === 'met')
     return refused(
       `${row.tool} ${row.version ?? ''} already meets ${row.minimum}`,
-      '`mao toolchain requirements` lists every floor; `mao doctor` checks them all.',
+      '`notre toolchain requirements` lists every floor; `notre doctor` checks them all.',
     )
   if (status === 'unreadable')
     return refused(
@@ -140,10 +140,10 @@ export class ToolchainOperations {
     if (step.needsRoot)
       return yield* refused(
         `${step.manager} writes the system tree, and this build never runs sudo`,
-        `Run \`sudo ${step.command.join(' ')}\` yourself, then \`mao doctor\` to check ${row.tool} again.`,
+        `Run \`sudo ${step.command.join(' ')}\` yourself, then \`notre doctor\` to check ${row.tool} again.`,
       )
     const view = { manager: step.manager, command: [...step.command], needsRoot: step.needsRoot, note: step.note }
-    const apply = `mao toolchain upgrade ${row.tool}${deps.input.manager === undefined ? '' : ` --manager ${step.manager}`} --apply`
+    const apply = `notre toolchain upgrade ${row.tool}${deps.input.manager === undefined ? '' : ` --manager ${step.manager}`} --apply`
     if (deps.input.apply !== true)
       return {
         tool: row.tool,
@@ -161,7 +161,7 @@ export class ToolchainOperations {
     if (!deps.upgrades)
       return yield* refused(
         'toolchain upgrades are off on this installation, so nothing ran',
-        `Run \`${enableCommand}\` to let \`mao toolchain upgrade\` run a package manager here, or run \`${step.command.join(' ')}\` yourself.`,
+        `Run \`${enableCommand}\` to let \`notre toolchain upgrade\` run a package manager here, or run \`${step.command.join(' ')}\` yourself.`,
       )
     const outcome = yield* ToolchainFix.apply({ spawner, command: step.command }).pipe(
       Effect.mapError(error => refused(`${step.manager} could not start: ${error.message}`, `Run \`${step.command.join(' ')}\` yourself to see why.`)),
@@ -170,9 +170,9 @@ export class ToolchainOperations {
     const after = reread?.version ?? null
     const met = after !== null && Toolchain.compareVersions(after, row.minimum) >= 0
     const nextOf = () => {
-      if (met) return `${row.tool} ${after} meets ${row.minimum}; \`mao doctor\` checks every tool again.`
+      if (met) return `${row.tool} ${after} meets ${row.minimum}; \`notre doctor\` checks every tool again.`
       if (outcome.exitCode !== 0) return `${step.manager} exited ${outcome.exitCode}: its output says why. Fix that, then run \`${apply}\` again.`
-      return `${step.manager} finished, yet \`${plan.value.recheck.join(' ')}\` prints ${after ?? 'no version'}: an older ${row.tool} stands earlier on PATH. Remove it or put ${step.manager}'s first, then run \`mao doctor\`.`
+      return `${step.manager} finished, yet \`${plan.value.recheck.join(' ')}\` prints ${after ?? 'no version'}: an older ${row.tool} stands earlier on PATH. Remove it or put ${step.manager}'s first, then run \`notre doctor\`.`
     }
     return {
       tool: row.tool,

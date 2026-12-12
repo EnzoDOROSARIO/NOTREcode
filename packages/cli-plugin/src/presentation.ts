@@ -1,5 +1,5 @@
 /**
- * The vocabulary every `mao` command draws its human output with: a key/value block, a status word, an empty state, a
+ * The vocabulary every `notre` command draws its human output with: a key/value block, a status word, an empty state, a
  * relative age and an error block. Pure text in, pure text out — nothing here reads a stream, a setting or a clock, so
  * the same command line prints the same characters in a test, a pipe and a terminal, and `--json` never comes from here.
  *
@@ -215,7 +215,7 @@ const emptyState = (state: EmptyState): ReadonlyArray<string> => {
 }
 
 /**
- * The two lines a failure prints on stderr: what went wrong, and the one thing to do about it. The same pair `mao` prints
+ * The two lines a failure prints on stderr: what went wrong, and the one thing to do about it. The same pair `notre` prints
  * today, so a command, the REPL and a contributed plugin share one renderer instead of three copies.
  */
 const errorBlock = (error: ErrorBlock): ReadonlyArray<string> => [`error: ${error.message}`, `hint: ${error.hint}`]

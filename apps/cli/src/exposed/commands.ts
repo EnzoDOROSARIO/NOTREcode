@@ -9,7 +9,7 @@ import { jsonShape, summaryOf } from './description.ts'
 import type { GeneratedCommand } from './plan.ts'
 import type { FieldSpec } from '@maocode/runtime-contracts/schema-fields'
 
-/** The generated commands one `mao` invocation parses with (empty: only the hand-written tree). */
+/** The generated commands one `notre` invocation parses with (empty: only the hand-written tree). */
 export interface Generated {
   readonly commands: ReadonlyArray<GeneratedCommand>
   /**
@@ -171,9 +171,9 @@ const placedAt = (all: ReadonlyArray<Placement>, path: ReadonlyArray<string>, ta
       return exact.alias ? Command.unlisted(command) : command
     }
     // A verb that declares itself its group's default IS the bare word, with its own flags and arguments
-    // (`mao inbox --status all`); the verbs below the word stay its subcommands, so `mao inbox --help` lists them.
+    // (`notre inbox --status all`); the verbs below the word stay its subcommands, so `notre inbox --help` lists them.
     const declared = below.find(each => !each.alias && each.path.length === here.length + 1 && startsWith(each.path, here) && each.command.default)?.command
-    // Without one, a group with a `list` verb runs it when called bare: `mao backlog` is `mao backlog list` with no flags.
+    // Without one, a group with a `list` verb runs it when called bare: `notre backlog` is `notre backlog list` with no flags.
     const list =
       declared === undefined
         ? below.find(each => !each.alias && each.path.length === here.length + 1 && startsWith(each.path, [...here, 'list']))?.command
@@ -188,11 +188,11 @@ const placedAt = (all: ReadonlyArray<Placement>, path: ReadonlyArray<string>, ta
             ).pipe(Command.withDescription(groupDescription(here)))
     const built = deeper.length === 0 ? group : Command.withSubcommands(group, deeper)
     // The letter the group answers to: declared beside its summary (`threads` → `t`), or claimed by the exposure of its
-    // default command (`inbox.list` declares `i`, so `mao i` is `mao inbox` — the read the bare word already runs).
+    // default command (`inbox.list` declares `i`, so `notre i` is `notre inbox` — the read the bare word already runs).
     const claimed = below.flatMap(each => each.command.declared).find(claim => claim.at.join(' ') === here.join(' '))?.letter
     const letter = claimed ?? commandGroupAlias(here.join(' '))
     const made = letter === undefined ? built : Command.withAlias(built, letter)
-    // A group only aliases lead to (`mao ps`-style shorthands under a new word) stays out of help too.
+    // A group only aliases lead to (`notre ps`-style shorthands under a new word) stays out of help too.
     return below.every(each => each.alias) ? Command.unlisted(made) : made
   })
 }
@@ -202,7 +202,7 @@ const groupDescription = (path: ReadonlyArray<string>) =>
 
 /**
  * `Command.withSubcommands` for a hand-written group: its own subcommands, then the ones a plugin contributes under the
- * same path (`more`: `mao plugins discover`), then the generated ones that no other subcommand already names. effect/cli
+ * same path (`more`: `notre plugins discover`), then the generated ones that no other subcommand already names. effect/cli
  * keeps only the last subcommand list, so this is the one call a group makes.
  */
 const withGenerated =
@@ -221,7 +221,7 @@ const withGenerated =
 
 /**
  * A hand-written leaf with generated commands under its name gets them as subcommands, unless it takes a
- * positional argument: `mao wake <thread> …` cannot also be `mao wake <verb>`, so those stay reachable as `mao tool <id>`.
+ * positional argument: `notre wake <thread> …` cannot also be `notre wake <verb>`, so those stay reachable as `notre tool <id>`.
  */
 const attachGenerated = <Name extends string, Input, ContextInput, E, R>(generated: Generated, command: Command.Command<Name, Input, ContextInput, E, R>) => {
   const spec = Option.getOrUndefined(CommandSpec.resolve(command, [command.name]))
@@ -231,7 +231,7 @@ const attachGenerated = <Name extends string, Input, ContextInput, E, R>(generat
   return Command.withSubcommands(command, [{ group: generatedHeading, commands: extra }])
 }
 
-/** Top-level groups only generated commands live in (`mao agent delegate`, `mao events recent`); `only`: just that one. */
+/** Top-level groups only generated commands live in (`notre agent delegate`, `notre events recent`); `only`: just that one. */
 const topLevelGenerated = (generated: Generated, taken: ReadonlySet<string>, only?: string) => placedAt(placements(generated), [], taken, only)
 
 /** Builds the effect/cli commands for the generated table and merges them into the hand-written tree. */

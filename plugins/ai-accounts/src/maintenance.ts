@@ -40,7 +40,7 @@ export interface MaintenancePeersShape {
   /**
    * Answers one operation on one enrolled machine, as an authenticated transport would: the peer sees the calling
    * principal its channel authenticated, never a value this input names. The transport channel (`maintenance-channel.ts`)
-   * reaches a peer's `mao serve` over its address; without a channel, a plan reports every machine unreachable instead of
+   * reaches a peer's `notre serve` over its address; without a channel, a plan reports every machine unreachable instead of
    * falling back to a shell.
    */
   readonly invoke: (request: {
@@ -72,8 +72,8 @@ const emptySummary = { ready: 0, current: 0, manual: 0, missing: 0 }
  */
 const grantHints = (input: { readonly verdict: GrantVerdict; readonly recipient: string }) => {
   const hints = {
-    missing: `Its owner grants it here: \`mao harness grant --recipient ${input.recipient} --yes\` on this machine, then retry.`,
-    foreign: `Its owner grants it here: \`mao harness grant --recipient ${input.recipient} --yes\` on this machine, then retry.`,
+    missing: `Its owner grants it here: \`notre harness grant --recipient ${input.recipient} --yes\` on this machine, then retry.`,
+    foreign: `Its owner grants it here: \`notre harness grant --recipient ${input.recipient} --yes\` on this machine, then retry.`,
     valid: 'Nothing to fix: the grant is valid.',
     revoked: 'The owner revoked that grant: ask for a new one, or run the update on that machine yourself.',
     expired: 'That grant expired: its owner issues a new one, then retry.',
@@ -147,7 +147,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
     const invocation = yield* CurrentInvocation
     return yield* new MaintenanceNotOwner({
       message: `${invocation.participant.id} is not this installation's owner, so it cannot change maintenance consent.`,
-      hint: 'Change grants and enrollments from this machine: `mao harness grants` and `mao harness peers` show the consent that stands.',
+      hint: 'Change grants and enrollments from this machine: `notre harness grants` and `notre harness peers` show the consent that stands.',
     })
   })
 
@@ -187,7 +187,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
       recipient: '',
       verdict: 'missing',
       message: `no grant ${grantId} exists here, so nothing was revoked.`,
-      hint: '`mao harness grants --json` lists the grants this machine holds.',
+      hint: '`notre harness grants --json` lists the grants this machine holds.',
     })
   })
 
@@ -206,7 +206,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
         recipient: input.principal,
         verdict: 'missing',
         message: `enrolling ${input.peerId} needs both the address it answers on and the token reference, and only one was given, so nothing was recorded.`,
-        hint: `Pass both: \`mao harness peer-enroll --peer-id ${input.peerId} --kind ${input.kind} --principal ${input.principal} --machine-id ${input.machineId} --url ws://HOST:PORT --token-ref secret:ALIAS --yes\`.`,
+        hint: `Pass both: \`notre harness peer-enroll --peer-id ${input.peerId} --kind ${input.kind} --principal ${input.principal} --machine-id ${input.machineId} --url ws://HOST:PORT --token-ref secret:ALIAS --yes\`.`,
       })
     const peer: MaintenancePeer = {
       peerId: input.peerId,
@@ -272,7 +272,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
     if (Option.isNone(grantsAnswer))
       return unreachable(
         `${peer.peerId} answered something this version cannot read.`,
-        `Update maocode on ${peer.peerId} and enroll it again: \`mao harness peers --json\` shows what is enrolled here.`,
+        `Update maocode on ${peer.peerId} and enroll it again: \`notre harness peers --json\` shows what is enrolled here.`,
       )
     // A machine that answers as another id is not the machine enrolled: a copied enrollment never reaches its machine.
     if (grantsAnswer.value.machineId !== peer.machineId)
@@ -283,7 +283,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
         planId: null,
         targets: [],
         summary: emptySummary,
-        hint: `${peer.peerId} answers as ${grantsAnswer.value.machineId}, not as the ${peer.machineId} enrolled here: enroll it again (\`mao harness peer-enroll\`).`,
+        hint: `${peer.peerId} answers as ${grantsAnswer.value.machineId}, not as the ${peer.machineId} enrolled here: enroll it again (\`notre harness peer-enroll\`).`,
       })
     const verdict = GrantPolicy.verdict({
       grants: grantsAnswer.value.grants,
@@ -300,7 +300,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
         planId: null,
         targets: [],
         summary: emptySummary,
-        hint: `Its owner has not granted this installation (${verdict}): run \`mao harness grant --recipient ${peer.principal} --yes\` on ${peer.peerId}, then plan again.`,
+        hint: `Its owner has not granted this installation (${verdict}): run \`notre harness grant --recipient ${peer.principal} --yes\` on ${peer.peerId}, then plan again.`,
       })
     // Only the fields the person actually chose: an explicit `undefined` would cross the wire as null and the target
     // would refuse its own input schema.
@@ -422,7 +422,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
         outcome({
           state: 'refused',
           message: `${machine.peerId} is no longer enrolled here, so it was not asked to update.`,
-          hint: 'Plan again with the machines this installation still coordinates: `mao harness peers` lists them.',
+          hint: 'Plan again with the machines this installation still coordinates: `notre harness peers` lists them.',
         }),
       )
     // A revocation after the plan must stop queued work: the grant is read again right before the side effect, here.
@@ -495,7 +495,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
           message: `the update of ${machine.peerId} did not answer: ${run.failure.message}`,
           hint:
             run.failure.kind === 'lost'
-              ? 'Check `mao harness receipts`: the machine may have finished it. A lost answer is reconciled there, never replayed blind.'
+              ? 'Check `notre harness receipts`: the machine may have finished it. A lost answer is reconciled there, never replayed blind.'
               : 'Nothing was dispatched: plan again once the machine answers.',
         }),
       )
@@ -505,7 +505,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
         outcome({
           state: 'unknown-outcome',
           message: `${machine.peerId} answered something this version cannot read after its update.`,
-          hint: '`mao harness receipts` keeps the dispatch; check the versions on that machine with `mao harness versions` there.',
+          hint: '`notre harness receipts` keeps the dispatch; check the versions on that machine with `notre harness versions` there.',
         }),
       )
     const state = stateOf(report.value.outcomes)
@@ -533,14 +533,14 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
       return yield* new FleetPlanStale({
         planId: input.planId,
         message: 'No fleet plan with that id is pending: it expired, or this installation never printed it.',
-        hint: 'Run `mao harness plan --fleet` again and approve the plan it prints: nothing was changed anywhere.',
+        hint: 'Run `notre harness plan --fleet` again and approve the plan it prints: nothing was changed anywhere.',
       })
     const plan = stored.value
     if (plan.expiresAt <= (yield* now))
       return yield* new FleetPlanStale({
         planId: input.planId,
         message: 'The approved fleet plan expired; nothing was changed.',
-        hint: 'Run `mao harness plan --fleet` again: a stale approval is not one to act on.',
+        hint: 'Run `notre harness plan --fleet` again: a stale approval is not one to act on.',
       })
     const known = new Set(plan.machines.map(machine => machine.peerId))
     const unknown = (input.peers ?? []).filter(peerId => !known.has(peerId))

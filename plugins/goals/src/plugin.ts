@@ -143,7 +143,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                 reason: 'too-short',
                 matches: [],
                 message: `goal id ${resolution.prefix} is too short to name one goal`,
-                hint: `Pass at least the first ${minIdPrefix} characters \`mao goals list\` prints, or the full id.`,
+                hint: `Pass at least the first ${minIdPrefix} characters \`notre goals list\` prints, or the full id.`,
               })
             if (resolution._tag === 'Ambiguous')
               return yield* new GoalIdInvalid({
@@ -154,10 +154,10 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                 hint: `Pass a longer prefix or the full id: ${resolution.candidates.join(', ')}.`,
               })
             if (resolution._tag === 'None')
-              return yield* new GoalNotFound({ message: `no goal ${resolution.prefix}`, hint: 'List goals with goals.list (mao goals list).' })
+              return yield* new GoalNotFound({ message: `no goal ${resolution.prefix}`, hint: 'List goals with goals.list (notre goals list).' })
             const found = yield* store.byId(resolution.id)
             if (Option.isNone(found))
-              return yield* new GoalNotFound({ message: `no goal ${resolution.id}`, hint: 'List goals with goals.list (mao goals list).' })
+              return yield* new GoalNotFound({ message: `no goal ${resolution.id}`, hint: 'List goals with goals.list (notre goals list).' })
             return found.value
           }
           const threadId = target.threadId ?? (yield* CurrentInvocation).scope.thread
@@ -167,7 +167,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           if (Option.isNone(found))
             return yield* new GoalNotFound({
               message: `thread ${threadId} has no goal`,
-              hint: 'Create one with goals.create (mao goals create --objective …).',
+              hint: 'Create one with goals.create (notre goals create --objective …).',
             })
           return found.value
         })
@@ -198,8 +198,8 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
         Effect.gen(function* () {
           const recovery =
             input.reason.code === 'round-limit'
-              ? `Extend it with \`mao goals extend ${stored.goal.id} --rounds 5 --justification "…"\`, or complete it.`
-              : `Resume it with \`mao goals resume ${stored.goal.id}\` once the cause is fixed, or complete it.`
+              ? `Extend it with \`notre goals extend ${stored.goal.id} --rounds 5 --justification "…"\`, or complete it.`
+              : `Resume it with \`notre goals resume ${stored.goal.id}\` once the cause is fixed, or complete it.`
           return yield* commit(
             { ...stored, goal: { ...stored.goal, phase: input.phase, reason: input.reason } },
             { kind: input.phase, by: input.by, detail: `${input.reason.code}: ${input.reason.message}` },
@@ -379,7 +379,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                 })
                 .pipe(
                   Effect.mapError(error =>
-                    refused(`round ${round} could not be posted: ${error._tag}`, 'Check the thread (mao threads show), then resume the goal.'),
+                    refused(`round ${round} could not be posted: ${error._tag}`, 'Check the thread (notre threads show), then resume the goal.'),
                   ),
                 )
               const turn = yield* lastTurn(stored.goal.threadId)
@@ -420,14 +420,14 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           if (threadId === undefined) return yield* refused('goals.create needs a thread', 'Pass threadId, or call it from an agent turn.')
           yield* kernel
             .invoke(threadsGet, { thread: threadId })
-            .pipe(Effect.mapError(error => refused(`thread ${threadId} cannot take a goal: ${error._tag}`, 'Check the thread id with mao threads list.')))
+            .pipe(Effect.mapError(error => refused(`thread ${threadId} cannot take a goal: ${error._tag}`, 'Check the thread id with notre threads list.')))
           const created = yield* lock.withPermit(
             Effect.gen(function* () {
               const open = yield* store.latest(threadId)
               if (Option.isSome(open) && (open.value.goal.phase === 'active' || open.value.goal.phase === 'paused'))
                 return yield* refused(
                   `thread ${threadId} already has ${open.value.goal.phase} goal ${open.value.goal.id}`,
-                  'Complete, block or update that goal first (mao goals show / complete / update).',
+                  'Complete, block or update that goal first (notre goals show / complete / update).',
                 )
               const id = crypto.randomUUID()
               const triggerId = `${triggerPrefix}${id}`
@@ -442,7 +442,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                     Effect.mapError(error =>
                       refused(
                         `the goal budget could not be set: ${detailOf(error).text}`,
-                        'Budgets are set by a person with the budgets plugin loaded (mao budgets set …); retry without maxCostMicros or as a person.',
+                        'Budgets are set by a person with the budgets plugin loaded (notre budgets set …); retry without maxCostMicros or as a person.',
                       ),
                     ),
                   )
@@ -587,7 +587,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
               if (stored.goal.rounds >= stored.goal.maxRounds)
                 return yield* refused(
                   `goal ${stored.goal.id} used all ${stored.goal.maxRounds} rounds`,
-                  `Add rounds with \`mao goals extend ${stored.goal.id} --rounds 5 --justification "…"\`.`,
+                  `Add rounds with \`notre goals extend ${stored.goal.id} --rounds 5 --justification "…"\`.`,
                 )
               return yield* reopen(stored, {
                 kind: 'resumed',
@@ -609,7 +609,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
             if (!isPerson(invocation.participant) && !GoalRules.agentMayComplete(stored.goal))
               return yield* refused(
                 `goal ${stored.goal.id} is ${stored.goal.phase} (${stored.goal.reason?.code ?? 'user'}): a person decides what happens to it`,
-                'Tell the user what you verified and ask them to complete or resume the goal (mao goals complete / resume).',
+                'Tell the user what you verified and ask them to complete or resume the goal (notre goals complete / resume).',
               )
             const next = yield* commit(
               { ...stored, goal: { ...stored.goal, phase: 'complete', reason: null, evidence: input.evidence } },
@@ -678,7 +678,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
               if (!isPerson(invocation.participant) && goal.idleRounds > 0)
                 return yield* refused(
                   `goal ${goal.id}'s last ${goal.idleRounds === 1 ? 'round' : `${goal.idleRounds} rounds`} produced nothing new: more rounds would re-poll unchanged work`,
-                  'Report what you are waiting for to the user; a person can extend the goal (mao goals extend) once something changed.',
+                  'Report what you are waiting for to the user; a person can extend the goal (notre goals extend) once something changed.',
                 )
               const maxRounds = goal.maxRounds + input.rounds
               if (maxRounds > maxRoundsCap)
@@ -786,7 +786,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                     {
                       by: 'goals',
                       reason: `goal ${goal.id.slice(0, 8)} is ${goal.phase}: ${goal.objective.slice(0, 300)}`,
-                      hint: `Finish or complete it (mao goals get ${goal.id.slice(0, 8)}), or archive the thread by hand with mao threads archive.`,
+                      hint: `Finish or complete it (notre goals get ${goal.id.slice(0, 8)}), or archive the thread by hand with notre threads archive.`,
                     },
                   ],
                 }

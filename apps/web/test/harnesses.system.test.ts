@@ -6,7 +6,7 @@ import { writeScreenshotReported } from './screenshot-write.ts'
 import { mintOwnerLink, servedBundle, startServe } from './served-app.ts'
 
 /**
- * Settings › Harnesses on a real `mao serve`, signed in as its owner: a scratch `HOME` and `PATH` whose `claude` is a real
+ * Settings › Harnesses on a real `notre serve`, signed in as its owner: a scratch `HOME` and `PATH` whose `claude` is a real
  * npm global package and whose `opencode` is a plain script in its own directory. Neither is a CLI maocode drives on this
  * machine, so the test proves the rule the panel is built on — the row with its installed version and owner, and the step
  * a person runs, never a button that cannot honour it. No registry lookup is made: "Check for updates" is the person's
@@ -86,7 +86,7 @@ describe('Settings › Harnesses', () => {
           // earns it a `ready` row with nothing to do with this fixture — hence an "Update all" the panel is right to draw.
           const serve = yield* Effect.acquireRelease(
             startServe({
-              bundle: path.join(bundle, 'mao.mjs'),
+              bundle: path.join(bundle, 'notre.mjs'),
               home,
               cwd: outside,
               env: {
@@ -116,7 +116,7 @@ describe('Settings › Harnesses', () => {
               }),
             )
             page.on('pageerror', error => pageErrors.push(error.message))
-            // The owner opens the one-use link `mao serve` would print, as a fresh document.
+            // The owner opens the one-use link `notre serve` would print, as a fresh document.
             const link = yield* mintOwnerLink({ url: serve.url, home })
             yield* Effect.promise(() => page.goto(link))
             yield* seeAttached(page, '#connection[data-status="connected"]')
@@ -146,7 +146,7 @@ describe('Settings › Harnesses', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
       // Justified: builds the CLI bundle with its web UI (23-60 s on an idle machine, as the served Elsewhere proof
-      // measured), boots a real `mao serve`, signs in and opens the panel at two viewports.
+      // measured), boots a real `notre serve`, signs in and opens the panel at two viewports.
       420_000,
     )
   })

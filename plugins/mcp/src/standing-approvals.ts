@@ -52,7 +52,7 @@ export const validPattern = /^[A-Za-z][\w-]*(?:\.[\w-]+)*(?:\.\*)?$/u
  * operation that takes one is never one a standing approval runs unasked.
  */
 export const confirmsInput = (operation: AnyOperation) =>
-  // Loaded on the first covered call, not at boot: every command that boots this plugin (`mao status` among them) would
+  // Loaded on the first covered call, not at boot: every command that boots this plugin (`notre status` among them) would
   // otherwise load the generated-command field reader with it.
   Effect.map(
     Effect.promise(() => import('@maocode/runtime-contracts/schema-fields')),

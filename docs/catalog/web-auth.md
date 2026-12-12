@@ -4,19 +4,19 @@ readme: plugins/web-auth/README.md
 
 A browser signs in to the web UI a server serves with a one-time link instead of holding a long-lived `server.tokens` value. The page talks to the same server over the
 same port, with the same exposure as any other client. A fresh home needs no `server.expose` edit: the owner credential
-`mao serve` mints on loopback or a tailnet address (and the browser sessions it signs in) carries the owner's own grant
+`notre serve` mints on loopback or a tailnet address (and the browser sessions it signs in) carries the owner's own grant
 (`@default`, `@ui` and `@admin`). `server.expose` stays every other token's ceiling, so serving the page never widens
-what a client token may call; the login page and `web.login` print the `mao config set` command when a non-owner token
+what a client token may call; the login page and `web.login` print the `notre config set` command when a non-owner token
 is the one that needs `@ui`.
 
 ## Use cases
 
-1. **Use the web UI on the machine that runs the agent**: start `mao serve` on loopback and open its address: the page at
+1. **Use the web UI on the machine that runs the agent**: start `notre serve` on loopback and open its address: the page at
    this machine needs no sign-in. Other machines sign in with the login link and QR code it prints.
-2. **Come back later**: the browser keeps a revocable session (7 days and 8 idle hours by default); mint another link with `mao web login`
-   when it expires, and end one early with `mao web revoke <id> --yes` — its very next call is refused.
+2. **Come back later**: the browser keeps a revocable session (7 days and 8 idle hours by default); mint another link with `notre web login`
+   when it expires, and end one early with `notre web revoke <id> --yes` — its very next call is refused.
 3. **Ask the owner instead of copying a link**: on the sign-in page, Request access (optionally with a name) shows a
-   two-word match code and waits. The owner compares the code in `mao web requests`, the web notification bell, the
+   two-word match code and waits. The owner compares the code in `notre web requests`, the web notification bell, the
    TUI inbox (`a` / `d`) or an opt-in desktop notification, and approves or denies; approval signs the browser in on its next poll. A request expires after five
    minutes, at most five wait per address and twenty per installation, and the browser's request id never reaches the
    owner.

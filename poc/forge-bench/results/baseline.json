@@ -21,12 +21,12 @@
     "variants": [
       {
         "name": "baseline",
-        "command": ["node", "/tmp/forge/out/baseline/mao.mjs"],
+        "command": ["node", "/tmp/forge/out/baseline/notre.mjs"],
         "env": {}
       },
       {
         "name": "compile-cache",
-        "command": ["node", "/tmp/forge/out/baseline/mao.mjs"],
+        "command": ["node", "/tmp/forge/out/baseline/notre.mjs"],
         "env": {
           "NODE_COMPILE_CACHE": "/tmp/forge/bench/cc"
         }

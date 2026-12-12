@@ -3,7 +3,7 @@
  *
  *   node bench/build-experiment/measure.ts [--runs 10] [--only cli,serve,tui,web,sdk,runtime] [--hyperfine <path>]
  *
- * 1. `cli`: hyperfine (`-N`, warmup 3) over `mao --version`, `mao ops`, `mao threads list` for each variant.
+ * 1. `cli`: hyperfine (`-N`, warmup 3) over `notre --version`, `notre ops`, `notre threads list` for each variant.
  * 2. `serve`, `tui`, `web`, `sdk`, `runtime`: spawn → the ready line (serve: its URL; tui: the `--measure` report; web:
  *    `READY`; sdk / runtime: the fixture's JSON), one discarded warmup run, then `--runs` runs. The fixture's own clock
  *    (time since process start) is reported next to the wall time when it prints one.
@@ -91,11 +91,11 @@ const program = Effect.gen(function* () {
   const cliVariants: ReadonlyArray<Variant> = [
     { name: 'sources', command: [node, cliSources] },
     { name: 'sources + compile cache', command: [node, cliSources], env: { NODE_COMPILE_CACHE: cache('cli-sources') } },
-    { name: 'bundle', command: [node, path.join(dist, 'cli-bundle-only/mao.mjs')] },
-    { name: 'bundle + compile cache', command: [node, path.join(dist, 'cli-bundle-only/mao.mjs')], env: { NODE_COMPILE_CACHE: cache('cli-bundle') } },
-    { name: 'per-module JS (unbundled per-package dist)', command: [node, path.join(dist, 'cli-modules/mao.mjs')] },
-    { name: 'per-package chunks (bundled per-package dist)', command: [node, path.join(dist, 'cli-packages/mao.mjs')] },
-    { name: 'bun bytecode binary', command: [path.join(dist, 'cli/mao-bun-bytecode')] },
+    { name: 'bundle', command: [node, path.join(dist, 'cli-bundle-only/notre.mjs')] },
+    { name: 'bundle + compile cache', command: [node, path.join(dist, 'cli-bundle-only/notre.mjs')], env: { NODE_COMPILE_CACHE: cache('cli-bundle') } },
+    { name: 'per-module JS (unbundled per-package dist)', command: [node, path.join(dist, 'cli-modules/notre.mjs')] },
+    { name: 'per-package chunks (bundled per-package dist)', command: [node, path.join(dist, 'cli-packages/notre.mjs')] },
+    { name: 'bun bytecode binary', command: [path.join(dist, 'cli/notre-bun-bytecode')] },
   ]
   const baseEnv = { NOTRECODE_HOME: home, NODE_NO_WARNINGS: '1' }
   // `/usr/bin/env` sets per-variant variables without a shell; every variant pays the same extra exec.
@@ -148,7 +148,7 @@ const program = Effect.gen(function* () {
 
   if (wanted('cli'))
     for (const command of [['--version'], ['ops'], ['threads', 'list']])
-      yield* hyperfineRun({ entry: `mao ${command.join(' ')}`, variants: cliVariants, args: command })
+      yield* hyperfineRun({ entry: `notre ${command.join(' ')}`, variants: cliVariants, args: command })
 
   // Entries that exit on their own also run under hyperfine, for CPU time and instructions (load-insensitive).
   if (wanted('cpu')) {
@@ -266,16 +266,16 @@ const program = Effect.gen(function* () {
     const serveEnv = { NOTRECODE_HOME: serveHome, NOTRECODE_SECRET_BENCH_TOKEN: 'bench-only' }
     const variants: ReadonlyArray<Variant> = [
       { name: 'sources', command: [node, cliSources], env: serveEnv },
-      { name: 'bundle', command: [node, path.join(dist, 'cli-bundle-only/mao.mjs')], env: serveEnv },
+      { name: 'bundle', command: [node, path.join(dist, 'cli-bundle-only/notre.mjs')], env: serveEnv },
       {
         name: 'bundle + compile cache',
-        command: [node, path.join(dist, 'cli-bundle-only/mao.mjs')],
+        command: [node, path.join(dist, 'cli-bundle-only/notre.mjs')],
         env: { ...serveEnv, NODE_COMPILE_CACHE: cache('serve-bundle') },
       },
-      { name: 'bun bytecode binary', command: [path.join(dist, 'cli/mao-bun-bytecode')], env: serveEnv },
+      { name: 'bun bytecode binary', command: [path.join(dist, 'cli/notre-bun-bytecode')], env: serveEnv },
     ]
     for (const variant of variants)
-      yield* measureProbe({ entry: 'mao serve → URL', variant, args: ['serve', '--port', '0'], stream: 'stdout', ready: /^https?:\/\//u, cwd: project })
+      yield* measureProbe({ entry: 'notre serve → URL', variant, args: ['serve', '--port', '0'], stream: 'stdout', ready: /^https?:\/\//u, cwd: project })
   }
 
   if (wanted('tui')) {

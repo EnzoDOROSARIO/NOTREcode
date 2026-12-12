@@ -42,7 +42,7 @@ const suggested = { olderThanDays: 30, keepLatest: 100 }
 /** The prune a user would run by hand: what the configured retention does, else the suggestion. */
 const pruneCommand = (retention: RunsRetention | undefined) => {
   const prune = retention === undefined ? suggested : effective(retention)
-  return `mao runs prune --older-than-days ${prune.olderThanDays} --keep-latest ${prune.keepLatest} --yes`
+  return `notre runs prune --older-than-days ${prune.olderThanDays} --keep-latest ${prune.keepLatest} --yes`
 }
 
 /**
@@ -113,7 +113,7 @@ const storageFinding = (storage: RunStorage, warning: RunsStorageWarning) => {
 
 const storageHint = (retention: RunsRetention | undefined) =>
   retention === undefined
-    ? `Run \`${pruneCommand(retention)}\` to delete settled runs, or prune daily with \`mao config set runs.retention '{"olderThanDays":30,"keepLatest":100}'\`. Raise runs.storageWarning to silence this.`
+    ? `Run \`${pruneCommand(retention)}\` to delete settled runs, or prune daily with \`notre config set runs.retention '{"olderThanDays":30,"keepLatest":100}'\`. Raise runs.storageWarning to silence this.`
     : `Run \`${pruneCommand(retention)}\` now, or lower runs.retention (it prunes daily). Raise runs.storageWarning to silence this.`
 
 const check = (options: { readonly warning: RunsStorageWarning; readonly retention: RunsRetention | undefined }) =>

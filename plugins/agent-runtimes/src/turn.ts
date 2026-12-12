@@ -159,7 +159,7 @@ const failureHint = (input: {
   readonly asks: boolean
   readonly protocolHint: string | undefined
 }) =>
-  `Check that ${input.binary} is authenticated and can run in the workspace, read its stderr in the run reason, then call agent.run again. If the CLI says its session is gone, start a fresh one: \`mao ops run agent.run '{"threadId":"${input.threadId}","agent":"${input.agent}","freshSession":true,"wait":true}'\` sends the thread's last message again in a new CLI session and waits for its answer.${input.protocolHint === undefined ? '' : ` ${input.protocolHint}`}${input.fullAccess || input.asks ? '' : guardedActionRoute}`
+  `Check that ${input.binary} is authenticated and can run in the workspace, read its stderr in the run reason, then call agent.run again. If the CLI says its session is gone, start a fresh one: \`notre ops run agent.run '{"threadId":"${input.threadId}","agent":"${input.agent}","freshSession":true,"wait":true}'\` sends the thread's last message again in a new CLI session and waits for its answer.${input.protocolHint === undefined ? '' : ` ${input.protocolHint}`}${input.fullAccess || input.asks ? '' : guardedActionRoute}`
 
 /** Quota first: a provider's rate-limit text often also says "sign in to upgrade". */
 const refusalOf = (text: string): 'quota' | 'auth' | null => {
@@ -208,7 +208,7 @@ const normalizedProviderFailure = (failure: string) =>
 
 /** What a failed admission says: the seam's own message and its way out, never the profile environment it refused with. */
 const admissionText = (failure: ExternalAccountUnavailable | InvokeError) => {
-  const hint = failure.hint ?? 'Check the account plugin and the accounts it leases (`mao accounts list`), then call agent.run again.'
+  const hint = failure.hint ?? 'Check the account plugin and the accounts it leases (`notre accounts list`), then call agent.run again.'
   if (failure._tag === 'ExternalAccountUnavailable' || failure._tag === 'ResolutionError' || failure._tag === 'InvalidInput')
     return { message: failure.message, hint }
   if (failure._tag === 'OperationDenied' || failure._tag === 'ApprovalRequired')
@@ -287,7 +287,7 @@ const plainChatDirectory = Effect.fn('plain chat directory')(function* (deps: Tu
       error =>
         new ExternalAgentFailure({
           message: `could not create the plain chat's own directory: ${error.message}`,
-          hint: 'Check that the installation home is writable, or pick a folder for this thread (its folder chip, or mao threads set-project).',
+          hint: 'Check that the installation home is writable, or pick a folder for this thread (its folder chip, or notre threads set-project).',
         }),
     ),
   )
@@ -318,12 +318,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     if (asked !== undefined && Option.isNone(cli))
       return yield* new ExternalAgentFailure({
         message: `${input.agent} cannot run ${asked}: it is another provider's model id`,
-        hint: `Run it on the runtime its id names: mao ops run agent.run '{"threadId":"${input.threadId}","agent":"${asked.split('/', 1)[0] ?? ''}","model":"${asked}","wait":true}', or pick a ${input.agent} model (mao models list shows the ones this installation can reach).`,
+        hint: `Run it on the runtime its id names: notre ops run agent.run '{"threadId":"${input.threadId}","agent":"${asked.split('/', 1)[0] ?? ''}","model":"${asked}","wait":true}', or pick a ${input.agent} model (notre models list shows the ones this installation can reach).`,
       })
     if (asked !== undefined && deps.protocol.takesModel === false)
       return yield* new ExternalAgentFailure({
         message: `${deps.protocol.id} has no way to take a model, so the turn cannot run ${asked}`,
-        hint: `Clear the model for this turn (agent.run without \`model\`), or run the model on a runtime whose CLI takes one (mao models list names them).`,
+        hint: `Clear the model for this turn (agent.run without \`model\`), or run the model on a runtime whose CLI takes one (notre models list names them).`,
       })
     /**
      * The alias this turn runs. An explicit request wins; else the alias the session was opened with, because a CLI that
@@ -561,7 +561,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                   binding === undefined
                     ? `a strict ${input.agent} turn has no account plugin, so it cannot prove an account's quota headroom`
                     : `${input.agent} was bound to ${binding.account} on ${binding.workerId}, and no account plugin is loaded, so that account cannot be leased`,
-                hint: 'Load the account plugin (`mao plugins enable ai-accounts`), sign an account in (`mao accounts login <account>`), then call agent.run again.',
+                hint: 'Load the account plugin (`notre plugins enable ai-accounts`), sign an account in (`notre accounts login <account>`), then call agent.run again.',
               }),
             )
           : Effect.succeed(noAccount)
@@ -794,7 +794,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             yield* effect(scope.progress({ key: event.callId, label: null, phase: event.isError ? 'failed' : 'succeeded' }))
             yield* effect(deps.publish({ _tag: 'ToolFinished', ...base, callId: event.callId, isError: event.isError }))
           }
-          // A live reader (`mao chat`, `-p`) renders text from deltas only: without one the answer never reaches it.
+          // A live reader (`notre chat`, `-p`) renders text from deltas only: without one the answer never reaches it.
           if (event._tag === 'Text' && event.text.trim() !== '') yield* effect(deps.publish({ _tag: 'TextDelta', ...base, delta: event.text }))
           const part = partOf(event)
           if (part !== undefined) parts.push(part)
@@ -923,7 +923,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 error =>
                   new ExternalAgentFailure({
                     message: `could not create a directory to run the CLI without global instructions: ${error.message}`,
-                    hint: 'Check that the system temporary directory is writable (TMPDIR), or run `mao config set plugins.builtin.agent-runtimes.config.globalInstructions true`, then retry agent.run.',
+                    hint: 'Check that the system temporary directory is writable (TMPDIR), or run `notre config set plugins.builtin.agent-runtimes.config.globalInstructions true`, then retry agent.run.',
                   }),
               ),
             ),
@@ -1172,7 +1172,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               leased.account === pinned.account
                 ? `${input.agent} was proved ready on ${pinned.account} on ${pinned.host}, but that profile is now leased on ${leased.host ?? 'local'}, so this turn was not started`
                 : `${input.agent} was proved ready on ${pinned.account}, but the account seam now leases ${leased.account ?? 'no account'}, so this turn was not started`,
-            hint: 'Call agent.run again: it checks the account before it starts anything. `mao accounts list` shows where each account lives.',
+            hint: 'Call agent.run again: it checks the account before it starts anything. `notre accounts list` shows where each account lives.',
           })
         // A lease naming a worker means the profile (and its quota) lives there: the CLI runs in that worker's snapshot.
         const host = leased.host
@@ -1219,7 +1219,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               images,
               sessionId: resumable,
               fullAccess,
-              // A worker's `mao mcp serve` would reach another installation: the remote runner never passes it on. A warm
+              // A worker's `notre mcp serve` would reach another installation: the remote runner never passes it on. A warm
               // session's CLI outlives this turn and is reused while its launch stays the same, so its gateway names the
               // thread only: a run id would change the launch every turn and be stale on the next one.
               mcpGateway:
@@ -1252,7 +1252,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             if (!local && deps.protocol.id === codexProtocolId && askPermission !== undefined)
               return yield* new ExternalAgentFailure({
                 message: `${input.agent} cannot ask you about a call from a worker, so this ${mode} turn was not started (account ${leased.account ?? 'none'} lives on ${host})`,
-                hint: 'Sign a Codex account in on the machine that serves maocode (`mao accounts add`, then `mao accounts login <account>`) or pin the turn to one that lives here: a local turn asks on its approval card.',
+                hint: 'Sign a Codex account in on the machine that serves maocode (`notre accounts add`, then `notre accounts login <account>`) or pin the turn to one that lives here: a local turn asks on its approval card.',
               })
             const run = runsOnAppServer({ local }) ? runCodexAppServerTurn : runExternalProcess
             // Nothing starts behind a drive that cannot prove it is the one dispatching: the intent is journaled here,
@@ -1366,7 +1366,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 _tag: 'refused' as const,
                 reason: 'no-plugin',
                 message: `a strict ${input.agent} turn cannot prove an account's quota headroom: no account plugin is loaded`,
-                hint: 'Load the account plugin (`mao plugins enable ai-accounts`), sign an account in (`mao accounts login <account>`), then call agent.run again.',
+                hint: 'Load the account plugin (`notre plugins enable ai-accounts`), sign an account in (`notre accounts login <account>`), then call agent.run again.',
               }
             // A bound turn proves the account it was bound to, not whichever account routing would pick. The login it
             // will run is proven here too: an admission for another sign-in certifies nothing.
@@ -1387,7 +1387,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 _tag: 'refused' as const,
                 reason: 'no-account',
                 message: `a strict ${input.agent} turn was leased no account, so nothing proves its quota headroom`,
-                hint: 'Check the account plugin routes this agent to an account (`mao accounts list`), then call agent.run again.',
+                hint: 'Check the account plugin routes this agent to an account (`notre accounts list`), then call agent.run again.',
               }
             // A profile living on a fleet worker is a different host: the turn runs there, so the pin keeps both.
             const ready = { _tag: 'ready' as const, account: answer.success.account, host: answer.success.host ?? 'local' }
@@ -1441,7 +1441,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           pinned.account !== binding.account
             ? `${input.agent} was bound to ${binding.account}, and the account seam leases ${pinned.account}, so this turn was not started`
             : `${input.agent} runs ${binding.account} on ${pinned.host}, and this start named ${binding.workerId}, so this turn was not started`,
-        hint: `Start it where the account lives (execution: { workerId: "${pinned.host}", account: "${pinned.account}" }), or move that account to ${binding.workerId} first (\`mao accounts list\` shows where each one lives). Nothing ran, so retrying repeats no work.`,
+        hint: `Start it where the account lives (execution: { workerId: "${pinned.host}", account: "${pinned.account}" }), or move that account to ${binding.workerId} first (\`notre accounts list\` shows where each one lives). Nothing ran, so retrying repeats no work.`,
       })
     if (pinned?.quota !== undefined) yield* scope.record('quota-admission', { quota: pinned.quota, account: pinned.account, host: pinned.host })
 
@@ -1542,7 +1542,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       if (normalizedProviderFailure(reportedFailure))
         return yield* new ExternalAgentFailure({
           message: reportedFailure,
-          hint: 'The provider failed, not the turn: nothing is left running here. Call agent.run again once the provider answers (`mao doctor` shows the CLI versions), and check any effects the turn already ran.',
+          hint: 'The provider failed, not the turn: nothing is left running here. Call agent.run again once the provider answers (`notre doctor` shows the CLI versions), and check any effects the turn already ran.',
         })
       return yield* new ExternalAgentFailure({
         message: `the external agent reported a failure: ${reportedFailure}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
@@ -1553,21 +1553,21 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     if (outcome.timedOutAfterMs !== undefined)
       return yield* new ExternalAgentFailure({
         message: `the external agent on ${outcome.ranOn ?? 'the worker'} timed out after ${Duration.format(Duration.millis(outcome.timedOutAfterMs))}; the worker killed it and its edits there were not applied`,
-        hint: 'Raise the limit with `mao config set plugins.builtin.agent-runtimes.config.remoteTurnTimeoutMs <ms>`, then call agent.run again.',
+        hint: 'Raise the limit with `notre config set plugins.builtin.agent-runtimes.config.remoteTurnTimeoutMs <ms>`, then call agent.run again.',
       })
     // An API-key login needs its key in the environment, and `oidc` (the built-in default) removes it: name the setting
     // rather than the sign-in this login does not need.
     if (deps.protocol.id === vibeProtocolId && deps.auth === 'oidc' && /Missing MISTRAL_API_KEY/i.test(outcome.stderr))
       return yield* new ExternalAgentFailure({
         message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`} (stderr: ${outcome.stderr})`,
-        hint: 'This Vibe login uses an API key, which `agent-runtimes.auth` oidc (the default) removes from the turn: run `mao config set agent-runtimes.auth cli`, then call agent.run again. For the subscription instead, sign in with `VIBE_CLI_OIDC_ENABLED=1 vibe --setup` (browser sign-in).',
+        hint: 'This Vibe login uses an API key, which `agent-runtimes.auth` oidc (the default) removes from the turn: run `notre config set agent-runtimes.auth cli`, then call agent.run again. For the subscription instead, sign in with `VIBE_CLI_OIDC_ENABLED=1 vibe --setup` (browser sign-in).',
       })
     if (outcome.exitCode !== 0)
       return yield* new ExternalAgentFailure({
         message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
         hint: failureHint({ binary: deps.binary, threadId: input.threadId, agent: input.agent, fullAccess, asks, protocolHint: deps.protocol.failureHint }),
       })
-    // A live reader waits for this before it closes the answer it streamed (`mao chat`, `-p`), as for a native turn.
+    // A live reader waits for this before it closes the answer it streamed (`notre chat`, `-p`), as for a native turn.
     yield* deps.publish({ _tag: 'TurnFinished', runId, threadId: input.threadId, step: yield* Ref.get(step), stopReason: 'stop' })
     const output = {
       sessionId: storedSession,

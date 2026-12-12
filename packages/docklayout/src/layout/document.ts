@@ -16,7 +16,7 @@ export const LayoutDocument = Schema.Struct({
   /** Per-instance state, keyed by panel id; a panel without an entry starts from its kind's `init`. */
   states: Schema.Record(PanelId, Schema.Json),
   /** The named layout a device's layout shows (its status-bar chip), so a reload still names it; a preset holds none. */
-  preset: Schema.optionalKey(Schema.String).annotate({ description: 'The named layout this layout shows, as `mao docklayout presets list` names it.' }),
+  preset: Schema.optionalKey(Schema.String).annotate({ description: 'The named layout this layout shows, as `notre docklayout presets list` names it.' }),
 })
 export type LayoutDocument = typeof LayoutDocument.Type
 

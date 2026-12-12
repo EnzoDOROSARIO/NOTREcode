@@ -10,7 +10,7 @@ const readLines = (fs: FileSystem.FileSystem, file: string) =>
   )
 
 /**
- * Publishes the build in `stage` as `dist` without a moment where a running process finds neither: a `mao serve` started
+ * Publishes the build in `stage` as `dist` without a moment where a running process finds neither: a `notre serve` started
  * from the previous bundle imports its lazy chunks from `dist/chunks` by content-hashed name, so the previous build's own
  * chunks are copied into the new one (one generation: chunks it carried itself are dropped), then two renames swap the
  * directories and the previous one is removed. Before this, the build removed `dist` first and the running server answered

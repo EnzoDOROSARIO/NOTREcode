@@ -7,7 +7,7 @@ import type { GeneratedCommand } from './exposed/plan.ts'
 import { byCodeUnit } from './code-unit-order.ts'
 
 /**
- * Short aliases: the one-letter spellings of command words, jj-style (`mao t l` for `mao threads list`).
+ * Short aliases: the one-letter spellings of command words, jj-style (`notre t l` for `notre threads list`).
  *
  * Every alias is declared data, never guessed at parse time: a hand-written command declares its own in the command
  * table (`CommandEntry.alias`), a group declares its own beside its summary (`commandGroupAliases`), and a plugin
@@ -51,7 +51,7 @@ interface Level {
   readonly aliases: Map<string, string>
 }
 
-/** The table every reader shares: help, completion, `mao guide commands` and argv expansion. */
+/** The table every reader shares: help, completion, `notre guide commands` and argv expansion. */
 export interface AliasTable {
   /** Every alias the build accepted, sorted by path: what help, completion and the docs list. */
   readonly declared: ReadonlyArray<CommandAlias>
@@ -60,7 +60,7 @@ export interface AliasTable {
   /** The canonical words directly under `prefix`, each with the letter it also answers to. */
   readonly children: (prefix: string) => ReadonlyArray<{ readonly word: string; readonly alias: string | undefined }>
   /**
-   * `mao threads list` → `t l`: every word an alias spells out, for one command's `--help`. Absent when a level of it
+   * `notre threads list` → `t l`: every word an alias spells out, for one command's `--help`. Absent when a level of it
    * has no alias.
    */
   readonly shorthand: (path: string) => string | undefined
@@ -132,8 +132,8 @@ const levelsTable = (options: {
         alias: candidate.alias,
         other: candidate.alias,
         reason: 'an alias is one lower-case letter',
-        message: `the alias "${candidate.alias}" of mao ${candidate.path} is not one lower-case letter`,
-        hint: `declare \`alias\` on mao ${candidate.path} as a single lower-case letter (a jj-style shorthand, not a second name)`,
+        message: `the alias "${candidate.alias}" of notre ${candidate.path} is not one lower-case letter`,
+        hint: `declare \`alias\` on notre ${candidate.path} as a single lower-case letter (a jj-style shorthand, not a second name)`,
       })
     const prefix = parentOf(candidate.path)
     const word = lastWord(candidate.path)
@@ -146,8 +146,8 @@ const levelsTable = (options: {
         alias: candidate.alias,
         other: already,
         reason: `already answers to "${already}"`,
-        message: `mao ${candidate.path} is declared as both "${already}" and "${candidate.alias}"`,
-        hint: `keep one letter on mao ${candidate.path}: a command answers to exactly one, so drop the other declaration`,
+        message: `notre ${candidate.path} is declared as both "${already}" and "${candidate.alias}"`,
+        hint: `keep one letter on notre ${candidate.path}: a command answers to exactly one, so drop the other declaration`,
       })
     for (const [other, alias] of here.aliases)
       if (alias === candidate.alias && other !== word)
@@ -156,7 +156,7 @@ const levelsTable = (options: {
           alias: candidate.alias,
           other: `${prefix} ${other}`.trim(),
           reason: 'claims the same letter as another command at that level',
-          message: `mao ${candidate.alias} would mean both mao ${candidate.path} and mao ${`${prefix} ${other}`.trim()}`,
+          message: `notre ${candidate.alias} would mean both notre ${candidate.path} and notre ${`${prefix} ${other}`.trim()}`,
           hint: `give one of the two commands another letter, in the declaration where it is spelled (\`alias\` on that command, or its manifest row)`,
         })
     if (here.words.has(candidate.alias) && candidate.alias !== word)
@@ -165,8 +165,8 @@ const levelsTable = (options: {
         alias: candidate.alias,
         other: `${prefix} ${candidate.alias}`.trim(),
         reason: 'is the name of a command at that level',
-        message: `mao ${candidate.alias} is mao ${spelled}, a command of its own, and cannot also abbreviate mao ${candidate.path}`,
-        hint: `give mao ${candidate.path} a letter none of its siblings spell at that level`,
+        message: `notre ${candidate.alias} is notre ${spelled}, a command of its own, and cannot also abbreviate notre ${candidate.path}`,
+        hint: `give notre ${candidate.path} a letter none of its siblings spell at that level`,
       })
     here.aliases.set(word, candidate.alias)
     claimed.set(candidate.path, candidate.alias)
@@ -195,7 +195,7 @@ const levelsOf = (options: {
 /**
  * The table one set of declarations builds. Throws `CommandAliasConflict` for a letter that is not one letter, for two
  * words at one level claiming the same letter, and for a letter that spells a sibling's own name — so a collision fails
- * the CLI's own tests instead of quietly changing what `mao t` means.
+ * the CLI's own tests instead of quietly changing what `notre t` means.
  */
 export const aliasTableOf = (options: {
   /** The extra words this invocation adds to the generated ones: the generated commands it can reach. */
@@ -225,7 +225,7 @@ export const aliasTableOf = (options: {
     declared: [...options.declared].sort((left, right) => byCodeUnit(left.path, right.path)),
     of: path => claimed.get(path),
     children: childrenAt,
-    // A path with no alias at one of its levels has no shorthand: `mao t remote list` is not a spelling anyone reads.
+    // A path with no alias at one of its levels has no shorthand: `notre t remote list` is not a spelling anyone reads.
     shorthand: path => {
       const words = path.split(' ')
       const alias = words.map((_, index) => claimed.get(words.slice(0, index + 1).join(' ')))
@@ -293,7 +293,7 @@ const conflictIn = (options: { readonly paths: ReadonlyArray<ReadonlyArray<strin
 
 /**
  * The declarations with this installation's `cli.aliases` laid over them: a key repoints a letter (`{"s": "inbox"}`),
- * adds one, or reaches a verb inside a group (`{"threads.l": "threads list"}` is `mao t l`); a value may also be an
+ * adds one, or reaches a verb inside a group (`{"threads.l": "threads list"}` is `notre t l`); a value may also be an
  * operation id (`{"i": "inbox.list"}`), which is how a letter two plugins claimed is settled. A repoint replaces the
  * alias instead of adding a second one, so a letter always means exactly one command.
  *
@@ -323,7 +323,7 @@ const overlay = (options: {
       continue
     }
     if (level !== '' && !Object.hasOwn(commandGroups, level)) {
-      refused.push({ key, reason: `"${level}" is not a command group; write the key as \`${letter}\`, or under a group \`mao --help\` lists` })
+      refused.push({ key, reason: `"${level}" is not a command group; write the key as \`${letter}\`, or under a group \`notre --help\` lists` })
       continue
     }
     if (value === null) {
@@ -336,7 +336,7 @@ const overlay = (options: {
     if (path === undefined) {
       refused.push({
         key,
-        reason: `"${value}" is no command this installation exposes; write the command path (\`mao ops exposed\` lists them) or an operation id`,
+        reason: `"${value}" is no command this installation exposes; write the command path (\`notre ops exposed\` lists them) or an operation id`,
       })
       continue
     }
@@ -405,7 +405,7 @@ const claimsOf = (commands: ReadonlyArray<GeneratedCommand>): ReadonlyArray<Comm
     ...command.declared.map(claim => ({ path: claim.at.join(' '), alias: claim.letter })),
   ])
 
-/** The table of one `mao` invocation: the declared words, the verbs the generated plan placed, every alias of both. */
+/** The table of one `notre` invocation: the declared words, the verbs the generated plan placed, every alias of both. */
 const table = (options: { readonly generated: Generated; readonly config?: AliasConfig | undefined }): ConfiguredAliasTable =>
   build({
     derived: claimsOf(options.generated.commands),
@@ -416,7 +416,7 @@ const table = (options: { readonly generated: Generated; readonly config?: Alias
 
 /**
  * What the CLI knows before any manifest is read: the hand-written commands, the plugin rows generated into it, and
- * every group. `mao t l` expands here first, so the words the pre-boot guard, the manifest's group choice, the help and
+ * every group. `notre t l` expands here first, so the words the pre-boot guard, the manifest's group choice, the help and
  * the parser see are already canonical; a generated verb's own letter (`threads list`'s `l`) arrives with the cached
  * manifest, and the words themselves are the generated table's (`declaredLevels`), so neither an alias nor a level
  * costs a boot.
@@ -428,8 +428,8 @@ const declared = declaredOnly.declared
 
 /**
  * This installation's short aliases, from `<home>/config.json`: what `cli.aliases` repoints, adds or removes, and
- * whether the declared letters run at all. Read without a boot, like the shared-server setting, because `mao s` and
- * `mao --help` must not pay for one.
+ * whether the declared letters run at all. Read without a boot, like the shared-server setting, because `notre s` and
+ * `notre --help` must not pay for one.
  */
 export interface AliasConfig {
   /** Letter (`s`) or group-scoped key (`threads.n`) → the command path or operation id it spells. */
@@ -459,8 +459,8 @@ const homeEnv = Effect.gen(function* () {
 })
 
 /**
- * This installation's alias settings, from `<home>/config.json` and nothing else: one small file read, so `mao s` and
- * `mao --help` never boot a runtime for it. A missing file means the declared letters; a file that does not decode means
+ * This installation's alias settings, from `<home>/config.json` and nothing else: one small file read, so `notre s` and
+ * `notre --help` never boot a runtime for it. A missing file means the declared letters; a file that does not decode means
  * the declared letters plus a `problem` the CLI says once, with the command that fixes it. `cli.barePrompt` rides along
  * in the same read, because the refusal it decides happens before any parser or runtime exists.
  */
@@ -473,7 +473,7 @@ const readConfig = (
     if (read.malformed !== undefined)
       return {
         configured: undefined,
-        problem: `${read.malformed} has a cli setting of the wrong shape (cli.aliases is a table of letters to command paths or operation ids, such as {"s": "status"}); the declared aliases run instead. Fix it with \`mao config edit\`.`,
+        problem: `${read.malformed} has a cli setting of the wrong shape (cli.aliases is a table of letters to command paths or operation ids, such as {"s": "status"}); the declared aliases run instead. Fix it with \`notre config edit\`.`,
         barePrompt: 'explicit',
       }
     return {

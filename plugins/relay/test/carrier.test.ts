@@ -247,7 +247,7 @@ describe('relay carrier', () => {
     10_000,
   )
 
-  // A loopback relay, a real kernel and the outbound host connection: the path a person reads in `mao relay status`.
+  // A loopback relay, a real kernel and the outbound host connection: the path a person reads in `notre relay status`.
   it.live(
     'relay.status reports the path of the live connection',
     () =>

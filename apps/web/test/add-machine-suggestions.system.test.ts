@@ -37,7 +37,7 @@ const status = JSON.stringify({
 const fakeTailscaleOnPath = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-fake-tailscale-' })
+  const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-fake-tailscale-' })
   yield* fs.writeFileString(path.join(bin, 'status.json'), status)
   const program = path.join(bin, 'tailscale')
   yield* fs.writeFileString(program, ['#!/bin/sh', `[ "$*" = 'status --json' ] && exec /bin/cat '${path.join(bin, 'status.json')}'`, 'exit 0', ''].join('\n'))
@@ -72,7 +72,7 @@ describe('web: Add a machine… suggestions', () => {
             // Nothing serves box-b in this run: the pick ran Test connection, which is either still trying or has said so.
             yield* seeAttached(page, '[data-machine-error], [data-machine-test][disabled]')
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-machine-address]').inputValue()), 'http://box-b.tail0000.ts.net:7340')
-            // Owner round 35 #1: the test's checks, one per line. This run's own kernel is a `mao serve` that answers.
+            // Owner round 35 #1: the test's checks, one per line. This run's own kernel is a `notre serve` that answers.
             const kernel = yield* Effect.promise(() =>
               page.evaluate(() => `http://${new URL(document.querySelector('meta[name="maocode-ws"]')?.getAttribute('content') ?? '').host}`),
             )

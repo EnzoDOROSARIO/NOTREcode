@@ -96,7 +96,7 @@ describe('a paired device revoking itself', () => {
           )
           const refused = yield* Effect.flip(phone.client.invoke(threadsList, {}))
           assert.strictEqual(refused._tag, 'Unauthenticated')
-          assert.include(refused._tag === 'Unauthenticated' ? refused.reason : '', 'pair it again with mao pair')
+          assert.include(refused._tag === 'Unauthenticated' ? refused.reason : '', 'pair it again with notre pair')
           const reconnect = yield* Effect.flip(
             connect(RelaySocket.url(phone.credentials), { token: phone.credentials.token }).pipe(Effect.provide(RelaySocket.layer(phone.credentials))),
           )

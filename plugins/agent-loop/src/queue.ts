@@ -127,7 +127,7 @@ const reasonOf = (cause: Refusal) => (cause.message === undefined || cause.messa
 const failure = (what: string) => (cause: Refusal) =>
   new QueueFailure({
     message: `${what} failed: ${cause._tag}${cause.message === undefined || cause.message === '' ? '' : `: ${cause.message}`}`,
-    hint: 'Retry; if it keeps failing, check the thread with mao threads get and the runs plugin with mao plugins list.',
+    hint: 'Retry; if it keeps failing, check the thread with notre threads get and the runs plugin with notre plugins list.',
   })
 
 /** Why a row is `uncertain`: in the person's words, with what to do. */

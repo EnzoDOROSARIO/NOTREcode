@@ -20,7 +20,7 @@ quiet single-action overlay.
 
 Every call first checks the caller is the installation owner (its session says so, or an in-process caller rooted at
 the owner, as `webmcp` checks) and otherwise fails `TerminalRefused` before anything starts. A non-loopback bind always
-has sessions: without `web-auth`, `mao serve` binds loopback only. The terminal ops are in the `@admin` exposure group.
+has sessions: without `web-auth`, `notre serve` binds loopback only. The terminal ops are in the `@admin` exposure group.
 
 ## Panel
 

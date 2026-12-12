@@ -92,7 +92,7 @@ export const visionPlugin = (config: VisionConfig = {}) =>
           if (recommendation.recommended === null)
             return yield* new VisionUnavailable({
               message: 'no model that reads images is available on this installation',
-              hint: `Add an account for a model with vision (\`mao accounts add\`; \`mao models list\` marks them), or set vision.model. ${recommendation.reason}`,
+              hint: `Add an account for a model with vision (\`notre accounts add\`; \`notre models list\` marks them), or set vision.model. ${recommendation.reason}`,
             })
           return recommendation.recommended
         })

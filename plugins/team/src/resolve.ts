@@ -7,8 +7,8 @@ import { TeamFailure, type TeamResolution } from './contracts.ts'
 import { threadTrailerKey } from './settings.ts'
 
 /**
- * `mao thread-of <commit>` and `mao open <link>`: one thread id out of a commit or a link. A commit names its thread only
- * through the `Maocode-Thread` trailer the team plugin stamps; a link is the `mao://<owner key>/thread/<id>` id itself, or
+ * `notre thread-of <commit>` and `notre open <link>`: one thread id out of a commit or a link. A commit names its thread only
+ * through the `Maocode-Thread` trailer the team plugin stamps; a link is the `notre://<owner key>/thread/<id>` id itself, or
  * a served UI URL that carries it. The answer says whether this installation holds the thread, a peer does, or nothing
  * matches — never a dead end: an unknown ref is a refusal with the recovery command.
  */
@@ -37,7 +37,7 @@ const decodeSegment = (segment: string): string | undefined => {
 }
 
 export class Resolve {
-  /** The canonical `mao://…/thread/…` id a ref names, when the ref is a link rather than a commit. */
+  /** The canonical `notre://…/thread/…` id a ref names, when the ref is a link rather than a commit. */
   static readonly linkOf = (ref: string): Option.Option<string> => {
     const direct = ResourceIds.parse(ref)
     if (direct !== undefined) return Option.some(ResourceIds.of({ owner: direct.owner, thread: direct.thread }))
@@ -100,7 +100,7 @@ export class Resolve {
       return Option.none<string>()
     })
 
-  /** The project commits are read in: the one the caller named, else the runtime's (`mao` runs inside a project). */
+  /** The project commits are read in: the one the caller named, else the runtime's (`notre` runs inside a project). */
   private static readonly projectOf = (named: string | undefined): Effect.Effect<Option.Option<string>, never, Kernel> =>
     Effect.gen(function* () {
       if (named !== undefined) return Option.some(named)
@@ -132,7 +132,7 @@ export class Resolve {
         )
       const parsed = ResourceIds.parse(options.resource)
       if (parsed === undefined)
-        return yield* failure('invalid', `${options.resource} is not a thread link`, 'A thread link is `mao://<owner key>/thread/<id>`.')
+        return yield* failure('invalid', `${options.resource} is not a thread link`, 'A thread link is `notre://<owner key>/thread/<id>`.')
       const target = { thread: parsed.owner === options.installation ? parsed.thread : options.resource }
       return yield* kernel.invoke(threadsGet, target).pipe(
         Effect.map(thread => Option.some({ title: thread.title })),
@@ -173,7 +173,7 @@ export class Resolve {
               access === 'none'
                 ? foreign && !fed
                   ? `${resource} belongs to another installation. Enable federation (federation.enabled) to follow a teammate’s thread, then ask its owner to share it.`
-                  : `${resource} is not a thread this installation holds. Ask its owner to share it (\`mao threads remote list\` after they grant you read access).`
+                  : `${resource} is not a thread this installation holds. Ask its owner to share it (\`notre threads remote list\` after they grant you read access).`
                 : null,
           } satisfies TeamResolution
         })
@@ -184,8 +184,8 @@ export class Resolve {
       if (Option.isNone(project))
         return yield* failure(
           'invalid',
-          `mao thread-of reads commits, and this shell is not in a project`,
-          'Run it inside the project, or pass `--project <path>`. A thread link needs no project: `mao thread-of mao://…/thread/…`.',
+          `notre thread-of reads commits, and this shell is not in a project`,
+          'Run it inside the project, or pass `--project <path>`. A thread link needs no project: `notre thread-of notre://…/thread/…`.',
         )
       const description = yield* Resolve.descriptionOf({ project: project.value, ref: options.input.ref, spawner: options.spawner })
       if (Option.isNone(description))
@@ -199,14 +199,14 @@ export class Resolve {
         return yield* failure(
           'not-found',
           `commit ${options.input.ref} carries no ${threadTrailerKey} trailer`,
-          `A commit made by a workspace snapshot or integrate carries one when \`team.commitTrailers\` is on (default). Turn it on (\`mao config set team.commitTrailers true\`), clear NOTRECODE_NO_TRAILERS, then land the work again; or pass the thread link directly.`,
+          `A commit made by a workspace snapshot or integrate carries one when \`team.commitTrailers\` is on (default). Turn it on (\`notre config set team.commitTrailers true\`), clear NOTRECODE_NO_TRAILERS, then land the work again; or pass the thread link directly.`,
         )
       const parsed = ResourceIds.parse(trailer.value)
       if (parsed === undefined)
         return yield* failure(
           'invalid',
           `${threadTrailerKey} on ${options.input.ref} is not a thread link: ${trailer.value}`,
-          `The value must be \`mao://<owner key>/thread/<id>\`, as a workspace snapshot or integrate writes it. Fix the commit description (\`jj describe -r ${options.input.ref}\`) or pass the thread link directly.`,
+          `The value must be \`notre://<owner key>/thread/<id>\`, as a workspace snapshot or integrate writes it. Fix the commit description (\`jj describe -r ${options.input.ref}\`) or pass the thread link directly.`,
         )
       return yield* answer(ResourceIds.of({ owner: parsed.owner, thread: parsed.thread }))
     })

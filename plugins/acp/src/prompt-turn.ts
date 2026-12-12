@@ -85,7 +85,7 @@ const stopReasonOf = (run: RunSummary, finishedWith: string | null): StopReason 
 const failedRun = (run: RunSummary) =>
   new AcpRpcError({
     code: -32603,
-    message: `run ${run.runId} failed: ${run.reason ?? 'no reason recorded'}; inspect it with \`mao runs show ${run.runId}\``,
+    message: `run ${run.runId} failed: ${run.reason ?? 'no reason recorded'}; inspect it with \`notre runs show ${run.runId}\``,
   })
 
 export interface AcpPromptOptions {

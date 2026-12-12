@@ -7,7 +7,7 @@ import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * A worker daemon holds one keep-awake assertion while it works, so a shard on a laptop does not die with the lid; the
- * person joining the machine can turn that off (`mao worker join --no-keep-awake`). The inhibitor is the seam the hold
+ * person joining the machine can turn that off (`notre worker join --no-keep-awake`). The inhibitor is the seam the hold
  * asks, so a real one that counts its holds is how this test sees what the daemon did.
  */
 

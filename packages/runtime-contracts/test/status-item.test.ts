@@ -6,7 +6,7 @@ import { statusItemsImpl, UiContribution, uiContributions, uiStatusItems } from 
 
 /**
  * A status-bar item as data (additions A7, golden rule 16): a query, the label its answer fills and the page command a
- * press runs, which the web status bar, the TUI status line and `mao status` all draw from the one declaration.
+ * press runs, which the web status bar, the TUI status line and `notre status` all draw from the one declaration.
  */
 
 const watchtower = {

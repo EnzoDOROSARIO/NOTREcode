@@ -217,7 +217,7 @@ const emptyState: AccountState = { auth: null, quota: null, exhaustedUntil: null
 const storeFailure = (what: string) => () =>
   new AccountStoreFailure({
     message: `could not ${what} in the accounts table`,
-    hint: 'Check that the maocode database is writable and migrated (mao doctor), then retry.',
+    hint: 'Check that the maocode database is writable and migrated (notre doctor), then retry.',
   })
 
 const fromRow = (row: AccountRow) =>

@@ -81,7 +81,7 @@ const nextMatching = (watch: SharedWatch, resource: string, match: (event: Share
 const temporaryDirectory = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-shared-events-' })
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-shared-events-' })
   return { path, directory }
 })
 

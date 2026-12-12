@@ -7,7 +7,7 @@ import { Onboarding } from './views/onboarding-component.ts'
 /**
  * `?setup`: the first run as a page of its own (Raycast's and Linear's onboarding), with no rail, dock or composer
  * behind it. It is the first-run card's component in its page layout, on the page's one connection, so it walks the
- * same `onboarding.status` steps as the card, `mao setup` and the TUI's `/setup`. A chunk of its own: a page that never
+ * same `onboarding.status` steps as the card, `notre setup` and the TUI's `/setup`. A chunk of its own: a page that never
  * opens setup never loads it.
  */
 export const mountSetupPage = (options: { readonly container: HTMLElement; readonly resources: Layer.Layer<KernelClient> }) =>

@@ -57,7 +57,7 @@ export const mediaHosts = (respond: (input: { readonly host: string; readonly pa
 /** A kernel with the artifacts store, a `workspace.root` answering the scratch directory, and this plugin. */
 export const tweetKernel = (input: { readonly scratch: Scratch; readonly plugin?: TweetContextOptions }) =>
   Effect.gen(function* () {
-    const context = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: input.scratch.file('mao.db') })))
+    const context = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: input.scratch.file('notre.db') })))
     const workspace = definePlugin({
       id: 'test-workspace',
       version: '0.0.0',

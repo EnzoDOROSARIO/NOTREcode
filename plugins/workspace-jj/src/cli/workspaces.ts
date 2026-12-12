@@ -37,8 +37,8 @@ const recipe = (thread: string | undefined, project: string | undefined) =>
     const out = yield* Output
     const path = yield* Path.Path
     const chosen = yield* projectFlag({ caller, path, project })
-    const fromTurn = Option.getOrUndefined(yield* Config.option(Config.String('MAO_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none())))
-    // A named thread (a flag, or the turn's `MAO_THREAD_ID`): a preview of one that exists rather than of "preview".
+    const fromTurn = Option.getOrUndefined(yield* Config.option(Config.String('NOTRE_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none())))
+    // A named thread (a flag, or the turn's `NOTRE_THREAD_ID`): a preview of one that exists rather than of "preview".
     const named = thread ?? fromTurn
     const view = yield* caller.invoke(workspacesRecipe, { thread: named ?? 'preview', ...chosen })
     yield* render(
@@ -49,7 +49,7 @@ const recipe = (thread: string | undefined, project: string | undefined) =>
         )
         // A preview of a named thread that has no workspace yet is not a dead end: the one command that creates it.
         if (view.workspace === null && named !== undefined)
-          yield* out.status(`thread ${view.thread} has no workspace yet: \`mao workspaces create ${view.thread}\` creates one with this recipe.`)
+          yield* out.status(`thread ${view.thread} has no workspace yet: \`notre workspaces create ${view.thread}\` creates one with this recipe.`)
         for (const command of view.setup) yield* out.line(`setup  ${command}`)
         for (const [name, port] of Object.entries(view.ports)) yield* out.line(`port   ${name}=${port}`)
         for (const file of view.files) yield* out.line(`copy   ${file}`)
@@ -62,7 +62,7 @@ const recipe = (thread: string | undefined, project: string | undefined) =>
           const recipeFile = view.source ?? 'a new .notrecode/workspace.json'
           const kinds = 'an .env such as prod.env or .ENV, .envrc, .dev.vars, credentials, a private key'
           yield* out.status(
-            `${view.withheld.length} copy matches hold a secret (${kinds}) and stayed in the project. Add "allowSecrets": true to ${recipeFile} to carry them into every new workspace, or drop the copy glob, then run mao workspaces recipe again.`,
+            `${view.withheld.length} copy matches hold a secret (${kinds}) and stayed in the project. Add "allowSecrets": true to ${recipeFile} to carry them into every new workspace, or drop the copy glob, then run notre workspaces recipe again.`,
           )
         }
       }),
@@ -91,7 +91,7 @@ const create = (options: { readonly thread: string; readonly base: string | unde
         .line(workspace.path)
         .pipe(
           Effect.andThen(
-            out.status(`workspace ${workspace.name} from ${workspace.base}${scope}; \`mao workspaces remove ${options.thread} --yes\` undoes it.`),
+            out.status(`workspace ${workspace.name} from ${workspace.base}${scope}; \`notre workspaces remove ${options.thread} --yes\` undoes it.`),
           ),
         ),
     )
@@ -112,7 +112,7 @@ const projectFlagSchema = Schema.Struct({
 export const workspacesRecipeCommand = defineCliCommand({
   args: Schema.Struct({
     thread: Schema.optionalKey(
-      Schema.String.annotate({ description: 'Thread id (default: $MAO_THREAD_ID; none previews a new workspace of the installation’s project).' }),
+      Schema.String.annotate({ description: 'Thread id (default: $NOTRE_THREAD_ID; none previews a new workspace of the installation’s project).' }),
     ),
   }),
   flags: projectFlagSchema,
@@ -120,11 +120,11 @@ export const workspacesRecipeCommand = defineCliCommand({
 })
 
 export const workspacesCreateCommand = defineCliCommand({
-  args: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id (default: $MAO_THREAD_ID).' }) }),
+  args: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id (default: $NOTRE_THREAD_ID).' }) }),
   flags: Schema.Struct({
     base: Schema.optionalKey(Schema.String.annotate({ description: 'Revision to branch from (default: the configured base, main).' })),
     ...projectFlagSchema.fields,
   }),
-  env: { thread: 'MAO_THREAD_ID' },
+  env: { thread: 'NOTRE_THREAD_ID' },
   run: ({ args, flags }) => create({ thread: args.thread, base: flags.base, project: flags.project }),
 })

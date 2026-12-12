@@ -41,7 +41,7 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
  *
  * Entry 65 235 → 63 528 on 2026-11-26 (`node apps/web/src/bundle-size.ts`, same Mac): wave 5 landed feature by feature (presence,
  * agent presets, the feature map, share links, purge, `tools.ids`) and the entry crossed 65 000 without one regressing commit
- * to bisect (64 209 at the shell-actions commit, 64 604 at `mao acp`, 64 907 at the inbox categories, 65 193 when batch 8
+ * to bisect (64 209 at the shell-actions commit, 64 604 at `notre acp`, 64 907 at the inbox categories, 65 193 when batch 8
  * landed, 65 235 on main). The cut is not a revert: the wake menu's contract (`views/wake-menu.ts`:
  * `@maocode/triggers/contracts`, 11 309 B rendered) now loads with the menu's first call, the WB7 pattern; the header still
  * draws its button before any wake exists. Initial 317 791 → 316 084. The budgets stay: the next view that needs more goes
@@ -738,7 +738,7 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
  */
 /*
  * Entry 62 310 → 62 900 and initial 320 540 → 321 140 on 2026-12-05 for the build-skew recovery (`build-skew.ts`): a page
- * left open across a `mao serve` restart on a new build reloads onto it instead of "This view could not load". Measured on
+ * left open across a `notre serve` restart on a new build reloads onto it instead of "This view could not load". Measured on
  * this Mac with `node apps/web/src/bundle-size.ts`: without it entry 62 275, initial 320 513; with it 62 804, 321 040
  * (+529). It cannot be a lazy chunk: it runs exactly when the old build's chunks are gone. Tried first, measured: the
  * Effect.callback/fork version (62 908) rewritten as plain DOM code behind one Effect.promise (62 804). ~100 B above.

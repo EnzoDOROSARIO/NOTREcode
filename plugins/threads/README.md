@@ -69,7 +69,7 @@ const program = Effect.gen(function* () {
   const rest = first.next === null ? [] : (yield* kernel.invoke(threadsList, { limit: 20, cursor: first.next })).threads
 
   const found = yield* kernel.invoke(threadsSearch, { query: 'login' })
-}).pipe(withInvocation(invocation), Effect.provide(SqlitePlatform.node({ filename: 'mao.db' })), Effect.scoped)
+}).pipe(withInvocation(invocation), Effect.provide(SqlitePlatform.node({ filename: 'notre.db' })), Effect.scoped)
 ```
 
 Watch from a transport: provide `CurrentInvocation` on the whole stream (`Stream.provideService`), not on the effect that builds it; the kernel reads it when the stream starts.
@@ -99,7 +99,7 @@ const diff = yield * kernel.invoke(threadsDiff, { threadId: branch.id })
 // diff.relation === 'ancestor', diff.commonSeq === 4, diff.left.messages / diff.right.messages: what each side added
 ```
 
-`mao threads tree <id>`, `mao threads diff <id> [other]`, REPL `/fork [seq]`, `/tree`, `/diff`, the TUI palette's "Branches of this thread" all read these (the web header's Branches sheet left with the DSH-parity thread on 2026-12-02; a per-message Fork is deferred, plans/31). Recorded output: [apps/cli/artifacts/threads-tree-handoff.txt](../../apps/cli/artifacts/threads-tree-handoff.txt), [apps/tui/artifacts/branches.txt](../../apps/tui/artifacts/branches.txt), `apps/web/artifacts/{desktop,phone}-branches-*.png`.
+`notre threads tree <id>`, `notre threads diff <id> [other]`, REPL `/fork [seq]`, `/tree`, `/diff`, the TUI palette's "Branches of this thread" all read these (the web header's Branches sheet left with the DSH-parity thread on 2026-12-02; a per-message Fork is deferred, plans/31). Recorded output: [apps/cli/artifacts/threads-tree-handoff.txt](../../apps/cli/artifacts/threads-tree-handoff.txt), [apps/tui/artifacts/branches.txt](../../apps/tui/artifacts/branches.txt), `apps/web/artifacts/{desktop,phone}-branches-*.png`.
 
 ## Design
 
@@ -141,7 +141,7 @@ The FTS5 table is not a migration: it is created at startup when the SQLite buil
 
 `pnpm exec vitest run plugins/threads`: 39 in-process tests (`lineage.test.ts`: the tree from any node with forks, an import and a delegation link, archived branches and the limit, link replacement and its refusals, the branch diff with its relation, limit and errors) (including `lag.test.ts`: a watcher lagging past a bus of capacity 3 resumes without loss), each on a fresh temp SQLite file: CRUD, invalid input, archive reversibility, `threads.watch`, durability across kernels, spoofed provenance ignored, parts round-trip, message cursor pagination both ways, watch snapshot + delta, resume without duplicates under concurrency, gap fill from a second connection, presence, a restart after a kernel reload that resumes from the last seq without replaying, agent redaction and its `explain`; `threads.list` keyset pages with an id tie-break, the 50 default and `next` at the boundary, archive filtering per page, invalid limits and cursors; search over titles and message text with snippets and counts, the LIKE fallback returning the same hits, rename reindexing, non-text parts excluded, long-text clipping; fork at a seq, omitted and clamped, empty and unknown-source cases, export shape, the `asNew` opt-in, the export/import round trip with provenance and new ids, fork lineage and archived state surviving a move; the 001 → 003 upgrade backfilling search entries and the second generation not duplicating them.
 
-`pnpm exec vitest run --project system plugins/threads/test/offline.system.test.ts` is the offline proof (VISION §5.11): every `mao` call runs in its own Linux network namespace (`unshare --user --map-root-user --net`) on one scratch home with the scripted model, so the scripted turn, `threads.list`, `threads.show`, `threads.search` and a second turn on the same thread all have to work with no route out — the file first proves the namespace really is offline (`fetch('http://1.1.1.1')` in it exits 3), and a command that reaches for DNS or HTTP either fails with its own stderr or hits the per-call 20 s ceiling that names it. It runs only on Linux: macOS takes the network away per process with `sandbox-exec` (the `@maocode/host` isolation tests) and a Linux host that forbids unprivileged user namespaces skips the block with its reason in the test name.
+`pnpm exec vitest run --project system plugins/threads/test/offline.system.test.ts` is the offline proof (VISION §5.11): every `notre` call runs in its own Linux network namespace (`unshare --user --map-root-user --net`) on one scratch home with the scripted model, so the scripted turn, `threads.list`, `threads.show`, `threads.search` and a second turn on the same thread all have to work with no route out — the file first proves the namespace really is offline (`fetch('http://1.1.1.1')` in it exits 3), and a command that reaches for DNS or HTTP either fails with its own stderr or hits the per-call 20 s ceiling that names it. It runs only on Linux: macOS takes the network away per process with `sandbox-exec` (the `@maocode/host` isolation tests) and a Linux host that forbids unprivileged user namespaces skips the block with its reason in the test name.
 
 ## Open
 

@@ -91,10 +91,10 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
       const cachedKeys = yield* cacheLoaded(KeyIdentities.pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.provide(cryptoLayer)))
       // A storage failure is not an operation error: the task failure names the missing thing and where to look.
       const signingIdentity = cachedIdentity.pipe(
-        Effect.mapError(failure('loading the installation key', 'Check the SQLite file the installation keeps its data in (mao doctor), then retry.')),
+        Effect.mapError(failure('loading the installation key', 'Check the SQLite file the installation keeps its data in (notre doctor), then retry.')),
       )
       const verifyingKeys = cachedKeys.pipe(
-        Effect.mapError(failure('loading the installation keys', 'Check the SQLite file the installation keeps its data in (mao doctor), then retry.')),
+        Effect.mapError(failure('loading the installation keys', 'Check the SQLite file the installation keeps its data in (notre doctor), then retry.')),
       )
       const defaultLease = options.leaseMinutes ?? 120
       const defaultMax = options.maxContributors ?? 4

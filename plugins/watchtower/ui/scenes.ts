@@ -83,7 +83,7 @@ const lease = {
 }
 
 /** One storage failure every read of the error scene meets: the panel says it once. */
-const catalogUnreadable = { ok: false as const, error: 'WatchtowerFailure: the catalog is unreadable — run `mao watchtower scan` to rebuild it' }
+const catalogUnreadable = { ok: false as const, error: 'WatchtowerFailure: the catalog is unreadable — run `notre watchtower scan` to rebuild it' }
 
 const nothing = diff({ sources: [], statusChanges: [] })
 

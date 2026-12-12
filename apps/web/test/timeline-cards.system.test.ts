@@ -23,8 +23,8 @@ const viewports: ReadonlyArray<Viewport> = [
 
 const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
 
-/** One `mao` command on the session's home: the same installation the browser drives. */
-const mao = (options: { readonly home: string; readonly args: ReadonlyArray<string> }) =>
+/** One `notre` command on the session's home: the same installation the browser drives. */
+const notre = (options: { readonly home: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     return yield* Effect.scoped(
@@ -48,10 +48,10 @@ const mao = (options: { readonly home: string; readonly args: ReadonlyArray<stri
 
 /** A command that must work: anything else is the environment, not the behavior under test. */
 const works = (options: { readonly home: string; readonly args: ReadonlyArray<string> }) =>
-  Effect.flatMap(mao(options), result =>
+  Effect.flatMap(notre(options), result =>
     result.code === 0
       ? Effect.succeed(result.stdout)
-      : Effect.die(new Error(`mao ${options.args.join(' ')} exited ${result.code}: ${result.stdout}${result.stderr}`)),
+      : Effect.die(new Error(`notre ${options.args.join(' ')} exited ${result.code}: ${result.stdout}${result.stderr}`)),
   )
 
 /** The agent the session runs, with exactly the tools a scripted turn calls: the setting the config built-in serves. */
@@ -88,7 +88,7 @@ const look = (page: Page, label: string) =>
   Effect.promise(() =>
     page.locator('[data-question] button', { hasText: label }).evaluate(element => ({
       pressed: element.hasAttribute('aria-pressed'),
-      accent: element.outerHTML.includes('--mao-color-accent'),
+      accent: element.outerHTML.includes('--notre-color-accent'),
     })),
   )
 

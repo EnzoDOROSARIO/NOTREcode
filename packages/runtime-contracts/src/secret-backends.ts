@@ -230,7 +230,7 @@ export interface SecretBackend {
  * The lookup `layerEnvSecrets` takes, over the current kernel generation: `secrets.lookup` for the backends, `none`
  * when the secret-stores plugin is not loaded (the environment stays the only source). A backend that cannot be read
  * becomes a `SecretNotFound` carrying its own hint, so the caller still sees what to fix. A nothing-found answer names
- * the blocked backends' next command, else `mao secrets set <ALIAS>`.
+ * the blocked backends' next command, else `notre secrets set <ALIAS>`.
  */
 export const backendSecretsLookup =
   (options: {
@@ -242,7 +242,7 @@ export const backendSecretsLookup =
       const mapping = yield* Effect.isEffect(options.mapping) ? options.mapping : Effect.succeed(options.mapping ?? {})
       const variable = secretVariable(ref, mapping)
       const chainFailed = (message: string, hint: string | undefined) =>
-        new SecretNotFound({ ref, variable, message, hint: hint ?? 'Run `mao doctor` to check the secret stores, then retry.' })
+        new SecretNotFound({ ref, variable, message, hint: hint ?? 'Run `notre doctor` to check the secret stores, then retry.' })
       const alias = ref.startsWith('secret:') ? ref.slice('secret:'.length) : ref
       const kernel = yield* options.kernel
       if (Option.isNone(kernel)) return Option.none()
@@ -271,8 +271,8 @@ export const backendSecretsLookup =
             message: `${ref} is not stored in any backend and ${variable} is not set`,
             hint:
               found.blocked.length === 0
-                ? `Run \`mao secrets set ${alias}\`, or export ${variable} in the server's environment.`
-                : `Make a store usable first: ${[...new Set(found.blocked.map(each => each.next))].join('; ')}. Then run \`mao secrets set ${alias}\`, or export ${variable} in the server's environment.`,
+                ? `Run \`notre secrets set ${alias}\`, or export ${variable} in the server's environment.`
+                : `Make a store usable first: ${[...new Set(found.blocked.map(each => each.next))].join('; ')}. Then run \`notre secrets set ${alias}\`, or export ${variable} in the server's environment.`,
           }),
         )
       return Option.some({ value: found.value, store: found.store })

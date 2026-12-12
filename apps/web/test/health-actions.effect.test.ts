@@ -46,7 +46,7 @@ const commandable = failure({
   key: 'usage.record|the usage write failed',
   source: 'usage.record',
   problem: 'the usage write failed',
-  hint: 'Run `mao doctor --fix`, then retry the write from Settings › Health.',
+  hint: 'Run `notre doctor --fix`, then retry the write from Settings › Health.',
   state: 'failing',
   count: 2,
 })
@@ -142,8 +142,8 @@ describe('Health actions', () => {
             report: report([
               { check: 'home', status: 'ok', summary: 'the home directory is writable', hint: null },
               { check: 'trust', status: 'skipped', summary: 'the project is not trusted', hint: null },
-              { check: 'database', status: 'warn', summary: 'the database is 1 800 MB', hint: 'Run `mao installation backup`, then prune settled runs.' },
-              { check: 'plugins', status: 'fail', summary: 'a plugin is not installed', hint: 'Run `mao plugins install x`, then re-check.' },
+              { check: 'database', status: 'warn', summary: 'the database is 1 800 MB', hint: 'Run `notre installation backup`, then prune settled runs.' },
+              { check: 'plugins', status: 'fail', summary: 'a plugin is not installed', hint: 'Run `notre plugins install x`, then re-check.' },
             ]),
           }),
         )
@@ -165,14 +165,14 @@ describe('Health actions', () => {
           RunDoctor,
           HealthMessage.LoadedDoctor({
             report: report([
-              { check: 'database', status: 'warn', summary: 'the database is 1 800 MB', hint: 'Run `mao installation backup`, then prune settled runs.' },
+              { check: 'database', status: 'warn', summary: 'the database is 1 800 MB', hint: 'Run `notre installation backup`, then prune settled runs.' },
             ]),
           }),
         )
-        .click(Locator.inside(Locator.attr('data-doctor-check', 'database'), HtmlLocator.role('button', { name: 'Copy mao installation backup' })))
-        .expectExact(CopyHint.make({ text: 'mao installation backup' }))
-        .resolve(CopyHint, HealthMessage.CopiedHint({ text: 'mao installation backup' }))
-        .expect(Locator.text('Copied mao installation backup.'))
+        .click(Locator.inside(Locator.attr('data-doctor-check', 'database'), HtmlLocator.role('button', { name: 'Copy notre installation backup' })))
+        .expectExact(CopyHint.make({ text: 'notre installation backup' }))
+        .resolve(CopyHint, HealthMessage.CopiedHint({ text: 'notre installation backup' }))
+        .expect(Locator.text('Copied notre installation backup.'))
         .toExist()
     }),
   )

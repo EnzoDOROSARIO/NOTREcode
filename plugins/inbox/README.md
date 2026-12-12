@@ -39,7 +39,7 @@ Other plugins import `contracts` only; they never import the implementation. Del
 ### Notification actions
 
 Use `inbox.get` to find an item's current `notification.eventId` and offered action IDs, then run
-`mao inbox act <id> <action> --event-id <event-id>`. If an action has confirmation metadata, explicitly confirm with
+`notre inbox act <id> <action> --event-id <event-id>`. If an action has confirmation metadata, explicitly confirm with
 `--confirm`. The event reference refuses clicks on replaced rows; the action definition, fixed inputs and target
 operation come from the producer's registered kind, not the click. The target still applies its own current grants and
 resource checks. OS channels send the event reference through the internal `notify.act` seam instead of calling targets
@@ -85,7 +85,7 @@ narrower rule wins over the default it overlaps; an entry whose `id` matches a d
 adding a second copy:
 
 ```sh
-mao config set inbox.categories '[{"id":"quiet-shell","title":"Quiet shells","kinds":["notification"],"sources":["shell"],"channels":["inApp"],"sound":null}]'
+notre config set inbox.categories '[{"id":"quiet-shell","title":"Quiet shells","kinds":["notification"],"sources":["shell"],"channels":["inApp"],"sound":null}]'
 ```
 
 What a route means:
@@ -93,7 +93,7 @@ What a route means:
 1. **The row is always recorded.** History is not a channel; `inbox.list { status: "all" }` keeps every row.
 2. **`inApp` absent** records the row with `status: "read"`, so it never counts in the badge or the unread list.
 3. **`desktop` absent** skips the OS popup; **`push` absent** skips Web Push (the channel a `web-push` subscription
-   tap provides). The desktop popup is the `notification-os` plugin's: enable it (`mao plugins enable notification-os`)
+   tap provides). The desktop popup is the `notification-os` plugin's: enable it (`notre plugins enable notification-os`)
    and it shows the rows a category routes there, plus the events producers publish.
 4. **`sound: null`** passes no `sound name` to `osascript`; a push payload sends `silent: true`. Browsers cannot pick a
    push sound, so it honors silent vs default only.
@@ -127,7 +127,7 @@ const program = Effect.gen(function* () {
 
   // A transport provides CurrentInvocation on the whole stream, not just on the effect that builds it.
   const stream = kernel.stream(inboxWatch, {}).pipe(Stream.provideService(CurrentInvocation, invocation))
-}).pipe(Effect.provide(SqlitePlatform.node({ filename: 'mao.db' })), Effect.scoped)
+}).pipe(Effect.provide(SqlitePlatform.node({ filename: 'notre.db' })), Effect.scoped)
 ```
 
 ### Watchers and resume
@@ -171,7 +171,7 @@ records nothing; the escapes are still stripped from what is displayed.
 
 The inbox does not spawn a notifier. `@maocode/notification-os` is the one desktop delivery system: it observes
 `notifications.deliver` and shows a human recipient's row whose category routed it to the `desktop` channel, with the
-same title, body and routed sound. Enable it with `mao plugins enable notification-os`; with it off the row is still
+same title, body and routed sound. Enable it with `notre plugins enable notification-os`; with it off the row is still
 recorded and nothing errors.
 
 ### Web Push (browsers and installed phones, off by default)
@@ -186,7 +186,7 @@ node -e 'crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true,
   console.log(JSON.stringify(await crypto.subtle.exportKey("jwk", pair.privateKey))))' > vapid.jwk
 export NOTRECODE_SECRET_VAPID="$(cat vapid.jwk)" && rm vapid.jwk
 
-mao config set inbox.webPush '{"vapidKey":"secret:VAPID","subject":"mailto:you@example.com"}'
+notre config set inbox.webPush '{"vapidKey":"secret:VAPID","subject":"mailto:you@example.com"}'
 ```
 
 `inbox.webPush`: `vapidKey` is a `secret:ALIAS` holding the private JWK `{ kty, crv, d, x, y }`; `subject` is the `mailto:`
@@ -340,7 +340,7 @@ only then): the blocked state Playwright's Chromium really reports, with the swi
    changes (a reconnect snapshots the database, so nothing is lost). A watcher that lags past the bus capacity gets a
    fresh `Snapshot` (`test/lag.test.ts`).
 3. **Agent wake-up.** A mention creates the row; waking an agent on it is a trigger (`@maocode/triggers`), e.g.
-   `mao wake <thread> on thread <thread> --match '@reviewer'` or a `thread` source with `mention: 'reviewer'`.
+   `notre wake <thread> on thread <thread> --match '@reviewer'` or a `thread` source with `mention: 'reviewer'`.
 4. **Snooze, dismiss, per-thread unread markers and an activity history view** are not operations yet. `status: "read"` is
    the whole read model, and rows are retained forever (`inbox_items` grows with activity).
 5. **Mentions resolve against the last 100 messages** plus the directory, watchers and the creator. A participant who

@@ -334,7 +334,7 @@ export const diskRootAssign = defineOperation({
     path: Schema.NonEmptyString.annotate({ description: 'Absolute path of the folder to measure on the next walk.' }),
     label: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'What to call the folder; the folder name by default.' }),
     kind: Schema.optionalKey(Schema.Literals(['thread', 'store', 'artifacts', 'other'])).annotate({
-      description: 'How to group it in `mao disk`: `thread` is a workspace, `store` a shared cache, `artifacts` build output.',
+      description: 'How to group it in `notre disk`: `thread` is a workspace, `store` a shared cache, `artifacts` build output.',
     }),
   }),
   output: Schema.Struct({ root: DiskRoot }),

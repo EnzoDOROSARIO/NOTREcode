@@ -36,14 +36,14 @@ export const openEditor = Effect.fn('tui editor open')(function* (input: {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const command = editorCommand(input.env)
   // Never under the home: a draft is the person's unsent text, and the file goes as soon as the editor is done with it.
-  const made = yield* Effect.result(fs.makeTempDirectory({ prefix: 'mao-tui-draft-' }))
+  const made = yield* Effect.result(fs.makeTempDirectory({ prefix: 'notre-tui-draft-' }))
   if (made._tag === 'Failure') return failed(made.failure.message)
   const directory = made.success
   const file = path.join(directory, 'draft.md')
   const edited = Effect.gen(function* () {
     yield* fs.writeFileString(file, input.text)
     const code = yield* spawner.exitCode(
-      ChildProcess.make('/bin/sh', ['-c', `${command} "$1"`, 'mao-tui-edit', file], {
+      ChildProcess.make('/bin/sh', ['-c', `${command} "$1"`, 'notre-tui-edit', file], {
         stdin: 'inherit',
         stdout: 'inherit',
         stderr: 'inherit',

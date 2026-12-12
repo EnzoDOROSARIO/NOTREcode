@@ -687,7 +687,7 @@ export const makePortableThreadsPlugin = (
                 const found = yield* store.resolveThread(thread).pipe(Effect.option)
                 return Option.isSome(found) && found.value.folder === 'none' && found.value.project === null
                   ? Verdict.deny(
-                      `this thread has no folder yet: it started as a plain chat. Pick a folder for this thread: its folder chip in the web UI (page.thread.folder { project }), or \`mao threads set-project ${thread} <folder>\`; then ask again.`,
+                      `this thread has no folder yet: it started as a plain chat. Pick a folder for this thread: its folder chip in the web UI (page.thread.folder { project }), or \`notre threads set-project ${thread} <folder>\`; then ask again.`,
                     )
                   : Verdict.allow
               }),
@@ -767,7 +767,7 @@ export const makePortableThreadsPlugin = (
               if ((input.attachments?.length ?? 0) > 0)
                 return yield* new MessageAttachmentFailed({
                   message: `${input.attachments?.length} attachment(s) were not stored: no artifact store is loaded`,
-                  hint: 'Enable the artifacts plugin (mao plugins enable artifacts), or send the file content as text.',
+                  hint: 'Enable the artifacts plugin (notre plugins enable artifacts), or send the file content as text.',
                 })
               if (input.parts.length === 0)
                 return yield* new InvalidInput({

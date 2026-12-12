@@ -4,7 +4,7 @@
     {
       "id": "open",
       "title": "Open a local dev server to everyone reading a thread",
-      "summary": "A portal is one loopback port on the owner's machine: it is probed before it is recorded, never a reserved maocode port, and always bound to `127.0.0.1`; a process's exported port can be picked instead of typing one. Try the Portals panel's Open, `mao ops run portals.open '{\"thread\":\"<thread>\",\"port\":5173}'`, or `/portals` in the TUI.",
+      "summary": "A portal is one loopback port on the owner's machine: it is probed before it is recorded, never a reserved maocode port, and always bound to `127.0.0.1`; a process's exported port can be picked instead of typing one. Try the Portals panel's Open, `notre ops run portals.open '{\"thread\":\"<thread>\",\"port\":5173}'`, or `/portals` in the TUI.",
       "surfaces": ["web", "tui", "agent"],
       "operations": ["portals.open", "portals.list"],
       "evidence": {
@@ -127,7 +127,7 @@
     {
       "id": "close",
       "title": "Close a portal and cut access at once",
-      "summary": "Closing needs the confirm literal once and is idempotent afterwards, so a second close changes nothing; the TUI arms the close on the first press and runs it on the second, and Cancel leaves the portal open. `mao ops run portals.close '{\"id\":\"<portal>\",\"confirm\":true}'`.",
+      "summary": "Closing needs the confirm literal once and is idempotent afterwards, so a second close changes nothing; the TUI arms the close on the first press and runs it on the second, and Cancel leaves the portal open. `notre ops run portals.close '{\"id\":\"<portal>\",\"confirm\":true}'`.",
       "surfaces": ["web", "tui", "agent"],
       "operations": ["portals.close"],
       "evidence": {
@@ -163,7 +163,7 @@
     {
       "id": "share",
       "title": "Open a portal in a browser, or hand a teammate a link",
-      "summary": "`portals.ticket` mints a one-use ticket the browser gateway exchanges for an HttpOnly cookie before it forwards the page to the local app, and `portals.link` reads the `mao-portal` link a teammate opens in their own maocode. A browser with no cookie gets a recovery page, never the app.",
+      "summary": "`portals.ticket` mints a one-use ticket the browser gateway exchanges for an HttpOnly cookie before it forwards the page to the local app, and `portals.link` reads the `notre-portal` link a teammate opens in their own maocode. A browser with no cookie gets a recovery page, never the app.",
       "surfaces": ["web", "agent", "server"],
       "operations": ["portals.ticket", "portals.link"],
       "evidence": {
@@ -192,7 +192,7 @@
         {
           "kind": "unit",
           "file": "plugins/portals/test/portals-ui.effect.test.ts",
-          "test": "scene: Copy link reads the mao-portal link for a teammate and shows it"
+          "test": "scene: Copy link reads the notre-portal link for a teammate and shows it"
         },
         {
           "kind": "screenshot",
@@ -204,7 +204,7 @@
     {
       "id": "attach",
       "title": "Carry a local app over the relay to a teammate",
-      "summary": "`mao portals attach <portal>` serves the owner's local app through the owner installation's relay, so a teammate reaches it without a public address; closing or revoking the portal drops the viewer's channel and refuses a new attach. The wire rewrites the upstream Location and strips maocode cookies, authorization and the browser Host.",
+      "summary": "`notre portals attach <portal>` serves the owner's local app through the owner installation's relay, so a teammate reaches it without a public address; closing or revoking the portal drops the viewer's channel and refuses a new attach. The wire rewrites the upstream Location and strips maocode cookies, authorization and the browser Host.",
       "surfaces": ["server"],
       "operations": ["portals.attach"],
       "proof": [

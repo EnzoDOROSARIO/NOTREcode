@@ -39,17 +39,17 @@ describe('a plugin install whose generation is rejected', () => {
           yield* fs.makeDirectory(path.dirname(path.join(source, name)), { recursive: true })
           yield* fs.writeFileString(path.join(source, name), text)
         }
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
         // The install is refused: the generation it asked for does not load, and its files are rolled back.
-        const installed = yield* mao('plugins', 'install', source, '--grant', 'trusted')
+        const installed = yield* notre('plugins', 'install', source, '--grant', 'trusted')
         assert.strictEqual(installed.exitCode, 1)
         assert.include(installed.failure?.message ?? '', 'this plugin cannot load')
-        assert.notInclude((yield* mao('plugins', 'list')).stdout, 'broken')
+        assert.notInclude((yield* notre('plugins', 'list')).stdout, 'broken')
 
         // `remove` answers the same way with and without --yes: the plugin is not there, exit 4, never a prompt.
-        const bare = yield* mao('plugins', 'remove', 'broken')
-        const confirmed = yield* mao('plugins', 'remove', 'broken', '--yes')
+        const bare = yield* notre('plugins', 'remove', 'broken')
+        const confirmed = yield* notre('plugins', 'remove', 'broken', '--yes')
         for (const removed of [bare, confirmed]) {
           assert.strictEqual(removed.exitCode, 4, removed.output)
           assert.include(removed.failure?.message ?? '', 'broken')
@@ -58,20 +58,20 @@ describe('a plugin install whose generation is rejected', () => {
         assert.strictEqual(bare.failure?.message, confirmed.failure?.message, 'one answer for one mistake')
 
         // Nothing lists the plugin and no command removes a version that never served, so `doctor` says how to forget it.
-        const red = Schema.decodeUnknownSync(DoctorReport)((yield* mao('doctor', '--json')).stdout)
+        const red = Schema.decodeUnknownSync(DoctorReport)((yield* notre('doctor', '--json')).stdout)
         assert.strictEqual(red.worst, 'fail')
         assert.strictEqual(red.findings.find(finding => finding.check === 'plugins')?.status, 'fail')
-        assert.include(red.findings.find(finding => finding.check === 'plugins')?.hint ?? '', 'mao plugins forget')
+        assert.include(red.findings.find(finding => finding.check === 'plugins')?.hint ?? '', 'notre plugins forget')
 
-        const forgotten = Schema.decodeUnknownSync(Forgotten)((yield* mao('plugins', 'forget', '--json')).stdout)
+        const forgotten = Schema.decodeUnknownSync(Forgotten)((yield* notre('plugins', 'forget', '--json')).stdout)
         assert.isAbove(forgotten.forgotten, 0)
         assert.isAbove(forgotten.kept, 0, 'the version that serves stays')
 
-        const healed = Schema.decodeUnknownSync(DoctorReport)((yield* mao('doctor', '--json')).stdout)
+        const healed = Schema.decodeUnknownSync(DoctorReport)((yield* notre('doctor', '--json')).stdout)
         assert.notStrictEqual(healed.findings.find(finding => finding.check === 'plugins')?.status, 'fail', JSON.stringify(healed))
         assert.notStrictEqual(healed.worst, 'fail')
         // Forgetting is idempotent: nothing rejected is left, so the second run drops nothing.
-        assert.strictEqual(Schema.decodeUnknownSync(Forgotten)((yield* mao('plugins', 'forget', '--json')).stdout).forgotten, 0)
+        assert.strictEqual(Schema.decodeUnknownSync(Forgotten)((yield* notre('plugins', 'forget', '--json')).stdout).forgotten, 0)
       }).pipe(Effect.provide(NodeServices.layer)),
     // Five full CLI boots plus the install (SQLite, every capability, the plugin host importing a module from disk).
     120_000,

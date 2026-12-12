@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Context, Effect, Layer, Logger } from 'effect'
 import { Notices, raiseNotice } from '../src/index.ts'
 
-const notice = { id: 'fixture:untrusted', line: 'fixture triggers are not loaded. Run `mao trust` to load them; this shows once.' }
+const notice = { id: 'fixture:untrusted', line: 'fixture triggers are not loaded. Run `notre trust` to load them; this shows once.' }
 
 /** Every record the effect logs, in the shape a logger writes them. */
 const recordsOf = () => {

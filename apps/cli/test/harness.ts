@@ -101,7 +101,7 @@ export const scratch: Effect.Effect<Scratch, unknown, FileSystem.FileSystem | Pa
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   // Canonical, so the root a recording replaces is the path a command prints: macOS keeps its temp directories under
-  // `/var`, which links to `/private/var`, and `mao trust status` prints the project's canonical path.
+  // `/var`, which links to `/private/var`, and `notre trust status` prints the project's canonical path.
   const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cli-' }))
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
@@ -147,7 +147,7 @@ export interface FixtureProfiles {
 }
 
 /**
- * `opencode`, `claude` and `codex` as fixture CLIs on a PATH of their own. A command that probes a CLI by name (`mao
+ * `opencode`, `claude` and `codex` as fixture CLIs on a PATH of their own. A command that probes a CLI by name (`notre
  * setup` asks `opencode auth list` whether a subscription is signed in) decides what it does from whatever the host
  * installed; these shims answer the drivers' own arguments from the same `fake-cli.mjs` the ai-accounts tests use.
  * An account on its CLI's default profile runs with no variable to move its home, so each shim names its own: the
@@ -218,7 +218,7 @@ export interface CliRunOptions {
   readonly env?: Readonly<Record<string, string>>
   /** Text on stdin (`-p` prompts, `ops run … -`). */
   readonly stdin?: string
-  /** Booting as an interactive terminal: `mao <prompt>` opens the REPL instead of refusing (the typo guard's path). */
+  /** Booting as an interactive terminal: `notre <prompt>` opens the REPL instead of refusing (the typo guard's path). */
   readonly terminal?: boolean
   /** Lines the REPL reads (a line-mode terminal); the input ends after the last one. */
   readonly lines?: ReadonlyArray<string>

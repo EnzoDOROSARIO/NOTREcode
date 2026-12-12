@@ -1,4 +1,4 @@
-$ mao status
+$ notre status
 maocode local · boot <n> ms
 home    <scratch>/home
 who     web-dev (human)
@@ -10,12 +10,12 @@ trust   trusted (nothing-to-load)
 inbox   0 unread · 0 need you
 [exit 0]
 
-$ mao threads new 'verify-maocode smoke'
+$ notre threads new 'verify-maocode smoke'
 <id>
 verify-maocode smoke
 [exit 0]
 
-$ mao -p 'Say hello from the scratch instance'
+$ notre -p 'Say hello from the scratch instance'
 Scratch reply 1: the scripted model answered without spending a token.
 [run queued]
 [run running]
@@ -31,7 +31,7 @@ Scratch reply 1: the scripted model answered without spending a token.
 run <id>: completed
 [exit 0]
 
-$ mao threads list
+$ notre threads list
 <id>	<time>	Say hello from the scratch instance
 <id>	<time>	verify-maocode smoke
 [exit 0]

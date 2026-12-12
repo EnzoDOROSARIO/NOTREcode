@@ -11,7 +11,7 @@ export const testOwnerVariable = 'NOTRECODE_TEST_OWNER_PID'
  * The loss of the test run that started this server, or `None` outside a test run.
  *
  * A scoped spawn kills its child when the test's scope closes, but a run that is itself killed (a lander timeout, the
- * OOM killer, a cancelled job) runs no finalizer: its `mao serve` and dev servers were reparented to init and kept
+ * OOM killer, a cancelled job) runs no finalizer: its `notre serve` and dev servers were reparented to init and kept
  * gigabytes in swap for days (2026-12-10). The completed effect is the owner gone; the caller races it against its whole
  * serving scope, so the listener and the home's claim go through the same finalizers a stop signal runs.
  */

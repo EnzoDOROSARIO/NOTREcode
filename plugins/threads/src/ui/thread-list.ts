@@ -1190,7 +1190,7 @@ const styles = {
     boxShadow: 'popover',
     color: 'fg',
     fontSize: 'sm',
-    animation: 'rise 160ms var(--mao-ease-out) both',
+    animation: 'rise 160ms var(--notre-ease-out) both',
     phone: { left: '4px', right: '4px', bottom: '4px', maxWidth: 'none' },
   }),
   toastMessage: css.class({ flex: 1, minWidth: 0 }),
@@ -1280,8 +1280,8 @@ const rovingRow = (order: ReadonlyArray<string>, cursor: string, activeThreadId:
 /** `group` is the marker the row's hover and focus conditions (`_groupHover`, `_groupFocusWithin`) look for. */
 const rowClass = classes('group')
 
-/** A thread another installation hosts carries its owner key in its id, as an owner-keyed `mao://…` resource. */
-const isRemoteThread = (threadId: string): boolean => threadId.startsWith('mao://')
+/** A thread another installation hosts carries its owner key in its id, as an owner-keyed `notre://…` resource. */
+const isRemoteThread = (threadId: string): boolean => threadId.startsWith('notre://')
 
 /** One row-menu entry: what it does, its words, its icon and the key that does it on a focused row. */
 interface RowMenuEntry {

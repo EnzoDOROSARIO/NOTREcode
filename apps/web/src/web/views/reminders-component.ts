@@ -13,7 +13,7 @@ import { KernelClient } from '../kernel-client.ts'
  * thread (`triggers.list`, enabled only), reminders and recurring prompts alike, with what it does, how often it fired,
  * Run now (`triggers.fire`) and Cancel (`triggers.disable`). Its Remind control arms another wake-up (30 minutes, 2
  * hours, tomorrow) through the panel; a thread with none sets its first from the palette ("Remind me in 30 minutes",
- * `page.thread.remind`) or `mao wake`, and nothing armed draws nothing. The triggers contract loads with the first read.
+ * `page.thread.remind`) or `notre wake`, and nothing armed draws nothing. The triggers contract loads with the first read.
  */
 
 const Reminder = Schema.Struct({ id: Schema.String, summary: Schema.String, fires: Schema.Number })

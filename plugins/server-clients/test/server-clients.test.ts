@@ -142,7 +142,7 @@ describe('server clients', () => {
       const kernel = yield* makeKernelWithBus([makeServerClientsPlugin()])
       const view = yield* kernel.invoke(serverClients, {})
       assert.isFalse(view.serving)
-      assert.include(view.hint ?? '', 'mao serve')
+      assert.include(view.hint ?? '', 'notre serve')
       assert.deepStrictEqual(view.clients, [])
       assert.lengthOf(yield* schemaRows('server_client_sessions'), 0, 'a read in a process that serves nothing touches no storage')
     }).pipe(Effect.scoped, Effect.provide(database)),
@@ -157,7 +157,7 @@ describe('server clients', () => {
         transport: 'websocket',
         participant: person('owner'),
         remoteAddress: '127.0.0.1',
-        client: { kind: 'cli', name: 'mao' },
+        client: { kind: 'cli', name: 'notre' },
       })
       const relayed = registry.open({
         id: 'relay:did:mac:web',
@@ -251,7 +251,7 @@ describe('server clients', () => {
           transport: 'relay',
           participant: person('alice'),
           remoteAddress: 'relay:did:a',
-          client: { kind: 'cli', name: 'mao', host: 'mac' },
+          client: { kind: 'cli', name: 'notre', host: 'mac' },
         })
         const history = yield* eventually(kernel.invoke(serverHistory, {}), view => view.sessions.length === 2)
         assert.deepStrictEqual(history.sessions.map(session => session.id).sort(), ['a', 'b'])
@@ -275,11 +275,11 @@ describe('server clients', () => {
         // same id: the pair, not the session, is what the owner has already met (QA remote #7 saw it twice).
         const open = () =>
           registry.open({
-            id: 'http:local|100.64.0.9|mao',
+            id: 'http:local|100.64.0.9|notre',
             transport: 'http',
             participant: person('alice'),
             remoteAddress: '100.64.0.9',
-            client: { kind: 'cli', name: 'mao', host: 'mac-1.home' },
+            client: { kind: 'cli', name: 'notre', host: 'mac-1.home' },
           })
         const first = open()
         yield* eventually(

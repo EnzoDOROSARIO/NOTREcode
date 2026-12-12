@@ -3,13 +3,13 @@ import { Effect, Ref, Schema } from 'effect'
 import { PairingCodes, pairingAccept, pairingMethods } from '../contracts.ts'
 
 /** The pairing method a joined value names: a one-time link is opened, a door code is pasted. */
-const methodOf = (value: string): 'link' | 'code' => (value.trim().startsWith('mao-door-1:') ? 'code' : 'link')
+const methodOf = (value: string): 'link' | 'code' => (value.trim().startsWith('notre-door-1:') ? 'code' : 'link')
 
 /**
- * `mao join` is the only command that makes this installation a device of someone else's, so it never reaches a server
+ * `notre join` is the only command that makes this installation a device of someone else's, so it never reaches a server
  * (its manifest row declares `remote.localOnly`): the machine that joins is the one that keys itself.
  *
- * `mao join <code|link>`: the other side of a pairing. It hands the value to the pairing method that owns it — the
+ * `notre join <code|link>`: the other side of a pairing. It hands the value to the pairing method that owns it — the
  * relay's `link` (a one-time link, its secret in the fragment) or `code` (a reusable door, no secret, the owner decides)
  * — and prints who joined, never the token the joiner received.
  *
@@ -29,7 +29,7 @@ const join = (options: { readonly value: string; readonly name: string; readonly
         () =>
           failure(
             'the relay is not enabled in this installation',
-            'Joining runs the pairing methods the relay plugin contributes, so enable it first: `mao plugins enable relay`. It needs no relay.url of its own.',
+            'Joining runs the pairing methods the relay plugin contributes, so enable it first: `notre plugins enable relay`. It needs no relay.url of its own.',
           ),
       ),
     )
@@ -54,8 +54,8 @@ const join = (options: { readonly value: string; readonly name: string; readonly
         yield* out.line(`${accepted.installation}\tdevice ${accepted.deviceId}\tvia ${accepted.path.kind}`)
         yield* out.status(
           early === undefined
-            ? `Joined ${accepted.installation} with the \`${method}\` method. Compare code ${accepted.sas} with that machine's screen: it compares before it lets this installation in, and every call it makes stays visible there. The token this installation received is not printed or stored; \`mao assist\` (lane A) is what reuses it later.`
-            : `Joined ${accepted.installation} with the \`${method}\` method on match code ${early}, which its screen showed before it answered. The token this installation received is not printed or stored; \`mao assist\` (lane A) is what reuses it later.`,
+            ? `Joined ${accepted.installation} with the \`${method}\` method. Compare code ${accepted.sas} with that machine's screen: it compares before it lets this installation in, and every call it makes stays visible there. The token this installation received is not printed or stored; \`notre assist\` (lane A) is what reuses it later.`
+            : `Joined ${accepted.installation} with the \`${method}\` method on match code ${early}, which its screen showed before it answered. The token this installation received is not printed or stored; \`notre assist\` (lane A) is what reuses it later.`,
         )
       }),
     )
@@ -64,7 +64,7 @@ const join = (options: { readonly value: string; readonly name: string; readonly
 export const joinCommand = defineCliCommand({
   args: Schema.Struct({
     value: Schema.String.annotate({
-      description: 'The `mao-door-1:` code the other machine printed (`mao get-help --method code`), or the whole pairing link `mao pair` printed.',
+      description: 'The `notre-door-1:` code the other machine printed (`notre get-help --method code`), or the whole pairing link `notre pair` printed.',
     }),
   }),
   flags: Schema.Struct({
@@ -73,7 +73,7 @@ export const joinCommand = defineCliCommand({
     ),
     method: Schema.optionalKey(
       Schema.Literals(['link', 'code']).annotate({
-        description: 'Which pairing method to use. Omitted: read from the value (a `mao-door-1:` code is `code`, anything else `link`).',
+        description: 'Which pairing method to use. Omitted: read from the value (a `notre-door-1:` code is `code`, anything else `link`).',
       }),
     ),
   }),

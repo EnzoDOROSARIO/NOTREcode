@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host } from '@maocode/host'
 import { Console, Effect, FileSystem, Option, Path, Redacted, Schema, Stdio } from 'effect'
 import { decodeFile } from '../features/schema.ts'
-import { mao, type Recording, scrub, shoot, type ShootSource, type ViewportName, viewports } from './drive.ts'
+import { notre, type Recording, scrub, shoot, type ShootSource, type ViewportName, viewports } from './drive.ts'
 import { FeatureMap, FeatureMapDrift } from './feature-map.ts'
 import { defaultLeaseMs, Scratch, ScratchFailure, type ScratchState } from './instance.ts'
 import type { PageConnection } from './page-meta.ts'
@@ -173,7 +173,7 @@ interface SmokeRun {
 /**
  * The turns the smoke scripts for the sealed model: a `shell_run` tool call, the reply after its result, and one spare
  * turn so an extra model call is not "script exhausted". The default replies are text only, so a turn that draws a tool
- * row is what proves the tool path runs on a scratch home. Every `mao` process reads the script from its first turn, so
+ * row is what proves the tool path runs on a scratch home. Every `notre` process reads the script from its first turn, so
  * the resumed turn replays the tool call: `fs.write` would refuse the second pass (the run never read the file), a shell
  * command just runs again.
  */
@@ -226,31 +226,31 @@ const smoke = (parsed: Parsed) => {
     yield* require(health.lines.every(line => line.ok), 'doctor found a problem')
 
     const title = 'verify-maocode smoke'
-    const status = yield* mao({ state, args: ['status'] })
-    yield* require(status.exitCode === 0 && status.output.includes(state.home), '`mao status` did not report the scratch home', status)
-    yield* step('✓ cli: `mao status` reports the scratch home')
-    const created = yield* mao({ state, args: ['threads', 'new', title] })
-    yield* require(created.exitCode === 0 && created.output.includes(title), '`mao threads new` did not create the thread', created)
-    yield* step(`✓ cli: \`mao threads new "${title}"\` created a thread`)
-    const tool = yield* mao({ state, args: ['chat', 'new', 'scratch turn: write tool.txt', '--yes', '--json'] })
-    yield* require(tool.exitCode === 0, '`mao chat new` did not finish the scripted tool turn', tool)
+    const status = yield* notre({ state, args: ['status'] })
+    yield* require(status.exitCode === 0 && status.output.includes(state.home), '`notre status` did not report the scratch home', status)
+    yield* step('✓ cli: `notre status` reports the scratch home')
+    const created = yield* notre({ state, args: ['threads', 'new', title] })
+    yield* require(created.exitCode === 0 && created.output.includes(title), '`notre threads new` did not create the thread', created)
+    yield* step(`✓ cli: \`notre threads new "${title}"\` created a thread`)
+    const tool = yield* notre({ state, args: ['chat', 'new', 'scratch turn: write tool.txt', '--yes', '--json'] })
+    yield* require(tool.exitCode === 0, '`notre chat new` did not finish the scripted tool turn', tool)
     const threadId = threadIdOf(tool.output) ?? ''
-    yield* require(threadId !== '', '`mao chat new --json` did not name the thread it ran on', tool)
+    yield* require(threadId !== '', '`notre chat new --json` did not name the thread it ran on', tool)
     const written = yield* fs.readFileString(path.join(state.project, smokeFile.name)).pipe(Effect.option)
     yield* require(Option.isSome(written) &&
       written.value === smokeFile.content, `the scripted tool call did not write ${smokeFile.name} in the scratch project: the tool path did not run`, tool)
-    yield* step(`✓ cli: \`mao chat new\` ran one turn whose \`shell_run\` tool call wrote ${smokeFile.name} (scripted model, 0 provider calls)`)
+    yield* step(`✓ cli: \`notre chat new\` ran one turn whose \`shell_run\` tool call wrote ${smokeFile.name} (scripted model, 0 provider calls)`)
     // A second process, which reads the script and the thread from disk: the turn resumes the same thread, not a new one.
     // `-p` takes everything after its prompt as the prompt, so its flags come first, and its result is JSON only with
     // `--output-format` (the global `--json` leaves its one-shot turn on the text renderer).
-    const resumed = yield* mao({ state, args: ['-p', '--resume', threadId, '--yes', '--output-format', 'json', 'scratch turn: continue'] })
+    const resumed = yield* notre({ state, args: ['-p', '--resume', threadId, '--yes', '--output-format', 'json', 'scratch turn: continue'] })
     yield* require(resumed.exitCode === 0 &&
       threadIdOf(resumed.output) === threadId &&
-      /"state": ?"completed"/u.test(resumed.output), 'the second `mao` process did not resume that thread to a completed turn', resumed)
-    yield* step('✓ cli: a second `mao -p --resume` process resumed the thread and completed another turn')
-    const listed = yield* mao({ state, args: ['threads', 'list'] })
-    yield* require(listed.exitCode === 0 && listed.output.includes(title), '`mao threads list` does not list the new thread', listed)
-    yield* step('✓ cli: `mao threads list` lists every thread the smoke made')
+      /"state": ?"completed"/u.test(resumed.output), 'the second `notre` process did not resume that thread to a completed turn', resumed)
+    yield* step('✓ cli: a second `notre -p --resume` process resumed the thread and completed another turn')
+    const listed = yield* notre({ state, args: ['threads', 'list'] })
+    yield* require(listed.exitCode === 0 && listed.output.includes(title), '`notre threads list` does not list the new thread', listed)
+    yield* step('✓ cli: `notre threads list` lists every thread the smoke made')
 
     const files = yield* shoot({
       url: state.url,
@@ -527,7 +527,7 @@ const capture = (parsed: Parsed, source: ShootSource) =>
     return yield* Console.log(json ? JSON.stringify(files) : files.join('\n'))
   })
 
-/** `shot --url`: the remote page as is, or the repo's web app served locally against a transport-only `mao serve`. */
+/** `shot --url`: the remote page as is, or the repo's web app served locally against a transport-only `notre serve`. */
 const remoteShot = (parsed: Parsed) =>
   Effect.gen(function* () {
     const layout = yield* Scratch.layout
@@ -587,7 +587,7 @@ const remoteSmoke = (parsed: Parsed) => {
         () =>
           new ScratchFailure({
             message: 'threads.create answered a value this verifier cannot read',
-            hint: 'The server and this verifier must run the same version; restart `mao serve` there and retry.',
+            hint: 'The server and this verifier must run the same version; restart `notre serve` there and retry.',
           }),
       ),
     )
@@ -656,12 +656,12 @@ const program = Effect.gen(function* () {
     }
     case 'doctor':
       return yield* runDoctor((yield* usedState(parsed)).dir, json).pipe(Effect.asVoid)
-    case 'mao': {
+    case 'notre': {
       const state = yield* usedState(parsed)
       const passed = yield* Scratch.passedEnvironment({ names: parsed.flags.get('--pass-env'), env: yield* (yield* Host).env })
-      const recording = yield* mao({ state, args: parsed.rest, passed })
+      const recording = yield* notre({ state, args: parsed.rest, passed })
       yield* Console.log(json ? JSON.stringify(recording) : recording.output)
-      if (recording.exitCode !== 0) return yield* new ScratchFailure({ message: `mao exited ${recording.exitCode}`, hint: 'The output above names the fix.' })
+      if (recording.exitCode !== 0) return yield* new ScratchFailure({ message: `notre exited ${recording.exitCode}`, hint: 'The output above names the fix.' })
       return
     }
     case 'shot': {

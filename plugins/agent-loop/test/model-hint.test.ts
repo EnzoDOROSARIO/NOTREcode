@@ -14,9 +14,9 @@ describe('a run with no model', () => {
       const agent = yield* settings.agent(undefined)
       const missing = yield* Effect.flip(settings.modelFor(agent, undefined))
       assert.strictEqual(missing._tag, 'AgentModelMissing')
-      assert.include(missing.hint, '`mao setup`')
-      assert.include(missing.hint, '`mao config set agent-loop.defaultModel')
-      assert.include(missing.hint, '`mao models list`')
+      assert.include(missing.hint, '`notre setup`')
+      assert.include(missing.hint, '`notre config set agent-loop.defaultModel')
+      assert.include(missing.hint, '`notre models list`')
     }),
   )
 })

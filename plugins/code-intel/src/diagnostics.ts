@@ -97,7 +97,7 @@ const timeoutOf = (deps: CodeOperationDeps, requested: number | undefined) => re
  * workspace in this kernel), and both operations report instead of failing, so the answer says that instead of dying.
  */
 const rootUnavailable = (error: InvokeError) =>
-  `the workspace root is unavailable (${error._tag}), so nothing was checked: load the workspace plugin (mao plugins list) and retry`
+  `the workspace root is unavailable (${error._tag}), so nothing was checked: load the workspace plugin (notre plugins list) and retry`
 
 /** Language-server queries over the shared pool: diagnostics after a change, and workspace symbol search. */
 export class Diagnostics {

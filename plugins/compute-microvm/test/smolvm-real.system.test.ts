@@ -72,7 +72,7 @@ describe('smolvm engine on a real smolvm', () => {
         assert.match(kernel, /^Linux \d+\.\d+/)
 
         const token = Redacted.make('0123456789abcdef0123456789abcdef')
-        // A stand-in for `mao worker join`: it records whether the token reached its environment, then idles.
+        // A stand-in for `notre worker join`: it records whether the token reached its environment, then idles.
         const standIn = [
           '/bin/sh',
           '-c',

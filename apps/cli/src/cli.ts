@@ -33,9 +33,9 @@ const run = <Module>(
 ): Effect.Effect<void, CliFailure, CliRequirements> => Effect.asVoid(Effect.flatMap(Effect.promise(load), use)).pipe(Effect.mapError(cliErrors.renderError))
 
 /**
- * Description from the command table, so `--help`, `mao guide commands` and completion read one source; and the
+ * Description from the command table, so `--help`, `notre guide commands` and completion read one source; and the
  * one-letter alias the table declares for this word, so the parser's own help prints `threads, t` and a command that has
- * a shorthand says so in its own help (`Shorthand: mao t l`).
+ * a shorthand says so in its own help (`Shorthand: notre t l`).
  */
 /**
  * The table the command tree is being built with: `makeCli` sets the one `runCli` read from this installation's
@@ -46,7 +46,7 @@ let building: AliasTable = commandAliases.declaredOnly
 
 /**
  * The contributed rows' static syntax for the tree being built, set by `makeCli` the way `building` holds its letters: a
- * hand-written group merges the verbs a plugin contributes under its own path (`mao plugins discover`), and that merge
+ * hand-written group merges the verbs a plugin contributes under its own path (`notre plugins discover`), and that merge
  * reads this. A whole-tree build (root help, a test) carries none of it: those rows appear as skeletons.
  */
 let buildingParsers: ContributedParsers = new Map()
@@ -95,7 +95,7 @@ const safeSetting = GlobalFlag.Setting('safe')({
 
 /** JSON input for an operation: the positional argument, `--input`, or `-` for stdin. Absent means `{}`. */
 const operationInput = {
-  operation: Argument.String('operation').pipe(Argument.withDescription('Operation id, e.g. threads.list (`mao ops list`).')),
+  operation: Argument.String('operation').pipe(Argument.withDescription('Operation id, e.g. threads.list (`notre ops list`).')),
   input: Argument.optional(Argument.String('input')).pipe(Argument.withDescription('JSON input, or - to read it from stdin. Defaults to {}.')),
   inputFlag: Flag.optional(Flag.String('input')).pipe(Flag.withDescription('JSON input (same as the argument); - reads stdin.')),
 }
@@ -175,7 +175,7 @@ const ops = Command.make('ops', { kind: kindFlag }, config =>
 
 const agentFlag = Flag.optional(Flag.String('agent')).pipe(Flag.withDescription('Agent id (default: the configured default agent).'))
 const modelFlag = Flag.optional(Flag.String('model')).pipe(
-  Flag.withDescription('Model id, e.g. anthropic/claude-sonnet-4-5 (`mao models list` shows the ids).'),
+  Flag.withDescription('Model id, e.g. anthropic/claude-sonnet-4-5 (`notre models list` shows the ids).'),
 )
 const yesFlag = Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Approve every parked tool call without asking.'))
 const workspaceFlag = Flag.Boolean('workspace').pipe(Flag.withDefault(false), Flag.withDescription("Create the new thread's JJ workspace together with it."))
@@ -216,8 +216,8 @@ const chat = Command.make(
   config => {
     const thread = Option.getOrUndefined(config.thread)
     const message = Option.getOrUndefined(config.message)
-    // `mao chat "<prompt>"` is one turn on a new thread: the explicit form `mao` names when free text is refused
-    // (`cli.barePrompt`), and the shortest way to say the thing you want done. `new` stays the thread, so `mao chat new`
+    // `notre chat "<prompt>"` is one turn on a new thread: the explicit form `notre` names when free text is refused
+    // (`cli.barePrompt`), and the shortest way to say the thing you want done. `new` stays the thread, so `notre chat new`
     // is still the missing message it always was.
     const target =
       thread !== undefined && thread !== 'new' && message === undefined && !config.follow ? { thread: 'new', message: thread } : { thread, message }
@@ -225,8 +225,8 @@ const chat = Command.make(
     if (resolved === undefined)
       return Effect.fail(
         cliErrors.failure(
-          'mao chat needs a thread and a message',
-          'Run `mao chat "<prompt>"` for one turn on a new thread, or `mao chat <thread> --follow` to attach to the turn already running there.',
+          'notre chat needs a thread and a message',
+          'Run `notre chat "<prompt>"` for one turn on a new thread, or `notre chat <thread> --follow` to attach to the turn already running there.',
           'missing_required',
         ),
       )
@@ -260,7 +260,7 @@ const serveInstall = Command.make(
     ),
     remove: Flag.Boolean('remove').pipe(
       Flag.withDefault(false),
-      Flag.withDescription('Disable and delete the unit, then stop the process supervisor it left running (`mao processes shutdown --yes`).'),
+      Flag.withDescription('Disable and delete the unit, then stop the process supervisor it left running (`notre processes shutdown --yes`).'),
     ),
     dir: Flag.optional(Flag.String('dir')).pipe(
       Flag.withDescription('Write (or with --remove, delete) the unit here instead of the user service directory; never touches systemctl or launchctl.'),
@@ -272,7 +272,7 @@ const serveInstall = Command.make(
     ),
     profile: Flag.optional(Flag.String('profile')).pipe(
       Flag.withDescription(
-        "User profile the unit starts on (`--profile <name>` in its ExecStart) instead of the installation's own choice; refused when nothing declares that name. `mao profile list` shows them.",
+        "User profile the unit starts on (`--profile <name>` in its ExecStart) instead of the installation's own choice; refused when nothing declares that name. `notre profile list` shows them.",
       ),
     ),
   },
@@ -304,7 +304,7 @@ const serve = Command.make(
     restart: Flag.Boolean('restart').pipe(
       Flag.withDefault(false),
       Flag.withDescription(
-        'Replace the `mao serve` this home runs even when it is this build (a wedged server): a new one boots, takes the port over, and the old one finishes its turns and exits.',
+        'Replace the `notre serve` this home runs even when it is this build (a wedged server): a new one boots, takes the port over, and the old one finishes its turns and exits.',
       ),
     ),
     successor: Flag.Boolean('successor').pipe(
@@ -315,7 +315,7 @@ const serve = Command.make(
     hot: Flag.Boolean('hot').pipe(
       Flag.withDefault(false),
       Flag.withDescription(
-        'From a source checkout: reload a built-in plugin in this server when its source is saved, keeping every connection and run. An edit that fails keeps the version serving and shows in mao health list.',
+        'From a source checkout: reload a built-in plugin in this server when its source is saved, keeping every connection and run. An edit that fails keeps the version serving and shows in notre health list.',
       ),
     ),
     open: Flag.Boolean('open').pipe(Flag.withDefault(false), Flag.withDescription('Open the one-use login link in the default browser once it is printed.')),
@@ -338,7 +338,7 @@ const serve = Command.make(
 /**
  * The shared terminal server's hidden entry point: one daemon per home, build and secret set, spawned on demand by the
  * first terminal (`apps/cli/src/shared-server/daemon.ts`). Its status/stop/reload commands are user-facing and land with
- * the attach chunk; `mao server run` itself is not something a person types.
+ * the attach chunk; `notre server run` itself is not something a person types.
  */
 const serverRun = Command.make('run', {}, () =>
   run(
@@ -372,8 +372,8 @@ const serverUnload = Command.make('unload', { project: serverProjectArgument }, 
 ).pipe(described('server unload'))
 
 /**
- * The `server` group: its own subcommands, then the generated reads under it (`mao server clients`,
- * `mao server history`). Without the generated half, `mao server history` was a suggestion the parser refused, since the
+ * The `server` group: its own subcommands, then the generated reads under it (`notre server clients`,
+ * `notre server history`). Without the generated half, `notre server history` was a suggestion the parser refused, since the
  * activity timeline names it as the way into server sessions.
  */
 const server = (generated: Generated) =>
@@ -398,7 +398,7 @@ const plugins = (generated: Generated) =>
         Command.make(
           'revert',
           {
-            id: Argument.String('id').pipe(Argument.withDescription('History entry id from `mao plugins history`, as it prints it (`#4`) or bare (`4`).')),
+            id: Argument.String('id').pipe(Argument.withDescription('History entry id from `notre plugins history`, as it prints it (`#4`) or bare (`4`).')),
             restoreFiles: Flag.Boolean('restore-files').pipe(
               Flag.withDefault(false),
               Flag.withDescription('Overwrite the plugin files on disk with that version (needed after a restart).'),
@@ -422,13 +422,13 @@ const setup = Command.make(
       Flag.withDefault(false),
       Flag.withDescription("Run every pending step with its defaults, without asking; steps that read other tools' data or widen access are left."),
     ),
-    skip: Flag.String('skip').pipe(Flag.atLeast(0), Flag.withDescription('Skip a step (`<plugin>/<id>`, repeatable); `mao setup --json` lists them.')),
+    skip: Flag.String('skip').pipe(Flag.atLeast(0), Flag.withDescription('Skip a step (`<plugin>/<id>`, repeatable); `notre setup --json` lists them.')),
     unskip: Flag.String('unskip').pipe(Flag.atLeast(0), Flag.withDescription('Offer a skipped step again (`<plugin>/<id>`, repeatable).')),
     web: Flag.Boolean('web').pipe(
       Flag.withDefault(false),
-      Flag.withDescription("Open the web UI's setup page (<server>/?setup) with a one-use login link; starts `mao serve` when this home runs none."),
+      Flag.withDescription("Open the web UI's setup page (<server>/?setup) with a one-use login link; starts `notre serve` when this home runs none."),
     ),
-    port: Flag.optional(Flag.Int('port')).pipe(Flag.withDescription('With --web, when it starts `mao serve`: the port to bind (default server.port).')),
+    port: Flag.optional(Flag.Int('port')).pipe(Flag.withDescription('With --web, when it starts `notre serve`: the port to bind (default server.port).')),
   },
   config =>
     config.web
@@ -486,7 +486,7 @@ const logs = Command.make(
 const tool = Command.make(
   'tool',
   {
-    tool: Argument.String('tool').pipe(Argument.withDescription('Exposed tool (operation id) from `mao tools`.')),
+    tool: Argument.String('tool').pipe(Argument.withDescription('Exposed tool (operation id) from `notre tools`.')),
     args: Argument.variadic(Argument.String('args')).pipe(
       Argument.withDescription('key=value (string) and key:=<json> pairs from the tool schema, or one JSON object, or - for stdin.'),
     ),
@@ -508,7 +508,7 @@ const upgrade = Command.make(
   {
     check: Flag.Boolean('check').pipe(Flag.withDefault(false), Flag.withDescription('Detect, build and preview only; change nothing.')),
     from: Flag.optional(Flag.String('from')).pipe(Flag.withDescription('A built dist directory (apps/cli/dist) instead of building the checkout.')),
-    source: Flag.optional(Flag.String('source')).pipe(Flag.withDescription('The checkout to build (default: the one this mao runs from).')),
+    source: Flag.optional(Flag.String('source')).pipe(Flag.withDescription('The checkout to build (default: the one this notre runs from).')),
     noBinaries: Flag.Boolean('no-binaries').pipe(Flag.withDefault(false), Flag.withDescription('Skip the Bun binaries when building.')),
     run: Flag.Boolean('run').pipe(
       Flag.withDefault(false),
@@ -546,7 +546,7 @@ const lkg = (generated: Generated) =>
         {
           from: Flag.optional(Flag.String('from')).pipe(Flag.withDescription('A built dist directory (apps/cli/dist) instead of building the checkout.')),
           source: Flag.optional(Flag.String('source')).pipe(
-            Flag.withDescription('The checkout to build from and record (default: the one mao runs from, else the working directory).'),
+            Flag.withDescription('The checkout to build from and record (default: the one notre runs from, else the working directory).'),
           ),
           noBinaries: Flag.Boolean('no-binaries').pipe(Flag.withDefault(false), Flag.withDescription('Skip the Bun binaries when building.')),
           tests: repeated('test', 'Also run this vitest file from the checkout as part of the gate (repeatable).'),
@@ -557,7 +557,7 @@ const lkg = (generated: Generated) =>
         'rollback',
         {
           id: Argument.optional(Argument.String('id')).pipe(
-            Argument.withDescription('A stored build id or unique prefix (`mao lkg list`); default the previous one.'),
+            Argument.withDescription('A stored build id or unique prefix (`notre lkg list`); default the previous one.'),
           ),
           force: Flag.Boolean('force').pipe(
             Flag.withDefault(false),
@@ -568,14 +568,14 @@ const lkg = (generated: Generated) =>
       ).pipe(described('lkg rollback')),
       Command.make(
         'install-shim',
-        { dir: Flag.optional(Flag.String('dir')).pipe(Flag.withDescription('Directory on PATH for mao-lkg (default ~/.local/bin).')) },
+        { dir: Flag.optional(Flag.String('dir')).pipe(Flag.withDescription('Directory on PATH for notre-lkg (default ~/.local/bin).')) },
         config => run(lkgModule, module => module.lkg.installShim({ dir: config.dir })),
       ).pipe(described('lkg install-shim')),
       Command.make(
         'config',
         {
           autoFallback: Flag.optional(Flag.Literals('auto-fallback', ['on', 'off'] as const)).pipe(
-            Flag.withDescription('on: re-run the LKG with the same arguments when mao crashes before a command.'),
+            Flag.withDescription('on: re-run the LKG with the same arguments when notre crashes before a command.'),
           ),
           keep: Flag.optional(Flag.Int('keep')).pipe(Flag.withDescription('Stored builds kept for rollback, the current one included (1-100, default 3).')),
           gateTests: Flag.optional(Flag.String('gate-tests')).pipe(
@@ -628,9 +628,9 @@ const completions = Command.make('completions', { shell: Argument.Literals('shel
 const tuiColors = ['auto', 'truecolor', '256', '16', 'none'] as const
 
 /**
- * `mao tui`, thin when a shared server may serve this project and in-process otherwise: the same fallback the REPL has.
+ * `notre tui`, thin when a shared server may serve this project and in-process otherwise: the same fallback the REPL has.
  * Without `--url`, `runLocalTui` starts the loop at once and attaches or boots behind it; with `--url`, `runThinTui`
- * answers `false` for a plain `mao serve` and the `--url` client runs. Every other failure is a hint, never a silent
+ * answers `false` for a plain `notre serve` and the `--url` client runs. Every other failure is a hint, never a silent
  * boot of a second runtime.
  *
  * The frame a previous session left is painted first (`@maocode/tui/first-paint`: one file read, one paint, none of the
@@ -707,7 +707,9 @@ const tui = Command.make(
   'tui',
   {
     url: Flag.optional(Flag.String('url')).pipe(
-      Flag.withDescription('Drive a server started with `mao serve` instead of this installation; a server `mao servers add` paired supplies its own token.'),
+      Flag.withDescription(
+        'Drive a server started with `notre serve` instead of this installation; a server `notre servers add` paired supplies its own token.',
+      ),
     ),
     tokenEnv: Flag.optional(Flag.String('token-env')).pipe(
       Flag.withDescription('The environment variable holding the server token (default NOTRECODE_TOKEN).'),
@@ -733,7 +735,7 @@ const tui = Command.make(
 ).pipe(described('tui'))
 
 /**
- * `mao replay`: keep a session (`record`) and open one (`play`). Both are local by construction — a recording holds the
+ * `notre replay`: keep a session (`record`) and open one (`play`). Both are local by construction — a recording holds the
  * answers a session got, so nothing in the player may call a kernel — which is why neither takes the remote flags.
  */
 const replay = Command.make('replay').pipe(
@@ -742,7 +744,7 @@ const replay = Command.make('replay').pipe(
     Command.make(
       'record',
       {
-        out: Flag.optional(Flag.String('out')).pipe(Flag.withDescription('The file to write (default: <home>/replays/<timestamp>.maoreplay).')),
+        out: Flag.optional(Flag.String('out')).pipe(Flag.withDescription('The file to write (default: <home>/replays/<timestamp>.notrereplay).')),
         color: Flag.optional(Flag.Literals('color', tuiColors)).pipe(Flag.withDescription('Color depth of the recorded session (default: auto).')),
         mouse: Flag.optional(Flag.Boolean('mouse')).pipe(Flag.withDescription('Mouse reporting in the recorded session (default on).')),
       },
@@ -760,7 +762,7 @@ const replay = Command.make('replay').pipe(
     Command.make(
       'play',
       {
-        file: Argument.String('file').pipe(Argument.withDescription('A `.maoreplay` written by `mao replay record`.')),
+        file: Argument.String('file').pipe(Argument.withDescription('A `.notrereplay` written by `notre replay record`.')),
         color: Flag.optional(Flag.Literals('color', tuiColors)).pipe(Flag.withDescription('Color depth of the player (default: auto).')),
         frameMs: Flag.optional(Flag.Int('frame-ms')).pipe(Flag.withDescription('How long one frame stays while playing, in milliseconds (default 500).')),
       },
@@ -779,7 +781,7 @@ const replay = Command.make('replay').pipe(
 )
 
 /**
- * `mao -r` / `mao --resume` with no id asks for the picker. An Effect CLI flag always reads a value, so the argv rewrites
+ * `notre -r` / `notre --resume` with no id asks for the picker. An Effect CLI flag always reads a value, so the argv rewrites
  * the bare flag to `--resume=`: the empty string is the picker request, and no thread id is ever empty.
  */
 const normalizeBareResume = (args: ReadonlyArray<string>): ReadonlyArray<string> => {
@@ -803,7 +805,7 @@ const bareResume = (resume: string | undefined): boolean => resume === ''
 const resumeThreadId = (resume: string | undefined): string | undefined => (resume === undefined || resume === '' ? undefined : resume)
 
 /**
- * `mao repl`, bare `mao` and `mao "<prompt>"`: the shared server's client when one may serve this project
+ * `notre repl`, bare `notre` and `notre "<prompt>"`: the shared server's client when one may serve this project
  * (`cli.sharedServer`), the in-process REPL otherwise. `runThinRepl` answers `false` for `off`, no daemon under `attach`,
  * a failure to reach one, `--safe`, `--profile` and an LKG rollback; every other failure is a hint, never a silent second
  * runtime.
@@ -867,7 +869,7 @@ const repl = Command.make(
     }),
 ).pipe(described('repl'))
 
-/** Bare `mao` and `mao -p`: the REPL on a terminal, one headless turn with -p, help otherwise (plan 13 decision 1). */
+/** Bare `notre` and `notre -p`: the REPL on a terminal, one headless turn with -p, help otherwise (plan 13 decision 1). */
 const root = {
   prompt: Argument.optional(Argument.String('prompt')).pipe(
     Argument.withDescription('With -p: the prompt (- or omitted: read stdin). On a terminal: the first REPL message.'),
@@ -875,7 +877,7 @@ const root = {
   print: Flag.Boolean('print').pipe(Flag.withAlias('p'), Flag.withDefault(false), Flag.withDescription('Headless: run one turn and print the result.')),
   detach: Flag.Boolean('detach').pipe(
     Flag.withDefault(false),
-    Flag.withDescription('With -p: submit the turn to the running shared server and exit, printing the thread id (`mao server restart` starts one).'),
+    Flag.withDescription('With -p: submit the turn to the running shared server and exit, printing the thread id (`notre server restart` starts one).'),
   ),
   outputFormat: Flag.Literals('output-format', outputFormats).pipe(Flag.withDefault('text'), Flag.withDescription('-p output: text | json | stream-json.')),
   continueLast: Flag.Boolean('continue').pipe(
@@ -912,8 +914,8 @@ const visibleNames = [...new Set(visibleCommands.map(entry => entry.path.split('
  */
 const promptForms = (text: string, bare: 'explicit' | 'chat'): string =>
   bare === 'chat'
-    ? `mao -- ${text} (or quote it: mao "${text}")`
-    : `mao -p "${text}" (one headless turn, prints the answer) or mao chat "${text}" (a turn on a new thread); mao repl opens a session`
+    ? `notre -- ${text} (or quote it: notre "${text}")`
+    : `notre -p "${text}" (one headless turn, prints the answer) or notre chat "${text}" (a turn on a new thread); notre repl opens a session`
 
 /** `cli.barePrompt`, read from `<home>/config.json` without a boot: what a word that names no command means here. */
 const barePromptOf = commandAliases
@@ -930,7 +932,7 @@ const refuseBarePrompt = (text: string) => {
   const close = visibleNames.filter(name => name.startsWith(text.slice(0, 2)) || text.startsWith(name.slice(0, 3)))
   return cliErrors.failure(
     `unknown command "${text}"`,
-    `${close.length === 0 ? '' : `Did you mean ${close.join(', ')}? `}Run \`mao --help\` for the commands. To send it as a prompt: ${promptForms(text, 'explicit')}.`,
+    `${close.length === 0 ? '' : `Did you mean ${close.join(', ')}? `}Run \`notre --help\` for the commands. To send it as a prompt: ${promptForms(text, 'explicit')}.`,
     'unknown_command',
   )
 }
@@ -940,11 +942,11 @@ const unknownCommand = (word: string) => refuseBarePrompt(word)
 
 /**
  * `--detach` is a one-shot flag, so both sites that meet it where it does not apply say the same thing: the root command
- * when no `-p` is given, and a subcommand that never declared it (`mao chat --detach`, which used to be answered with
+ * when no `-p` is given, and a subcommand that never declared it (`notre chat --detach`, which used to be answered with
  * "Did you mean --attach" — CLI dogfood 2026-12-01, 4). Only the tail names what that command does instead.
  */
 const detachRefusal = (tail: string, code: ErrorCode) =>
-  cliErrors.failure('--detach only applies to a one-shot prompt', `Run \`mao -p "<prompt>" --detach\`; ${tail}`, code)
+  cliErrors.failure('--detach only applies to a one-shot prompt', `Run \`notre -p "<prompt>" --detach\`; ${tail}`, code)
 
 /** `cli.defaultInterface` from the installation's config.json, read without booting; anything unreadable means the REPL. */
 const defaultInterface = Effect.gen(function* () {
@@ -976,7 +978,7 @@ const rootHandler = (config: {
         'Use one: -c for the latest thread here, --resume [<id>] for a given thread or a picker.',
         'invalid_value',
       )
-    if (config.detach && !config.print) return yield* detachRefusal('`mao` on its own opens the REPL.', 'invalid_value')
+    if (config.detach && !config.print) return yield* detachRefusal('`notre` on its own opens the REPL.', 'invalid_value')
     if (config.print)
       return yield* run(
         () => import('./commands/headless.ts'),
@@ -1000,11 +1002,11 @@ const rootHandler = (config: {
     const interactive = (yield* stdio.stdinIsTerminal) && (yield* stdio.stdoutIsTerminal)
     // `cli.barePrompt: explicit` (the default) refuses a prompt here too, so the answer is the same whether the words came
     // before or after `--`: one refusal, one hint, on a terminal and in a pipe alike. The guard refused the plain spellings
-    // before any boot; this catches what it leaves to the parser (`mao -- <prompt>`, a word after a global flag).
+    // before any boot; this catches what it leaves to the parser (`notre -- <prompt>`, a word after a global flag).
     if (prompt !== undefined && (yield* barePromptOf) === 'explicit') return yield* unknownCommand(prompt)
     if (!interactive) {
       if (prompt !== undefined) return yield* unknownCommand(prompt)
-      // The same screen `mao --help` prints, from the same tables: a bare `mao` in a pipe is a person asking what to do.
+      // The same screen `notre --help` prints, from the same tables: a bare `notre` in a pipe is a person asking what to do.
       const generated = yield* generatedFor.args(['--help'])
       const out = yield* Output
       return yield* out.line(helpTiers.render({ generated }))
@@ -1066,7 +1068,7 @@ const rootWord = (args: ReadonlyArray<string>, generated: Generated): string | u
 }
 
 /**
- * The whole `mao` tree for one set of generated commands: hand-written groups merge the generated verbs under their
+ * The whole `notre` tree for one set of generated commands: hand-written groups merge the generated verbs under their
  * path, hand-written leaves without arguments take them as subcommands, and groups only exposure fills come last.
  * `only`: build just that top-level command (`rootWord`); its help and parse are the same as in the whole tree.
  */
@@ -1087,7 +1089,7 @@ const makeCli = (
     const onlyGenerated = only !== undefined && handWrittenNames.has(only) ? [] : generatedCommands.topLevel(generated, handWrittenNames, only)
     // `withHandler` must come before `withSubcommands`: the later combinator owns parsing, and a handler added after the
     // subcommands would be the one that always runs (effect/cli 4.1.5).
-    return Command.make('mao', root, rootHandler).pipe(
+    return Command.make('notre', root, rootHandler).pipe(
       Command.withDescription(describeCommand('')),
       Command.withGlobalFlags([jsonSetting, quietSetting, noColorSetting, safeSetting, verboseSetting]),
       Command.withSubcommands(onlyGenerated.length === 0 ? declared : [...declared, { group: generatedCommands.heading, commands: onlyGenerated }]),
@@ -1142,7 +1144,7 @@ const globalFlagSuggestion = (error: CliError.ShowHelp): string | undefined => {
 /** effect/cli's parse errors become the same `CliFailure` every other error is: one renderer, exit 2. */
 /**
  * The parser spells a missing word its own way (`Missing required argument: thread`); the generated commands say
- * `mao threads show needs <thread>`. One shape for one mistake: read the parser's word back into that spelling, so both
+ * `notre threads show needs <thread>`. One shape for one mistake: read the parser's word back into that spelling, so both
  * channels of the same command answer alike (QA 2026-11-28, 17).
  */
 const missingSpelling = (message: string): string | undefined => {
@@ -1158,7 +1160,7 @@ const fromParseError = (error: CliError.ShowHelp) =>
     const [first] = error.errors
     const path = error.commandPath.join(' ')
     // `--detach` is the root command's one-shot flag: anywhere else it is not a mistyped flag of that command, and the
-    // nearest local flag (`mao chat --attach`) does something else entirely.
+    // nearest local flag (`notre chat --attach`) does something else entirely.
     if (first?._tag === 'UnrecognizedOption' && first.option === '--detach')
       return yield* detachRefusal(`\`${path}\` runs the turn in this process.`, 'unknown_option')
     const formatted = error.errors.map(each =>
@@ -1170,7 +1172,7 @@ const fromParseError = (error: CliError.ShowHelp) =>
     const spelled = formatted.map(missingSpelling)
     const message = spelled.length > 0 && spelled.every(each => each !== undefined) ? `${path} needs ${spelled.join(', ')}` : formatted.join('; ')
     const suggestion = globalFlagSuggestion(error)
-    const hint = `Run \`${path} --help\` for its arguments and flags; \`mao guide commands\` lists every command.`
+    const hint = `Run \`${path} --help\` for its arguments and flags; \`notre guide commands\` lists every command.`
     return cliErrors.failure(
       message.length === 0 ? `invalid invocation of ${path}` : message,
       suggestion === undefined ? hint : `Did you mean ${suggestion}? ${hint}`,
@@ -1208,7 +1210,7 @@ const typedCommandWords = (args: ReadonlyArray<string>): ReadonlyArray<string> |
   return end === -1 ? rest : rest.slice(0, end)
 }
 
-/** The argv when it is its command path alone: no argument and no flag (`mao chat`, `mao context`). */
+/** The argv when it is its command path alone: no argument and no flag (`notre chat`, `notre context`). */
 const bareCommand = (args: ReadonlyArray<string>): ReadonlyArray<string> | undefined => {
   const words = typedCommandWords(args)
   if (words === undefined || words.length === 0) return undefined
@@ -1220,7 +1222,7 @@ const bareCommand = (args: ReadonlyArray<string>): ReadonlyArray<string> | undef
  * The argv with its command words spelled out (`t l` → `threads list`), so the guard, the manifest's group choice, the
  * help and the parser all read the words the declarations name and no reader has to guess what a letter meant. Only the
  * run of words after the leading settings and before the first flag is touched: a flag's value, a `--` prompt and the
- * words `mao __complete` is asked about stay exactly as typed.
+ * words `notre __complete` is asked about stay exactly as typed.
  */
 const expandAliases = (args: ReadonlyArray<string>, table: AliasTable): ReadonlyArray<string> => {
   const start = args.findIndex(arg => !leadingSettings.has(arg))
@@ -1260,7 +1262,7 @@ const cachedGenerated = Effect.gen(function* () {
   cliErrors.printWith({ owners: cliErrors.ownersOf(manifest.operations) })
   // The built-in snapshot lists a default installation's commands, so it lacks the group a project's config enables
   // (`dsh`, from `dsh-compat`). Only this project's own manifest may condemn a word: a snapshot-sourced list judges none.
-  // One plan for all four: every `mao` start reads its words and letters before it parses, so deriving them once keeps
+  // One plan for all four: every `notre` start reads its words and letters before it parses, so deriving them once keeps
   // that read cheap.
   const declarations = exposedPlan.declarations({ operations: manifest.operations })
   return {
@@ -1270,7 +1272,7 @@ const cachedGenerated = Effect.gen(function* () {
     // A configured letter may address an operation (`{"i": "inbox.list"}`): the word it answers at is read here, before
     // anything parses.
     targets: declarations.targets,
-    // A letter two plugins claimed that nobody settled: `mao --help` and `mao doctor` name it with the key that fixes it.
+    // A letter two plugins claimed that nobody settled: `notre --help` and `notre doctor` name it with the key that fixes it.
     clashes: declarations.clashes,
     current: manifest.fresh,
     fromSnapshot: manifest.fromSnapshot,
@@ -1295,7 +1297,7 @@ const offOwnerOf = (words: ReadonlyArray<string>) =>
 /** One plugin this installation has off, the command it would have answered, and why it is off. */
 interface OffPlugin {
   readonly id: string
-  /** The command a person typed, spelled as the tree spells it (`mao code run`), never an argument. */
+  /** The command a person typed, spelled as the tree spells it (`notre code run`), never an argument. */
   readonly command: string
   readonly state: 'disabled' | 'builtin-off'
   /** Found by the plugin's declaration of the typed line itself, not by its first word naming the plugin. */
@@ -1309,36 +1311,36 @@ const offPluginFailure = (off: OffPlugin) =>
       ? `the ${off.id} plugin is built in and disabled, so ${off.command} is not a command`
       : `the ${off.id} plugin is disabled, so ${off.command} is not a command`,
     off.state === 'builtin-off'
-      ? `Enable it: mao plugins enable ${off.id}. See what it does: mao plugins info ${off.id}.`
-      : `Enable it: mao plugins enable ${off.id}. If it will not load, mao plugins history says what its file did, and mao plugins update ${off.id} reinstalls it.`,
+      ? `Enable it: notre plugins enable ${off.id}. See what it does: notre plugins info ${off.id}.`
+      : `Enable it: notre plugins enable ${off.id}. If it will not load, notre plugins history says what its file did, and notre plugins update ${off.id} reinstalls it.`,
     'unknown_command',
   )
 
 /**
  * The plugin a typed command line belongs to while it is off. A word that names a plugin of this installation is that
- * plugin (`mao watchtower`); otherwise it is the built-in whose declaration spells the line — `mao traces` is the tracing
- * plugin's group, `mao code run` codemode's `code.run` under a `code` group code-intel serves too. Every answer comes from
+ * plugin (`notre watchtower`); otherwise it is the built-in whose declaration spells the line — `notre traces` is the tracing
+ * plugin's group, `notre code run` codemode's `code.run` under a `code` group code-intel serves too. Every answer comes from
  * the declarations (`./exposed/manifest.ts`), never from a group's spelling: `accounts` is `ai-accounts`.
  */
 const offPluginFor = (words: ReadonlyArray<string>): Effect.Effect<OffPlugin | undefined, never, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const [word = ''] = words
     const named = yield* pluginStateOf(word)
-    if (named === 'disabled' || named === 'builtin-off') return { id: word, command: `mao ${word}`, state: named }
+    if (named === 'disabled' || named === 'builtin-off') return { id: word, command: `notre ${word}`, state: named }
     const owner = yield* offOwnerOf(words)
-    return owner === undefined ? undefined : { id: owner.plugin, command: `mao ${words.join(' ')}`, state: owner.state, declared: true }
+    return owner === undefined ? undefined : { id: owner.plugin, command: `notre ${words.join(' ')}`, state: owner.state, declared: true }
   })
 
 /**
- * A typed line the tables know. A group word alone (`mao watchtower`) is not one: the paths carry a group so a word below
- * it is not refused (`mao threads export`), yet a group runs only through its commands, or through its own command when it
- * has one (`mao threads`). With nothing left behind it — a plugin turned off — the word is judged like any other.
+ * A typed line the tables know. A group word alone (`notre watchtower`) is not one: the paths carry a group so a word below
+ * it is not refused (`notre threads export`), yet a group runs only through its commands, or through its own command when it
+ * has one (`notre threads`). With nothing left behind it — a plugin turned off — the word is judged like any other.
  */
 const isKnownLine = (words: ReadonlyArray<string>, paths: ReadonlyArray<ReadonlyArray<string>>) =>
   isKnownCommand(words, paths) && !(words.length === 1 && commandEntry(words[0] ?? '') === undefined && commandGroups[words[0] ?? ''] !== undefined)
 
 /**
- * A group the command table declares and no command serves is not a command (QA M4: `mao traces`, `mao layout`): the
+ * A group the command table declares and no command serves is not a command (QA M4: `notre traces`, `notre layout`): the
  * plugin that owns the word is off in this installation, so the refusal names that plugin and the one command that turns
  * it on instead of printing the root's REPL help or offering to spend a model turn on the word. A declared word no plugin
  * claims (`layout`, a summary with nothing behind it) names the whole command list: never a dead end, never the root help.
@@ -1358,16 +1360,16 @@ const refuseUnservedGroup = (options: {
       const state = yield* pluginStateOf(word)
       return yield* Effect.fail(
         state === 'disabled' || state === 'builtin-off'
-          ? offPluginFailure({ id: word, command: `mao ${word}`, state })
+          ? offPluginFailure({ id: word, command: `notre ${word}`, state })
           : cliErrors.failure(
-              `mao ${word} is not a command: nothing in this build serves the ${word} group`,
-              `mao --help --all lists every command this build has, and mao plugins list shows which plugins are on: one that contributes the group appears there once it is enabled.`,
+              `notre ${word} is not a command: nothing in this build serves the ${word} group`,
+              `notre --help --all lists every command this build has, and notre plugins list shows which plugins are on: one that contributes the group appears there once it is enabled.`,
               'unknown_command',
             ),
       )
     }
     // Declared and off: the plugin, and the command that turns it on (the same answer or refuseMistypedCommand gives).
-    return yield* Effect.fail(offPluginFailure({ id: owner.plugin, command: `mao ${word}`, state: owner.state }))
+    return yield* Effect.fail(offPluginFailure({ id: owner.plugin, command: `notre ${word}`, state: owner.state }))
   })
 
 /** Whether this installation's config names a plugin of its own, read from the config files: no boot. */
@@ -1378,7 +1380,7 @@ const configNamesPlugins = Effect.gen(function* () {
 
 /**
  * The command a typed line names: the longest prefix of its words the table holds, so a line with its arguments
- * (`mao drop send phone`) is the command `drop send`, whose entry says who writes it.
+ * (`notre drop send phone`) is the command `drop send`, whose entry says who writes it.
  */
 const declaredCommand = (words: ReadonlyArray<string>): CommandEntry | undefined => {
   for (let length = words.length; length > 0; length -= 1) {
@@ -1389,12 +1391,12 @@ const declaredCommand = (words: ReadonlyArray<string>): CommandEntry | undefined
 }
 
 /**
- * A bare `mao` that names no command is not a prompt: `cli.barePrompt: explicit` (the default) refuses it and names the
+ * A bare `notre` that names no command is not a prompt: `cli.barePrompt: explicit` (the default) refuses it and names the
  * forms that do start a turn, `chat` keeps the older behaviour (the word is the REPL's first message). A typo must not cost
  * a runtime boot either way. The refusal is a usage failure (exit 2), and its hint names the command that was meant.
  *
  * Before a boot the guard only knows the hand-written tree plus the cached manifest. A hand-written group merges generated
- * verbs under its path (`mao threads export`), so a word below one cannot be judged unless that manifest is current:
+ * verbs under its path (`notre threads export`), so a word below one cannot be judged unless that manifest is current:
  * defer there and `runCli` asks again with the table its boot built. Refusing on a cold or stale cache made a real
  * generated command look like a typo (`export` → `import`).
  */
@@ -1413,14 +1415,14 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
     const asksForACommand = words.length > 1 || asksForHelp
     const paths = [...handWrittenPaths, ...generated.paths]
     /**
-     * A command the whole table knows (`mao hello greet Ada`, a generated command) is not judged at all; the boot's table
+     * A command the whole table knows (`notre hello greet Ada`, a generated command) is not judged at all; the boot's table
      * is what knows it, and it is the one that answers. The commands this build hand-writes for a plugin's operations are
-     * the exception (`mao drop list` is in the table whether or not the drop plugin is on, so it would otherwise boot and
+     * the exception (`notre drop list` is in the table whether or not the drop plugin is on, so it would otherwise boot and
      * report the operation id): those are judged below. `--help` is a question about a command, not a call, so the table
-     * answers it even then, and a command a plugin contributes (`mao budgets set`) answers for its own plugin.
+     * answers it even then, and a command a plugin contributes (`notre budgets set`) answers for its own plugin.
      */
     const entry = declaredCommand(words)
-    // The interactive word alone: what opens does not depend on a plugin. Generated verbs below it (`mao tui tools`) are judged.
+    // The interactive word alone: what opens does not depend on a plugin. Generated verbs below it (`notre tui tools`) are judged.
     if (entry?.interactive === true && words.length === 1) return generated
     const handWrittenForAPlugin = entry !== undefined && entry.plugin === undefined && !asksForHelp
     const known = isKnownLine(words, paths)
@@ -1429,20 +1431,20 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
     /**
      * A root word one keystroke from a command (or a prefix of one) is a typo whether or not this process has read the
      * installation's table; a looser guess waits for it, because the word may be a command a plugin adds. A word below a
-     * group waits too, unless the table is current: that is where generated verbs live (`mao threads export`).
+     * group waits too, unless the table is current: that is where generated verbs live (`notre threads export`).
      */
     const certainTypo = mistyped !== undefined && mistyped.certain && (mistyped.index === 0 || generated.current)
     const [word = ''] = words
     const namesAGroup = isKnownCommand([word], paths)
     // A command line this installation turned off is the command the person expected: name the plugin and the command
     // that turns it on, before the word is guessed as a typo and before the parser or the root answers in its own words.
-    // A line no table declares, below a hand-written group (`mao drop lsit`), stays that group's business instead: its
-    // parser knows the verbs and suggests one. A prompt takes one argv (`mao "explain this"`) and is no command path, so
+    // A line no table declares, below a hand-written group (`notre drop lsit`), stays that group's business instead: its
+    // parser knows the verbs and suggests one. A prompt takes one argv (`notre "explain this"`) and is no command path, so
     // it pays for no lookup.
     const mayBeACommand = word !== '' && !/\s/u.test(word)
     const off = mayBeACommand ? yield* offPluginFor(words) : undefined
-    // A line the off plugin declares (`mao accounts list`) is its command even below a group it fills itself
-    // (`mao accounts provision …`); a word only its group's name points at (`mao budgets lsit`) is the parser's typo.
+    // A line the off plugin declares (`notre accounts list`) is its command even below a group it fills itself
+    // (`notre accounts provision …`); a word only its group's name points at (`notre budgets lsit`) is the parser's typo.
     const parserJudgesBelow = !known && off?.declared !== true && handWrittenPaths.some(path => path.length > 1 && path[0] === word)
     if (off !== undefined && !parserJudgesBelow) return yield* Effect.fail(offPluginFailure(off))
     if (certainTypo) {
@@ -1450,20 +1452,20 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
       return yield* Effect.fail(
         cliErrors.failure(
           `unknown command "${mistyped.word}"`,
-          `Did you mean mao ${mistyped.suggestion}? To send it as a prompt anyway: ${promptForms(asPrompt, options.barePrompt)}. Run mao --help for every command.`,
+          `Did you mean notre ${mistyped.suggestion}? To send it as a prompt anyway: ${promptForms(asPrompt, options.barePrompt)}. Run notre --help for every command.`,
           'unknown_command',
         ),
       )
     }
-    // A word that names no command is a prompt only when the whole command line is that one word (`mao "explain this"`,
-    // `mao hi`), and only while this installation still opts into it: under `cli.barePrompt: explicit` — the default —
+    // A word that names no command is a prompt only when the whole command line is that one word (`notre "explain this"`,
+    // `notre hi`), and only while this installation still opts into it: under `cli.barePrompt: explicit` — the default —
     // the word is no more a command than a mistyped one, so it is refused here with the forms that do start a turn. That
     // judgment needs the current table for the same reason as the refusal below: the snapshot a cold home starts from
-    // lists no generated verb, so `mao context` (a generated command) would look like a prompt. A second word, or
+    // lists no generated verb, so `notre context` (a generated command) would look like a prompt. A second word, or
     // `--help`, asks for a command that does not exist in either mode.
     // Only the root word is judged here: once it names a command, the words after it are that command's arguments
-    // (`mao context <threadId>`, `mao mode <thread> plan`), never command words the table has to list. A group's own
-    // verbs (`mao threads list`) are the parser's business for the same reason: the table lists the operations a
+    // (`notre context <threadId>`, `notre mode <thread> plan`), never command words the table has to list. A group's own
+    // verbs (`notre threads list`) are the parser's business for the same reason: the table lists the operations a
     // command calls, not every subcommand a group builds.
     if (options.barePrompt === 'explicit' && generated.current && !asksForACommand && !namesAGroup && word !== '')
       return yield* Effect.fail(refuseBarePrompt(word))
@@ -1475,7 +1477,7 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
       return yield* Effect.fail(
         cliErrors.failure(
           `the ${word} plugin is installed, but its commands are not loaded`,
-          `mao plugins history says what its file did; fix that file, or reinstall it with mao plugins update ${word}.`,
+          `notre plugins history says what its file did; fix that file, or reinstall it with notre plugins update ${word}.`,
           'unknown_command',
         ),
       )
@@ -1490,7 +1492,7 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
     return yield* Effect.fail(
       cliErrors.failure(
         `unknown command "${word}"`,
-        `To send it as a prompt: ${promptForms(asPrompt, options.barePrompt)}. Run mao --help for every command; a plugin's own commands appear once its plugin is installed and enabled (mao plugins list).`,
+        `To send it as a prompt: ${promptForms(asPrompt, options.barePrompt)}. Run notre --help for every command; a plugin's own commands appear once its plugin is installed and enabled (notre plugins list).`,
         'unknown_command',
       ),
     )
@@ -1514,25 +1516,25 @@ const aliasesOf = (): Effect.Effect<AliasConfig, never, CliRequirements> =>
     return config
   })
 
-/** The `mao` command line. Effect log records (plugin-load warnings, failed boot recovery) are diagnostics: stderr,
+/** The `notre` command line. Effect log records (plugin-load warnings, failed boot recovery) are diagnostics: stderr,
  * never results. Usage errors and help become a `CliFailure` / success here, so `main` owns every exit code.
  */
 export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {}) => {
   const settings = settingsFromArgs(argv, options.environment ?? { stdoutIsTerminal: false, noColor: false, dumbTerminal: false })
   const leading = leadingOptions(argv)
   const safe = leading.safe
-  // `mao help` is the word for the global --help flag, never a prompt: without this, a terminal opened the REPL with
-  // "help" as its first message and created a thread titled after it. `mao help <group>` is the same word for
+  // `notre help` is the word for the global --help flag, never a prompt: without this, a terminal opened the REPL with
+  // "help" as its first message and created a thread titled after it. `notre help <group>` is the same word for
   // `<group> --help`, so the help screen's own hint works: one renderer, whichever spelling a person tries.
   const typed = normalizeBareResume(leading.args[0] === 'help' ? (leading.args.length === 1 ? ['--help'] : [...leading.args.slice(1), '--help']) : leading.args)
   const command = Effect.gen(function* () {
     const aliasConfig = yield* aliasesOf()
-    // The declared aliases first: they are plain data, so `mao t l` is `mao threads list` before the guard, the manifest's
+    // The declared aliases first: they are plain data, so `notre t l` is `notre threads list` before the guard, the manifest's
     // group choice or the parser reads a word. A generated verb's own letter arrives with the cached manifest, which is a
     // file read, not a boot.
     const bare = bareCommand(typed)
     const knownBare = bare?.length === 1 && visibleCommands.some(entry => entry.path === bare[0])
-    // No command word (bare `mao`, `mao -c`) or an interactive one (`mao tui --color none`): nothing the manifest holds
+    // No command word (bare `notre`, `notre -c`) or an interactive one (`notre tui --color none`): nothing the manifest holds
     // changes what opens, and the flags after the word are that command's own.
     const typedWords = typedCommandWords(typed)
     const opensInteractive =
@@ -1559,7 +1561,7 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
       for (const refused of invocation.refused)
         yield* Effect.flatMap(Output, out =>
           out.status(
-            `warning: the alias "${refused.key}" is ignored: ${refused.reason}. Fix it with \`mao config unset cli.aliases\`, or set the table again without it: \`mao config set cli.aliases '{"s":"status"}'\`.`,
+            `warning: the alias "${refused.key}" is ignored: ${refused.reason}. Fix it with \`notre config unset cli.aliases\`, or set the table again without it: \`notre config set cli.aliases '{"s":"status"}'\`.`,
           ),
         )
       // The cache was cold or stale above; the boot (when it happened) built the current table, so judge the words again.
@@ -1567,7 +1569,7 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
       // grade a typo (`goals lis` → `goals list`) but its silence cannot condemn a word, and the parser builds its tree from
       // that same snapshot: so a word the snapshot plans is answered by that tree instead of refused, and one it does not
       // plan is refused as before. Refusing the planned ones made every generated group's help fail in a directory no
-      // command had run in yet: `mao goals --help` answered `unknown command "goals"` with exit 2 while `mao --help` named
+      // command had run in yet: `notre goals --help` answered `unknown command "goals"` with exit 2 while `notre --help` named
       // the group (QA 2026-11-29, 29 groups).
       const fromSnapshot = cached.manifest?.fromSnapshot === true && !needsCurrent(args)
       const plannedRoots = new Set(generated.commands.map(command => command.path[0] ?? ''))
@@ -1586,12 +1588,12 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
       const paths = [...handWrittenPaths, ...generatedPathsOf(generated)]
       const unknownBelowACommand = words !== undefined && words.length > 1 && isKnownCommand([words[0] ?? ''], paths) && !isKnownCommand(words, paths)
       const runArgs = unknownBelowACommand ? args.filter(arg => arg !== '--help' && arg !== '-h') : args
-      // Every argument a flag (bare `mao`, `mao -c`): build the root command and its flags alone, not the 30 ms whole tree.
-      // A flag's value may be a command word's place (`mao --verbose threads list`), so any bare word keeps the whole tree.
+      // Every argument a flag (bare `notre`, `notre -c`): build the root command and its flags alone, not the 30 ms whole tree.
+      // A flag's value may be a command word's place (`notre --verbose threads list`), so any bare word keeps the whole tree.
       const noCommandWord =
         args.length > 0 ? args.every(arg => arg.startsWith('-')) && !args.some(arg => arg === '--help' || arg === '-h' || arg === '--version') : true
       const only = noCommandWord ? rootCommandOnly : rootWord(args, generated)
-      // `mao --help` prints the everyday commands and names the groups; a group's own help is that group's. Nothing here
+      // `notre --help` prints the everyday commands and names the groups; a group's own help is that group's. Nothing here
       // boots: the generated plan is the cached manifest.
       const request = helpTiers.request(runArgs)
       if (request?.kind === 'everyday')
@@ -1631,20 +1633,20 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
       const printHelp = (path: ReadonlyArray<string>) => Command.runWith(command, { version: versionLabel })([...path, '--help']).pipe(Effect.ignore)
       return yield* Command.runWith(command, { version: versionLabel })(runArgs).pipe(
         Effect.catchIf(CliError.isCliError, error => {
-          if (error._tag !== 'ShowHelp') return Effect.fail(cliErrors.failure(error.message, 'Run `mao --help`.', 'invalid_value'))
+          if (error._tag !== 'ShowHelp') return Effect.fail(cliErrors.failure(error.message, 'Run `notre --help`.', 'invalid_value'))
           if (error.errors.length === 0) return Effect.void
           // A parse error is a `missing_required` failure like the handlers' own, so the one branch below prints its help.
           return Effect.flatMap(fromParseError(error), Effect.fail)
         }),
-        // Generated handlers report missing input themselves (`mao context needs <thread-id>`): same help, same exit code.
+        // Generated handlers report missing input themselves (`notre context needs <thread-id>`): same help, same exit code.
         // A missing argument the parser caught arrives here as the same failure, so the help is printed in one place only.
         Effect.catchIf(
           (error): error is CliFailure => error._tag === 'CliFailure' && error.code === 'missing_required',
           error => {
             const bare = bareCommand(args)
             if (bare === undefined) return Effect.fail(error)
-            const usage = `mao ${bare.join(' ')}`
-            // A group with a `list` verb runs it when called bare, so `mao handoff` reports `mao handoff list needs …`.
+            const usage = `notre ${bare.join(' ')}`
+            // A group with a `list` verb runs it when called bare, so `notre handoff` reports `notre handoff list needs …`.
             const missingArgument = error.message.startsWith(`${usage} needs `) || error.message.startsWith(`${usage} list needs `)
             return missingArgument ? Effect.ignore(printHelp(bare)).pipe(Effect.andThen(Effect.fail(error))) : Effect.fail(error)
           },
@@ -1661,14 +1663,14 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
     // A WARN a plugin or the boot logs reaches a person as one CLI line, its stack only under --verbose (`log-line.ts`).
     Effect.provideService(Logger.CurrentLoggers, new Set([cliLogger({ verbose: settings.verbose }), Logger.tracerLogger])),
     Effect.provideService(CliSettings, settings),
-    // The build's own version, for a contributed command that names a release asset (`mao assist`'s one-liner).
+    // The build's own version, for a contributed command that names a release asset (`notre assist`'s one-liner).
     Effect.provideService(CliVersion, version),
   )
   const profile = leading.profile
   return Effect.gen(function* () {
     if (profile === '')
       return yield* Effect.fail(
-        cliErrors.failure('--profile needs a name', 'Run `mao profiles list` to see them: `mao --profile <name> <command>`.', 'invalid_value'),
+        cliErrors.failure('--profile needs a name', 'Run `notre profiles list` to see them: `notre --profile <name> <command>`.', 'invalid_value'),
       )
     const current = yield* ConfigProvider.ConfigProvider
     const fromEnv: Record<string, string> = {}

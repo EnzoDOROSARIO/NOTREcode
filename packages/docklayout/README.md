@@ -1,8 +1,8 @@
 # @maocode/docklayout
 
-Named `@maocode/workbench`, then `@maocode/layout` until 2026-11-25 (operations `workbench.*` → `layout.*` → `docklayout.*`, built-in id → `docklayout`, `mao workbench …` → `mao docklayout …`). Layouts and presets saved under `@maocode/layout` (tables `layout_*`) are copied into `docklayout_*` by migration `002-docklayout-from-layout`; the older `workbench_*` tables are not read.
+Named `@maocode/workbench`, then `@maocode/layout` until 2026-11-25 (operations `workbench.*` → `layout.*` → `docklayout.*`, built-in id → `docklayout`, `notre workbench …` → `notre docklayout …`). Layouts and presets saved under `@maocode/layout` (tables `layout_*`) are copied into `docklayout_*` by migration `002-docklayout-from-layout`; the older `workbench_*` tables are not read.
 
-A dockable layout for the web shell: any panel can be split, moved, resized, tabbed, floated or maximized; any panel kind can be opened many times, each instance with its own state; plugins contribute panel kinds and items in named slots as data, loaded only when shown. The layout is pure data with pure operations; the UI is an Effect UI part a shell root composes (Model, update, subscriptions, view); layouts and presets are kernel operations, so every channel (web, `mao`, MCP, agents, palette) reads and writes the same thing.
+A dockable layout for the web shell: any panel can be split, moved, resized, tabbed, floated or maximized; any panel kind can be opened many times, each instance with its own state; plugins contribute panel kinds and items in named slots as data, loaded only when shown. The layout is pure data with pure operations; the UI is an Effect UI part a shell root composes (Model, update, subscriptions, view); layouts and presets are kernel operations, so every channel (web, `notre`, MCP, agents, palette) reads and writes the same thing.
 
 ## Entry points
 
@@ -62,7 +62,7 @@ Where the code comes from (`UiSource`, decision in [plans/09-decisions.md](../..
 
 1. `Builtin { id }`: first-party views bundled with the shell, resolved from its own lazy imports.
 2. `Module { path }`: a trusted plugin's prebuilt ES module under its folder's `ui/`. The page reads it with `ui.module` (the kernel channel, so it works over the relay and needs no static file route) and imports it from a `data:` URL; its default export receives the plugin UI API and answers `{ component, events }` drawn with the page's Effect UI namespaces. A default export that throws or answers anything else is refused when it loads, naming the plugin and the module, with the module's error as the cause ([docs/guide/plugin-author.md §4b](../../docs/guide/plugin-author.md#4b-user-interface-panels-and-slots)).
-3. `Frame { path }`: an isolated plugin's HTML page in `<iframe sandbox="allow-scripts">` (opaque origin: no cookies, storage or DOM of the page). It talks only through `postMessage` (`mao.invoke` → `mao.result`, `mao.init` with its input, `mao.ask` → `mao.answer` for a question in the page dialog, asked in the frame's plugin name); the page refuses an operation outside the plugin's grants before any network, and the kernel checks exposure as for any client.
+3. `Frame { path }`: an isolated plugin's HTML page in `<iframe sandbox="allow-scripts">` (opaque origin: no cookies, storage or DOM of the page). It talks only through `postMessage` (`notre.invoke` → `notre.result`, `notre.init` with its input, `notre.ask` → `notre.answer` for a question in the page dialog, asked in the frame's plugin name); the page refuses an operation outside the plugin's grants before any network, and the kernel checks exposure as for any client.
 
 ### Rendering (`src/ui/view.ts`, `src/ui/update.ts`)
 
@@ -95,18 +95,18 @@ Where the code comes from (`UiSource`, decision in [plans/09-decisions.md](../..
 
 ### Persistence (`src/plugin.ts`)
 
-| Operation                   | Kind     | `mao`                                                                                               |
-| --------------------------- | -------- | --------------------------------------------------------------------------------------------------- |
-| `docklayout.get`            | query    | `mao docklayout get --device …`                                                                     |
-| `docklayout.set`            | mutation | `mao docklayout set`                                                                                |
-| `docklayout.reset`          | mutation | `mao docklayout reset` (confirm)                                                                    |
-| `docklayout.presets.list`   | query    | `mao docklayout presets list`                                                                       |
-| `docklayout.presets.get`    | query    | `mao docklayout presets get <name>`                                                                 |
-| `docklayout.presets.save`   | mutation | `mao docklayout presets save <name>` (no document: the layout a device saved last, or `--device`'s) |
-| `docklayout.presets.apply`  | mutation | `mao docklayout presets apply <name>` (the device that saved last, or `--device`)                   |
-| `docklayout.presets.remove` | mutation | `mao docklayout presets remove <name>` (confirm)                                                    |
-| `ui.contributions`          | query    | `mao ui contributions`                                                                              |
-| `ui.module`                 | query    | internal (serves plugin UI files to a page)                                                         |
+| Operation                   | Kind     | `notre`                                                                                               |
+| --------------------------- | -------- | ----------------------------------------------------------------------------------------------------- |
+| `docklayout.get`            | query    | `notre docklayout get --device …`                                                                     |
+| `docklayout.set`            | mutation | `notre docklayout set`                                                                                |
+| `docklayout.reset`          | mutation | `notre docklayout reset` (confirm)                                                                    |
+| `docklayout.presets.list`   | query    | `notre docklayout presets list`                                                                       |
+| `docklayout.presets.get`    | query    | `notre docklayout presets get <name>`                                                                 |
+| `docklayout.presets.save`   | mutation | `notre docklayout presets save <name>` (no document: the layout a device saved last, or `--device`'s) |
+| `docklayout.presets.apply`  | mutation | `notre docklayout presets apply <name>` (the device that saved last, or `--device`)                   |
+| `docklayout.presets.remove` | mutation | `notre docklayout presets remove <name>` (confirm)                                                    |
+| `ui.contributions`          | query    | `notre ui contributions`                                                                              |
+| `ui.module`                 | query    | internal (serves plugin UI files to a page)                                                           |
 
 Layouts are per device (the shell mints a device id per browser profile); presets are per user and shared by devices.
 
@@ -153,7 +153,7 @@ Layouts are per device (the shell mints a device id per browser profile); preset
 
 Browser, in the web shell (`apps/web/test/`): `phone-tabs.system.test.ts` (close from the switcher, 44 px targets, back to the panel shown before, every tab closes), `panel-single.system.test.ts` (a restored layout with two Usage panels closes one instead of crashing the page) and `zen.system.test.ts` (Ctrl+Alt+Z and the palette row on a desktop and a phone, the layout back on leaving). `NOTRECODE_SCREENSHOTS=1` writes their screenshots under `apps/web/artifacts`.
 
-CLI: `apps/cli/test/docklayout.test.ts` drives the generated `mao docklayout presets save|list|get|remove`, `mao docklayout get` and `mao ui contributions` against a scratch home (an invalid tree refused, `remove` refused without `--yes`); `NOTRECODE_SCREENSHOTS=1` records [apps/cli/artifacts/docklayout-presets.txt](../../apps/cli/artifacts/docklayout-presets.txt).
+CLI: `apps/cli/test/docklayout.test.ts` drives the generated `notre docklayout presets save|list|get|remove`, `notre docklayout get` and `notre ui contributions` against a scratch home (an invalid tree refused, `remove` refused without `--yes`); `NOTRECODE_SCREENSHOTS=1` records [apps/cli/artifacts/docklayout-presets.txt](../../apps/cli/artifacts/docklayout-presets.txt).
 
 ## Progress (2026-11-25, h-design)
 
@@ -162,7 +162,7 @@ CLI: `apps/cli/test/docklayout.test.ts` drives the generated `mao docklayout pre
 3. Plugins serve their own `ui/` with `serveUiFolder`; the runtime's built-in passes `uiRoots` for built-ins that ship UI (members), resolved from the package.
 4. The view: live tab titles (`panelTitle` view input), the strip's controls as SVG glyphs, close buttons on the selected or hovered tab, every registered kind in the group menu ("New …"), `slot.item` to draw one slot item, bodies keyed by panel id, tab keys ignore modified presses (Ctrl+Alt+Enter reached the tab's Enter), floating groups styled by their real attribute (`data-wb-floating`).
 5. `OpenedPanel.replace`: show another instance in the focused panel of the same kind (a sidebar pick retargets the thread tab; Ctrl/⌘+Enter or a middle click opens a new one). `Layouts.retargetPanel`.
-6. Frames: `mao.init` is also sent at mount and on `mao.ready` (a `srcdoc` page could load before the listener); calls go through the transport's `invokeById` (the Json stand-in contract was refused as drifted by a real server).
+6. Frames: `notre.init` is also sent at mount and on `notre.ready` (a `srcdoc` page could load before the listener); calls go through the transport's `invokeById` (the Json stand-in contract was refused as drifted by a real server).
 
 ## Progress (2026-11-25, h-design-2)
 
@@ -175,7 +175,7 @@ CLI: `apps/cli/test/docklayout.test.ts` drives the generated `mao docklayout pre
 1. Docks (above): `docks` in the layout (optional key, no version bump: v2 documents without it read as empty docks), `Dock` drop target, `toggleDock` / `resizeDock` / `mainGroups` / `docksOf` / `dockOf`, rail and dock list in the view, dock drops in `dom.ts`, Messages `ClickedRail`, `ToggledDock`, `PressedDockSplitter`, `NudgedDock`, group actions `toLeft` / `toRight` / `toMain`, keys `toggleLeft` / `toggleRight`, view inputs `railFoot` and `emptyMain`, `LayoutOptions.upgrade` (a shell docks its sidebar panels in a layout saved before docks).
 2. `PanelKind.instanceKey` may return `undefined`: that instance has no key and always opens a new panel (several New thread tabs, for h-design-3).
 3. `open` with `replace` activates the retargeted panel (a phone showing Usage switches to the thread the palette picked).
-4. Frames follow the page's chosen theme: `pageTheme()` reads `data-scheme` / `data-theme` on `<html>` and a `MutationObserver` sends `mao.theme` when the shell repaints (`mao.theme` now also carries `name`).
+4. Frames follow the page's chosen theme: `pageTheme()` reads `data-scheme` / `data-theme` on `<html>` and a `MutationObserver` sends `notre.theme` when the shell repaints (`notre.theme` now also carries `name`).
 5. Tests: `test/layout.test.ts` "docks" (7) and docks in the property test (it fails when `removeGroup` forgets the dock); `test/panels.test.ts` "docks" (4): rail click collapse, drag onto the rail and back, opening from a focused dock, dock resize and cancel. Browser proof in `apps/web/test/shell-docks.system.test.ts`.
 
 ## Open
@@ -184,7 +184,7 @@ CLI: `apps/cli/test/docklayout.test.ts` drives the generated `mao docklayout pre
 2. **Built-in**: `docklayout` is a runtime built-in (on by default, `packages/runtime/src/layout-builtin.ts`) and its operations are in the `@ui` exposure group; the web shell saves through `kernelStore` per device (WB4 closed). `docklayout.presets.remove` is on the CLI and the palette, not in the menu.
 3. **Grants for frames** come from the caller (`registerContributions({ grants })`), which the web shell builds from `plugins.list` (`PluginUi.grantTable`: `exposes` plus the cross-plugin `calls` a manifest declares under `capabilities.access.operations`). A frame that calls an operation its plugin neither serves nor declares is refused in the page. Module plugins run in the page with the page's authority (trusted plugins only).
 4. **`ui.module` roots**: in-process plugins call `serveUiFolder`; built-ins with UI are listed in `packages/runtime/src/layout-builtin.ts`. An installed plugin running isolated cannot contribute (its bridge refuses `contributeEach`), and the plugin host does not pass installed folders yet.
-5. **Frames get the tokens, not the primitives**: `mao.init` carries `theme: { scheme, tokens }` (every `--mao-*` variable as it resolves in the page) and `mao.theme` follows a scheme change (docs/guide/plugin-author.md §4.5); a frame still draws its own buttons and fields.
+5. **Frames get the tokens, not the primitives**: `notre.init` carries `theme: { scheme, tokens }` (every `--notre-*` variable as it resolves in the page) and `notre.theme` follows a scheme change (docs/guide/plugin-author.md §4.5); a frame still draws its own buttons and fields.
 6. **Popouts, fractal zoom, drag between two layouts** are not built (see the table).
 7. **Concurrent saves** from two tabs of one device are last-write-wins.
 8. **The phone's hardware Back button** does not close the shown panel or leave zen mode yet: closing is the switcher's X, zen leaves from its bar, Escape or Ctrl+Alt+Z. It needs history entries per panel (a popstate handler that also survives a reload), so it is a follow-up.

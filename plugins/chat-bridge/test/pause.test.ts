@@ -113,7 +113,7 @@ describe('pausing the bridge’s answers', () => {
           const both = yield* kernel.invoke(chatBridgePause, { thread: first, channel: 'channel-9' }).pipe(Effect.flip)
           assert.include(both.message, 'one of')
           const unknown = yield* kernel.invoke(chatBridgePause, { thread: 'nope' }).pipe(Effect.flip)
-          assert.include(unknown.hint, 'mao chat-bridge bindings')
+          assert.include(unknown.hint, 'notre chat-bridge bindings')
           const vague = yield* kernel.invoke(chatBridgePause, { for: 'a while' }).pipe(Effect.flip)
           assert.include(vague.hint, '30 minutes')
           const none = yield* kernel.invoke(chatBridgeResume, { thread: first })

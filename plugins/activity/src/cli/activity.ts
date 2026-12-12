@@ -7,10 +7,10 @@ import { Clock, Effect, Ref, Schema } from 'effect'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
- * `mao activity`: the one timeline `activity.list` merges, with `-f/--follow` adding the entries that appear after the
+ * `notre activity`: the one timeline `activity.list` merges, with `-f/--follow` adding the entries that appear after the
  * first page. Hand-written for the follow loop and the row: the flags are the operation's input, `--json` prints the
  * operation's output, and the text is the one presentation vocabulary (`@maocode/cli-plugin/presentation`) every other
- * command draws with, so a row reads the same here and beside `mao status`.
+ * command draws with, so a row reads the same here and beside `notre status`.
  *
  * The other channels render the declaration in `@maocode/activity/exposures`; it carries the ISO stamp, because a
  * template cannot look at the clock. A person reads an age instead, which is the one thing the CLI adds.
@@ -35,7 +35,7 @@ export const cursorOf = (entries: ReadonlyArray<ActivityEntry>): Cursor =>
   entries.reduce<Cursor>((cursor, entry) => (after(entry, cursor) ? { at: entry.at, id: entry.id } : cursor), { at: 0, id: '' })
 
 /**
- * `mao activity -f`: poll `call` and print only the entries newer than the last one printed. `call` and `emit` are
+ * `notre activity -f`: poll `call` and print only the entries newer than the last one printed. `call` and `emit` are
  * parameters, and their errors and requirements pass through, so a test drives the same loop with `TestClock` and a
  * scripted sequence of pages.
  */
@@ -102,7 +102,7 @@ export const rowLines = (options: {
 export const emptyLines = (): ReadonlyArray<string> =>
   presentation.emptyState({
     subject: 'No activity in this window.',
-    next: { command: 'mao activity --since 7d', why: 'or narrow it to the sources that matter with `mao activity --kinds run,plugin`' },
+    next: { command: 'notre activity --since 7d', why: 'or narrow it to the sources that matter with `notre activity --kinds run,plugin`' },
   })
 
 /** The lines beside the rows: an entry's detail and the kinds that could not be read, both diagnostics (stderr). */
@@ -167,8 +167,8 @@ const list = (options: {
   })
 
 /**
- * `mao activity`: one timeline of what happened recently, newest first, and with `-f` the entries that appear after the
- * first page. `replaces: ['activity.list']` in the manifest row keeps the generated `mao activity list` away: this is the
+ * `notre activity`: one timeline of what happened recently, newest first, and with `-f` the entries that appear after the
+ * first page. `replaces: ['activity.list']` in the manifest row keeps the generated `notre activity list` away: this is the
  * one timeline command, with the cursor the operation does not carry.
  */
 export const activityCommand = defineCliCommand({

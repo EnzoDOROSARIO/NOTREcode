@@ -38,7 +38,7 @@ const tmpSuffix = '.tmp-maocode'
 const retries = 10
 
 const unsetHint =
-  'Set `integration-queue.fleet.queue` and `integration-queue.fleet.ledger` to the fleet files’ absolute paths (Settings › Config, or `mao config set integration-queue.fleet.queue \'"/path/to/land-queue.txt"\'`).'
+  'Set `integration-queue.fleet.queue` and `integration-queue.fleet.ledger` to the fleet files’ absolute paths (Settings › Config, or `notre config set integration-queue.fleet.queue \'"/path/to/land-queue.txt"\'`).'
 
 const unset = () => new LandingQueueUnavailable({ message: 'the fleet landing queue is not configured', hint: unsetHint })
 
@@ -75,7 +75,7 @@ const acquireLock = (deps: LandingDeps, lock: string) => {
             ? Effect.fail(
                 new LandingQueueBusy({
                   message: `the queue lock ${lock} is held`,
-                  hint: 'The lead’s `qadd` or `land-runner` is popping or appending a line; retry in a moment (`mao landing queue` reads it without the lock).',
+                  hint: 'The lead’s `qadd` or `land-runner` is popping or appending a line; retry in a moment (`notre landing queue` reads it without the lock).',
                 }),
               )
             : Effect.sleep('100 millis').pipe(Effect.andThen(attempt(left - 1))),
@@ -125,7 +125,7 @@ const requireBookmark =
       new LandingNotFound({
         bookmark: want,
         message: `${want} is not in the fleet landing queue`,
-        hint: 'Run `mao landing queue` to see the lines it holds; enqueue with `mao landing enqueue <id12> <bookmark>`.',
+        hint: 'Run `notre landing queue` to see the lines it holds; enqueue with `notre landing enqueue <id12> <bookmark>`.',
       })
     if (!lines.some(line => line.bookmark === bookmark)) return missing(bookmark)
     if (before !== undefined && !lines.some(line => line.bookmark === before)) return missing(before)

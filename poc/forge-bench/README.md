@@ -1,6 +1,6 @@
-# forge-bench — startup measurement for `mao forge` candidates
+# forge-bench — startup measurement for `notre forge` candidates
 
-Measurement tools, not product code. They answer: where does a cold `mao` spend time and memory, and what does each forge
+Measurement tools, not product code. They answer: where does a cold `notre` spend time and memory, and what does each forge
 technique change, on named hardware with paired, interleaved runs.
 
 ## Tools
@@ -21,7 +21,7 @@ spans around each plugin setup in `packages/kernel/src/kernel.ts`; `FORGE_SPANS=
 
 Linux box: AMD Ryzen 7 3800X (8C/16T), 32 GB (15 GB visible to WSL2), kernel 6.18.58 WSL2, Node v24.22.3, Bun 1.4.2,
 source `f94cdaac5fa6`. `node apps/cli/build.ts --no-binaries --no-web` (2.64 s), then `bun build --compile --minify
---bytecode --format=esm` of `dist/mao.mjs` (the shipped default artifact). Scratch `NOTRECODE_HOME` per variant (the
+--bytecode --format=esm` of `dist/notre.mjs` (the shipped default artifact). Scratch `NOTRECODE_HOME` per variant (the
 per-project command manifest is keyed on the bundle's own path, so variants sharing a home rebuild it on every switch),
 one seeded thread, `NOTRECODE_SCRIPTED_MODEL` for the turn, `secret:BENCH_TOKEN` for `serve`. `taskset -c 4-7`, 15 runs
 (turn 10, serve 6), 3 warm-ups (serve 1), 3 s settle. Load average 0.5–4 (other users' idle agents).

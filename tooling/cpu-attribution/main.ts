@@ -6,8 +6,8 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { attribute, type Attribution, CpuProfile } from './attribute.ts'
 
 /**
- * `node tooling/cpu-attribution/main.ts [--profile <file>] [--top N] [--json] [-- <mao args>]`: exclusive CPU time per
- * owner and source line for one `mao` command, run from source with `--cpu-prof`.
+ * `node tooling/cpu-attribution/main.ts [--profile <file>] [--top N] [--json] [-- <notre args>]`: exclusive CPU time per
+ * owner and source line for one `notre` command, run from source with `--cpu-prof`.
  *
  * The profile is V8's own `.cpuprofile`, decoded once with a Schema so a file that is not one fails by name instead of
  * by `undefined` deep in a reduction. Nothing here measures wall time: a sample that found the process idle is idle
@@ -15,16 +15,16 @@ import { attribute, type Attribution, CpuProfile } from './attribute.ts'
  */
 
 const usage = [
-  'node tooling/cpu-attribution/main.ts [--profile <file>] [--top N] [--json] [-- <mao args>]',
+  'node tooling/cpu-attribution/main.ts [--profile <file>] [--top N] [--json] [-- <notre args>]',
   '',
-  'Profile one `mao` command from source and report the packages and source lines that cost its CPU, by self time.',
+  'Profile one `notre` command from source and report the packages and source lines that cost its CPU, by self time.',
   'Without --profile it runs `apps/cli/src/main.ts` with `--cpu-prof` on a scratch NOTRECODE_HOME, so neither this home',
   'nor a running server is touched.',
   '',
   '--profile <file>  attribute an existing .cpuprofile instead of profiling a command',
   '--top N           how many frames to list (default: 15)',
   '--json            print the attribution as JSON instead of a table',
-  '-- <mao args>     the command to profile, exactly as typed after `mao`, e.g. `-- threads list`',
+  '-- <notre args>     the command to profile, exactly as typed after `notre`, e.g. `-- threads list`',
   '--help            print this',
 ].join('\n')
 
@@ -53,7 +53,7 @@ interface Options {
 
 const positive = (value: string | undefined) => (value !== undefined && /^[1-9]\d*$/u.test(value) ? Number(value) : undefined)
 
-/** `--profile <file>`, `--top N`, `--json`, `-- <mao args>`; anything else is a usage error, never a silent default. */
+/** `--profile <file>`, `--top N`, `--json`, `-- <notre args>`; anything else is a usage error, never a silent default. */
 const options = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const parsed: Options = {
@@ -98,7 +98,7 @@ const unknown = (arg: string) =>
   })
 
 /**
- * One source-mode `mao` run under `--cpu-prof`, on a scratch home: the child writes its profile into a second temporary
+ * One source-mode `notre` run under `--cpu-prof`, on a scratch home: the child writes its profile into a second temporary
  * directory this scope removes, and the run is described by the command a person typed.
  */
 const profileRun = (input: { readonly root: string; readonly command: ReadonlyArray<string> }) =>
@@ -132,8 +132,8 @@ const profileRun = (input: { readonly root: string; readonly command: ReadonlyAr
       }
       // The profile is read inside the scope: the directory it lives in is gone once this returns.
       const text = yield* fs.readFileString(path.join(directory, only))
-      if (code !== 0) yield* Console.error(`cpu-attribution: \`mao ${input.command.join(' ')}\` exited ${String(code)}; its profile may be incomplete.`)
-      return { text, label: ['mao', ...input.command].join(' ') }
+      if (code !== 0) yield* Console.error(`cpu-attribution: \`notre ${input.command.join(' ')}\` exited ${String(code)}; its profile may be incomplete.`)
+      return { text, label: ['notre', ...input.command].join(' ') }
     }),
   )
 

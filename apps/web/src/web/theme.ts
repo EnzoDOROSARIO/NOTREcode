@@ -3,9 +3,9 @@ import { Option, Schema } from 'effect'
 /**
  * The page's theme: a scheme (`system`, `light`, `dark`), a theme by id (a built-in one of the maocode preset, or one a
  * plugin contributes: `ui.contributions` `Theme`), and whether its decoration may move. It is painted as two attributes
- * on `<html>` the preset's conditions read (`data-scheme`, `data-theme`), so every `--mao-*` variable and every class
- * follows at once; a contributed theme adds its own `--mao-color-*` rules for the same attributes
- * (`@maocode/design/theme`). Plugin frames get the new tokens through `mao.theme` (`@maocode/docklayout/sources`). The
+ * on `<html>` the preset's conditions read (`data-scheme`, `data-theme`), so every `--notre-*` variable and every class
+ * follows at once; a contributed theme adds its own `--notre-color-*` rules for the same attributes
+ * (`@maocode/design/theme`). Plugin frames get the new tokens through `notre.theme` (`@maocode/docklayout/sources`). The
  * installation's choice is `web.theme`; the last one painted, and a contributed theme's rules, are kept in
  * `localStorage` so the next load paints them before the first frame.
  */
@@ -33,7 +33,7 @@ const isBuiltIn = (name: string) => themeNames.some(builtIn => builtIn === name)
 const storageKey = 'maocode.theme'
 /** A contributed theme's rules, as painted last (`theme-painter.ts` writes them). */
 const cssKey = 'maocode.theme.css'
-const styleId = 'mao-theme-contributed'
+const styleId = 'notre-theme-contributed'
 const darkQuery = '(prefers-color-scheme: dark)'
 
 const defaultTheme: WebTheme = { mode: 'system', name: 'default' }
@@ -78,7 +78,7 @@ const paintScheme = (scheme: 'light' | 'dark'): void => {
   if (root === undefined) return
   root.dataset['scheme'] = scheme
   root.style.colorScheme = scheme
-  const surface = getComputedStyle(root).getPropertyValue('--mao-color-bg-sidebar').trim()
+  const surface = getComputedStyle(root).getPropertyValue('--notre-color-bg-sidebar').trim()
   if (surface !== '') for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.setAttribute('content', surface)
 }
 

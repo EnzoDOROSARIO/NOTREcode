@@ -12,7 +12,7 @@ import { runCliIn, scratch, type Scratch } from './harness.ts'
 
 /**
  * Chunk C: the CLI's remote calls say who they are. The server's opt-in registry (chunk A) is what records it, so each
- * case runs a real transport app — the same `serve` `mao serve` runs — with a registry on, and drives it through the
+ * case runs a real transport app — the same `serve` `notre serve` runs — with a registry on, and drives it through the
  * CLI's own remote path (`withCaller`, the caller every `--remote-url` command uses).
  */
 
@@ -41,7 +41,7 @@ const served = Effect.gen(function* () {
   return { registry, url: server.url }
 })
 
-/** `<home>/config.json` with the one token the CLI resolves and sends, as `mao serve` would read it. */
+/** `<home>/config.json` with the one token the CLI resolves and sends, as `notre serve` would read it. */
 const configured = (dirs: Scratch) =>
   dirs.writeFile(`${dirs.home}/config.json`, JSON.stringify({ server: { tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }] } }))
 
@@ -87,7 +87,7 @@ describe('the CLI names itself to a remote server', () => {
         const host = Option.getOrThrow(yield* machineName)
         const buffered = yield* bufferedOutput
         const environment = Layer.mergeAll(FetchHttpClient.layer, buffered.layer, cliEnvironment({ dirs, env: { USER: 'ada', OSTYPE: 'darwin24' } }))
-        const expected = { kind: 'cli', name: 'mao', version, user: 'ada', host, platform: 'darwin24' } as const
+        const expected = { kind: 'cli', name: 'notre', version, user: 'ada', host, platform: 'darwin24' } as const
 
         // HTTP: one `POST /invoke/<id>` per unary call.
         const called = yield* withCaller({ _tag: 'Remote', url: server.url }, { capabilities: [] }, caller => caller.invoke(whoami, {})).pipe(
@@ -132,7 +132,7 @@ describe('the CLI names itself to a remote server', () => {
         )
         assert.strictEqual(called, 'hello')
         const record = server.registry.snapshot().find(session => session.transport === 'http')
-        assert.deepStrictEqual(record?.client, { kind: 'cli', name: 'mao', version })
+        assert.deepStrictEqual(record?.client, { kind: 'cli', name: 'notre', version })
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // One runtime boot (a scratch home) and one HTTP call.
     60_000,

@@ -61,7 +61,7 @@ describe('budgets and external agent turns', () => {
           assert.strictEqual(refused._tag, 'OperationDenied')
           const reason = refused._tag === 'OperationDenied' ? refused.reason : ''
           assert.include(reason, 'budget installation-calls (installation): 0 calls of 0 calls spent in this day')
-          assert.include(reason, 'mao budgets override installation-calls')
+          assert.include(reason, 'notre budgets override installation-calls')
 
           // The CLI never started, so its marker is absent and the thread carries no turn at all.
           assert.isFalse(yield* fileSystem.exists(marker), 'the refused turn started no CLI process')

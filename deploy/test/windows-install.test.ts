@@ -103,7 +103,7 @@ const detailOf = (steps: ReadonlyArray<readonly [string, string]>, name: string)
 
 const namesOf = (steps: ReadonlyArray<readonly [string, string]>) => steps.map(([name]) => name)
 
-/** The steps every run prints, in order: what a machine needs before `mao` answers inside WSL. */
+/** The steps every run prints, in order: what a machine needs before `notre` answers inside WSL. */
 const fullPlan = [
   'windows-build',
   'elevation',

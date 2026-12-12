@@ -136,7 +136,7 @@ export class ScanNow extends Command.Service<ScanNow>()('watchtower-island/ScanN
   )
 }
 
-/** The gaps of one feature map: the report's own selection, so the panel and `mao watchtower report` never disagree. */
+/** The gaps of one feature map: the report's own selection, so the panel and `notre watchtower report` never disagree. */
 const gapsOf = (map: FeatureMap): ReadonlyArray<GapRow> =>
   Comparison.theyHaveWeDont(map)
     .slice(0, gapLimit)

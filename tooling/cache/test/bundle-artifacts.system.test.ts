@@ -178,7 +178,7 @@ const scratch = (prefix: string) =>
   })
 
 const webFiles = {
-  'index.html': '<!doctype html><title>mao</title>',
+  'index.html': '<!doctype html><title>notre</title>',
   'assets/app-9f2c.js': 'export const a = 1',
   'chunks/empty.js': '',
 }

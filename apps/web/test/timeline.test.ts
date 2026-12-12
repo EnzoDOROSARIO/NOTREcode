@@ -472,7 +472,7 @@ describe('timeline model changes', () => {
     assert.deepStrictEqual(
       rows(input({ messages })).flatMap(item => (item._tag === 'Notice' ? [item.text] : [])),
       [
-        'No output from cachyos for 1m: its CLI may be waiting on something, or the link to cachyos stalled. Check the worker with `mao fleet workers`, or stop the turn.',
+        'No output from cachyos for 1m: its CLI may be waiting on something, or the link to cachyos stalled. Check the worker with `notre fleet workers`, or stop the turn.',
       ],
     )
   })

@@ -1,6 +1,6 @@
 # cpu-attribution
 
-Which packages and source lines a `mao` command's CPU time goes to — by **self** time, not the inclusive stack a
+Which packages and source lines a `notre` command's CPU time goes to — by **self** time, not the inclusive stack a
 profile also carries.
 
 `bench/tti/README.md` could only quote frames that appeared in a sampled stack, which says a function was on the stack,
@@ -15,7 +15,7 @@ with a Schema and turns it into three tables: sampled total, self time per owner
   its own and `share` divides by busy time, so a command that waited on I/O is not scored as if it were fast.
 - **Source mode only.** The run is `apps/cli/src/main.ts` under Node, one process, no build step: TypeScript stripping,
   module loading and startup all appear in the profile. A bundle or a sourcemap is not attributed here, so a line in the
-  report is a source line of this checkout, not of `mao.mjs`. Attribute a bundle by passing `--profile <file>` for a
+  report is a source line of this checkout, not of `notre.mjs`. Attribute a bundle by passing `--profile <file>` for a
   profile you produced yourself.
 
 Owner buckets: a workspace directory (`packages/<name>`, `plugins/<name>`, `apps/<name>`, `tooling/<name>`), a

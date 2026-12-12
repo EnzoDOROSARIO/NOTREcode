@@ -1,4 +1,4 @@
-$ mao tailscale machines
+$ notre tailscale machines
 MACHINE  OS       ADDRESS     LAST SEEN
 box-b    linux    100.64.0.2
 box-c    windows  100.64.0.3

@@ -10,7 +10,7 @@ as the ones you write.
 
 ## Install
 
-macOS or Linux. The installer checks the release's `SHA256SUMS`, puts `mao` in `~/.local/bin`, never uses sudo and never
+macOS or Linux. The installer checks the release's `SHA256SUMS`, puts `notre` in `~/.local/bin`, never uses sudo and never
 edits your shell profile.
 
 ```sh
@@ -22,9 +22,9 @@ Windows: [docs/start/windows.md](docs/start/windows.md).
 ## First run
 
 ```sh
-mao setup      # guided: trust the project, connect an account, pick a model
-mao serve      # the web UI and the server your other devices connect to
-mao --help     # everyday commands; `mao --help --all` lists every one
+notre setup      # guided: trust the project, connect an account, pick a model
+notre serve      # the web UI and the server your other devices connect to
+notre --help     # everyday commands; `notre --help --all` lists every one
 ```
 
 Pass `--help` to a command group to see its commands. An unknown command gets a suggestion. The
@@ -55,7 +55,7 @@ Pass `--help` to a command group to see its commands. An unknown command gets a 
 ## Everything is a plugin, and reloads live
 
 1. **One declaration, every channel.** A plugin declares an operation once and gets an agent tool, an MCP tool on the
-   built-in MCP server, a `mao` command with flags and completion, and a web palette action. `mao ops list` shows the
+   built-in MCP server, a `notre` command with flags and completion, and a web palette action. `notre ops list` shows the
    registry.
 2. **Hot reload without downtime.** Saving a server plugin builds the next generation, swaps it in, then drains the
    old one. Work already running keeps the behavior it started with. Web plugins reload too, keeping UI state and
@@ -69,8 +69,8 @@ Pass `--help` to a command group to see its commands. An unknown command gets a 
 ## Discover plugins
 
 Discover is the in-app store: search, filters by area, a page per plugin with its features and screenshots, and a
-switch to turn it on. `mao plugins add` installs from a folder, git, a tarball, npm or a Claude Code plugin
-marketplace; `mao plugins publish` checks a plugin is ready to share on GitHub.
+switch to turn it on. `notre plugins add` installs from a folder, git, a tarball, npm or a Claude Code plugin
+marketplace; `notre plugins publish` checks a plugin is ready to share on GitHub.
 
 Not built yet: adding your own registry sources next to the built-in catalog (decided, not started), and installs from
 remote marketplaces are not tested end to end.
@@ -85,7 +85,7 @@ remote marketplaces are not tested end to end.
    memory and every process with the maocode owner that started it, for this machine and paired ones), Usage,
    Traces, Files, Review, Terminal and more.
 3. **Themes.** Light, dark, high contrast and animated themes, which move only while your system allows motion.
-4. **WebMCP.** An agent drives an open page through the same typed commands a click sends (`mao page call`, the agent
+4. **WebMCP.** An agent drives an open page through the same typed commands a click sends (`notre page call`, the agent
    tool or the MCP tool), and can ask the person to point at an element. A tab pairs after a person presses Pair
    WebMCP; only the owner's own loopback tab pairs itself. Reading the page is off unless you turn it on.
 
@@ -114,9 +114,9 @@ remote marketplaces are not tested end to end.
 ## Light, and runs where you are
 
 1. **Light.** One embedded SQLite database and no services to run. On an Apple M1 Pro the compiled binary starts in
-   about 36 ms, an idle session uses about 62 MB and `mao serve` idles at about 77 MB
+   about 36 ms, an idle session uses about 62 MB and `notre serve` idles at about 77 MB
    ([budgets and measurements](plans/03-harness.md#performance-budgets)).
-2. **Laptop or VPS.** `mao serve install --now` installs a systemd user service on Linux or a launchd agent on macOS,
+2. **Laptop or VPS.** `notre serve install --now` installs a systemd user service on Linux or a launchd agent on macOS,
    without root. A thread can move from a laptop to a VPS and keep its identity.
 3. **Phone.** Pair a phone by scanning a QR code; it connects through an end-to-end encrypted relay, so the server
    needs no public address. The whole web UI works at 390 px.

@@ -101,8 +101,8 @@ interface Ran {
   readonly code: number
 }
 
-/** One `mao` process on the scratch home, exactly as a person or a script runs it: its stdout, stderr and exit code. */
-const mao = (dirs: Dirs, args: ReadonlyArray<string>, extra: Record<string, string> = {}) =>
+/** One `notre` process on the scratch home, exactly as a person or a script runs it: its stdout, stderr and exit code. */
+const notre = (dirs: Dirs, args: ReadonlyArray<string>, extra: Record<string, string> = {}) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const entry = yield* path.fromFileUrl(cli)
@@ -127,7 +127,7 @@ const mao = (dirs: Dirs, args: ReadonlyArray<string>, extra: Record<string, stri
   })
 
 /** A command that must succeed: its stderr is the failure a broken boot or a refused operation prints. */
-const ok = (ran: Ran) => (ran.code === 0 ? Effect.succeed(ran) : Effect.die(new Error(`mao exited ${String(ran.code)}:\n${ran.stderr}${ran.stdout}`)))
+const ok = (ran: Ran) => (ran.code === 0 ? Effect.succeed(ran) : Effect.die(new Error(`notre exited ${String(ran.code)}:\n${ran.stderr}${ran.stdout}`)))
 
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -160,11 +160,13 @@ describe('a reference task on the real CLI', () => {
         const scripted = { NOTRECODE_SCRIPTED_MODEL: dirs.script }
 
         // The note is a saved reference attached to the thread the turn runs on; nothing in the prompt below names its path.
-        yield* ok(yield* mao(home, ['plugins', 'enable', 'references', '--json']))
-        yield* ok(yield* mao(home, ['references', 'save', 'api-note', path.join(dirs.project, 'reference'), '--description', 'the partner API note', '--json']))
-        const thread = yield* json(Thread)((yield* ok(yield* mao(home, ['threads', 'new', 'obey the API note', '--json']))).stdout)
-        yield* ok(yield* mao(home, ['references', 'attach', 'api-note', '--thread', thread.id, '--json']))
-        const listed = yield* json(ReferenceList)((yield* ok(yield* mao(home, ['references', 'list', '--thread', thread.id, '--json']))).stdout)
+        yield* ok(yield* notre(home, ['plugins', 'enable', 'references', '--json']))
+        yield* ok(
+          yield* notre(home, ['references', 'save', 'api-note', path.join(dirs.project, 'reference'), '--description', 'the partner API note', '--json']),
+        )
+        const thread = yield* json(Thread)((yield* ok(yield* notre(home, ['threads', 'new', 'obey the API note', '--json']))).stdout)
+        yield* ok(yield* notre(home, ['references', 'attach', 'api-note', '--thread', thread.id, '--json']))
+        const listed = yield* json(ReferenceList)((yield* ok(yield* notre(home, ['references', 'list', '--thread', thread.id, '--json']))).stdout)
         assert.deepStrictEqual(listed.attached, ['api-note'], 'the note is attached to the thread the turn runs on')
         const reference = listed.references[0]
         if (reference === undefined) return yield* Effect.die(new Error('references.list returned no saved reference'))
@@ -173,14 +175,14 @@ describe('a reference task on the real CLI', () => {
 
         // The attachment seam, before the turn: the prompt carries the note's absolute path and never the note's text.
         const context = yield* json(Context)(
-          (yield* ok(yield* mao(home, ['ops', 'run', 'agent.context', JSON.stringify({ threadId: thread.id }), '--json']))).stdout,
+          (yield* ok(yield* notre(home, ['ops', 'run', 'agent.context', JSON.stringify({ threadId: thread.id }), '--json']))).stdout,
         )
         assert.include(context.instructions, `maocode:references/${thread.id}`, 'the reference document is in the thread’s instructions')
         assert.include(context.system, `- api-note: ${reference.path} — the partner API note`, 'the agent finds the note by the path it was attached with')
         assert.notInclude(context.system, 'retry_count', 'the prompt names where to read, not what the note says')
 
         const ran = yield* ok(
-          yield* mao(
+          yield* notre(
             home,
             ['-p', '-r', thread.id, 'Follow the attached API note when writing request bodies.', '--yes', '--output-format', 'stream-json'],
             scripted,
@@ -215,7 +217,7 @@ describe('a reference task on the real CLI', () => {
         )
 
         // The plan, as a person reads it on the thread.
-        const plan = yield* json(Plan)((yield* ok(yield* mao(home, ['todos', 'get', '--thread', thread.id, '--json']))).stdout)
+        const plan = yield* json(Plan)((yield* ok(yield* notre(home, ['todos', 'get', '--thread', thread.id, '--json']))).stdout)
         assert.strictEqual(plan.writes, 2, 'two writes: the plan opened and closed')
         assert.strictEqual(plan.label, '2 of 2 done')
         assert.deepStrictEqual(

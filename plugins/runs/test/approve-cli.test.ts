@@ -7,7 +7,7 @@ import { awaitApproval, runKind, runsGet, runsStart } from '../src/index.ts'
 import { platform, restart, scratch } from './fixtures.ts'
 
 /**
- * Multiplayer M6 on the CLI: `mao runs approve` shows the call (tool, agent, directory) before it asks, and its approve
+ * Multiplayer M6 on the CLI: `notre runs approve` shows the call (tool, agent, directory) before it asks, and its approve
  * carries the digest of what it showed, like the web card's.
  */
 
@@ -62,7 +62,7 @@ const approveWith = (options: {
     const push = (text: string) => Ref.update(lines, all => [...all, text])
     const out: OutputShape = { write: push, line: (text = '') => push(text), status: (text = '') => push(`! ${text}`), diagnostic: text => push(`! ${text}`) }
     const exit = yield* runsApproveCommand
-      .run({ args: { id: 'bound' }, flags: options.flags ?? {}, usage: 'mao runs approve', prepared: undefined })
+      .run({ args: { id: 'bound' }, flags: options.flags ?? {}, usage: 'notre runs approve', prepared: undefined })
       .pipe(
         Effect.provideService(Caller, recordingCaller(options.kernel, sent)),
         Effect.provideService(Output, out),
@@ -75,7 +75,7 @@ const approveWith = (options: {
     return { exit, sent: yield* Ref.get(sent), text: (yield* Ref.get(lines)).join('\n') }
   })
 
-describe('mao runs approve', () => {
+describe('notre runs approve', () => {
   it.effect('shows the call, the agent and its directory before asking, and binds the approve to it', () =>
     Effect.gen(function* () {
       const { db } = yield* scratch

@@ -10,7 +10,7 @@ import { ReleaseSwap } from '../src/lkg/swap.ts'
 import { verifyReleaseSums } from '../src/release-key.ts'
 
 /**
- * `mao upgrade` on a released binary trusted `SHA256SUMS` alone, and a checksum published beside the bytes proves only
+ * `notre upgrade` on a released binary trusted `SHA256SUMS` alone, and a checksum published beside the bytes proves only
  * that the two agree: whoever can publish can publish both. The release now carries `SHA256SUMS.sig`, an Ed25519
  * signature over the exact bytes of `SHA256SUMS`, signed by the release workflow's key whose public half is a constant in
  * the CLI. A local release fixture (the GitHub releases shape, over loopback) signed by a key this test injects stands in
@@ -28,7 +28,7 @@ const hostAsset = Option.getOrThrowWith(
 )
 
 /** A shell script standing in for a release binary: it prints the version it was built for, so the boot check is real. */
-const stub = (version: string) => `#!/bin/sh\nprintf 'mao ${version}\\n'\n`
+const stub = (version: string) => `#!/bin/sh\nprintf 'notre ${version}\\n'\n`
 
 const encode = (text: string) => new TextEncoder().encode(text)
 
@@ -75,13 +75,13 @@ const releaseServer = (options: { readonly sums: string; readonly signature?: st
           if (url.endsWith('/releases')) return HttpServerResponse.text(yield* Ref.get(listings))
           if (url.endsWith('/cli-v0.0.2/SHA256SUMS')) return HttpServerResponse.text(options.sums)
           if (url.endsWith('/cli-v0.0.2/SHA256SUMS.sig') && options.signature !== undefined) return HttpServerResponse.text(options.signature)
-          if (url.endsWith(`/cli-v0.0.2/mao-${hostAsset}`)) return HttpServerResponse.uint8Array(binary)
+          if (url.endsWith(`/cli-v0.0.2/notre-${hostAsset}`)) return HttpServerResponse.uint8Array(binary)
           return HttpServerResponse.text('not found', { status: 404 })
         }),
       )
       const address = yield* HttpServer.addressFormattedWith(value => Effect.succeed(value))
       const assets = [
-        { name: `mao-${hostAsset}`, browser_download_url: `${address}/cli-v0.0.2/mao-${hostAsset}` },
+        { name: `notre-${hostAsset}`, browser_download_url: `${address}/cli-v0.0.2/notre-${hostAsset}` },
         { name: 'SHA256SUMS', browser_download_url: `${address}/cli-v0.0.2/SHA256SUMS` },
         ...(options.signature === undefined ? [] : [{ name: 'SHA256SUMS.sig', browser_download_url: `${address}/cli-v0.0.2/SHA256SUMS.sig` }]),
       ]
@@ -100,26 +100,26 @@ const checkedWith =
   (input: { readonly sums: string; readonly sumsUrl: string }) =>
     verifyReleaseSums({ ...input, publicKey, allowUnsigned })
 
-/** An installation of `mao 0.0.1`: the binary a swap replaces, and the LKG store beside it. */
+/** An installation of `notre 0.0.1`: the binary a swap replaces, and the LKG store beside it. */
 const installation = () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-upgrade-signature-' })
-    const target = path.join(scratch, 'bin', 'mao')
+    const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-upgrade-signature-' })
+    const target = path.join(scratch, 'bin', 'notre')
     yield* fs.makeDirectory(path.dirname(target), { recursive: true })
     yield* fs.writeFileString(target, stub('0.0.1'))
     yield* fs.chmod(target, 0o755)
     return { scratch, target, store: path.join(scratch, 'lkg') }
   })
 
-describe('mao upgrade: the release signature', () => {
+describe('notre upgrade: the release signature', () => {
   it.effect('a release signed by the release key installs', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const installed = yield* installation()
       const key = yield* releaseKey()
-      const sums = `${yield* sha256(encode(stub('0.0.2')))}  mao-${hostAsset}\n`
+      const sums = `${yield* sha256(encode(stub('0.0.2')))}  notre-${hostAsset}\n`
       const release = yield* releaseServer({ sums, signature: yield* sign({ seed: key.seed, text: sums }) })
 
       const swapped = yield* ReleaseSwap.swap({
@@ -142,7 +142,7 @@ describe('mao upgrade: the release signature', () => {
       const fs = yield* FileSystem.FileSystem
       const installed = yield* installation()
       const key = yield* releaseKey()
-      const sums = `${yield* sha256(encode(stub('0.0.2')))}  mao-${hostAsset}\n`
+      const sums = `${yield* sha256(encode(stub('0.0.2')))}  notre-${hostAsset}\n`
       const release = yield* releaseServer({ sums })
 
       // Rendered the way the CLI renders it, so the message and the recovery path are the ones a person reads.
@@ -171,7 +171,7 @@ describe('mao upgrade: the release signature', () => {
       const fs = yield* FileSystem.FileSystem
       const installed = yield* installation()
       const key = yield* releaseKey()
-      const signed = `${yield* sha256(encode(stub('0.0.2')))}  mao-${hostAsset}\n`
+      const signed = `${yield* sha256(encode(stub('0.0.2')))}  notre-${hostAsset}\n`
       // One byte flipped: the hash the release advertises is no longer the hash that was signed.
       const served = `${signed.slice(0, 63)}${signed[63] === '0' ? '1' : '0'}${signed.slice(64)}`
       const release = yield* releaseServer({ sums: served, signature: yield* sign({ seed: key.seed, text: signed }) })
@@ -202,7 +202,7 @@ describe('mao upgrade: the release signature', () => {
       const fs = yield* FileSystem.FileSystem
       const installed = yield* installation()
       const key = yield* releaseKey()
-      const sums = `${yield* sha256(encode(stub('0.0.2')))}  mao-${hostAsset}\n`
+      const sums = `${yield* sha256(encode(stub('0.0.2')))}  notre-${hostAsset}\n`
       const release = yield* releaseServer({ sums })
 
       const swapped = yield* ReleaseSwap.swap({
@@ -224,7 +224,7 @@ describe('mao upgrade: the release signature', () => {
   it.effect('the shipped release key refuses a release another key signed, and --allow-unsigned gets past it', () =>
     Effect.gen(function* () {
       const key = yield* releaseKey()
-      const sums = `${yield* sha256(encode(stub('0.0.2')))}  mao-${hostAsset}\n`
+      const sums = `${yield* sha256(encode(stub('0.0.2')))}  notre-${hostAsset}\n`
       const release = yield* releaseServer({ sums, signature: yield* sign({ seed: key.seed, text: sums }) })
 
       const refused = cliErrors.renderError(yield* Effect.flip(verifyReleaseSums({ sums, sumsUrl: release.sumsUrl, allowUnsigned: false })))

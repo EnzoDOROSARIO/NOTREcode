@@ -11,7 +11,7 @@ type Level = typeof Level.Type
 type Crossing = 'low' | 'exhausted' | 'recovered'
 
 const QuotaConfig = Schema.Struct({
-  account: Schema.optionalKey(Schema.String).annotate({ description: 'One account id, as `mao accounts list` prints it; default every account.' }),
+  account: Schema.optionalKey(Schema.String).annotate({ description: 'One account id, as `notre accounts list` prints it; default every account.' }),
   belowPercent: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 }))).annotate({ description: 'Default 10.' }),
   everyMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 3_600_000 }))).annotate({ description: 'Default 300000.' }),
 })
@@ -152,7 +152,7 @@ const failed = (error: { readonly _tag: string }) =>
   new SourceFailed({
     type: 'accounts.quota',
     message: error._tag,
-    hint: 'The quota source reads accounts.list; check that the ai-accounts plugin is loaded and `mao accounts list` answers.',
+    hint: 'The quota source reads accounts.list; check that the ai-accounts plugin is loaded and `notre accounts list` answers.',
   })
 
 /**

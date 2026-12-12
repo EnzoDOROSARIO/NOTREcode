@@ -8,12 +8,12 @@ import { ServerFile } from '../src/shared-server/slot.ts'
 
 /**
  * What every test that drives a terminal against the shared server needs before its first line: the same platform
- * services `mao` boots with, the CLI from sources, the daemon's knobs, the slot a daemon publishes and the two ways
+ * services `notre` boots with, the CLI from sources, the daemon's knobs, the slot a daemon publishes and the two ways
  * to talk to it (a dial, and a poll). The terminal itself is `pty.ts`; this module adds nothing about typing.
  */
 export const platform = Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor)
 
-/** The CLI a test spawns: `main.ts` boots what an installed `mao` boots, so a test needs no build. */
+/** The CLI a test spawns: `main.ts` boots what an installed `notre` boots, so a test needs no build. */
 export const cli = `${import.meta.dirname}/../src/main.ts`
 
 /** The daemon's knobs for a test that stops it itself: long idle windows, and a 200 ms detach grace so a kill acts at once. */
@@ -78,7 +78,7 @@ export const ws = (file: ServerFile, project: string) => `${file.url.replace(/^h
 export const dial = (url: string, token: string) => connect(url, { token, openTimeout: '30 seconds' })
 
 /**
- * `mao server run` on one home: the daemon a terminal attaches to. `env` is the environment a test adds on top of
+ * `notre server run` on one home: the daemon a terminal attaches to. `env` is the environment a test adds on top of
  * `NOTRECODE_HOME` (long idle windows pass `daemonKnobs`), and `stdin` stays at the spawner's default unless a test
  * closes it.
  */

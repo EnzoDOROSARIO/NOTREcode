@@ -177,7 +177,7 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
         if (isUnauthorized(first.failure)) {
           options.entry.stale = true
           return yield* Effect.fail(
-            failed(`${options.server} refused the token; the next call refreshes it and reconnects, or run \`mao mcp login ${options.server}\``),
+            failed(`${options.server} refused the token; the next call refreshes it and reconnects, or run \`notre mcp login ${options.server}\``),
           )
         }
         if (!isLostConnection(first.failure)) return yield* Effect.fail(unreachable(first.failure.message))
@@ -388,7 +388,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
       const unauthorized = isUnauthorized(cause)
       const message = Predicate.isTagged(cause, 'TimeoutError') ? 'timed out' : messageOf(cause)
       if (unauthorized)
-        fail(config, `${config.name} refused the connection as unauthorized; sign in with \`mao mcp login ${config.name}\``, { _tag: 'Unauthorized' })
+        fail(config, `${config.name} refused the connection as unauthorized; sign in with \`notre mcp login ${config.name}\``, { _tag: 'Unauthorized' })
       else fail(config, `${message}; check the command, URL and secrets, then run mcp.servers.refresh`, { _tag: 'Failed', message })
       return { opened: Option.none<Live>(), unauthorized }
     })

@@ -5,29 +5,29 @@ Run from the repository root, serially, on an otherwise comparable machine:
 ```sh
 node bench/tti/cli.ts
 node bench/tti/tui.ts
-node apps/cli/build.ts --out-dir /tmp/mao-tti-build --no-binaries
-node bench/tti/web.ts /tmp/mao-tti-build/mao.mjs [runs=5] [desktop,phone-wifi,phone-4g]
+node apps/cli/build.ts --out-dir /tmp/notre-tti-build --no-binaries
+node bench/tti/web.ts /tmp/notre-tti-build/notre.mjs [runs=5] [desktop,phone-wifi,phone-4g]
 ```
 
-Five samples per row; fresh isolated homes for terminal samples, source entry points (not the shipped bundle), warm OS caches. Web uses a built `mao serve --port 0`, a scripted-model scratch home, a seeded thread and fresh authenticated browser pages against one warm server. After the timed samples it records a separate Playwright trace in the scratch home, removed on teardown. The phone list includes opening Threads. CLI one-shot commands stop at first stdout; interactive commands wait for the REPL prompt on a PTY. TUI watches the end of the first synchronized paint and a queued key echoed by the application. These are wall times, including scheduling delays.
+Five samples per row; fresh isolated homes for terminal samples, source entry points (not the shipped bundle), warm OS caches. Web uses a built `notre serve --port 0`, a scripted-model scratch home, a seeded thread and fresh authenticated browser pages against one warm server. After the timed samples it records a separate Playwright trace in the scratch home, removed on teardown. The phone list includes opening Threads. CLI one-shot commands stop at first stdout; interactive commands wait for the REPL prompt on a PTY. TUI watches the end of the first synchronized paint and a queued key echoed by the application. These are wall times, including scheduling delays.
 
 2026-11-29, Apple M4, macOS arm64, Node 24.11.1; load averages 42.60–45.59 during CLI, comparable contention for TUI, 8.28–8.82 during production web. Median (min–max), milliseconds:
 
-| Surface                 | Median |      Range |
-| ----------------------- | -----: | ---------: |
-| `mao` prompt            |  12447 | 8638–13966 |
-| `mao --help`            |   1727 |  1438–1907 |
-| `mao threads list`      |  11072 | 8692–17223 |
-| `mao chat` first stdout |   3592 |  3050–4011 |
-| `mao repl` prompt       |   5892 |  5454–7005 |
-| TUI first frame         |  13180 | 9699–14772 |
-| TUI queued key accepted |  13201 | 9712–14805 |
-| Web desktop composer    |    255 |    254–280 |
-| Web desktop thread list |    250 |    246–264 |
-| Web 390 px composer     |    255 |    255–266 |
-| Web 390 px thread list  |    262 |    262–287 |
+| Surface                   | Median |      Range |
+| ------------------------- | -----: | ---------: |
+| `notre` prompt            |  12447 | 8638–13966 |
+| `notre --help`            |   1727 |  1438–1907 |
+| `notre threads list`      |  11072 | 8692–17223 |
+| `notre chat` first stdout |   3592 |  3050–4011 |
+| `notre repl` prompt       |   5892 |  5454–7005 |
+| TUI first frame           |  13180 | 9699–14772 |
+| TUI queued key accepted   |  13201 | 9712–14805 |
+| Web desktop composer      |    255 |    254–280 |
+| Web desktop thread list   |    250 |    246–264 |
+| Web 390 px composer       |    255 |    255–266 |
+| Web 390 px thread list    |    262 |    262–287 |
 
-`mao chat` is a one-turn command, not the REPL; its first output is not evidence of an interactive chat prompt. The phone thread-list result includes opening the switcher. Contention and source-mode startup make these numbers unsuitable for comparison with the shipped-bundle budget in plans/03-harness.md.
+`notre chat` is a one-turn command, not the REPL; its first output is not evidence of an interactive chat prompt. The phone thread-list result includes opening the switcher. Contention and source-mode startup make these numbers unsuitable for comparison with the shipped-bundle budget in plans/03-harness.md.
 
 ## Built bundle against the source entry, before and after (2026-11-29)
 
@@ -37,20 +37,20 @@ load average 1.6–2.0, warm OS caches. `before` is `3478eeb7`, `after` is the t
 dispatches on the shipped command table instead of booting to write it; the REPL prompt is drawn before the boot
 finishes). Medians, milliseconds:
 
-| Entry                   | Workload                | Before | After |
-| ----------------------- | ----------------------- | -----: | ----: |
-| `apps/cli/dist/mao.mjs` | `mao` prompt            |    762 |   360 |
-|                         | `mao --help`            |    320 |   325 |
-|                         | `mao threads list`      |   1065 |   491 |
-|                         | `mao chat` first stdout |    300 |   300 |
-|                         | `mao repl` prompt       |    759 |   339 |
-| `apps/cli/src/main.ts`  | `mao` prompt            |   1999 |   915 |
-|                         | `mao --help`            |    652 |   648 |
-|                         | `mao threads list`      |   2281 |  2269 |
-|                         | `mao chat` first stdout |    800 |   806 |
-|                         | `mao repl` prompt       |   1963 |   904 |
+| Entry                     | Workload                  | Before | After |
+| ------------------------- | ------------------------- | -----: | ----: |
+| `apps/cli/dist/notre.mjs` | `notre` prompt            |    762 |   360 |
+|                           | `notre --help`            |    320 |   325 |
+|                           | `notre threads list`      |   1065 |   491 |
+|                           | `notre chat` first stdout |    300 |   300 |
+|                           | `notre repl` prompt       |    759 |   339 |
+| `apps/cli/src/main.ts`    | `notre` prompt            |   1999 |   915 |
+|                           | `notre --help`            |    652 |   648 |
+|                           | `notre threads list`      |   2281 |  2269 |
+|                           | `notre chat` first stdout |    800 |   806 |
+|                           | `notre repl` prompt       |   1963 |   904 |
 
-`mao threads list` does not move from a source checkout, and cannot: narrowing a boot waits for `MAO_BUILD_ID`, because
+`notre threads list` does not move from a source checkout, and cannot: narrowing a boot waits for `NOTRE_BUILD_ID`, because
 there the shipped snapshot is the last build's and a plugin's own edit does not change it. The prompt rows move in both
 entries, since the loop now draws before the runtime boots.
 
@@ -71,7 +71,7 @@ macOS arm64, Node 24.21.0, load average 7–10. `before` is `c4762149`, `after` 
 | kernel answered (`connected`) | 766 (710–1561) | 760 (697–1229) |
 
 The rows are the point rather than the milliseconds: a frame carrying the thread list could not exist before `connected`,
-and the first frame carries it now — 766 ms to 178 ms on this run. `bench/tti/tui.ts` measures `mao tui` through the CLI,
+and the first frame carries it now — 766 ms to 178 ms on this run. `bench/tti/tui.ts` measures `notre tui` through the CLI,
 which never enters this file (`apps/cli/src/commands/tui.ts` boots its own kernel first), so that path keeps its numbers
 until `p5-tui-startup` lands.
 
@@ -79,7 +79,7 @@ Recorded first frame with three threads in the cache, 80×24, `--color none`, fr
 kept, ANSI dropped):
 
 ```
- mao tui  ○ connecting
+ notre tui  ○ connecting
 
  threads
    why the TUI draws twice
@@ -101,16 +101,16 @@ Every CLI and TUI row, five fresh homes each, from sources and from the bundle (
 then CPU and heap profiles of the slow rows (`--cpu-prof --cpu-prof-interval 100`, `--heap-prof`, `NODE_V8_COVERAGE`,
 `NOTRECODE_BOOT_TRACE=1`). Host: emi, AMD Ryzen 7 3800X, WSL2/ext4, Node 24.22.3, load 7–23. Medians, ms:
 
-| Row                           | Sources | Bundle |
-| ----------------------------- | ------: | -----: |
-| `mao` prompt                  |   1 329 |    451 |
-| `mao --help`                  |     770 |    410 |
-| `mao threads list`            |   3 272 |    592 |
-| `mao repl` prompt             |   1 254 |    464 |
-| `mao --version`               |       — |     43 |
-| `mao tui` first frame, `auto` |   7 595 |  2 123 |
-| `mao tui` first frame, `off`  |   2 713 |  1 304 |
-| `maocode-tui` first frame     |     465 |    156 |
+| Row                             | Sources | Bundle |
+| ------------------------------- | ------: | -----: |
+| `notre` prompt                  |   1 329 |    451 |
+| `notre --help`                  |     770 |    410 |
+| `notre threads list`            |   3 272 |    592 |
+| `notre repl` prompt             |   1 254 |    464 |
+| `notre --version`               |       — |     43 |
+| `notre tui` first frame, `auto` |   7 595 |  2 123 |
+| `notre tui` first frame, `off`  |   2 713 |  1 304 |
+| `maocode-tui` first frame       |     465 |    156 |
 
 Where the time went, and the order that answered each cause (all thirteen landed):
 
@@ -119,10 +119,10 @@ Where the time went, and the order that answered each cause (all thirteen landed
    117 of 268 chunks out of UTF-16 (heapUsed 46 → 43 MB).
 2. Root `--help` planned the flags of 413 operations it never prints (179 ms of 480, mostly a `Schema.Array` built per
    call in `plugins/mcp/src/schema-fields.ts`): root help plans no flag, and the per-call schemas are hoisted.
-3. Bare `mao`, `mao repl` and `mao tui` ran the off-plugin guard, which loaded the runtime barrel and the 444 KiB built-in
+3. Bare `notre`, `notre repl` and `notre tui` ran the off-plugin guard, which loaded the runtime barrel and the 444 KiB built-in
    snapshot for a word no plugin owns: those commands skip the manifest and the lookup, and the REPL draws its prompt
    before the runtime is parsed.
-4. `mao tui` drew only once a daemon attached or a kernel booted: it paints the cached first frame, runs its loop while the
+4. `notre tui` drew only once a daemon attached or a kernel booted: it paints the cached first frame, runs its loop while the
    kernel boots, and the prompt draws before the shared server attaches.
 5. Setups: the `plugin setup` rows were not own time (every setup starts at once; serialised own times are 0.2–11 ms), so
    the boot trace runs setups serially when tracing; `secret-tool` is found on first use, not by walking `PATH` twice at
@@ -133,21 +133,21 @@ What none of them moves: bootstrap plus the Effect core chunk is 180–230 ms be
 ~400 ms of module evaluation on a full boot, so no booting command is under 200 ms on Node. The next lever is the thin
 client in [plans/03-harness.md](../../plans/03-harness.md#performance-budgets).
 
-## `mao tui` and the prompt against the cold-start budget (2026-11-30)
+## `notre tui` and the prompt against the cold-start budget (2026-11-30)
 
 The budget is a cold CLI start under 200 ms (`plans/03-harness.md#performance-budgets`); the TUI's first frame and first
 key and the REPL prompt are held to it. Before is `main@origin` `599f19c6b`, after is branch `opus-tui-startup` at
 `54e80693` (each commit carries its own numbers). What moved:
 
-1. `mao tui` started its loop only once a runtime answered (a daemon spawned and attached, or a kernel booted in this
+1. `notre tui` started its loop only once a runtime answered (a daemon spawned and attached, or a kernel booted in this
    process): the painted first frame ignored keys for 0.6–1.4 s. The loop now starts right after the paint on a
    connection that resolves later, and the boot starts once the loop has drawn (`runLocalTui` in
    `apps/cli/src/shared-server/thin-tui.ts`).
 2. `cli.ts` imported `SharedRuntime` from `runtime.ts`, which made all of `@maocode/runtime` (527 KB, `node:http`)
    eager for every command; the plugin API registration loaded the plugin host the same way.
 3. `repl` and `tui` read the exposed manifest and ran the off-plugin lookup (the 450 KB built-in snapshot) before
-   dispatch; bare `mao` built the whole command tree and an ICU collator.
-4. Under `cli.sharedServer: auto` (the default) bare `mao` drew its prompt only once the shared server had spawned,
+   dispatch; bare `notre` built the whole command tree and an ICU collator.
+4. Under `cli.sharedServer: auto` (the default) bare `notre` drew its prompt only once the shared server had spawned,
    booted the project and attached the terminal. The loop now draws first and attaches, or falls back to the in-process
    runtime, behind it (`runThinRepl`); what the attach prints lands above the line being edited.
 
@@ -157,15 +157,15 @@ inside a synchronized paint, since before raw mode the pty echoes it itself). Me
 
 | Surface                  | Before | After |
 | ------------------------ | -----: | ----: |
-| `mao --help`             |    325 |   210 |
+| `notre --help`           |    325 |   210 |
 | `--help` pre-runtime row |    227 |   138 |
-| bare `mao` prompt        |    330 |   205 |
-| `mao repl` prompt        |    307 |   206 |
-| `mao tui` first frame    |    300 |   176 |
-| `mao tui` key drawn      |    830 |   355 |
+| bare `notre` prompt      |    330 |   205 |
+| `notre repl` prompt      |    307 |   206 |
+| `notre tui` first frame  |    300 |   176 |
+| `notre tui` key drawn    |    830 |   355 |
 
-Load 4.9–6.7, 7 samples per side, `599f19c6b` against `54e80693`. Bare `mao` under `cli.sharedServer: auto`, PTY until
-`mao ›`, 5 samples per side, same session: fresh home (it starts the daemon) 1573 → 216 ms; a second terminal on a running
+Load 4.9–6.7, 7 samples per side, `599f19c6b` against `54e80693`. Bare `notre` under `cli.sharedServer: auto`, PTY until
+`notre ›`, 5 samples per side, same session: fresh home (it starts the daemon) 1573 → 216 ms; a second terminal on a running
 daemon 383 → 217 ms. An earlier run of `4700ee9c` at load 2.3–3.7 read `--help` 195 ms and the TUI frame 177 ms.
 
 `node bench/tti/tui.ts <entry> 5`, the same bundles back to back at load 8–15 (first frame / key accepted, ms):
@@ -180,16 +180,16 @@ daemon 383 → 217 ms. An earlier run of `4700ee9c` at load 2.3–3.7 read `--he
 In `auto` the key no longer waits for the daemon at all (before: spawn, project boot and attach, ~1.7 s at low load).
 
 Where that leaves the budget on this machine: the TUI's first frame (176 ms) is under 200 ms, `--help` sits at it
-(195–210 ms by load), and the bare `mao` and `mao repl` prompts are 5–17 ms over (205–217 ms) in both shared-server
+(195–210 ms by load), and the bare `notre` and `notre repl` prompts are 5–17 ms over (205–217 ms) in both shared-server
 modes. What is left is compiling the eager chunks (~100–130 ms of `compileSourceTextModule`, the `effect` barrel is 700 KB
-of them). Node's compile cache on the bundle measured `--help` 200 → 151, `mao repl` 219 → 172, `mao tui` frame 180 → 143
+of them). Node's compile cache on the bundle measured `--help` 200 → 151, `notre repl` 219 → 172, `notre tui` frame 180 → 143
 ms (primed once, 7 interleaved runs, load 6–9; the cache is 2–8 MB per installation, the first run ~15–25 ms slower). It
 is `CANDIDATE` in `plans/20-build.md` (an M4 measurement found no gain), so it is not on by default here. Making the REPL
 loop's own manifest and planner imports lazy changed nothing: the CLI's start already loads them.
 
 ## Interactive CLI recommendation
 
-There is already a REPL (`mao repl`, or bare `mao` on a terminal), an optional TUI as the default interface, and setup prompts. `mao chat` sends a single turn rather than opening the REPL. Do not add a second interactive mode; improve discovery of the existing one. The smallest next step is to make help and onboarding explicitly point to `mao repl` and its `/help`, then test that guidance.
+There is already a REPL (`notre repl`, or bare `notre` on a terminal), an optional TUI as the default interface, and setup prompts. `notre chat` sends a single turn rather than opening the REPL. Do not add a second interactive mode; improve discovery of the existing one. The smallest next step is to make help and onboarding explicitly point to `notre repl` and its `/help`, then test that guidance.
 
 [Claude Code](https://code.claude.com/docs/en/interactive-mode) offers interactive slash commands; [Codex](https://developers.openai.com/codex/cli/slash-commands/) exposes workflow slash commands; [OpenCode](https://opencode.ai/docs/cli/tui/) has shell mode; [Gemini CLI](https://geminicli.com/docs/cli/cli-reference/) documents its REPL; [Aider](https://aider.chat/docs/usage/commands.html) offers in-chat commands; [gh](https://cli.github.com/manual/gh_help_environment) supports disabling interactive prompts. Adapt discoverability to the existing command table rather than copying a second registry.
 
@@ -208,16 +208,16 @@ command table the CLI caches per project is a `tools.list` with an `inputSchema`
 a home, or any run after the CLI build's signature changes, pays for the whole catalog before the command it was asked
 for starts.
 
-Two homes, the shipped bundle (`node apps/cli/build.ts --out-dir /tmp/mao-u11-build --no-binaries`, source commit
+Two homes, the shipped bundle (`node apps/cli/build.ts --out-dir /tmp/notre-u11-build --no-binaries`, source commit
 `b135b59e`), same command, `hyperfine` 20 runs each, warm OS caches; Apple M4, macOS arm64, Node 24.21.0, this machine,
 one session, load average 9–17. Reproduce with
-`hyperfine --warmup 1 --runs 20 --prepare 'rm -rf /tmp/mao-u11-cold' "sh -c 'NOTRECODE_HOME=/tmp/mao-u11-cold node /tmp/mao-u11-build/mao.mjs threads list'"`,
+`hyperfine --warmup 1 --runs 20 --prepare 'rm -rf /tmp/notre-u11-cold' "sh -c 'NOTRECODE_HOME=/tmp/notre-u11-cold node /tmp/notre-u11-build/notre.mjs threads list'"`,
 and the same command against one home prepared once for the cached row:
 
-| `mao threads list`, bundle | Median |    Min–max |
-| -------------------------- | -----: | ---------: |
-| fresh home (826 documents) | 327 ms | 299–346 ms |
-| home with a current cache  | 300 ms | 291–323 ms |
+| `notre threads list`, bundle | Median |    Min–max |
+| ---------------------------- | -----: | ---------: |
+| fresh home (826 documents)   | 327 ms | 299–346 ms |
+| home with a current cache    | 300 ms | 291–323 ms |
 
 So the catalog costs about 27 ms of a 300 ms one-shot, and a `threads list` pays it once per home, not per run. The
 sample counts are the other half of the picture: on the source entry the same cold run spent 109 of 1073 samples inside
@@ -235,14 +235,14 @@ TRACKER S4 asks whether a thin client is as fast as the local one. It is not: a 
 the two, and the reason is not the network.
 
 Measured on one host, one bundle (`node apps/cli/build.ts --no-binaries --no-web --out-dir …`), a scratch
-`NOTRECODE_HOME` with one `secret:` token, a `mao serve --port 0` of the same build, and `hyperfine --warmup 3 --runs 20`
+`NOTRECODE_HOME` with one `secret:` token, a `notre serve --port 0` of the same build, and `hyperfine --warmup 3 --runs 20`
 alternating the two commands (Apple M1 Pro, macOS arm64, Node 24.21.0). Wall time is only indicative at the load this
 host carried; the instruction and resident-set columns are what the comparison rests on, both medians of the 20 runs:
 
-| Command                           | Wall (load 17–22) | Instructions | Peak RSS |
-| --------------------------------- | ----------------: | -----------: | -------: |
-| `mao threads list`                |  296 ms (289–330) |       3334 M |  125 MiB |
-| `mao threads list --remote-url …` |  417 ms (402–446) |       4595 M |  160 MiB |
+| Command                             | Wall (load 17–22) | Instructions | Peak RSS |
+| ----------------------------------- | ----------------: | -----------: | -------: |
+| `notre threads list`                |  296 ms (289–330) |       3334 M |  125 MiB |
+| `notre threads list --remote-url …` |  417 ms (402–446) |       4595 M |  160 MiB |
 
 The remote read spends 38 % more instructions and 35 MiB more memory than the local one _and then_ sends one
 `POST /invoke/threads.list`. The boot phase table (`NOTRECODE_BOOT_TRACE=1`, one run each) says where:
@@ -275,20 +275,20 @@ machine; the table's Mac columns are one back-to-back run at load 4.1–4.3, `se
 `srsutvrk`.
 
 Where the time went first: `NOTRECODE_BOOT_TRACE=1` put 260 ms of a 333 ms `threads list` in "command dispatch", and a
-`registerHooks` load trace showed `mao help threads` loading 119 chunks against `mao --help`'s 20. The off-plugin guard
+`registerHooks` load trace showed `notre help threads` loading 119 chunks against `notre --help`'s 20. The off-plugin guard
 (`apps/cli/src/exposed/plugin-state.ts`) imported `@maocode/runtime` to read `builtinPlugins`: one merged chunk of 21
 plugins' built-in modules and about a hundred contracts and settings chunks behind it. `node --cpu-prof` also showed
 11.6 ms in the entry's first function on macOS: the `process.title` setter (9.8–10.2 ms on its own, 0.1 ms on Linux).
 Node's compile cache (`NODE_COMPILE_CACHE`) moved nothing measurable on the M4 bundle (same instructions, noise in wall).
 
-| Command (bundle)    |      Mac before |       Mac after |  cachyos before |   cachyos after |
-| ------------------- | --------------: | --------------: | --------------: | --------------: |
-| `mao --version`     |    38 ms (306M) |    35 ms (283M) |    40 ms (131M) |    38 ms (133M) |
-| `mao --help`        | 103 ms (1 004M) |    94 ms (981M) | 252 ms (1 133M) | 243 ms (1 134M) |
-| `mao help threads`  | 143 ms (2 044M) |  89 ms (1 207M) | 454 ms (2 336M) | 292 ms (1 350M) |
-| `mao server status` | 245 ms (1 901M) | 126 ms (1 075M) | 422 ms (2 162M) | 268 ms (1 221M) |
-| `mao threads list`  | 193 ms (2 640M) | 181 ms (2 537M) | 704 ms (3 150M) | 658 ms (3 090M) |
-| `mao config get`    | 210 ms (3 026M) | 190 ms (3 003M) | 814 ms (3 541M) | 764 ms (3 551M) |
+| Command (bundle)      |      Mac before |       Mac after |  cachyos before |   cachyos after |
+| --------------------- | --------------: | --------------: | --------------: | --------------: |
+| `notre --version`     |    38 ms (306M) |    35 ms (283M) |    40 ms (131M) |    38 ms (133M) |
+| `notre --help`        | 103 ms (1 004M) |    94 ms (981M) | 252 ms (1 133M) | 243 ms (1 134M) |
+| `notre help threads`  | 143 ms (2 044M) |  89 ms (1 207M) | 454 ms (2 336M) | 292 ms (1 350M) |
+| `notre server status` | 245 ms (1 901M) | 126 ms (1 075M) | 422 ms (2 162M) | 268 ms (1 221M) |
+| `notre threads list`  | 193 ms (2 640M) | 181 ms (2 537M) | 704 ms (3 150M) | 658 ms (3 090M) |
+| `notre config get`    | 210 ms (3 026M) | 190 ms (3 003M) | 814 ms (3 541M) | 764 ms (3 551M) |
 
 Mac before → after per revision: the guard (`rnrxoywv`) took `help threads` 2 041 → 1 231 M instructions and 119 → 22
 chunks, `server status` 1 876 → 1 087 M and 122 → 27 chunks; the deferred macOS title (`okmuwmyr`) took 9 ms more off
@@ -298,11 +298,11 @@ itself, and Node's start plus the Effect core is about 1 000 M instructions befo
 The daemon read (`cli.queriesViaDaemon`, on by default since 2026-12-06; `plans/03-harness.md` thin-client rows), one daemon of the
 same bundle hosting the project, `NOTRECODE_SHARED_SERVER=off` (in-process) against the default:
 
-| Query              |  Mac in-process |  Mac via daemon | cachyos in-process | cachyos via daemon |
-| ------------------ | --------------: | --------------: | -----------------: | -----------------: |
-| `mao threads list` |          2 662M |          1 535M |    609 ms (2 988M) |    369 ms (1 653M) |
-| `mao runs list`    | 330 ms (3 737M) | 126 ms (1 472M) |    896 ms (4 247M) |    359 ms (1 616M) |
-| `mao models list`  | 319 ms (4 217M) | 123 ms (1 456M) |  1 018 ms (4 806M) |    350 ms (1 594M) |
+| Query                |  Mac in-process |  Mac via daemon | cachyos in-process | cachyos via daemon |
+| -------------------- | --------------: | --------------: | -----------------: | -----------------: |
+| `notre threads list` |          2 662M |          1 535M |    609 ms (2 988M) |    369 ms (1 653M) |
+| `notre runs list`    | 330 ms (3 737M) | 126 ms (1 472M) |    896 ms (4 247M) |    359 ms (1 616M) |
+| `notre models list`  | 319 ms (4 217M) | 123 ms (1 456M) |  1 018 ms (4 806M) |    350 ms (1 594M) |
 
 The Mac `threads list` wall times (244 → 201 ms) ran while the load climbed from 6.6 to 7.6, so only its instructions
 are quoted. A daemon read loads 39 chunks (162 in-process): the HTTP call moved out of `remote.ts`, whose static
@@ -311,7 +311,7 @@ are quoted. A daemon read loads 39 chunks (162 in-process): the HTTP call moved 
 ## The served page to a usable composer, cold and warm, desktop and phones (2026-12-06)
 
 Owner round 38: web time to first interaction under 1 s. `bench/tti/web.ts` now measures what the owner means: a
-built `mao serve --port 0` on a scratch home, the clock from navigation start to the first frame where the composer is
+built `notre serve --port 0` on a scratch home, the clock from navigation start to the first frame where the composer is
 laid out and enabled (the page's own `requestAnimationFrame` probe; a Playwright fill then proves it took the text),
 cold (a fresh browser profile: no HTTP cache, no service worker) and warm (that profile's next visit), with long tasks,
 first contentful paint, DOMContentLoaded and the requests and bytes before the composer. Profiles: `desktop` (1280 px,

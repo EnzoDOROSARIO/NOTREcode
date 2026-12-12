@@ -142,7 +142,7 @@ describe('the shell as docklayout areas', () => {
           const accents = yield* Effect.promise(() =>
             page.evaluate(() => {
               const root = document.documentElement
-              const read = () => getComputedStyle(root).getPropertyValue('--mao-color-accent').trim()
+              const read = () => getComputedStyle(root).getPropertyValue('--notre-color-accent').trim()
               const warm = read()
               root.dataset['theme'] = 'default'
               const plain = read()

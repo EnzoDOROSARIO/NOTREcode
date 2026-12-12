@@ -59,7 +59,7 @@ const scheduled = <A, E>(
     return yield* Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin, sessionsPlugin({ ...settings, home }), indexObserver(seen, done)])
       return yield* use({ kernel, home }).pipe(withInvocation(alice))
-    }).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(root, 'mao.db') })))
+    }).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(root, 'notre.db') })))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 /** Waits for one complete run: its `Started`, then the `Succeeded` that says the index is written. */

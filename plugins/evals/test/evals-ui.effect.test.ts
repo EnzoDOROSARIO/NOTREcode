@@ -97,7 +97,7 @@ describe('Evals on Effect UI', () => {
       const s = yield* HtmlScene.make(EvalsNoDeps, {})
       s.resolve(LoadEvals, loaded([]))
         .expect(Locator.attr('data-eval-results-empty'))
-        .toHaveText(/No eval has run yet\..*mao evals estimate, then mao evals run/)
+        .toHaveText(/No eval has run yet\..*notre evals estimate, then notre evals run/)
     }),
   )
 

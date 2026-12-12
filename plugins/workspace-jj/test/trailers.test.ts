@@ -3,11 +3,11 @@ import { Effect } from 'effect'
 import { withTrailers } from '../src/trailers.ts'
 import { services, workspaceKernel } from './harness.ts'
 
-const thread = { key: 'Maocode-Thread', value: 'mao://k/thread/t' }
+const thread = { key: 'Maocode-Thread', value: 'notre://k/thread/t' }
 
 describe('withTrailers', () => {
   it('appends a Git-style block after a blank line', () => {
-    assert.strictEqual(withTrailers({ message: 'feat: thread work', trailers: [thread] }), 'feat: thread work\n\nMaocode-Thread: mao://k/thread/t')
+    assert.strictEqual(withTrailers({ message: 'feat: thread work', trailers: [thread] }), 'feat: thread work\n\nMaocode-Thread: notre://k/thread/t')
   })
 
   it('is idempotent: applying the same trailers twice is the same text', () => {
@@ -16,29 +16,29 @@ describe('withTrailers', () => {
   })
 
   it('replaces an existing key, whatever its case, and keeps the body and other trailers', () => {
-    const message = 'feat: thread work\n\nReviewed-by: alice\nmaocode-thread: mao://old'
+    const message = 'feat: thread work\n\nReviewed-by: alice\nmaocode-thread: notre://old'
     const once = withTrailers({ message, trailers: [thread] })
-    assert.strictEqual(once, 'feat: thread work\n\nReviewed-by: alice\nMaocode-Thread: mao://k/thread/t')
+    assert.strictEqual(once, 'feat: thread work\n\nReviewed-by: alice\nMaocode-Thread: notre://k/thread/t')
     assert.strictEqual(withTrailers({ message: once, trailers: [thread] }), once)
   })
 
   it('collapses duplicate lines of the same key to one', () => {
     const message = 'feat: thread work\n\nMaocode-Thread: a\nMaocode-Thread: b'
     const once = withTrailers({ message, trailers: [thread] })
-    assert.strictEqual(once, 'feat: thread work\n\nMaocode-Thread: mao://k/thread/t')
+    assert.strictEqual(once, 'feat: thread work\n\nMaocode-Thread: notre://k/thread/t')
     assert.strictEqual(withTrailers({ message: once, trailers: [thread] }), once)
   })
 
   it('keeps a body line that only looks like a trailer when no blank line separates it', () => {
     assert.strictEqual(
       withTrailers({ message: 'fix: Maocode-Thread: is a word here', trailers: [thread] }),
-      'fix: Maocode-Thread: is a word here\n\nMaocode-Thread: mao://k/thread/t',
+      'fix: Maocode-Thread: is a word here\n\nMaocode-Thread: notre://k/thread/t',
     )
   })
 
   it('renders a block-only message and keeps it stable', () => {
     const once = withTrailers({ message: '', trailers: [thread] })
-    assert.strictEqual(once, 'Maocode-Thread: mao://k/thread/t')
+    assert.strictEqual(once, 'Maocode-Thread: notre://k/thread/t')
     assert.strictEqual(withTrailers({ message: once, trailers: [thread] }), once)
   })
 

@@ -13,16 +13,16 @@ describe('the supervisor entry, from what the running build offers', () => {
   })
 
   it('re-enters a compiled binary (`$bunfs`) as `__supervisor`', () => {
-    assert.deepStrictEqual(supervisorEntry({ daemonExists: false, daemonFile, execPath: node, script: '/$bunfs/root/mao' }), {
+    assert.deepStrictEqual(supervisorEntry({ daemonExists: false, daemonFile, execPath: node, script: '/$bunfs/root/notre' }), {
       command: node,
       args: ['__supervisor'],
     })
   })
 
   it('re-enters the Node bundle with its own script and `__supervisor`', () => {
-    assert.deepStrictEqual(supervisorEntry({ daemonExists: false, daemonFile, execPath: node, script: '/x/dist/mao.mjs' }), {
+    assert.deepStrictEqual(supervisorEntry({ daemonExists: false, daemonFile, execPath: node, script: '/x/dist/notre.mjs' }), {
       command: node,
-      args: ['/x/dist/mao.mjs', '__supervisor'],
+      args: ['/x/dist/notre.mjs', '__supervisor'],
     })
   })
 

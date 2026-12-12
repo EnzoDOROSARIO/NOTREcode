@@ -352,7 +352,7 @@ describe('user profiles: selection per invocation', () => {
       const fixture = yield* setup({ trusted: false, projectProfiles: [profile('bob')] })
       const refused = yield* Effect.flip(fixture.boot({ NOTRECODE_PROFILE: 'bob' }))
       assert.include(hintOf(refused), 'is not trusted')
-      assert.include(hintOf(refused), '`mao trust`')
+      assert.include(hintOf(refused), '`notre trust`')
     }),
   )
 })
@@ -523,7 +523,7 @@ describe('user profiles: operations', () => {
       const fixture = yield* setup()
       yield* fixture.profiles.create({ name: 'alex', extends: 'full', enable: ['backlog'], approvals: 'auto-edit', theme: 'light' })
       const exported = yield* fixture.profiles.export({ name: 'alex' })
-      assert.isTrue(exported.share.startsWith('maoprofile1.'))
+      assert.isTrue(exported.share.startsWith('notreprofile1.'))
       const preview = yield* fixture.profiles.import({ share: exported.share, name: 'alex-copy', place: 'home' })
       assert.isFalse(preview.applied)
       assert.isFalse(preview.replaces)
@@ -598,7 +598,7 @@ describe('user profiles: embedded snapshots from another installation', () => {
       const lost = yield* Effect.flip(receiver.boot({ NOTRECODE_PROFILE: 'mine' }))
       assert.include(lost.message, 'team/team-default')
       assert.include(lost.message, 'does not exist')
-      assert.include(hintOf(lost), 'mao profiles export --resolved')
+      assert.include(hintOf(lost), 'notre profiles export --resolved')
     }),
   )
 
@@ -654,7 +654,7 @@ describe('user profiles: embedded snapshots from another installation', () => {
       // A qualified key nobody embedded, an unusable second import and an unused one are refused, and write nothing.
       const miss = yield* Effect.flip(receiver.profiles.create({ name: 'gone', place: 'home', imports: [`one=${shareOne.share}`], use: ['one/nope'] }))
       assert.strictEqual(miss._tag, 'ProfileRefused')
-      assert.include(miss.hint, 'mao profiles export --resolved')
+      assert.include(miss.hint, 'notre profiles export --resolved')
       const unusable = yield* Effect.flip(receiver.profiles.create({ name: 'bad', place: 'home', imports: ['one=not-a-share'], use: ['one/base'] }))
       assert.strictEqual(unusable._tag, 'ConfigImportInvalid')
       const duplicate = yield* Effect.flip(
@@ -851,7 +851,7 @@ describe('profiles.export scrub', () => {
       const refused = yield* Effect.flip(builtin.config.set({ key: 'backlog.enabled', value: true, scope: 'profile' }))
       assert.strictEqual(refused._tag, 'ConfigScopeRefused')
       assert.include(refused.message, 'minimal is a built-in profile')
-      assert.include(refused.hint, 'mao profiles create <name> --extends minimal')
+      assert.include(refused.hint, 'notre profiles create <name> --extends minimal')
       const none = yield* setup()
       const nothing = yield* Effect.flip(none.config.set({ key: 'backlog.enabled', value: true, scope: 'profile' }))
       assert.include(nothing.message, 'no profile is active')

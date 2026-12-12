@@ -67,7 +67,7 @@ export const makePluginContributions = (registry: ShellRegistry) => {
         grants: PluginUi.grantTable(plugins),
         // `api.toast`: the thread list draws the page's one toast, from this same store.
         toast: toasts.show,
-        // `api.dialog` and a frame's `mao.ask`: the page's one dialog, in the asking plugin's name.
+        // `api.dialog` and a frame's `notre.ask`: the page's one dialog, in the asking plugin's name.
         dialogs: pageDialogs,
       })
       return { entries: entries.length, enabled }

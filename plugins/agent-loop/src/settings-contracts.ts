@@ -114,7 +114,7 @@ const AgentDefinition = Schema.Struct({
   harness: Schema.optionalKey(Schema.String),
   model: Schema.optionalKey(PickedModel),
   /**
-   * Who pays for `model` (`mao accounts list`): an account id, or `{ ids, order: listed|best, rest: stop|any }` for
+   * Who pays for `model` (`notre accounts list`): an account id, or `{ ids, order: listed|best, rest: stop|any }` for
    * several; default: any usable account, best first.
    */
   account: Schema.optionalKey(PickedAccount),
@@ -220,7 +220,7 @@ export const AgentLoopSettings = Schema.Struct({
   /** The default agent's own model: the installation's first usable one, picked at setup. */
   defaultModel: Schema.optionalKey(PickedModel).annotate({
     description:
-      'The model a turn runs on when neither the thread nor the run picked one; an agent profile can name its own (`mao agents save --agent.model`).',
+      'The model a turn runs on when neither the thread nor the run picked one; an agent profile can name its own (`notre agents save --agent.model`).',
   }),
   /**
    * A thread's picked route: its turns run this model on this account with this effort until another pick. Set above the

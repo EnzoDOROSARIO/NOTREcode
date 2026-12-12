@@ -83,7 +83,7 @@ const skippedRow = (listed: { readonly entries: ReadonlyArray<InstructionEntry> 
 /**
  * `externalImports: 'trusted'` puts an import that leaves the workspace behind the runtime's project-trust floor: a
  * cloned repository's `AGENTS.md` cannot pull in a file from outside it just because a turn read it, while a human who
- * ran `mao trust grant` sees the document load. The default stays 'deny': trust is opt-in, like the recipe's setup.
+ * ran `notre trust grant` sees the document load. The default stays 'deny': trust is opt-in, like the recipe's setup.
  */
 describe('external imports under project trust', () => {
   it.effect('skips an outside import in a project the runtime does not trust, naming the command that loads it', () =>
@@ -94,7 +94,7 @@ describe('external imports under project trust', () => {
       assert.deepStrictEqual(statuses(listed), ['Loaded', 'Skipped'])
       const status = skippedRow(listed, `${root}/outside.md`)
       assert.include(status.problem, 'does not trust')
-      assert.include(status.recovery, 'mao trust grant')
+      assert.include(status.recovery, 'notre trust grant')
       assert.strictEqual(yield* service.asked, 1, 'the verdict is read once per discovery, not once per import')
       assert.deepStrictEqual(
         (yield* service.resolve(repo)).documents.map(document => document.content),
@@ -127,7 +127,7 @@ describe('external imports under project trust', () => {
         const service = yield* instance({ externalImports: 'trusted' }, verdict)
         const listed = yield* service.list(repo)
         assert.deepStrictEqual(statuses(listed), ['Loaded', 'Skipped'], `${verdict} must not load the import`)
-        assert.include(skippedRow(listed, `${root}/outside.md`).recovery, 'mao trust grant')
+        assert.include(skippedRow(listed, `${root}/outside.md`).recovery, 'notre trust grant')
       }
     }).pipe(Effect.provide(platform)),
   )

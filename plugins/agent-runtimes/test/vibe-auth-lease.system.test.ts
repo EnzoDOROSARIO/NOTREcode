@@ -78,7 +78,7 @@ const accountsSeam = (options: { readonly asked: Ref.Ref<ReadonlyArray<Asked>>; 
               return yield* new ExternalAccountUnavailable({
                 agent: request.agent,
                 message: "no vibe account can take a strict vibe turn: vibe-keyed (signed in with api-key, and this turn runs Vibe's OIDC sign-in)",
-                hint: 'Sign vibe-keyed in with browser sign-in (`mao accounts login vibe-keyed`), refresh it (`mao accounts refresh`), then retry: a key login is not proof of the subscription sign-in this turn needs.',
+                hint: 'Sign vibe-keyed in with browser sign-in (`notre accounts login vibe-keyed`), refresh it (`notre accounts refresh`), then retry: a key login is not proof of the subscription sign-in this turn needs.',
               })
             return { account: 'vibe-alex', environment: { VIBE_HOME: options.profileDir } }
           }),

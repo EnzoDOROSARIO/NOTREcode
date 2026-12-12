@@ -22,7 +22,7 @@ import { makeTestCoordinator } from '../src/testing.ts'
 /**
  * A worker's blob cache lives under the maocode home it serves (`<home>/workers/<id>`) rather than in `$TMPDIR`, where
  * the dogfood found 126 MB outliving the drained worker with no command able to remove it (G26, step 29). The home is
- * where an operator looks for what this machine costs, `mao worker cache clear` empties it, and the pid a joined daemon
+ * where an operator looks for what this machine costs, `notre worker cache clear` empties it, and the pid a joined daemon
  * records in it is what makes that command refuse a home a live worker is still reading blobs from.
  */
 
@@ -45,26 +45,26 @@ const rendered = Schema.decodeUnknownSync(CliFailure)
 /** A `Caller` that refuses: clearing a worker home calls no operation, on this machine or on another one. */
 const neverLocal: CallerShape = {
   remote: false,
-  invoke: () => Effect.fail(failure('mao worker cache clear calls no operation', 'Run it on the machine that serves the worker.')),
-  invokeTyped: () => Effect.fail(failure('mao worker cache clear calls no operation', 'Run it on the machine that serves the worker.')),
-  invokeEncoded: () => Effect.fail(failure('mao worker cache clear calls no operation', 'Run it on the machine that serves the worker.')),
-  stream: () => Stream.fail(failure('mao worker cache clear streams nothing', 'Run it on the machine that serves the worker.')),
-  streamEncoded: () => Stream.fail(failure('mao worker cache clear streams nothing', 'Run it on the machine that serves the worker.')),
+  invoke: () => Effect.fail(failure('notre worker cache clear calls no operation', 'Run it on the machine that serves the worker.')),
+  invokeTyped: () => Effect.fail(failure('notre worker cache clear calls no operation', 'Run it on the machine that serves the worker.')),
+  invokeEncoded: () => Effect.fail(failure('notre worker cache clear calls no operation', 'Run it on the machine that serves the worker.')),
+  stream: () => Stream.fail(failure('notre worker cache clear streams nothing', 'Run it on the machine that serves the worker.')),
+  streamEncoded: () => Stream.fail(failure('notre worker cache clear streams nothing', 'Run it on the machine that serves the worker.')),
 }
 
 /** Nothing is hosted: a worker home is a directory on the machine that serves it, so no server has it. */
 const noServer: ServerShape = {
-  invoke: () => Effect.fail(failure('mao worker cache clear reaches no server', 'Run it on the machine that serves the worker.')),
+  invoke: () => Effect.fail(failure('notre worker cache clear reaches no server', 'Run it on the machine that serves the worker.')),
 }
 
 /** Nobody is asked anything: `--confirm` is a flag, and a refusal must not turn into a question. */
 const neverAsked: (options: ConfirmOptions) => Effect.Effect<boolean, CliFailure> = () =>
-  Effect.fail(failure('mao worker cache clear confirms with --confirm, never by asking', 'Run it again with --confirm.'))
+  Effect.fail(failure('notre worker cache clear confirms with --confirm, never by asking', 'Run it again with --confirm.'))
 
-/** One run of `mao worker cache clear`, with the services the CLI provides around a `boot: 'none'` command. */
+/** One run of `notre worker cache clear`, with the services the CLI provides around a `boot: 'none'` command. */
 const clearCache = (recorded: Recorded, flags: { readonly id?: string; readonly home?: string; readonly confirm?: boolean }) =>
   workerCacheClearCommand
-    .run({ args: {}, flags, prepared: undefined, usage: 'mao worker cache clear --id emi --confirm' })
+    .run({ args: {}, flags, prepared: undefined, usage: 'notre worker cache clear --id emi --confirm' })
     .pipe(
       Effect.provideService(Output, recordingOutput(recorded)),
       Effect.provideService(Caller, neverLocal),
@@ -159,7 +159,7 @@ describe('a joined worker and its cached home', () => {
           // The home a live worker serves is refused before anything in it is removed: a blob a shard is reading cannot go.
           const refused = rendered(yield* Effect.flip(clearCache({ stderr: [], stdout: [] }, { id: 'emi', home, confirm: true })))
           assert.strictEqual(refused.message, `worker emi is running (pid ${globalThis.process.pid})`)
-          assert.include(refused.hint, 'mao fleet drain emi')
+          assert.include(refused.hint, 'notre fleet drain emi')
           assert.isTrue(yield* fs.exists(path.join(home, 'blobs')), 'the refusal leaves the cache of a running worker alone')
 
           yield* Fiber.interrupt(running)
@@ -170,7 +170,7 @@ describe('a joined worker and its cached home', () => {
   )
 })
 
-describe('mao worker cache clear', () => {
+describe('notre worker cache clear', () => {
   it.live(
     'refuses without --confirm and nothing is touched, then removes blobs and runs and reports the bytes',
     () =>

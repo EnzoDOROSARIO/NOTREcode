@@ -76,7 +76,7 @@ describe('agent templates', () => {
               assert.isTrue(entry.preset !== null || entry.id === 'lead', `${entry.id} names a preset; only the lead runs unrestricted`)
               // A scratch install has none of these accounts: every route says why, and nothing is ready.
               assert.isFalse(entry.ready, `${entry.id} is not ready without its accounts`)
-              for (const route of entry.routes) assert.match(route.reason, /mao accounts add/u, `${entry.id}: the reason names the next step`)
+              for (const route of entry.routes) assert.match(route.reason, /notre accounts add/u, `${entry.id}: the reason names the next step`)
             }
           }),
         )
@@ -154,7 +154,7 @@ describe('agent templates', () => {
             )
             const stranded = yield* Effect.flip(kernel.invoke(agentsSave, { agent: { handle: 'stranded' }, create: true, from: 'stranded' }))
             assert.strictEqual(stranded._tag, 'AgentTemplateFailure')
-            assert.include(stranded.hint, 'mao accounts add')
+            assert.include(stranded.hint, 'notre accounts add')
             assert.include(stranded.hint, 'slots.luna')
             const unknown = yield* Effect.flip(kernel.invoke(agentsSave, { agent: { handle: 'x' }, create: true, from: 'nope' }))
             assert.strictEqual(unknown._tag, 'AgentTemplateFailure')

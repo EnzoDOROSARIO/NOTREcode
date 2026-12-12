@@ -195,7 +195,7 @@ describe('Runs on Effect UI', () => {
         .expectExact(traceOf('run_aaaaaaaa'))
         .resolve(LoadRunTrace, RunsMessage.TraceMissing({ runId: 'run_aaaaaaaa' }))
         .expect(Locator.attr('data-runs-notice'))
-        .toHaveText(/The store kept no span of this run, and tracing is on[\s\S]*mao runs timeline run_aaaaaaaa/)
+        .toHaveText(/The store kept no span of this run, and tracing is on[\s\S]*notre runs timeline run_aaaaaaaa/)
     }),
   )
 
@@ -218,7 +218,7 @@ describe('Runs on Effect UI', () => {
       const s = yield* opened()
       s.resolve(LoadRuns, RunsMessage.Failed({ message: explainError({ _tag: 'ResolutionError', reason: 'runs.list' }).text, tag: 'ResolutionError' }))
         .expect(Locator.attr('data-runs-error'))
-        .toHaveText(/^(?![\s\S]*⌘K › Traces to see why)[\s\S]*mao plugins enable runs/)
+        .toHaveText(/^(?![\s\S]*⌘K › Traces to see why)[\s\S]*notre plugins enable runs/)
     }),
   )
 
@@ -241,7 +241,7 @@ describe('Runs on Effect UI', () => {
         .expectExact(traceOf('run_aaaaaaaa'))
         .resolve(LoadRunTrace, RunsMessage.TraceFailed({ message: 'TraceStoreError: x', tag: 'TraceStoreError' }))
         .expect(Locator.attr('data-runs-error'))
-        .toHaveText(/TraceStoreError: x[\s\S]*mao runs show run_aaaaaaaa/)
+        .toHaveText(/TraceStoreError: x[\s\S]*notre runs show run_aaaaaaaa/)
         .expect(Locator.attr('data-runs-notice'))
         .toBeAbsent()
     }),

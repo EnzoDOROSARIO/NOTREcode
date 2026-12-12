@@ -60,7 +60,7 @@ export const processesSupervisorPlugin = (options: Pick<SupervisorClientOptions,
                 const followUp = {
                   plugin: 'processes',
                   message: `${plural(running)} running under the supervisor; with processes disabled nothing shows or restarts them.`,
-                  next: 'mao processes shutdown --yes',
+                  next: 'notre processes shutdown --yes',
                 }
                 return { ...result, followUps: [...(result.followUps ?? []), followUp] }
               }),

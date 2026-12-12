@@ -16,7 +16,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
  * the cause chain, under the recovery path.
  */
 
-/** Everything `mao` prints for a failure: the sentence, then the recovery path under it (cli.ts). */
+/** Everything `notre` prints for a failure: the sentence, then the recovery path under it (cli.ts). */
 const printed = (failure: CliFailure): string => [`error: ${failure.message}`, `hint: ${failure.hint}`].join('\n')
 
 const occurrences = (text: string, needle: string): number => text.split(needle).length - 1
@@ -34,7 +34,7 @@ const assertOnePlainSentence = (failure: CliFailure, expected: string) => {
 
 const internalName = /_tag|CliFailure|OperationFailed|SchemaError|ParseError|ResolutionError|Cause\(|Cause\./u
 
-/** The lines `mao` prints for a failure on stderr: the sentence, then the recovery path under it (cli.ts). */
+/** The lines `notre` prints for a failure on stderr: the sentence, then the recovery path under it (cli.ts). */
 const block = (failure: CliFailure): ReadonlyArray<string> => [`error: ${failure.message}`, `hint: ${failure.hint}`]
 
 /** What every failure must read like, whatever shape it arrived in. */
@@ -125,7 +125,7 @@ describe('a failure reads as one sentence', () => {
     const failure = cliErrors.renderError(new OperationFailed({ operationId: 'runs.start', error: decodeError }))
     assertPlain(failure)
     assert.strictEqual(failure.message, 'runs.start got an answer it could not read')
-    assert.include(failure.hint, 'mao doctor', 'with no manifest read, the version check is the recovery path')
+    assert.include(failure.hint, 'notre doctor', 'with no manifest read, the version check is the recovery path')
     assert.notInclude(failure.message, 'Missing key')
   })
 
@@ -133,7 +133,7 @@ describe('a failure reads as one sentence', () => {
     const failure = cliErrors.renderError(decodeError)
     assertPlain(failure)
     assert.strictEqual(failure.message, 'the answer could not be read')
-    assert.include(failure.hint, 'mao doctor')
+    assert.include(failure.hint, 'notre doctor')
   })
 
   it('keeps the operation id a command reads its decode error under, said once', () => {
@@ -141,7 +141,7 @@ describe('a failure reads as one sentence', () => {
     assertPlain(failure)
     assert.strictEqual(failure.message, 'threads.list got an answer it could not read')
     assert.strictEqual(failure.message.split('threads.list').length - 1, 1, 'named once')
-    assert.include(failure.hint, 'mao doctor', 'with no manifest read, the version check is the recovery path')
+    assert.include(failure.hint, 'notre doctor', 'with no manifest read, the version check is the recovery path')
   })
 
   it('leaves an unknown operation one line with its recovery path, and no tag of the error itself', () => {
@@ -149,7 +149,7 @@ describe('a failure reads as one sentence', () => {
       resolutionError({ operationId: 'runs.retry', kind: 'UnknownOperation', involved: [], message: 'runs.retry is not registered in this generation' }),
     )
     assertPlain(failure)
-    assert.include(failure.hint, 'mao plugins enable runs', 'the hint names the command that brings the plugin back')
+    assert.include(failure.hint, 'notre plugins enable runs', 'the hint names the command that brings the plugin back')
   })
 
   it('flattens a schema issue that arrived with its own indented lines', () => {
@@ -215,7 +215,7 @@ describe('only --verbose shows the tag and the cause chain', () => {
 })
 
 /**
- * The unreadable-answer hint named `mao plugins update <first segment of the operation id>`, and `agent` is no plugin: a
+ * The unreadable-answer hint named `notre plugins update <first segment of the operation id>`, and `agent` is no plugin: a
  * reader ran a command that cannot work. The owner is the exposed manifest's `origin`, and nothing else.
  */
 describe('a hint names the plugin the manifest records, never a guess', () => {
@@ -231,22 +231,22 @@ describe('a hint names the plugin the manifest records, never a guess', () => {
     cliErrors.printWith({ verbose: false, owners: undefined })
     const { hint } = unreadableFor('agent.tools')
     assert.notInclude(hint, 'plugins update agent', 'no plugin is called `agent`')
-    assert.include(hint, 'mao doctor', 'and it still says what to run to find the version that answered wrong')
+    assert.include(hint, 'notre doctor', 'and it still says what to run to find the version that answered wrong')
   })
 
-  it('sends a reader of a built-in plugin to `mao upgrade`, naming the plugin the manifest records', () => {
+  it('sends a reader of a built-in plugin to `notre upgrade`, naming the plugin the manifest records', () => {
     cliErrors.printWith({ owners: declared })
     const { failure, hint } = unreadableFor('agent.tools')
     assert.strictEqual(failure.message, 'agent.tools got an answer it could not read')
-    assert.include(hint, 'mao upgrade', 'a built-in plugin is updated with maocode')
+    assert.include(hint, 'notre upgrade', 'a built-in plugin is updated with maocode')
     assert.include(hint, 'agent-loop', 'the plugin the manifest says serves it')
-    assert.include(hint, 'mao doctor', 'and the version check stays the fallback')
+    assert.include(hint, 'notre doctor', 'and the version check stays the fallback')
   })
 
   /**
    * The wiring, not just the resolver: a generated verb dispatches from the exposed table, so the invocation reads it
    * before the command runs, and the failure that command renders names the plugin that table recorded. Without an
-   * invocation that read a manifest, the same failure cannot know and says `mao doctor` instead.
+   * invocation that read a manifest, the same failure cannot know and says `notre doctor` instead.
    */
   live(
     'arms the owners of the manifest the invocation read',
@@ -265,20 +265,20 @@ describe('a hint names the plugin the manifest records, never a guess', () => {
   it('sends a reader of an installed plugin to that plugin’s own update command', () => {
     cliErrors.printWith({ owners: new Map([['greeter.greet', { plugin: 'greeter', kind: 'installed' as const }]]) })
     const { hint } = unreadableFor('greeter.greet')
-    assert.include(hint, 'mao plugins update greeter')
-    assert.notInclude(hint, 'mao upgrade', 'an installed plugin is not maocode’s to update')
+    assert.include(hint, 'notre plugins update greeter')
+    assert.notInclude(hint, 'notre upgrade', 'an installed plugin is not maocode’s to update')
   })
 
   /**
    * The same rule for the plugin an unknown operation would need: `integrations.watch` belongs to the
-   * `integration-queue` plugin, and `integrations` is a group, not a plugin, so `mao plugins enable integrations` fails.
+   * `integration-queue` plugin, and `integrations` is a group, not a plugin, so `notre plugins enable integrations` fails.
    */
   it('names the plugin the manifest records, not the id prefix', () => {
     cliErrors.printWith({ owners: new Map([['integrations.watch', { plugin: 'integration-queue', kind: 'builtin' as const }]]) })
     try {
       const failure = cliErrors.renderError(resolutionError({ operationId: 'integrations.watch', kind: 'UnknownOperation', involved: [], message: 'x' }))
-      assert.include(failure.hint, 'mao plugins enable integration-queue', 'the plugin the manifest says serves it')
-      assert.notInclude(failure.hint, 'mao plugins enable integrations', '`integrations` is a group, not a plugin')
+      assert.include(failure.hint, 'notre plugins enable integration-queue', 'the plugin the manifest says serves it')
+      assert.notInclude(failure.hint, 'notre plugins enable integrations', '`integrations` is a group, not a plugin')
     } finally {
       cliErrors.printWith({ owners: undefined })
     }

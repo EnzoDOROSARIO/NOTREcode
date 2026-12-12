@@ -41,7 +41,7 @@ const localDb = (name: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-peer-timeout-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-peer-timeout-' })
     return path.join(directory, `${name}.sqlite`)
   })
 
@@ -59,7 +59,7 @@ describe.concurrent('federation: every peer request has a deadline', () => {
       if (rejected._tag !== 'HostUnreachable') return
       assert.include(rejected.url, peer.url)
       assert.include(rejected.reason, '200 ms')
-      assert.include(rejected.hint, 'running `mao serve`?')
+      assert.include(rejected.hint, 'running `notre serve`?')
       assert.include(rejected.hint, 'Raise federation.peerTimeoutMs for slow links.')
     }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
   )

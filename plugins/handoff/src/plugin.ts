@@ -220,14 +220,15 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           if (agent === undefined || Option.isNone(yield* Effect.option(kernel.operation('agents.get')))) return
-          yield* kernel
-            .invokeEncoded('agents.get', { id: agent })
-            .pipe(
-              Effect.mapError(
-                () =>
-                  new HandoffRefused({ message: `no agent "${agent}" is loaded`, hint: 'Pick one from agents.list (`mao agents list`), or load its runtime.' }),
-              ),
-            )
+          yield* kernel.invokeEncoded('agents.get', { id: agent }).pipe(
+            Effect.mapError(
+              () =>
+                new HandoffRefused({
+                  message: `no agent "${agent}" is loaded`,
+                  hint: 'Pick one from agents.list (`notre agents list`), or load its runtime.',
+                }),
+            ),
+          )
         })
 
       const refuseActiveTurn = (thread: string) =>
@@ -239,7 +240,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
           if (run !== undefined)
             return yield* new HandoffRefused({
               message: `run ${run.runId} (${run.kind}) is ${run.state} on this thread`,
-              hint: `Wait for it to finish or stop it (agent.interrupt, \`mao threads interrupt ${thread}\`), then hand off.`,
+              hint: `Wait for it to finish or stop it (agent.interrupt, \`notre threads interrupt ${thread}\`), then hand off.`,
             })
         })
 
@@ -263,7 +264,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
             })
             .pipe(
               Stream.runCollect,
-              Effect.mapError(failure(`models.invoke ${model}`, 'Check the model with `mao models list`, or hand off without modelSummary.')),
+              Effect.mapError(failure(`models.invoke ${model}`, 'Check the model with `notre models list`, or hand off without modelSummary.')),
             )
           return parts.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join('')
         }).pipe(Effect.withSpan('handoff summarize', { attributes: { model: input.model ?? options.modelSummary?.model ?? null } }))
@@ -292,7 +293,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
             .invokeEncoded('agent.run', input)
             .pipe(
               Effect.flatMap(decodeRunOutput),
-              Effect.mapError(describe('agent.run', `Start it yourself: \`mao chat ${thread}\` or agent.run { threadId: "${thread}" }.`)),
+              Effect.mapError(describe('agent.run', `Start it yourself: \`notre chat ${thread}\` or agent.run { threadId: "${thread}" }.`)),
             )
         })
 
@@ -331,7 +332,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
           if (source.archivedAt !== null && input.mode === 'continue')
             return yield* new HandoffRefused({
               message: `thread ${source.id} is archived`,
-              hint: `Unarchive it (\`mao threads unarchive ${source.id}\`), or hand off with mode "summarize" to continue in a new thread.`,
+              hint: `Unarchive it (\`notre threads unarchive ${source.id}\`), or hand off with mode "summarize" to continue in a new thread.`,
             })
           yield* checkAgent(input.to.agent)
           const messages = yield* messagesOf(source.id)
@@ -372,7 +373,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
               started: run?.started ?? false,
               next:
                 run === null
-                  ? `Thread ${source.id} now goes to ${to.agent ?? to.model}; \`mao chat ${source.id}\` runs it.`
+                  ? `Thread ${source.id} now goes to ${to.agent ?? to.model}; \`notre chat ${source.id}\` runs it.`
                   : `Thread ${source.id} now goes to ${to.agent ?? to.model}: run ${run.runId}. Hand off again to switch back.`,
             }
           }
@@ -417,7 +418,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
             started: run?.started ?? false,
             next:
               run === null
-                ? `New thread ${target.id} holds the brief (${brief.bytes} bytes, ${brief.omitted} message(s) left in the source); \`mao chat ${target.id}\` runs it.`
+                ? `New thread ${target.id} holds the brief (${brief.bytes} bytes, ${brief.omitted} message(s) left in the source); \`notre chat ${target.id}\` runs it.`
                 : `New thread ${target.id} holds the brief (${brief.bytes} bytes); run ${run.runId} works on it. The source thread is unchanged.`,
           }
         }).pipe(Effect.withSpan('handoff start', { attributes: { mode: input.mode, agent: input.to.agent ?? null, model: input.to.model ?? null } }))

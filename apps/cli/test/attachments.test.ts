@@ -43,7 +43,7 @@ const prepare = Effect.gen(function* () {
 
 describe.concurrent('attachments in the CLI', () => {
   live(
-    'mao chat --attach sends an image the artifact store keeps; mao artifacts list shows it',
+    'notre chat --attach sends an image the artifact store keeps; notre artifacts list shows it',
     () =>
       Effect.gen(function* () {
         const { dirs, env } = yield* prepare
@@ -53,7 +53,7 @@ describe.concurrent('attachments in the CLI', () => {
         assert.include(chat.stdout, 'I see a single transparent pixel.')
         yield* recordOutput({
           name: 'chat-attach',
-          command: 'mao chat new "What is in this image?" --attach dot.png',
+          command: 'notre chat new "What is in this image?" --attach dot.png',
           text: chat.output,
           replace: placeholders(dirs, chat.output),
         })
@@ -62,7 +62,7 @@ describe.concurrent('attachments in the CLI', () => {
         assert.isTrue(listed.success, listed.output)
         assert.include(listed.stdout, 'image/png')
         assert.include(listed.stdout, 'dot.png')
-        yield* recordOutput({ name: 'artifacts-list', command: 'mao artifacts list', text: listed.output, replace: placeholders(dirs, listed.output) })
+        yield* recordOutput({ name: 'artifacts-list', command: 'notre artifacts list', text: listed.output, replace: placeholders(dirs, listed.output) })
 
         const json = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['artifacts', 'list', '--json'], env })
         const artifact = decodeListed(json.stdout).artifacts.find(each => each.name === 'dot.png')
@@ -82,7 +82,7 @@ describe.concurrent('attachments in the CLI', () => {
         assert.include(printed.output, '[attached notes.md, dot.png]')
         yield* recordOutput({
           name: 'print-mention-image',
-          command: 'mao -p "Compare @dot.png with @notes.md"',
+          command: 'notre -p "Compare @dot.png with @notes.md"',
           text: printed.output,
           replace: placeholders(dirs, printed.output),
         })
@@ -109,7 +109,7 @@ describe.concurrent('attachments in the CLI', () => {
         assert.include(failed.failure?.hint ?? '', 'nothing was posted')
         yield* recordOutput({
           name: 'chat-attach-missing',
-          command: 'mao chat new look --attach nope.png',
+          command: 'notre chat new look --attach nope.png',
           text: `${failed.output}error: ${failed.failure?.message}\nhint: ${failed.failure?.hint}\n`,
           replace: placeholders(dirs, failed.output),
         })

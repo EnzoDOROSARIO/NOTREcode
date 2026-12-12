@@ -15,8 +15,8 @@ const allowlist = { PATH: '/usr/bin:/bin', HOME: '/tmp', NOTRECODE_MODEL: 'scrip
 
 /** A terminal's environment, keyed by the thread its terminal bound: what the shared server's session contributes. */
 const terminals = {
-  'thread-a': { MAO_PROBE: 'a', NOTRECODE_TERMINAL_A_SECRET: 'a-only' },
-  'thread-b': { MAO_PROBE: 'b' },
+  'thread-a': { NOTRE_PROBE: 'a', NOTRECODE_TERMINAL_A_SECRET: 'a-only' },
+  'thread-b': { NOTRE_PROBE: 'b' },
 }
 
 /**
@@ -53,13 +53,13 @@ describe.concurrent('shell.environment', () => {
     'shell.run starts from the environment the operation reports, before secrets are removed',
     () =>
       Effect.gen(function* () {
-        const fixture = terminalEnvironment({ 'thread-a': { MAO_PROBE: 'thread-a', MAO_TOKEN: 'x' } })
+        const fixture = terminalEnvironment({ 'thread-a': { NOTRE_PROBE: 'thread-a', NOTRE_TOKEN: 'x' } })
         const bound = yield* workspace({ plugins: [fixture] })
-        const withFixture = yield* bound.kernel.invoke(shellRun, { command: 'printf %s "$MAO_PROBE:$MAO_TOKEN"' }).pipe(withInvocation(agentIn('thread-a')))
+        const withFixture = yield* bound.kernel.invoke(shellRun, { command: 'printf %s "$NOTRE_PROBE:$NOTRE_TOKEN"' }).pipe(withInvocation(agentIn('thread-a')))
         assert.deepInclude(withFixture, { _tag: 'Completed', stdout: 'thread-a:', stderr: '' })
         // No contribution: the default implementation reports this process's environment, which holds neither variable.
         const plain = yield* workspace()
-        const withoutFixture = yield* plain.kernel.invoke(shellRun, { command: 'printf %s "$MAO_PROBE:$MAO_TOKEN"' })
+        const withoutFixture = yield* plain.kernel.invoke(shellRun, { command: 'printf %s "$NOTRE_PROBE:$NOTRE_TOKEN"' })
         assert.deepInclude(withoutFixture, { _tag: 'Completed', stdout: ':' })
       }),
     spawns(2),
@@ -70,8 +70,8 @@ describe.concurrent('shell.environment', () => {
     () =>
       Effect.gen(function* () {
         const { kernel } = yield* workspace({ plugins: [terminalEnvironment(terminals)] })
-        const a = yield* kernel.invoke(shellRun, { command: 'printf %s "$MAO_PROBE"' }).pipe(withInvocation(agentIn('thread-a')))
-        const b = yield* kernel.invoke(shellRun, { command: 'printf %s "$MAO_PROBE"' }).pipe(withInvocation(agentIn('thread-b')))
+        const a = yield* kernel.invoke(shellRun, { command: 'printf %s "$NOTRE_PROBE"' }).pipe(withInvocation(agentIn('thread-a')))
+        const b = yield* kernel.invoke(shellRun, { command: 'printf %s "$NOTRE_PROBE"' }).pipe(withInvocation(agentIn('thread-b')))
         assert.deepInclude(a, { _tag: 'Completed', stdout: 'a' })
         assert.deepInclude(b, { _tag: 'Completed', stdout: 'b' })
       }),
@@ -87,7 +87,7 @@ describe.concurrent('shell.environment', () => {
         assert.strictEqual(mine.env.NOTRECODE_TERMINAL_A_SECRET, 'a-only')
         const other = yield* kernel.invoke(shellEnvironment, {}).pipe(withInvocation(agentIn('thread-b')))
         assert.notProperty(other.env, 'NOTRECODE_TERMINAL_A_SECRET')
-        assert.strictEqual(other.env.MAO_PROBE, 'b')
+        assert.strictEqual(other.env.NOTRE_PROBE, 'b')
         const leaked = yield* kernel.invoke(shellRun, { command: 'printf %s "$NOTRECODE_TERMINAL_A_SECRET"' }).pipe(withInvocation(agentIn('thread-b')))
         assert.deepInclude(leaked, { _tag: 'Completed', stdout: '' })
       }),

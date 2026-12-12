@@ -218,7 +218,7 @@ const bindingOf = (row: typeof BindingRow.Type): ChatBinding => ({
 })
 
 const failure = (what: string) => (cause: unknown) =>
-  new ChatBridgeStorageFailed({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database with `mao doctor`, then retry.' })
+  new ChatBridgeStorageFailed({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database with `notre doctor`, then retry.' })
 
 /** The bridge's tables; no other plugin reads them. */
 export const makeBridgeStore = (sql: SqlClient.SqlClient) => {

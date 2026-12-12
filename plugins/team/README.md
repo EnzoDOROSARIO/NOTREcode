@@ -61,7 +61,7 @@ and a new signature. Nothing re-signs an older version behind a person's back.
 | `team.create {project, name?}`                   | reads the project's remote, signs roster v1; this installation owns it                                 |
 | `team.invite {team, ttlMs?}`                     | mints a single-use code (7 days by default), stored hashed — here, or through the owner when joined    |
 | `team.join {link\|url+code, name?, person?}`     | calls `team.peer.join` on the owner, verifies and stores the signed roster                             |
-| `team.link {team}`                               | the `mao://<owner key>/team/<uuid>?at=<url>` link a teammate pastes; an `open` team takes it alone     |
+| `team.link {team}`                               | the `notre://<owner key>/team/<uuid>?at=<url>` link a teammate pastes; an `open` team takes it alone   |
 | `team.list {}`                                   | every team here, with whether its signature verifies, and its members grouped by person                |
 | `team.leave {team}`                              | forgets a joined team; the owner ends its own once it is the only member                               |
 | `team.remove {team, member, confirm: true}`      | drops a member, bumps the version, re-signs (here, or through the owner)                               |
@@ -76,7 +76,7 @@ and a new signature. Nothing re-signs an older version behind a person's back.
 | `team.peer.join {code, url, participant, name}`  | served to peers: checks the code, adds the member, answers the signed roster                           |
 | `team.peer.roster {team}`                        | served to peers: the signed roster, to member installations only                                       |
 | `team.peer.admin {team, action, input}`          | served to peers: an admin of a joined team changes the roster, the owner applies it                    |
-| `team.resolve {ref, project?}`                   | a commit or a thread link → `{thread, access, title, hint}`; backs `mao thread-of`                     |
+| `team.resolve {ref, project?}`                   | a commit or a thread link → `{thread, access, title, hint}`; backs `notre thread-of`                   |
 | `notifications.audience {audience, …}` (around)  | a `Team` audience → its signed roster's members (one role if asked); other audiences pass on; Internal |
 
 ## Commit links
@@ -84,7 +84,7 @@ and a new signature. Nothing re-signs an older version behind a person's back.
 Every commit a thread workspace lands through `workspaces.snapshot` or `workspaces.integrate` carries one Git trailer:
 
 ```
-Maocode-Thread: mao://<installation key>/thread/<id>
+Maocode-Thread: notre://<installation key>/thread/<id>
 ```
 
 The owner-keyed id survives a thread move (the host records resolve it), so a pushed commit names the thread that made
@@ -92,12 +92,12 @@ it with no server involved. The team plugin only fills the `trailers` input `@ma
 `withTrailers` replaces a line with the same key, so a second integrate rewrites nothing.
 
 `team.commitTrailers` decides: on by default, switchable per installation, project and thread
-(`mao config set team.commitTrailers false --project`), and `NOTRECODE_NO_TRAILERS=1` turns it off for one shell. Off means
+(`notre config set team.commitTrailers false --project`), and `NOTRECODE_NO_TRAILERS=1` turns it off for one shell. Off means
 no trailer at all: the plugin adds none, and it never strips a trailer already in a description.
 
-`team.resolve` reads them back: `mao thread-of <commit>` runs `jj log -r <ref> -T description` (falling back to
+`team.resolve` reads them back: `notre thread-of <commit>` runs `jj log -r <ref> -T description` (falling back to
 `git log -1 --format=%B`), parses the trailer, and answers `{thread, access: 'local'|'held'|'none', title, hint}`; a
-`mao://…/thread/…` link (or the served UI URL that carries it) resolves the same way with no project. An unknown commit,
+`notre://…/thread/…` link (or the served UI URL that carries it) resolves the same way with no project. An unknown commit,
 a commit without the trailer and a malformed trailer each get their own refusal with the command that fixes it.
 
 ## Visibility, the feed and comments

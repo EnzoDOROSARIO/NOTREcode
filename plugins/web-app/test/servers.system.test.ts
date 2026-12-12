@@ -83,7 +83,7 @@ describe('web.servers and web.open: the paired servers and the links they mint',
       const failed = yield* Effect.flip(kernel.invoke(webOpen, { server: 'laptop' }))
       assert.include(failed.message, 'no server is named laptop')
       assert.include(failed.hint, 'worker-a', 'the answer lists what this installation does know')
-      assert.include(failed.hint, 'mao servers add laptop')
+      assert.include(failed.hint, 'notre servers add laptop')
     }),
   )
 
@@ -99,7 +99,7 @@ describe('web.servers and web.open: the paired servers and the links they mint',
     Effect.gen(function* () {
       const failed = yield* Effect.flip(kernel.invoke(webOpen, { server: 'worker-a' }))
       assert.include(failed.message, 'worker-a refused the token this installation keeps for it')
-      assert.include(failed.hint, 'mao web login')
+      assert.include(failed.hint, 'notre web login')
       assert.notInclude(`${failed.message} ${failed.hint}`, token)
     }),
   )
@@ -117,7 +117,7 @@ describe('web.servers and web.open: the paired servers and the links they mint',
         const failed = yield* Effect.flip(kernel.invoke(webOpen, { server: 'worker-a' }))
         assert.include(failed.message, 'the token worker-a was paired with cannot be read')
         assert.include(failed.message, 'no secret store holds SERVER_WORKER_A')
-        assert.include(failed.hint, 'mao servers add worker-a')
+        assert.include(failed.hint, 'notre servers add worker-a')
         assert.deepStrictEqual(peer.seen, [], 'nothing was sent')
       }),
   )

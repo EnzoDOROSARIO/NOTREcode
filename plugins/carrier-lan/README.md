@@ -2,15 +2,15 @@
 
 The opt-in `carrier-lan` plugin tries direct TCP for code pairing between installations on one local network. When `relay.serve` runs, code offers include the bound LAN addresses. The joiner tries those addresses in parallel; iroh (if enabled) and the relay remain fallbacks. Both sides report `lan` as the pairing path when it wins.
 
-A dropped LAN channel comes back on the LAN: the device-side socket reconnects on its own and the resume races the reach its credentials kept again, so a request after the drop takes the direct path instead of waiting out the relay. `mao relay status` names the carrier each device last connected on (`direct (LAN) 192.168.1.4:51234` or `via wss://…`), before and after the drop.
+A dropped LAN channel comes back on the LAN: the device-side socket reconnects on its own and the resume races the reach its credentials kept again, so a request after the drop takes the direct path instead of waiting out the relay. `notre relay status` names the carrier each device last connected on (`direct (LAN) 192.168.1.4:51234` or `via wss://…`), before and after the drop.
 
-A portal races the same reach before the relay, so `mao portals attach` forwards a page over the LAN with the same channel, handshake and access check. When the owner closes the portal, every stream still open on that channel is reset with the reason, so a browser waiting on a request reads "the portal closed" instead of an empty refusal page.
+A portal races the same reach before the relay, so `notre portals attach` forwards a page over the LAN with the same channel, handshake and access check. When the owner closes the portal, every stream still open on that channel is reset with the reason, so a browser waiting on a request reads "the portal closed" instead of an empty refusal page.
 
 ## Setup
 
-1. On both installations, run `mao plugins enable carrier-lan`. Enable and configure the relay as usual; it still supplies the fallback.
-2. Share a code from `mao get-help --method code` and follow its join instructions. Use `mao relay status` on the serving installation to inspect candidate addresses and the selected path.
-3. Run `mao plugins disable carrier-lan` to opt out. The next serve or join will not use it.
+1. On both installations, run `notre plugins enable carrier-lan`. Enable and configure the relay as usual; it still supplies the fallback.
+2. Share a code from `notre get-help --method code` and follow its join instructions. Use `notre relay status` on the serving installation to inspect candidate addresses and the selected path.
+3. Run `notre plugins disable carrier-lan` to opt out. The next serve or join will not use it.
 
 | Setting                     | Default     | Meaning                                                                                                  |
 | --------------------------- | ----------- | -------------------------------------------------------------------------------------------------------- |

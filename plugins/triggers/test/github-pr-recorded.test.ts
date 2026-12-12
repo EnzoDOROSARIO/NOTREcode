@@ -11,7 +11,7 @@ import { type SourceEvent, triggersPlugin, triggersSource } from '../src/index.t
  * (`github-pr.test.ts`) drives hand-written snapshots through a fake `gh`, so it proves the change logic and nothing
  * about the JSON `gh` prints. This file replays one recorded document instead — verbatim output of the exact call
  * `src/sources/commands.ts` makes — and proves the observation the ledger's row words: the **first** observation of a
- * merged PR fires `merged` with its `mergedAt`, so `mao wake <t> on pr <repo>#<n> --event merged` wakes at once on a PR
+ * merged PR fires `merged` with its `mergedAt`, so `notre wake <t> on pr <repo>#<n> --event merged` wakes at once on a PR
  * that merged before it was asked about.
  *
  * Without the recording the test skips, naming the command that writes it (`fixtures/gh-recorded/README.md`), and TR2

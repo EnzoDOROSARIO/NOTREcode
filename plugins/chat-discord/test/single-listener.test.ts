@@ -61,7 +61,7 @@ describe('one listener per bot', () => {
         const second = yield* server({ channel, home: '/scratch/b', scope: yield* Effect.scope })
         const waiting = yield* second.reaches(connection => connection.state === 'standby')
         assert.include(waiting.problem ?? '', 'test-host (/scratch/a)')
-        assert.include(waiting.hint ?? '', 'mao chat-bridge takeover')
+        assert.include(waiting.hint ?? '', 'notre chat-bridge takeover')
         assert.strictEqual(locksIn(channel).length, 1)
         const lock = locksIn(channel)[0]
         assert.include(lock?.content ?? '', 'held by test-host (/scratch/a)')

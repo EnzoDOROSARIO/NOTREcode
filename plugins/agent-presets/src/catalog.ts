@@ -37,7 +37,7 @@ const readLayer = (options: { readonly fs: FileSystem.FileSystem; readonly path:
         if (Option.isNone(text)) return { _tag: 'Skipped' as const, file, reason: 'unreadable: check the file permissions' }
         const decoded = yield* Effect.result(decodeFile(text.value))
         if (decoded._tag === 'Failure')
-          return { _tag: 'Skipped' as const, file, reason: `invalid preset: ${decoded.failure.message}. Fix the file, then run mao presets list.` }
+          return { _tag: 'Skipped' as const, file, reason: `invalid preset: ${decoded.failure.message}. Fix the file, then run notre presets list.` }
         if (`${decoded.success.id}.json` !== name)
           return {
             _tag: 'Skipped' as const,
@@ -74,7 +74,7 @@ export const loadCatalog = (options: {
         if (directory === null) return { layer: undefined, skipped: [], directories: [] }
         if (where === 'project' && !options.locations.projectTrusted) {
           const present = yield* options.fs.exists(directory).pipe(Effect.orElseSucceed(() => false))
-          const why: Skipped = { file: directory, reason: 'the project is not trusted, so its presets do not load: run mao trust grant to load them' }
+          const why: Skipped = { file: directory, reason: 'the project is not trusted, so its presets do not load: run notre trust grant to load them' }
           return { layer: undefined, skipped: present ? [why] : [], directories: [] }
         }
         const read = yield* readLayer({ fs: options.fs, path: options.path, directory })

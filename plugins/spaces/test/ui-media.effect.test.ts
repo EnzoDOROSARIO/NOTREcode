@@ -181,19 +181,19 @@ describe('Spaces panel: media and preview', () => {
         .expect(Locator.attr('data-spaces-error'))
         .toHaveText(/over the 20\.0 MB one media may hold/)
         .expect(Locator.attr('data-spaces-error'))
-        .toHaveText(/raise it with `mao config set artifacts\.maxBytes 20971520`/)
+        .toHaveText(/raise it with `notre config set artifacts\.maxBytes 20971520`/)
         .expect(Locator.attr('data-media'))
         .toHaveCount(0)
       assert.strictEqual(
         PageMediaText.tooLarge('x.wav', 1024 * 1024, maxMediaBytes),
-        'x.wav is 1.0 MB, over the 20.0 MB one media may hold. Attach a smaller file, or raise it with `mao config set artifacts.maxBytes 20971520`.',
+        'x.wav is 1.0 MB, over the 20.0 MB one media may hold. Attach a smaller file, or raise it with `notre config set artifacts.maxBytes 20971520`.',
       )
     }),
   )
 
   it.effect('scene: the limit is the artifact store’s configured one, so a file it allows reaches spaces.media.put', () =>
     Effect.gen(function* () {
-      // 50 MiB configured (`mao config set artifacts.maxBytes 52428800`): the browser keeps no number of its own.
+      // 50 MiB configured (`notre config set artifacts.maxBytes 52428800`): the browser keeps no number of its own.
       const configured = 50 * 1024 * 1024
       const file = pngFile('big.png', 30 * 1024 * 1024)
       const stored = media({ uri: 'artifact:sha256:beef', name: 'big.png', size: file.size })
@@ -212,7 +212,7 @@ describe('Spaces panel: media and preview', () => {
       // A file past the configured limit is still refused, and the words carry the limit the panel read.
       assert.strictEqual(
         PageMediaText.tooLarge('take.wav', 60 * 1024 * 1024, configured),
-        'take.wav is 60.0 MB, over the 50.0 MB one media may hold. Attach a smaller file, or raise it with `mao config set artifacts.maxBytes 52428800`.',
+        'take.wav is 60.0 MB, over the 50.0 MB one media may hold. Attach a smaller file, or raise it with `notre config set artifacts.maxBytes 52428800`.',
       )
     }),
   )

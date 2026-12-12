@@ -199,8 +199,8 @@ export class InboxStoreIdentity {
   static readonly itemNotFound = (ids: ReadonlyArray<string>) =>
     new InboxItemNotFound({
       ids,
-      // A command, not the operation id: `mao inbox --status all` is what lists the ids this caller may mark read.
-      hint: 'Run `mao inbox --status all` for the ids in your inbox; an id from another participant is not yours to read.',
+      // A command, not the operation id: `notre inbox --status all` is what lists the ids this caller may mark read.
+      hint: 'Run `notre inbox --status all` for the ids in your inbox; an id from another participant is not yours to read.',
     })
 }
 const sourceKey = (event: { readonly dedupeKey?: string; readonly eventId?: string }) =>

@@ -2,8 +2,8 @@
 import { contributedEntries } from './contributed-index.ts'
 
 /**
- * The command table: every `mao` command, what it calls and what `--json` prints. Help text, slash commands in the REPL,
- * shell completion (`mao __complete`), `mao guide commands` and the invariant tests all read this one list, so they
+ * The command table: every `notre` command, what it calls and what `--json` prints. Help text, slash commands in the REPL,
+ * shell completion (`notre __complete`), `notre guide commands` and the invariant tests all read this one list, so they
  * cannot disagree. Plain data: importing it costs nothing at startup.
  */
 
@@ -15,17 +15,17 @@ export type CommandTarget =
   | { readonly kind: 'local'; readonly action: string }
 
 /**
- * Live candidates for the first positional argument, resolved by `mao __complete`. `{ list }`: the ids an exposed list
+ * Live candidates for the first positional argument, resolved by `notre __complete`. `{ list }`: the ids an exposed list
  * operation returns (generated commands).
  */
 export type ArgumentCompletion = 'operation' | 'thread' | 'run' | 'agent' | 'shell' | 'chapter' | 'group' | { readonly list: string; readonly rows?: string }
 
 export interface CommandEntry {
-  /** Words after `mao`, space-separated (`threads list`). The root command is the empty path. */
+  /** Words after `notre`, space-separated (`threads list`). The root command is the empty path. */
   readonly path: string
   readonly summary: string
   readonly target: CommandTarget
-  /** What stdout holds with `--json` (shape only; `mao ops describe <id>` has the exact schema). */
+  /** What stdout holds with `--json` (shape only; `notre ops describe <id>` has the exact schema). */
   readonly json: string
   readonly complete?: ArgumentCompletion | undefined
   /** Parsed but never listed (help, completion, guide). */
@@ -33,7 +33,7 @@ export interface CommandEntry {
   /** Long-running or process-owning commands cannot run as a REPL slash command. */
   readonly repl?: false | undefined
   /**
-   * Exposed operations this hand-written command stands in for at another path, so no `mao <group> <verb>` is generated
+   * Exposed operations this hand-written command stands in for at another path, so no `notre <group> <verb>` is generated
    * for them (`wake` replaces `wake.me`). A hand-written command at the generated path overrides it without this.
    */
   readonly replaces?: ReadonlyArray<string> | undefined
@@ -60,19 +60,19 @@ export interface CommandEntry {
    * How this command reaches another installation, or why it cannot leave this process. A command that calls operations
    * without a field is a known gap, listed in `apps/cli/test/remote-coverage.test.ts`.
    */ readonly remote?:
-    | /** `--url`: it calls a server that runs elsewhere for good (`mao fleet enroll`). */
+    | /** `--url`: it calls a server that runs elsewhere for good (`notre fleet enroll`). */
       { readonly via: 'url' }
     /** Takes `--remote` / `--remote-url` like generated commands: this local command can make its calls on the server. */
     | { readonly via: 'remote' }
     /** Stays in this process, for this reason (a boot-time-only action, this machine's own identity, …). */
     | { readonly localOnly: string }
   /**
-   * One of the everyday commands `mao --help` lists: declared beside the command, so the CLI holds no list of them. A
+   * One of the everyday commands `notre --help` lists: declared beside the command, so the CLI holds no list of them. A
    * plugin's command declares it on its own manifest row or exposure instead (`PluginCliCommand.featured`).
    */
   readonly featured?: true
   /**
-   * The one-letter shorthand this command also answers to (`mao t l` is `mao threads list`), declared here beside the
+   * The one-letter shorthand this command also answers to (`notre t l` is `notre threads list`), declared here beside the
    * command and never computed from the tree: `command-aliases.ts` builds the one table these declarations add up to and
    * refuses two commands at one level that claim the same letter. A plugin declares its own on its manifest row
    * (`PluginCliCommand.alias`), and a group in `commandGroupAliases` below.
@@ -93,7 +93,7 @@ export const commandGroups: CommandGroupDescriptions = {
   'threads remote': 'Threads another installation shared with a participant whose key lives here.',
   agents: 'Agents: the configured presets with their model, approval mode and tools.',
   models: 'Language models the installed providers offer.',
-  runs: 'Durable runs: list, show, timeline, watch, follow, stop, approve, reject, cancel, pause, resume, retry. For runs inspect, enable tracing: mao plugins enable tracing.',
+  runs: 'Durable runs: list, show, timeline, watch, follow, stop, approve, reject, cancel, pause, resume, retry. For runs inspect, enable tracing: notre plugins enable tracing.',
   server: 'The shared terminal server: one daemon per home, build and secret set, hosting one runtime per project. It starts on demand.',
   triggers: 'Triggers: what wakes an agent or starts work (timers, runs, threads, processes, tests, events, webhooks, polls, scripts, PRs) and why each fired.',
   review: 'Review gates: agent work held for your decision (diff, commands, summary); accept, request changes with line comments, or reject.',
@@ -104,7 +104,7 @@ export const commandGroups: CommandGroupDescriptions = {
   skills: 'Skills: SKILL.md folders installed by packs or kept in the project (.agents/skills), read on demand.',
   workspaces: "One JJ workspace per thread: create, inspect, snapshot, integrate a thread's work onto its base, remove.",
   vcs: 'Version control history of a jj or git repository: the revision graph, one revision, fetch, push and undo.',
-  vision: 'Images for models that cannot read them: `mao vision look <image>` has a model with vision describe it or answer a question.',
+  vision: 'Images for models that cannot read them: `notre vision look <image>` has a model with vision describe it or answer a question.',
   memory: 'Durable notes and ranked search.',
   drafts: 'Shared drafts: several people and agents co-edit one document with a CRDT, with a resumable live feed.',
   drop: 'Drop: send one text, file or sealed secret to a paired device, a person in a thread or another installation.',
@@ -117,22 +117,22 @@ export const commandGroups: CommandGroupDescriptions = {
   config: 'Settings: what differs from the defaults and where each value comes from; set, unset, search, export, import, edit.',
   secrets:
     'Stored keys: put a pasted credential on this machine behind a backend (OS keyring, plain 0600 file, a vault), delete one, and see every store with the one command that makes it usable.',
-  servers: 'Servers this CLI can reach: pair a remote `mao serve` with a one-time code so `--server <name>` sends its calls there with that server’s token.',
+  servers: 'Servers this CLI can reach: pair a remote `notre serve` with a one-time code so `--server <name>` sends its calls there with that server’s token.',
   checkpoints: 'Rewind points taken at every agent turn start: list them, see what changed, rewind files and conversation.',
   portals: 'A thread’s local dev server, opened to the people who may read the thread: list, open, close, extend, link, ticket, attach.',
   processes: 'Long-running processes (dev servers, watchers) under a supervisor that survives restarts.',
-  replay: 'Record a session to a .maoreplay and play one back offline, with no kernel, socket or file reached.',
+  replay: 'Record a session to a .notrereplay and play one back offline, with no kernel, socket or file reached.',
   code: 'Code intelligence: language-server diagnostics.',
   mcp: 'MCP: serve the exposed tools to MCP clients, and use MCP servers as operations.',
   tools: 'Tools exposed to agents and MCP clients: list, search, describe or call one.',
   page: 'An open maocode web page: list and call the WebMCP tools it registered, through the Chrome DevTools protocol.',
-  fleet: "This installation's fleet coordinator (`mao config set fleet.enabled true`, hosted by `mao serve`).",
+  fleet: "This installation's fleet coordinator (`notre config set fleet.enabled true`, hosted by `notre serve`).",
   worker: 'Fleet workers: dial out to a coordinator and serve its work.',
   'worker cache':
     'The blobs a worker downloaded and the snapshots it materialized: the disk a machine holds after it drains, cleared by the machine that served it.',
   compute: 'On-demand workers (fleet.compute): provision a machine with a provider (local, ssh, docker), list, show, release.',
   tests: 'Run test files through the fleet: planned here or sharded across workers.',
-  federation: 'Share individual threads with another installation (`mao config set federation.enabled true`).',
+  federation: 'Share individual threads with another installation (`notre config set federation.enabled true`).',
   discovery: 'Public discovery over federation: opt-in signed entries for agents, skills, packs and compute offers; search peers.',
   devices: 'Phones and other devices paired through the relay: list them, confirm one by its match code, revoke one.',
   relay: 'The end-to-end encrypted relay this installation is reachable through.',
@@ -141,17 +141,17 @@ export const commandGroups: CommandGroupDescriptions = {
   artifacts: 'Stored files and images: attachments, tool screenshots; put, get, list, remove and prune them.',
   watchtower: 'Watch related harnesses (t3code, OpenCode, DSH, pi, Claude Code, Codex, dshfiles) and keep the comparison current.',
   sessions: 'Search archive of Claude Code, Codex, opencode, pi and DSH sessions and maocode threads: local, read only, redacted.',
-  lkg: 'Last known good build: a pinned, health-gated copy of the CLI that `mao-lkg` runs when the main build is broken.',
+  lkg: 'Last known good build: a pinned, health-gated copy of the CLI that `notre-lkg` runs when the main build is broken.',
   compositions: 'Compositions: how operations compose, as versioned data; history, diff, rollback, proposals a person approves, building blocks.',
   hooks: 'Claude Code / Codex hooks (hooks.json, .claude/settings.json) running as contributions: list, approve, revoke, history.',
   backup: 'Back up the whole installation to one archive (database, config, plugins, lockfile, trust) and restore it into this or a fresh home.',
-  traces: 'Traces the tracing plugin kept locally: list them, open one as a span tree; `mao traces list --run-id <run>` joins them with a run.',
+  traces: 'Traces the tracing plugin kept locally: list them, open one as a span tree; `notre traces list --run-id <run>` joins them with a run.',
   health: 'Background failures that would otherwise only be logged, each with a recovery hint; dismiss one once fixed.',
 }
 
 /**
  * The one-letter alias of each group that has one, declared beside the group's summary because that is where the group
- * itself is declared (`threads` → `mao t`). A plugin's own group is declared here too when core names its summary, which
+ * itself is declared (`threads` → `notre t`). A plugin's own group is declared here too when core names its summary, which
  * is where a built-in plugin's group summary already lives; a group a third-party plugin invents takes no alias (its
  * command rows do: `PluginCliCommand.alias`).
  *
@@ -175,7 +175,7 @@ const groupAliases = {
 export const commandGroupAlias = (path: string): string | undefined => Object.entries(groupAliases).find(([group]) => group === path)?.[1]
 
 /**
- * The hand-written groups `mao --help` lists among the everyday commands. A group is declared here, beside its summary,
+ * The hand-written groups `notre --help` lists among the everyday commands. A group is declared here, beside its summary,
  * because this table is where a hand-written group is declared: a plugin's group is everyday when the plugin marks one
  * of its own commands (`PluginCliCommand.featured`, `cli.featured` on an exposure), so no list of plugin groups lives in
  * core. Every group not named here is one entry in the help's GROUPS block.
@@ -200,7 +200,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     path: '',
     summary: 'On a terminal: the interactive REPL. With -p/--print: one headless turn (prompt from the argument or stdin). Otherwise: this help.',
     target: ops(...turnOperations, 'runs.cancel', 'usage.report', 'approvals.setMode', 'agent.interrupt'),
-    json: '-p --output-format json: {type:"result", subtype, is_error, result, session_id, threadId, runId, state, num_turns, usage, total_cost_usd, duration_ms, structured_output?}; stream-json: JSONL events (`mao guide headless`)',
+    json: '-p --output-format json: {type:"result", subtype, is_error, result, session_id, threadId, runId, state, num_turns, usage, total_cost_usd, duration_ms, structured_output?}; stream-json: JSONL events (`notre guide headless`)',
     repl: false,
     remote: { localOnly: "the REPL and a headless turn drive this machine's own agent loop" },
   },
@@ -217,7 +217,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   {
     path: 'replay',
     summary:
-      'Record a session and play one back offline: `replay record` runs the full-screen TUI and writes a scrubbed `.maoreplay`, `replay play` opens one in the player (play/pause, step, jump).',
+      'Record a session and play one back offline: `replay record` runs the full-screen TUI and writes a scrubbed `.notrereplay`, `replay play` opens one in the player (play/pause, step, jump).',
     target: local('replay record/play: the TUI recorder and the offline player'),
     json: 'not applicable (interactive)',
     repl: false,
@@ -225,13 +225,13 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   {
     path: 'replay record',
     summary: 'Run the full-screen TUI with the session recorded: every call, answer, input and frame, scrubbed by the projectors.',
-    target: local('TUI recording (a .maoreplay file)'),
+    target: local('TUI recording (a .notrereplay file)'),
     json: 'not applicable (interactive)',
     repl: false,
   },
   {
     path: 'replay play',
-    summary: 'Open a .maoreplay in the TUI player: the recorded frames, drawn offline, with play/pause, step and jump.',
+    summary: 'Open a .notrereplay in the TUI player: the recorded frames, drawn offline, with play/pause, step and jump.',
     target: local('TUI replay player (no kernel, no socket)'),
     json: 'not applicable (interactive)',
     repl: false,
@@ -241,7 +241,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     featured: true,
     interactive: true,
     summary:
-      'The full-screen terminal UI: threads, the timeline, approvals, the palette of every exposed operation. `cli.defaultInterface: tui` makes bare `mao` open it.',
+      'The full-screen terminal UI: threads, the timeline, approvals, the palette of every exposed operation. `cli.defaultInterface: tui` makes bare `notre` open it.',
     target: local('Full-screen terminal UI over the kernel operations'),
     json: 'not applicable (interactive)',
     repl: false,
@@ -310,7 +310,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     path: 'ops exposed',
     alias: 'x',
     summary:
-      'The exposed operations `mao` turns into `<group> <verb>` commands, from the cached manifest; --refresh boots the runtime and rewrites it (after editing a plugin in a checkout).',
+      'The exposed operations `notre` turns into `<group> <verb>` commands, from the cached manifest; --refresh boots the runtime and rewrites it (after editing a plugin in a checkout).',
     target: ops('tools.list'),
     json: '{file, fresh, commands: [{path, operation, destructive, flags}], overridden: [{operation, by}]}',
     remote: { localOnly: 'lists the commands this CLI generates from its own cached manifest' },
@@ -384,7 +384,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   {
     path: 'serve install',
     summary:
-      'Install `mao serve` as a systemd user unit (a launchd agent on macOS) that runs this binary on the current host and port. --now enables and starts it, --remove disables and deletes it and stops the process supervisor, --dir writes the unit beside you instead of into the service directory. Prints whether linger is on and the one command to turn it on.',
+      'Install `notre serve` as a systemd user unit (a launchd agent on macOS) that runs this binary on the current host and port. --now enables and starts it, --remove disables and deletes it and stops the process supervisor, --dir writes the unit beside you instead of into the service directory. Prints whether linger is on and the one command to turn it on.',
     target: local('writes and (with --now) enables a user-level service unit on this machine'),
     json: 'not applicable (prints the unit path, the ExecStart line, linger and what it enabled or removed)',
     repl: false,
@@ -398,7 +398,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'plugins forget',
-    summary: 'Forget the plugin versions that never served, so a failed load stops failing `mao doctor`.',
+    summary: 'Forget the plugin versions that never served, so a failed load stops failing `notre doctor`.',
     target: ops('plugins.forget'),
     json: '{forgotten, kept}',
     remote: { via: 'remote' },
@@ -407,7 +407,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     path: 'setup',
     featured: true,
     summary:
-      "Guided setup: trust, a model account, a first thread and each plugin's onboarding; a pipe prints the one step that blocks and its action, --json prints every step as data, and either exits non-zero while the installation is incomplete; --web opens the same steps on the web UI's setup page (<server>/?setup) with a one-use login link, starting `mao serve` when none runs.",
+      "Guided setup: trust, a model account, a first thread and each plugin's onboarding; a pipe prints the one step that blocks and its action, --json prints every step as data, and either exits non-zero while the installation is incomplete; --web opens the same steps on the web UI's setup page (<server>/?setup) with a one-use login link, starting `notre serve` when none runs.",
     target: ops('onboarding.status'),
     json: 'OnboardingReport {complete, steps: [{plugin, id, title, status, optional, hint, command, action}]}',
     remote: { localOnly: "writes this machine's home" },
@@ -444,7 +444,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'completions',
-    summary: 'Print a shell completion script (bash, zsh, fish) that asks `mao __complete` for live candidates.',
+    summary: 'Print a shell completion script (bash, zsh, fish) that asks `notre __complete` for live candidates.',
     target: local('completion script text'),
     json: 'not applicable (script text)',
     complete: 'shell',
@@ -459,7 +459,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'lkg list',
-    summary: 'Every stored build, newest promotion first; * marks the one `mao-lkg` runs.',
+    summary: 'Every stored build, newest promotion first; * marks the one `notre-lkg` runs.',
     target: local('LKG store under $NOTRECODE_HOME/lkg (works without a kernel, so it works when the main build does not)'),
     json: '(LkgManifest & {current})[]',
   },
@@ -472,33 +472,33 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'lkg rollback',
-    summary: 'Point `mao-lkg` at the build promoted before the current one, or at <id>; refused when the data is newer than it unless --force.',
+    summary: 'Point `notre-lkg` at the build promoted before the current one, or at <id>; refused when the data is newer than it unless --force.',
     target: local('LKG store under $NOTRECODE_HOME/lkg (works without a kernel, so it works when the main build does not)'),
     json: '{current: LkgManifest, previous, changed}',
   },
   {
     path: 'lkg install-shim',
-    summary: 'Write the `mao-lkg` launcher into the store and into --dir (default ~/.local/bin); it runs the pinned build without the checkout.',
+    summary: 'Write the `notre-lkg` launcher into the store and into --dir (default ~/.local/bin); it runs the pinned build without the checkout.',
     target: local('LKG store under $NOTRECODE_HOME/lkg (works without a kernel, so it works when the main build does not)'),
     json: '{written: string[], onPath}',
   },
   {
     path: 'lkg config',
-    summary: 'Show or change the LKG settings: --auto-fallback on|off (re-run the LKG when mao crashes before a command), --keep N, --gate-tests a,b.',
+    summary: 'Show or change the LKG settings: --auto-fallback on|off (re-run the LKG when notre crashes before a command), --keep N, --gate-tests a,b.',
     target: local('LKG store under $NOTRECODE_HOME/lkg (works without a kernel, so it works when the main build does not)'),
     json: '{autoFallback, keep, gateTests}',
   },
   {
     path: 'upgrade',
     summary:
-      'How this mao was installed (source checkout, npm, Bun binary, nix) and the command that updates it; from a checkout or --from <dist>, preview the migrations the new build applies, refuse a downgrade and promote it through the LKG gate. --check changes nothing; --run prints the update command of this install (npm, pnpm, nix, binary rebuild) and --run --yes runs it.',
+      'How this notre was installed (source checkout, npm, Bun binary, nix) and the command that updates it; from a checkout or --from <dist>, preview the migrations the new build applies, refuse a downgrade and promote it through the LKG gate. --check changes nothing; --run prints the update command of this install (npm, pnpm, nix, binary rebuild) and --run --yes runs it.',
     target: local('Install-kind detection, a build of the checkout and the LKG gate (CLI-local: it acts on the running binary, not on installation state)'),
     json: '--check: {installation: {kind, evidence, update, builds}, current, candidate: {version, dist, pending, unknown}|null, downgrade, applied}; --run: {installation, current, command, ran, exitCode, output}; otherwise the `lkg promote` result',
     repl: false,
   },
   {
     path: '__complete',
-    summary: 'Completion candidates for the words after `mao`, one per line (used by the completion scripts).',
+    summary: 'Completion candidates for the words after `notre`, one per line (used by the completion scripts).',
     target: local('candidate listing from this table, the registry and live ids'),
     json: 'string[]',
     hidden: true,
@@ -560,14 +560,14 @@ export const replCommands: ReadonlyArray<{ readonly name: string; readonly usage
   {
     name: 'detach',
     usage: '/detach',
-    summary: 'Leave and keep the runs this terminal started running (`mao runs watch <id>` follows one).',
+    summary: 'Leave and keep the runs this terminal started running (`notre runs watch <id>` follows one).',
     target: local('leave the REPL, keeping its runs'),
   },
   { name: 'help', usage: '/help', summary: 'This list, then every command you can run as /<command>.', target: local('command table') },
   {
     name: 'exit',
     usage: '/exit (or /quit, Ctrl-D)',
-    summary: 'Leave. A running turn stays durable: `mao runs list` shows it.',
+    summary: 'Leave. A running turn stays durable: `notre runs list` shows it.',
     target: local('leave the REPL'),
   },
   { name: 'quit', usage: '/quit', summary: 'Same as /exit.', target: local('leave the REPL') },

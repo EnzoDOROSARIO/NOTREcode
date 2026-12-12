@@ -14,7 +14,7 @@ import { type Gate, type GateOutcome, Gates } from '../gates.ts'
  * Two machines, one store: what one land earned, the next land reuses, because the store is shared and both signing keys
  * are enrolled in one `trusted-keys.json`. Every "machine" is this host — one home per machine, its own key file written
  * 0600 there and read back the way `openCache` reads it, and both pointed at the same local-directory store, which is the
- * "remote" here (the wire API of `tooling/cache/store.ts` is the same one an R2 bucket or `mao serve` speaks, so no
+ * "remote" here (the wire API of `tooling/cache/store.ts` is the same one an R2 bucket or `notre serve` speaks, so no
  * network is needed to prove the behaviour). A marker file *outside* the tree counts the lines a gate's own process wrote,
  * so "B did not run typecheck" is a fact about a process, not a line this tool printed about itself.
  *

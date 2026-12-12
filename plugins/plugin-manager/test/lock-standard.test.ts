@@ -13,7 +13,7 @@ describe('a lock entry from the standard pack', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const file = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'mao-lock-' }), 'plugins.lock.json')
+      const file = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notre-lock-' }), 'plugins.lock.json')
       const lock: Lockfile = {
         lockfileVersion: 1,
         plugins: {

@@ -25,7 +25,7 @@ in two text fields (RF2).
 | Test a call        | Tailscale preview      | id and JSON text fields        | Copy: pick the operation (VS Code quick-open: search, grouped by namespace, id beside title) |
 | Call input         | Cloudflare's dropdowns | JSON text                      | Adapt: the palette's own Schema form (`@maocode/web-plugin/operation-form`), thread picker   |
 | Matching rule      | Tailscale              | named in a sentence            | Copy: the deciding rule's row is marked                                                      |
-| Create a rule      | Cloudflare, GitHub     | `mao policies save` only       | Skip: a policy binds the agent only while a person holds it (`policies.save` refuses agents) |
+| Create a rule      | Cloudflare, GitHub     | `notre policies save` only     | Skip: a policy binds the agent only while a person holds it (`policies.save` refuses agents) |
 
 The picker reads `operations.list` (every operation, agent tools such as `shell.run` included, not only exposed ones);
 an operation with no exposure gets its form from `operations.contracts`.

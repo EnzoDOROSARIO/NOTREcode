@@ -10,7 +10,7 @@ Budgets refuse a call before it overspends: limits on cost, tokens, model calls,
 
 1. **Cap an overnight agent**: a 5 USD budget on a thread pauses its runs at 100 % and alerts at 80 %; you resume or raise it from the inbox.
 2. **Share a subscription fairly**: a quota budget per participant keeps one person from draining the team account.
-3. **Override once**: `mao budgets override` lets one blocked call through, recorded, without raising the limit.
+3. **Override once**: `notre budgets override` lets one blocked call through, recorded, without raising the limit.
 
 ## Key settings
 

@@ -40,7 +40,7 @@ describe('secrets', () => {
       assert.instanceOf(error, SecretNotFound)
       assert.deepInclude(error, { ref: 'secret:MISSING', variable: 'NOTRECODE_SECRET_MISSING' })
       assert.include(error.message, 'export NOTRECODE_SECRET_MISSING')
-      assert.include(error.hint, 'mao secrets set MISSING')
+      assert.include(error.hint, 'notre secrets set MISSING')
       assert.notInclude(error.message, value)
     }),
   )
@@ -90,7 +90,7 @@ describe('the backend chain after the environment', () => {
       const error = yield* Effect.flip(secrets.resolve('secret:K'))
       assert.instanceOf(error, SecretNotFound)
       assert.include(error.message, 'export NOTRECODE_SECRET_K')
-      assert.include(error.hint, 'mao secrets set K')
+      assert.include(error.hint, 'notre secrets set K')
     }),
   )
 

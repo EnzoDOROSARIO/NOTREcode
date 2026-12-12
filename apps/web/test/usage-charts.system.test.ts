@@ -3,7 +3,7 @@ import { SqlitePlatform } from '@maocode/storage-sqlite'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { maoCli, openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
+import { notreCli, openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 import { pageCaller } from './paired-page.ts'
 import { writeScreenshotReported } from './screenshot-write.ts'
 
@@ -162,10 +162,10 @@ describe('web: Observe › Usage', () => {
             threads.push({ id: created.id, project: projects[index % projects.length] ?? projects[0] })
             now = created.createdAt
           }
-          yield* maoCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-work', kind: 'claude', displayName: 'Claude Work' })])
-          yield* maoCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-team', kind: 'codex', displayName: 'Codex Team' })])
+          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-work', kind: 'claude', displayName: 'Claude Work' })])
+          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-team', kind: 'codex', displayName: 'Codex Team' })])
           const resets = now + 3 * 3_600_000
-          yield* maoCli(home, [
+          yield* notreCli(home, [
             'ops',
             'run',
             'accounts.observeRateLimits',
@@ -177,7 +177,7 @@ describe('web: Observe › Usage', () => {
               ],
             }),
           ])
-          yield* maoCli(home, [
+          yield* notreCli(home, [
             'ops',
             'run',
             'accounts.observeRateLimits',

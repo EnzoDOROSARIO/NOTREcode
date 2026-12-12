@@ -229,9 +229,9 @@ const runsOptionsOf = (config: typeof RunsConfig.Type) => {
 }
 
 const BudgetsConfig = Schema.Struct({
-  /** Budgets as config; `mao budgets set` stores more, and a stored budget shadows a config one with the same id. */
+  /** Budgets as config; `notre budgets set` stores more, and a stored budget shadows a config one with the same id. */
   budgets: Schema.optionalKey(Schema.Array(Budget)).annotate({
-    description: 'Budgets as config; `mao budgets set` stores more, and a stored budget shadows a config one with the same id.',
+    description: 'Budgets as config; `notre budgets set` stores more, and a stored budget shadows a config one with the same id.',
   }),
   /** Operations the guard checks before they run. Default: models.invoke, agent.run, code.run, triggers.admit. */
   operations: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
@@ -249,7 +249,7 @@ const BudgetsConfig = Schema.Struct({
   /**
    * Who gets an alert for an installation- or project-scoped budget: `caller` (the person behind the call), `owner`
    * (this installation's participant) or `both`. A budget scoped to one participant, agent, trigger, thread or run
-   * always alerts that person only. Default `both`: the budget is installation-wide, so `mao inbox` sees it.
+   * always alerts that person only. Default `both`: the budget is installation-wide, so `notre inbox` sees it.
    */
   alertRecipients: Schema.optionalKey(AlertRecipients).annotate({
     description: 'Who gets an alert for an installation- or project-scoped budget: caller, owner or both. Scoped budgets always alert their person only.',
@@ -448,7 +448,7 @@ const notificationRefusal = (outcome: Exclude<RouteOutcome, { _tag: 'Routed' } |
       ? { problem: `notification routing cannot decide the ${outcome.audience} audience`, hint: outcome.hint, detail: outcome.message }
       : {
           problem: 'notification routing could not read preferences for an event',
-          hint: 'The row is in each recipient’s inbox (inbox.list) and desktop and web push stay quiet; run `mao doctor` for the plugin that stores notification preferences.',
+          hint: 'The row is in each recipient’s inbox (inbox.list) and desktop and web push stay quiet; run `notre doctor` for the plugin that stores notification preferences.',
           detail: outcome.message,
         }
 
@@ -641,7 +641,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
                     const packageRoot = pluginPackageRoot('@maocode/inbox')
                     return [
                       ...(yield* plugin.setup),
-                      // A compiled `mao` has no package folder: the embedded UI map serves the Settings page instead (`root`
+                      // A compiled `notre` has no package folder: the embedded UI map serves the Settings page instead (`root`
                       // may be undefined, and `ui.module` then answers from the bundle).
                       yield* serveUiFolder({ plugin: 'web-push', root: packageRoot }),
                       contributeUi({ plugin: 'web-push', entries: [inbox.pushSettingsSection] }),
@@ -683,7 +683,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
       }),
     ],
   }),
-  // Imported lazily; its MCP client and server modules load only when a server is configured or `mao mcp` runs.
+  // Imported lazily; its MCP client and server modules load only when a server is configured or `notre mcp` runs.
   builtin({
     id: 'mcp',
     description: 'Tool exposure (tools.list), MCP servers as mcp.<server>.<tool> operations (mcp.servers.*), events.watch, and the MCP endpoint.',
@@ -798,7 +798,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   portalsBuiltin(),
   // Off by default: a roster makes this installation visible to teammates, and a commit trailer writes its owner key
   // into a git history that may be pushed. Its `team.commitTrailers` setting is switchable per installation, project and
-  // thread, and shows in `mao config` / Settings exactly like any built-in's config field.
+  // thread, and shows in `notre config` / Settings exactly like any built-in's config field.
   teamBuiltin(),
   // Off by default: when on it holds a resident Discord Gateway connection under the installation's bot token.
   chatBridgeBuiltin(),
@@ -890,7 +890,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   }),
   layoutBuiltin(),
   // The web UI's WebMCP tools are the `webmcp` package's own entry, declared at the end of this list. After them: the
-  // terminal channel pairs a running `mao tui` the way WebMCP pairs a page.
+  // terminal channel pairs a running `notre tui` the way WebMCP pairs a page.
   tuiBuiltin(),
   webBuiltin(),
   // Not the theme's `web`: the served UI is its own built-in, so an installation can serve the page (`web-app`) without
@@ -931,7 +931,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
 
 /**
  * The built-in ids the distribution's default profile names, in order. A distribution is data
- * (plans/work/composition.md): the plugin packages a build ships, plus a default profile in the format `mao --profile`
+ * (plans/work/composition.md): the plugin packages a build ships, plus a default profile in the format `notre --profile`
  * reads. This file declares the entries; that profile selects them, and its record's order is the boot order.
  */
 const distributedBuiltinIds = Object.keys(distributionProfile.document.config?.plugins?.builtin ?? {})
@@ -1010,7 +1010,7 @@ export const resolveBuiltins = (options: {
       return closed
     }
     // An entry whose required built-in stays off is left out too, transitively: loaded, it would contribute to operations
-    // nobody defines and the whole generation would be rejected, every surface and `mao plugins enable` with it (golden
+    // nobody defines and the whole generation would be rejected, every surface and `notre plugins enable` with it (golden
     // rule 1). `plugins.list` reports such an entry as enabled but not serving.
     const withoutOrphans = (ids: Set<string>) => {
       const kept = new Set(ids)
@@ -1040,7 +1040,7 @@ export const resolveBuiltins = (options: {
           invalidConfig({
             file: null,
             problem: `plugins.builtin.${entry.id}.config is invalid: ${error.message}`,
-            hint: `Fix it with \`mao plugins configure ${entry.id}\`, or turn the entry off with \`mao plugins disable ${entry.id}\`.`,
+            hint: `Fix it with \`notre plugins configure ${entry.id}\`, or turn the entry off with \`notre plugins disable ${entry.id}\`.`,
           }),
         ),
       ),

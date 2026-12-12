@@ -68,7 +68,7 @@ describe('budgets', () => {
           assert.strictEqual(refused._tag, 'OperationDenied')
           const reason = refused._tag === 'OperationDenied' ? refused.reason : ''
           assert.include(reason, `budget thread-cost (thread ${thread.id}): 1400µ$ of 1600µ$ spent in this day; this call needs about 2`)
-          assert.include(reason, 'mao budgets override thread-cost')
+          assert.include(reason, 'notre budgets override thread-cost')
           const recorded = yield* kernel.invoke(usageReport, { groupBy: 'thread', thread: thread.id })
           assert.strictEqual(recorded.groups[0]?.calls, 3, 'the refused call recorded no usage')
 
@@ -161,7 +161,7 @@ describe('budgets', () => {
           const notifications = (yield* kernel.invoke(inboxList, { status: 'all' })).items.filter(item => item.notification?.producer === 'budgets')
           assert.strictEqual(notifications[0]?.title, 'Budget thread-cap reached 100%')
           assert.include(notifications[0]?.body ?? '', `Paused 1 run at the next step: ${run.runId}`)
-          assert.include(notifications[0]?.body ?? '', 'mao budgets set thread-cap')
+          assert.include(notifications[0]?.body ?? '', 'notre budgets set thread-cap')
 
           const raised = yield* kernel.invoke(budgetsSet, {
             budget: { id: 'thread-cap', scope: 'thread', metric: 'costMicros', window: 'day', limit: 5_000 },

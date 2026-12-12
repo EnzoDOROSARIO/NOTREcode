@@ -88,7 +88,7 @@ export const healthPlugin = (options: HealthOptions = {}) => {
             count: entry.count,
             windowed,
             title,
-            body: `${windowed ? '' : `${entry.problem}\n\n`}${detail}${entry.hint}\n\nSee every background failure with \`mao health list\`.`,
+            body: `${windowed ? '' : `${entry.problem}\n\n`}${detail}${entry.hint}\n\nSee every background failure with \`notre health list\`.`,
           })
           return receipt._tag === 'Accepted'
         }).pipe(

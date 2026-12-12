@@ -99,7 +99,7 @@ const shell = (options: { readonly kernel: TrailerKernel; readonly command: stri
     return result
   })
 
-const trailer = `Maocode-Thread: mao://${did.slice('did:key:'.length)}/thread/tr1`
+const trailer = `Maocode-Thread: notre://${did.slice('did:key:'.length)}/thread/tr1`
 
 describe("a user's own commit trailers", () => {
   it.live(

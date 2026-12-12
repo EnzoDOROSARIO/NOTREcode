@@ -22,7 +22,7 @@ const call = <A>(operation: string, input: Schema.Json, output: Schema.Codec<A, 
       error =>
         new PluginOperationFailed({
           message: `Explain this repo could not ${operation}: ${error.message}`,
-          hint: 'Check the account in AI accounts (or `mao accounts list`), then press Explain this repo again, or skip it and start a thread yourself.',
+          hint: 'Check the account in AI accounts (or `notre accounts list`), then press Explain this repo again, or skip it and start a thread yourself.',
         }),
     ),
   )

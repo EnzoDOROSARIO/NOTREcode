@@ -9,7 +9,7 @@ Language-model access on Effect AI: providers are plugins (Anthropic, OpenAI, De
 ## Use cases
 
 1. **Fall back when a provider is down**: `models.fallbacks` lists the next model to try on an outage or a rate limit, and the answer that comes back names the model that actually ran.
-2. **Pick the right model for the task**: `models.recommend` suggests the cheapest available model, or one for a task and a budget, and `mao models list` shows prices, accounts and vision support.
+2. **Pick the right model for the task**: `models.recommend` suggests the cheapest available model, or one for a task and a budget, and `notre models list` shows prices, accounts and vision support.
 3. **Pay with a subscription gateway**: an OpenCode Go account is an API-key account for its OpenAI-compatible gateway (`opencode-go/deepseek-v4.1-flash`), so `--model opencode-go/…` works from the CLI, the web dev server and the SDK; the key stays a `secret:ALIAS` reference, never a CLI token.
 4. **Use several accounts per provider**: `models.accounts` holds them and `models.account` picks who pays for each call, with the ai-accounts plugin falling back when one runs out of quota.
 

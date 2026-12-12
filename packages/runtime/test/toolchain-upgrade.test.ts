@@ -120,7 +120,7 @@ describe('toolchain.upgrade', () => {
         assert.deepInclude(preview, { tool: 'git', before: '2.43.0', applied: false, exitCode: null, met: false })
         assert.deepStrictEqual(preview.step.command, ['brew', 'upgrade', 'git'])
         assert.include(preview.why, 'no package manager claims', 'nothing claims the fixture git, so the fixed order decided')
-        assert.include(preview.next, 'mao toolchain upgrade git --apply')
+        assert.include(preview.next, 'notre toolchain upgrade git --apply')
         assert.strictEqual(yield* host.gitVersion, '2.43.0')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     bootTimeout,
@@ -132,7 +132,7 @@ describe('toolchain.upgrade', () => {
       Effect.gen(function* () {
         const host = yield* fixtureHost({})
         const exit = yield* onHost({ upgrades: false, use: kernel => Effect.exit(upgradeOf(kernel, { tool: 'git', apply: true })) })
-        assert.include(refusalOf(exit), 'mao config set doctor.toolchainUpgrade true')
+        assert.include(refusalOf(exit), 'notre config set doctor.toolchainUpgrade true')
         assert.strictEqual(yield* host.gitVersion, '2.43.0')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     bootTimeout,

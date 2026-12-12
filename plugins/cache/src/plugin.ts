@@ -71,7 +71,7 @@ export const cachePlugin = (options: CacheOptionsType = {}) =>
         }),
         contribute(cacheStats).impl({ name: 'sqlite', strength: 'default', run: () => store.stats() }),
         // The writer's key: its seed in the secret store, its public half in this installation's own row, which is what
-        // makes a second `mao cache enroll` reprint the same line instead of rotating a key a gate already trusts.
+        // makes a second `notre cache enroll` reprint the same line instead of rotating a key a gate already trusts.
         contribute(cacheEnroll).impl({ name: 'secret-store', strength: 'default', run: enroller.enroll }),
         whenLoaded(exposures),
       ]

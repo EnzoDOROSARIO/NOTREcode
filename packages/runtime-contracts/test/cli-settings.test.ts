@@ -8,7 +8,7 @@ const homeWith = (text: string | undefined) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-cli-settings-' })
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-cli-settings-' })
     if (text !== undefined) yield* fs.writeFileString(path.join(home, 'config.json'), text)
     return home
   })

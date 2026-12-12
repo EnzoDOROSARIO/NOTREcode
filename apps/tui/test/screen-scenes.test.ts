@@ -29,7 +29,7 @@ const states = ['empty', 'populated'] as const
 type State = (typeof states)[number]
 
 /**
- * One screen this order covers: the plugin that owns it, the slash that opens it (the plugin's own `mao` tui row), the
+ * One screen this order covers: the plugin that owns it, the slash that opens it (the plugin's own `notre` tui row), the
  * operation prefix the screen calls and must therefore answer from its own fixtures, and one line each of its two scenes
  * that no other screen draws.
  */

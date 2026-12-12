@@ -28,7 +28,7 @@ const withDiscovery = <A, E>(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-discovery-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-discovery-' })
     const installation = yield* startInstallation({ databasePath: path.join(directory, 'discovery.sqlite'), plugins: [makeDiscoveryPlugin(options)] })
     return yield* use(installation)
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))

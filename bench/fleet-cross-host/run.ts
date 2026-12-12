@@ -3,10 +3,10 @@
  * those commands write applied back into the workspace they ran for.
  *
  *   node bench/fleet-cross-host/run.ts
- *     coordinator on 127.0.0.1, `mao worker join` started here: a loopback pair, the shape a two-machine run has.
+ *     coordinator on 127.0.0.1, `notre worker join` started here: a loopback pair, the shape a two-machine run has.
  *
  *   node bench/fleet-cross-host/run.ts --worker remote --listen 10.0.0.5 --port 7341 --wait-ms 600000
- *     coordinator bound to a LAN address; the script prints the `mao worker join` line and waits for the worker on the
+ *     coordinator bound to a LAN address; the script prints the `notre worker join` line and waits for the worker on the
  *     other machine. Every command then crosses the network.
  *
  * It measures, per pass:
@@ -198,8 +198,8 @@ const bench = Effect.scoped(
     }
     const localWallMs = localWalls.reduce((total, value) => total + value, 0)
 
-    // 2. The worker: `mao worker join` here, or the operator's line run on the other machine.
-    const joinLine = `mao worker join ${enrollment.url} --token ${enrollment.token} --id cross-host-1 --slots ${flags.slots}`
+    // 2. The worker: `notre worker join` here, or the operator's line run on the other machine.
+    const joinLine = `notre worker join ${enrollment.url} --token ${enrollment.token} --id cross-host-1 --slots ${flags.slots}`
     const workerLog = yield* Ref.make<ReadonlyArray<string>>([])
     const keep = (text: string) => Ref.update(workerLog, lines => [...lines, text].slice(-20))
     const workerHome = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cross-host-worker-' })

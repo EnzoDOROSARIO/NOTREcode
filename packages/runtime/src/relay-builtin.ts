@@ -5,8 +5,8 @@ import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * Phone and helper access through an end-to-end encrypted relay (`devices.*`, `relay.*`, and the pairing protocol's
- * `pairing.*`). Off by default, like Paseo's relay: it dials out to a third party. When on, `mao pair` mints pairing
- * links and `mao serve` holds the relay connection (`relay.serve`); a paired device gets `@default` unless its pairing
+ * `pairing.*`). Off by default, like Paseo's relay: it dials out to a third party. When on, `notre pair` mints pairing
+ * links and `notre serve` holds the relay connection (`relay.serve`); a paired device gets `@default` unless its pairing
  * listed more, expanded with `exposureOf`.
  *
  * The pairing contract comes with it: this built-in is what gives an installation a way to pair, and the relay's own
@@ -37,7 +37,7 @@ export const relayBuiltin = (): BuiltinPlugin =>
             label: 'Use this relay',
             prompts: [{ key: 'url', label: 'Relay address (wss://…)' }],
           },
-          command: 'mao config set relay.url wss://<relay host>',
+          command: 'notre config set relay.url wss://<relay host>',
           unattended: 'leave',
           firstRun: false,
         },

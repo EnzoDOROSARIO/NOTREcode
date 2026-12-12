@@ -130,11 +130,11 @@ export const scriptedModels = (options: ScriptedOptions) => {
 /**
  * What the offline fallback answers: no model can be reached, so it names the two commands that recover, in the user's
  * own words. It used to enumerate the provider logins it believed in (Claude Code, Codex, OpenCode, Copilot), which was
- * wrong on a machine whose only login is Mistral Vibe and a dead end either way; `mao models recommend` reads what is
+ * wrong on a machine whose only login is Mistral Vibe and a dead end either way; `notre models recommend` reads what is
  * actually there instead.
  */
 export const offlineReply =
-  'No model account is set up yet, so this is the offline fallback answering. Run `mao setup` to adopt a login or add an API key, then `mao models recommend` to see what can answer, and ask again.'
+  'No model account is set up yet, so this is the offline fallback answering. Run `notre setup` to adopt a login or add an API key, then `notre models recommend` to see what can answer, and ask again.'
 
 /**
  * `offline/default`: the model a fresh installation falls back to when no provider is reachable. Every call answers

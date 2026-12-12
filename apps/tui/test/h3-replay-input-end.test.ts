@@ -16,7 +16,7 @@ import { keyInput } from './harness.ts'
 const archiveOf = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  return yield* fs.readFileString(path.join(import.meta.dirname, '__replay__', 'tui-session.maoreplay'))
+  return yield* fs.readFileString(path.join(import.meta.dirname, '__replay__', 'tui-session.notrereplay'))
 })
 
 /** One step, then no more input at all: the signal is queued before the queue ends, so it is served first. */
@@ -33,7 +33,7 @@ const replayToEnd = Effect.gen(function* () {
     display: text => Effect.sync(() => void output.push(text)),
   })
   const fiber = yield* Effect.forkScoped(
-    openTuiReplay({ archive, name: 'tui-session.maoreplay', color: '256' }).pipe(Effect.provideService(Terminal.Terminal, terminal)),
+    openTuiReplay({ archive, name: 'tui-session.notrereplay', color: '256' }).pipe(Effect.provideService(Terminal.Terminal, terminal)),
   )
   yield* Queue.offer(inputs, keyInput('right'))
   yield* Queue.end(inputs)
@@ -56,7 +56,7 @@ const samples = (output: ReadonlyArray<string>): string =>
     'replay input end: the step queued before the input ended is drawn, then the reader ends and the player exits',
     'apps/tui/src/replay/viewer.ts offers quit on the signal queue when the input stream ends',
     '',
-    '-- tui-session.maoreplay at 80x24, colour 256: right, then the end of the input --',
+    '-- tui-session.notrereplay at 80x24, colour 256: right, then the end of the input --',
     'the recording repeats the first screen at its second boundary, so the step writes an empty diff and its title',
     ...output.map((text, index) => `${index} ${describeWrite(text)}: ${JSON.stringify(text)}`),
   ].join('\n')

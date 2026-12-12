@@ -29,7 +29,7 @@ export interface Authenticated {
    */
   readonly login?: string
   /**
-   * This credential is the installation owner's own (the token `mao serve` minted, or a browser session speaking for
+   * This credential is the installation owner's own (the token `notre serve` minted, or a browser session speaking for
    * that participant). The transport passes it as the kernel's `CallerOwner`, so a read that withholds other
    * participants' rows from a restricted caller still shows them to the owner at their own machine.
    */

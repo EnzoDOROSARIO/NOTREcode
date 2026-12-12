@@ -63,7 +63,7 @@ export const makeGitLabForge = (options: GitLabForgeOptions) => {
         return yield* Effect.fail(
           refused(
             'No secret store is loaded, so the GitLab token cannot be resolved.',
-            'Enable the secrets plugin (`mao plugins enable secrets`), then retry.',
+            'Enable the secrets plugin (`notre plugins enable secrets`), then retry.',
           ),
         )
       const alias = pullRequestAlias(options.secret)
@@ -73,7 +73,7 @@ export const makeGitLabForge = (options: GitLabForgeOptions) => {
           Effect.mapError(() =>
             refused(
               `The GitLab token ${options.secret} is not set.`,
-              'Run `mao secrets set ' + alias + '`, or export that variable in the server environment.',
+              'Run `notre secrets set ' + alias + '`, or export that variable in the server environment.',
             ),
           ),
         )
@@ -109,7 +109,7 @@ export const makeGitLabForge = (options: GitLabForgeOptions) => {
         )
       if (status === 401 || status === 403)
         return yield* Effect.fail(
-          refused(`GitLab refused the token (${status}).`, 'Give the token the `api` scope: `mao secrets set ' + alias + '`, then retry.'),
+          refused(`GitLab refused the token (${status}).`, 'Give the token the `api` scope: `notre secrets set ' + alias + '`, then retry.'),
         )
       return yield* Effect.fail(refused(`GitLab request failed (${status}: ${detail(body)}).`, 'Retry once; if it persists, check the GitLab status page.'))
     }).pipe(Effect.withSpan('pull request request', { attributes: { project: options.project, method: input.method } }))

@@ -11,7 +11,7 @@ const Packages = Schema.fromJsonString(Schema.Struct({ packages: Schema.Array(Sc
 const Dependencies = Schema.fromJsonString(Schema.Struct({ dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) }))
 
 /**
- * Today's `mao ops list --json`, recorded before the contract table became generated: `mao ops` lists the operations this
+ * Today's `notre ops list --json`, recorded before the contract table became generated: `notre ops` lists the operations this
  * installation provides, so the table that replaces `apps/cli/src/registry.ts` must list the same ids, plus the account
  * commands the help already offers and the table could not reach (the 77 contracts the CLI never listed stay out, an
  * owner question and not a regression). Sorted, so a row moving around the table is not a change.
@@ -545,9 +545,9 @@ workspaces.status`
 
 const Listed = Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String })))
 
-describe('the ids `mao ops` lists', () => {
+describe('the ids `notre ops` lists', () => {
   it.live(
-    '`mao ops list --json` lists exactly the recorded ids',
+    '`notre ops list --json` lists exactly the recorded ids',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -562,9 +562,9 @@ describe('the ids `mao ops` lists', () => {
 })
 
 /**
- * The twelve account contracts `plugins/mcp/src/harness-exposures.ts` marks as tools, so `mao --help --all` prints an
+ * The twelve account contracts `plugins/mcp/src/harness-exposures.ts` marks as tools, so `notre --help --all` prints an
  * `accounts` verb for each and the tool surface offers it too. A command the help promises must be in the registry that
- * scripts and agents read: `mao ops describe accounts.adopt` is how a caller learns the schema of the verb it just saw.
+ * scripts and agents read: `notre ops describe accounts.adopt` is how a caller learns the schema of the verb it just saw.
  */
 const accountToolIds = [
   'accounts.add',
@@ -581,12 +581,12 @@ const accountToolIds = [
   'accounts.status',
 ]
 
-/** The account operations a model-routing seam owns: no `mao` verb, no tool, nothing for `mao ops` to offer. */
+/** The account operations a model-routing seam owns: no `notre` verb, no tool, nothing for `notre ops` to offer. */
 const accountInternalIds = ['accounts.markRefused', 'accounts.observeRateLimits', 'accounts.rank', 'accounts.select']
 
 describe('the account commands the help promises', () => {
   it.live(
-    '`mao ops describe accounts.adopt --json` answers the contract `mao accounts adopt` promises, and `ops list` carries the twelve',
+    '`notre ops describe accounts.adopt --json` answers the contract `notre accounts adopt` promises, and `ops list` carries the twelve',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -615,8 +615,8 @@ describe('the account commands the help promises', () => {
         const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', 'list', '--json'] })
         assert.isTrue(listed.success, listed.output)
         const ids = Schema.decodeUnknownSync(Listed)(listed.stdout).map(operation => operation.id)
-        for (const id of accountToolIds) assert.include(ids, id, `${id} is an exposed account tool: \`mao ops describe ${id}\` answers it`)
-        for (const id of accountInternalIds) assert.notInclude(ids, id, `${id} is a model-routing seam, not a command: \`mao ops\` offers no verb for it`)
+        for (const id of accountToolIds) assert.include(ids, id, `${id} is an exposed account tool: \`notre ops describe ${id}\` answers it`)
+        for (const id of accountInternalIds) assert.notInclude(ids, id, `${id} is a model-routing seam, not a command: \`notre ops\` offers no verb for it`)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
     // Two in-process registry runs; measured alone at load 37: 1.1 s each.
     15_000,
@@ -629,7 +629,7 @@ describe('the generated contract table', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const project = yield* path.fromFileUrl(root)
-      // The point of `tooling/plugin-contracts`: `mao ops` reads a table generated from the distribution, not a list of
+      // The point of `tooling/plugin-contracts`: `notre ops` reads a table generated from the distribution, not a list of
       // static plugin imports in the CLI.
       assert.isFalse(
         yield* fs.exists(path.join(project, 'apps/cli/src/registry.ts')),

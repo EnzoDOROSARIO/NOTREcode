@@ -4,7 +4,7 @@ import { workflowsRun } from './contracts.ts'
 const stepLine = '{id}  {state}  {thread|default:-}[[  {answer|firstLine|head:120}]][[  {reason}]]'
 
 /**
- * The one operation on every channel from one declaration: agent tool, MCP tool, the generated `mao workflows run`
+ * The one operation on every channel from one declaration: agent tool, MCP tool, the generated `notre workflows run`
  * command with flags from the Schema, and a web palette action. The result is one line per step, because a workflow is
  * read as the plan it ran.
  */

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { maoCli, openSession, openSettings, platform, seeAttached, settingsTab, type Viewport } from './dev-session.ts'
+import { notreCli, openSession, openSettings, platform, seeAttached, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
  * Owner round 35 (image 20): Traces was raw "op x" lines under a bare Run id field. On the real app it is a table (kind
@@ -20,7 +20,7 @@ describe('web: the Traces list (r35)', () => {
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors, home } = yield* openSession('[]')
-          yield* maoCli(home, ['plugins', 'enable', 'tracing'])
+          yield* notreCli(home, ['plugins', 'enable', 'tracing'])
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* openSettings(page, viewport)

@@ -113,7 +113,7 @@ describe('the secret-vaults plugin', () => {
       const { kernel, secrets } = yield* session({})
       const failure = yield* Effect.flip(secrets.resolve('secret:NOT_SET'))
       assert.instanceOf(failure, SecretNotFound)
-      assert.include(failure.hint, 'mao secrets set NOT_SET')
+      assert.include(failure.hint, 'notre secrets set NOT_SET')
       assert.notInclude(JSON.stringify(failure), sentinel)
       assert.isTrue(Option.isNone(yield* kernel.invoke(secretsLookup, { alias: 'NOT_SET' }).pipe(Effect.map(looked => Option.fromNullishOr(looked.value)))))
     }),

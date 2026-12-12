@@ -4,7 +4,7 @@
     {
       "id": "exposed-tools",
       "title": "One declaration, a tool on every channel",
-      "summary": "Plugins mark an operation as an exposed tool (or live state as a resource); tools.list resolves the marks against the registry with input/output JSON Schema, and the built-in MCP server, the mao CLI, agents and the web palette all read that one list. tools.search ranks the catalog by what a tool does, tools.describe gives one contract and tools.call runs one as the caller; tools.surface says what a client sees now, flat or a core plus search/describe/call past the size thresholds.",
+      "summary": "Plugins mark an operation as an exposed tool (or live state as a resource); tools.list resolves the marks against the registry with input/output JSON Schema, and the built-in MCP server, the notre CLI, agents and the web palette all read that one list. tools.search ranks the catalog by what a tool does, tools.describe gives one contract and tools.call runs one as the caller; tools.surface says what a client sees now, flat or a core plus search/describe/call past the size thresholds.",
       "surfaces": ["agent", "mcp", "cli", "server"],
       "operations": ["tools.exposed", "tools.list", "tools.ids", "tools.search", "tools.describe", "tools.call", "tools.surface"],
       "settings": ["mcp.defaultExposures", "mcp.surface"],
@@ -68,7 +68,7 @@
     {
       "id": "standing-approvals",
       "title": "A person lets one client run a pattern unasked",
-      "summary": "A middle ground between asking for every write and turning full access on for everything: a person grants one MCP client an operation id or a `prefix.*` pattern with mcp.approvals.grant, reads the rows with mcp.approvals.list and withdraws one by id with mcp.approvals.revoke, as `mao mcp approvals [grant|revoke]`. The rows live in the plugin's own table, so a grant is listed and revoked by the id it was written under. The caller-writes guard consults the approval of the calling client before it asks, and still asks for a destructive operation — one whose input takes `confirm: true`, or whose exposure says destructive — because a standing approval covers the calls that can be taken back. Only a person may grant: an MCP caller or an agent asking for itself is denied.",
+      "summary": "A middle ground between asking for every write and turning full access on for everything: a person grants one MCP client an operation id or a `prefix.*` pattern with mcp.approvals.grant, reads the rows with mcp.approvals.list and withdraws one by id with mcp.approvals.revoke, as `notre mcp approvals [grant|revoke]`. The rows live in the plugin's own table, so a grant is listed and revoked by the id it was written under. The caller-writes guard consults the approval of the calling client before it asks, and still asks for a destructive operation — one whose input takes `confirm: true`, or whose exposure says destructive — because a standing approval covers the calls that can be taken back. Only a person may grant: an MCP caller or an agent asking for itself is denied.",
       "surfaces": ["mcp", "server"],
       "operations": ["mcp.approvals.grant", "mcp.approvals.list", "mcp.approvals.revoke"],
       "proof": [
@@ -125,7 +125,7 @@
     {
       "id": "oauth-sign-in",
       "title": "Sign in to a remote MCP server once",
-      "summary": "`mao mcp login <name>` signs in to a remote MCP server with OAuth in a browser, as Claude Code, Codex and t3code do: the server's protected-resource and authorization-server metadata name the endpoints, maocode registers itself as a client when the provider allows it, and the code comes back to a loopback redirect through PKCE. The tokens are stored as secret references (MCP_<NAME>_TOKEN, MCP_<NAME>_REFRESH), never answered, printed or traced; the server's Authorization header points at the reference, a refused access token is refreshed once on the next connect, and `mao mcp logout <name>` deletes both. Only a person signs in.",
+      "summary": "`notre mcp login <name>` signs in to a remote MCP server with OAuth in a browser, as Claude Code, Codex and t3code do: the server's protected-resource and authorization-server metadata name the endpoints, maocode registers itself as a client when the provider allows it, and the code comes back to a loopback redirect through PKCE. The tokens are stored as secret references (MCP_<NAME>_TOKEN, MCP_<NAME>_REFRESH), never answered, printed or traced; the server's Authorization header points at the reference, a refused access token is refreshed once on the next connect, and `notre mcp logout <name>` deletes both. Only a person signs in.",
       "surfaces": ["cli", "mcp", "server"],
       "operations": ["mcp.servers.login", "mcp.servers.loginComplete", "mcp.servers.logout"],
       "proof": [
@@ -137,7 +137,7 @@
         {
           "kind": "unit",
           "file": "apps/cli/test/mcp.test.ts",
-          "test": "`mao mcp login` names the next step when a server has no provider to sign in to, and `mao mcp logout` says nothing was stored"
+          "test": "`notre mcp login` names the next step when a server has no provider to sign in to, and `notre mcp logout` says nothing was stored"
         }
       ],
       "evidence": {

@@ -6,10 +6,10 @@ import { Marketplace } from '../src/marketplace.ts'
 const checkout = new URL('../../../', import.meta.url)
 
 /**
- * Discover drew grey boxes on the bundled `mao` (2026-12-07): the screenshot lookup climbed a fixed three folders from its
+ * Discover drew grey boxes on the bundled `notre` (2026-12-07): the screenshot lookup climbed a fixed three folders from its
  * own module, which from `apps/cli/dist/chunks/*.mjs` is `apps/`, so every built-in screenshot was "not in this build".
  * Each catalog screenshot must resolve from both places the code runs: its source file and a chunk of the bundle that
- * `mao-update` writes into the checkout.
+ * `notre-update` writes into the checkout.
  */
 describe('built-in screenshots', () => {
   const origins = {

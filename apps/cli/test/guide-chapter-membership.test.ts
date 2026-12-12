@@ -21,26 +21,26 @@ const decodeEnvelope = (text: string) => {
 
 const Chapter = Schema.Struct({ chapter: Schema.String, text: Schema.String })
 
-// Four `mao` boots per case, each loading the full CLI profile: 60 s is what `guide.test.ts` budgets for three.
+// Four `notre` boots per case, each loading the full CLI profile: 60 s is what `guide.test.ts` budgets for three.
 const boots = 60_000
 
-describe.concurrent('mao guide: a chapter is one of its own keys', () => {
+describe.concurrent('notre guide: a chapter is one of its own keys', () => {
   live(
     'an inherited key fails like a typo, with the chapter list',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const mao = (...args: ReadonlyArray<string>) => runMainIn({ home: dirs.home, project: dirs.project, args })
-        const typo = yield* mao('guide', 'nope', '--json')
+        const notre = (...args: ReadonlyArray<string>) => runMainIn({ home: dirs.home, project: dirs.project, args })
+        const typo = yield* notre('guide', 'nope', '--json')
         assert.strictEqual(typo.exitCode, 4)
         assert.strictEqual(typo.stdout, '')
         const expected = decodeEnvelope(typo.stderr)
         assert.strictEqual(expected.error.code, 'not_found')
         assert.include(expected.error.hint, 'Chapters: commands, start')
         for (const name of ['toString', 'constructor']) {
-          const inherited = yield* mao('guide', name, '--json')
-          assert.strictEqual(inherited.exitCode, 4, `mao guide ${name} is not a chapter`)
-          assert.strictEqual(inherited.stdout, '', `mao guide ${name} renders nothing`)
+          const inherited = yield* notre('guide', name, '--json')
+          assert.strictEqual(inherited.exitCode, 4, `notre guide ${name} is not a chapter`)
+          assert.strictEqual(inherited.stdout, '', `notre guide ${name} renders nothing`)
           const envelope = decodeEnvelope(inherited.stderr)
           assert.strictEqual(envelope.error.code, 'not_found')
           assert.include(envelope.error.message, `no guide chapter named ${name}`)
@@ -55,16 +55,16 @@ describe.concurrent('mao guide: a chapter is one of its own keys', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const mao = (...args: ReadonlyArray<string>) => runMainIn({ home: dirs.home, project: dirs.project, args })
-        const bare = yield* mao('guide', '--json')
+        const notre = (...args: ReadonlyArray<string>) => runMainIn({ home: dirs.home, project: dirs.project, args })
+        const bare = yield* notre('guide', '--json')
         assert.strictEqual(bare.exitCode, 0)
         const overview = Schema.decodeUnknownSync(Schema.fromJsonString(Chapter))(bare.stdout)
         assert.strictEqual(overview.chapter, 'overview')
         assert.isAbove(overview.text.length, 0)
-        const start = yield* mao('guide', 'start', '--json')
+        const start = yield* notre('guide', 'start', '--json')
         assert.strictEqual(start.exitCode, 0)
         assert.strictEqual(Schema.decodeUnknownSync(Schema.fromJsonString(Chapter))(start.stdout).chapter, 'start')
-        const commands = yield* mao('guide', 'commands', '--json')
+        const commands = yield* notre('guide', 'commands', '--json')
         assert.strictEqual(commands.exitCode, 0)
         const entries = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Struct({ path: Schema.String, json: Schema.String }))))(
           commands.stdout,

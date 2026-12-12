@@ -39,7 +39,7 @@ describe('palette operations', () => {
           yield* term.press('escape')
           yield* frames.until(seen => seen.model.overlay._tag === 'None')
 
-          // runs.kinds has a Table render: the result reads like `mao runs kinds`, not JSON.
+          // runs.kinds has a Table render: the result reads like `notre runs kinds`, not JSON.
           yield* term.press('ctrl+p')
           yield* frames.until(seen => seen.model.overlay._tag === 'Palette')
           yield* term.type('runs.kinds')

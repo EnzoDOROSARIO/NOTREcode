@@ -3,7 +3,7 @@
  *
  *   node bench/memory/run.ts [--dist <dir>] [--runs 5] [--only <prefix>] [--harnesses] [--out <file>] [--record]
  *
- * `--dist` is the build to measure (default `/tmp/mao-memory/dist`; missing `mao.mjs` fails with the build command).
+ * `--dist` is the build to measure (default `/tmp/notre-memory/dist`; missing `notre.mjs` fails with the build command).
  * `--runs` is how many times each scenario runs; a scenario's entry keeps the median/min/max of every sample of every run.
  * `--only` matches a scenario name prefix; `--harnesses` adds pi, Codex, Claude Code, opencode and DSH, each skipped when
  * its binary is missing. `--out` writes the entries as JSONL; `--record` appends them to the committed
@@ -40,7 +40,7 @@ const program = Effect.gen(function* () {
   const path = yield* Path.Path
   const host = yield* Host
   const args = yield* (yield* Stdio.Stdio).args
-  const dist = path.resolve(flag(args, '--dist') ?? '/tmp/mao-memory/dist')
+  const dist = path.resolve(flag(args, '--dist') ?? '/tmp/notre-memory/dist')
   const runs = Number(flag(args, '--runs') ?? '5')
   const only = flag(args, '--only')
   const out = flag(args, '--out')
@@ -48,7 +48,7 @@ const program = Effect.gen(function* () {
   const withHarnesses = has(args, '--harnesses')
   const repoRoot = path.resolve(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))), '..', '..')
   const ledger = path.join(repoRoot, 'bench', 'memory', 'results', 'ledger.jsonl')
-  const work = '/tmp/mao-memory/work'
+  const work = '/tmp/notre-memory/work'
   yield* fs.makeDirectory(path.join(work, 'project'), { recursive: true })
 
   // The visible build identity: a non-empty `@` is a working copy whose files the bundle was built from, so it says so.
@@ -75,7 +75,7 @@ const program = Effect.gen(function* () {
   const versions = new Map<string, string>()
   for (const variant of variants) {
     const text = yield* tool(variant.command[0] ?? 'node', [...variant.command.slice(1), '--version'])
-    versions.set(variant.name, /mao (\S+)/u.exec(text)?.[1] ?? text.trim())
+    versions.set(variant.name, /notre (\S+)/u.exec(text)?.[1] ?? text.trim())
   }
 
   const installed = withHarnesses ? yield* Scenarios.installedHarnesses() : new Map<string, string>()

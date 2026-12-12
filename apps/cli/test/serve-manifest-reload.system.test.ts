@@ -7,17 +7,17 @@ import { Deferred, Effect, FileSystem, Layer, Option, Path, Ref, Schedule, Schem
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * plans/17 T8: `mao serve` wires the `kernel.generations` follower (`apps/cli/src/exposed/manifest.ts`), so a hot reload
+ * plans/17 T8: `notre serve` wires the `kernel.generations` follower (`apps/cli/src/exposed/manifest.ts`), so a hot reload
  * that adds an exposed operation rewrites the generated-command manifest. The claim is the manifest's, not the reload's:
  * the signal is the generation the served kernel announces to a client, and what that generation buys is a command
- * `mao --help --all` in *another* process lists without booting a runtime to discover it.
+ * `notre --help --all` in *another* process lists without booting a runtime to discover it.
  */
 
 /** The command the edit adds, and the one that stays: together they say the reload landed in the right plugin. */
 const kept = 'greet say'
 const added = 'greet cheer'
 
-/** What `mao ops exposed --json` prints: the manifest's own file, whether it is current, and the commands it yields. */
+/** What `notre ops exposed --json` prints: the manifest's own file, whether it is current, and the commands it yields. */
 const ExposedReport = Schema.Struct({
   file: Schema.String,
   fresh: Schema.Boolean,
@@ -27,9 +27,9 @@ const ExposedReport = Schema.Struct({
 /** The manifest on disk, decoded for the one list this test is about: the exposed operations it carries. */
 const ManifestOnDisk = Schema.fromJsonString(Schema.Struct({ operations: Schema.Array(Schema.Struct({ operation: Schema.String })) }))
 
-describe('a hot reload under mao serve rewrites the generated command manifest', () => {
+describe('a hot reload under notre serve rewrites the generated command manifest', () => {
   it.live(
-    'the generation a client is told about adds the command another mao lists, without a boot',
+    'the generation a client is told about adds the command another notre lists, without a boot',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -87,13 +87,13 @@ describe('a hot reload under mao serve rewrites the generated command manifest',
             Effect.orElseSucceed(() => undefined),
           ),
         )
-        const url = yield* Deferred.await(wsUrl).pipe(Effect.timeoutOption('20 seconds'), Effect.flatMap(arrived('mao serve printed no ws URL')))
+        const url = yield* Deferred.await(wsUrl).pipe(Effect.timeoutOption('20 seconds'), Effect.flatMap(arrived('notre serve printed no ws URL')))
 
-        /** `mao <args>` in another process, on the same home and project: what a person types in a second terminal. */
-        const mao = (args: ReadonlyArray<string>, extra: Readonly<Record<string, string>> = {}) =>
+        /** `notre <args>` in another process, on the same home and project: what a person types in a second terminal. */
+        const notre = (args: ReadonlyArray<string>, extra: Readonly<Record<string, string>> = {}) =>
           runChild({ command: process.execPath, args: [entry, ...args], cwd: home, env: { ...env, ...extra } })
         const exposed = Effect.gen(function* () {
-          const ran = yield* mao(['ops', 'exposed', '--json'])
+          const ran = yield* notre(['ops', 'exposed', '--json'])
           assert.strictEqual(ran.exitCode, 0, ran.stderr)
           return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ExposedReport))(ran.stdout)
         })
@@ -122,7 +122,7 @@ describe('a hot reload under mao serve rewrites the generated command manifest',
         yield* fs.writeFileString(plugin, yield* fs.readFileString(path.join(fixtures, 'two-commands.plugin.txt')))
         const generation = yield* Deferred.await(reloaded).pipe(
           Effect.timeoutOption('30 seconds'),
-          Effect.flatMap(arrived('mao serve announced no generation after the plugin edit')),
+          Effect.flatMap(arrived('notre serve announced no generation after the plugin edit')),
         )
         assert.include(generation.changes.changed, 'greet', 'the generation the reload announced is the edited plugin')
 
@@ -145,14 +145,14 @@ describe('a hot reload under mao serve rewrites the generated command manifest',
 
         // And the command a person runs lists it too — from the manifest, not from a runtime this invocation boots: the
         // boot table `NOTRECODE_BOOT_TRACE=1` prints has its own pre-runtime row and no plugin setup row.
-        const help = yield* mao(['--help', '--all'], { NOTRECODE_BOOT_TRACE: '1' })
+        const help = yield* notre(['--help', '--all'], { NOTRECODE_BOOT_TRACE: '1' })
         assert.strictEqual(help.exitCode, 0, help.stderr)
         assert.include(help.stdout, added)
         assert.include(help.stdout, kept)
         assert.include(help.stderr, 'pre-runtime', 'the trace is on, so a boot would have printed its phases')
         assert.notInclude(help.stderr, 'plugin setup', 'help booted no runtime: the manifest on disk was current')
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor))),
-    // A `mao serve` from source (~1 s), one file-watch reload, and three short CLI runs in separate processes (each ~1 s).
+    // A `notre serve` from source (~1 s), one file-watch reload, and three short CLI runs in separate processes (each ~1 s).
     120_000,
   )
 })

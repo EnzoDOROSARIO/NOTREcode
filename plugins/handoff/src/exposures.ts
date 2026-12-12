@@ -1,17 +1,17 @@
 import type { Exposure } from '@maocode/mcp/contracts'
 import { handoffBrief, handoffList, threadsHandoff } from './contracts.ts'
 
-const threadArgument = [{ field: 'threadId', env: 'MAO_THREAD_ID' }]
+const threadArgument = [{ field: 'threadId', env: 'NOTRE_THREAD_ID' }]
 const targetFlags = { 'to.agent': { name: 'agent', aliases: ['to'] }, 'to.model': 'model' }
 
 /**
- * The thread ids print in full: they are what `mao threads show <thread>`, `mao threads messages <thread>` and the next
- * `mao threads handoff <thread>` take, and a truncation would leave a person holding an id no command accepts.
+ * The thread ids print in full: they are what `notre threads show <thread>`, `notre threads messages <thread>` and the next
+ * `notre threads handoff <thread>` take, and a truncation would leave a person holding an id no command accepts.
  */
 const handoffLine = '{at|time}\t{mode}\t{sourceThreadId} → {threadId}\t{from.agent|default:-} → {to.agent|default:-}[[ ({to.model})]]\tby {by}'
 
 /**
- * The handoff operations on every channel: agent tools, MCP tools, `mao threads handoff|brief` and `mao handoff list`,
+ * The handoff operations on every channel: agent tools, MCP tools, `notre threads handoff|brief` and `notre handoff list`,
  * web palette actions. `threads.handoff` may start a turn, so it boots the agent capabilities; the reads boot the core.
  */
 export const handoffExposures: ReadonlyArray<Exposure> = [
@@ -42,7 +42,7 @@ export const handoffExposures: ReadonlyArray<Exposure> = [
       _tag: 'Text',
       lines: [
         'owner {owner.agent|default:(none: the default agent)}[[ ({owner.model})]]',
-        { each: 'handoffs', lines: [handoffLine], empty: 'no handoffs; `mao threads handoff <thread> --agent <id> --mode summarize` makes one.' },
+        { each: 'handoffs', lines: [handoffLine], empty: 'no handoffs; `notre threads handoff <thread> --agent <id> --mode summarize` makes one.' },
       ],
     },
   },

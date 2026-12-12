@@ -29,13 +29,13 @@ describe('the plan screen names the in-app way to a plan', () => {
   it('no thread open: the row and Enter name the in-app thread list, not a CLI listing', () => {
     const row = planScreen.rows(empty('no-thread'))[0]!
     assert.include(row.detail, 'shift+tab')
-    assert.notInclude(row.detail, 'mao threads list')
+    assert.notInclude(row.detail, 'notre threads list')
     assert.throws(() => planScreen.actions[0]!.input(row), /shift\+tab to the thread list/)
   })
 
   it('a thread with no plan: Enter says the agent writes it', () => {
     const message = refusal('t1')
     assert.match(message, /the agent writes this thread's plan with todos_write/)
-    assert.notInclude(message, 'mao threads list')
+    assert.notInclude(message, 'notre threads list')
   })
 })

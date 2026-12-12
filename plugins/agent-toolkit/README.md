@@ -18,7 +18,7 @@ answers every channel.
   the newest), a filter by name, owner or description, the tabs All / Native / Plugins / MCP / Memory / Skills, then
   the Tools table, Plugins, MCP servers, Skills, Memory and Next turn. The tab and the filter narrow the one answer in
   the panel, so a keystroke never re-reads the registry. Two panels keep their own thread, tab and filter.
-- `mao toolkit describe [--thread-id <id>]` prints the Tools table; `--json` the whole answer.
+- `notre toolkit describe [--thread-id <id>]` prints the Tools table; `--json` the whole answer.
 
 On by default: it only reads, stores nothing and starts nothing.
 

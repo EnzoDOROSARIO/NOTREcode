@@ -4,7 +4,7 @@
     {
       "id": "scan",
       "title": "Scan the projects maocode competes with",
-      "summary": "watchtower.sources lists the watched projects (33 in six cohorts) and when each was last scanned; watchtower.scan clones or fetches a source read-only, or reads a local checkout as is, runs the extractors and stores a snapshot with the new commits, the newest changelog section and the features it detected or lost. `mao watchtower scan` or `mao ops run watchtower.scan '{\"offline\":true}'` skips the git fetches.",
+      "summary": "watchtower.sources lists the watched projects (33 in six cohorts) and when each was last scanned; watchtower.scan clones or fetches a source read-only, or reads a local checkout as is, runs the extractors and stores a snapshot with the new commits, the newest changelog section and the features it detected or lost. `notre watchtower scan` or `notre ops run watchtower.scan '{\"offline\":true}'` skips the git fetches.",
       "surfaces": ["cli", "agent"],
       "operations": ["watchtower.scan", "watchtower.sources"],
       "settings": ["watchtower.sources", "watchtower.maxCommits", "watchtower.commandTimeoutMs", "watchtower.home"],

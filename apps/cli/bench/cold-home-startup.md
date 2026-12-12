@@ -44,7 +44,7 @@ measurement. Nothing here asserts elapsed time.
   16 threads), Node **v24.22.3**. `/usr/bin/uptime` read load 18.10 → 19.43 during the two passes: the machine runs other
   agents, so read the passes as the variance and do not read a single number as the machine's ceiling.
 - **Artifact.** `node apps/cli/build.ts --no-binaries --no-web --out-dir /tmp/chs/dist` at source commit `3ca93d937fb7`,
-  11.1 s: `dist/mao.mjs` plus `dist/chunks/`. No Bun binary and no web assets — neither is on these workloads.
+  11.1 s: `dist/notre.mjs` plus `dist/chunks/`. No Bun binary and no web assets — neither is on these workloads.
 - **Root.** Each pass gets a new `--root`; the runner refuses a root whose fresh home already exists, because a home that
   exists is a reused one whatever the cell is called.
 - **Priming.** The reused home is seeded by the artifact itself (`threads new cold-home-seed`), and the compile cache is
@@ -57,7 +57,7 @@ measurement. Nothing here asserts elapsed time.
   touches the shared cache, so the artifact's pages stay warm between cells on purpose.
 
   node apps/cli/build.ts --no-binaries --no-web --out-dir /tmp/chs/dist
-  node apps/cli/bench/cold-home-startup.ts --artifact /tmp/chs/dist/mao.mjs --root /tmp/chs/run-2 --runs 9
+  node apps/cli/bench/cold-home-startup.ts --artifact /tmp/chs/dist/notre.mjs --root /tmp/chs/run-2 --runs 9
 
 ## 2026-11-30, pass 1 (root `/tmp/chs/run-2`, 9 samples per cell, load 18.10 → 19.43)
 

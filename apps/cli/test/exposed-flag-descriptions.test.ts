@@ -3,7 +3,7 @@ import { fieldsOf } from '@maocode/runtime-contracts/schema-fields'
 import { builtinOperations } from '../src/exposed/builtin-operations.gen.ts'
 
 /**
- * QA 2026-11-28, m7: `mao approve --help` printed `--id string (required)` and `--as choice` with nothing beside them, and
+ * QA 2026-11-28, m7: `notre approve --help` printed `--id string (required)` and `--as choice` with nothing beside them, and
  * so did most generated flags: the help reads `description` off the input Schema, so a field without `.annotate({
  * description })` is an empty column.
  *
@@ -36,21 +36,21 @@ describe('a generated flag describes itself', () => {
   })
 
   it('describes the flags of the account, sign-in approval and thread commands a first run types', () => {
-    // `mao accounts add` is the first command of a setup: the id names the account everywhere else.
+    // `notre accounts add` is the first command of a setup: the id names the account everywhere else.
     assert.deepInclude(described('accounts.add'), {
-      id: 'The account id to create: lower-case letters, digits, "-" and "_", as `mao accounts list` prints existing ones; omitted, it is `<kind>-<n>`.',
+      id: 'The account id to create: lower-case letters, digits, "-" and "_", as `notre accounts list` prints existing ones; omitted, it is `<kind>-<n>`.',
       'profile-dir':
         'An existing CLI profile to adopt, as an absolute path left as is (e.g. /home/me/.claude); omitted makes a private 0700 directory under the profiles root.',
     })
-    // `mao approve` and `mao deny` are the one-use sign-in gate: an owner comparing the two-word match code reads these.
+    // `notre approve` and `notre deny` are the one-use sign-in gate: an owner comparing the two-word match code reads these.
     assert.deepStrictEqual(described('web.approveAccess'), {
-      id: 'The request id `mao web requests` prints, or the two-word match code the waiting page shows.',
+      id: 'The request id `notre web requests` prints, or the two-word match code the waiting page shows.',
       as: 'owner signs the browser in as the approving owner; viewer needs a read-only exposure group this installation lacks (default: owner).',
     })
     assert.deepStrictEqual(described('web.denyAccess'), {
-      id: 'The request id `mao web requests` prints, or the two-word match code the waiting page shows.',
+      id: 'The request id `notre web requests` prints, or the two-word match code the waiting page shows.',
     })
-    const thread = 'Thread id, as `mao threads list` prints it; omitted reads $MAO_THREAD_ID.'
+    const thread = 'Thread id, as `notre threads list` prints it; omitted reads $NOTRE_THREAD_ID.'
     for (const operation of ['threads.get', 'threads.archive', 'threads.unarchive']) assert.deepStrictEqual(described(operation), { thread })
   })
 

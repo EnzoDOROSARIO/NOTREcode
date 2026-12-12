@@ -129,13 +129,13 @@ describe('an expired device at the relay', () => {
         )
         assert.strictEqual(refused._tag, 'Unauthenticated')
         assert.include(refused._tag === 'Unauthenticated' ? refused.reason : '', 'expired')
-        assert.include(refused._tag === 'Unauthenticated' ? refused.reason : '', 'mao pair')
+        assert.include(refused._tag === 'Unauthenticated' ? refused.reason : '', 'notre pair')
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(database, Socket.layerWebSocketConstructorGlobal, relayCryptoLayer))),
     10_000,
   )
 })
 
-describe('`mao pair` scope presets and lifetime parsing', () => {
+describe('`notre pair` scope presets and lifetime parsing', () => {
   it.effect('presets name exposure sets; an unknown value stays an operation id', () =>
     Effect.sync(() => {
       assert.deepStrictEqual(PairOptions.exposeOf(undefined), ['@default'])

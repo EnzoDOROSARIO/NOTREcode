@@ -13,10 +13,10 @@ const capacity = JSON.stringify({ _tag: 'Model', provider: 'scripted', model: 's
 const stable = (text: string) =>
   text
     .replace(/did:key:z[1-9A-HJ-NP-Za-km-z]+/gu, 'did:key:z6Mk…')
-    .replace(/mao:\/\/z[1-9A-HJ-NP-Za-km-z]+/gu, 'mao://z6Mk…')
+    .replace(/notre:\/\/z[1-9A-HJ-NP-Za-km-z]+/gu, 'notre://z6Mk…')
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu, '<id>')
 
-describe('mao pools', () => {
+describe('notre pools', () => {
   it.live(
     'create, offer, a reciprocity refusal, lease, use with a signed receipt, ledger, and an expired lease: one recorded session',
     () =>
@@ -24,52 +24,52 @@ describe('mao pools', () => {
         const dirs = yield* scratch
         const scriptFile = yield* withScript(dirs, script)
         const transcript: Array<string> = []
-        const mao = (args: ReadonlyArray<string>) =>
+        const notre = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
             const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args, env: scriptFile })
             const rendered = result.failure === undefined ? result.output : `${result.output}error: ${result.failure.message}\nhint: ${result.failure.hint}\n`
-            transcript.push(`$ mao ${args.map(arg => (arg.includes(' ') || arg.includes('{') ? `'${arg}'` : arg)).join(' ')}\n${rendered}`)
+            transcript.push(`$ notre ${args.map(arg => (arg.includes(' ') || arg.includes('{') ? `'${arg}'` : arg)).join(' ')}\n${rendered}`)
             return result
           })
         const idOf = (result: CliResult) => /^lease (\S+) on /u.exec(result.stdout)?.[1] ?? assert.fail(result.output)
         const said = (result: CliResult) => `${result.output}${result.failure?.message ?? ''}\n${result.failure?.hint ?? ''}`
 
-        const enabled = yield* mao(['plugins', 'enable', 'pools'])
+        const enabled = yield* notre(['plugins', 'enable', 'pools'])
         assert.isTrue(enabled.success, enabled.output)
 
         // A pool that asks every member to give before taking: the creator gave nothing yet.
-        yield* mao(['pools', 'create', 'fair', '--reciprocity.k', '1', '--reciprocity.grace', '0'])
-        yield* mao(['pools', 'offer', 'fair', '--offer.capacity', capacity])
-        const refused = yield* mao(['pools', 'lease', 'fair', '--need', JSON.stringify({ _tag: 'Model', model: 'scripted/default' })])
+        yield* notre(['pools', 'create', 'fair', '--reciprocity.k', '1', '--reciprocity.grace', '0'])
+        yield* notre(['pools', 'offer', 'fair', '--offer.capacity', capacity])
+        const refused = yield* notre(['pools', 'lease', 'fair', '--need', JSON.stringify({ _tag: 'Model', model: 'scripted/default' })])
         assert.isFalse(refused.success)
         assert.include(said(refused), 'reciprocity: local gave 0 and took 0 units in pool fair')
 
-        const created = yield* mao(['pools', 'create', 'team'])
+        const created = yield* notre(['pools', 'create', 'team'])
         assert.include(created.stdout, 'pool team (cheapest) coordinated by did:key:')
-        yield* mao(['pools', 'offer', 'team', '--offer.capacity', capacity, '--offer.concurrency', '2'])
-        yield* mao(['pools', 'offers', 'team'])
-        const lease = yield* mao(['pools', 'lease', 'team', '--need', JSON.stringify({ _tag: 'Model', model: 'scripted/default' }), '--limits.calls', '1'])
+        yield* notre(['pools', 'offer', 'team', '--offer.capacity', capacity, '--offer.concurrency', '2'])
+        yield* notre(['pools', 'offers', 'team'])
+        const lease = yield* notre(['pools', 'lease', 'team', '--need', JSON.stringify({ _tag: 'Model', model: 'scripted/default' }), '--limits.calls', '1'])
         const leaseId = idOf(lease)
-        const used = yield* mao(['pools', 'use', 'team', leaseId, '--use', ask])
+        const used = yield* notre(['pools', 'use', 'team', leaseId, '--use', ask])
         assert.isTrue(used.success, used.output)
         assert.include(used.stdout, 'Pooled answer.')
         assert.include(used.output, '15 units (usage.record) signed by did:key:')
-        const again = yield* mao(['pools', 'use', 'team', leaseId, '--use', ask])
+        const again = yield* notre(['pools', 'use', 'team', leaseId, '--use', ask])
         assert.isFalse(again.success, 'a one-call lease refuses the second call')
         assert.include(said(again), 'is exhausted')
-        yield* mao(['pools', 'receipts', 'team'])
-        yield* mao(['pools', 'ledger', 'team'])
+        yield* notre(['pools', 'receipts', 'team'])
+        yield* notre(['pools', 'ledger', 'team'])
 
-        const short = yield* mao(['pools', 'lease', 'team', '--need', JSON.stringify({ _tag: 'Model', model: 'scripted/default' }), '--ttl-ms', '1'])
-        const late = yield* mao(['pools', 'use', 'team', idOf(short), '--use', ask])
+        const short = yield* notre(['pools', 'lease', 'team', '--need', JSON.stringify({ _tag: 'Model', model: 'scripted/default' }), '--ttl-ms', '1'])
+        const late = yield* notre(['pools', 'use', 'team', idOf(short), '--use', ask])
         assert.isFalse(late.success, 'a lease past its end refuses the call')
         assert.include(said(late), 'is expired')
-        yield* mao(['pools', 'leases', 'team'])
-        yield* mao(['pools', 'list'])
+        yield* notre(['pools', 'leases', 'team'])
+        yield* notre(['pools', 'list'])
 
         yield* recordOutput({
           name: 'pools-session',
-          command: 'mao pools … (one session: enable, reciprocity refusal, offer, lease, use with a receipt, exhausted and expired leases, ledger)',
+          command: 'notre pools … (one session: enable, reciprocity refusal, offer, lease, use with a receipt, exhausted and expired leases, ledger)',
           text: stable(transcript.join('\n')),
           replace: [[dirs.root, '<tmp>']],
         })

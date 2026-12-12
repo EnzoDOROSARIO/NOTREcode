@@ -8,7 +8,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 describe('installation lifecycle commands', () => {
   live(
-    'mao backup create, preview and restore into a fresh home, where mao threads list shows the backed-up thread',
+    'notre backup create, preview and restore into a fresh home, where notre threads list shows the backed-up thread',
     () =>
       Effect.gen(function* () {
         const path = yield* Path.Path
@@ -45,13 +45,13 @@ describe('installation lifecycle commands', () => {
         ]
         yield* recordOutput({
           name: 'backup',
-          command: 'mao backup create --out <tmp>/backup.tar.gz … (one session: create, preview, refused restore, restore, list in the restored home)',
+          command: 'notre backup create --out <tmp>/backup.tar.gz … (one session: create, preview, refused restore, restore, list in the restored home)',
           text: [
             created.output,
-            `$ mao backup preview <tmp>/backup.tar.gz --home <tmp>/fresh\n${preview.output}`,
-            `$ mao backup restore <tmp>/backup.tar.gz --home <tmp>/fresh\n${unconfirmed.output}error: ${unconfirmed.failure?.message}\nhint: ${unconfirmed.failure?.hint}\n[exit ${unconfirmed.exitCode}]`,
-            `$ mao backup restore <tmp>/backup.tar.gz --home <tmp>/fresh --yes\n${restored.output}`,
-            `$ NOTRECODE_HOME=<tmp>/fresh mao threads list\n${listed.output}`,
+            `$ notre backup preview <tmp>/backup.tar.gz --home <tmp>/fresh\n${preview.output}`,
+            `$ notre backup restore <tmp>/backup.tar.gz --home <tmp>/fresh\n${unconfirmed.output}error: ${unconfirmed.failure?.message}\nhint: ${unconfirmed.failure?.hint}\n[exit ${unconfirmed.exitCode}]`,
+            `$ notre backup restore <tmp>/backup.tar.gz --home <tmp>/fresh --yes\n${restored.output}`,
+            `$ NOTRECODE_HOME=<tmp>/fresh notre threads list\n${listed.output}`,
           ]
             .join('\n')
             .replaceAll(/sha256 [0-9a-f]{64}/gu, 'sha256 <sha256>')

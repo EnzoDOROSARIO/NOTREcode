@@ -4,7 +4,7 @@ import { ConfigProvider, Effect, Exit, Path } from 'effect'
 import { devPlugins } from '../src/dev.ts'
 
 /**
- * Safe mode reaches the web dev host: `NOTRECODE_SAFE=1` (`mao --safe`, or the variable a shell exports) boots the core
+ * Safe mode reaches the web dev host: `NOTRECODE_SAFE=1` (`notre --safe`, or the variable a shell exports) boots the core
  * plugins only, so the plugin files `NOTRECODE_WEB_PLUGINS` names are dropped before anything imports them. The fixture
  * throws on evaluation, which is how this test sees a load that must not happen.
  */

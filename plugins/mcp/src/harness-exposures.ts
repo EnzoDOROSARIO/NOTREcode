@@ -1,7 +1,7 @@
 import type { Exposure } from './contracts.ts'
 
 /**
- * Every built-in operation, classified: offered as a tool (an agent tool, an MCP tool, a generated `mao` command and a
+ * Every built-in operation, classified: offered as a tool (an agent tool, an MCP tool, a generated `notre` command and a
  * web palette action from this one entry) or kept internal with the reason. Plugins that already mark their own
  * operations with `exposeTools` (backlog, budgets, delegation, plugin-manager, relay, reviews, envelopes, self-improve,
  * skills, triggers) are not repeated here except to add a `render`; entries merge by operation, later fields winning.
@@ -11,12 +11,12 @@ import type { Exposure } from './contracts.ts'
  * holds the text the hand-written command printed.
  */
 /** A thread id argument that falls back to the thread of the agent turn the command runs in. */
-const threadArgument = (field: string) => ({ field, env: 'MAO_THREAD_ID' })
+const threadArgument = (field: string) => ({ field, env: 'NOTRE_THREAD_ID' })
 
-const runArgument = { field: 'runId', env: 'MAO_RUN_ID' }
+const runArgument = { field: 'runId', env: 'NOTRE_RUN_ID' }
 
 /**
- * What `mao trust status` and `mao trust revoke` lead with: the state as a word a person reads (`statusLabel`'s roles —
+ * What `notre trust status` and `notre trust revoke` lead with: the state as a word a person reads (`statusLabel`'s roles —
  * ok, warning, error), the project, and where the trust comes from in the reader's words. A source is a schema value
  * (`nothing-to-load`), never what a reader should see.
  */
@@ -25,8 +25,8 @@ const trustStateLine =
 
 const processLine = '{name}\t{status}\t{pid|default:-}\t{updatedAt|time}\t{command}[[\t{note}]]'
 
-/** What every `mao mcp …` read and `refresh` say when the installation holds no server: the one command that adds one. */
-const mcpNoServers = 'no MCP servers; next: mao mcp add <name> -- <command>'
+/** What every `notre mcp …` read and `refresh` say when the installation holds no server: the one command that adds one. */
+const mcpNoServers = 'no MCP servers; next: notre mcp add <name> -- <command>'
 
 const backlogItemLine = 'b:{id}\t{status}\t{priority|unless:none|default:-}\t{claim.holder.id|default:-}\t{title}'
 
@@ -44,9 +44,9 @@ const diffMessage = {
 }
 
 export const harnessExposures: ReadonlyArray<Exposure> = [
-  // `mao tools` itself: the default entry in `catalog.ts` marks it, this one gives it its command spelling and text. No
+  // `notre tools` itself: the default entry in `catalog.ts` marks it, this one gives it its command spelling and text. No
   // `capabilities`: the hand-written command booted every capability, so every exposed operation is listed.
-  // `mao tools list` is the verb people reach for; both spellings are this one operation, so neither can drift.
+  // `notre tools list` is the verb people reach for; both spellings are this one operation, so neither can drift.
   {
     _tag: 'Tool',
     operation: 'tools.list',
@@ -71,9 +71,9 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         {
           each: 'threads',
           lines: ['{id}\t{updatedAt|time}\t{title}'],
-          empty: 'no threads yet; create one with `mao threads new "<title>"`, and `mao threads list --all` shows the archived ones.',
+          empty: 'no threads yet; create one with `notre threads new "<title>"`, and `notre threads list --all` shows the archived ones.',
         },
-        { status: '[[more threads: mao threads list --cursor {next}]]' },
+        { status: '[[more threads: notre threads list --cursor {next}]]' },
       ],
     },
   },
@@ -126,7 +126,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         {
           each: 'threads',
           lines: ['{thread.id}\t{thread.archivedAt|time}\t{messages} msg\t{thread.title}'],
-          empty: 'nothing archived long enough; archive first with mao threads archive',
+          empty: 'nothing archived long enough; archive first with notre threads archive',
         },
       ],
     },
@@ -161,14 +161,14 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       lines: [{ each: 'holds', lines: ['{by}: {reason} → {hint}'], empty: 'nothing holds this thread; auto-archive may archive it once idle.' }],
     },
   },
-  // The folders threads run in (`mao projects add ~/dev/app`, then `mao threads new --project ~/dev/app`).
+  // The folders threads run in (`notre projects add ~/dev/app`, then `notre threads new --project ~/dev/app`).
   {
     _tag: 'Tool',
     operation: 'projects.list',
     cli: { capabilities: [] },
     render: {
       _tag: 'Text',
-      lines: [{ each: 'projects', lines: ['{path}\t{threads} open\t{lastUsedAt|time}'], empty: 'no projects yet; next: mao projects add <dir>' }],
+      lines: [{ each: 'projects', lines: ['{path}\t{threads} open\t{lastUsedAt|time}'], empty: 'no projects yet; next: notre projects add <dir>' }],
     },
   },
   {
@@ -188,13 +188,13 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: 'projects.add',
     cli: { capabilities: [], positional: ['path'] },
-    render: { _tag: 'Text', lines: ['added {path}; next: mao threads new --project {path}'] },
+    render: { _tag: 'Text', lines: ['added {path}; next: notre threads new --project {path}'] },
   },
   {
     _tag: 'Tool',
     operation: 'projects.clone',
     cli: { capabilities: ['tools', 'workspace'], positional: ['source', 'destination'] },
-    render: { _tag: 'Text', lines: ['cloned {url} into {project.path}; next: mao threads new --project {project.path}'] },
+    render: { _tag: 'Text', lines: ['cloned {url} into {project.path}; next: notre threads new --project {project.path}'] },
   },
   {
     _tag: 'Tool',
@@ -214,7 +214,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     cli: { capabilities: [], positional: ['path'] },
     render: { _tag: 'Text', lines: ['moved {path}; the rail shows the new order'] },
   },
-  // The export document is the artifact: pretty JSON in every mode (`mao threads export <id> > thread.json`).
+  // The export document is the artifact: pretty JSON in every mode (`notre threads export <id> > thread.json`).
   { _tag: 'Tool', operation: 'threads.export', cli: { capabilities: [], flags: { threadId: 'thread' }, positional: [threadArgument('threadId')] } },
   { _tag: 'Tool', operation: 'threads.import' },
   {
@@ -297,7 +297,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         { label: 'DESCRIPTION', value: '{description|brief:60}' },
       ],
       empty: 'no run kind is registered in this home',
-      after: ['[[{@count|map:0=next: mao plugins enable agent-loop — a plugin adds its kind with `runKind`,*=}]]'],
+      after: ['[[{@count|map:0=next: notre plugins enable agent-loop — a plugin adds its kind with `runKind`,*=}]]'],
     },
   },
   {
@@ -315,13 +315,13 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         { label: 'UPDATED', value: '{updatedAt|time}' },
       ],
       empty: 'no run matches here',
-      after: ['[[{@count|map:0=next: mao runs start --kind <kind> — `mao runs kinds` names the kinds this home registers,*=}]]'],
+      after: ['[[{@count|map:0=next: notre runs start --kind <kind> — `notre runs kinds` names the kinds this home registers,*=}]]'],
     },
   },
   // What runs elsewhere: the read the Elsewhere panel and the TUI `/elsewhere` screen already call, offered as is. It
   // carries no `probe` default of its own (the schema's optional field is the caller's explicit ask) and no wider grant
   // than the operation's own guard: `harness.peers`, the admin-only read behind the peer names, stays unexposed.
-  // Its render is the `mao status` Elsewhere block: one line per place, each naming the command that lists the rest, and a
+  // Its render is the `notre status` Elsewhere block: one line per place, each naming the command that lists the rest, and a
   // closing line that keeps "not checked" (`runs: null`) apart from "nothing runs" (`runs: []`).
   {
     _tag: 'Tool',
@@ -330,18 +330,18 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     render: {
       _tag: 'Text',
       lines: [
-        { each: 'servers', lines: ['server {name} · mao servers list'] },
-        { each: 'machines', lines: ['machine {peerId} ({kind}) · mao harness peers'] },
+        { each: 'servers', lines: ['server {name} · notre servers list'] },
+        { each: 'machines', lines: ['machine {peerId} ({kind}) · notre harness peers'] },
         {
           each: 'workers',
-          lines: ['worker {id} {slots} {slots|map:1=slot,*=slots}, {outstanding} outstanding{draining|yes:, draining} · mao fleet workers'],
+          lines: ['worker {id} {slots} {slots|map:1=slot,*=slots}, {outstanding} outstanding{draining|yes:, draining} · notre fleet workers'],
         },
-        { each: 'unreachable', lines: ['unreachable {name}: {reason} · mao harness peers'] },
-        { each: 'shared', lines: ['shared “{title|default:untitled}” {threadId|head:8} {state|default:unknown} · {owner} · mao threads remote list'] },
-        { each: 'team', lines: ['team “{title|default:untitled}” {threadId|head:8} {state|default:unknown} · {owner} · mao team feed'] },
-        { each: 'runs', lines: ['live “{title|default:untitled}” {threadId|head:8} {state|default:unknown} · {owner} · mao threads remote list'] },
-        '[[{@input.probe|no:asked|guard}{runs|json|map:null=not probed: cached places only · mao runs elsewhere --probe,*=}]]',
-        '[[{@input.probe|guard}{runs|json|map:null=probe unavailable: no live scan (mao ops describe runs.elsewhere),*=}]]',
+        { each: 'unreachable', lines: ['unreachable {name}: {reason} · notre harness peers'] },
+        { each: 'shared', lines: ['shared “{title|default:untitled}” {threadId|head:8} {state|default:unknown} · {owner} · notre threads remote list'] },
+        { each: 'team', lines: ['team “{title|default:untitled}” {threadId|head:8} {state|default:unknown} · {owner} · notre team feed'] },
+        { each: 'runs', lines: ['live “{title|default:untitled}” {threadId|head:8} {state|default:unknown} · {owner} · notre threads remote list'] },
+        '[[{@input.probe|no:asked|guard}{runs|json|map:null=not probed: cached places only · notre runs elsewhere --probe,*=}]]',
+        '[[{@input.probe|guard}{runs|json|map:null=probe unavailable: no live scan (notre ops describe runs.elsewhere),*=}]]',
         '{runs|json|map:[]=no active runs reported elsewhere,*=}',
       ],
     },
@@ -362,7 +362,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         // `fingerprint` is the word the parity recorder masks: the identity is a content hash of the plugins a run is
         // pinned to, so a baseline that spelled it out would move whenever any built-in's code changed.
         '[[plan fingerprint {pin.identity}]]',
-        { status: 'next: mao runs timeline {runId}' },
+        { status: 'next: notre runs timeline {runId}' },
       ],
     },
   },
@@ -415,13 +415,13 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       verdict: {
         field: 'state',
         fail: ['failed'],
-        hint: 'The retry did not get the run past its failure: the line above says why and what to run instead (`mao runs show <run-id>` has the rest).',
+        hint: 'The retry did not get the run past its failure: the line above says why and what to run instead (`notre runs show <run-id>` has the rest).',
       },
     },
     render: { _tag: 'Text', lines: ['retrying\t{state}', { when: '{reason}', lines: [{ status: '{reason}' }] }] },
   },
   { _tag: 'Tool', operation: 'runs.signal' },
-  // The workflow inspector's data: `mao runs timeline <run>`, an MCP tool, the palette; the web view draws the same entries.
+  // The workflow inspector's data: `notre runs timeline <run>`, an MCP tool, the palette; the web view draws the same entries.
   {
     _tag: 'Tool',
     operation: 'runs.timeline',
@@ -454,7 +454,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         { label: 'UPDATED', value: '{updatedAt|time}' },
       ],
       empty: 'no child runs under this run',
-      after: ['[[{@count|map:0=next: mao runs show <id> — a run started with runChild appears here,*=}]]'],
+      after: ['[[{@count|map:0=next: notre runs show <id> — a run started with runChild appears here,*=}]]'],
     },
   },
   {
@@ -465,7 +465,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     render: { _tag: 'Text', lines: ['{runId}\t{state}\tsaga {compensation.state|default:none}[[: {compensation.error}]]'] },
   },
   { _tag: 'Tool', operation: 'runs.skip', cli: { positional: [runArgument] }, render: { _tag: 'Text', lines: ['{runId}\t{state}[[: {reason}]]'] } },
-  // Reproducible run records and deterministic replay: `mao runs record|replay|diff-records`, MCP tools, palette actions.
+  // Reproducible run records and deterministic replay: `notre runs record|replay|diff-records`, MCP tools, palette actions.
   {
     _tag: 'Tool',
     operation: 'runs.record',
@@ -566,11 +566,11 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         // Who asks leads the row, as the web row's reason does (`codex asked you: Which style?`).
         { label: 'TITLE', value: '[[{reason}: ]]{title}' },
       ],
-      empty: 'nothing unread; `mao inbox --status all` shows the items already read.',
+      empty: 'nothing unread; `notre inbox --status all` shows the items already read.',
       after: [
         // A row waiting on a tool whose plugin declares its answers (a question's Answer and Skip): one copyable line each.
         { each: 'items', lines: [{ each: 'answers', lines: ['[[{id|head:8}  {label}: {cli}]]'] }] },
-        '[[{@count|unless:0} item(s) · `mao inbox read <id>` marks one read, `mao inbox read-all` every one]]',
+        '[[{@count|unless:0} item(s) · `notre inbox read <id>` marks one read, `notre inbox read-all` every one]]',
       ],
     },
   },
@@ -617,7 +617,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         { each: 'loads.files', lines: ['file    .notrecode/{.}'] },
         { each: 'loads.large', lines: ['large   .notrecode/{.} (fingerprinted by size, mtime and its first and last 64 KiB)'] },
         { each: 'loads.plugins', lines: ['plugin  {.}'] },
-        { each: 'loads.hooks', lines: ['hooks   {.} (each still needs mao hooks approve)'] },
+        { each: 'loads.hooks', lines: ['hooks   {.} (each still needs notre hooks approve)'] },
         { each: 'loads.directories', lines: ['plugins {directory}{exists|no: (missing)}'] },
         // The fix rides on stderr, so stdout stays the report a script reads, and absent means there is nothing to do.
         { status: '[[next: {hint}]]' },
@@ -625,7 +625,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: 'trust.grant' },
-  // `mao serve --restart` is hand-written (it waits until the new server serves); this entry is the agent tool, the MCP
+  // `notre serve --restart` is hand-written (it waits until the new server serves); this entry is the agent tool, the MCP
   // tool and the palette row of the same operation.
   {
     _tag: 'Tool',
@@ -644,7 +644,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         trustStateLine,
         {
           when: '{status|map:trusted=yes,*=}',
-          lines: [{ status: 'still trusted through {source}; that setting is not a grant `mao trust revoke` can remove.' }],
+          lines: [{ status: 'still trusted through {source}; that setting is not a grant `notre trust revoke` can remove.' }],
         },
       ],
     },
@@ -692,13 +692,13 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
           each: '',
           where: { field: 'status', equals: 'rejected' },
           take: 1,
-          lines: ['', '`mao plugins history --json` has the whole reason; `mao plugins forget` drops the versions that never served'],
+          lines: ['', '`notre plugins history --json` has the whole reason; `notre plugins forget` drops the versions that never served'],
         },
         {
           each: '',
           where: { field: 'status', equals: 'reverted' },
           take: 1,
-          lines: ['', '`mao plugins history --json` has the whole reason; `mao plugins revert <id>` serves an earlier version again'],
+          lines: ['', '`notre plugins history --json` has the whole reason; `notre plugins revert <id>` serves an earlier version again'],
         },
       ],
     },
@@ -735,11 +735,11 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         { label: 'COST', value: '{costMicros|dollars}' },
         { label: 'EST', value: '{estimatedCalls|unless:0}' },
       ],
-      empty: 'no usage recorded yet; a model call records it (for example `mao chat new "hi"`).',
+      empty: 'no usage recorded yet; a model call records it (for example `notre chat new "hi"`).',
       after: [{ status: '[[{@count|unless:0} group(s)]]' }],
     },
   },
-  // The Usage overview's figures (`mao usage dashboard --from … --to …`): the window against the one before, by group.
+  // The Usage overview's figures (`notre usage dashboard --from … --to …`): the window against the one before, by group.
   {
     _tag: 'Tool',
     operation: 'usage.dashboard',
@@ -756,7 +756,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         { label: 'OUT', value: '{outputTokens}' },
         { label: 'COST', value: '{costMicros|dollars}' },
       ],
-      empty: 'no model call in this window; a model call records one (for example `mao chat new "hi"`).',
+      empty: 'no model call in this window; a model call records one (for example `notre chat new "hi"`).',
       after: [
         {
           status:
@@ -765,7 +765,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
-  // The model-call log (`mao usage requests`): newest first, what each call cost, how long it took and how it ended.
+  // The model-call log (`notre usage requests`): newest first, what each call cost, how long it took and how it ended.
   {
     _tag: 'Tool',
     operation: 'usage.requests',
@@ -784,11 +784,11 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         { label: 'TTFT', value: '{ttftMs|default:-}' },
         { label: 'OUTCOME', value: '{outcome}[[ {reason}]]' },
       ],
-      empty: 'no model call matches; a model call records one (for example `mao chat new "hi"`).',
+      empty: 'no model call matches; a model call records one (for example `notre chat new "hi"`).',
       after: [{ status: '{total} call(s): {outcomes.succeeded} succeeded, {outcomes.failed} failed, {outcomes.aborted} aborted' }],
     },
   },
-  // The thread meter line's figures (`mao usage thread <id>`): the same read the web draws under the composer.
+  // The thread meter line's figures (`notre usage thread <id>`): the same read the web draws under the composer.
   {
     _tag: 'Tool',
     operation: 'usage.thread',
@@ -801,7 +801,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
-  // Where a thread's time went (`mao usage thread-timing <id>`): the meter line's Thread statistics popover.
+  // Where a thread's time went (`notre usage thread-timing <id>`): the meter line's Thread statistics popover.
   {
     _tag: 'Tool',
     operation: 'usage.threadTiming',
@@ -811,7 +811,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       lines: ['LLM {llmMs|default:?} ms · tools {toolMs|default:?} ms · TTFT {ttftMs|default:?} ms · {tokensPerSecond|default:?} tok/s'],
     },
   },
-  // Every account, model and effort a thread ran on (`mao usage thread-routes <id>`): the list under the header's chip.
+  // Every account, model and effort a thread ran on (`notre usage thread-routes <id>`): the list under the header's chip.
   {
     _tag: 'Tool',
     operation: 'usage.threadRoutes',
@@ -831,7 +831,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       empty: 'no recorded calls for this thread yet; send it a message first.',
     },
   },
-  // What each working subagent of a thread does now (`mao delegation activity`): the rows the composer stack draws.
+  // What each working subagent of a thread does now (`notre delegation activity`): the rows the composer stack draws.
   {
     _tag: 'Tool',
     operation: 'delegation.activity',
@@ -846,7 +846,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       empty: 'no subagent of this thread is working',
     },
   },
-  // The subagents one turn started (`mao delegation turnChildren`): the rows under that turn in the web thread.
+  // The subagents one turn started (`notre delegation turnChildren`): the rows under that turn in the web thread.
   {
     _tag: 'Tool',
     operation: 'delegation.turnChildren',
@@ -871,7 +871,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         {
           each: 'entries',
           lines: ['{at|time}\t{verdict._tag}[[{verdict.reason|guard}: {verdict.reason}]]\t{operationId}\t{contribution}\t{correlationId}'],
-          empty: 'no guard verdicts yet; one is recorded whenever a call is asked, deferred or denied, by any mao process on this installation.',
+          empty: 'no guard verdicts yet; one is recorded whenever a call is asked, deferred or denied, by any notre process on this installation.',
         },
       ],
     },
@@ -893,8 +893,8 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         { label: 'RUN', value: '{runId|default:-}' },
         { label: 'TRACE', value: '{traceId}' },
       ],
-      empty: 'no stored traces; turn tracing on with `mao plugins enable tracing`, then run something.',
-      after: [{ status: '[[{@count|unless:0} trace(s); open one with `mao traces get <trace>`]]' }],
+      empty: 'no stored traces; turn tracing on with `notre plugins enable tracing`, then run something.',
+      after: [{ status: '[[{@count|unless:0} trace(s); open one with `notre traces get <trace>`]]' }],
     },
   },
   {
@@ -928,7 +928,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         { label: 'P50 MS', value: '{p50Ms|fixed:1}' },
         { label: 'P95 MS', value: '{p95Ms|fixed:1}' },
       ],
-      empty: 'no stored spans; turn tracing on with `mao plugins enable tracing`, then run something.',
+      empty: 'no stored spans; turn tracing on with `notre plugins enable tracing`, then run something.',
       after: [{ status: '[[{@count|unless:0} operation(s) totalled; --since, --plugin and --limit narrow the same rows]]' }],
     },
   },
@@ -988,7 +988,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
             '  {problem}',
             '  fix: {hint}',
             '[[  last error: {lastError|firstLine}]]',
-            '  dismiss: mao health dismiss --key "{key}"',
+            '  dismiss: notre health dismiss --key "{key}"',
           ],
         },
       ],
@@ -1107,7 +1107,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       _tag: 'Text',
       lines: [
         '{mode} mode, from the {source}{@input.thread|missing:  (every thread of this project)}',
-        '{mode|map:ask=every change asks; widen it with `mao approvals set-mode`,auto-edit=file edits run unasked; shell and network still ask,full-access=nothing asks: tools, processes and MCP writes run unasked,full-auto=nothing asks: tools, processes and MCP writes run unasked}',
+        '{mode|map:ask=every change asks; widen it with `notre approvals set-mode`,auto-edit=file edits run unasked; shell and network still ask,full-access=nothing asks: tools, processes and MCP writes run unasked,full-auto=nothing asks: tools, processes and MCP writes run unasked}',
       ],
     },
   },
@@ -1116,7 +1116,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     operation: 'approvals.setMode',
     render: {
       _tag: 'Text',
-      lines: ['{level} {id}  →  {mode|default:no explicit mode: it inherits again}', 'next: `mao config set approvals.mode <mode>` keeps it past this run'],
+      lines: ['{level} {id}  →  {mode|default:no explicit mode: it inherits again}', 'next: `notre config set approvals.mode <mode>` keeps it past this run'],
     },
   },
   {
@@ -1138,14 +1138,14 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         { label: 'MODELS', value: '{models}' },
         { label: 'AVAILABLE', value: '{available|map:true=yes,*=no}' },
       ],
-      empty: 'no model provider is built in; run `mao setup` to add an account',
+      empty: 'no model provider is built in; run `notre setup` to add an account',
     },
   },
   // The context window and maximum output the model catalog knows: the agent loop sizes compaction with it.
   { _tag: 'Tool', operation: 'models.limits' },
-  // Admin-only over a client token (`@admin`), and the local owner's `mao models catalog refresh` reads models.dev.
+  // Admin-only over a client token (`@admin`), and the local owner's `notre models catalog refresh` reads models.dev.
   { _tag: 'Tool', operation: 'models.catalog.refresh' },
-  // What a route list tries right now and which accounts it skips (`mao models routes --routes '[…]'`, the Agents panel's
+  // What a route list tries right now and which accounts it skips (`notre models routes --routes '[…]'`, the Agents panel's
   // "Likely next"): account state only, no tokens.
   {
     _tag: 'Tool',
@@ -1165,7 +1165,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'accounts.list',
-    // `accounts` is an everyday `mao --help` entry: ai-accounts says so here, on its own exposure.
+    // `accounts` is an everyday `notre --help` entry: ai-accounts says so here, on its own exposure.
     cli: { capabilities: ['ai-accounts'], featured: true },
     render: {
       _tag: 'Table',
@@ -1177,8 +1177,8 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         { label: 'AUTH', value: '{auth.state|default:unchecked}' },
         { label: 'LEFT', value: '{quota.remainingPercent|default:-}' },
       ],
-      empty: 'no accounts; `mao setup` adopts the CLI logins it finds, or add one with `mao accounts add --kind <kind>`.',
-      after: [{ status: '[[{@count|unless:0} account(s); `mao accounts status <id>` checks a login, `mao models list` shows which models they serve]]' }],
+      empty: 'no accounts; `notre setup` adopts the CLI logins it finds, or add one with `notre accounts add --kind <kind>`.',
+      after: [{ status: '[[{@count|unless:0} account(s); `notre accounts status <id>` checks a login, `notre models list` shows which models they serve]]' }],
     },
   },
   {
@@ -1217,8 +1217,8 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     render: {
       _tag: 'Text',
       lines: [
-        { each: 'logins', lines: ['{kind}\t{profileDir} — {hint}'], empty: 'no CLI profiles found; run mao setup to add an account' },
-        '[[next: mao accounts adopt ({pending|unless:0} available)]]',
+        { each: 'logins', lines: ['{kind}\t{profileDir} — {hint}'], empty: 'no CLI profiles found; run notre setup to add an account' },
+        '[[next: notre accounts adopt ({pending|unless:0} available)]]',
       ],
     },
   },
@@ -1243,7 +1243,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       lines: [
         { each: 'groups', lines: ['{profileDir}\tkeeps {kept}\tfolds {folded|join}'], empty: 'every CLI home is one account' },
         '[[folded into the kept ids; {files} config file(s) rewritten{applied|yes:x|guard}{groups|guard}]]',
-        '[[next: mao accounts merge-homes --yes{applied|no:x|guard}{groups|guard}]]',
+        '[[next: notre accounts merge-homes --yes{applied|no:x|guard}{groups|guard}]]',
       ],
     },
   },
@@ -1288,7 +1288,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         { each: 'targets', where: { field: 'state', equals: 'manual' }, lines: ['  {provider}: {hint}'] },
         {
           status:
-            'plan {planId} (expires {expiresAt|time}): `mao harness update --plan-id {planId} --yes` runs the ready rows; --json shows the exact argv, its effects, how to undo it and what a manual row needs instead.',
+            'plan {planId} (expires {expiresAt|time}): `notre harness update --plan-id {planId} --yes` runs the ready rows; --json shows the exact argv, its effects, how to undo it and what a manual row needs instead.',
         },
       ],
     },
@@ -1311,8 +1311,8 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
 
   // Maintenance consent, receipts and the fleet: who may ask this machine to update its CLIs (`harness.grant`), which
   // machines this one may ask (`harness.peerEnroll`), what each batch did (`harness.receipts`), and one plan across them
-  // (`harness.fleetPlan` / `harness.fleetUpdate`). Every write is the owner's, and `mao harness update fleet` spells the
-  // fleet run the way `mao harness update` spells the local one.
+  // (`harness.fleetPlan` / `harness.fleetUpdate`). Every write is the owner's, and `notre harness update fleet` spells the
+  // fleet run the way `notre harness update` spells the local one.
   {
     _tag: 'Tool',
     operation: 'harness.grants',
@@ -1323,7 +1323,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         {
           each: 'grants',
           lines: ['{grantId}\t{recipient}\texpires {expiresAt|time}\t{providers|default:every CLI|join:,}[[\trevoked {revokedAt|time}]][[  ({note})]]'],
-          empty: 'no machine may ask this installation to update its CLIs; `mao harness grant --recipient <principal> --yes` allows one.',
+          empty: 'no machine may ask this installation to update its CLIs; `notre harness grant --recipient <principal> --yes` allows one.',
         },
       ],
     },
@@ -1340,7 +1340,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
           each: '',
           lines: ['{peerId}\t{kind}\t{principal}\t{machineId}[[\t{note}]]'],
           empty:
-            'no machine is enrolled; `mao harness peer-enroll --url ws://HOST:PORT --token-ref secret:ALIAS` names one this installation may ask to update itself.',
+            'no machine is enrolled; `notre harness peer-enroll --url ws://HOST:PORT --token-ref secret:ALIAS` names one this installation may ask to update itself.',
         },
       ],
     },
@@ -1368,7 +1368,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         { each: 'machines', lines: ['{peerId}\t{state}\tgrant {grant}\t{summary.ready} ready / {summary.current} current\t{planId|default:-}'] },
         { each: 'machines', where: { field: 'state', equals: 'no-grant' }, lines: ['  {peerId}: {hint}'] },
         { each: 'machines', where: { field: 'state', equals: 'unreachable' }, lines: ['  {peerId}: {hint}'] },
-        { status: 'plan {planId} (expires {expiresAt|time}): `mao harness update fleet --plan-id {planId} --yes` asks each ready machine to update itself.' },
+        { status: 'plan {planId} (expires {expiresAt|time}): `notre harness update fleet --plan-id {planId} --yes` asks each ready machine to update itself.' },
       ],
     },
   },
@@ -1383,7 +1383,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         { each: 'outcomes', lines: ['{peerId}\t{state}\t{message}'] },
         { each: 'outcomes', where: { field: 'state', equals: 'refused' }, lines: ['  {peerId}: {hint}'] },
         { each: 'outcomes', where: { field: 'state', equals: 'unknown-outcome' }, lines: ['  {peerId}: {hint}'] },
-        { status: 'batch {batchId}: `mao harness receipts` keeps what every machine did.' },
+        { status: 'batch {batchId}: `notre harness receipts` keeps what every machine did.' },
       ],
     },
   },
@@ -1428,7 +1428,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     operation: 'memory.archive',
     render: {
       _tag: 'Text',
-      lines: [{ each: '', lines: ['archived n:{id} [{kind}, {scope}] {text}'] }, { status: '`mao memory unarchive --ids <id>` brings a note back.' }],
+      lines: [{ each: '', lines: ['archived n:{id} [{kind}, {scope}] {text}'] }, { status: '`notre memory unarchive --ids <id>` brings a note back.' }],
     },
   },
   { _tag: 'Tool', operation: 'memory.unarchive', render: { _tag: 'Text', lines: [{ each: '', lines: ['back n:{id} [{kind}, {scope}] {text}'] }] } },
@@ -1440,7 +1440,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       lines: [
         'proposal {id}: {title} ({source}), {items|count} change(s) waiting for review',
         { each: 'items', lines: ['  {id}\t{action}\t{reason}'] },
-        { status: 'Review it in Settings › Memory › Review, or `mao memory apply {id} --yes` (or `--items <id>` for one).' },
+        { status: 'Review it in Settings › Memory › Review, or `notre memory apply {id} --yes` (or `--items <id>` for one).' },
       ],
     },
   },
@@ -1525,7 +1525,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
             '{at|time}\t{key}\t{before|default:(unset)} → {after|default:(unset)}\t{scope}[[ {profile}]]\t{via} by {by.kind} {by.id}[[\treverted by {revertedBy}]]',
             '\t{id}',
           ],
-          empty: 'no settings change is remembered yet: `mao config set <key> <value>` makes one.',
+          empty: 'no settings change is remembered yet: `notre config set <key> <value>` makes one.',
         },
       ],
     },
@@ -1539,10 +1539,10 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: 'config.location',
     // Where the scope's settings live and what the file holds: a key/value block a person reads, the document itself
-    // through `--json` (and `mao config export`, whose document is data). The path stays whole on its own line.
+    // through `--json` (and `notre config export`, whose document is data). The path stays whole on its own line.
     render: {
       _tag: 'Text',
-      lines: ['scope  {scope}', 'file   {location}', 'next: mao config get — every setting, its value and where it comes from'],
+      lines: ['scope  {scope}', 'file   {location}', 'next: notre config get — every setting, its value and where it comes from'],
     },
   },
 
@@ -1556,7 +1556,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         {
           each: '',
           lines: ['{thread}\t{base}\t{path}'],
-          empty: 'no thread workspaces yet; `mao chat new "<text>" --workspace` creates one with its thread.',
+          empty: 'no thread workspaces yet; `notre chat new "<text>" --workspace` creates one with its thread.',
         },
       ],
     },
@@ -1575,7 +1575,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: 'workspaces.create' },
-  // The directory alone, so `cd "$(mao workspaces path <thread>)"` works.
+  // The directory alone, so `cd "$(notre workspaces path <thread>)"` works.
   {
     _tag: 'Tool',
     operation: 'workspaces.get',
@@ -1662,7 +1662,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         {
           each: 'pullRequests',
           lines: ['#{number}\t{state}\t{head} → {base}\t{title}\t{url}'],
-          empty: 'no pull request matches; `mao workspaces pr open <thread> --title "<title>"` opens one.',
+          empty: 'no pull request matches; `notre workspaces pr open <thread> --title "<title>"` opens one.',
         },
       ],
     },
@@ -1718,7 +1718,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
           ],
         },
         // The caller's own working copy stays where it was: say how to build on the result.
-        { when: '{baseAdvanced|yes:1}', lines: [{ status: '`jj new {base}` starts on it; `mao workspaces remove {thread}` drops the workspace.' }] },
+        { when: '{baseAdvanced|yes:1}', lines: [{ status: '`jj new {base}` starts on it; `notre workspaces remove {thread}` drops the workspace.' }] },
         { status: '{note}' },
         {
           when: '{conflicts|count|unless:0}',
@@ -1734,7 +1734,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     cli: { capabilities: ['tools', 'workspace'], positional: [threadArgument('thread')] },
     render: {
       _tag: 'Text',
-      lines: ['removed {name}\t{path}', { status: '`mao workspaces create {thread}` makes a fresh one.' }],
+      lines: ['removed {name}\t{path}', { status: '`notre workspaces create {thread}` makes a fresh one.' }],
     },
   },
   { _tag: 'Tool', operation: 'workspaces.recipe' },
@@ -1752,7 +1752,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         {
           each: 'revisions',
           lines: ['{shortId}\t{timestamp|time}\t{description|default:(no description)}{empty|yes:\t(empty)}{workingCopy|yes:\t@}{conflict|yes:\tconflicted}'],
-          empty: 'no revision in this view; `mao vcs log --revset <revset>` reads another.',
+          empty: 'no revision in this view; `notre vcs log --revset <revset>` reads another.',
         },
         { when: '{truncated|yes:1}', lines: [{ status: 'more revisions match; raise --limit or narrow --revset.' }] },
       ],
@@ -1866,7 +1866,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     cli: { capabilities: ['tools', 'processes'], aliases: [['ps']] },
     render: {
       _tag: 'Text',
-      lines: [{ each: '', lines: [processLine], empty: 'no processes yet; `mao processes start <name> "<command>"` starts one.' }],
+      lines: [{ each: '', lines: [processLine], empty: 'no processes yet; `notre processes start <name> "<command>"` starts one.' }],
     },
   },
   {
@@ -1888,7 +1888,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     cli: { capabilities: ['tools', 'processes'], positional: ['name', 'command'] },
     render: {
       _tag: 'Text',
-      lines: [processLine, { status: 'logs: mao processes logs {name} -f' }],
+      lines: [processLine, { status: 'logs: notre processes logs {name} -f' }],
     },
   },
   {
@@ -1924,7 +1924,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         {
           each: '',
           lines: ['{name}\t{status}\t{pid|default:-}\t{cwd}'],
-          empty: 'no terminals yet; open one from the palette (Terminal) or `mao terminal open`.',
+          empty: 'no terminals yet; open one from the palette (Terminal) or `notre terminal open`.',
         },
       ],
     },
@@ -1996,7 +1996,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
           each: 'hits',
           lines: ['{session.id}\t{session.updatedAt|time}\t{session.title}', '\t{snippet}'],
           empty:
-            'no sessions matched. `mao sessions index` adds the threads and session files that changed since (a maocode thread is searchable by its title as soon as it exists); `mao sessions sources` names what is indexed.',
+            'no sessions matched. `notre sessions index` adds the threads and session files that changed since (a maocode thread is searchable by its title as soon as it exists); `notre sessions sources` names what is indexed.',
         },
         { status: '{indexing|yes:an index pass is still running; results may grow.}' },
       ],
@@ -2011,7 +2011,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         '{session.title}',
         '{session.id} · {session.messages} messages · {session.cwd|default:(no directory)} · {session.path|default:maocode thread}',
         { each: 'messages', lines: ['\n[{seq}] {role}[[ · {at|time}]]\n{text}'] },
-        { status: '[[more: `mao sessions show {session.id} --offset {next}`]]' },
+        { status: '[[more: `notre sessions show {session.id} --offset {next}`]]' },
       ],
     },
   },
@@ -2020,7 +2020,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     operation: 'sessions.import',
     render: {
       _tag: 'Text',
-      lines: ['imported {@input.id} as thread {id}: {title}', { status: 'continue it with `mao repl --resume {id}`' }],
+      lines: ['imported {@input.id} as thread {id}: {title}', { status: 'continue it with `notre repl --resume {id}`' }],
     },
   },
   {
@@ -2083,7 +2083,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         {
           each: '',
           lines: ['{name}  ({origin}[[, pack {pack}]])  {description}'],
-          empty: 'no skills; install some with a pack (mao packs install <folder>) or add .agents/skills/<name>/SKILL.md',
+          empty: 'no skills; install some with a pack (notre packs install <folder>) or add .agents/skills/<name>/SKILL.md',
         },
       ],
     },
@@ -2110,7 +2110,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
             },
           ],
         },
-        { status: '{items|count} item(s); `mao backlog get <id>` shows one, `mao backlog move <id> --status <column>` moves it.' },
+        { status: '{items|count} item(s); `notre backlog get <id>` shows one, `notre backlog move <id> --status <column>` moves it.' },
       ],
     },
   },
@@ -2193,13 +2193,13 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       lines: [
         'b:{item.id} {item.status}: run {runId} on thread {threadId}',
         '[[workspace {workspace}]]',
-        { status: 'next: `mao runs show {runId}` (a parked run: `mao runs approve {runId}`), then `mao review list` (review gate: {reviewMode})' },
+        { status: 'next: `notre runs show {runId}` (a parked run: `notre runs approve {runId}`), then `notre review list` (review gate: {reviewMode})' },
       ],
     },
   },
   { _tag: 'Tool', operation: 'backlog.remove', complete: { id: { list: 'backlog.list', rows: 'items' } } },
 
-  // MCP servers and events: `mao mcp list|refresh` are the names people know; `mao mcp servers …` stays an alias.
+  // MCP servers and events: `notre mcp list|refresh` are the names people know; `notre mcp servers …` stays an alias.
   {
     _tag: 'Tool',
     operation: 'mcp.servers.list',
@@ -2207,7 +2207,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     // A header and one server a row: the tab-joined line this replaced had no header, and the failure reason — the
     // longest cell — ran off an 80-column terminal. A table gives the prose column the room it has and cuts it there,
     // while `--json` keeps every character. The state and its reason are what this view is for; what a server runs is
-    // `mao mcp servers config`'s, which is where a command line stays whole.
+    // `notre mcp servers config`'s, which is where a command line stays whole.
     render: {
       _tag: 'Table',
       columns: [
@@ -2220,12 +2220,12 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: 'mcp.servers.add' },
-  // `mao mcp login <name>` runs both halves with a loopback redirect; the generated `mao mcp servers login|loginComplete`
+  // `notre mcp login <name>` runs both halves with a loopback redirect; the generated `notre mcp servers login|loginComplete`
   // are the halves for a client that brings its own redirect.
   {
     _tag: 'Tool',
     operation: 'mcp.servers.login',
-    render: { _tag: 'Text', lines: ['open {authorizationUrl} to sign in to {name}; then: mao mcp servers login-complete --state {state} --code <code>'] },
+    render: { _tag: 'Text', lines: ['open {authorizationUrl} to sign in to {name}; then: notre mcp servers login-complete --state {state} --code <code>'] },
   },
   { _tag: 'Tool', operation: 'mcp.servers.loginComplete', render: { _tag: 'Text', lines: ['signed in to {name}: {state}'] } },
   {
@@ -2233,21 +2233,21 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     operation: 'mcp.servers.logout',
     destructive: true,
     cli: { capabilities: [], path: ['mcp', 'logout'], aliases: [['mcp', 'servers', 'logout']], positional: ['name'] },
-    render: { _tag: 'Text', lines: ['{signedOut|map:true=signed out of,*=no sign-in stored for} {name}; sign in: mao mcp login {name}'] },
+    render: { _tag: 'Text', lines: ['{signedOut|map:true=signed out of,*=no sign-in stored for} {name}; sign in: notre mcp login {name}'] },
   },
   {
     _tag: 'Tool',
     operation: 'mcp.servers.remove',
     destructive: true,
     cli: { capabilities: [], path: ['mcp', 'remove'], aliases: [['mcp', 'servers', 'remove']], positional: ['name'] },
-    render: { _tag: 'Text', lines: ['removed {name}; next: mao mcp add {name} -- <command>'] },
+    render: { _tag: 'Text', lines: ['removed {name}; next: notre mcp add {name} -- <command>'] },
   },
   // The switch beside each server in the composer's MCP servers panel: off keeps its configuration, on connects it again.
   {
     _tag: 'Tool',
     operation: 'mcp.servers.disable',
     cli: { capabilities: [], path: ['mcp', 'disable'], aliases: [['mcp', 'servers', 'disable']], positional: ['name'] },
-    render: { _tag: 'Text', lines: ['{name} is off: its tools are gone, its configuration stays; next: mao mcp enable {name}'] },
+    render: { _tag: 'Text', lines: ['{name} is off: its tools are gone, its configuration stays; next: notre mcp enable {name}'] },
   },
   {
     _tag: 'Tool',
@@ -2268,7 +2268,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         { each: '', lines: ['{name}: {state}'], empty: mcpNoServers },
         {
           when: '{@count|map:0=,*=ok}',
-          lines: ['mao mcp list says why a server failed; mao mcp refresh <name> retries one'],
+          lines: ['notre mcp list says why a server failed; notre mcp refresh <name> retries one'],
         },
       ],
     },
@@ -2303,7 +2303,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         { label: 'GRANTED BY', value: '{grantedBy}' },
         { label: 'ID', value: '{id}' },
       ],
-      empty: 'no standing approvals; next: mao mcp approvals grant <client> <operation or prefix.*>',
+      empty: 'no standing approvals; next: notre mcp approvals grant <client> <operation or prefix.*>',
     },
   },
   {
@@ -2312,14 +2312,14 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     cli: { capabilities: [], path: ['mcp', 'approvals', 'grant'], positional: ['client', 'operations'] },
     render: {
       _tag: 'Text',
-      lines: ['✓ {client} runs {operations} without asking; destructive calls still ask; undo: mao mcp approvals revoke {id}'],
+      lines: ['✓ {client} runs {operations} without asking; destructive calls still ask; undo: notre mcp approvals revoke {id}'],
     },
   },
   {
     _tag: 'Tool',
     operation: 'mcp.approvals.revoke',
     cli: { capabilities: [], path: ['mcp', 'approvals', 'revoke'], positional: ['id'] },
-    render: { _tag: 'Text', lines: ['{revoked|map:true=revoked,*=no such approval} {id}; list: mao mcp approvals'] },
+    render: { _tag: 'Text', lines: ['{revoked|map:true=revoked,*=no such approval} {id}; list: notre mcp approvals'] },
   },
   { _tag: 'Tool', operation: 'events.publish' },
   {
@@ -2335,7 +2335,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         { label: 'SUBJECT', value: '{subject}' },
       ],
       // The payload is the reader's (`--json`): a terminal shows what happened, not the frame an automation replays.
-      empty: 'no events retained; next: mao events publish --source demo --type demo.ping',
+      empty: 'no events retained; next: notre events publish --source demo --type demo.ping',
     },
   },
 
@@ -2363,7 +2363,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       lines: [
         'changes ({source|map:jj=the thread workspace,none=nothing to review,tool-calls=the files its tool calls wrote}): {files|count} {files|count|map:1=file,*=files}{truncated|yes: (truncated)}',
         { each: 'files', lines: ['{status|map:added=A,modified=M,deleted=D,renamed=R}  [[{oldPath} → ]]{path}  +{additions} -{deletions}'] },
-        { when: '{files|count|map:0=1,*=}', lines: ['no file changed; `mao threads changes <thread>` reads a workspace diff.'] },
+        { when: '{files|count|map:0=1,*=}', lines: ['no file changed; `notre threads changes <thread>` reads a workspace diff.'] },
       ],
     },
   },
@@ -2375,7 +2375,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       _tag: 'Text',
       lines: [
         '{mode|map:off=off: the run ends without a review,human=a person reviews it,agent=a reviewer agent reads it first,agent-then-human=a reviewer agent reads it and a person decides}',
-        'next: `mao config set plugins.builtin.reviews.config.mode <mode>`',
+        'next: `notre config set plugins.builtin.reviews.config.mode <mode>`',
       ],
     },
   },
@@ -2394,7 +2394,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         { label: 'LAST SCAN', value: '{lastScanAt|time|head:10|default:never}' },
         { label: 'HEAD', value: '{lastHead|head:12|default:none}' },
       ],
-      empty: 'no watched projects; next: mao watchtower scan --offline',
+      empty: 'no watched projects; next: notre watchtower scan --offline',
     },
   },
   {
@@ -2427,7 +2427,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       lines: [
         { when: '{written|missing:1}', lines: ['{markdown|chomp}'] },
         '{written}',
-        { status: 'report {reportId} recorded; `mao watchtower diff` compares the next scans against it.' },
+        { status: 'report {reportId} recorded; `notre watchtower diff` compares the next scans against it.' },
       ],
     },
   },
@@ -2464,14 +2464,14 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         { label: 'NEW', value: '{newItems}' },
         { label: 'ERROR', value: '{error|firstLine|brief:60|default:}' },
       ],
-      empty: 'no run recorded yet; `mao watchtower scan` scans now, and an installation with the weekly schedule enabled records one per firing.',
+      empty: 'no run recorded yet; `notre watchtower scan` scans now, and an installation with the weekly schedule enabled records one per firing.',
     },
   },
 
-  // Internal: subscriptions (tools are unary calls; views and `mao … tail`/`watch` follow them).
-  { _tag: 'Internal', operation: 'threads.watch', reason: 'subscription: the thread list and `mao threads tail` follow it; tools are unary calls' },
-  { _tag: 'Internal', operation: 'messages.watch', reason: 'subscription: the thread view and `mao threads tail` follow it; tools are unary calls' },
-  { _tag: 'Internal', operation: 'runs.watch', reason: 'subscription: `mao runs watch` and the run views follow it; tools are unary calls' },
+  // Internal: subscriptions (tools are unary calls; views and `notre … tail`/`watch` follow them).
+  { _tag: 'Internal', operation: 'threads.watch', reason: 'subscription: the thread list and `notre threads tail` follow it; tools are unary calls' },
+  { _tag: 'Internal', operation: 'messages.watch', reason: 'subscription: the thread view and `notre threads tail` follow it; tools are unary calls' },
+  { _tag: 'Internal', operation: 'runs.watch', reason: 'subscription: `notre runs watch` and the run views follow it; tools are unary calls' },
   { _tag: 'Internal', operation: 'inbox.watch', reason: 'subscription: the inbox views follow it; inbox.list is the exposed read' },
   { _tag: 'Internal', operation: 'backlog.watch', reason: 'subscription: the board follows it; backlog.list is the exposed read' },
   {
@@ -2486,10 +2486,10 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     reason: 'seam: the agent loop asks it before a turn stops; Stop hooks and policies answer it with a finalize',
   },
   { _tag: 'Internal', operation: 'terminal.follow', reason: 'subscription: the terminal panel streams its screen; processes.logs is the exposed read' },
-  { _tag: 'Internal', operation: 'processes.follow', reason: 'subscription: `mao processes logs --follow` streams it; processes.logs is the exposed read' },
+  { _tag: 'Internal', operation: 'processes.follow', reason: 'subscription: `notre processes logs --follow` streams it; processes.logs is the exposed read' },
   { _tag: 'Internal', operation: 'accounts.watch', reason: 'subscription: the account views follow it to read again; accounts.list is the exposed read' },
   { _tag: 'Internal', operation: 'config.changes', reason: 'subscription: live views and live-applying plugins follow it; config.diff is the exposed read' },
-  { _tag: 'Internal', operation: 'triggers.run', reason: 'subscription: the trigger supervisor `mao serve` holds; triggers.history is the exposed read' },
+  { _tag: 'Internal', operation: 'triggers.run', reason: 'subscription: the trigger supervisor `notre serve` holds; triggers.history is the exposed read' },
   { _tag: 'Internal', operation: 'triggers.source', reason: 'subscription internal to the triggers plugin: one source’s events from its cursor' },
   { _tag: 'Internal', operation: 'relay.serve', reason: 'stream the server profile holds for the relay connection; relay.status is the exposed read' },
   { _tag: 'Internal', operation: 'models.invoke', reason: 'stream that spends money per call: people reach models through chat, agents through agent.run' },
@@ -2521,7 +2521,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'usage.record', reason: 'model adapters record each call; usage.report is the exposed read' },
   { _tag: 'Internal', operation: 'health.report', reason: 'plugins report their own background failures; health.list is the exposed read' },
   { _tag: 'Internal', operation: 'memory.digest', reason: 'prompt assembly for the agent loop; memory.search and memory.list are the exposed reads' },
-  { _tag: 'Internal', operation: 'config.write', reason: 'the `mao config edit` editor flow; config.set, config.unset and config.import change settings' },
+  { _tag: 'Internal', operation: 'config.write', reason: 'the `notre config edit` editor flow; config.set, config.unset and config.import change settings' },
   { _tag: 'Internal', operation: 'backlog.tracker.fetch', reason: 'tracker adapter seam a tracker plugin implements; backlog.sync drives it' },
   { _tag: 'Internal', operation: 'backlog.tracker.push', reason: 'tracker adapter seam a tracker plugin implements; backlog.sync drives it' },
   { _tag: 'Internal', operation: 'delegation.report', reason: 'the trigger agent.delegate creates calls it to wake the coordinator' },
@@ -2566,7 +2566,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'fs.list', reason: 'the Files panel tree (one folder a page draws); agents list with fs.glob' },
   { _tag: 'Internal', operation: 'fs.readText', reason: 'the Files panel viewer (one whole file a page shows); agents read with fs.read' },
   { _tag: 'Internal', operation: 'fs.watch', reason: 'the Files panel live refresh (a file or folder a page shows); agents re-read with fs.read' },
-  // A file reference's Show in Finder, and `mao fs reveal <path>` at the machine's own shell; any other caller is refused.
+  // A file reference's Show in Finder, and `notre fs reveal <path>` at the machine's own shell; any other caller is refused.
   {
     _tag: 'Tool',
     operation: 'fs.reveal',
@@ -2577,7 +2577,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: 'shell.run',
-    reason: 'agent tool scoped to a thread workspace; a person uses their shell (`mao processes start` for long-running ones)',
+    reason: 'agent tool scoped to a thread workspace; a person uses their shell (`notre processes start` for long-running ones)',
   },
   { _tag: 'Internal', operation: 'shell.output', reason: 'agent tool: reads a background job shell.run started' },
   { _tag: 'Internal', operation: 'shell.kill', reason: 'agent tool: stops a background job shell.run started' },

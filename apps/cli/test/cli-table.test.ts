@@ -107,7 +107,7 @@ describe('a bounded table', () => {
 
   it('stacks the rows when no honest column layout fits, wrapping prose and keeping an id or a command copyable', () => {
     const id = 'f'.repeat(36)
-    const command = 'mao threads show --limit 1 --json'
+    const command = 'notre threads show --limit 1 --json'
     const stacked = table({
       columns: [{ label: 'id', kind: 'id' }, { label: 'command', kind: 'id' }, { label: 'title' }],
       rows: [[id, command, 'a title that has more words than the terminal line holds']],

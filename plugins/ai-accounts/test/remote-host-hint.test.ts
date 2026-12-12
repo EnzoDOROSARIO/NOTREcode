@@ -5,7 +5,7 @@ import { accountsAdd, accountsList, accountsQuota } from '../src/contracts.ts'
 import { accountsKernel } from './harness.ts'
 
 /**
- * A one-shot `mao accounts add` boots a local kernel, where the fleet plugin is never loaded: the coordinator lives in the
+ * A one-shot `notre accounts add` boots a local kernel, where the fleet plugin is never loaded: the coordinator lives in the
  * server profile. An account on a worker therefore reaches a `ResolutionError` here, and the hint has to name the server
  * that hosts the fleet, not a plugin this process cannot load.
  */
@@ -18,7 +18,7 @@ describe('a worker account reached from a process with no fleet', () => {
       assert.include(failed.message, 'no fleet')
       assert.include(failed.message, 'emi')
       assert.include(failed.hint, '--remote')
-      assert.include(failed.hint, 'mao serve')
+      assert.include(failed.hint, 'notre serve')
       assert.notInclude(failed.hint, 'Load the fleet plugin')
       assert.deepStrictEqual(yield* kernel.invoke(accountsList, {}), [])
     }),
@@ -62,7 +62,7 @@ describe('a worker account quota read where only the fleet plugin is missing', (
       const failed = yield* Effect.flip(kernel.invoke(accountsQuota, { account: 'claude-r' }))
       assert.strictEqual(failed._tag, 'AccountCliFailure')
       assert.include(failed.hint, '--remote')
-      assert.include(failed.hint, 'mao serve')
+      assert.include(failed.hint, 'notre serve')
       assert.notInclude(failed.hint, 'Load the fleet plugin')
     }),
   )

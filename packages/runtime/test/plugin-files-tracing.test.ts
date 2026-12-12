@@ -68,7 +68,7 @@ export default definePlugin({
 })
 `
 
-/** The installation state after `mao plugins install docs/guide/hello-plugin` and `mao plugins enable tracing`. */
+/** The installation state after `notre plugins install docs/guide/hello-plugin` and `notre plugins enable tracing`. */
 const homeWith = (options: { readonly tracing: boolean; readonly pluginFile: string }) =>
   Effect.gen(function* () {
     const dirs = yield* scratch
@@ -103,7 +103,7 @@ const boot = (options: {
   )
 
 /**
- * `mao runs inspect <run>` tells a reader to run `mao plugins enable tracing`, which adds the generated `traces.*` and
+ * `notre runs inspect <run>` tells a reader to run `notre plugins enable tracing`, which adds the generated `traces.*` and
  * `runs.inspect` commands. From a bundle a generated query boots only the built-ins its plan names (`apps/cli/src/
  * exposed/narrow.ts`); a home with plugin files still loads them, so that narrowed base is the one the host composes.
  * The guide's plugin marks its tools with `exposeTools`, which targets mcp's `tools.exposed`: an operation the narrowed

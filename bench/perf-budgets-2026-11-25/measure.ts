@@ -3,7 +3,7 @@
  *
  * Build the artifacts first (into `/tmp`, never inside the committed working copy; `--dist` points the script elsewhere):
  *
- *   node apps/cli/build.ts --out-dir /tmp/mao-perf-budgets-2026-11-25/dist
+ *   node apps/cli/build.ts --out-dir /tmp/notre-perf-budgets-2026-11-25/dist
  *
  * Then, from the repo root:
  *
@@ -11,7 +11,7 @@
  *
  * What it records, with the same method as bench/build-experiment/measure.ts:
  *
- * 1. `cli`: hyperfine (`-N`, warmup 3) over `mao --version` and `mao threads list` for the Node bundle (with its
+ * 1. `cli`: hyperfine (`-N`, warmup 3) over `notre --version` and `notre threads list` for the Node bundle (with its
  *    compile cache), the Node bundle without one, and the Bun bytecode binary: wall clock, CPU time (load-insensitive)
  *    and retired instructions. `cold` is the first invocation of each artifact with a fresh compile cache: what a user
  *    gets right after install, not a dropped page cache (that needs root and is not measured).
@@ -79,7 +79,7 @@ const program = Effect.gen(function* () {
   const here = path.dirname(yield* path.fromFileUrl(new URL(import.meta.url)))
   const repo = path.resolve(here, '../..')
   // Scratch lives outside the repo (the working copy is committed): build artifacts, homes and compile caches under /tmp.
-  const dist = path.resolve(flag('--dist') ?? '/tmp/mao-perf-budgets-2026-11-25/dist')
+  const dist = path.resolve(flag('--dist') ?? '/tmp/notre-perf-budgets-2026-11-25/dist')
   const work = path.join(dist, 'work')
   const results = path.join(here, 'results', 'measurements.jsonl')
   const home = path.join(work, 'home')
@@ -89,8 +89,8 @@ const program = Effect.gen(function* () {
   yield* fs.makeDirectory(home, { recursive: true })
   yield* fs.makeDirectory(path.dirname(results), { recursive: true })
 
-  const bundle = path.join(dist, 'mao.mjs')
-  const binary = path.join(dist, 'mao-bun-bytecode')
+  const bundle = path.join(dist, 'notre.mjs')
+  const binary = path.join(dist, 'notre-bun-bytecode')
   for (const artifact of [bundle, binary])
     if (!(yield* fs.exists(artifact)))
       return yield* Effect.die(new Error(`missing ${artifact}: run \`node apps/cli/build.ts --out-dir ${path.relative(repo, dist)}\` first`))
@@ -229,8 +229,8 @@ const program = Effect.gen(function* () {
 
   if (wanted('cli'))
     for (const command of [['--version'], ['threads', 'list'], ['status', '--help']]) {
-      yield* hyperfineRun({ entry: `mao ${command.join(' ')}`, args: command })
-      yield* coldRun({ entry: `mao ${command.join(' ')}`, args: command })
+      yield* hyperfineRun({ entry: `notre ${command.join(' ')}`, args: command })
+      yield* coldRun({ entry: `notre ${command.join(' ')}`, args: command })
     }
 
   const serveHome = path.join(work, 'serve-home')
@@ -289,7 +289,7 @@ const program = Effect.gen(function* () {
       const ready = samples.map(sample => sample.readyMs)
       const last = samples[samples.length - 1]
       yield* record({
-        entry: 'mao serve → URL',
+        entry: 'notre serve → URL',
         variant: variant.name,
         runs,
         medianMs: round(medianOf(ready)),

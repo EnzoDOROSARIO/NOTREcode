@@ -3,7 +3,7 @@ import { kebab } from '@maocode/runtime-contracts/kebab'
 
 /**
  * How one input property becomes command-line syntax. Derived from the operation's input JSON Schema (the document
- * `tools.list` and `mao ops describe` print), so a plugin's exposed operation gets flags without a CLI edit.
+ * `tools.list` and `notre ops describe` print), so a plugin's exposed operation gets flags without a CLI edit.
  */
 export interface FieldSpec {
   /** Where the value goes in the input object (`['scope', 'operations']`). */

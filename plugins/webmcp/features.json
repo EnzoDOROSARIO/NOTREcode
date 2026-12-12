@@ -96,7 +96,7 @@
     {
       "id": "from-a-shell",
       "title": "Drive the paired tab from a terminal or a test",
-      "summary": "`mao page tools` and `mao page call` call the paired tab on an authenticated server (`--remote`, `--remote-url` or `--server`) with the exact `--pairing` id the tab shows. A browser test drives the same tools through the page's own `executeTool`, and the diagnostic driver and CDP adapter in `src/driver.ts` / `src/devtools.ts` stay off by default, authorize nothing, and attach only to a browser the caller launched.",
+      "summary": "`notre page tools` and `notre page call` call the paired tab on an authenticated server (`--remote`, `--remote-url` or `--server`) with the exact `--pairing` id the tab shows. A browser test drives the same tools through the page's own `executeTool`, and the diagnostic driver and CDP adapter in `src/driver.ts` / `src/devtools.ts` stay off by default, authorize nothing, and attach only to a browser the caller launched.",
       "surfaces": ["cli", "agent"],
       "operations": ["page.tools", "page.call"],
       "proof": [
@@ -123,7 +123,7 @@
     {
       "id": "origins",
       "title": "Only the origins this installation serves, or the ones you add",
-      "summary": "Loopback is allowed by default, and so is every origin this installation itself serves: `mao serve`'s address, every LAN address of a wildcard bind, and `federation.publicUrl`. Another origin is added with `webmcp.origins`, which matches `scheme://host[:port]` exactly (`:*` for any port) and replaces the served list, so a bad pattern is refused where the config decodes.",
+      "summary": "Loopback is allowed by default, and so is every origin this installation itself serves: `notre serve`'s address, every LAN address of a wildcard bind, and `federation.publicUrl`. Another origin is added with `webmcp.origins`, which matches `scheme://host[:port]` exactly (`:*` for any port) and replaces the served list, so a bad pattern is refused where the config decodes.",
       "surfaces": ["server"],
       "operations": ["page.tools"],
       "settings": ["webmcp.origins"],
@@ -192,7 +192,7 @@
     {
       "id": "point-at-ui",
       "title": "Point at UI: an agent asks, the person clicks, the agent gets the file",
-      "summary": "`page.pick` (a page tool through `page.call`) shows a crosshair in the paired tab and waits for one click (or Tab and Enter; Esc and a 44 px Cancel end it). The answer names the element's file:line and Effect UI component chain (the dev server stamps every `h.<tag>` builder with `data-mao-source`; a production build carries none), its `data-part`, tag, role, name, bounded redacted text (never a field's value, a draft or a private subtree), a props summary of its declared attributes, its rectangle and a PNG crop. The click picks and never presses the element underneath.",
+      "summary": "`page.pick` (a page tool through `page.call`) shows a crosshair in the paired tab and waits for one click (or Tab and Enter; Esc and a 44 px Cancel end it). The answer names the element's file:line and Effect UI component chain (the dev server stamps every `h.<tag>` builder with `data-notre-source`; a production build carries none), its `data-part`, tag, role, name, bounded redacted text (never a field's value, a draft or a private subtree), a props summary of its declared attributes, its rectangle and a PNG crop. The click picks and never presses the element underneath.",
       "surfaces": ["web", "agent"],
       "operations": ["page.call"],
       "proof": [

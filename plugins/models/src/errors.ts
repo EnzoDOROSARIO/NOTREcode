@@ -136,7 +136,7 @@ const classify = (reason: AiError.AiErrorReason, target: Target): Classified => 
           return {
             kind: 'invalid-output',
             message: `${target.provider} answered in a shape this version cannot read${suffix}`,
-            hint: `Retry the turn; if it repeats, run \`mao upgrade\` so the provider package and the CLI agree.`,
+            hint: `Retry the turn; if it repeats, run \`notre upgrade\` so the provider package and the CLI agree.`,
           }
         default:
           return {

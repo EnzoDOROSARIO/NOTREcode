@@ -65,7 +65,7 @@ export const httpStreamsRoute = (options: { readonly kernel: KernelShape }): Mou
     const declared = (yield* options.kernel.invoke(httpStreams, {}).pipe(Effect.orElseSucceed((): ReadonlyArray<HttpStream> => []))).find(
       stream => stream.plugin === plugin && stream.path === path,
     )
-    if (declared === undefined) return refuse(404, `no plugin serves ${httpStreamPrefix}${plugin}/${path}: \`mao ops run http.streams\` lists the streams`)
+    if (declared === undefined) return refuse(404, `no plugin serves ${httpStreamPrefix}${plugin}/${path}: \`notre ops run http.streams\` lists the streams`)
     if (declared.authorization !== 'plugin-link')
       return refuse(401, `${plugin} does not declare ${httpStreamPrefix}${plugin}/${path} as a link that carries its own credential, so it is not served`)
     const params = new URLSearchParams(query)

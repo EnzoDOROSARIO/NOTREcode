@@ -3,7 +3,7 @@ import { Effect, Schema } from 'effect'
 import { fleetDrain } from '../contracts.ts'
 import { onFleet } from './fleet.ts'
 
-/** What `mao fleet drain` was asked for: the worker, the confirmation, and how long to wait (absent: the operation's default). */
+/** What `notre fleet drain` was asked for: the worker, the confirmation, and how long to wait (absent: the operation's default). */
 interface DrainOptions {
   readonly worker: string
   readonly confirm: boolean
@@ -24,7 +24,7 @@ const drain = (options: DrainOptions) =>
     if (!options.confirm)
       return yield* failure(
         `draining stops new work on ${options.worker} and disconnects it`,
-        'Run it again with --confirm; `mao fleet workers` shows what it holds.',
+        'Run it again with --confirm; `notre fleet workers` shows what it holds.',
       )
     const asked =
       options.timeout === undefined
@@ -36,15 +36,15 @@ const drain = (options: DrainOptions) =>
       Effect.gen(function* () {
         yield* out.line(`drained ${drained.workerId}: ${drained.outstanding} still running when it closed`)
         // The machine is idle now, not gone: the join command is what brings it back, and only a fresh token prints it.
-        yield* out.status(`run \`mao fleet enroll\` here for a fresh join command when that machine should serve work again`)
+        yield* out.status(`run \`notre fleet enroll\` here for a fresh join command when that machine should serve work again`)
       }),
     )
   })
 
-/** `mao fleet drain <worker>`: take one machine out of the fleet, waiting for the work it already holds. */
+/** `notre fleet drain <worker>`: take one machine out of the fleet, waiting for the work it already holds. */
 export const fleetDrainCommand = defineCliCommand({
   args: Schema.Struct({
-    worker: Schema.String.annotate({ description: 'The worker id `mao fleet workers` lists.' }),
+    worker: Schema.String.annotate({ description: 'The worker id `notre fleet workers` lists.' }),
   }),
   flags: Schema.Struct({
     confirm: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Required: draining stops new work on the worker and disconnects it once idle.' })),

@@ -11,7 +11,7 @@ import { frameMatching } from './screen-frames.ts'
  * The Policies screen (VISION 3.24, the TUI half): the deny rules this installation enforces. `/policies` lists them with
  * where each comes from and whether it applies, `c` dry-runs one call and shows the rule that would deny it, and `x`
  * removes a saved rule after a second press. Nothing is mocked: the real policies plugin answers over SQLite, the same
- * operations `mao policies list|check|remove` and the web panel call. Saving a rule stays a command.
+ * operations `notre policies list|check|remove` and the web panel call. Saving a rule stays a command.
  */
 
 /** The frame's shape without the run-specific parts: a thread id or a lease would make a snapshot churn. */
@@ -49,7 +49,7 @@ describe('the policies screen', () => {
         const home = yield* scratchHome(config)
         const connection = localConnection({ home, project: null })
         yield* Effect.addFinalizer(() => connection.close)
-        // The saved rule comes from the operation `mao policies save` calls; the person at the keyboard is who may save.
+        // The saved rule comes from the operation `notre policies save` calls; the person at the keyboard is who may save.
         yield* connection.invokeEncoded('policies.save', savedRule)
 
         const term = yield* makeTestTerminal({ columns: 80, rows: 24 })

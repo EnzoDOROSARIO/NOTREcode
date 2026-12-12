@@ -49,7 +49,7 @@
     {
       "id": "steering",
       "title": "Steer a running turn, and see the message land",
-      "summary": "agent.steer posts a message into the turn's thread: mode next-step (default) lets the tool and model call in flight finish and rides the next model call, while now cuts the model call at once, keeps its partial text and drops the calls the step had not started. Each message reports its delivery on agent.events as queued, delivered then applied. The web composer sends next-step on Enter and now on Cmd/Ctrl+Enter; the CLI has mao threads steer --now and the REPL /now.",
+      "summary": "agent.steer posts a message into the turn's thread: mode next-step (default) lets the tool and model call in flight finish and rides the next model call, while now cuts the model call at once, keeps its partial text and drops the calls the step had not started. Each message reports its delivery on agent.events as queued, delivered then applied. The web composer sends next-step on Enter and now on Cmd/Ctrl+Enter; the CLI has notre threads steer --now and the REPL /now.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["agent.steer"],
       "settings": ["agent-loop.steering"],
@@ -231,7 +231,7 @@
     {
       "id": "ask-the-user",
       "title": "An agent asks a question and waits for the answer",
-      "summary": "questions.ask shows a question with choices (and an optional sandboxed HTML preview), becomes an inbox notification for the person behind the agent, and the waiting call resumes when a person answers: the choice, or a typed answer, or skip. A question stores where it was asked, so its card and a read by call never rescan the thread; a chat reply only proposes an answer the person confirms, and one reply answers one question; the agent can withdraw its own open question; an unanswered question expires after its timeout with a note the model can act on; the same call asked again by a resumed turn finds its question instead of asking twice; the CLI has mao questions list|get|answer|propose-answer|withdraw and a subagent's question is relayed to the top thread of its chain.",
+      "summary": "questions.ask shows a question with choices (and an optional sandboxed HTML preview), becomes an inbox notification for the person behind the agent, and the waiting call resumes when a person answers: the choice, or a typed answer, or skip. A question stores where it was asked, so its card and a read by call never rescan the thread; a chat reply only proposes an answer the person confirms, and one reply answers one question; the agent can withdraw its own open question; an unanswered question expires after its timeout with a note the model can act on; the same call asked again by a resumed turn finds its question instead of asking twice; the CLI has notre questions list|get|answer|propose-answer|withdraw and a subagent's question is relayed to the top thread of its chain.",
       "surfaces": ["cli", "agent", "mcp"],
       "operations": ["questions.ask", "questions.answer", "questions.proposeAnswer", "questions.withdraw", "questions.get", "questions.list"],
       "settings": ["agent-loop.questions"],
@@ -347,7 +347,7 @@
     {
       "id": "rate-limit-wait",
       "title": "A rate limit waits with a countdown and resumes, instead of failing the turn",
-      "summary": "A model step that a rate limit, an overload, a provider or network error, or a quota with a known reset stopped no longer ends the turn with a Retry button (Claude Code, Codex, t3code). The models plugin first walks the agent's fallback chain; when every route failed, the run waits as a durable wait whose reason every surface draws: the web card counts down \"Rate limited · retrying in 42 s · attempt 2 of 8\" with Retry now and Stop, the TUI status line and `mao` print the same line. The wait is the provider's retry-after, else exponential backoff from agent-loop.modelRetry.baseDelaySeconds capped at maxWaitSeconds; a quota waits for its reset. After maxAttempts, or for a longer wait, the run parks as resumable (\"paused after 8 attempts\"): Retry now (page.run.resume, runs.signal) resumes it. Each failed attempt and each wait is journaled, so a run resumed after a restart repeats no model call and no tool call.",
+      "summary": "A model step that a rate limit, an overload, a provider or network error, or a quota with a known reset stopped no longer ends the turn with a Retry button (Claude Code, Codex, t3code). The models plugin first walks the agent's fallback chain; when every route failed, the run waits as a durable wait whose reason every surface draws: the web card counts down \"Rate limited · retrying in 42 s · attempt 2 of 8\" with Retry now and Stop, the TUI status line and `notre` print the same line. The wait is the provider's retry-after, else exponential backoff from agent-loop.modelRetry.baseDelaySeconds capped at maxWaitSeconds; a quota waits for its reset. After maxAttempts, or for a longer wait, the run parks as resumable (\"paused after 8 attempts\"): Retry now (page.run.resume, runs.signal) resumes it. Each failed attempt and each wait is journaled, so a run resumed after a restart repeats no model call and no tool call.",
       "surfaces": ["agent"],
       "operations": ["agent.run", "runs.signal"],
       "settings": ["agent-loop.modelRetry"],

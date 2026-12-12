@@ -18,7 +18,7 @@ import { pendingCalls, type ReplCalls } from '../turn.ts'
 export { ReplInput, type ReplOptions } from '../repl-loop.ts'
 
 /**
- * `mao repl` in this process: this installation's kernel, runtime and project, with the loop from `repl-loop.ts`. The thin
+ * `notre repl` in this process: this installation's kernel, runtime and project, with the loop from `repl-loop.ts`. The thin
  * wiring (a connection to the shared server) is `shared-server/thin-repl.ts`; `cli.ts` picks between them.
  *
  * The loop starts *before* the boot and runs on `pendingCalls`: a prompt drawn first is a terminal that answers at once,
@@ -90,7 +90,7 @@ export const inProcessRepl = Effect.gen(function* () {
         .toSorted((left, right) => right.path.length - left.path.length)[0]
       const entry = matched ?? entries.find(candidate => candidate.path.split(' ')[0] === first)
       if (entry === undefined) return yield* out.status(`unknown command /${words.join(' ')}; /help lists what you can run.`)
-      if (entry.repl === false) return yield* out.status(`/${entry.path} cannot run inside the REPL; run \`mao ${entry.path}\` in another shell.`)
+      if (entry.repl === false) return yield* out.status(`/${entry.path} cannot run inside the REPL; run \`notre ${entry.path}\` in another shell.`)
       const [{ runMain }, { SharedRuntime }] = yield* Effect.all(
         [Effect.promise(() => import('../cli.ts')), Effect.promise(() => import('../shared-runtime.ts'))] as const,
         { concurrency: 'unbounded' },
@@ -120,10 +120,10 @@ export const inProcessRepl = Effect.gen(function* () {
         ({ kernel, runtime: bootedRuntime, project: bootedProject }) =>
           Effect.scoped(
             Effect.gen(function* () {
-              // `mao` with nothing to run opens this loop: name it, so a process list shows a REPL and not a bare `mao`.
-              titleProcess('mao repl')
+              // `notre` with nothing to run opens this loop: name it, so a process list shows a REPL and not a bare `notre`.
+              titleProcess('notre repl')
               const context = yield* Effect.context<Kernel | Runtime | Secrets>()
-              // A plugin reloaded while the REPL is open changes the generated commands; `/help` and `mao --help` see it.
+              // A plugin reloaded while the REPL is open changes the generated commands; `/help` and `notre --help` see it.
               const { exposedManifest } = yield* Effect.promise(() => import('../exposed/manifest.ts'))
               yield* Effect.forkScoped(exposedManifest.follow(kernel))
               // Triggers fire while the REPL is open (`plugins.builtin.triggers.config.supervise`); one supervisor per process.

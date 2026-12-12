@@ -265,7 +265,7 @@ export const ThreadViewModel = Schema.Struct({
   guard: Schema.NullOr(Schema.Struct({ ...OthersInput.fields, now: Schema.Number, mode: SteerMode })),
   /** Messages this page queued for after the running turn: each one reads the dock's queue part again. */
   queued: Schema.Number,
-  /** `web.toolCalls: open`: a finished turn's work starts open instead of folded (Settings, `mao config set`). */
+  /** `web.toolCalls: open`: a finished turn's work starts open instead of folded (Settings, `notre config set`). */
   foldsOpen: Schema.Boolean,
   /** What Enter does while a turn runs (`web.busyEnter`). */
   busyEnter: Schema.Literals(['queue', 'steer']),

@@ -13,7 +13,7 @@ export { startInstallation, type Installation } from '../src/node.ts'
 
 const temporaryDirectory = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  return yield* fs.makeTempDirectoryScoped({ prefix: 'mao-federation-' })
+  return yield* fs.makeTempDirectoryScoped({ prefix: 'notre-federation-' })
 })
 
 const startNamed = (path: Path.Path, directory: string, name: string) => startInstallation({ databasePath: path.join(directory, `${name}.sqlite`) })

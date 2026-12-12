@@ -149,7 +149,7 @@ const builtinTemplates: ReadonlyArray<AgentTemplate> = [
 ]
 
 /** The command that fills a slot, as the person types it. */
-const fillSlot = (slot: string) => `mao config set plugins.builtin.agents.config.slots.${slot} '{"model":"<provider/model>"}'`
+const fillSlot = (slot: string) => `notre config set plugins.builtin.agents.config.slots.${slot} '{"model":"<provider/model>"}'`
 
 /**
  * The templates with each route checked against this install: a model is ready when `models.list` offers it with an
@@ -185,13 +185,13 @@ const resolveTemplates = (options: AgentsOptions) =>
         return {
           ...base,
           state: 'missing',
-          reason: 'no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)',
+          reason: 'no account serves this model: add one with `notre accounts add` (`notre models list` shows what is callable)',
         }
       if (route.account !== undefined && accounts !== undefined && !accounts.has(route.account))
         return {
           ...base,
           state: 'missing',
-          reason: `account ${route.account} is not set up or is off: \`mao accounts list\`, then \`mao accounts add\` or \`mao accounts enable\``,
+          reason: `account ${route.account} is not set up or is off: \`notre accounts list\`, then \`notre accounts add\` or \`notre accounts enable\``,
         }
       return { ...base, state: 'ready', reason: '' }
     }

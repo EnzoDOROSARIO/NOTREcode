@@ -256,7 +256,7 @@ class ReadWaitingQuestion extends Command.Service<ReadWaitingQuestion>()('ReadWa
   )
 }
 
-/** The person's answer, through the same `questions.answer` the Questions panel and `mao questions answer` call. */
+/** The person's answer, through the same `questions.answer` the Questions panel and `notre questions answer` call. */
 class AnswerWaitingQuestion extends Command.Service<AnswerWaitingQuestion>()('AnswerWaitingQuestion', {
   args: { id: Schema.String, approval: Schema.String, threadId: Schema.String, selected: Schema.Array(Schema.String), custom: Schema.String },
   success: RunControlMessage,

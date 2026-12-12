@@ -212,7 +212,7 @@
     {
       "id": "publish-github",
       "title": "Publish a plugin on GitHub",
-      "summary": "`mao plugins publish` checks a plugin is ready to share \u2014 a valid manifest, a GitHub remote, a clean tree, a version tag \u2014 and names the one line others install it with (`mao plugins add github:owner/repo#v1.2.0`). It changes nothing until `--push` tags the version and pushes the tag.",
+      "summary": "`notre plugins publish` checks a plugin is ready to share \u2014 a valid manifest, a GitHub remote, a clean tree, a version tag \u2014 and names the one line others install it with (`notre plugins add github:owner/repo#v1.2.0`). It changes nothing until `--push` tags the version and pushes the tag.",
       "surfaces": ["cli", "agent"],
       "operations": ["plugins.publish"],
       "settings": [],
@@ -243,7 +243,7 @@
     {
       "id": "onboarding",
       "title": "A guided first run, step by step",
-      "summary": "onboarding.status lists the harness's first step, each enabled plugin's steps and the harness's tail (default model, approvals, network sandbox, an API key, a first thread), each done, todo, skipped or unavailable with a hint, the CLI command, the action that fulfils it and whether mao setup --yes can run it unattended. onboarding.skip stops offering a step, or offers it again. The web first-run card asks one question per screen (Linear's onboarding: Step 3 of 7, the question as a heading, its form, the button and Skip) and keeps the whole checklist under All steps.",
+      "summary": "onboarding.status lists the harness's first step, each enabled plugin's steps and the harness's tail (default model, approvals, network sandbox, an API key, a first thread), each done, todo, skipped or unavailable with a hint, the CLI command, the action that fulfils it and whether notre setup --yes can run it unattended. onboarding.skip stops offering a step, or offers it again. The web first-run card asks one question per screen (Linear's onboarding: Step 3 of 7, the question as a heading, its form, the button and Skip) and keeps the whole checklist under All steps.",
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["onboarding.status", "onboarding.skip"],
       "proof": [
@@ -280,7 +280,7 @@
     {
       "id": "recommended-plugins",
       "title": "Recommended plugins at first run",
-      "summary": "The first run offers the plugins worth having that are off by default (a catalog page says `recommended: yes`, or the public catalog marks them), one row each with its name and pitch, ticked by default. `mao setup` asks it as a multiple choice and the web first-run card as a checklist; answering turns the ticked ones on, installs the index ones from their source, and the step stays answered even when nothing was ticked. `mao plugins recommended` lists them and `mao plugins apply-recommended <ids>` answers from a terminal.",
+      "summary": "The first run offers the plugins worth having that are off by default (a catalog page says `recommended: yes`, or the public catalog marks them), one row each with its name and pitch, ticked by default. `notre setup` asks it as a multiple choice and the web first-run card as a checklist; answering turns the ticked ones on, installs the index ones from their source, and the step stays answered even when nothing was ticked. `notre plugins recommended` lists them and `notre plugins apply-recommended <ids>` answers from a terminal.",
       "surfaces": ["agent"],
       "operations": ["plugins.recommended", "plugins.applyRecommended"],
       "settings": ["plugins.builtin.plugin-manager.config.recommended"],

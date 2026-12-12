@@ -73,7 +73,7 @@ describe("MCP callers' writes", () => {
         const refused = yield* client.callTool({ name: 'deploy.release', arguments: {} })
         assert.isTrue(refused.isError)
         assert.match(textOf(refused), /deploy\.release changes state and MCP callers ask first \(approval mode ask\)/)
-        assert.include(textOf(refused), 'mao config set approvals.mode full-access')
+        assert.include(textOf(refused), 'notre config set approvals.mode full-access')
         const read = yield* client.callTool({ name: 'billing.invoices', arguments: {} })
         assert.isNotTrue(read.isError)
         // A person calling the same operation directly is not an MCP caller.

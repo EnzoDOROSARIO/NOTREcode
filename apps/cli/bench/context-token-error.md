@@ -120,12 +120,12 @@ export NOTRECODE_HOME=$(mktemp -d)                       # a scratch home: nothi
 export NOTRECODE_SHARED_SERVER=off
 MODEL=<provider/low-cost-model>                        # a model you are allowed to spend on, cheapest that answers
 
-T=$(mao threads new --json)                            # a fresh thread: no history to estimate
-mao threads send "$T" "<one short message>"            # the request, posted without starting a turn
-mao ops run agent.context "{\"threadId\":\"$T\"}" --json > estimate.json
+T=$(notre threads new --json)                            # a fresh thread: no history to estimate
+notre threads send "$T" "<one short message>"            # the request, posted without starting a turn
+notre ops run agent.context "{\"threadId\":\"$T\"}" --json > estimate.json
 # estimate.json must say compaction.wouldRun: false, or the prompt the call sends is not the one estimated
-mao ops run agent.run "{\"threadId\":\"$T\",\"model\":\"$MODEL\",\"wait\":true}" --json > run.json
-mao ops run usage.report "{\"groupBy\":\"thread\",\"thread\":\"$T\",\"model\":\"$MODEL\"}" --json > usage.json
+notre ops run agent.run "{\"threadId\":\"$T\",\"model\":\"$MODEL\",\"wait\":true}" --json > run.json
+notre ops run usage.report "{\"groupBy\":\"thread\",\"thread\":\"$T\",\"model\":\"$MODEL\"}" --json > usage.json
 ```
 
 Then write one sample from those three files: `estimate.json` is the estimate side, `usage.json`'s single group is the

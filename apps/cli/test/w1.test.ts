@@ -135,7 +135,7 @@ describe.concurrent('W1 wiring', () => {
   )
 
   live(
-    'trust: an untrusted project never has its config read; `mao trust` asks, --yes grants, revoke forgets',
+    'trust: an untrusted project never has its config read; `notre trust` asks, --yes grants, revoke forgets',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -154,11 +154,11 @@ describe.concurrent('W1 wiring', () => {
         const summary = yield* run(['status', '--json'])
         assert.strictEqual(parse<{ trust: { status: string } }>(summary.stdout).trust.status, 'untrusted')
         // Trust reads as the word and the command that settles it, in the block's own key column.
-        assert.match((yield* run(['status'])).stdout, /^ {2}trust +untrusted — Run `mao trust` to load \.notrecode\/ from this project\.$/mu)
+        assert.match((yield* run(['status'])).stdout, /^ {2}trust +untrusted — Run `notre trust` to load \.notrecode\/ from this project\.$/mu)
 
         const unattended = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['trust'] })
         assert.strictEqual(unattended.exitCode, 1)
-        assert.include(unattended.stderr, 'mao trust --yes')
+        assert.include(unattended.stderr, 'notre trust --yes')
         assert.include(unattended.stderr, 'config.json', 'the preview names what would load')
         assert.strictEqual(parse<{ status: string }>((yield* run(['trust', 'status', '--json'])).stdout).status, 'untrusted', 'nothing was granted')
 
@@ -185,7 +185,7 @@ describe.concurrent('W1 wiring', () => {
   )
 
   live(
-    'inbox: a notification shows in `mao inbox` and `mao status`, and `inbox read` marks it read',
+    'inbox: a notification shows in `notre inbox` and `notre status`, and `inbox read` marks it read',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -204,12 +204,12 @@ describe.concurrent('W1 wiring', () => {
           [['Build done', 'unread']],
         )
         assert.include((yield* run(['inbox'])).stdout, 'Build done')
-        assert.match((yield* run(['status'])).stdout, /^ {2}inbox +1 unread · 0 need you · mao inbox$/mu)
+        assert.match((yield* run(['status'])).stdout, /^ {2}inbox +1 unread · 0 need you · notre inbox$/mu)
         assert.deepInclude(parse<{ inbox: { unread: number } }>((yield* run(['status', '--json'])).stdout).inbox, { unread: 1 })
 
         const neither = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['inbox', 'read'] })
         assert.strictEqual(neither.exitCode, 2)
-        assert.include(neither.stderr, 'mao inbox read needs <ids…>')
+        assert.include(neither.stderr, 'notre inbox read needs <ids…>')
 
         const marked = yield* run(['inbox', 'read', items[0]?.id ?? '', '--json'])
         assert.deepStrictEqual(parse(marked.stdout), { marked: 1 })
@@ -294,7 +294,7 @@ describe.concurrent('W1 wiring', () => {
           env,
         })
         assert.isTrue(second.success, second.output)
-        // `/rewind` is the checkpoints plugin's `/` command: bare, it says which id `mao checkpoints rewind` needs.
+        // `/rewind` is the checkpoints plugin's `/` command: bare, it says which id `notre checkpoints rewind` needs.
         assert.include(second.output, 'needs <checkpoint-id>')
         assert.include(second.output, checkpoint)
         const forked = /\[now in ([0-9a-f-]{36})/u.exec(second.output)?.[1] ?? ''
@@ -320,7 +320,7 @@ describe.concurrent('W1 wiring', () => {
         )
         const missing = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['code', 'diagnostics'] })
         assert.strictEqual(missing.exitCode, 2)
-        assert.include(missing.stderr, 'mao code diagnostics <file')
+        assert.include(missing.stderr, 'notre code diagnostics <file')
       }),
     30_000,
   )

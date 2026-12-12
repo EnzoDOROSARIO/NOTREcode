@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { fill, maoCli, openSession, openSettings, platform, press, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
+import { fill, notreCli, openSession, openSettings, platform, press, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -22,7 +22,7 @@ describe('web: traces', () => {
         Effect.gen(function* () {
           const { paths, open, pageErrors, home } = yield* openSession(script)
           // Off by default: tracing's section exists, and a turn records spans, only once the plugin is on.
-          yield* maoCli(home, ['plugins', 'enable', 'tracing'])
+          yield* notreCli(home, ['plugins', 'enable', 'tracing'])
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `traces-${viewport.name}-${name}.png`)

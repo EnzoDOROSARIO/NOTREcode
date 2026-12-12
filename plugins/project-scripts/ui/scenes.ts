@@ -3,7 +3,7 @@ import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
 /**
  * The thread header's ▶ menu (`plugins/project-scripts/src/ui/scripts-menu.ts`): a project with no script draws nothing,
  * and the populated scene has the dev server running (its dot) beside Tests. A phone draws no ▶ menu (the palette's Run rows
- * and `mao scripts run` reach the same scripts there), so it has no scene: its empty page would repeat another plugin's.
+ * and `notre scripts run` reach the same scripts there), so it has no scene: its empty page would repeat another plugin's.
  */
 
 const scripts = {

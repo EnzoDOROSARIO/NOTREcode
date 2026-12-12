@@ -7,7 +7,7 @@ import * as Terminal from 'effect/Terminal'
  * (`start.ts`), which serves prompts and does end input on Ctrl-C: merging the two would make a screen that reads Ctrl-C
  * quit the command instead (`cli.ts`, `commands/tui.ts`, `commands/replay.ts`, `shared-server/thin-tui.ts`).
  *
- * The platform module loads when this layer is built, not when the module is imported: `mao --help`, an `ops` call and
+ * The platform module loads when this layer is built, not when the module is imported: `notre --help`, an `ops` call and
  * every command that paints nothing never pay for it.
  */
 export const rawTerminal = Layer.effect(

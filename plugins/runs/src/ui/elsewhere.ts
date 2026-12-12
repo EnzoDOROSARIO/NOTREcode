@@ -16,7 +16,7 @@ import { TextKit } from '@maocode/runtime-contracts/text'
 /**
  * The "Running elsewhere" panel (batch T, §2.1 of the team plan): what runs on the servers I reach, the machines I
  * paired, the fleet workers and the threads I hold a cached view of — the one place a person or an agent asks "what is
- * running there now" instead of `mao status` on each peer by hand.
+ * running there now" instead of `notre status` on each peer by hand.
  *
  * `runs.elsewhere` answers it, and this panel only draws: without `probe` the operation reads this installation alone
  * and touches no network, and `Check now` asks again with `{ probe: true }`, which is the one moment a peer gets dialled.
@@ -386,7 +386,7 @@ export const ElsewhereNoDeps = ElsewhereDef.make({
                     ? PanelParts.empty(h, {
                         icon: panelIcons.box,
                         title: 'No active work reported by the places checked',
-                        text: 'Pair a server with mao servers add, then check again.',
+                        text: 'Pair a server with notre servers add, then check again.',
                       })
                     : PanelParts.empty(h, {
                         icon: panelIcons.box,

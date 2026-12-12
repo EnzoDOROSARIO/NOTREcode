@@ -128,12 +128,12 @@ const threadChanges = (input: { readonly threadId: string; readonly maxBytes: nu
         return {
           ...empty,
           source: 'none',
-          note: 'This thread has no workspace yet: create one with `mao workspaces create --thread <thread> --project <path>` (or let the agent create one) and its change set appears here.',
+          note: 'This thread has no workspace yet: create one with `notre workspaces create --thread <thread> --project <path>` (or let the agent create one) and its change set appears here.',
         } satisfies ThreadChanges
       return yield* Effect.fail(
         new ReviewsFailure({
           message: `reading the thread's change set failed: ${outcome.failure._tag}`,
-          hint: 'Check the thread workspace (`mao workspaces status --thread <thread>`), then retry.',
+          hint: 'Check the thread workspace (`notre workspaces status --thread <thread>`), then retry.',
         }),
       )
     }

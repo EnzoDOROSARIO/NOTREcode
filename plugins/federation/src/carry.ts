@@ -102,7 +102,7 @@ const collect = Effect.fn('federation carry collect')(function* (options: { read
   if (ids.length > 0 && !(yield* loaded(artifactsGet)))
     return yield* failed(
       `the thread references ${ids.length} stored attachments, but the artifacts plugin is not loaded here`,
-      'Enable the artifacts plugin (mao plugins enable artifacts) so its contents can move with the thread, then export again.',
+      'Enable the artifacts plugin (notre plugins enable artifacts) so its contents can move with the thread, then export again.',
     )
   const attachments = yield* Effect.forEach(ids, id =>
     Effect.map(
@@ -110,7 +110,7 @@ const collect = Effect.fn('federation carry collect')(function* (options: { read
         operationId: artifactsGet,
         input: { id, include: 'base64' },
         output: StoredArtifact,
-        hint: `Check the attachment with \`mao artifacts get ${id}\`; a pruned one must be removed from the thread before it can move.`,
+        hint: `Check the attachment with \`notre artifacts get ${id}\`; a pruned one must be removed from the thread before it can move.`,
       }),
       stored => ({
         stored,
@@ -123,7 +123,7 @@ const collect = Effect.fn('federation carry collect')(function* (options: { read
         operationId: configDiff,
         input: { thread: options.thread, project: null },
         output: ThreadLayers,
-        hint: 'Check the thread settings with `mao config diff --thread <id>`, then export again.',
+        hint: 'Check the thread settings with `notre config diff --thread <id>`, then export again.',
       })
     : { groups: [] }
   const threadValues = layers.groups.flatMap(group =>
@@ -152,7 +152,7 @@ const restore = Effect.fn('federation carry restore')(function* (options: {
   if (options.attachments.length > 0 && !(yield* loaded(artifactsPut)))
     return yield* failed(
       'the moved thread carries stored attachments, but the artifacts plugin is not loaded on this installation',
-      'Enable the artifacts plugin here (mao plugins enable artifacts), then export the thread again from its current host.',
+      'Enable the artifacts plugin here (notre plugins enable artifacts), then export the thread again from its current host.',
     )
   yield* Effect.forEach(
     options.attachments,
@@ -192,7 +192,7 @@ const restore = Effect.fn('federation carry restore')(function* (options: {
         Effect.mapError(error =>
           failed(
             `config.set failed: ${wireMessage(error)}`,
-            `Check the setting ${setting.key} with \`mao config get ${setting.key}\` on this installation, then export the thread again.`,
+            `Check the setting ${setting.key} with \`notre config get ${setting.key}\` on this installation, then export the thread again.`,
           ),
         ),
       ),

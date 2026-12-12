@@ -29,9 +29,9 @@ describe.concurrent('identity', () => {
       const human = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['identity'] })
       assert.include(human.stdout, 'participant local (human)')
       // The hint names the command that turns it on, never a config file to edit (golden rule 11).
-      assert.include(human.stdout, 'federation  off · `mao config set federation.enabled true`')
+      assert.include(human.stdout, 'federation  off · `notre config set federation.enabled true`')
       assert.include(human.stdout, 'trust       ')
-      yield* recordOutput({ name: 'identity', command: 'mao identity', text: human.output, replace: [[dirs.project, '<project>']] })
+      yield* recordOutput({ name: 'identity', command: 'notre identity', text: human.output, replace: [[dirs.project, '<project>']] })
     }),
   )
 

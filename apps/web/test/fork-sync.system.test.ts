@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { maoCli, openSession, openSettings, platform, seeText, seeVisible, settingsTab, type Viewport } from './dev-session.ts'
+import { notreCli, openSession, openSettings, platform, seeText, seeVisible, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
  * Owner round 26 (item 5): a maocode fork, first-class. The installation watches a fork whose upstream released v0.2.0
@@ -69,7 +69,7 @@ describe('web: fork sync', () => {
           const checkout = yield* forkFixture
           const { paths, open, home, pageErrors } = yield* openSession('[]')
           yield* FileSystem.FileSystem.pipe(Effect.flatMap(fs => fs.makeDirectory(`${paths.artifacts}/fork-sync`, { recursive: true })))
-          yield* maoCli(home, ['config', 'set', 'fork-sync.checkout', checkout])
+          yield* notreCli(home, ['config', 'set', 'fork-sync.checkout', checkout])
           const page = yield* open(desktop)
           const chip = '[data-fork-sync="chip"]'
           yield* seeVisible(page, chip, 30_000)

@@ -76,7 +76,7 @@ describe('connection registry', () => {
       const registry = yield* makeConnectionRegistry()
       const opened = openedRecords(registry)
       const connection = yield* servePair({ connections: registry, remoteAddress: '203.0.113.7' })
-      const client = { kind: 'cli', name: 'mao', version: '1.2.3', host: 'mac-studio', user: 'ada' } as const
+      const client = { kind: 'cli', name: 'notre', version: '1.2.3', host: 'mac-studio', user: 'ada' } as const
       yield* connection.send({ _tag: 'Hello', token: 'alice-token', client })
       assert.strictEqual((yield* connection.read())._tag, 'Welcome')
       // The result proves the server finished opening the session: it opens it right after Welcome, before dispatching.
@@ -272,7 +272,7 @@ describe('http client header', () => {
         Effect.provideService(Kernel, kernel),
         Effect.provide(layerStaticTokens(tokens)),
       )
-      const header = JSON.stringify({ kind: 'cli', name: 'mao', user: 'ada' })
+      const header = JSON.stringify({ kind: 'cli', name: 'notre', user: 'ada' })
       yield* post({ url: server.url, header })
       yield* post({ url: server.url, header })
 
@@ -283,7 +283,7 @@ describe('http client header', () => {
       assert.strictEqual(record?.via, 'token')
       assert.strictEqual(record?.remote, false)
       assert.strictEqual(record?.calls, 2)
-      assert.deepStrictEqual(record?.client, { kind: 'cli', name: 'mao', user: 'ada' })
+      assert.deepStrictEqual(record?.client, { kind: 'cli', name: 'notre', user: 'ada' })
 
       yield* post({ url: server.url, header: '{ not json' })
       const untracked = registry.snapshot().find(session => session.client === null)
@@ -304,9 +304,9 @@ describe('http client header', () => {
         Effect.provideService(Kernel, kernel),
         Effect.provide(layerStaticTokens(tokens)),
       )
-      // One caller (alice, one address), two legitimate client kinds that both call themselves `mao`.
-      const cli = JSON.stringify({ kind: 'cli', name: 'mao' })
-      const sdk = JSON.stringify({ kind: 'sdk', name: 'mao' })
+      // One caller (alice, one address), two legitimate client kinds that both call themselves `notre`.
+      const cli = JSON.stringify({ kind: 'cli', name: 'notre' })
+      const sdk = JSON.stringify({ kind: 'sdk', name: 'notre' })
       yield* post({ url: server.url, header: cli })
       yield* post({ url: server.url, header: cli })
       yield* post({ url: server.url, header: sdk })
@@ -332,8 +332,8 @@ describe('http client header', () => {
         Effect.provide(layerStaticTokens(tokens)),
       )
       // The same client upgraded between two calls: the version is metadata, not a new session.
-      yield* post({ url: server.url, header: JSON.stringify({ kind: 'cli', name: 'mao', version: '1.0.0' }) })
-      yield* post({ url: server.url, header: JSON.stringify({ kind: 'cli', name: 'mao', version: '1.1.0' }) })
+      yield* post({ url: server.url, header: JSON.stringify({ kind: 'cli', name: 'notre', version: '1.0.0' }) })
+      yield* post({ url: server.url, header: JSON.stringify({ kind: 'cli', name: 'notre', version: '1.1.0' }) })
 
       const upgraded = registry.snapshot()
       assert.strictEqual(upgraded.length, 1, 'a version bump does not add a row')

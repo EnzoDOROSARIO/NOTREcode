@@ -1,5 +1,5 @@
 /**
- * What `plugins.list` and `onboarding.status` cost through the local kernel, the two reads the Plugins page, `mao
+ * What `plugins.list` and `onboarding.status` cost through the local kernel, the two reads the Plugins page, `notre
  * doctor` and the onboarding card make; run it with `--cpu-prof` to see where.
  *
  *   node bench/recompute/plugins-list.ts [project=.] [runs=10]

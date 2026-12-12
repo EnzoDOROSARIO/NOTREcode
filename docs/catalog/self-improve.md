@@ -6,7 +6,7 @@ The harness watching itself: records friction (failed and slow calls, rejected a
 
 ## Use cases
 
-1. **Find what keeps going wrong**: `mao improve signals` ranks recurring failures and slow calls; `mao improve patterns` lists reported session patterns such as a wrong landing or a short answer.
+1. **Find what keeps going wrong**: `notre improve signals` ranks recurring failures and slow calls; `notre improve patterns` lists reported session patterns such as a wrong landing or a short answer.
 2. **Turn friction into a fix**: `improve.review` drafts proposals carrying a before/after proof and their evidence ids; `improve.apply` with confirmation writes one, and refuses a proposal with no proof.
 3. **Close the loop**: `improve.verdict` records `helped`/`hurt`/`no-observed-effect`/`confounded`/`rejected` and files the why as a memory note; a `helped` verdict whose key does not fall within `review.watchDays` is demoted to `confounded`.
 

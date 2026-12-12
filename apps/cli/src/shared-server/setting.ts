@@ -29,7 +29,7 @@ export const asksOtherBoot: Effect.Effect<boolean> = Effect.forEach(
 ).pipe(Effect.map(asks => asks.some(Boolean)))
 
 /**
- * `cli.defaultInterface` from `<home>/config.json`, read without importing the runtime: bare `mao` asks before it draws
+ * `cli.defaultInterface` from `<home>/config.json`, read without importing the runtime: bare `notre` asks before it draws
  * anything. An absent, unreadable or undecodable file means the REPL.
  */
 export const readDefaultInterface = (options: {

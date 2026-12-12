@@ -6,12 +6,12 @@ import { contractLoadersFile, contractLoadersOf } from './generate.ts'
 
 /**
  * `node tooling/plugin-contracts/main.ts [<root>] [--check]`: writes `apps/cli/src/contract-loaders.gen.ts`, the table
- * `mao ops` lists. `generate.ts` holds the rows and the rules a row must satisfy; this is the command `regen` runs.
+ * `notre ops` lists. `generate.ts` holds the rows and the rules a row must satisfy; this is the command `regen` runs.
  */
 
 const usage = `node tooling/plugin-contracts/main.ts [<root>] [--check]
 
-Writes apps/cli/src/contract-loaders.gen.ts: one lazy row per plugin contract module mao ops lists.
+Writes apps/cli/src/contract-loaders.gen.ts: one lazy row per plugin contract module notre ops lists.
 --check  exit non-zero when the file on disk is not what this generator writes`
 
 class ContractTableStale extends Schema.TaggedError<ContractTableStale>()('ContractTableStale', { message: Schema.String }) {}

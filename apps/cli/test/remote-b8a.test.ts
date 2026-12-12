@@ -2,14 +2,14 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { type CliResult, scratch, type Scratch } from './harness.ts'
-import { mao, parityRecorder, remoteParity } from './parity.ts'
+import { notre, parityRecorder, remoteParity } from './parity.ts'
 
 /**
  * Batch B8a of the remote-command plan (VISION §10.5): the trust, review comment, inbox, mcp add, memory note, sessions
  * enable and wake commands. Each one keeps its hand-written rendering (a terminal prompt, a `file:line` positional, a
  * `-- <argv…>` grammar, a default scope) and gains `--remote` / `--remote-url` through `withCaller`. Two recordings: the
  * transcript the commands printed before the migration (`NOTRECODE_RENDER_BASELINE=1`, under `artifacts/render-parity/`),
- * and the same command run locally and with `--remote-url` against one `mao serve`.
+ * and the same command run locally and with `--remote-url` against one `notre serve`.
  */
 
 /** A gated turn: write a file and stop, so the review plugin holds it for a decision (`review comment` needs one). */
@@ -24,7 +24,7 @@ const InboxItems = Schema.fromJsonString(
 
 /** One deterministic unread inbox row for the calling participant (`me`: the home's and the server token's). */
 const notify = (dirs: Scratch) =>
-  mao(dirs, [
+  notre(dirs, [
     'ops',
     'run',
     'notifications.send',
@@ -43,7 +43,7 @@ interface Seeded {
 
 /**
  * The state every case reads: an untrusted project with its own `.notrecode/` config, one review waiting for a decision,
- * a thread to wake, and one unread inbox row. Every `mao` call is its own process, so the scripted model is passed per call.
+ * a thread to wake, and one unread inbox row. Every `notre` call is its own process, so the scripted model is passed per call.
  */
 const seed = (dirs: Scratch): Effect.Effect<Seeded, unknown, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
@@ -64,17 +64,17 @@ const seed = (dirs: Scratch): Effect.Effect<Seeded, unknown, FileSystem.FileSyst
     )
     const gated = path.join(dirs.root, 'gated.json')
     yield* fs.writeFileString(gated, gatedTurn)
-    const parked = yield* mao(dirs, ['-p', 'add a greeting file', '--output-format', 'json'], { NOTRECODE_SCRIPTED_MODEL: gated })
+    const parked = yield* notre(dirs, ['-p', 'add a greeting file', '--output-format', 'json'], { NOTRECODE_SCRIPTED_MODEL: gated })
     assert.include(parked.stdout, 'error_waiting_review', parked.output)
     // `--json` reads the same array the block list renders, without parsing an aligned block whose padding moves.
-    const reviews = Schema.decodeUnknownSync(PendingReviews)((yield* mao(dirs, ['review', 'list', '--json'])).stdout)
+    const reviews = Schema.decodeUnknownSync(PendingReviews)((yield* notre(dirs, ['review', 'list', '--json'])).stdout)
     const review = reviews.find(each => each.status === 'pending')?.id ?? '<none>'
-    const created = yield* mao(dirs, ['threads', 'new', 'wake the deploy'])
+    const created = yield* notre(dirs, ['threads', 'new', 'wake the deploy'])
     assert.isTrue(created.success, created.output)
     const thread = created.stdout.split('\n')[0] ?? ''
     const notified = yield* notify(dirs)
     assert.isTrue(notified.success, notified.output)
-    const listed = Schema.decodeUnknownSync(InboxItems)((yield* mao(dirs, ['inbox', '--json'])).stdout)
+    const listed = Schema.decodeUnknownSync(InboxItems)((yield* notre(dirs, ['inbox', '--json'])).stdout)
     const inboxId = listed.items[0]?.id ?? '<none>'
     return { dirs, thread, review, inboxId }
   })
@@ -132,7 +132,7 @@ const recorded = (text: string, dirs: Scratch) =>
 
 const transcript = (args: ReadonlyArray<string>, result: CliResult, dirs: Scratch) =>
   recorded(
-    [`$ mao ${args.join(' ')}`, result.output, result.failure === undefined ? '' : `[exit ${result.exitCode}] ${result.failure.message}\n`].join('\n'),
+    [`$ notre ${args.join(' ')}`, result.output, result.failure === undefined ? '' : `[exit ${result.exitCode}] ${result.failure.message}\n`].join('\n'),
     dirs,
   )
 
@@ -155,9 +155,9 @@ const consumed = (options: {
   readonly again: Effect.Effect<void>
 }) =>
   Effect.gen(function* () {
-    const local = yield* mao(options.dirs, options.localArgs, tokenEnv)
+    const local = yield* notre(options.dirs, options.localArgs, tokenEnv)
     yield* options.again
-    const remote = yield* mao(options.dirs, [...options.remoteArgs, '--remote-url', options.parity.url], tokenEnv)
+    const remote = yield* notre(options.dirs, [...options.remoteArgs, '--remote-url', options.parity.url], tokenEnv)
     const [here, there] = [transcript(options.localArgs, local, options.dirs), transcript(options.remoteArgs, remote, options.dirs)]
     if (here !== there) options.parity.mismatches.push(`${options.name}\n--- local\n${here}\n--- remote\n${there}`)
   })
@@ -190,7 +190,7 @@ describe('B8a prints the same text locally and over --remote-url', () => {
           name: 'b8a-trust',
           localArgs: ['trust', '--yes'],
           remoteArgs: ['trust', '--yes'],
-          again: Effect.asVoid(mao(dirs, ['trust', 'revoke', '--yes'])),
+          again: Effect.asVoid(notre(dirs, ['trust', 'revoke', '--yes'])),
         })
         yield* consumed({
           parity,
@@ -198,31 +198,31 @@ describe('B8a prints the same text locally and over --remote-url', () => {
           name: 'b8a-mcp-add',
           localArgs: ['mcp', 'add', 'offline', '--url', 'http://127.0.0.1:9/mcp'],
           remoteArgs: ['mcp', 'add', 'offline', '--url', 'http://127.0.0.1:9/mcp'],
-          again: Effect.asVoid(mao(dirs, ['mcp', 'remove', 'offline', '--yes'])),
+          again: Effect.asVoid(notre(dirs, ['mcp', 'remove', 'offline', '--yes'])),
         })
         // A second unread row for the remote read: the seeded one is read locally, and the ids are the same placeholder.
         const unreadId = () =>
           Effect.gen(function* () {
-            const listed = Schema.decodeUnknownSync(InboxItems)((yield* mao(dirs, ['inbox', '--json'], tokenEnv)).stdout)
+            const listed = Schema.decodeUnknownSync(InboxItems)((yield* notre(dirs, ['inbox', '--json'], tokenEnv)).stdout)
             const unread = listed.items.find(item => item.status === 'unread')
             assert.isDefined(unread, 'a row to mark read')
             return unread?.id ?? '<none>'
           })
-        const localRead = yield* mao(dirs, ['inbox', 'read', seeded.inboxId], tokenEnv)
+        const localRead = yield* notre(dirs, ['inbox', 'read', seeded.inboxId], tokenEnv)
         assert.isTrue((yield* notify(dirs)).success)
-        const remoteRead = yield* mao(dirs, ['inbox', 'read', yield* unreadId(), '--remote-url', parity.url], tokenEnv)
+        const remoteRead = yield* notre(dirs, ['inbox', 'read', yield* unreadId(), '--remote-url', parity.url], tokenEnv)
         const [readHere, readThere] = [transcript(['inbox', 'read', '<id>'], localRead, dirs), transcript(['inbox', 'read', '<id>'], remoteRead, dirs)]
         if (readHere !== readThere) parity.mismatches.push(`b8a-inbox-read\n--- local\n${readHere}\n--- remote\n${readThere}`)
 
         // The local failure and the wire failure render the same typed error (`ReviewNotFound`), so both name the review.
-        const missing = yield* mao(dirs, ['review', 'comment', 'no-such-review', 'greeting.txt:1', 'Parity'])
-        const missingRemote = yield* mao(dirs, ['review', 'comment', 'no-such-review', 'greeting.txt:1', 'Parity', '--remote-url', parity.url], tokenEnv)
+        const missing = yield* notre(dirs, ['review', 'comment', 'no-such-review', 'greeting.txt:1', 'Parity'])
+        const missingRemote = yield* notre(dirs, ['review', 'comment', 'no-such-review', 'greeting.txt:1', 'Parity', '--remote-url', parity.url], tokenEnv)
         assert.isFalse(missing.success, missing.output)
         assert.isFalse(missingRemote.success, missingRemote.output)
         assert.strictEqual(missingRemote.failure?.message, missing.failure?.message)
         assert.deepStrictEqual(parity.mismatches, [])
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // One `mao serve`, a scripted gated turn, two boots per case and the repository-free commands: over 2 s at load 30.
+    // One `notre serve`, a scripted gated turn, two boots per case and the repository-free commands: over 2 s at load 30.
     120_000,
   )
 })

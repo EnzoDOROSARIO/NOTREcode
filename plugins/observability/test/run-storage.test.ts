@@ -35,7 +35,7 @@ const noop = definePlugin({
   ),
 })
 
-const prune = 'mao runs prune --older-than-days 30 --keep-latest 100 --yes'
+const prune = 'notre runs prune --older-than-days 30 --keep-latest 100 --yes'
 
 describe('run storage health check', () => {
   it.effect('warns once per window through the neutral contract while the journal is past maxRuns, with the prune command; a prune recovers it', () =>

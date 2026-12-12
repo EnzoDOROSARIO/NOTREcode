@@ -59,7 +59,7 @@ the C chunk (capability entries load their plugins on demand).
 | Loaded modules                       | 581       | 505       | −76 (−13.1 %)                                |
 | Peak RSS (median of 8)               | 249 MB    | 215 MB    | −34 MB                                       |
 | Wall clock (median of 8, load-bound) | 7.05 s    | 7.44 s    | not a signal                                 |
-| `mao -h` loaded modules              | 61        | 61        | unchanged: root help never loads the profile |
+| `notre -h` loaded modules            | 61        | 61        | unchanged: root help never loads the profile |
 
 `threads list` was measured with the same `NOTRECODE_HOME` kind on both sides; the plan's larger absolute counts (1 113 →
 965 modules) came from a home whose profile enabled every capability, which this base commit cannot boot here.
@@ -162,7 +162,7 @@ command that prints the booted plugin set. Of the 169 exposed queries on a fresh
 for 111; the 60 of those whose exposure names its capabilities (`cli.capabilities`) narrow, the others load the plugin
 host and every built-in as before.
 
-Chunks one run loads, without a hook: `NODE_V8_COVERAGE=<dir> node dist/mao.mjs threads list` writes one JSON per
+Chunks one run loads, without a hook: `NODE_V8_COVERAGE=<dir> node dist/notre.mjs threads list` writes one JSON per
 process whose `result[].url` lists every script V8 compiled; `apps/cli/test/narrow-boot.system.test.ts` reads it.
 
 ## Reproduce

@@ -28,7 +28,7 @@ describe('retried bodies', () => {
 })
 
 /**
- * A page opened before `mao serve` restarted on a new build fails its next lazy view: the host's `recoverLoad` checks
+ * A page opened before `notre serve` restarted on a new build fails its next lazy view: the host's `recoverLoad` checks
  * the served build first, so a dropped chunk is loaded again, and a replaced build keeps the view loading while the page
  * reloads onto it, instead of "This view could not load … Reload the page".
  */

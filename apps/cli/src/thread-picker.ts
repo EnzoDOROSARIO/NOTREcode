@@ -4,7 +4,7 @@ import type { EditorKey } from './line-editor.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
- * `mao -r` with no id on a terminal: the recent threads of this project, picked with the arrow keys or a digit.
+ * `notre -r` with no id on a terminal: the recent threads of this project, picked with the arrow keys or a digit.
  * Pure, like `line-editor.ts`: `repl-loop.ts` reads the keys and prints the lines, so a test drives the picker without a
  * terminal. A row whose run still goes (running, queued, waiting, parked for approval) leads the list and words its
  * state, because resuming that thread continues work in flight; the rest follow by recency.

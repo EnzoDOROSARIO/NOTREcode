@@ -43,7 +43,7 @@
   input,
   textarea,
   select,
-  mao-composer-editor {
+  notre-composer-editor {
     font-size: 16px !important;
   }
 }
@@ -53,11 +53,11 @@
  * and the onboarding rows. A pointer that cannot hover is a finger: every one of them grows
  * to the 44 px target the design asks for (QA 2026-11-28 item 8), and a hovering pointer keeps the dense layout.
  * A plugin module styled inline (no media query of its own) opts in with `data-touch-targets` on its root, and sizes
- * its controls with `var(--mao-touch-target, 32px)`: an inline `min-height` outranks the rule below, the variable does not.
+ * its controls with `var(--notre-touch-target, 32px)`: an inline `min-height` outranks the rule below, the variable does not.
  */
 @media (hover: none), (max-width: 767px) {
   [data-touch-targets] {
-    --mao-touch-target: 44px;
+    --notre-touch-target: 44px;
   }
 }
 @media (hover: none) {
@@ -87,7 +87,7 @@
  * composer. It follows the column, so a resized column keeps it. No mask and no blur: dshfiles' blurred, fading band
  * read as a smudge over the art (owner round 40), and a filter over a moving scene costs every frame.
  */
-#mao-theme-decoration {
+#notre-theme-decoration {
   position: fixed;
   inset: 0;
   z-index: -1;
@@ -120,13 +120,13 @@
   inset: 0 -12px;
   z-index: -1;
   pointer-events: none;
-  background-color: color-mix(in srgb, var(--mao-color-bg) 92%, transparent);
-  border-inline: 1px solid color-mix(in srgb, var(--mao-color-border) 70%, transparent);
+  background-color: color-mix(in srgb, var(--notre-color-bg) 92%, transparent);
+  border-inline: 1px solid color-mix(in srgb, var(--notre-color-border) 70%, transparent);
 }
 /* Its header is the sheet's toolbar, across the pane: its buttons never sit on the art. */
 :root[data-decorated] [data-thread-panel]:not([data-thread-empty='true']) > header {
-  background-color: color-mix(in srgb, var(--mao-color-bg) 92%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--mao-color-border) 70%, transparent);
+  background-color: color-mix(in srgb, var(--notre-color-bg) 92%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--notre-color-border) 70%, transparent);
 }
 /*
  * A new thread is only a composer in the middle, as Raycast's bar floats over the desktop: no sheet, the picture whole
@@ -143,12 +143,12 @@
   inset: 4px 12px;
   z-index: -1;
   pointer-events: none;
-  border: 1px solid color-mix(in srgb, var(--mao-color-border) 70%, transparent);
-  border-radius: var(--mao-radius-lg);
-  background-color: color-mix(in srgb, var(--mao-color-bg) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--notre-color-border) 70%, transparent);
+  border-radius: var(--notre-radius-lg);
+  background-color: color-mix(in srgb, var(--notre-color-bg) 92%, transparent);
 }
 :root[data-decorated] [data-thread-panel][data-thread-empty='true'] [data-part='start-bar-row'] {
   align-self: flex-start;
-  border-radius: var(--mao-radius-md);
-  background-color: color-mix(in srgb, var(--mao-color-bg) 88%, transparent);
+  border-radius: var(--notre-radius-md);
+  background-color: color-mix(in srgb, var(--notre-color-bg) 88%, transparent);
 }

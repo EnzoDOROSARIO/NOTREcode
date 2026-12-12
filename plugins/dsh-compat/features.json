@@ -4,7 +4,7 @@
     {
       "id": "inspect",
       "title": "See what maps before you import",
-      "summary": "`mao dsh inspect <path>` applies a DSH/Cordis package once in a confined child and reports what would become an operation, a config Schema or a guard, what is skipped and why, and the maocode equivalent for a service it cannot stand in for. It changes nothing, and a package maocode cannot run (a library, a client-only plugin) is said so with the reason instead of an empty success.",
+      "summary": "`notre dsh inspect <path>` applies a DSH/Cordis package once in a confined child and reports what would become an operation, a config Schema or a guard, what is skipped and why, and the maocode equivalent for a service it cannot stand in for. It changes nothing, and a package maocode cannot run (a library, a client-only plugin) is said so with the reason instead of an empty success.",
       "surfaces": ["cli"],
       "operations": ["dsh.inspect"],
       "proof": [
@@ -25,7 +25,7 @@
     {
       "id": "import",
       "title": "An unmodified DSH plugin runs as maocode operations",
-      "summary": "`mao dsh import <path>` installs a DSH/Cordis package as an isolated stdio plugin: it runs as upstream wrote it, and its tools become operations served on every channel. Off by default, so nothing is loaded until `mao plugins enable dsh-compat`.",
+      "summary": "`notre dsh import <path>` installs a DSH/Cordis package as an isolated stdio plugin: it runs as upstream wrote it, and its tools become operations served on every channel. Off by default, so nothing is loaded until `notre plugins enable dsh-compat`.",
       "surfaces": ["cli", "agent"],
       "operations": ["dsh.import"],
       "proof": [
@@ -90,7 +90,7 @@
     {
       "id": "every-channel",
       "title": "An imported tool is a command, a tool and a palette action",
-      "summary": "Each imported tool keeps its input JSON Schema, so one declaration serves it as an agent tool, an MCP tool, a generated `mao <plugin id> <tool>` command and a web palette action, under the plugin's own group.",
+      "summary": "Each imported tool keeps its input JSON Schema, so one declaration serves it as an agent tool, an MCP tool, a generated `notre <plugin id> <tool>` command and a web palette action, under the plugin's own group.",
       "surfaces": ["cli", "agent", "mcp"],
       "operations": ["dsh.import"],
       "proof": [
@@ -105,7 +105,7 @@
     {
       "id": "sync",
       "title": "Re-import every import after an upstream change",
-      "summary": "`mao dsh sync [--dry-run]` re-inspects every earlier import from its package and reinstalls the ones whose build hash or operations changed, reporting from → to, added and removed.",
+      "summary": "`notre dsh sync [--dry-run]` re-inspects every earlier import from its package and reinstalls the ones whose build hash or operations changed, reporting from → to, added and removed.",
       "surfaces": ["cli"],
       "operations": ["dsh.sync"],
       "proof": [
@@ -120,7 +120,7 @@
     {
       "id": "profiles",
       "title": "A DSH profile maps onto maocode",
-      "summary": "`mao dsh profile <dir>` composes `cordis.yml` and `cordis.patch.yml` and maps every Loader row to an import, a native maocode equivalent or a skip with its reason: setting keys only, never values, and a patch a bundle would have resolved is reported instead of dropped. `dsh-compat.pluginsRoot` says where the DSH packages live.",
+      "summary": "`notre dsh profile <dir>` composes `cordis.yml` and `cordis.patch.yml` and maps every Loader row to an import, a native maocode equivalent or a skip with its reason: setting keys only, never values, and a patch a bundle would have resolved is reported instead of dropped. `dsh-compat.pluginsRoot` says where the DSH packages live.",
       "surfaces": ["agent", "server"],
       "operations": ["dsh.profile", "dsh.import"],
       "settings": ["dsh-compat.pluginsRoot"],
@@ -140,7 +140,7 @@
     {
       "id": "policies",
       "title": "DSH policy rules become native policies",
-      "summary": "`mao dsh policies <dir>` converts the profile's `@dshfiles/policies` rules into native ones: DSH tool names are renamed to operation ids (`bash` → `shell.run`, `mcp__x__*` → `mcp.x.*`), patterns are kept, and a rule with no equivalent is listed with the reason. A preview unless `--apply --confirm`, which saves the rules through `policies.save`.",
+      "summary": "`notre dsh policies <dir>` converts the profile's `@dshfiles/policies` rules into native ones: DSH tool names are renamed to operation ids (`bash` → `shell.run`, `mcp__x__*` → `mcp.x.*`), patterns are kept, and a rule with no equivalent is listed with the reason. A preview unless `--apply --confirm`, which saves the rules through `policies.save`.",
       "surfaces": ["cli"],
       "operations": ["dsh.policies"],
       "proof": [

@@ -399,7 +399,7 @@ const onInvoke = async (frame: { readonly id: number; readonly contribution: str
   }
   const tool = toolByContribution.get(frame.contribution)
   if (tool === undefined)
-    return settle(frame.id, { t: 'fault', message: `unknown contribution ${frame.contribution}`, hint: 'Re-import the plugin (mao dsh sync).' })
+    return settle(frame.id, { t: 'fault', message: `unknown contribution ${frame.contribution}`, hint: 'Re-import the plugin (notre dsh sync).' })
   const controller = new AbortController()
   controllers.set(frame.id, controller)
   running.push(frame.id)

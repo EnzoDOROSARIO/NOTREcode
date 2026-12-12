@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, maoCli, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
 import { tappableHeight } from './fixtures/targets.ts'
 
 /**
@@ -82,7 +82,7 @@ describe('web: the process list is as dense as DSH’s transcript', () => {
             ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['shell.run'] }])],
             ['config', 'set', 'approvals.mode', 'full-access'],
           ])
-            yield* maoCli(home, args)
+            yield* notreCli(home, args)
           // The numbers the change description quotes, read from the run rather than written by hand.
           const measured: Record<
             string,

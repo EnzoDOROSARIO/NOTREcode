@@ -8,9 +8,9 @@ node bench/fleet-cross-host/run.ts
 node bench/fleet-cross-host/run.ts --worker remote --listen 10.0.0.5 --port 7341 --wait-ms 600000
 ```
 
-The first form starts `mao worker join` on this box: a loopback pair with exactly the shape a two-machine run has, and
+The first form starts `notre worker join` on this box: a loopback pair with exactly the shape a two-machine run has, and
 numbers that are honest about being one machine. The second binds the coordinator to a LAN address, prints the
-`mao worker join` line to run on the other machine, and waits for it: every command then crosses the network.
+`notre worker join` line to run on the other machine, and waits for it: every command then crosses the network.
 
 ## The workload
 
@@ -27,10 +27,10 @@ genuinely new and really come back as edits.
 
 Two passes, both through the kernel operations and neither through a helper:
 
-| Pass     | Call                                                                                                   | What it pays                                                                     |
-| -------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| `local`  | `fleet.run` with `placement: 'local'`, 20 times                                                        | the process, nothing else: local placement never snapshots                       |
-| `worker` | `mao worker join` on the enrolled worker, then `fleet.exec` with `returnEdits: true`, once per command | a 50 MB snapshot and the missing bytes per call, the run, the files applied back |
+| Pass     | Call                                                                                                     | What it pays                                                                     |
+| -------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `local`  | `fleet.run` with `placement: 'local'`, 20 times                                                          | the process, nothing else: local placement never snapshots                       |
+| `worker` | `notre worker join` on the enrolled worker, then `fleet.exec` with `returnEdits: true`, once per command | a 50 MB snapshot and the missing bytes per call, the run, the files applied back |
 
 ## What it records
 
@@ -81,7 +81,7 @@ prove or disprove the fleet cost model's "2.7× is a lower bound for separate ma
 
 ```sh
 node bench/fleet-cross-host/run.ts --worker remote --listen <this box, LAN address> --port 7341 --wait-ms 600000
-# then, on the other machine, the `mao worker join …` line it prints
+# then, on the other machine, the `notre worker join …` line it prints
 ```
 
 and record both hosts' CPU model, load and the JSON line in this section. Two things to expect, both unfixed by this

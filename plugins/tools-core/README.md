@@ -101,7 +101,7 @@ program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Wo
    approver); only a human may change a mode, so an agent cannot grant itself `full-access`. Modes: `ask`, `auto-edit`
    (file edits run), `full-access` (nothing asks; `full-auto` is its older name). Commands (`shell.run`, `shell.kill`,
    `processes.start/stop/restart`) run unasked only in `full-access`. The installation sets it with
-   `mao config set approvals.mode full-access`; the MCP plugin's caller-writes guard and code mode's inner calls follow
+   `notre config set approvals.mode full-access`; the MCP plugin's caller-writes guard and code mode's inner calls follow
    the same mode.
 7. **The OS sandbox is a contribution, not a fork of the spawn.** `sandboxContributions` rewrites `shell.run`'s input in
    the `prepare` phase (`band: 'policy'`) into that platform's mechanism, so `shell.ts` is untouched and a third-party

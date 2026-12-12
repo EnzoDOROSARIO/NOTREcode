@@ -280,7 +280,7 @@ describe('lifecycle', () => {
     }),
   )
 
-  // Dogfooding F8: `mao backlog start` answered a run id its process never recorded; reconcile left the item in doing.
+  // Dogfooding F8: `notre backlog start` answered a run id its process never recorded; reconcile left the item in doing.
   live('reconcile puts an attempt whose run was never recorded back in todo, flagged and unclaimed', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

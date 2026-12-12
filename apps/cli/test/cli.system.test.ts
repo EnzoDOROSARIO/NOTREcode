@@ -34,9 +34,9 @@ const eagerChunks = (options: { readonly chunks: string; readonly entry: string 
     return [...seen]
   })
 
-describe('mao bundle', () => {
+describe('notre bundle', () => {
   it.live(
-    'builds dist/mao.mjs, runs `ops --json` from it, and keeps plugin-load warnings on stderr',
+    'builds dist/notre.mjs, runs `ops --json` from it, and keeps plugin-load warnings on stderr',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -49,7 +49,7 @@ describe('mao bundle', () => {
 
           const built = yield* node([path.join(project, 'apps/cli/build.ts'), '--out-dir', dist], { cwd: project, env: {} })
           assert.strictEqual(built.exitCode, 0, built.stderr)
-          assert.isTrue(yield* fs.exists(path.join(dist, 'mao.mjs')))
+          assert.isTrue(yield* fs.exists(path.join(dist, 'notre.mjs')))
           assert.isTrue(yield* fs.exists(path.join(dist, 'chunks')), 'dynamic imports are separate chunks, so lazy commands stay lazy')
 
           // Every kernel command loads the profile chunk: the runs engine's state machine (XState) loads only with the runs
@@ -102,27 +102,27 @@ describe('mao bundle', () => {
           // The shebang is the only place the V8 young-generation cap can be set: `v8.setFlagsFromString` at runtime does not
           // shrink an already-created new space (measured: it stays at its cap). Rolldown keeps the entry's shebang.
           assert.strictEqual(
-            (yield* fs.readFileString(path.join(dist, 'mao.mjs'))).split('\n')[0],
+            (yield* fs.readFileString(path.join(dist, 'notre.mjs'))).split('\n')[0],
             '#!/usr/bin/env -S node --max-semi-space-size=2',
             'the bundle caps the V8 young generation (plans/03-harness.md Performance budgets)',
           )
 
           // `--version` loads no chunk: the entry imports none statically, and answers it alone, without `chunks/`.
-          const entry = yield* fs.readFileString(path.join(dist, 'mao.mjs'))
+          const entry = yield* fs.readFileString(path.join(dist, 'notre.mjs'))
           assert.deepStrictEqual([...entry.matchAll(staticImport)], [], 'the entry imports a chunk eagerly')
           const alone = path.join(home, 'entry-alone')
           yield* fs.makeDirectory(alone)
-          yield* fs.copyFile(path.join(dist, 'mao.mjs'), path.join(alone, 'mao.mjs'))
-          const version = yield* node([path.join(alone, 'mao.mjs'), '--version'], { cwd: alone, env: { NOTRECODE_HOME: home } })
+          yield* fs.copyFile(path.join(dist, 'notre.mjs'), path.join(alone, 'notre.mjs'))
+          const version = yield* node([path.join(alone, 'notre.mjs'), '--version'], { cwd: alone, env: { NOTRECODE_HOME: home } })
           assert.strictEqual(version.stderr, '')
           assert.strictEqual(version.exitCode, ChildProcessSpawner.ExitCode(0))
           assert.match(
             version.stdout,
-            new RegExp(`^mao ${cliVersion} \\(source [0-9a-f]{12}\\)\\n$`, 'u'),
+            new RegExp(`^notre ${cliVersion} \\(source [0-9a-f]{12}\\)\\n$`, 'u'),
             'the entry answers --version with the commit it was built from',
           )
 
-          const ran = yield* node([path.join(dist, 'mao.mjs'), 'ops', '--json'], {
+          const ran = yield* node([path.join(dist, 'notre.mjs'), 'ops', '--json'], {
             cwd: project,
             env: { NOTRECODE_HOME: home, NOTRECODE_PROJECT: project },
           })
@@ -139,7 +139,7 @@ describe('mao bundle', () => {
           const brokenEnv = { NOTRECODE_HOME: pluginHome, NOTRECODE_PROJECT: project }
           const Listed = Schema.Array(Schema.Struct({ id: Schema.String }))
 
-          const ops = yield* node([path.join(dist, 'mao.mjs'), 'ops', '--json'], { cwd: project, env: brokenEnv })
+          const ops = yield* node([path.join(dist, 'notre.mjs'), 'ops', '--json'], { cwd: project, env: brokenEnv })
           assert.strictEqual(ops.exitCode, 0, ops.stderr)
           const registry = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Listed))(ops.stdout)
           assert.include(
@@ -148,43 +148,43 @@ describe('mao bundle', () => {
           )
 
           // The command that boots the plugin host: its result is JSON, its warning is a stderr diagnostic.
-          const listed = yield* node([path.join(dist, 'mao.mjs'), 'op', 'run', 'threads.list'], { cwd: project, env: brokenEnv })
+          const listed = yield* node([path.join(dist, 'notre.mjs'), 'op', 'run', 'threads.list'], { cwd: project, env: brokenEnv })
           assert.strictEqual(listed.exitCode, 0, listed.stderr)
           yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ threads: Schema.Array(Schema.Unknown) })))(listed.stdout)
           assert.notInclude(listed.stdout, 'plugin files were not loaded')
           assert.include(listed.stderr, 'plugin files were not loaded')
           assert.include(listed.stderr, 'Fix the plugin file')
 
-          // Dogfooding F17: the bundle's `mao ps` waited 15 s for a supervisor it could not start, then pointed at a log
+          // Dogfooding F17: the bundle's `notre ps` waited 15 s for a supervisor it could not start, then pointed at a log
           // nobody wrote. The bundle now re-enters its own entry as `__supervisor` (bundle-processes.system.test.ts runs a
           // process through a copied bundle); a read still answers the empty table, and the supervisor it starts stops here.
           const psEnv = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: project }
-          const ps = yield* node([path.join(dist, 'mao.mjs'), 'ps'], { cwd: project, env: psEnv })
+          const ps = yield* node([path.join(dist, 'notre.mjs'), 'ps'], { cwd: project, env: psEnv })
           assert.strictEqual(ps.exitCode, 0, ps.stderr)
           assert.include(ps.stdout, 'no processes yet')
-          const psJson = yield* node([path.join(dist, 'mao.mjs'), 'ps', '--json'], { cwd: project, env: psEnv })
+          const psJson = yield* node([path.join(dist, 'notre.mjs'), 'ps', '--json'], { cwd: project, env: psEnv })
           assert.strictEqual(psJson.exitCode, 0, psJson.stderr)
           yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))(psJson.stdout)
-          const stoppedSupervisor = yield* node([path.join(dist, 'mao.mjs'), 'processes', 'shutdown', '--yes', '--json'], { cwd: project, env: psEnv })
+          const stoppedSupervisor = yield* node([path.join(dist, 'notre.mjs'), 'processes', 'shutdown', '--yes', '--json'], { cwd: project, env: psEnv })
           assert.strictEqual(stoppedSupervisor.exitCode, 0, stoppedSupervisor.stderr)
 
-          // Dogfooding (plans/21-dogfood.md): `mao backlog start` answered a run id, exited, and `mao runs show` then said
+          // Dogfooding (plans/21-dogfood.md): `notre backlog start` answered a run id, exited, and `notre runs show` then said
           // "no run": without `wait` the turn is forked into the one-shot process, which ends before the run is recorded.
           const backlogHome = path.join(home, 'with-backlog')
           yield* fs.makeDirectory(backlogHome)
           yield* fs.writeFileString(path.join(backlogHome, 'config.json'), JSON.stringify({ plugins: { builtin: { backlog: { enabled: true } } } }))
           yield* fs.writeFileString(path.join(backlogHome, 'turns.json'), JSON.stringify([{ text: ['Done.'] }]))
           const backlogEnv = { NOTRECODE_HOME: backlogHome, NOTRECODE_PROJECT: backlogHome, NOTRECODE_SCRIPTED_MODEL: path.join(backlogHome, 'turns.json') }
-          const created = yield* node([path.join(dist, 'mao.mjs'), 'backlog', 'create', '--title', 'Dogfood a start', '--json'], {
+          const created = yield* node([path.join(dist, 'notre.mjs'), 'backlog', 'create', '--title', 'Dogfood a start', '--json'], {
             cwd: backlogHome,
             env: backlogEnv,
           })
           assert.strictEqual(created.exitCode, 0, created.stderr)
           const item = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ id: Schema.String })))(created.stdout)
-          const started = yield* node([path.join(dist, 'mao.mjs'), 'backlog', 'start', item.id, '--json'], { cwd: backlogHome, env: backlogEnv })
+          const started = yield* node([path.join(dist, 'notre.mjs'), 'backlog', 'start', item.id, '--json'], { cwd: backlogHome, env: backlogEnv })
           assert.strictEqual(started.exitCode, 0, started.stderr)
           const start = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ runId: Schema.String })))(started.stdout)
-          const shown = yield* node([path.join(dist, 'mao.mjs'), 'runs', 'show', start.runId, '--json'], { cwd: backlogHome, env: backlogEnv })
+          const shown = yield* node([path.join(dist, 'notre.mjs'), 'runs', 'show', start.runId, '--json'], { cwd: backlogHome, env: backlogEnv })
           assert.strictEqual(shown.exitCode, 0, shown.stderr)
         }),
       ).pipe(Effect.provide(NodeServices.layer)),

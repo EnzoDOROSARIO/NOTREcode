@@ -8,9 +8,9 @@ import { withCliRuntime } from '../runtime.ts'
 import { CliSettings } from '../settings.ts'
 
 /**
- * `mao setup`: the CLI's routing of the guided onboarding — what to boot, which `--skip`/`--unskip` writes to make, and
+ * `notre setup`: the CLI's routing of the guided onboarding — what to boot, which `--skip`/`--unskip` writes to make, and
  * which of a terminal, a pipe or `--yes` answers. The walk itself, its prompts, its prose and its last line are the
- * plugin manager's (`@maocode/plugin-manager/cli/setup-walk`), so `mao setup` and `mao plugins add` walk one engine.
+ * plugin manager's (`@maocode/plugin-manager/cli/setup-walk`), so `notre setup` and `notre plugins add` walk one engine.
  */
 
 const keyOf = (step: { readonly plugin: string; readonly id: string }) => `${step.plugin}/${step.id}`
@@ -41,7 +41,7 @@ const splitKey = (key: string) => {
 }
 
 /**
- * `mao setup`: on a terminal, the interactive wizard; `--yes`, the unattended run (with `--json`, the outcomes and the
+ * `notre setup`: on a terminal, the interactive wizard; `--yes`, the unattended run (with `--json`, the outcomes and the
  * final status as data); otherwise (a pipe) the one step that blocks and its action, so a reader gets the next thing to
  * do instead of a wall; `--json` alone prints the steps as data, so a script or another agent sees exactly what is
  * missing and which operation fixes each step. `--skip`/`--unskip` record the user's choice first. An installation that
@@ -62,7 +62,7 @@ export const setup = (options: SetupOptions = { yes: false, skip: [], unskip: []
             const step = splitKey(key)
             if (step === undefined)
               return yield* Effect.fail(
-                cliErrors.failure(`${key} is not a step`, 'Name a step as <plugin>/<id>; `mao setup --json` lists them.', 'invalid_value'),
+                cliErrors.failure(`${key} is not a step`, 'Name a step as <plugin>/<id>; `notre setup --json` lists them.', 'invalid_value'),
               )
             yield* kernel.invoke(onboardingSkip, { ...step, skipped }).pipe(Effect.mapError(cliErrors.renderError))
           }

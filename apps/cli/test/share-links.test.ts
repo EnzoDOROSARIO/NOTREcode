@@ -8,7 +8,7 @@ import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
  * `apps/cli/artifacts/` with `NOTRECODE_SCREENSHOTS=1`. A real token never reaches a recording: the `/share/<token>` lines
  * are replaced with `/share/<token>` before they are written.
  */
-describe('mao share-links: read-only public links', () => {
+describe('notre share-links: read-only public links', () => {
   it.live(
     'enable the plugin, create a link for a thread, list it, revoke it',
     () =>
@@ -16,7 +16,7 @@ describe('mao share-links: read-only public links', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const dirs = yield* scratch
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         /** A share token is real: recordings and failure messages never keep one. */
         const withoutToken = (text: string) => text.replaceAll(/msl_[A-Za-z0-9_-]{40,}/gu, 'msl_<token>')
         /** Ids and paths change every run: each is masked the moment it is known, in the command line and in the output. */
@@ -28,7 +28,7 @@ describe('mao share-links: read-only public links', () => {
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult) =>
           recordOutput({
             name,
-            command: masked(`mao ${args.map(arg => (arg.includes(' ') || arg.startsWith('[') ? `'${arg}'` : arg)).join(' ')}`),
+            command: masked(`notre ${args.map(arg => (arg.includes(' ') || arg.startsWith('[') ? `'${arg}'` : arg)).join(' ')}`),
             text: masked(
               withoutToken(
                 `${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`}`,
@@ -38,7 +38,7 @@ describe('mao share-links: read-only public links', () => {
           })
         const step = (name: string, args: ReadonlyArray<string>, beforeRecord: (result: CliResult) => void = () => {}) =>
           Effect.gen(function* () {
-            const result = yield* mao(...args)
+            const result = yield* notre(...args)
             assert.isTrue(result.success, `${args.join(' ')}\n${withoutToken(result.output)}${withoutToken(result.failure?.message ?? '')}`)
             beforeRecord(result)
             yield* record(name, args, result)
@@ -86,16 +86,16 @@ describe('mao share-links: read-only public links', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         const passphrase = 'correct horse battery staple'
         const withoutToken = (text: string) => text.replaceAll(/msl_[A-Za-z0-9_-]{40,}/gu, 'msl_<token>')
         const transcript: Array<string> = []
         const step = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
-            const result: CliResult = yield* mao(...args)
+            const result: CliResult = yield* notre(...args)
             assert.isTrue(result.success, `${args.join(' ')}\n${withoutToken(result.output)}${result.failure?.message ?? ''}`)
             transcript.push(
-              `$ mao ${args
+              `$ notre ${args
                 .map(arg => (arg.includes(' ') ? `'${arg}'` : arg))
                 .join(' ')
                 .replaceAll(passphrase, '<passphrase>')}\n${withoutToken(result.output).trimEnd()}`,
@@ -135,7 +135,7 @@ describe('mao share-links: read-only public links', () => {
         const text = transcript.join('\n\n').replace(/\b1[6-9]\d{11}\b/gu, '<ms>')
         yield* recordOutput({
           name: 'share-links-protect',
-          command: 'mao share-links create --passphrase --expires-in-hours, then list --json (one session)',
+          command: 'notre share-links create --passphrase --expires-in-hours, then list --json (one session)',
           text,
           replace: [[dirs.root, '<tmp>'], ...ids.map((id, index): readonly [string, string] => [id, `<id${index + 1}>`]), ...shares],
         })

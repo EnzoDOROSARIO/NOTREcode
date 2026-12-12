@@ -14,7 +14,7 @@ interface KeepAwakeWatch {
 
 /** What makes a machine stay awake: a run driven here, and work fanned out to fleet workers. */
 const defaultWatched: ReadonlyArray<KeepAwakeWatch> = [
-  // Every durable run this process drives: an agent turn (`agent.turn`), a `mao serve` run resumed after a restart.
+  // Every durable run this process drives: an agent turn (`agent.turn`), a `notre serve` run resumed after a restart.
   { operation: 'runs.drive', label: 'a run in flight' },
   // A command on a fleet worker, a program streamed on one: the controller waits while the worker runs.
   { operation: 'fleet.run', label: 'a command on a fleet worker' },
@@ -92,7 +92,7 @@ const worstOf = (findings: ReadonlyArray<DoctorFindingView>): 'ok' | 'warn' | 'f
  * Keeps the machine awake while maocode works on it: one OS assertion, reference-counted over the operations that mean
  * work is in flight, released when the last piece ends, when the plugin's scope closes and when this process exits.
  * It observes those operations, so it never changes what they do: a hold that cannot start is recorded for
- * `keepAwake.status` and `mao doctor` and the work continues.
+ * `keepAwake.status` and `notre doctor` and the work continues.
  */
 export const keepAwakePlugin = (options: KeepAwakeOptions = {}) =>
   definePlugin({

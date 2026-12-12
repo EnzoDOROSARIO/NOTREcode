@@ -29,7 +29,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
       {
         key: 'none',
         label: 'no workers connected',
-        detail: '`mao fleet enroll` prints the join command for the other machine',
+        detail: '`notre fleet enroll` prints the join command for the other machine',
         section: 'workers',
         data: { id: '' },
       },
@@ -48,7 +48,7 @@ const served = (model: ScreenAvailability) => model.tools === null || model.tool
 
 /**
  * The workers this installation's coordinator holds, read-only. Enrolling a machine and running work on one stay on
- * `mao fleet enroll` and `mao fleet run`: the terminal lists what is connected, it never takes a worker.
+ * `notre fleet enroll` and `notre fleet run`: the terminal lists what is connected, it never takes a worker.
  */
 const fleetScreen: ScreenSpec = {
   id: 'fleet',

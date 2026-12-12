@@ -7,5 +7,5 @@ Run a project's scripts (Dev, Test, Storybook) from the thread header: the ▶ m
 ## Use cases
 
 1. **Start the dev server**: press ▶ in a thread's top bar and pick Dev server; its preview opens beside the thread.
-2. **From the palette or a terminal**: type `run` in the palette for Run Dev server, or `mao scripts run dev`; `mao scripts stop dev` stops it and `mao processes logs script:dev` reads its output.
+2. **From the palette or a terminal**: type `run` in the palette for Run Dev server, or `notre scripts run dev`; `notre scripts stop dev` stops it and `notre processes logs script:dev` reads its output.
 3. **Share them with the repository**: set `project-scripts.scripts` in the project's settings; only a trusted project's scripts load.

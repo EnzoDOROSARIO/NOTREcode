@@ -61,7 +61,7 @@ describe('the references screen', () => {
           scripted: [{ text: ['Ready.'] }],
         })
         yield* Effect.addFinalizer(() => connection.close)
-        // Two saved references, written through the operation `mao references save` and the screen's key both call.
+        // Two saved references, written through the operation `notre references save` and the screen's key both call.
         yield* connection.invokeEncoded('references.save', { name: 'upstream', source: dirs.upstream })
         yield* connection.invokeEncoded('references.save', { name: 'vendor', source: dirs.vendor })
         const thread = yield* connection.invoke(threadsCreate, { title: 'Read the upstream source' })
@@ -148,7 +148,7 @@ describe('the references screen', () => {
         yield* frameMatching(frames, seen => shows(seen, 'references.remove', 'removed: no thread reads it any more'), 'the second removal result')
         yield* term.press('escape')
         const empty = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('No saved reference yet'), 'the empty screen')
-        assert.include(empty.text, 'mao references save <name> <dir-or-git-url>', 'an empty screen names the command that saves the first one')
+        assert.include(empty.text, 'notre references save <name> <dir-or-git-url>', 'an empty screen names the command that saves the first one')
         assert.include(empty.text, 'References · 1', 'the empty state is one row, not a blank list')
         yield* snapshot('references-empty', empty, dirs.root)
 

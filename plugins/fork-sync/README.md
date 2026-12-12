@@ -14,12 +14,12 @@ the plugin manager's Update maocode chip.
    `fork.sync` merges (git) or rebases the working copy (`jj rebase -b @`), refuses local edits and conflicts with the
    commands to sync by hand, and only a person may run it.
 
-| Operation      | Kind     | CLI                   |
-| -------------- | -------- | --------------------- |
-| `fork.status`  | query    | `mao fork status`     |
-| `fork.fetch`   | mutation | `mao fork fetch`      |
-| `fork.preview` | query    | `mao fork preview`    |
-| `fork.sync`    | mutation | `mao fork sync --yes` |
+| Operation      | Kind     | CLI                     |
+| -------------- | -------- | ----------------------- |
+| `fork.status`  | query    | `notre fork status`     |
+| `fork.fetch`   | mutation | `notre fork fetch`      |
+| `fork.preview` | query    | `notre fork preview`    |
+| `fork.sync`    | mutation | `notre fork sync --yes` |
 
 Each is also an agent tool, an MCP tool and a palette action. The web shows Settings › General › Fork and the status
 bar's `Upstream · N`, drawn only while a sync is due. Nothing polls: reads run when a page or a person asks, and only a
@@ -27,7 +27,7 @@ person's press fetches or syncs.
 
 ## Settings
 
-`mao config set fork-sync.<key> <value>`: `checkout` (default: the checkout maocode runs from), `upstreamRemote`
+`notre config set fork-sync.<key> <value>`: `checkout` (default: the checkout maocode runs from), `upstreamRemote`
 (`upstream`), `upstreamUrl` (`https://github.com/astahmer/maocode.git`), `branch` (`main`), `suggestOnRelease` (on),
 `suggestOnSecurity` (on), `suggestAfterChanges` (10; 0 never).
 

@@ -5,7 +5,7 @@ const candidateLine = '{index}  {label}  {state}[[ ({reason|firstLine|head:60})]
 const batchLine = '{id|head:8}  {base|default:shared}  {task|firstLine|head:60}'
 
 /**
- * The six operations on every channel from one declaration: agent tool, MCP tool, generated `mao best-of …` command
+ * The six operations on every channel from one declaration: agent tool, MCP tool, generated `notre best-of …` command
  * with flags from the Schemas, and a web palette action. The comparison is a table, because that is how a person
  * decides between attempts.
  */
@@ -27,7 +27,7 @@ export const entries: ReadonlyArray<ToolExposure> = [
     _tag: 'Tool',
     operation: bestofList.id,
     cli: { path: ['best-of', 'list'] },
-    render: { _tag: 'Text', lines: [{ each: '', lines: [batchLine], empty: 'no batch on this thread; mao best-of start --task <task>' }] },
+    render: { _tag: 'Text', lines: [{ each: '', lines: [batchLine], empty: 'no batch on this thread; notre best-of start --task <task>' }] },
   },
   {
     _tag: 'Tool',

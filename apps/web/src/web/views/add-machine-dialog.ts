@@ -15,7 +15,7 @@ import { AddMachineDraft, emptyMachineDraft } from './add-flow-drafts.ts'
 /**
  * Add a machine… (owner round 21, r21-img3), from the Runs on menu or `page.composer.machine.add`: t3code's Add environment
  * (MIT, `AddEnvironmentDialog.tsx`: a host and a pairing code, a pasted pairing URL fills both) as a guided pairing —
- * paste the address or the one-use link `mao web login` printed, test the connection (`servers.check`, nothing spent),
+ * paste the address or the one-use link `notre web login` printed, test the connection (`servers.check`, nothing spent),
  * name it, then pair (`servers.add`). The token stays on this server; the page only ever sees the name and the address.
  * Machines a plugin knows (`servers.suggest`, a tailnet's computers when tailscale is on) are rows above the address:
  * picking one fills the address and the name and tests it, as the VS Code Tailscale explorer lists machines (name, OS,
@@ -24,7 +24,7 @@ import { AddMachineDraft, emptyMachineDraft } from './add-flow-drafts.ts'
  * Owner round 35 #1 rebuilt it list first, as VS Code Remote-SSH opens on its recent hosts and Tailscale's admin on its
  * machines: Your machines (the ones `web.servers` already pairs, each with a live dot from `servers.check`, a press
  * picks it), then the tailnet's others, then Add by address, tested the moment an address is pasted, with each check
- * on its own line and the other machine's `mao web login` one copy away.
+ * on its own line and the other machine's `notre web login` one copy away.
  *
  * Owner round 37 #7 ("the modal with a backdrop feels like a confirm"): it hangs from the Runs on chip in the container
  * the composer's MCP servers popover uses (the kit's Popover against an anchor, a header with ✕, a footer with the one
@@ -52,7 +52,7 @@ const decodePairedList = Schema.decodeUnknownEffect(Schema.Struct({ servers: Sch
 const Reach = Schema.Literals(['checking', 'ok', 'down'])
 
 /** What the other machine runs to print its one-use pairing link. */
-const loginCommand = 'mao web login'
+const loginCommand = 'notre web login'
 
 /** `anchor`: the id of the element the popover hangs from (the Runs on chip); `draft`'s address is tested at once. */
 const AddMachineProps = Schema.Struct({
@@ -309,7 +309,7 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
     TypedName: ($, { value }) => $.evolve({ name: value, error: '' }),
     PressedTest: $ => {
       const address = $.model.address.trim()
-      if (address === '') return $.evolve({ error: 'Paste the address `mao serve` printed, or the link `mao web login` printed.' })
+      if (address === '') return $.evolve({ error: 'Paste the address `notre serve` printed, or the link `notre web login` printed.' })
       return $.evolve({ busy: 'testing', error: '' }).run(Test.make({ url: address }))
     },
     Tested: ($, { result, error }) =>
@@ -319,7 +319,7 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
     PressedPair: $ => {
       const checked = $.model.checked
       if (checked === null || $.model.busy !== '') return $
-      if (!checked.code && $.model.code.trim() === '') return $.evolve({ error: 'Paste the one-time code `mao web login` printed on that machine.' })
+      if (!checked.code && $.model.code.trim() === '') return $.evolve({ error: 'Paste the one-time code `notre web login` printed on that machine.' })
       if ($.model.name.trim() === '') return $.evolve({ error: 'Name the machine.' })
       return $.emit(AddMachineEvents.Connecting({ name: $.model.name.trim(), url: $.model.address.trim(), code: $.model.code.trim(), draft: draftOf($.model) }))
     },
@@ -514,7 +514,7 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
                       : h.label.class(styles.field).children(
                           'One-time code',
                           input('code', model.code)
-                            .attr('placeholder', 'mao web login prints it')
+                            .attr('placeholder', 'notre web login prints it')
                             .on('input', ({ value }) => AddMachineMessage.TypedCode({ value }))
                             .on('keydown', onEnter(AddMachineMessage.PressedPair())),
                         ),

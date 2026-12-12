@@ -9,7 +9,7 @@ const shortName = (packageName: string): string => packageName.replace(/^@[^/]+\
 /** The maocode plugin id an imported DSH package gets: `dsh-ui-styles`. */
 const pluginIdOf = (packageName: string): string => `dsh-${shortName(packageName).replaceAll(/[^a-z0-9._-]/gu, '-')}`
 
-/** `theme_get` → `themeGet`, `agent-sessions.list` → `agentSessionsList`: one segment, so the CLI path stays `mao dsh <plugin> <tool>`. */
+/** `theme_get` → `themeGet`, `agent-sessions.list` → `agentSessionsList`: one segment, so the CLI path stays `notre dsh <plugin> <tool>`. */
 const camelOf = (toolName: string): string =>
   toolName
     .split(/[^A-Za-z0-9]+/u)
@@ -19,7 +19,7 @@ const camelOf = (toolName: string): string =>
 
 /**
  * The operation a DSH tool becomes: `<plugin id>.<tool>` (`dsh-ui-styles.themeGet`). The first segment is the plugin's
- * own id, so the generated CLI command lives under the plugin's own group (`mao dsh-ui-styles theme-get`): the CLI
+ * own id, so the generated CLI command lives under the plugin's own group (`notre dsh-ui-styles theme-get`): the CLI
  * refuses a third-party command under a built-in root such as `dsh`, and the `dsh-` prefix keeps it off native ids.
  */
 const operationIdOf = (options: { readonly packageName: string; readonly toolName: string }): string =>

@@ -21,7 +21,7 @@ skill (what was missing, and what to copy).
 ## When to use
 
 1. First-milestone item 6 ("Load one existing DSH plugin unmodified, or migrate it with the migration skill"): try
-   unmodified loading first (`mao dsh inspect <package>`, `plugins/dsh-compat`: real Cordis, five service stand-ins); migrate when the plugin depends on
+   unmodified loading first (`notre dsh inspect <package>`, `plugins/dsh-compat`: real Cordis, five service stand-ins); migrate when the plugin depends on
    Cordis services no adapter provides.
 2. A dshfiles capability is wanted in maocode: port the Host behavior onto operations (`plans/03-harness.md` capability
    inventory is the worklist).

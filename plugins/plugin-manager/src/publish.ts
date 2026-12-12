@@ -47,7 +47,7 @@ const plan = Effect.fn('plugin publish plan')(function* (options: { readonly pat
   const clean = Option.match(status, { onNone: () => false, onSome: text => text === '' })
   const subdirectory = Option.match(top, { onNone: () => '', onSome: root => path.relative(root, directory) })
   const source = repository === null ? null : `github:${repository}#${tag}`
-  const install = source === null ? null : `mao plugins add ${source}${subdirectory === '' ? '' : ` --path ${subdirectory}`}`
+  const install = source === null ? null : `notre plugins add ${source}${subdirectory === '' ? '' : ` --path ${subdirectory}`}`
   const checks: ReadonlyArray<Check> = [
     check({ check: 'manifest', ok: true, detail: `${manifest.id} ${version}, entry ${manifest.entry}`, fix: '' }),
     check({
@@ -67,7 +67,7 @@ const plan = Effect.fn('plugin publish plan')(function* (options: { readonly pat
       detail: clean ? 'nothing uncommitted' : 'uncommitted changes',
       fix: `commit them first: git add . && git commit -m "${manifest.id} ${version}"`,
     }),
-    check({ check: 'tagged', ok: hasTag, detail: hasTag ? `${tag} exists` : `no ${tag} tag yet`, fix: 'mao plugins publish --push' }),
+    check({ check: 'tagged', ok: hasTag, detail: hasTag ? `${tag} exists` : `no ${tag} tag yet`, fix: 'notre plugins publish --push' }),
   ]
   const blocking = checks.filter(each => !each.ok && each.check !== 'tagged')
   const pushed =
@@ -95,7 +95,7 @@ const plan = Effect.fn('plugin publish plan')(function* (options: { readonly pat
       ? `Fix first: ${firstFix}`
       : pushed || hasTag
         ? `Published: share \`${install}\`.`
-        : `Ready: \`mao plugins publish --push\` tags ${tag} and pushes it; then share \`${install}\`.`
+        : `Ready: \`notre plugins publish --push\` tags ${tag} and pushes it; then share \`${install}\`.`
   return {
     id: manifest.id,
     version,

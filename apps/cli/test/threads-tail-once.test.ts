@@ -6,7 +6,7 @@ import { runCliIn, scratch } from './harness.ts'
 /**
  * `threads tail` without a stop never returns: it follows the thread until Ctrl-C, which a pipe or a script cannot send.
  * `--once` is that stop: it prints what is there after `--cursor`, names the resume command and exits 0, so
- * `mao threads tail <id> --once` is an ordinary short command in a script.
+ * `notre threads tail <id> --once` is an ordinary short command in a script.
  */
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie))
@@ -29,7 +29,7 @@ describe.concurrent('threads tail --once', () => {
       assert.strictEqual(lines.length, 2)
       assert.match(lines[0] ?? '', /\t1\thuman:local\tfirst$/u)
       assert.match(lines[1] ?? '', /\t2\thuman:local\tsecond$/u)
-      assert.include(tailed.stderr, `mao threads tail ${thread} --cursor 2`)
+      assert.include(tailed.stderr, `notre threads tail ${thread} --cursor 2`)
 
       // Resuming from the last message is the empty case: a script learns it is caught up instead of waiting.
       const caughtUp = yield* run(['threads', 'tail', thread, '--once', '--cursor', '2'])
@@ -47,7 +47,7 @@ describe.concurrent('threads tail --once', () => {
           .map(line => /^(?:\S+\t)?(\d+\t[^\t]+\t.*)$/u.exec(line)?.[1] ?? line),
         ['2\thuman:local\tsecond'],
       )
-      assert.include(resumed.stderr, `mao threads tail ${thread} --cursor 2`)
+      assert.include(resumed.stderr, `notre threads tail ${thread} --cursor 2`)
     }),
   )
 })

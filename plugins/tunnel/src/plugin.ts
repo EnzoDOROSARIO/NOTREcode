@@ -37,19 +37,19 @@ interface Active extends Launched {
 const notServing = () =>
   new TunnelFailed({
     reason: 'not-serving',
-    message: 'this process is not `mao serve`, so a tunnel would stop the moment the command exits',
-    hint: 'Start it on the running server: `mao tunnel start --remote`, or Turn on under General access in the web Share menu.',
+    message: 'this process is not `notre serve`, so a tunnel would stop the moment the command exits',
+    hint: 'Start it on the running server: `notre tunnel start --remote`, or Turn on under General access in the web Share menu.',
   })
 
 const signInOff = () =>
   new TunnelFailed({
     reason: 'sign-in-off',
     message: 'sign-in is off, so nobody arriving from the internet could sign in or use an invitation',
-    hint: 'Turn sign-in on with `mao plugins enable web-auth`, then retry.',
+    hint: 'Turn sign-in on with `notre plugins enable web-auth`, then retry.',
   })
 
 /**
- * The public URL of this `mao serve`: one tunnel at a time, started only when a person asks (tunnel.start), owned by
+ * The public URL of this `notre serve`: one tunnel at a time, started only when a person asks (tunnel.start), owned by
  * them, and stopped by tunnel.stop or when the server stops. The tunnel delivers internet traffic to 127.0.0.1, which the
  * server treats as remote (its tunnel headers): every visitor signs in or holds an invitation, never the owner's page.
  */
@@ -221,7 +221,7 @@ export const makeTunnelPlugin = (options: TunnelOptions = {}) =>
         return yield* status
       }).pipe(Effect.withSpan('tunnel stop'))
 
-      // Nothing outlives its owner: the tunnel ends with the plugin's generation, so with `mao serve`.
+      // Nothing outlives its owner: the tunnel ends with the plugin's generation, so with `notre serve`.
       yield* Effect.addFinalizer(() => Effect.flatMap(SynchronizedRef.get(active), close))
 
       return [

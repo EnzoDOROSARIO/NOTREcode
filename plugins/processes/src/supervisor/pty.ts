@@ -128,7 +128,7 @@ const bunPty = Effect.fn('pty spawn bun')(function* (bun: BunRuntime, options: P
     spawned.kill('SIGKILL')
     return yield* new PtyUnavailable({
       message: 'this Bun has no pseudo-terminal (Bun.spawn ignored the terminal option)',
-      hint: 'Upgrade mao (`mao upgrade`): its binary needs Bun 1.3.5 or newer to open a terminal.',
+      hint: 'Upgrade notre (`notre upgrade`): its binary needs Bun 1.3.5 or newer to open a terminal.',
     })
   }
   closeTerminal = () => terminal.close()
@@ -171,7 +171,7 @@ const nodePty = Effect.fn('pty spawn node')(function* (options: PtyOptions) {
     catch: error =>
       new PtyUnavailable({
         message: `no terminal binding for this machine: ${firstLine(messageOf(error))}`,
-        hint: 'Reinstall mao from its checkout (`pnpm install`, then `node apps/cli/build.ts --no-binaries`) so the terminal binding for this platform ships beside it, then open the terminal again.',
+        hint: 'Reinstall notre from its checkout (`pnpm install`, then `node apps/cli/build.ts --no-binaries`) so the terminal binding for this platform ships beside it, then open the terminal again.',
       }),
   })
   const pty = yield* Effect.try({

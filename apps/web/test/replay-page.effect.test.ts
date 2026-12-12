@@ -51,7 +51,7 @@ const waypoints = [
   { seq: Number.MAX_SAFE_INTEGER, tag: 'end', facts: factsOf('Hi there') },
 ]
 
-const props = { name: 'thread-turn.maoreplay', archive: '{"maoreplay":1}\n', waypoints }
+const props = { name: 'thread-turn.notrereplay', archive: '{"notrereplay":1}\n', waypoints }
 
 const control = (id: string) => Locator.attr('id', id)
 /** A step moves the player and shows that waypoint's rows in the timeline. */
@@ -63,7 +63,7 @@ describe('the replay page on Effect UI', () => {
       const s = yield* HtmlScene.make(ReplayPageNoDeps, props)
       s.expect(control('replay-page')).toExist()
       s.expect(control('replay-banner')).toHaveAttribute('role', 'status')
-      s.expect(control('replay-banner')).toHaveText('Replaythread-turn.maoreplay · th-1 · offline, not live')
+      s.expect(control('replay-banner')).toHaveText('Replaythread-turn.notrereplay · th-1 · offline, not live')
       s.expect(control('replay-controls')).toExist()
       s.expect(control('replay-thread')).toExist()
       s.childEmit(Timeline, TimelineEvents.ToggledTool({ callId: 'c1' })).expectNone()

@@ -9,7 +9,7 @@ import { backupSection } from './ui-metadata.ts'
 
 const restoreLine = '{action}\t{path}'
 
-/** One command group, `mao backup create | preview | restore`, instead of the generated `mao installation …` spellings. */
+/** One command group, `notre backup create | preview | restore`, instead of the generated `notre installation …` spellings. */
 export const backupExposures = exposeTools({
   name: 'backup',
   entries: [

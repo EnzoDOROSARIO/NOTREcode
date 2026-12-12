@@ -7,7 +7,7 @@ import { platform } from './shared-server.ts'
 /**
  * The prompt is the first thing a person needs: a REPL that prints nothing until the whole runtime is up looks like a
  * command that did nothing for a second. The prompt is now drawn before the boot reaches the database, and the boot
- * finishes behind it, so `mao` and `mao repl` answer at once and their plugins set up while the terminal waits for a key.
+ * finishes behind it, so `notre` and `notre repl` answer at once and their plugins set up while the terminal waits for a key.
  *
  * The check is the order of two facts and no wall clock: the database the boot opens on this installation must not exist
  * yet when the prompt is read, and it must appear while the same REPL is still waiting for a key (the boot was not
@@ -36,7 +36,7 @@ describe('the REPL prompt', () => {
           }),
           open => open.handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds')),
         )
-        yield* session.waitFor('mao › ', 'the REPL never drew its prompt, so there is no prompt to order')
+        yield* session.waitFor('notre › ', 'the REPL never drew its prompt, so there is no prompt to order')
         const database = path.join(dirs.home, 'data', 'notrecode.sqlite')
         assert.isFalse(
           yield* fs.exists(database),

@@ -36,7 +36,7 @@ const uiReads = ['installation.info'] as const
  * Moved out of `@default` on 2026-11-26 (a refactor had widened it): process output can contain secrets, and the
  * permission panel names what every plugin may do. The secret catalog names every alias, the variable behind it and
  * where it is used, and the leftovers preview names stale workspace roots and the changes they hold. All stay on an
- * `@admin` token. Following a process log (`processes.follow`, `mao processes logs -f`) reads the same output.
+ * `@admin` token. Following a process log (`processes.follow`, `notre processes logs -f`) reads the same output.
  */
 const adminReads = [
   'processes.logs',
@@ -83,7 +83,7 @@ const overRemote = commandTable.filter(entry => entry.remote !== undefined && 'v
 
 /**
  * Commands that stay in this process; a contributed one declares that in its manifest (`remote.localOnly`) with a reason.
- * The bare entry (an empty path: `mao` with a prompt) has no help of its own to check.
+ * The bare entry (an empty path: `notre` with a prompt) has no help of its own to check.
  */
 const localOnly = commandTable.flatMap(entry =>
   entry.remote !== undefined && 'localOnly' in entry.remote && entry.path !== '' ? [{ path: entry.path, reason: entry.remote.localOnly }] : [],
@@ -111,9 +111,9 @@ describe('remote coverage', () => {
         for (const path of overServer) {
           const help = yield* runCliIn({ home: dirs.home, project: dirs.project, args: [...path.split(' '), '--help'] })
           assert.isTrue(help.success, `${path} --help: ${help.output}`)
-          assert.include(help.output, '--remote-url', `mao ${path} lists --remote-url`)
-          assert.include(help.output, '--server', `mao ${path} lists the paired-server alias --server`)
-          assert.notMatch(help.output, /--url\b/u, `mao ${path} names no flag of its own: the server flags are the CLI's`)
+          assert.include(help.output, '--remote-url', `notre ${path} lists --remote-url`)
+          assert.include(help.output, '--server', `notre ${path} lists the paired-server alias --server`)
+          assert.notMatch(help.output, /--url\b/u, `notre ${path} names no flag of its own: the server flags are the CLI's`)
         }
       }),
     // Each --help of a server-bound command boots the core runtime once: 8 commands, over 2 s at load 30.
@@ -128,9 +128,9 @@ describe('remote coverage', () => {
         for (const path of overRemote) {
           const help = yield* runCliIn({ home: dirs.home, project: dirs.project, args: [...path.split(' '), '--help'] })
           assert.isTrue(help.success, `${path} --help: ${help.output}`)
-          assert.include(help.output, '--remote-url', `mao ${path} lists --remote-url`)
-          assert.include(help.output, '--remote', `mao ${path} lists --remote`)
-          assert.include(help.output, '--server', `mao ${path} lists the paired-server alias --server`)
+          assert.include(help.output, '--remote-url', `notre ${path} lists --remote-url`)
+          assert.include(help.output, '--remote', `notre ${path} lists --remote`)
+          assert.include(help.output, '--server', `notre ${path} lists the paired-server alias --server`)
         }
       }),
     // 71 hand-written commands, each booting the core runtime once: measured 10.8 s for the whole loop (151 ms per
@@ -148,7 +148,7 @@ describe('remote coverage', () => {
           assert.isAbove(each.reason.trim().length, 0, `${each.path} needs a reason`)
           const help = yield* runCliIn({ home: dirs.home, project: dirs.project, args: [...each.path.split(' '), '--help'] })
           assert.isTrue(help.success, `${each.path} --help: ${help.output}`)
-          assert.notInclude(help.output, '--remote', `mao ${each.path} stays in this process: ${each.reason}`)
+          assert.notInclude(help.output, '--remote', `notre ${each.path} stays in this process: ${each.reason}`)
         }
       }),
     // One boot per local-only command (13 today, around 150 ms each while siblings run): a command that grew a
@@ -284,7 +284,7 @@ describe('remote coverage', () => {
         }
         yield* server.stop
       }),
-    // `mao serve` boots the whole CLI profile in this process, then two HTTP calls: over 2 s at load 30.
+    // `notre serve` boots the whole CLI profile in this process, then two HTTP calls: over 2 s at load 30.
     120_000,
   )
 
@@ -301,7 +301,7 @@ describe('remote coverage', () => {
       'pairing.offer',
       'pairing.requests',
       'pairing.decide',
-      // Joining a link decides whom this machine trusts as much as admitting a device does. `mao join` itself runs in the
+      // Joining a link decides whom this machine trusts as much as admitting a device does. `notre join` itself runs in the
       // joining machine's own kernel, so it needs no transport grant; a `@tools` token joining one does, and must not.
       'pairing.accept',
     ])
@@ -348,7 +348,7 @@ describe('remote coverage', () => {
         }
         yield* server.stop
       }),
-    // `mao serve` boots the whole CLI profile in this process, then three HTTP calls: over 2 s at load 30.
+    // `notre serve` boots the whole CLI profile in this process, then three HTTP calls: over 2 s at load 30.
     120_000,
   )
 
@@ -396,7 +396,7 @@ describe('remote coverage', () => {
         }
         yield* server.stop
       }),
-    // `mao serve` boots the whole CLI profile in this process, then eight HTTP calls: over 2 s at load 30.
+    // `notre serve` boots the whole CLI profile in this process, then eight HTTP calls: over 2 s at load 30.
     120_000,
   )
 })

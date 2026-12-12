@@ -77,7 +77,7 @@ interface OwnerTurn {
   reasoningEffort?: (typeof efforts)[number]
 }
 
-/** The ids a person types for a model: `provider/name`, as `agent.run` and `mao models list` take them. */
+/** The ids a person types for a model: `provider/name`, as `agent.run` and `notre models list` take them. */
 const modelIdOf = (model: { readonly id: string; readonly provider: string }) => (model.id.includes('/') ? model.id : `${model.provider}/${model.id}`)
 
 /** At most this many choices while typing: Discord shows 25. */
@@ -87,11 +87,11 @@ const maxChoices = 25
 const bridgeParticipant = { id: 'chat-bridge', kind: 'bot' } as const
 
 /** What a chat-started turn that failed says in the mirror, with the command that shows why. */
-const failedNote = (runId: string) => `The turn failed. \`mao runs show ${runId.slice(0, 8)}\` says why; reply here to try again.`
+const failedNote = (runId: string) => `The turn failed. \`notre runs show ${runId.slice(0, 8)}\` says why; reply here to try again.`
 
 /** The line a parked turn posts above its Approve and Deny buttons: the other two ways to answer, and what it asks. */
 const approvalNote = (runId: string, reason: string | null) =>
-  [`The turn waits for an approval in maocode: \`mao runs approve ${runId.slice(0, 8)}\`, or approve it in the web app.`, ...quoted(reason)].join('\n')
+  [`The turn waits for an approval in maocode: \`notre runs approve ${runId.slice(0, 8)}\`, or approve it in the web app.`, ...quoted(reason)].join('\n')
 
 const quoted = (reason: string | null) => (reason === null || reason === '' ? [] : [`> ${reason.replaceAll('\n', ' ')}`])
 
@@ -102,12 +102,12 @@ const quoted = (reason: string | null) => (reason === null || reason === '' ? []
 const approvalButtons = (runId: string, approval: string | null): ReadonlyArray<ChatButton> => {
   const wait = approval === null ? '' : `:${approval}`
   return [
-    { id: `mao:run:${runId}:approve${wait}`, label: 'Approve', style: 'success' },
-    { id: `mao:run:${runId}:deny${wait}`, label: 'Deny', style: 'danger' },
+    { id: `notre:run:${runId}:approve${wait}`, label: 'Approve', style: 'success' },
+    { id: `notre:run:${runId}:deny${wait}`, label: 'Deny', style: 'danger' },
   ]
 }
 
-const approvalPress = /^mao:run:([^:]+):(approve|deny)(?::(.+))?$/u
+const approvalPress = /^notre:run:([^:]+):(approve|deny)(?::(.+))?$/u
 
 const platformName = (platform: string) => `${platform.slice(0, 1).toUpperCase()}${platform.slice(1)}`
 
@@ -169,7 +169,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         if (owners.length > 0) return { who: `the ${where} bot’s owner${owners.length > 1 ? ` (${owners.length} team members)` : ''}`, hint: null }
         return {
           who: 'nobody yet',
-          hint: `chat-bridge.prompters is \`owner\`, but this server could not read who owns the ${where} bot, so no message starts a turn. Check the bot token (\`mao secrets set DISCORD_BOT_TOKEN\`, then \`mao serve --restart\`), or name yourself: copy your ${where} user id (Developer Mode, right-click your name, Copy User ID) and run \`mao config set chat-bridge.prompters '["<your id>"]'\`.`,
+          hint: `chat-bridge.prompters is \`owner\`, but this server could not read who owns the ${where} bot, so no message starts a turn. Check the bot token (\`notre secrets set DISCORD_BOT_TOKEN\`, then \`notre serve --restart\`), or name yourself: copy your ${where} user id (Developer Mode, right-click your name, Copy User ID) and run \`notre config set chat-bridge.prompters '["<your id>"]'\`.`,
         }
       })
 
@@ -402,7 +402,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             error =>
               new ChatBridgeStorageFailed({
                 message: `write the link entry ${link.entry}: ${error.message}`,
-                hint: 'Check that the channel’s project is writable; `mao chat-bridge channels list` names it.',
+                hint: 'Check that the channel’s project is writable; `notre chat-bridge channels list` names it.',
               }),
           ),
         )
@@ -552,7 +552,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             if (tracked?._tag === 'NoProject') {
               yield* adapter.post({
                 place: target.place,
-                text: `No repository to record these links in: set one with \`mao chat-bridge channels set --channel ${target.channel} --project <path>\`, then post them again.`,
+                text: `No repository to record these links in: set one with \`notre chat-bridge channels set --channel ${target.channel} --project <path>\`, then post them again.`,
               })
               return undefined
             }
@@ -632,7 +632,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             return reply('Only the people this installation lets prompt here (`chat-bridge.prompters`) answer its approvals. Nothing changed.')
           const pending = yield* pendingOf(runId)
           if (pending.state !== 'waitingApproval' || (approval !== undefined && pending.key !== approval))
-            return { _tag: 'Update', text: 'This approval was already answered; `mao runs show` has the outcome.' } as const
+            return { _tag: 'Update', text: 'This approval was already answered; `notre runs show` has the outcome.' } as const
           const kernel = yield* handle.ready
           const person: Invocation = {
             participant: { id: `chat:${adapter.platform}:${press.authorId}`, kind: 'human' },
@@ -645,7 +645,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               ? yield* kernel.invoke(runsApprove, approval === undefined ? { runId } : { runId, approval }).pipe(withInvocation(person))
               : yield* kernel.invoke(runsReject, approval === undefined ? { runId, reason } : { runId, reason, approval }).pipe(withInvocation(person))
           if (!answered.recorded || answered.decision === null)
-            return { _tag: 'Update', text: 'This approval was already answered; `mao runs show` has the outcome.' } as const
+            return { _tag: 'Update', text: 'This approval was already answered; `notre runs show` has the outcome.' } as const
           yield* followResumed(binding, runId, answered.decision.at)
           const verdict = answer === 'approve' ? `✅ Approved by ${adapter.mention(press.authorId)}` : `❌ Denied by ${adapter.mention(press.authorId)}`
           return { _tag: 'Update', text: [verdict, ...quoted(pending.reason)].join('\n') } as const
@@ -654,7 +654,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           Effect.catchCause(cause =>
             Effect.as(
               Effect.logWarning(`a ${where} button press failed: ${Cause.pretty(cause)}`),
-              reply('That did not work; `mao chat-bridge status` says why.'),
+              reply('That did not work; `notre chat-bridge status` says why.'),
             ),
           ),
         )
@@ -678,7 +678,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           if (binding === undefined)
             return yield* new ChatBridgeRefused({
               message: `thread ${input.thread} is not mirrored`,
-              hint: 'Mirror it first with `mao chat-bridge bind --thread <id>`.',
+              hint: 'Mirror it first with `notre chat-bridge bind --thread <id>`.',
             })
           const choices = yield* routeChoices
           const pick = <K extends 'model' | 'profile' | 'effort'>(kind: K, value: string | undefined, current: string | null) => {
@@ -725,7 +725,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           Effect.catchCause(cause =>
             Effect.as(Effect.logWarning(`a ${where} command failed: ${Cause.pretty(cause)}`), {
               _tag: 'Reply',
-              text: 'That did not work; `mao chat-bridge status` says why.',
+              text: 'That did not work; `notre chat-bridge status` says why.',
             } as const),
           ),
         )
@@ -738,7 +738,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             if (binding === undefined)
               return yield* new ChatBridgeRefused({
                 message: `thread ${input.thread} is not mirrored`,
-                hint: 'Mirror it with `mao chat-bridge bind --thread <id> --channel <id>`.',
+                hint: 'Mirror it with `notre chat-bridge bind --thread <id> --channel <id>`.',
               })
             const guild = input.guild ?? binding.guild
             if (input.confirm !== true || (input.channel === binding.channel && guild === binding.guild)) return { binding, moved: false }
@@ -777,13 +777,13 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             return { binding, created: true }
           }).pipe(
             Effect.catchTag('ThreadNotFound', error =>
-              Effect.fail(new ChatBridgeRefused({ message: `no thread ${error.thread} to mirror`, hint: 'Pick a thread id from `mao threads list`.' })),
+              Effect.fail(new ChatBridgeRefused({ message: `no thread ${error.thread} to mirror`, hint: 'Pick a thread id from `notre threads list`.' })),
             ),
             Effect.catchTag('ThreadsStorageFailure', error =>
               Effect.fail(
                 new ChatBridgeStorageFailed({
                   message: `read the thread to mirror: ${error.message}`,
-                  hint: 'Check the installation database with `mao doctor`, then retry.',
+                  hint: 'Check the installation database with `notre doctor`, then retry.',
                 }),
               ),
             ),
@@ -838,7 +838,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             if (input.thread !== undefined && (yield* store.byThread(input.thread)) === undefined)
               return yield* new ChatBridgeRefused({
                 message: `thread ${input.thread} is not mirrored`,
-                hint: 'Pick a mirrored thread from `mao chat-bridge bindings`.',
+                hint: 'Pick a mirrored thread from `notre chat-bridge bindings`.',
               })
             const now = yield* Clock.currentTimeMillis
             const paused: ChatPause = {
@@ -917,7 +917,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           Effect.map(Effect.service(CurrentInvocation), invocation =>
             invocation.participant.kind === 'human'
               ? Verdict.allow
-              : Verdict.deny('only a person moves the chat bot to another server; ask the user to run `mao chat-bridge takeover --confirm`'),
+              : Verdict.deny('only a person moves the chat bot to another server; ask the user to run `notre chat-bridge takeover --confirm`'),
           ),
       })
 
@@ -956,7 +956,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             if (link === undefined)
               return yield* new ChatBridgeRefused({
                 message: `no link ${input.entry} is tracked in thread ${input.thread}`,
-                hint: 'Use an entry the bridge listed in that thread; `mao chat-bridge links list` shows them all.',
+                hint: 'Use an entry the bridge listed in that thread; `notre chat-bridge links list` shows them all.',
               })
             const next: ChatLink = {
               entry: link.entry,
@@ -1007,7 +1007,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             if (unknown.length > 0)
               return yield* new ChatBridgeRefused({
                 message: `the bot cannot view or post in ${unknown.join(', ')}`,
-                hint: `Invite the bot to that server and give it View Channel and Send Messages there, then pick from \`mao chat-bridge channels available\`.`,
+                hint: `Invite the bot to that server and give it View Channel and Send Messages there, then pick from \`notre chat-bridge channels available\`.`,
               })
             const addedBy = (yield* CurrentInvocation).participant.id
             const addedAt = yield* Clock.currentTimeMillis
@@ -1039,13 +1039,13 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             if (unknown.length > 0)
               return yield* new ChatBridgeRefused({
                 message: `the bridge does not listen in ${unknown.join(', ')}`,
-                hint: 'Pick channels from `mao chat-bridge channels list`.',
+                hint: 'Pick channels from `notre chat-bridge channels list`.',
               })
             const targets = listed.filter(each => input.channels.includes(each.channel))
             if (targets.some(each => each.configured))
               return yield* new ChatBridgeRefused({
                 message: 'the configured channel is not removed here',
-                hint: 'Change it with `mao config set chat-bridge.discordChannel <channel id>`.',
+                hint: 'Change it with `notre config set chat-bridge.discordChannel <channel id>`.',
               })
             if (input.confirm !== true) return { channels: targets, removed: false }
             yield* store.removeChannels(input.channels)
@@ -1061,7 +1061,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             if (current === undefined)
               return yield* new ChatBridgeRefused({
                 message: `the bridge does not listen in ${input.channel}`,
-                hint: `Add it first with \`mao chat-bridge channels add --channels ${input.channel}\`.`,
+                hint: `Add it first with \`notre chat-bridge channels add --channels ${input.channel}\`.`,
               })
             const profileRefusal = yield* refusedProfile(input.profile)
             if (profileRefusal !== undefined) return yield* profileRefusal
@@ -1210,7 +1210,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               lines: ['{removed|yes:stopped mirroring}{removed|no:would stop mirroring (pass --confirm)} {binding.thread} → {binding.url}'],
             },
           },
-          // `mao serve` holds the connection; nobody is offered it as a tool.
+          // `notre serve` holds the connection; nobody is offered it as a tool.
           {
             _tag: 'Internal',
             operation: chatBridgeServe.id,

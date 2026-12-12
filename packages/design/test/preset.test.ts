@@ -185,14 +185,14 @@ describe('@maocode/design preset', () => {
   it('keeps the controls on the flat scale: 4 px controls, 6 px at most, Geist first, one checkbox for every view', () => {
     const sheet = createStylesheet(maocodePreset, { tokenVariableNames: 'authored' }).generate([css.raw({ borderRadius: 'md' })])
     const variable = (name: string) => new RegExp(`--${name}:\\s*([^;}]+)`, 'u').exec(sheet)?.[1]?.trim()
-    expect(['xs', 'sm', 'md', 'lg', 'xl'].map(step => variable(`mao-radius-${step}`))).toEqual(['2px', '3px', '4px', '6px', '6px'])
-    expect(variable('mao-font-sans')).toMatch(/^Geist, /u)
-    expect(variable('mao-font-sans')).not.toContain('Inter')
-    expect(variable('mao-font-mono')).toMatch(/^'Geist Mono', /u)
+    expect(['xs', 'sm', 'md', 'lg', 'xl'].map(step => variable(`notre-radius-${step}`))).toEqual(['2px', '3px', '4px', '6px', '6px'])
+    expect(variable('notre-font-sans')).toMatch(/^Geist, /u)
+    expect(variable('notre-font-sans')).not.toContain('Inter')
+    expect(variable('notre-font-mono')).toMatch(/^'Geist Mono', /u)
     // A platform control would draw its own 13.33 px face and a native box: the globals give both the kit's.
     expect(sheet).toMatch(/:where\(button, input, select, textarea\)\{[^}]*font-family:inherit/u)
     expect(sheet).toMatch(/:where\(input\[type="checkbox"\]\)\{[^}]*appearance:none/u)
-    expect(sheet).toMatch(/:where\(input\[type="checkbox"\]\)\{[^}]*border-radius:var\(--mao-radius-sm\)/u)
+    expect(sheet).toMatch(/:where\(input\[type="checkbox"\]\)\{[^}]*border-radius:var\(--notre-radius-sm\)/u)
   })
 
   // codex-ask16: a transcript record's `borderInlineStartColor: 'border-strong'` painted the text's own ink.
@@ -200,19 +200,19 @@ describe('@maocode/design preset', () => {
     const sheet = createStylesheet(maocodePreset, { tokenVariableNames: 'authored' }).generate([
       css.raw({ borderInlineStartColor: 'border-strong', borderInlineEndColor: 'border', borderBlockStartColor: 'accent', borderBlockEndColor: 'danger' }),
     ])
-    expect(sheet).toMatch(/border-inline-start-color:var\(--mao-color-border-strong\)/u)
-    expect(sheet).toMatch(/border-inline-end-color:var\(--mao-color-border\)/u)
-    expect(sheet).toMatch(/border-block-start-color:var\(--mao-color-accent\)/u)
-    expect(sheet).toMatch(/border-block-end-color:var\(--mao-color-danger\)/u)
+    expect(sheet).toMatch(/border-inline-start-color:var\(--notre-color-border-strong\)/u)
+    expect(sheet).toMatch(/border-inline-end-color:var\(--notre-color-border\)/u)
+    expect(sheet).toMatch(/border-block-start-color:var\(--notre-color-accent\)/u)
+    expect(sheet).toMatch(/border-block-end-color:var\(--notre-color-danger\)/u)
   })
 
   it('the logical border shorthands and the underline take a colour token', () => {
     const sheet = createStylesheet(maocodePreset, { tokenVariableNames: 'authored' }).generate([
       css.raw({ borderInlineColor: 'border', borderBlockColor: 'border-strong', textDecorationColor: 'accent' }),
     ])
-    expect(sheet).toMatch(/border-inline-color:var\(--mao-color-border\)/u)
-    expect(sheet).toMatch(/border-block-color:var\(--mao-color-border-strong\)/u)
-    expect(sheet).toMatch(/text-decoration-color:var\(--mao-color-accent\)/u)
+    expect(sheet).toMatch(/border-inline-color:var\(--notre-color-border\)/u)
+    expect(sheet).toMatch(/border-block-color:var\(--notre-color-border-strong\)/u)
+    expect(sheet).toMatch(/text-decoration-color:var\(--notre-color-accent\)/u)
   })
 
   // Lead decision 2026-12-06 (councils: "scale 0.98 is invisible"): a press shifts the control's fill, as Linear's,
@@ -221,7 +221,7 @@ describe('@maocode/design preset', () => {
     const sheet = createStylesheet(maocodePreset, { tokenVariableNames: 'authored' }).generate([css.raw({ color: 'fg' })])
     const pressRules = [...sheet.matchAll(/([^{}]*:active[^{}]*)\{([^}]*)\}/gu)].map(match => ({ selector: match[1] ?? '', body: match[2] ?? '' }))
     const buttonPress = pressRules.find(rule => rule.selector.includes('button'))
-    expect(buttonPress?.body).toMatch(/background-image:linear-gradient\(var\(--mao-color-bg-active\), var\(--mao-color-bg-active\)\)/u)
+    expect(buttonPress?.body).toMatch(/background-image:linear-gradient\(var\(--notre-color-bg-active\), var\(--notre-color-bg-active\)\)/u)
     // Strong enough to read on a phone, where the press is the only feedback (visual council: one wash read 3/10).
     expect(buttonPress?.body.match(/linear-gradient/gu)?.length).toBe(2)
     expect(pressRules.filter(rule => rule.body.includes('scale('))).toEqual([])

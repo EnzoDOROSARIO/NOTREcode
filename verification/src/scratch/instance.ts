@@ -196,7 +196,7 @@ const passedEnvironment = Effect.fn('scratch pass env')(function* (options: {
   return passed
 })
 
-/** `error: …` and `hint: …`, the two lines a refused `mao` command prints on stderr. */
+/** `error: …` and `hint: …`, the two lines a refused `notre` command prints on stderr. */
 const refusalLine = (output: string, label: string) =>
   output
     .split('\n')
@@ -204,7 +204,7 @@ const refusalLine = (output: string, label: string) =>
     ?.slice(label.length + 2)
 
 /**
- * `up --config key=value` (repeatable): each setting goes through `mao config set` on the scratch home before the
+ * `up --config key=value` (repeatable): each setting goes through `notre config set` on the scratch home before the
  * server boots, so it is decoded by that setting's own Schema (a digit-only id stays text, a port becomes a number) and a
  * plugin configured at boot starts with it. The first unknown key or invalid value is refused by key. No value is ever
  * printed, since a value may be a secret reference: a refusal masks it.
@@ -238,13 +238,13 @@ const seedConfig = Effect.fn('scratch seed config')(function* (options: {
         })
         return { exitCode: Number(exitCode), stderr }
       }),
-    ).pipe(Effect.mapError(platformError(`--config ${key}: could not run \`mao config set\``, 'Run `pnpm install`, then retry `up`.')))
+    ).pipe(Effect.mapError(platformError(`--config ${key}: could not run \`notre config set\``, 'Run `pnpm install`, then retry `up`.')))
     if (result.exitCode !== 0) {
       const masked = (text: string) => (value === '' ? text : text.replaceAll(value, '<value>'))
-      const reason = refusalLine(result.stderr, 'error') ?? `mao config set exited ${result.exitCode}`
+      const reason = refusalLine(result.stderr, 'error') ?? `notre config set exited ${result.exitCode}`
       return yield* fail(
         `--config ${key} was refused: ${masked(reason)}`,
-        masked(refusalLine(result.stderr, 'hint') ?? `Check it with \`mao config search ${key}\`, then retry \`up\`.`),
+        masked(refusalLine(result.stderr, 'hint') ?? `Check it with \`notre config search ${key}\`, then retry \`up\`.`),
       )
     }
     settings.push(key)
@@ -271,7 +271,7 @@ const ledgerHome = Effect.gen(function* () {
 
 /**
  * Records the scratch home in the installation's ownership ledger, under the pid of this verifier: an instance nobody
- * took down (a crashed run, a killed shell) then shows up in `mao leftovers` as an owned scratch directory carrying its
+ * took down (a crashed run, a killed shell) then shows up in `notre leftovers` as an owned scratch directory carrying its
  * marker, instead of sitting in the temporary folder unnoticed. Removal deletes the folder only while that marker still
  * names the record. Only a caller with no installation at all (`NOTRECODE_HOME` and `HOME` both unset) has nowhere to
  * record; a home that exists but cannot be written is a failure the start rolls back, never a logged line.
@@ -347,7 +347,7 @@ const up = Effect.fn('scratch up')(function* (options: {
   readonly turns: string | undefined
   /** `--pass-env NAME[,NAME…]`: variables (or `secret:ALIAS`) from this shell the server also gets, never printed. */
   readonly passEnv?: string | undefined
-  /** `--config key=value`, repeatable: settings written into the scratch home through `mao config set` before boot. */
+  /** `--config key=value`, repeatable: settings written into the scratch home through `notre config set` before boot. */
   readonly config?: ReadonlyArray<string> | undefined
   /** `--owner <pid>`: the process the instance belongs to; defaults to the nearest caller that is not a `sh -c` wrapper. */
   readonly owner?: number | undefined

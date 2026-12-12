@@ -54,7 +54,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
         key: 'empty',
         label: 'No starter task yet',
         // The two reasons an empty read has, each with the command that changes it: the row is never a dead end.
-        detail: project === null ? 'no project → `mao setup` picks one' : `could not read ${unreadable} → \`mao doctor\` says why`,
+        detail: project === null ? 'no project → `notre setup` picks one' : `could not read ${unreadable} → \`notre doctor\` says why`,
         data: {},
       },
     ]

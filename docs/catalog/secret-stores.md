@@ -9,15 +9,15 @@ says which store a new key lands in.
 
 ## Use cases
 
-1. **A provider asked for a key and there is nowhere to paste it**: `mao secrets set --for anthropic` reads the value from
-   a prompt (or stdin) and answers the `secret:ANTHROPIC_API_KEY` reference to configure; `mao config set models... secret:ANTHROPIC_API_KEY`
+1. **A provider asked for a key and there is nowhere to paste it**: `notre secrets set --for anthropic` reads the value from
+   a prompt (or stdin) and answers the `secret:ANTHROPIC_API_KEY` reference to configure; `notre config set models... secret:ANTHROPIC_API_KEY`
    then works on every channel.
-2. **Nothing has the key**: resolving `secret:ALIAS` fails with the one next step, `mao secrets set ALIAS` or
-   `export NOTRECODE_SECRET_ALIAS`, and `mao secrets backends` says which stores are locked or missing and the command
+2. **Nothing has the key**: resolving `secret:ALIAS` fails with the one next step, `notre secrets set ALIAS` or
+   `export NOTRECODE_SECRET_ALIAS`, and `notre secrets backends` says which stores are locked or missing and the command
    that makes each usable.
-3. **Rotate or drop a stored key**: `mao secrets set --replace` overwrites an existing alias, `mao secrets remove <alias> --yes`
+3. **Rotate or drop a stored key**: `notre secrets set --replace` overwrites an existing alias, `notre secrets remove <alias> --yes`
    deletes it from the store that holds it, and both refuse to guess when a store cannot be read.
-4. **Check where keys would live before pasting one**: `mao doctor` has a `secrets` finding (ready store, plain file,
+4. **Check where keys would live before pasting one**: `notre doctor` has a `secrets` finding (ready store, plain file,
    locked keyring), and the settings page shows the same in the browser.
 
 ## Key settings

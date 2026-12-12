@@ -10,10 +10,10 @@ exactly.
 
 ```sh
 pnpm install
-node apps/cli/src/main.ts                 # `mao` from source
+node apps/cli/src/main.ts                 # `notre` from source
 node apps/cli/src/main.ts serve           # server and web UI
 pnpm --filter @maocode/web run dev        # web UI with hot reload against a local server
-node apps/cli/build.ts                    # bundle (dist/mao.mjs) and Bun binaries
+node apps/cli/build.ts                    # bundle (dist/notre.mjs) and Bun binaries
 ```
 
 ## Layout
@@ -26,7 +26,7 @@ node apps/cli/build.ts                    # bundle (dist/mao.mjs) and Bun binari
 | `packages/sdk`         | TypeScript SDK: `connectLocal()` in-process or `connect(url, { token })` remote   |
 | `packages/plugin-host` | Hot plugin directories with versioned history and revert                          |
 | `plugins/*`            | Every capability, from storage and threads to the agent loop and the web shell    |
-| `apps/cli`, `apps/web` | The `mao` CLI, the web UI (Effect UI) and `apps/tui`                              |
+| `apps/cli`, `apps/web` | The `notre` CLI, the web UI (Effect UI) and `apps/tui`                            |
 | `deploy/`              | Cloudflare Durable Object and VPS entries, the installer, the CI runner installer |
 | `acceptance/`          | One end-to-end test per first-milestone criterion                                 |
 | `verification/`        | Periodic checks, scratch instances and the evidence they record                   |
@@ -66,6 +66,6 @@ deregisters, and it must not run untrusted pull request code or sit on a network
 
 The release workflow publishes each `cli-v*` tag's binaries, `SHA256SUMS` and the installer to an R2 bucket
 (`cli/<version>/…`, `cli/install.sh`, `cli/latest.txt`) when the `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
-`R2_SECRET_ACCESS_KEY` and `R2_BUCKET` secrets and the `MAO_RELEASE_BASE_URL` variable are set; unset them and the next
-release skips the mirror. `mao assist` prints a one-liner from the same base (`assist.releaseBaseUrl`, or
+`R2_SECRET_ACCESS_KEY` and `R2_BUCKET` secrets and the `NOTRE_RELEASE_BASE_URL` variable are set; unset them and the next
+release skips the mirror. `notre assist` prints a one-liner from the same base (`assist.releaseBaseUrl`, or
 `--release-url` for one run).

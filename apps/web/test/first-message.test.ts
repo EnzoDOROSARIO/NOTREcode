@@ -9,7 +9,7 @@ import { webBuiltins } from '../src/server/profile.ts'
 
 /**
  * The dev app's own composition (the web profile) on an installation with no model account: the offline demo is a test
- * model and never loads here, so the first message a web thread sends refuses with the hint that names `mao setup`.
+ * model and never loads here, so the first message a web thread sends refuses with the hint that names `notre setup`.
  */
 describe('the web profile on a fresh install', () => {
   it.layer(NodeServices.layer)(it => {
@@ -35,7 +35,7 @@ describe('the web profile on a fresh install', () => {
               yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'hi' }] })
               const refused = yield* Effect.flip(kernel.invoke(agentRun, { threadId: thread.id, wait: true }))
               assert.strictEqual(refused._tag, 'AgentModelMissing')
-              assert.include('hint' in refused ? refused.hint : '', 'Run `mao setup` to connect a model')
+              assert.include('hint' in refused ? refused.hint : '', 'Run `notre setup` to connect a model')
               const messages = yield* kernel.invoke(messagesList, { thread: thread.id, limit: 50 })
               assert.isFalse(
                 messages.messages.some(message => message.author.kind === 'agent'),

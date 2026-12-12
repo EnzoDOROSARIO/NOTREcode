@@ -3,7 +3,7 @@ import { connect } from '@maocode/sdk'
 import { hmacHex, macLayer } from '@maocode/triggers'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { run, succeeded } from './support/processes.ts'
-import { buildCli, installation, jjEnvironment, jjRepository, json, maoOk, platform, serve } from './support/installation.ts'
+import { buildCli, installation, jjEnvironment, jjRepository, json, notreOk, platform, serve } from './support/installation.ts'
 
 const token = 'day-in-the-life-token'
 const hookSecret = 'day-in-the-life-hook'
@@ -20,7 +20,7 @@ const text = (value: Schema.Json | undefined, key: string) => {
 }
 
 /**
- * One user's day, through the real `mao` processes and the SDK, each step on the state the previous one left: a first run
+ * One user's day, through the real `notre` processes and the SDK, each step on the state the previous one left: a first run
  * on a fresh home, a trusted JJ project, a backlog item, a chat that edits a file in its own workspace and delegates to
  * a subagent, a review gate accepted with integration, a wake on a signed GitHub webhook, a budget alert, a checkpoint
  * rewind and a configuration export.
@@ -42,8 +42,8 @@ describe('day in the life', () => {
         const where = yield* installation({ project })
         const script = path.join(where.root, 'turns.json')
         const env = { ...jjEnvironment, HOME: userHome, NOTRECODE_SCRIPTED_MODEL: script, NOTRECODE_SECRET_ME: token, NOTRECODE_SECRET_GH: hookSecret }
-        const mao = (...args: ReadonlyArray<string>) => maoOk(cli, where, args, env)
-        const maoJson = (...args: ReadonlyArray<string>) => Effect.flatMap(mao('--json', ...args), ran => json(ran.stdout))
+        const notre = (...args: ReadonlyArray<string>) => notreOk(cli, where, args, env)
+        const notreJson = (...args: ReadonlyArray<string>) => Effect.flatMap(notre('--json', ...args), ran => json(ran.stdout))
 
         // Every model call of the day, routed per conversation (`match`): the coordinator's and the subagent's turns
         // interleave in whatever order their runs reach the model.
@@ -63,8 +63,8 @@ describe('day in the life', () => {
         )
         yield* where.writeConfig({
           server: {
-            // Two identities, the realistic setup: the SDK chats with a token for `me`, while every `mao` process (and
-            // so `mao inbox`) runs as the installation's own human (`local`). An installation budget's alert goes to both,
+            // Two identities, the realistic setup: the SDK chats with a token for `me`, while every `notre` process (and
+            // so `notre inbox`) runs as the installation's own human (`local`). An installation budget's alert goes to both,
             // so the CLI sees what a token participant spent.
             tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }],
             expose: ['@default', '@admin', 'agent.run', 'agent.events', 'agent.children'],
@@ -78,28 +78,28 @@ describe('day in the life', () => {
         })
 
         // 1. First run on a fresh home: the Claude Code login is adopted, the scripted model is the cheapest available.
-        const setup = yield* maoJson('setup', '--yes')
+        const setup = yield* notreJson('setup', '--yes')
         assert.isTrue(decodeRow(decodeRow(setup)['report'] ?? null)['complete'], JSON.stringify(setup))
-        const accounts = decodeRows(yield* maoJson('op', 'run', 'accounts.list', '{}'))
+        const accounts = decodeRows(yield* notreJson('op', 'run', 'accounts.list', '{}'))
         assert.strictEqual(text(accounts[0]?.['account'], 'profileDir'), path.join(userHome, '.claude'))
-        assert.include((yield* mao('config', 'get', 'agent-loop.defaultModel')).stdout, 'scripted/default')
-        yield* mao('config', 'set', 'approvals.mode', 'auto-edit')
+        assert.include((yield* notre('config', 'get', 'agent-loop.defaultModel')).stdout, 'scripted/default')
+        yield* notre('config', 'set', 'approvals.mode', 'auto-edit')
 
         // 2. Trust the JJ project: its .notrecode/config.json turns the backlog on, and loads only once trusted.
         yield* where.writeText(path.join(project, '.notrecode', 'config.json'), JSON.stringify({ plugins: { builtin: { backlog: { enabled: true } } } }))
-        assert.include((yield* mao('trust', 'status')).stdout, 'untrusted')
-        yield* mao('trust', '--yes')
-        assert.include((yield* mao('trust', 'status')).stdout, 'trusted')
+        assert.include((yield* notre('trust', 'status')).stdout, 'untrusted')
+        yield* notre('trust', '--yes')
+        assert.include((yield* notre('trust', 'status')).stdout, 'trusted')
 
         // 3. A backlog item, when the backlog plugin ships in this tree.
         const backlogShipped = yield* fs.exists(path.join(where.root, '..', '..', '..', 'plugins', 'backlog'))
         if (backlogShipped) {
-          const item = yield* maoJson('op', 'run', 'backlog.create', JSON.stringify({ title: 'Say goodbye in notes.txt' }))
-          const items = JSON.stringify(yield* maoJson('op', 'run', 'backlog.list', '{}'))
+          const item = yield* notreJson('op', 'run', 'backlog.create', JSON.stringify({ title: 'Say goodbye in notes.txt' }))
+          const items = JSON.stringify(yield* notreJson('op', 'run', 'backlog.list', '{}'))
           assert.include(items, text(item, 'id'))
         }
 
-        // 4. `mao serve` hosts the day: triggers, delegation wakes and webhooks run there; the SDK talks to it.
+        // 4. `notre serve` hosts the day: triggers, delegation wakes and webhooks run there; the SDK talks to it.
         const served = yield* serve(cli, where, env)
         const client = yield* Effect.promise(() => connect(served.wsUrl, { token }))
         yield* Effect.addFinalizer(() => Effect.promise(() => client.close()))
@@ -109,7 +109,7 @@ describe('day in the life', () => {
         assert.strictEqual(first.state, 'completed', JSON.stringify(first))
         assert.include(first.text, 'Asked a helper for the haiku.')
         const thread = first.threadId
-        const workspaces = decodeRows(yield* maoJson('workspaces', 'list'))
+        const workspaces = decodeRows(yield* notreJson('workspaces', 'list'))
         const workspace = text(
           workspaces.find(entry => entry['thread'] === thread),
           'path',
@@ -124,21 +124,21 @@ describe('day in the life', () => {
         assert.include(JSON.stringify(children), 'Goodbye replaces hello')
 
         // 7. A review gate on this thread: the next turn ends in review; accept with integration lands it on main.
-        yield* mao('config', 'set', 'reviews.mode', 'human', '--thread', thread)
+        yield* notre('config', 'set', 'reviews.mode', 'human', '--thread', thread)
         const wrapped = yield* Effect.promise(() => client.chat(thread, 'Wrap up'))
         assert.notStrictEqual(wrapped.state, 'completed', 'the gated turn waits for its review')
-        const reviews = decodeRows(yield* maoJson('review', 'list', '--thread', thread))
+        const reviews = decodeRows(yield* notreJson('review', 'list', '--thread', thread))
         const review = text(reviews[0], 'id')
-        const accepted = yield* maoJson('review', 'accept', review, '--integrate')
+        const accepted = yield* notreJson('review', 'accept', review, '--integrate')
         assert.include(JSON.stringify(accepted), 'accepted')
         const onMain = yield* Effect.flatMap(run('jj', ['file', 'show', '-r', 'main', 'notes.txt'], { cwd: project, env: jjEnvironment }), ran =>
           succeeded(ran, 'jj file show'),
         )
         assert.strictEqual(onMain.stdout, 'goodbye\n', 'integration moved main to the reviewed work')
-        yield* mao('config', 'unset', 'reviews.mode', '--thread', thread)
+        yield* notre('config', 'unset', 'reviews.mode', '--thread', thread)
 
-        // 8. Wake on a pull-request event: a GitHub webhook, signed with the trigger's secret, posted to `mao serve`.
-        const wake = yield* maoJson(
+        // 8. Wake on a pull-request event: a GitHub webhook, signed with the trigger's secret, posted to `notre serve`.
+        const wake = yield* notreJson(
           'wake',
           thread,
           'on',
@@ -170,23 +170,23 @@ describe('day in the life', () => {
         assert.isTrue(yield* waitForAgentText(client, thread, 'The pull request was merged'))
 
         // 9. The budget alert: seven model calls of twelve crossed the 50 % alert once, into the inbox.
-        const inbox = JSON.stringify(yield* maoJson('inbox', '--all'))
+        const inbox = JSON.stringify(yield* notreJson('inbox', '--all'))
         assert.include(inbox, 'model-calls')
 
         // 10. Rewind the workspace files to the checkpoint taken before the first turn.
-        const checkpoints = decodeRows(yield* maoJson('checkpoints', 'list', thread))
+        const checkpoints = decodeRows(yield* notreJson('checkpoints', 'list', thread))
         const oldest = text(checkpoints.at(-1), 'id')
-        yield* mao('checkpoints', 'rewind', oldest, '--files', '--yes')
+        yield* notre('checkpoints', 'rewind', oldest, '--files', '--yes')
         assert.strictEqual(yield* fs.readFileString(path.join(workspace, 'notes.txt')), 'hello\n', 'the rewind restored the file')
 
         // 11. Export the configuration: what differs from the defaults, secrets by reference only.
-        const exported = JSON.stringify(yield* maoJson('config', 'export'))
+        const exported = JSON.stringify(yield* notreJson('config', 'export'))
         assert.include(exported, 'auto-edit')
         assert.include(exported, 'model-calls')
         assert.include(exported, 'secret:ME')
         assert.notInclude(exported, token)
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    // Bundling (~1.5 s), `mao serve`, ~25 CLI processes, seven scripted model calls, two JJ workspace operations.
+    // Bundling (~1.5 s), `notre serve`, ~25 CLI processes, seven scripted model calls, two JJ workspace operations.
     120_000,
   )
 })

@@ -171,7 +171,7 @@ describe('integration queue (reviewed source pin)', () => {
         assert.include(stale?.note ?? '', 'expected source', 'the parked entry says its reviewed source moved')
         assert.include(
           stale?.note ?? '',
-          `mao integrations enqueue ${prepared.stale.id} --expected-source-commit`,
+          `notre integrations enqueue ${prepared.stale.id} --expected-source-commit`,
           'and names the command that pins the new one',
         )
         assert.deepStrictEqual(gates.gates(), [{ batch: 1, depth: 0 }], 'the gate saw the clean unit only: a stale member is never gated')
@@ -244,7 +244,7 @@ describe('integration queue (reviewed source pin)', () => {
         assert.isTrue(Schema.is(IntegrationSourcePinConflict)(refusal), 'it is refused as a source pin conflict, not silently replaced')
         assert.include(
           Schema.is(IntegrationSourcePinConflict)(refusal) ? refusal.hint : '',
-          'mao integrations list',
+          'notre integrations list',
           'the refusal says how to see the entry it collided with',
         )
       }).pipe(Effect.provide(platform)),
@@ -317,7 +317,7 @@ describe('integration queue (reviewed source pin)', () => {
         const entry = entryOf(settled, thread.id)
         assert.strictEqual(entry?.status, 'refused', `a target only the local fallback could land is refused under remote.push: ${entry?.note ?? ''}`)
         assert.include(entry?.note ?? '', 'remote.push', 'the refusal names the setting that made the local fallback unacceptable')
-        assert.include(entry?.note ?? '', `mao workspaces integrate ${thread.id}`, 'and the command that lands it once a person publishes it')
+        assert.include(entry?.note ?? '', `notre workspaces integrate ${thread.id}`, 'and the command that lands it once a person publishes it')
         assert.deepStrictEqual(gates.gates(), [], 'no gate ran for a landing that cannot be published')
         assert.strictEqual(yield* git(['rev-parse', 'main'], root), localBefore, 'the local branch did not move')
         assert.deepStrictEqual(yield* remoteRefs(remote, root), refsBefore, 'and neither did any ref of the remote')

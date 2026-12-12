@@ -4,7 +4,7 @@
     {
       "id": "roster",
       "title": "A team is a signed roster of installations on one repository",
-      "summary": "There is no central server: the installation that creates a team owns a roster signed with its Ed25519 key, and `repoKey` folds every remote spelling of one repository into the key teammates share. Try `mao ops run team.create '{\"project\":\"<folder>\"}'`, open the Team panel, or `/team` in the TUI.",
+      "summary": "There is no central server: the installation that creates a team owns a roster signed with its Ed25519 key, and `repoKey` folds every remote spelling of one repository into the key teammates share. Try `notre ops run team.create '{\"project\":\"<folder>\"}'`, open the Team panel, or `/team` in the TUI.",
       "surfaces": ["web", "tui", "agent", "server"],
       "operations": ["team.create", "team.list", "team.join", "team.leave", "team.peer.roster"],
       "evidence": {
@@ -182,7 +182,7 @@
     {
       "id": "trailers",
       "title": "Find the thread behind a commit",
-      "summary": "A snapshot or an integrate stamps one `Maocode-Thread` trailer on the commit, and `team.resolve` reads it back to the local thread or to a maocode link; `mao thread-of <commit>` does the same. `team.commitTrailers` can be switched off per installation, project or thread, and `NOTRECODE_NO_TRAILERS=1` turns it off for one shell.",
+      "summary": "A snapshot or an integrate stamps one `Maocode-Thread` trailer on the commit, and `team.resolve` reads it back to the local thread or to a maocode link; `notre thread-of <commit>` does the same. `team.commitTrailers` can be switched off per installation, project or thread, and `NOTRECODE_NO_TRAILERS=1` turns it off for one shell.",
       "surfaces": ["agent"],
       "operations": ["team.resolve"],
       "proof": [
@@ -204,7 +204,7 @@
         {
           "kind": "unit",
           "file": "plugins/team/test/settings.test.ts",
-          "test": "lists team.commitTrailers in mao config and Settings, switchable per installation, project and thread"
+          "test": "lists team.commitTrailers in notre config and Settings, switchable per installation, project and thread"
         }
       ]
     },

@@ -33,7 +33,7 @@ References studied first (replicate-best), then built as `plugins/ui-kit`.
 | Search                     | Panda, shadcn          | none                                      | Copy: one filter over component words and token name, variable, value                  |
 | Example = preview + code   | shadcn                 | gallery: previews only                    | Copy: each example a card, Code toggle, Copy                                           |
 | Usage + props              | shadcn                 | none                                      | Copy: usage block with Copy, props table when declared                                 |
-| Scheme / theme switch      | Ladle, Radix           | page-wide only                            | Adapt: repaint the preview with the theme's `--mao-*` values, page untouched           |
+| Scheme / theme switch      | Ladle, Radix           | page-wide only                            | Adapt: repaint the preview with the theme's `--notre-*` values, page untouched         |
 | Width                      | Ladle (none), Histoire | none                                      | Adapt: Fill / 390 px; phone media rules stay the browser's device mode (Ladle)         |
 | Actions log                | Ladle                  | gallery: a `pressed N` counter            | Copy: the last six actions at the foot                                                 |
 | Swatch per condition       | Panda                  | none                                      | Copy: light and dark side by side with a corner tag                                    |

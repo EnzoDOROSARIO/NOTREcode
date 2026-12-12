@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type CliResult, runCliIn, scratch, type Scratch } from './harness.ts'
-import { mao, parityRecorder, remoteParity } from './parity.ts'
+import { notre, parityRecorder, remoteParity } from './parity.ts'
 import { writeRecording } from './scrub.ts'
 
 /**
@@ -82,7 +82,7 @@ const maskedCheck = (options: {
       [
         // The shown line names the command the baseline recorded: `--remote-url <url>` is how the call left, not what it did,
         // and `--yes` is the generated command's confirmation (a hand-written one asked, so it never printed it).
-        `$ mao ${options.args
+        `$ notre ${options.args
           .filter(arg => arg !== '--yes')
           .map(arg => (/\s/u.test(arg) ? `'${arg}'` : arg))
           .join(' ')}`,
@@ -123,17 +123,17 @@ describe('batch B2 commands print their recorded baseline', () => {
         const parity = yield* parityRecorder(dirs, env)
         const check = parity.check
         // `processes start` leaves this home's supervisor behind: stop it before the temporary home goes away.
-        yield* Effect.addFinalizer(() => Effect.ignore(mao(dirs, ['ops', 'run', 'processes.shutdown', '{"confirm":true}'])))
+        yield* Effect.addFinalizer(() => Effect.ignore(notre(dirs, ['ops', 'run', 'processes.shutdown', '{"confirm":true}'])))
 
         const created = yield* check('b2-threads-new', ['threads', 'new', 'parity thread'])
         const thread = created.stdout.split('\n')[0] ?? ''
-        yield* mao(dirs, ['threads', 'send', thread, 'hello parity'], env)
+        yield* notre(dirs, ['threads', 'send', thread, 'hello parity'], env)
         yield* check('b2-threads-messages', ['threads', 'messages', thread])
         yield* check('b2-threads-messages-missing', ['threads', 'messages', 'no-such-thread'])
         // Federation is off in a fresh home: the hand-written command refuses before calling anything.
         yield* check('b2-threads-remote-list', ['threads', 'remote', 'list'])
 
-        const bare = (yield* mao(dirs, ['threads', 'new', 'workspace thread'], env)).stdout.split('\n')[0] ?? ''
+        const bare = (yield* notre(dirs, ['threads', 'new', 'workspace thread'], env)).stdout.split('\n')[0] ?? ''
         yield* check('b2-workspaces-create', ['workspaces', 'create', bare])
         yield* check('b2-workspaces-create-exists', ['workspaces', 'create', bare])
         yield* check('b2-workspaces-recipe', ['workspaces', 'recipe'])
@@ -147,7 +147,7 @@ describe('batch B2 commands print their recorded baseline', () => {
 
         // A scripted turn writing inside its own workspace: the revisions `workspaces integrate` lands and the checkpoint
         // `checkpoints rewind` returns to.
-        const turn = Schema.decodeUnknownSync(Created)((yield* mao(dirs, ['chat', 'new', 'write a file', '--workspace', '--yes', '--json'], env)).stdout)
+        const turn = Schema.decodeUnknownSync(Created)((yield* notre(dirs, ['chat', 'new', 'write a file', '--workspace', '--yes', '--json'], env)).stdout)
         yield* maskedCheck({
           dirs,
           name: 'b2-workspaces-integrate',
@@ -155,7 +155,7 @@ describe('batch B2 commands print their recorded baseline', () => {
           env,
         })
         yield* check('b2-workspaces-integrate-again', ['workspaces', 'integrate', turn.threadId])
-        const checkpoints = Schema.decodeUnknownSync(CheckpointList)((yield* mao(dirs, ['checkpoints', 'list', turn.threadId, '--json'], env)).stdout)
+        const checkpoints = Schema.decodeUnknownSync(CheckpointList)((yield* notre(dirs, ['checkpoints', 'list', turn.threadId, '--json'], env)).stdout)
         yield* check('b2-checkpoints-rewind', ['checkpoints', 'rewind', checkpoints[0]?.id ?? '<none>', '--yes'])
 
         yield* maskedCheck({ dirs, name: 'b2-processes-start', args: ['processes', 'start', 'parity', 'sleep 30'], env })
@@ -195,7 +195,7 @@ describe('batch B2 commands print the same text locally and over --remote-url', 
           env,
         })
         const check = parity.check
-        yield* Effect.addFinalizer(() => Effect.ignore(mao(dirs, ['ops', 'run', 'processes.shutdown', '{"confirm":true}'], env)))
+        yield* Effect.addFinalizer(() => Effect.ignore(notre(dirs, ['ops', 'run', 'processes.shutdown', '{"confirm":true}'], env)))
 
         // A remote thread filed under the server's own project says which one it used (QA remote #3): a line the local
         // run, which files under the directory it runs in, has no reason to print, so it is the one stated difference.
@@ -206,24 +206,24 @@ describe('batch B2 commands print the same text locally and over --remote-url', 
         yield* check('b2-threads-remote-list', ['threads', 'remote', 'list'])
 
         // A workspace already there: creating it again refuses identically both ways, and the read-only commands answer
-        // from the same state (`mao workspaces create` itself lands its workspace once, so its success is compared below).
-        yield* mao(dirs, ['workspaces', 'create', thread], env)
+        // from the same state (`notre workspaces create` itself lands its workspace once, so its success is compared below).
+        yield* notre(dirs, ['workspaces', 'create', thread], env)
         yield* check('b2-workspaces-create-exists', ['workspaces', 'create', thread])
         yield* check('b2-workspaces-recipe', ['workspaces', 'recipe'])
         yield* check('b2-workspaces-recipe-thread', ['workspaces', 'recipe', thread])
         yield* check('b2-workspaces-integrate-none', ['workspaces', 'integrate', thread])
-        yield* mao(dirs, ['workspaces', 'remove', thread, '--yes'], env)
+        yield* notre(dirs, ['workspaces', 'remove', thread, '--yes'], env)
         yield* check('b2-workspaces-remove-missing', ['workspaces', 'remove', thread, '--yes'])
         // The two mutations: local and remote cannot both run one creation/removal (the first changes what the second
         // sees), so each remote run prints the transcript the hand-written command recorded above.
-        const fresh = (yield* mao(dirs, ['threads', 'new', 'remote workspace thread'], env)).stdout.split('\n')[0] ?? ''
+        const fresh = (yield* notre(dirs, ['threads', 'new', 'remote workspace thread'], env)).stdout.split('\n')[0] ?? ''
         yield* maskedCheck({ dirs, name: 'b2-workspaces-create', args: ['workspaces', 'create', fresh], env, remoteUrl: parity.url })
 
         // A scripted turn writing inside its own workspace: the revisions `workspaces integrate` lands and the checkpoint
         // `checkpoints rewind` returns to.
-        const turn = Schema.decodeUnknownSync(Created)((yield* mao(dirs, ['chat', 'new', 'write a file', '--workspace', '--yes', '--json'], env)).stdout)
+        const turn = Schema.decodeUnknownSync(Created)((yield* notre(dirs, ['chat', 'new', 'write a file', '--workspace', '--yes', '--json'], env)).stdout)
         yield* maskedCheck({ dirs, name: 'b2-workspaces-integrate', args: ['workspaces', 'integrate', turn.threadId], env, remoteUrl: parity.url })
-        const checkpoints = Schema.decodeUnknownSync(CheckpointList)((yield* mao(dirs, ['checkpoints', 'list', turn.threadId, '--json'], env)).stdout)
+        const checkpoints = Schema.decodeUnknownSync(CheckpointList)((yield* notre(dirs, ['checkpoints', 'list', turn.threadId, '--json'], env)).stdout)
         yield* maskedCheck({
           dirs,
           name: 'b2-checkpoints-rewind',
@@ -247,7 +247,7 @@ describe('batch B2 commands print the same text locally and over --remote-url', 
 
         assert.deepStrictEqual(parity.mismatches, [])
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // One `mao serve`, a scripted turn and two boots per case (local and `--remote-url`): over 2 s at load 30.
+    // One `notre serve`, a scripted turn and two boots per case (local and `--remote-url`): over 2 s at load 30.
     120_000,
   )
 })

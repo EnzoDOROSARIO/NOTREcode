@@ -16,7 +16,7 @@ const staticImports = (text: string): ReadonlyArray<string> =>
 
 /**
  * The REPL's `--resume` picker (`thread-picker.ts`) is a screen, not part of a plain boot: importing it statically put
- * its module in every `mao` REPL start, for a picker only `-r` with no id opens. The graph below is the static imports of
+ * its module in every `notre` REPL start, for a picker only `-r` with no id opens. The graph below is the static imports of
  * `repl-loop.ts`, walked to the leaves, so a module that reaches the picker statically — however deep — is caught.
  */
 describe('the REPL’s module graph', () => {

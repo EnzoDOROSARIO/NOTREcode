@@ -7,7 +7,7 @@ const root = new URL('../../../', import.meta.url)
 
 /**
  * From a source checkout Node strips TypeScript (amaro, wasm) and compiles every module on every run, which is most of
- * what a `mao` start spends there: 678 ms of strip in a `threads list`, 1 180 ms in a `mao tui`. Node's module compile
+ * what a `notre` start spends there: 678 ms of strip in a `threads list`, 1 180 ms in a `notre tui`. Node's module compile
  * cache keeps the compiled bytes on disk keyed by each file's content hash, so it drops the strip and most of the compile
  * and an edited file recompiles.
  *
@@ -41,7 +41,7 @@ describe('a run’s compile cache', () => {
               fs.writeFileString(
                 path.join(scratch, name),
                 [
-                  ...(build === undefined ? [] : [`globalThis.MAO_BUILD_ID = '${build}'`]),
+                  ...(build === undefined ? [] : [`globalThis.NOTRE_BUILD_ID = '${build}'`]),
                   'delete process.env.NODE_COMPILE_CACHE',
                   'delete process.env.NODE_DISABLE_COMPILE_CACHE',
                   'process.argv.splice(1, 1)',
@@ -67,7 +67,7 @@ describe('a run’s compile cache', () => {
           const cache = path.join(home, 'cache', 'node-compile', 'source')
           const help = yield* run(source, ['--help'], home)
           assert.strictEqual(help.exitCode, 0, help.stderr)
-          assert.include(help.stdout, 'mao help <group>', 'the run answered its help, so it loaded the CLI’s modules')
+          assert.include(help.stdout, 'notre help <group>', 'the run answered its help, so it loaded the CLI’s modules')
           assert.isTrue(yield* fs.exists(cache), `a source run wrote no compile cache at ${cache}`)
           // Node stores one directory per runtime and ABI under the configured one, with the cache files inside it: a
           // directory with no entry under it would cache nothing.
@@ -79,7 +79,7 @@ describe('a run’s compile cache', () => {
           // 2. The boot trace names the directory the run enabled, so a startup number says which cache it read.
           const traced = yield* run(source, ['--help'], home, { NOTRECODE_BOOT_TRACE: '1' })
           assert.strictEqual(traced.exitCode, 0, traced.stderr)
-          assert.include(traced.stderr, 'mao boot phases', 'the trace still prints its own table')
+          assert.include(traced.stderr, 'notre boot phases', 'the trace still prints its own table')
           const rows = traced.stderr.split('\n').filter(line => line.includes('compile cache'))
           assert.lengthOf(rows, 1, `the boot trace has no single compile cache row: ${JSON.stringify(rows)}`)
           assert.include(rows[0] ?? '', cache, `the compile cache row does not name ${cache}: ${rows[0]}`)
@@ -92,8 +92,8 @@ describe('a run’s compile cache', () => {
           const builtCache = path.join(stampedHome, 'cache', 'node-compile', 'compile-cache-test')
           const built = yield* run(stamped, ['--help'], stampedHome, { NOTRECODE_BOOT_TRACE: '1' })
           assert.strictEqual(built.exitCode, 0, built.stderr)
-          assert.include(built.stdout, 'mao help <group>', 'the stamped entry ran the entry')
-          assert.include(built.stderr, 'mao boot phases', 'the stamped run still traces its boot')
+          assert.include(built.stdout, 'notre help <group>', 'the stamped entry ran the entry')
+          assert.include(built.stderr, 'notre boot phases', 'the stamped run still traces its boot')
           assert.isTrue(yield* fs.exists(builtCache), `a stamped build wrote no compile cache at ${builtCache}`)
           const builtRows = built.stderr.split('\n').filter(line => line.includes('compile cache'))
           assert.lengthOf(builtRows, 1, `the boot trace has no single compile cache row: ${JSON.stringify(builtRows)}`)

@@ -1,7 +1,7 @@
 // Builds the distributable CLI: the web UI (`apps/web/src/build.ts`) embedded in the bundle, then one minified rolldown
 // bundle for Node, then (when bun is on PATH) the Bun bytecode binary, the default install artifact
-// (`dist/mao-bun-bytecode`, installed as `mao`). `--plain-binary` also builds `dist/mao-bun`.
-// `--targets <a,b>` builds the GitHub Release set instead: `dist/mao-<os>-<arch>` per target plus `dist/SHA256SUMS`.
+// (`dist/notre-bun-bytecode`, installed as `notre`). `--plain-binary` also builds `dist/notre-bun`.
+// `--targets <a,b>` builds the GitHub Release set instead: `dist/notre-<os>-<arch>` per target plus `dist/SHA256SUMS`.
 // `--no-web` skips the UI: the bundle then serves `apps/web/dist` from disk, or answers 503 when a checkout has none.
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
@@ -57,7 +57,7 @@ const buildCli = Effect.fn('cli build')(function* () {
   // `--out-dir <dir>` builds elsewhere, so a test can own its bundle while another build rewrites `dist/`.
   const outDirFlag = argv.indexOf('--out-dir')
   const dist = outDirFlag === -1 ? path.join(root, 'dist') : path.resolve(argv[outDirFlag + 1] ?? 'dist')
-  // Everything is written beside `dist` and published at the end, so a `mao serve` running the previous bundle keeps
+  // Everything is written beside `dist` and published at the end, so a `notre serve` running the previous bundle keeps
   // finding its chunks while this build runs and after it (`dist-swap.ts`).
   const stage = `${dist}.next`
   const binaries = !argv.includes('--no-binaries')
@@ -83,7 +83,7 @@ const buildCli = Effect.fn('cli build')(function* () {
   yield* fs.makeDirectory(stage, { recursive: true })
 
   // The UI ships inside every artifact, so a binary answers `GET /` with no checkout beside it. Building it here, not in a
-  // CI step, keeps `node apps/cli/build.ts` the one command that produces an installable `mao`.
+  // CI step, keeps `node apps/cli/build.ts` the one command that produces an installable `notre`.
   const webAssets = web
     ? yield* prepareWebAssets({ root: repo }).pipe(Effect.mapError(error => new BuildFailed({ message: error.message, hint: error.hint })))
     : undefined
@@ -94,8 +94,8 @@ const buildCli = Effect.fn('cli build')(function* () {
   const uiAssets = yield* readUiFolders({ root: repo }).pipe(Effect.mapError(error => new BuildFailed({ message: error.message, hint: error.hint })))
   if (uiAssets.count > 0) yield* Console.log(`plugin ui\t${uiAssets.count} files\t${(uiAssets.bytes / 1024).toFixed(0)} KiB`)
 
-  // The commit this bundle is built from, read before the bundle so `mao --version` can name it: a bug report that says
-  // `mao 0.0.1 (source 2721c4a4)` names the build, and `.source-commit` below lets a launcher compare files instead of
+  // The commit this bundle is built from, read before the bundle so `notre --version` can name it: a bug report that says
+  // `notre 0.0.1 (source 2721c4a4)` names the build, and `.source-commit` below lets a launcher compare files instead of
   // walking thousands. A tarball export has no Git metadata, and both then fall back to the bare version.
   const sourceCommit = yield* spawner.string(ChildProcess.make('git', ['rev-parse', 'HEAD'], { cwd: repo })).pipe(
     Effect.map(text => text.trim()),
@@ -113,9 +113,9 @@ const buildCli = Effect.fn('cli build')(function* () {
   // The literals the bundle is built with: its slot id, and the commit a bug report needs. A checkout with no Git
   // metadata defines `undefined`, which is exactly what a source run reads, so `--version` falls back to the bare version.
   const define = {
-    'globalThis.MAO_BUILD_ID': JSON.stringify(buildId),
-    'globalThis.MAO_SOURCE_COMMIT': Option.isSome(stamped) ? JSON.stringify(stamped.value) : 'undefined',
-    'globalThis.MAO_SOURCE_TIME': Option.isSome(sourceTime) && sourceTime.value !== '' ? JSON.stringify(sourceTime.value) : 'undefined',
+    'globalThis.NOTRE_BUILD_ID': JSON.stringify(buildId),
+    'globalThis.NOTRE_SOURCE_COMMIT': Option.isSome(stamped) ? JSON.stringify(stamped.value) : 'undefined',
+    'globalThis.NOTRE_SOURCE_TIME': Option.isSome(sourceTime) && sourceTime.value !== '' ? JSON.stringify(sourceTime.value) : 'undefined',
   }
 
   // Dynamic imports stay lazy only when they are real chunks; the entry is one file and each command keeps its own.
@@ -134,12 +134,12 @@ const buildCli = Effect.fn('cli build')(function* () {
         ...(uiAssets.count === 0 ? [] : [uiAssetsPlugin(uiAssets)]),
       ],
       logLevel: 'warn',
-      output: { dir: stage, entryFileNames: 'mao.mjs', format: 'esm', minify: cliMinify, codeSplitting: true, chunkFileNames: 'chunks/[name]-[hash].mjs' },
+      output: { dir: stage, entryFileNames: 'notre.mjs', format: 'esm', minify: cliMinify, codeSplitting: true, chunkFileNames: 'chunks/[name]-[hash].mjs' },
     }),
   )
 
-  const bundle = yield* fs.stat(path.join(stage, 'mao.mjs'))
-  yield* Console.log(`dist/mao.mjs\t${(Number(bundle.size) / 1024).toFixed(0)} KiB\tbuild ${buildId}`)
+  const bundle = yield* fs.stat(path.join(stage, 'notre.mjs'))
+  yield* Console.log(`dist/notre.mjs\t${(Number(bundle.size) / 1024).toFixed(0)} KiB\tbuild ${buildId}`)
 
   // The forge manifest (plans/work/composition.md chunk 4): the distribution this bundle was generated from, the lazy
   // graph it shipped and each command's chunk closure, read from rolldown's own output beside the bundle it describes.
@@ -192,7 +192,7 @@ const buildCli = Effect.fn('cli build')(function* () {
   yield* Console.log(`dist/isolation/\tisolate-runner.mjs, plugin-api.mjs\tisolated plugin child`)
 
   // The bundle is current while the checkout still points at the commit it was built from, so the build records that
-  // commit beside it: a launcher compares two files instead of walking thousands of them on every `mao` call.
+  // commit beside it: a launcher compares two files instead of walking thousands of them on every `notre` call.
   if (Option.isSome(stamped)) {
     yield* fs.writeFileString(path.join(stage, '.source-commit'), `${stamped.value}\n`)
     yield* Console.log(`dist/.source-commit\t${stamped.value.slice(0, 12)}\tsource commit`)
@@ -207,7 +207,7 @@ const buildCli = Effect.fn('cli build')(function* () {
   // `--compile-executable-path` is not used: Bun downloads the target's own runtime (one ~80 MiB fetch per new target), so
   // a release build needs the network; it does not need the target's OS, which is what lets one host build every asset.
   const crossCompile = (target: ReleaseTarget) => {
-    const name = `mao-${target}`
+    const name = `notre-${target}`
     const command = [
       'build',
       '--compile',
@@ -218,7 +218,7 @@ const buildCli = Effect.fn('cli build')(function* () {
       `--target=bun-${target}`,
       '--outfile',
       path.join(stage, name),
-      path.join(stage, 'mao.mjs'),
+      path.join(stage, 'notre.mjs'),
     ]
     return spawner.exitCode(ChildProcess.make('bun', command, { cwd: root, stdout: 'inherit', stderr: 'inherit' })).pipe(
       Effect.mapError(
@@ -251,7 +251,7 @@ const buildCli = Effect.fn('cli build')(function* () {
     yield* Effect.forEach(targets, crossCompile, { discard: true })
     // `shasum -a 256 -c SHA256SUMS` and `sha256sum -c SHA256SUMS` both accept this format from inside `dist/`; the names
     // are relative so one file verifies the set wherever it is unpacked, and sorted so a rebuild produces the same file.
-    const names = targets.map(target => `mao-${target}`).sort()
+    const names = targets.map(target => `notre-${target}`).sort()
     const lines = yield* Effect.forEach(names, name => Effect.map(sha256(name), hash => `${hash}  ${name}`))
     yield* fs.writeFileString(path.join(stage, 'SHA256SUMS'), `${lines.join('\n')}\n`)
     yield* Console.log(`dist/SHA256SUMS\t${names.length} file${names.length === 1 ? '' : 's'}\tverify with \`shasum -a 256 -c SHA256SUMS\` in ${dist}`)
@@ -261,14 +261,14 @@ const buildCli = Effect.fn('cli build')(function* () {
   // Release binary: `bun build --compile --bytecode --format=esm` clears the startup budgets the Node bundle cannot
   // (README "Build and packaging" has the numbers). `--format=esm`: the bytecode variant defaults to CJS, which rejects
   // the entry's top-level await. It compiles rolldown's output, not the sources: Bun 1.4.2 drops the binding of `export * from
-  // "ws"` in `@effect/platform-node-shared/NodeWS`, so `mao serve` died with `ReferenceError: ws is not defined`
+  // "ws"` in `@effect/platform-node-shared/NodeWS`, so `notre serve` died with `ReferenceError: ws is not defined`
   // (plans/upstream-issues.md row 4).
   const bun = (name: string, args: ReadonlyArray<string>) =>
     spawner
       .exitCode(
         ChildProcess.make(
           'bun',
-          ['build', '--compile', '--minify', ...bunExternals, ...args, '--outfile', path.join(stage, name), path.join(stage, 'mao.mjs')],
+          ['build', '--compile', '--minify', ...bunExternals, ...args, '--outfile', path.join(stage, name), path.join(stage, 'notre.mjs')],
           {
             cwd: root,
             stdout: 'inherit',
@@ -281,7 +281,7 @@ const buildCli = Effect.fn('cli build')(function* () {
         Effect.andThen(fs.stat(path.join(stage, name))),
         Effect.andThen(info => Console.log(`dist/${name}\t${(Number(info.size) / 1024 / 1024).toFixed(0)} MiB`)),
       )
-  yield* Effect.andThen(bun('mao-bun-bytecode', ['--bytecode', '--format=esm']), plainBinary ? bun('mao-bun', []) : Effect.void).pipe(
+  yield* Effect.andThen(bun('notre-bun-bytecode', ['--bytecode', '--format=esm']), plainBinary ? bun('notre-bun', []) : Effect.void).pipe(
     Effect.catch(() => Console.log('bun not available (nix run nixpkgs#bun -- node apps/cli/build.ts); skipped the compiled binary')),
   )
   yield* publishDist({ stage, dist })

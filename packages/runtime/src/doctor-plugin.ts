@@ -44,7 +44,7 @@ const defaultDiskWarnMegabytes = 1024
 const probeFalse = <A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A | boolean, never, R> =>
   self.pipe(
     Effect.tapCause(cause => (Cause.hasInterrupts(cause) ? Effect.void : Effect.logWarning('installation probe failed', cause))),
-    // An interrupt is the person stopping `mao doctor`, not a broken installation: it ends the run instead of reading as
+    // An interrupt is the person stopping `notre doctor`, not a broken installation: it ends the run instead of reading as
     // an unwritable home. Every other cause is logged above and answered as a failed probe.
     Effect.catchCause(cause => (Cause.hasInterrupts(cause) ? Effect.interrupt : Effect.succeed(false))),
   )
@@ -55,7 +55,7 @@ const probeFalse = <A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A | bo
  */
 const networkProbeHost = 'example.com'
 
-/** A lookup slower than this is what a person calls offline, and `mao doctor` answers even with no route out. */
+/** A lookup slower than this is what a person calls offline, and `notre doctor` answers even with no route out. */
 const networkProbeBudget = '4 seconds'
 
 /** What a failed encoded call carries: a kernel error keeps the operation's error inside its `error` field. */
@@ -137,7 +137,7 @@ const RequirementsView = Schema.Array(
   }),
 )
 
-/** `mao doctor`: the generated command, MCP tool, agent tool and web palette action of one exposed query. */
+/** `notre doctor`: the generated command, MCP tool, agent tool and web palette action of one exposed query. */
 const exposures = exposeTools({
   name: 'doctor',
   entries: [
@@ -145,7 +145,7 @@ const exposures = exposeTools({
       _tag: 'Tool',
       operation: installationDoctor.id,
       // A failing check is the command's answer, not a caller mistake: print the report, then exit 1 so a script that
-      // runs `mao doctor` fails with the installation instead of passing on it.
+      // runs `notre doctor` fails with the installation instead of passing on it.
       cli: { path: ['doctor'], verdict: { field: 'worst', fail: ['fail'] }, featured: true },
       render: {
         _tag: 'Text',
@@ -232,13 +232,13 @@ export const doctorPlugin = definePlugin({
       if (saved._tag === 'Failure') {
         const error = saved.failure
         const hint = Schema.is(InvalidConfig)(error)
-          ? `${error.hint} This process keeps the settings it booted with: fix the file before the next restart, then run \`mao doctor\` again.`
-          : 'Check that the home and project config files are readable, then run `mao doctor` again.'
+          ? `${error.hint} This process keeps the settings it booted with: fix the file before the next restart, then run \`notre doctor\` again.`
+          : 'Check that the home and project config files are readable, then run `notre doctor` again.'
         return fail('config', `the saved config would not boot: ${failureText(error)}`, hint)
       }
       const keys = runtime.pendingRestart.map(each => each.key)
       if (keys.length === 0) return ok('config', `every saved setting applies (${config.home} config decoded)`)
-      return warn('config', `${keys.length} saved setting(s) wait for a restart: ${keys.join(', ')}`, `Restart \`mao serve\` so ${keys.join(', ')} apply.`)
+      return warn('config', `${keys.length} saved setting(s) wait for a restart: ${keys.join(', ')}`, `Restart \`notre serve\` so ${keys.join(', ')} apply.`)
     })
 
     const pluginsCheck = Effect.fn('doctor plugins')(function* () {
@@ -256,7 +256,7 @@ export const doctorPlugin = definePlugin({
         return fail(
           'plugins',
           `the plugins could not be listed: ${listed.detail}`,
-          'Run `mao plugins list`; if that fails too, check the plugin manager store under the data directory (`mao config get dataDir`), then run `mao doctor` again.',
+          'Run `notre plugins list`; if that fails too, check the plugin manager store under the data directory (`notre config get dataDir`), then run `notre doctor` again.',
         )
       const unmet = listed.unmet
       if (unmet.length > 0) {
@@ -283,13 +283,13 @@ export const doctorPlugin = definePlugin({
         return fail(
           'plugins',
           `${versions(rejected.length)} failed to load; ${serving}`,
-          '`mao plugins history` names the file that failed: fix it and the next reload loads it, or drop the versions that never served with `mao plugins forget`.',
+          '`notre plugins history` names the file that failed: fix it and the next reload loads it, or drop the versions that never served with `notre plugins forget`.',
         )
       if (reverted.length > 0)
         return warn(
           'plugins',
           `${versions(reverted.length)} were reverted; ${serving}`,
-          '`mao plugins history`, then `mao plugins revert <id>` or fix the plugin.',
+          '`notre plugins history`, then `notre plugins revert <id>` or fix the plugin.',
         )
       return ok(
         'plugins',
@@ -305,7 +305,7 @@ export const doctorPlugin = definePlugin({
         .invoke(trustStatus, {})
         .pipe(Effect.catchTag('TrustError', error => Effect.succeed({ status: 'untrusted' as const, hint: error.hint })))
       if (report.status === 'trusted') return ok('trust', `${runtime.project} is trusted`)
-      return warn('trust', `${runtime.project} is ${report.status}, so its .notrecode/ does not load`, report.hint ?? '`mao trust` in the project directory.')
+      return warn('trust', `${runtime.project} is ${report.status}, so its .notrecode/ does not load`, report.hint ?? '`notre trust` in the project directory.')
     })
 
     const lkgCheck = Effect.fn('doctor lkg')(function* () {
@@ -315,7 +315,7 @@ export const doctorPlugin = definePlugin({
       return warn(
         'lkg',
         `no last known good build under ${path.dirname(current)}`,
-        '`mao lkg promote` stores this build as the last known good one; `mao lkg --help` lists the rest.',
+        '`notre lkg promote` stores this build as the last known good one; `notre lkg --help` lists the rest.',
       )
     })
 
@@ -334,7 +334,7 @@ export const doctorPlugin = definePlugin({
         return fail(
           'accounts',
           `the accounts could not be listed: ${listed.detail}`,
-          'Run `mao accounts list`; if that fails too, fix the ai-accounts store (`mao config get dataDir` shows the directory) or disable the plugin with `mao plugins disable ai-accounts`.',
+          'Run `notre accounts list`; if that fails too, fix the ai-accounts store (`notre config get dataDir` shows the directory) or disable the plugin with `notre plugins disable ai-accounts`.',
         )
       const signedOut = listed.accounts.filter(view => view.account.enabled && view.auth?.state === 'unauthenticated')
       const unknown = listed.accounts.filter(view => view.account.enabled && (view.auth == null || view.auth.state === 'unknown'))
@@ -354,10 +354,10 @@ export const doctorPlugin = definePlugin({
       const [firstSignedOut] = signedOut
       const hint =
         missing.length === 0 && firstSignedOut !== undefined
-          ? `mao accounts login ${firstSignedOut.account.id}`
+          ? `notre accounts login ${firstSignedOut.account.id}`
           : missing.length === 0 && unknown.length > 0
-            ? '`mao accounts status` shows the available sign-in details for an account.'
-            : '`mao accounts declare` creates the declared accounts it can (adopting an unused CLI login, or a private profile to sign in to) and names the ones only a person can add; `mao accounts list` shows what exists.'
+            ? '`notre accounts status` shows the available sign-in details for an account.'
+            : '`notre accounts declare` creates the declared accounts it can (adopting an unused CLI login, or a private profile to sign in to) and names the ones only a person can add; `notre accounts list` shows what exists.'
       return warn('accounts', parts.join('; '), hint)
     })
 
@@ -379,7 +379,7 @@ export const doctorPlugin = definePlugin({
         return warn(
           'clis',
           `the agent CLI versions could not be read: ${listed.detail}`,
-          'Run `mao harness versions` to see which CLI does not answer `--version`.',
+          'Run `notre harness versions` to see which CLI does not answer `--version`.',
         )
       const drifted = listed.rows.flatMap(row =>
         (row.tested === 'newer' || row.tested === 'older') && row.version !== undefined && row.testedAgainst !== undefined
@@ -392,7 +392,7 @@ export const doctorPlugin = definePlugin({
       return warn(
         'clis',
         `${drifted.map(row => row.line).join('; ')}, the nearest version maocode recorded its output on`,
-        `Turns still run. If one loses its answer, \`mao harness plan --providers ${first.provider} --target-version ${first.recorded}\` previews installing the recorded version; then run \`mao doctor\` again.`,
+        `Turns still run. If one loses its answer, \`notre harness plan --providers ${first.provider} --target-version ${first.recorded}\` previews installing the recorded version; then run \`notre doctor\` again.`,
       )
     })
 
@@ -415,7 +415,7 @@ export const doctorPlugin = definePlugin({
         return fail(
           'model',
           `the default agent could not be read: ${selected.detail}`,
-          'Run `mao config get agent-loop.defaultAgent`; if that fails too, fix the config file, then run `mao doctor` again.',
+          'Run `notre config get agent-loop.defaultAgent`; if that fails too, fix the config file, then run `notre doctor` again.',
         )
       if (selected._tag === 'read' && selected.value !== 'default') {
         const served: Read<boolean> = yield* kernel.invokeEncoded('agents.get', { id: selected.value }).pipe(
@@ -427,7 +427,7 @@ export const doctorPlugin = definePlugin({
         return fail(
           'model',
           `agent-loop.defaultAgent is ${selected.value}, but no loaded plugin serves that agent`,
-          `Run \`mao plugins enable agent-runtimes\` (it serves claude-code and codex), or \`mao config set agent-loop.defaultAgent default\` for the built-in loop.`,
+          `Run \`notre plugins enable agent-runtimes\` (it serves claude-code and codex), or \`notre config set agent-loop.defaultAgent default\` for the built-in loop.`,
         )
       }
       // Only a missing operation means the plugin is off. A recommendation that cannot be read is a real failure: calling
@@ -443,14 +443,14 @@ export const doctorPlugin = definePlugin({
         return fail(
           'model',
           `models.recommend could not be read: ${picked.detail}`,
-          'Run `mao models list`; if that fails too, fix the models plugin config with `mao plugins configure models`, then run `mao doctor` again.',
+          'Run `notre models list`; if that fails too, fix the models plugin config with `notre plugins configure models`, then run `notre doctor` again.',
         )
       const usable = picked.value.usable ?? !picked.value.fallback
       const answering = picked.value.answering ?? []
       // A subscription is not a model: `recommended` stays `null` while an adopted login answers through its CLI, so the
       // check reads `answering` instead of calling every subscription-only installation "no model account".
       if (!usable || (picked.value.recommended === null && answering.length === 0))
-        return warn('model', 'no model account: nothing answers a turn yet', 'mao setup (adopt a login) or mao accounts adopt')
+        return warn('model', 'no model account: nothing answers a turn yet', 'notre setup (adopt a login) or notre accounts adopt')
       if (picked.value.recommended === null) return ok('model', answering.join('; '))
       // A fallback answers without a provider, so no account is behind it: naming a signed-in subscription would claim a
       // sign-in the accounts check can see does not exist (a scripted provider in a test, a demo build in a fixture).
@@ -474,7 +474,7 @@ export const doctorPlugin = definePlugin({
       return warn(
         'health',
         `${failing.length} background failure(s), newest: ${first?.problem ?? ''}`,
-        first?.hint ?? 'Open the health entries with `mao health`.',
+        first?.hint ?? 'Open the health entries with `notre health`.',
       )
     })
 
@@ -485,7 +485,11 @@ export const doctorPlugin = definePlugin({
       )
       const used = megabytes(size)
       if (used > limitMegabytes)
-        return warn('disk', `the database is ${used} MB, over the ${limitMegabytes} MB warning size`, '`mao runs prune` and `mao artifacts prune` shrink it.')
+        return warn(
+          'disk',
+          `the database is ${used} MB, over the ${limitMegabytes} MB warning size`,
+          '`notre runs prune` and `notre artifacts prune` shrink it.',
+        )
       return ok('disk', `the database is ${used} MB of a ${limitMegabytes} MB warning size`)
     })
 
@@ -510,7 +514,7 @@ export const doctorPlugin = definePlugin({
         return warn(
           'queries',
           `the last query (${operation}) ran in-process: the shared daemon did not answer`,
-          '`mao server status` shows the daemon; `mao server restart` replaces it.',
+          '`notre server status` shows the daemon; `notre server restart` replaces it.',
         )
       return ok('queries', `the last query (${operation}) ran in-process: ${why[route]}`)
     })
@@ -524,7 +528,7 @@ export const doctorPlugin = definePlugin({
 
     /**
      * The one-letter shortcuts plugins claim (`cli.aliases` on an exposure). Two plugins claiming one letter at one level
-     * is kept by neither, so `mao <letter>` runs nothing; this names both and the setting that settles it, and skips a
+     * is kept by neither, so `notre <letter>` runs nothing; this names both and the setting that settles it, and skips a
      * clash the installation already settled. Built-in commands keep their letters, so only plugin claims are compared.
      */
     const aliasesCheck = Effect.fn('doctor aliases')(function* () {
@@ -577,7 +581,7 @@ export const doctorPlugin = definePlugin({
       return warn(
         'aliases',
         `${open.length} shortcut${open.length === 1 ? ' is' : 's are'} claimed by two plugins, so neither runs: ${spelled.join(', ')}`,
-        `Give it to one of them, the letter then the operation it runs: \`mao config set cli.aliases '{"${first?.letter ?? ''}":"${first?.claims[0]?.operation ?? ''}"}'\`. Or drop the letter from one plugin.`,
+        `Give it to one of them, the letter then the operation it runs: \`notre config set cli.aliases '{"${first?.letter ?? ''}":"${first?.claims[0]?.operation ?? ''}"}'\`. Or drop the letter from one plugin.`,
       )
     })
 
@@ -606,7 +610,7 @@ export const doctorPlugin = definePlugin({
       return warn(
         'network',
         `the network is unreachable (${probed.reason}), so nothing that fetches will run; every local command still answers`,
-        'Nothing to fix for local work. The commands that reach out are `mao upgrade`, `mao setup` and `mao models catalog refresh`: check the connection and the DNS resolver when one of them is needed, then run `mao doctor` again.',
+        'Nothing to fix for local work. The commands that reach out are `notre upgrade`, `notre setup` and `notre models catalog refresh`: check the connection and the DNS resolver when one of them is needed, then run `notre doctor` again.',
       )
     })
 

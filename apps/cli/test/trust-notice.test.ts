@@ -12,7 +12,7 @@ export default definePlugin({
   operations: [],
   setup: Effect.gen(function* () {
     yield* Effect.logInfo('loggy info: never in CLI output')
-    yield* Effect.logWarning('loggy warn: run mao plugins list')
+    yield* Effect.logWarning('loggy warn: run notre plugins list')
     return []
   }),
 })
@@ -48,7 +48,7 @@ describe('normal CLI output', () => {
         assert.strictEqual(exitCode, 0, stderr)
         assert.include(stdout, 'loggy')
         assert.notInclude(stderr, 'INFO')
-        assert.include(stderr, 'loggy warn: run mao plugins list')
+        assert.include(stderr, 'loggy warn: run notre plugins list')
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer))),
     // One source CLI process: ~2 s to start and load the plugin.
     30_000,

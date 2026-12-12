@@ -5,7 +5,7 @@ import { contractValue } from './contract-value.ts'
 /**
  * Every exposed operation as a palette action (golden rule 3): `tools.list` is read when the palette opens, each tool is
  * a row, choosing one opens a form generated from its input JSON Schema (the same field derivation the CLI's generated
- * flags use), and the result is shown with the exposure's `render` spec, the text `mao <group> <verb>` prints. The
+ * flags use), and the result is shown with the exposure's `render` spec, the text `notre <group> <verb>` prints. The
  * form, the call and the rendering live in `palette-tools-body.ts`, loaded with the first open.
  */
 

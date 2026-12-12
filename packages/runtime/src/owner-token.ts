@@ -33,7 +33,7 @@ export class OwnerTokens {
   static readonly reference = `secret:${OwnerTokens.alias}`
 
   /**
-   * An address `mao serve` may bind without asking for a token first: loopback, or a tailnet address (CGNAT 100.64/10 or
+   * An address `notre serve` may bind without asking for a token first: loopback, or a tailnet address (CGNAT 100.64/10 or
    * a MagicDNS `*.ts.net` name). Anything else can be reached from a network the owner did not name, so the server must
    * keep refusing an empty `server.tokens` there.
    */
@@ -116,9 +116,9 @@ export interface OwnerAuthorityConfig {
  * Who the installation's owner credential is, or `undefined` when this installation has none.
  *
  * `server.expose` is the list of operations *other* callers may call — guests, peers, paired devices, a browser session
- * that is not the owner's. The owner at their own machine is not such a caller: the credential `mao serve` minted (and
+ * that is not the owner's. The owner at their own machine is not such a caller: the credential `notre serve` minted (and
  * every browser session speaking for that participant) reaches every operation the local CLI reaches, whether or not
- * the owner ever listed it, so a served palette row or a settings panel never hits "not exposed" while `mao` on the same
+ * the owner ever listed it, so a served palette row or a settings panel never hits "not exposed" while `notre` on the same
  * home works. Human-only decisions keep their own rules: an operation that asks a person still asks.
  *
  * Deliberately narrow in the other direction: a bind anyone else can reach is not the owner at their machine, so it

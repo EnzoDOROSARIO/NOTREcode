@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
 import {
   fill,
-  maoCli,
+  notreCli,
   openMenu,
   openSession,
   openSettings,
@@ -321,10 +321,10 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
           const { home, open, paths, pageErrors } = yield* openSession(JSON.stringify([]))
           // A thread nothing was sent in is an empty draft, folded away: pinned, each one is a row of its own.
           for (const title of ['alpha', 'beta', 'gamma']) {
-            const created = yield* maoCli(home, ['ops', 'run', 'threads.create', JSON.stringify({ title })])
+            const created = yield* notreCli(home, ['ops', 'run', 'threads.create', JSON.stringify({ title })])
             const thread = /"id":\s*"([^"]+)"/.exec(created)?.[1] ?? ''
             assert.notStrictEqual(thread, '', `threads.create answered an id: ${created}`)
-            yield* maoCli(home, ['ops', 'run', 'threads.mark', JSON.stringify({ thread, pinned: true })])
+            yield* notreCli(home, ['ops', 'run', 'threads.mark', JSON.stringify({ thread, pinned: true })])
           }
           for (const viewport of viewports) {
             const page = yield* open(viewport)

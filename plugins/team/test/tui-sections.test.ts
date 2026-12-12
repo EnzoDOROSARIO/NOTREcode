@@ -11,12 +11,12 @@ import teamScreen from '../src/tui/team.ts'
  * `apps/tui/test/screen-team.test.ts` are that case).
  */
 
-const threadOf = (owner: string, id: string) => `mao://${owner}/thread/${id}`
+const threadOf = (owner: string, id: string) => `notre://${owner}/thread/${id}`
 
 const view = (options: { readonly team: string; readonly name: string }): typeof TeamView.Type => ({
   signed: {
     roster: {
-      team: `mao://z6Mkowner/team/${options.team}`,
+      team: `notre://z6Mkowner/team/${options.team}`,
       name: options.name,
       repoKey: 'github.com/acme/app',
       version: 2,
@@ -48,7 +48,7 @@ const view = (options: { readonly team: string; readonly name: string }): typeof
 })
 
 const feedRow = (options: { readonly team: string; readonly name: string }): (typeof TeamFeed.Type)['rows'][number] => ({
-  team: `mao://z6Mkowner/team/${options.team}`,
+  team: `notre://z6Mkowner/team/${options.team}`,
   thread: threadOf('z6Mkowner', `t-${options.team}`),
   title: `${options.name} thread`,
   project: 'github.com/acme/app',

@@ -781,7 +781,7 @@ const testFile = (file: string) => file.endsWith('.test.ts') && !file.endsWith('
  * The `unit` files that read a contribution table, and so can be broken by a change the record has no edge to. A plugin
  * contributes a command, a tool or a generated index, and these files load the result: `cliTree` and `commandTable`
  * reach the contributed commands through generated indexes and dynamic imports, log nothing to an import graph, and the
- * plugin-boundaries and agents-md tests read the manifests and the rules table. On 2026-12-01 `mao fleet drain` and `mao
+ * plugin-boundaries and agents-md tests read the manifests and the rules table. On 2026-12-01 `notre fleet drain` and `notre
  * worker cache clear` landed with `apps/cli/test/contract.test.ts` unselected, the land gate passed and main went red;
  * CI's full unit run caught it. One named constant, because a path shape is the whole of the trigger: whatever matches
  * `tableChange` runs every file here.

@@ -13,7 +13,7 @@ const neverAsked = (why: string) => IdleSharing.readings(Effect.die(new Error(wh
 const lease = (input: { readonly id: string; readonly holder: string; readonly state: Lease['state'] }): Lease => ({
   id: input.id,
   pool: 'team',
-  resource: 'mao://zCoordinator/pool/team',
+  resource: 'notre://zCoordinator/pool/team',
   offer: `offer-${input.id}`,
   holder: input.holder,
   issuedAt: 1_000,
@@ -39,7 +39,7 @@ describe('idle-only sharing and owner preemption', () => {
       const refusal = yield* IdleSharing.block({ pool: 'team', share: 'idle' }).pipe(Effect.provide(machine(0.2, 1)))
       assert.strictEqual(refusal?.reason, 'owner-running')
       assert.match(refusal?.message ?? '', /team is idle-only and its owner is running 1/)
-      assert.match(refusal?.hint ?? '', /mao pools lease/)
+      assert.match(refusal?.hint ?? '', /notre pools lease/)
     }),
   )
 

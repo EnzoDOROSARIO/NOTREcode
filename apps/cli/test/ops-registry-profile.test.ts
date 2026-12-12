@@ -67,6 +67,6 @@ describe('attributing a CPU profile to the work the profile is about', () => {
     assert.strictEqual(classify(frame('(garbage collector)', '')), 'unassigned')
     assert.strictEqual(classify(frame('read', '')), 'runtime', 'a Node builtin frame with no script is work, not silence')
     assert.strictEqual(classify(frame('resolveSync', '')), 'module-load')
-    assert.strictEqual(classify(frame('r', 'file:///tmp/dist/mao.mjs')), 'other', 'a minified entry frame is the command')
+    assert.strictEqual(classify(frame('r', 'file:///tmp/dist/notre.mjs')), 'other', 'a minified entry frame is the command')
   })
 })

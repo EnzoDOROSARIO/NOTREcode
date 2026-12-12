@@ -243,7 +243,7 @@ describe("web: DSH's top bar chips", () => {
             JSON.stringify([{ text: ['On it: the plan and the changes are in the column.'], usage: { inputTokens: 18_400, outputTokens: 1_250 } }]),
             {
               devArgs: ['--project', project],
-              // The page is the owner's, as `mao serve` on loopback makes it: only the owner may open a window here.
+              // The page is the owner's, as `notre serve` on loopback makes it: only the owner may open a window here.
               env: { PATH: `${editor.bin}:${globalThis.process?.env.PATH ?? ''}`, NOTRECODE_WEB_OWNER: '1' },
             },
           )

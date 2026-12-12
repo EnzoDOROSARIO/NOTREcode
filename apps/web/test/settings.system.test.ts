@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, maoCli, openMenu, openSession, platform, seeAttached, seeGone, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, notreCli, openMenu, openSession, platform, seeAttached, seeGone, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * Settings as DSH's settings page (owner rounds 7 and 12): it opens as a tab by default, its search finds a setting by
@@ -59,7 +59,7 @@ describe('Settings as a tab', () => {
           yield* fill(page, '#config-search', '')
 
           // A changed setting: Modified lists it, Reset puts it back to its default and out of the list.
-          yield* maoCli(home, ['config', 'set', 'web.toolCalls', 'open'])
+          yield* notreCli(home, ['config', 'set', 'web.toolCalls', 'open'])
           // Modified sits on the search's own surface until pressed, then takes the toggles' active fill (dogfood #16).
           const fills = () =>
             Effect.promise(() =>
@@ -91,9 +91,9 @@ describe('Settings as a tab', () => {
           yield* Effect.promise(() => page.locator('#config-modified').click())
 
           // A section is listed only while its plugin is on.
-          yield* maoCli(home, ['plugins', 'enable', 'budgets'])
+          yield* notreCli(home, ['plugins', 'enable', 'budgets'])
           yield* seeVisible(page, section('plugin:budgets'), 20_000)
-          yield* maoCli(home, ['plugins', 'disable', 'webmcp'])
+          yield* notreCli(home, ['plugins', 'disable', 'webmcp'])
           yield* seeGone(page, section('plugin:webmcp.settings'))
           yield* Effect.promise(() => page.close())
 

@@ -40,7 +40,7 @@ export interface ServerLinks {
 const offline = (server: WebServer, reason: string) =>
   new WebServerFailure({
     message: `${server.name} is offline: ${reason}`,
-    hint: `Start \`mao serve\` on ${server.name} (or check \`mao servers list\`); its threads come back on their own once it answers.`,
+    hint: `Start \`notre serve\` on ${server.name} (or check \`notre servers list\`); its threads come back on their own once it answers.`,
   })
 
 const linkStatusOf = (status: ConnectionStatus): LinkStatus => {

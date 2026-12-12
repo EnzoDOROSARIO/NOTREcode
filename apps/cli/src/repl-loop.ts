@@ -35,11 +35,11 @@ export interface ReplOptions {
   readonly model: string | undefined
   /** Open this thread instead of starting a new one with the first message. */
   readonly thread: string | undefined
-  /** `mao -c`: open the most recent thread of this project, instead of starting a new one. */
+  /** `notre -c`: open the most recent thread of this project, instead of starting a new one. */
   readonly continueLast: boolean
-  /** `mao -r` with no id: pick from this project's recent threads on a terminal, else continue the most recent one. */
+  /** `notre -r` with no id: pick from this project's recent threads on a terminal, else continue the most recent one. */
   readonly resumePick: boolean
-  /** `mao "<prompt>"` on a terminal: the first message. */
+  /** `notre "<prompt>"` on a terminal: the first message. */
   readonly initialPrompt: string | undefined
 }
 
@@ -137,7 +137,7 @@ export interface ReplLoopOptions {
   readonly options: ReplOptions
   /** A table command (`/runs list <id>`, `/ops describe x`): run it here, or over the connection in a thin REPL. */
   readonly slashFallback: (words: ReadonlyArray<string>) => Effect.Effect<void, CliFailure, CliRequirements>
-  /** A plugin's `/` command as its operation's `mao` command (`callGenerated`), here or over the connection: its answer. */
+  /** A plugin's `/` command as its operation's `notre` command (`callGenerated`), here or over the connection: its answer. */
   readonly runGenerated: (call: GeneratedCall) => Effect.Effect<unknown, CliFailure, CliRequirements>
   /**
    * A thread this session is on, or the run it just started: a thin REPL binds it to the terminal's environment, and opens
@@ -259,7 +259,7 @@ export const superviseTriggers = Effect.fn('repl triggers supervise')(function* 
   if (!(yield* kernel.operations).some(operation => operation.id === triggersRun.id)) return
   yield* kernel.stream(triggersRun, {}).pipe(
     Stream.runDrain,
-    Effect.catchCause(cause => Effect.logDebug('the trigger supervisor stopped; mao triggers run restarts it', cause)),
+    Effect.catchCause(cause => Effect.logDebug('the trigger supervisor stopped; notre triggers run restarts it', cause)),
   )
 })
 
@@ -338,7 +338,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
         if (latest === undefined)
           return yield* cliErrors.failure(
             `no thread in ${options.project} to continue`,
-            'Drop -c to start a new thread, or pass --resume <threadId> (`mao threads list`).',
+            'Drop -c to start a new thread, or pass --resume <threadId> (`notre threads list`).',
             'not_found',
           )
         return latest
@@ -351,7 +351,11 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
         const { pickerLimit, pickerPreview, threadPicker } = yield* Effect.promise(() => import('./thread-picker.ts'))
         const page = yield* calls.invoke(threadsList, { project: options.project, limit: pickerLimit }).pipe(Effect.mapError(cliErrors.renderError))
         if (page.threads.length === 0)
-          return yield* cliErrors.failure(`no thread in ${options.project} to resume`, 'Start one with a message, or `mao threads new "<title>"`.', 'not_found')
+          return yield* cliErrors.failure(
+            `no thread in ${options.project} to resume`,
+            'Start one with a message, or `notre threads new "<title>"`.',
+            'not_found',
+          )
         const rows = yield* Effect.forEach(
           page.threads,
           thread =>
@@ -428,7 +432,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           : fs.writeFileString(historyFile, `${line.replaceAll('\n', ' ')}\n`, { flag: 'a', mode: 0o600 }).pipe(Effect.ignore)
 
       const editor = yield* Ref.make<EditorState>(lineEditor.empty(history))
-      const prompt = Effect.map(Ref.get(session), current => (current.threadId === null ? 'mao › ' : `mao ${current.threadId.slice(0, 8)} › `))
+      const prompt = Effect.map(Ref.get(session), current => (current.threadId === null ? 'notre › ' : `notre ${current.threadId.slice(0, 8)} › `))
       /**
        * The first prompt a person can type at: a caller boots behind it (`onPromptShown`), so it runs once, whichever mode
        * wrote the line — a session that resumed, drew its history and then prompts is still the first prompt.
@@ -473,7 +477,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           return mentionCandidates({ kind: typing.kind, files, threads, agents })
         })
 
-      /** Raw mode: the line editor. Line mode (pipes, `mao repl` without a terminal): Terminal.readLine. */
+      /** Raw mode: the line editor. Line mode (pipes, `notre repl` without a terminal): Terminal.readLine. */
       const readLine: Effect.Effect<Read> = Effect.gen(function* () {
         const shown = yield* prompt
         const notices = options.notices
@@ -672,7 +676,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
             yield* showApproval(run.runId, run.pendingApproval)
             return yield* followElsewhere(run.runId, threadId)
           }
-          if (run.state === 'failed') return yield* out.status(`✗ the turn failed: ${run.reason ?? 'no reason recorded'} (mao runs show ${run.runId})`)
+          if (run.state === 'failed') return yield* out.status(`✗ the turn failed: ${run.reason ?? 'no reason recorded'} (notre runs show ${run.runId})`)
           if (run.state === 'cancelled') return yield* out.status(`■ the turn was cancelled${run.reason === null ? '' : `: ${run.reason}`} (run ${run.runId})`)
         })
 
@@ -722,7 +726,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           const next = yield* Fiber.join(queued.watch).pipe(Effect.timeoutOption('30 seconds'), Effect.map(Option.flatten))
           if (Option.isNone(next)) {
             yield* Fiber.interrupt(queued.watch)
-            yield* out.status(`[the queued message has not started its turn yet; mao threads messages ${threadId} shows its answer]`)
+            yield* out.status(`[the queued message has not started its turn yet; notre threads messages ${threadId} shows its answer]`)
             return false
           }
           if (queued.count > 1) yield* Ref.set(queuedNext, { count: queued.count - 1, watch: yield* watchNextTurn(threadId, next.value) })
@@ -812,8 +816,8 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
         )
 
       /**
-       * Runs it as its operation's `mao` command: the words after the name are that command's flags and arguments over the
-       * declared input, its answer prints as `mao` prints it, and `opens` moves this session to the thread it names.
+       * Runs it as its operation's `notre` command: the words after the name are that command's flags and arguments over the
+       * declared input, its answer prints as `notre` prints it, and `opens` moves this session to the thread it names.
        */
       const runContributed = (command: ContributedSlash, words: ReadonlyArray<string>) =>
         Effect.gen(function* () {
@@ -823,12 +827,12 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           const generated = exposedPlan.forOperation({ operations: yield* exposedOperations, operation: command.operation })
           if (generated === undefined)
             return yield* out.status(
-              `/${command.slash} runs ${command.operation}, which this connection does not expose; \`mao ops describe ${command.operation}\` says why.`,
+              `/${command.slash} runs ${command.operation}, which this connection does not expose; \`notre ops describe ${command.operation}\` says why.`,
             )
           const argv = SlashArgv.parse({ command: generated, words, preset: ComposerCommands.preset(command) })
           if (argv === undefined)
             return yield* out.status(
-              `usage: ${ComposerCommands.usage(command, positionalFields(generated))} [flags of \`mao ${generated.path.join(' ')}\`] (\`mao ${generated.path.join(' ')} --help\` lists them)`,
+              `usage: ${ComposerCommands.usage(command, positionalFields(generated))} [flags of \`notre ${generated.path.join(' ')}\`] (\`notre ${generated.path.join(' ')} --help\` lists them)`,
             )
           // The plugin set the opt-in in its declaration (`/rewind <id>`: typing the id is the confirmation).
           const confirmed = generated.confirmKey !== undefined && input[generated.confirmKey] === true
@@ -891,7 +895,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
               yield* out.status(
                 current.runId === null
                   ? '[detached: a turn this terminal started keeps running]'
-                  : `[detached: the turn keeps running · follow it with \`mao runs watch ${current.runId}\`]`,
+                  : `[detached: the turn keeps running · follow it with \`notre runs watch ${current.runId}\`]`,
               )
               return true
             }
@@ -997,7 +1001,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
               yield* Ref.update(session, state => ({ ...state, runId: steered.runId }))
               yield* out.status(
                 steered.delivered === 'new-run'
-                  ? `[the turn had ended; run ${steered.runId} answers it: \`mao runs watch ${steered.runId}\`]`
+                  ? `[the turn had ended; run ${steered.runId} answers it: \`notre runs watch ${steered.runId}\`]`
                   : steered.delivered === 'queued'
                     ? `[queued: it is sent as the next turn once this one ends${mode === 'now' && steered.mode === 'next-step' ? '; this turn cannot take a new prompt mid-run' : ''}]`
                     : `[steer ${steered.mode === 'now' ? 'sent now' : 'queued for the next step'}]`,
@@ -1128,8 +1132,8 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
       if (last.runId !== null) {
         const run = yield* calls.invoke(runsGet, { runId: last.runId }).pipe(Effect.option)
         if (Option.isSome(run) && run.value.state === 'waitingApproval')
-          yield* out.status(`run ${last.runId} still waits for approval: \`mao runs approve ${last.runId}\` from any shell.`)
+          yield* out.status(`run ${last.runId} still waits for approval: \`notre runs approve ${last.runId}\` from any shell.`)
       }
-      if (last.threadId !== null) yield* out.status(`bye — continue with \`mao repl --resume ${last.threadId}\` or \`mao -c -p "<prompt>"\`.`)
+      if (last.threadId !== null) yield* out.status(`bye — continue with \`notre repl --resume ${last.threadId}\` or \`notre -c -p "<prompt>"\`.`)
     }),
   )

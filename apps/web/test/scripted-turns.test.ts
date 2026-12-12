@@ -23,7 +23,7 @@ const play = (steps: ReadonlyArray<ScriptedStep> | undefined, index: number, req
   return typeof step === 'function' ? step(request) : step
 }
 
-describe('the dev server reads NOTRECODE_SCRIPTED_MODEL like mao', () => {
+describe('the dev server reads NOTRECODE_SCRIPTED_MODEL like notre', () => {
   it.effect('turns with `match` answer their own conversation, so a call from another thread does not take them', () =>
     Effect.gen(function* () {
       const steps = yield* load([

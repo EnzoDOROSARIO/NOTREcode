@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs'
 
 /**
  * Whether an entry point of this process owns its name (`claimProcessName`). A module imported into somebody else's
- * process — a test runner that starts `mao tui` in-process, a daemon that hosts a command — must leave it alone.
+ * process — a test runner that starts `notre tui` in-process, a daemon that hosts a command — must leave it alone.
  */
 let claimed = false
 
@@ -12,7 +12,7 @@ let titled = false
 
 /**
  * Takes ownership of this process's name, for the modules a runtime starts as an entry point: `apps/cli/src/main.ts`
- * (every `mao` command, `mao server run`, `mao __supervisor`), the supervisor's own `daemon.ts` entry, and the isolated
+ * (every `notre` command, `notre server run`, `notre __supervisor`), the supervisor's own `daemon.ts` entry, and the isolated
  * plugin child. A library module never claims: named from one, `titleProcess` leaves the process as the runtime named it.
  */
 export const claimProcessName = (): void => {
@@ -34,18 +34,18 @@ export const claimProcessName = (): void => {
  *    cuts a longer title, and `ps -o args=` then shows the environment that follows it.
  *
  * So this writes both: the title through the runtime (command line everywhere, plus `p_comm` on macOS) and, on Linux,
- * `comm` itself, which makes a hash-named copy readable as `mao serve :7340` instead of `x7jyxja7c8gw24s`.
+ * `comm` itself, which makes a hash-named copy readable as `notre serve :7340` instead of `x7jyxja7c8gw24s`.
  *
  * Titles stay short (two or three words plus one identifier): the kernel keeps 15 bytes of `comm`, and macOS has only
  * the argv space that started the process.
  *
- * Only a claimed process is renamed (`claimProcessName`): a test runner that imports `mao tui` and starts it in-process,
+ * Only a claimed process is renamed (`claimProcessName`): a test runner that imports `notre tui` and starts it in-process,
  * or a daemon hosting a command, keeps the name it already has.
  *
  * `afterMs` names the process once it has run that long, unless something titled it first: on macOS the setter costs
  * about 10 ms (libuv loads the frameworks that rename a process: 9.8-10.2 ms on an Apple M4 against 0.1 ms on Linux,
- * 2026-12-06), which a one-shot `mao threads list` paid on every run for a name nobody sees. A command still running
- * after the delay is named as before, one that names itself sooner (`mao serve <url>`, the daemon, the TUI) keeps its
+ * 2026-12-06), which a one-shot `notre threads list` paid on every run for a name nobody sees. A command still running
+ * after the delay is named as before, one that names itself sooner (`notre serve <url>`, the daemon, the TUI) keeps its
  * own name, and the timer never keeps the process alive.
  */
 export const titleProcess = (title: string, options: { readonly afterMs?: number } = {}): void => {
@@ -65,7 +65,7 @@ export const titleProcess = (title: string, options: { readonly afterMs?: number
   try {
     // The kernel truncates to 15 bytes; a runtime without `/proc` (a sandbox, another OS behind a remote layer) keeps
     // the title above, which is what `args` shows. No trailing newline: the kernel keeps it, so a title under 15 bytes
-    // read back as `mao threads?` in `ps`.
+    // read back as `notre threads?` in `ps`.
     writeFileSync('/proc/self/comm', title)
   } catch {
     return

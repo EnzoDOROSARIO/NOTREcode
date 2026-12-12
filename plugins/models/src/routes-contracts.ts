@@ -52,7 +52,7 @@ export type RoutePlan = typeof RoutePlan.Type
  * What a list of routes would try right now, in order: each route expanded into one attempt per paying account (any,
  * one, several in order or best first, then any other), each (model, account) pair once, and every named or known
  * account it skips with why. `models.invoke` follows this plan for a request's `routes`; the Agents panel's "Likely
- * next" and `mao models routes` read it.
+ * next" and `notre models routes` read it.
  */
 export const modelsRoutes = defineOperation({
   id: 'models.routes',

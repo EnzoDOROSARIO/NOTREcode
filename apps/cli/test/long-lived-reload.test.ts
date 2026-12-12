@@ -8,7 +8,7 @@ import { withCliRuntime } from '../src/runtime.ts'
 import { scratch } from './harness.ts'
 
 /**
- * An in-process surface that stays open (`mao repl`, `mao tui`) watches like `mao serve` does: a plugin file dropped in
+ * An in-process surface that stays open (`notre repl`, `notre tui`) watches like `notre serve` does: a plugin file dropped in
  * a source directory, or a `config.json` written by another shell, reaches the running kernel as a new generation. The
  * long-lived profile is `{ pluginLoad: 'config' }`; the in-process boot used to load once, so both waits below timed out.
  */

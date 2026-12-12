@@ -83,7 +83,7 @@ were fixed at the source:
 
 The one warning left is `runs.body` having no implementation when runs loads alone: a contract run kinds implement.
 
-`mao plugins conformance <id>` (`plugins.conformance` in the plugin manager, every channel) runs the same suite on an
+`notre plugins conformance <id>` (`plugins.conformance` in the plugin manager, every channel) runs the same suite on an
 installed plugin: a built-in in a scratch runtime on a temporary home, an installed or hot plugin from the operations
 it serves plus `isolated-grants` with exactly what its manifest requests.
 

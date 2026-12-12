@@ -11,7 +11,7 @@ import { writeScreenshotReported } from './screenshot-write.ts'
 import { setupLeft } from './served-app.ts'
 
 /**
- * The `server-clients` web surface on the real thing: a real `mao serve` process tracks its connections, a real `mao`
+ * The `server-clients` web surface on the real thing: a real `notre serve` process tracks its connections, a real `notre`
  * command from another home calls it over this machine's own address (`--remote-url http://<lan-ip>:<port>`, so the
  * server records a remote session, not loopback), and the page — served by the dev Vite server, pointed at that server
  * — shows it live: the status-bar chip counts it, and the Clients panel folds the CLI's one-shot calls and its live watcher
@@ -50,10 +50,10 @@ const runIn = (options: { readonly home: string; readonly args: ReadonlyArray<st
     )
   })
 
-/** What `mao serve --json` prints once bound: the endpoints it serves. */
+/** What `notre serve --json` prints once bound: the endpoints it serves. */
 const Endpoints = Schema.fromJsonString(Schema.Struct({ url: Schema.String, wsUrl: Schema.String }))
 
-/** `mao serve --json` prints its endpoints on stdout once bound; stderr is drained so the server never blocks on a pipe. */
+/** `notre serve --json` prints its endpoints on stdout once bound; stderr is drained so the server never blocks on a pipe. */
 const startServe = (options: { readonly home: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
     const child = yield* runIn({ home: options.home, args: [cliMain, 'serve', '--json', '--port', '0'], env: options.env })
@@ -64,7 +64,7 @@ const startServe = (options: { readonly home: string; readonly env: Readonly<Rec
       Stream.filter(candidate => candidate.startsWith('{')),
       Stream.runHead,
     )
-    if (Option.isNone(line)) return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address`))
+    if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
     const endpoints = yield* Schema.decodeUnknownEffect(Endpoints)(line.value)
     return { child, url: endpoints.url }
   })
@@ -94,7 +94,7 @@ const watchServer = (options: { readonly home: string; readonly url: string; rea
     return child
   })
 
-/** A browser login's session token: `mao web login` mints the one-time code, `POST /web/login` trades it as the page does. */
+/** A browser login's session token: `notre web login` mints the one-time code, `POST /web/login` trades it as the page does. */
 const loginToken = (options: { readonly home: string; readonly url: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
     const child = yield* runIn({
@@ -110,7 +110,7 @@ const loginToken = (options: { readonly home: string; readonly url: string; read
     )
     yield* child.exitCode
     const code = /#login=([A-Za-z0-9_-]+)/u.exec(printed)?.[1]
-    if (code === undefined) return yield* Effect.die(new Error(`mao web login printed no link: ${printed.replace(/[A-Za-z0-9_-]{20,}/gu, '<id>')} ${errors}`))
+    if (code === undefined) return yield* Effect.die(new Error(`notre web login printed no link: ${printed.replace(/[A-Za-z0-9_-]{20,}/gu, '<id>')} ${errors}`))
     const origin = options.url.replace('0.0.0.0', '127.0.0.1')
     // The route takes a login from the served page only: the same origin the page would send.
     const answer = yield* Effect.promise(() =>
@@ -199,7 +199,7 @@ const openClientsPanel = (page: Page, viewport: Viewport) =>
 describe('web: server clients', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'a remote mao shows live in the chip, the Clients panel folds its sessions into one device row, and it moves to Seen before once gone, at 1280 and 390 px',
+      'a remote notre shows live in the chip, the Clients panel folds its sessions into one device row, and it moves to Seen before once gone, at 1280 and 390 px',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -293,7 +293,7 @@ describe('web: server clients', () => {
             yield* seeAttached(page, panel)
             const device = page.locator('[data-device-group="live"] [data-server-device]', { hasText: 'remote-cli' })
             yield* refreshUntil(page, device.filter({ hasText: /earlier session/u }), "the stopped watcher's history row")
-            yield* seeText(page, '[data-device-group="live"]', `mao on ${host}`)
+            yield* seeText(page, '[data-device-group="live"]', `notre on ${host}`)
             yield* seeText(page, '[data-device-group="live"]', address)
             yield* seeText(page, '[data-device-group="live"]', 'live update')
             assert.strictEqual(yield* Effect.promise(() => device.count()), 1, "the CLI's sessions are one device row")
@@ -330,7 +330,7 @@ describe('web: server clients', () => {
             yield* shoot(page, `server-clients-${viewport.name}-02-history.png`)
 
             // Owner-decided (2026-12-05): Revoke also ends a browser login. A client on a login's token (minted by
-            // `mao web login`, traded at POST /web/login) is that login's row; its Revoke… asks in an alert dialog.
+            // `notre web login`, traded at POST /web/login) is that login's row; its Revoke… asks in an alert dialog.
             const token = yield* loginToken({ home: serveHome, url: serve.url, env: secrets })
             const loginHome = path.join(scratch, `login-${viewport.name}`)
             yield* fs.makeDirectory(loginHome, { recursive: true })
@@ -353,7 +353,7 @@ describe('web: server clients', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      // Boots Vite and its runtime, a real `mao serve`, Chromium and, per viewport, a remote CLI watcher that must start,
+      // Boots Vite and its runtime, a real `notre serve`, Chromium and, per viewport, a remote CLI watcher that must start,
       // connect, show up, stop and close; the work is cross-process by design and the machine may be loaded.
       240_000,
     )

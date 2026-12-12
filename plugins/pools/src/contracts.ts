@@ -5,12 +5,12 @@ import { Schema } from 'effect'
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const Positive = Schema.Int.check(Schema.isGreaterThan(0))
 
-/** A pool's local name. Peers address it by its resource id, `mao://<coordinator key>/pool/<id>`. */
+/** A pool's local name. Peers address it by its resource id, `notre://<coordinator key>/pool/<id>`. */
 export const PoolName = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,63}$/, { message: 'a pool id is lowercase letters, digits, ".", "_" or "-", at most 64 characters' }),
 )
 
-/** A pool id or its `mao://…/pool/<id>` resource id: every operation taking a pool accepts both. */
+/** A pool id or its `notre://…/pool/<id>` resource id: every operation taking a pool accepts both. */
 export const PoolRef = Schema.NonEmptyString
 
 /** Which offer a lease picks among those that match: one `pools.rank` impl per policy, plugins add more. */
@@ -49,7 +49,7 @@ export type CapacityGrant = typeof CapacityGrant.Type
 
 export const Pool = Schema.Struct({
   id: PoolName,
-  /** `mao://<coordinator key>/pool/<id>`; `null` when the installation has no key (no SQL, a bare kernel). */
+  /** `notre://<coordinator key>/pool/<id>`; `null` when the installation has no key (no SQL, a bare kernel). */
   resource: Schema.NullOr(Schema.String),
   name: Schema.String,
   /** The installation that keeps this pool's members, offers, leases and ledger (the single writer). */
@@ -119,7 +119,7 @@ export const OfferInput = Schema.Struct({
 
 /**
  * Set by a member's installation when it forwards its offer to a remote coordinator: the offer's resource id
- * (`mao://<owner>/pool-offer/<id>`) and the invitation granting the coordinator's participant `pools.execute` on it.
+ * (`notre://<owner>/pool-offer/<id>`) and the invitation granting the coordinator's participant `pools.execute` on it.
  */
 export const OfferDelegate = Schema.Struct({ offer: Schema.NonEmptyString, invitation: Schema.Json })
 export type OfferInput = typeof OfferInput.Type
@@ -291,7 +291,8 @@ export const poolsCreate = defineOperation({
 export const poolsJoin = defineOperation({
   id: 'pools.join',
   kind: 'mutation',
-  description: "Joins a pool: a local id, or a peer's `mao://…/pool/<id>` after accepting its invitation (capabilities.accept). Runs only when the user asked.",
+  description:
+    "Joins a pool: a local id, or a peer's `notre://…/pool/<id>` after accepting its invitation (capabilities.accept). Runs only when the user asked.",
   input: Schema.Struct({ pool: PoolRef }),
   output: Schema.Struct({ pool: Pool, member: Member }),
   error: PoolsError,

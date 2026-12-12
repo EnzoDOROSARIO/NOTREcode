@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path } from 'effect'
 import { type CliResult, runCliIn, scratch, type Scratch } from './harness.ts'
-import { mao, remoteParity } from './parity.ts'
+import { notre, remoteParity } from './parity.ts'
 import { writeRecording } from './scrub.ts'
 
 /**
@@ -12,7 +12,7 @@ import { writeRecording } from './scrub.ts'
  * the same command run locally and with `--remote-url`.
  */
 
-/** The import document every import case reads: one setting `mao config set` would otherwise have written. */
+/** The import document every import case reads: one setting `notre config set` would otherwise have written. */
 const importDocument = JSON.stringify(
   {
     format: 'maocode.config',
@@ -44,7 +44,7 @@ const normalized = (text: string, dirs: Scratch) =>
     .replace(/"signature":"[^"]+"/gu, '"signature":"<sig>"')
     // The installation's did:key is generated per home: its shape is what the baseline pins.
     .replace(/did:key:[A-Za-z0-9]+/gu, 'did:key:<did>')
-    .replace(/mao:\/\/[A-Za-z0-9]+\//gu, 'mao://<did>/')
+    .replace(/notre:\/\/[A-Za-z0-9]+\//gu, 'notre://<did>/')
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu, '<id>')
     .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu, '<time>')
     .replace(/\b1\d{12}\b/gu, '<ms>')
@@ -70,7 +70,7 @@ const record = (options: {
     const shown = options.shown ?? options.args
     const text = normalized(
       [
-        `$ mao ${shown.map(arg => (/\s/u.test(arg) ? `'${arg}'` : arg)).join(' ')}`,
+        `$ notre ${shown.map(arg => (/\s/u.test(arg) ? `'${arg}'` : arg)).join(' ')}`,
         result.output,
         result.failure === undefined ? '' : `[exit ${result.exitCode}] ${result.failure.message}\n`,
       ].join('\n'),
@@ -93,10 +93,10 @@ const seed = (dirs: Scratch) =>
     yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' } }))
     const document = path.join(dirs.root, 'import.json')
     yield* fs.writeFileString(document, importDocument)
-    const identity = yield* mao(dirs, ['federation', 'id'])
+    const identity = yield* notre(dirs, ['federation', 'id'])
     assert.isTrue(identity.success, identity.output)
     const did = identity.stdout.split('\n')[0] ?? ''
-    const created = yield* mao(dirs, ['threads', 'new', 'shared from one installation'])
+    const created = yield* notre(dirs, ['threads', 'new', 'shared from one installation'])
     assert.isTrue(created.success, created.output)
     const thread = created.stdout.split('\n')[0] ?? ''
     return { document, did, thread }
@@ -151,20 +151,22 @@ describe('B8b prints the same text locally and over --remote-url', () => {
 
         // Applying writes the setting: the local run does it, the remote run would find nothing to change, so the reset in
         // between unsets it (both transcripts then print the same `set` line and hint).
-        const applied = (args: ReadonlyArray<string>) => mao(dirs, args, { NOTRECODE_SECRET_ME: 'me-token' })
+        const applied = (args: ReadonlyArray<string>) => notre(dirs, args, { NOTRECODE_SECRET_ME: 'me-token' })
         const localApplied = yield* applied(['config', 'import', seeded.document, '--apply', '--yes'])
         yield* applied(['config', 'unset', 'runs.pollIntervalMillis'])
         const remoteApplied = yield* applied(['config', 'import', seeded.document, '--apply', '--yes', '--remote-url', parity.url])
         const [here, there] = [
           normalized(
-            [`$ mao config import <document> --apply --yes`, localApplied.output, localApplied.failure === undefined ? '' : localApplied.failure.message].join(
-              '\n',
-            ),
+            [
+              `$ notre config import <document> --apply --yes`,
+              localApplied.output,
+              localApplied.failure === undefined ? '' : localApplied.failure.message,
+            ].join('\n'),
             dirs,
           ),
           normalized(
             [
-              `$ mao config import <document> --apply --yes`,
+              `$ notre config import <document> --apply --yes`,
               remoteApplied.output,
               remoteApplied.failure === undefined ? '' : remoteApplied.failure.message,
             ].join('\n'),
@@ -177,11 +179,11 @@ describe('B8b prints the same text locally and over --remote-url', () => {
         // printed (the resource, the grantee, the operations and the TTL status line) must match.
         const shareArgs = (url: string | undefined) => ['share', seeded.thread, '--with', seeded.did, ...(url === undefined ? [] : ['--remote-url', url])]
         const shown = ['share', '<thread>', '--with', '<did>']
-        const localShare = yield* mao(dirs, shareArgs(undefined), { NOTRECODE_SECRET_ME: 'me-token' })
-        const remoteShare = yield* mao(dirs, shareArgs(parity.url), { NOTRECODE_SECRET_ME: 'me-token' })
+        const localShare = yield* notre(dirs, shareArgs(undefined), { NOTRECODE_SECRET_ME: 'me-token' })
+        const remoteShare = yield* notre(dirs, shareArgs(parity.url), { NOTRECODE_SECRET_ME: 'me-token' })
         const [localShareText, remoteShareText] = [
-          normalized([`$ mao ${shown.join(' ')}`, localShare.output, localShare.failure?.message ?? ''].join('\n'), dirs),
-          normalized([`$ mao ${shown.join(' ')}`, remoteShare.output, remoteShare.failure?.message ?? ''].join('\n'), dirs),
+          normalized([`$ notre ${shown.join(' ')}`, localShare.output, localShare.failure?.message ?? ''].join('\n'), dirs),
+          normalized([`$ notre ${shown.join(' ')}`, remoteShare.output, remoteShare.failure?.message ?? ''].join('\n'), dirs),
         ]
         if (localShareText !== remoteShareText) parity.mismatches.push(`b8b-share\n--- local\n${localShareText}\n--- remote\n${remoteShareText}`)
 
@@ -192,7 +194,7 @@ describe('B8b prints the same text locally and over --remote-url', () => {
 
         assert.deepStrictEqual(parity.mismatches, [])
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // One `mao serve`, a thread, two boots per case and two accept runs: over 2 s at load 30.
+    // One `notre serve`, a thread, two boots per case and two accept runs: over 2 s at load 30.
     120_000,
   )
 })

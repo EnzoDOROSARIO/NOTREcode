@@ -9,7 +9,7 @@ import { writeScreenshotReported } from './screenshot-write.ts'
 import { setupLeft } from './served-app.ts'
 
 /**
- * The Secrets page's share form on a real `mao serve` that coordinates a fleet: the machine field lists the fleet's
+ * The Secrets page's share form on a real `notre serve` that coordinates a fleet: the machine field lists the fleet's
  * hosts (here one named before it joined, so offline) beside Other…, and picking a worker asks for the key it never
  * advertised. With `NOTRECODE_SCREENSHOTS=1` it refreshes `plugins/secret-sharing/artifacts/secrets-picker-{desktop,phone}.png`.
  */
@@ -49,7 +49,7 @@ const startServe = (options: { readonly home: string; readonly env: Readonly<Rec
       Stream.filter(candidate => candidate.startsWith('{')),
       Stream.runHead,
     )
-    if (Option.isNone(line)) return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address`))
+    if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
     const endpoints = yield* Schema.decodeUnknownEffect(Endpoints)(line.value)
     return { child, url: endpoints.url }
   })
@@ -62,7 +62,7 @@ const call = (options: { readonly home: string; readonly url: string; readonly e
       concurrency: 'unbounded',
     })
     const code = yield* child.exitCode
-    if (code !== 0) return yield* Effect.die(new Error(`mao ${options.args.join(' ')} exited ${code}: ${out} ${err}`))
+    if (code !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${code}: ${out} ${err}`))
   })
 
 const shoot = (page: Page, name: string) =>
@@ -132,7 +132,7 @@ describe('web: secret sharing machine picker', () => {
             yield* seeText(page, '[data-share-machine="other"]', 'Other…')
             yield* Effect.promise(() => page.locator('#share-secret').fill('DISCORD_TOKEN'))
             yield* Effect.promise(() => page.locator('[data-share-machine="worker:mini"]').click())
-            yield* seeText(page, '[data-share-problem]', 'run mao federation id on mini')
+            yield* seeText(page, '[data-share-problem]', 'run notre federation id on mini')
             if (viewport.touch === true) {
               const box = yield* Effect.promise(() => page.locator('[data-share-machine="worker:mini"]').boundingBox())
               assert.isAtLeast(box?.height ?? 0, 44, 'a machine is a 44 px target on a phone')
@@ -142,7 +142,7 @@ describe('web: secret sharing machine picker', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      // Boots Vite and its runtime, a real `mao serve` coordinating a fleet, and Chromium at two viewports.
+      // Boots Vite and its runtime, a real `notre serve` coordinating a fleet, and Chromium at two viewports.
       240_000,
     )
   })

@@ -9,7 +9,7 @@ const NoConfig = Schema.Struct({})
 
 /** What Node and Bun throw for `import('@maocode/gone')` when no such package is installed beside the build. */
 const notInstalled = (name: string) =>
-  Object.assign(new Error(`Cannot find package '${name}' imported from /opt/mao/chunks/x.mjs`), { code: 'ERR_MODULE_NOT_FOUND' })
+  Object.assign(new Error(`Cannot find package '${name}' imported from /opt/notre/chunks/x.mjs`), { code: 'ERR_MODULE_NOT_FOUND' })
 
 const fixture = (options: { readonly id: string; readonly requires?: ReadonlyArray<string>; readonly load?: () => Promise<never> }) =>
   builtin({

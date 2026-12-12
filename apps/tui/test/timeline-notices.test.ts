@@ -54,12 +54,12 @@ const widthOf = (row: TimelineRow): number => row.spans.reduce((total, span) => 
 describe('a failed turn in the transcript', () => {
   it.effect('shows the reason’s first line and the recovery hint the failure carries', () =>
     Effect.sync(() => {
-      const rows = drawn(session({ state: 'failed', reason: 'AgentLoopFailure: the model call timed out — run mao doctor' }))
+      const rows = drawn(session({ state: 'failed', reason: 'AgentLoopFailure: the model call timed out — run notre doctor' }))
       const text = rows.join('\n')
       assert.include(text, 'the model call timed out', 'the reason reads as its own line')
-      assert.include(text, 'run mao doctor', 'and the hint a person can act on, not the tag alone')
+      assert.include(text, 'run notre doctor', 'and the hint a person can act on, not the tag alone')
       assert.isTrue(
-        rows.some(row => row.trimStart().startsWith('→ run mao doctor')),
+        rows.some(row => row.trimStart().startsWith('→ run notre doctor')),
         `the hint is a line of its own; the transcript was:\n${text}`,
       )
     }),
@@ -67,15 +67,15 @@ describe('a failed turn in the transcript', () => {
 
   it.effect('draws only the reason’s first line, the rest of it is not the row', () =>
     Effect.sync(() => {
-      const rows = drawn(session({ state: 'failed', reason: 'AgentLoopFailure: the model call timed out — run mao doctor\nat step 3 of run r1' }))
-      assert.include(rows.join('\n'), 'run mao doctor')
+      const rows = drawn(session({ state: 'failed', reason: 'AgentLoopFailure: the model call timed out — run notre doctor\nat step 3 of run r1' }))
+      assert.include(rows.join('\n'), 'run notre doctor')
       assert.notInclude(rows.join('\n'), 'at step 3 of run r1', 'a stack detail never becomes a transcript row')
     }),
   )
 
   it.effect('wraps a long hint inside the row, never past the frame', () =>
     Effect.sync(() => {
-      const hint = 'free space on the disk, then run mao doctor and send the message again once the plugin list is readable'
+      const hint = 'free space on the disk, then run notre doctor and send the message again once the plugin list is readable'
       const width = 40
       const model = session({ state: 'failed', reason: `ThreadsStorageFailure: the store refused the write — ${hint}` }, width)
       const rows = Timeline.of(model, width, darkTheme).rows

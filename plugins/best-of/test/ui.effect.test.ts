@@ -274,7 +274,7 @@ describe('Best-of on Effect UI', () => {
           }),
         )
         .expect(Locator.attr('id', 'best-of-notice'))
-        .toHaveText(/Kept candidate 1: 2 workspaces removed\. Land the kept attempt from a terminal with mao workspaces integrate\./)
+        .toHaveText(/Kept candidate 1: 2 workspaces removed\. Land the kept attempt from a terminal with notre workspaces integrate\./)
         .expect(Locator.attr('data-discard', '1'))
         .toHaveText('2. workspace removed')
         .expect(Locator.attr('data-discard', '2'))
@@ -285,7 +285,7 @@ describe('Best-of on Effect UI', () => {
   it.effect('scene: a refused discard shows the recovery bestof.discard gave, verbatim', () =>
     Effect.gen(function* () {
       const reason =
-        'workspaces.remove refused this workspace: it still holds a change nothing else keeps. Keep this attempt with `mao best-of discard b-0001 --keep 0`, or land its change with `mao workspaces integrate` first.'
+        'workspaces.remove refused this workspace: it still holds a change nothing else keeps. Keep this attempt with `notre best-of discard b-0001 --keep 0`, or land its change with `notre workspaces integrate` first.'
       const s = yield* openedBatch()
       s.click(Locator.attr('data-best-of-keep-one', '0'))
         .resolve(AskBestOf, BestOfMessage.ClickedDiscard({ batch: 'b-0001', keep: 0 }))

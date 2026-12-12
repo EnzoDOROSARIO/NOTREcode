@@ -50,7 +50,7 @@ describe('webmcp: page.pick returns the file of the element a person clicked', (
             // its closed page until it is abandoned, so the phone's call names its own.
             const input = { tool: 'page.pick', input: {} }
             const picking = yield* request(pageCallOp.id, viewport === desktop ? input : { ...input, pairing }).pipe(Effect.forkScoped)
-            yield* Effect.promise(() => page.locator('[data-mao-pick]').waitFor({ state: 'visible', timeout: 10_000 }))
+            yield* Effect.promise(() => page.locator('[data-notre-pick]').waitFor({ state: 'visible', timeout: 10_000 }))
             if (viewport === desktop) yield* Effect.promise(() => target.hover())
             yield* paths.shoot(page, `webmcp-pick-${viewport.name}.png`)
             yield* Effect.promise(() => (viewport.touch === true ? target.tap() : target.click()))
@@ -58,7 +58,7 @@ describe('webmcp: page.pick returns the file of the element a person clicked', (
             assert.isTrue(reply.ok, JSON.stringify(reply.body))
             const output = Schema.decodeUnknownSync(pageCallOp.output)(reply.body)
             const picked = Schema.decodeUnknownSync(Picked)(output.structuredContent).picked
-            const stamped = yield* Effect.promise(() => target.getAttribute('data-mao-source'))
+            const stamped = yield* Effect.promise(() => target.getAttribute('data-notre-source'))
             assert.strictEqual(`${picked.source.file}:${picked.source.line}`, stamped, 'the file:line the dev server stamped on that button')
             const line = (yield* fs.readFileString(path.join(paths.root, '..', '..', picked.source.file))).split('\n')[picked.source.line - 1] ?? ''
             assert.match(line, new RegExp(`\\bh\\.${picked.tag}\\b`, 'u'), 'that line builds the element')
@@ -73,7 +73,7 @@ describe('webmcp: page.pick returns the file of the element a person clicked', (
                 file: path.join(paths.artifacts, `webmcp-pick-crop-${viewport.name}.png`),
                 bytes: Uint8Array.from(atob(picked.crop.dataUrl.slice(picked.crop.dataUrl.indexOf(',') + 1)), char => char.charCodeAt(0)),
               })
-            yield* Effect.promise(() => page.locator('[data-mao-pick]').waitFor({ state: 'detached' }))
+            yield* Effect.promise(() => page.locator('[data-notre-pick]').waitFor({ state: 'detached' }))
             const frame = Schema.decodeUnknownSync(Frame)((yield* call('page.state')).structuredContent).frame
             assert.deepStrictEqual(
               frame.overlays.map(overlay => overlay.id),

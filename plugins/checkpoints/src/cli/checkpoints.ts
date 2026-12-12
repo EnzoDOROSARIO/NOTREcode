@@ -18,11 +18,11 @@ const rewind = (options: { readonly checkpointId: string; readonly files: boolea
       question: `Rewind the ${parts} to checkpoint ${options.checkpointId}? Files written after it are discarded.`,
       unattended: {
         message: `rewinding ${options.checkpointId} discards later work and needs confirmation`,
-        hint: `Re-run with --yes, or look first with \`mao checkpoints diff ${options.checkpointId}\`.`,
+        hint: `Re-run with --yes, or look first with \`notre checkpoints diff ${options.checkpointId}\`.`,
       },
     })
     if (!accepted)
-      return yield* failure('rewind cancelled; nothing changed', `\`mao checkpoints diff ${options.checkpointId}\` shows what a rewind would undo.`)
+      return yield* failure('rewind cancelled; nothing changed', `\`notre checkpoints diff ${options.checkpointId}\` shows what a rewind would undo.`)
     const result = yield* caller.invoke(checkpointsRewind, { checkpointId: options.checkpointId, files, conversation, confirm: true })
     yield* render(
       result,
@@ -31,7 +31,7 @@ const rewind = (options: { readonly checkpointId: string; readonly files: boolea
         // A fork is where the work continues: name it, and the list that keeps the other points reachable.
         if (result.conversation !== null)
           yield* out.status(
-            `next: \`mao chat ${result.conversation.threadId}\` continues in the fork; \`mao checkpoints list ${result.conversation.sourceThreadId}\` still has every point of the source thread.`,
+            `next: \`notre chat ${result.conversation.threadId}\` continues in the fork; \`notre checkpoints list ${result.conversation.sourceThreadId}\` still has every point of the source thread.`,
           )
       }),
     )
@@ -39,7 +39,7 @@ const rewind = (options: { readonly checkpointId: string; readonly files: boolea
 
 export const checkpointsRewindCommand = defineCliCommand({
   args: Schema.Struct({
-    checkpoint: Schema.String.annotate({ description: 'Checkpoint id from `mao checkpoints list`.' }),
+    checkpoint: Schema.String.annotate({ description: 'Checkpoint id from `notre checkpoints list`.' }),
   }),
   flags: Schema.Struct({
     files: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Restore the files only (default: files and conversation).' })),

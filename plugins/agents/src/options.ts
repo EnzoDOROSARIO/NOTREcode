@@ -42,7 +42,7 @@ export const AgentTemplate = Schema.Struct({
   glyph: Schema.Literals(['', ...agentGlyphNames]),
   description: Schema.String,
   instructions: Schema.String,
-  /** An agent preset id (`mao presets list`): the tools the role keeps and the calls it refuses; null runs the host default. */
+  /** An agent preset id (`notre presets list`): the tools the role keeps and the calls it refuses; null runs the host default. */
   preset: Schema.NullOr(Schema.NonEmptyString),
   reasoningEffort: Schema.Literals(['low', 'medium', 'high']),
   routes: Schema.Array(TemplateRoute).check(Schema.isMinLength(1)),
@@ -52,7 +52,7 @@ export type AgentTemplate = typeof AgentTemplate.Type
 /** `plugins.builtin.agents.config`: templates replace the built-in ones whole; slots fill the routes templates leave open. */
 export const AgentsOptions = Schema.Struct({
   templates: Schema.optionalKey(Schema.Array(AgentTemplate)).annotate({
-    description: 'Roles to create agents from (`mao agents templates`), replacing the built-in ones whole.',
+    description: 'Roles to create agents from (`notre agents templates`), replacing the built-in ones whole.',
   }),
   slots: Schema.optionalKey(Schema.Record(Schema.String, SlotRoute)).annotate({
     description: 'The model (and paying account) each named slot of a template route stands for: `slots.<name>`.',

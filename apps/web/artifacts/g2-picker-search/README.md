@@ -5,16 +5,16 @@ fixture, four cells: desktop light, phone light, desktop dark, phone dark. Each 
 own search field: one that names an agent plus the model under it, and one that names a model plus the "no account"
 beside it. Both are what a person reads on the row, so both must find it.
 
-| File                                   | Viewport | Scheme | Theme     | Query typed                    | What it settles on                                                            |
-| -------------------------------------- | -------- | ------ | --------- | ------------------------------ | ----------------------------------------------------------------------------- |
-| `desktop-light-01-agent-and-model.png` | 1280×800 | light  | `default` | `default scripted`             | `Agents` → `default` (`scripted/default`), then `Models` → `scripted/default` |
-| `desktop-light-02-no-account.png`      | 1280×800 | light  | `default` | `openai/gpt-5-mini no account` | one dimmed row, `openai/gpt-5-mini` · `openai · no account`                   |
-| `phone-light-01-agent-and-model.png`   | 390×844  | light  | `default` | `default scripted`             | the same two groups                                                           |
-| `phone-light-02-no-account.png`        | 390×844  | light  | `default` | `openai/gpt-5-mini no account` | the same dimmed row                                                           |
-| `desktop-dark-01-agent-and-model.png`  | 1280×800 | dark   | `default` | `default scripted`             | the same, after `mao config set web.theme '{"mode":"dark","name":"default"}'` |
-| `desktop-dark-02-no-account.png`       | 1280×800 | dark   | `default` | `openai/gpt-5-mini no account` | the same                                                                      |
-| `phone-dark-01-agent-and-model.png`    | 390×844  | dark   | `default` | `default scripted`             | the same                                                                      |
-| `phone-dark-02-no-account.png`         | 390×844  | dark   | `default` | `openai/gpt-5-mini no account` | the same                                                                      |
+| File                                   | Viewport | Scheme | Theme     | Query typed                    | What it settles on                                                              |
+| -------------------------------------- | -------- | ------ | --------- | ------------------------------ | ------------------------------------------------------------------------------- |
+| `desktop-light-01-agent-and-model.png` | 1280×800 | light  | `default` | `default scripted`             | `Agents` → `default` (`scripted/default`), then `Models` → `scripted/default`   |
+| `desktop-light-02-no-account.png`      | 1280×800 | light  | `default` | `openai/gpt-5-mini no account` | one dimmed row, `openai/gpt-5-mini` · `openai · no account`                     |
+| `phone-light-01-agent-and-model.png`   | 390×844  | light  | `default` | `default scripted`             | the same two groups                                                             |
+| `phone-light-02-no-account.png`        | 390×844  | light  | `default` | `openai/gpt-5-mini no account` | the same dimmed row                                                             |
+| `desktop-dark-01-agent-and-model.png`  | 1280×800 | dark   | `default` | `default scripted`             | the same, after `notre config set web.theme '{"mode":"dark","name":"default"}'` |
+| `desktop-dark-02-no-account.png`       | 1280×800 | dark   | `default` | `openai/gpt-5-mini no account` | the same                                                                        |
+| `phone-dark-01-agent-and-model.png`    | 390×844  | dark   | `default` | `default scripted`             | the same                                                                        |
+| `phone-dark-02-no-account.png`         | 390×844  | dark   | `default` | `openai/gpt-5-mini no account` | the same                                                                        |
 
 Shot on a scratch home with the scripted model (no tokens, no provider key, `HOME` inside the scratch dir —
 `NOTRECODE_VERIFY_DIR=/private/var/folders/jb/x2w11tmx6ms927w6mrks79tw0000gn/T/maocode-verify-FIypgR`, evidence in

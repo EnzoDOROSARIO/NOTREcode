@@ -59,7 +59,7 @@ interface WorkerHoldOptions {
 }
 
 /**
- * The keep-awake counter a worker daemon holds through. `mao worker join` boots no plugins, so it has no kernel to
+ * The keep-awake counter a worker daemon holds through. `notre worker join` boots no plugins, so it has no kernel to
  * observe `fleet.run` or `tests.run` through and no `keepAwake.status` to report to: this is the same reference-counted
  * counter those operations use, built around this machine's own inhibitor, and its scope is the daemon's, so the
  * assertion goes when the daemon stops with a shard still running. It needs `Host` and `ChildProcessSpawner` for the

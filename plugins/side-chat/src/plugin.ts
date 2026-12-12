@@ -96,7 +96,7 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
       const parentThread = (kernel: KernelShape, threadId: string) =>
         kernel.invoke(threadsGet, { thread: threadId }).pipe(
           Effect.catchTag('ThreadNotFound', () =>
-            Effect.fail(new SideChatRefused({ message: `no thread ${threadId}`, hint: 'Open the thread first; `mao threads list` prints the ids.' })),
+            Effect.fail(new SideChatRefused({ message: `no thread ${threadId}`, hint: 'Open the thread first; `notre threads list` prints the ids.' })),
           ),
           Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
         )
@@ -204,7 +204,7 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
                   Effect.fail(
                     new SideChatRefused({
                       message: `the side chat's thread ${sideChat.threadId} is archived`,
-                      hint: 'Unarchive it (`mao threads unarchive <id>`), then ask again.',
+                      hint: 'Unarchive it (`notre threads unarchive <id>`), then ask again.',
                     }),
                   ),
                 ),
@@ -218,12 +218,12 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
                 Effect.fail(
                   new SideChatRefused({
                     message: 'no model is configured for the side chat, so the question was recorded without an answer',
-                    hint: 'Configure a model account (`mao models list`) or pass `plugins.builtin.models`, then ask again.',
+                    hint: 'Configure a model account (`notre models list`) or pass `plugins.builtin.models`, then ask again.',
                   }),
                 ),
               ),
               Effect.catchTag('AgentNotFound', error =>
-                Effect.fail(new SideChatRefused({ message: error.hint, hint: 'Pick an agent with `mao agents list`, then ask again.' })),
+                Effect.fail(new SideChatRefused({ message: error.hint, hint: 'Pick an agent with `notre agents list`, then ask again.' })),
               ),
               Effect.catchTag('NothingToRun', () =>
                 Effect.fail(new SideChatFailure({ message: 'the side chat had no pending message to run', hint: 'Ask again.' })),
@@ -289,7 +289,7 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
             if (record === undefined)
               return yield* new SideChatRefused({
                 message: `${parent.id} has no side chat`,
-                hint: 'Open the side chat about that thread first (`mao threads side open <id>`).',
+                hint: 'Open the side chat about that thread first (`notre threads side open <id>`).',
               })
             // The same id twice is one answer in the note, in the place it was first named.
             const messageIds = [...new Set(input.messageIds)]
@@ -324,7 +324,7 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
                   Effect.fail(new SideChatRefused({ message: `${parent.id} is archived`, hint: 'Unarchive the thread, then promote again.' })),
                 ),
                 Effect.catchTag('ThreadNotFound', () =>
-                  Effect.fail(new SideChatRefused({ message: `no thread ${parent.id}`, hint: 'Open the thread first; `mao threads list` prints the ids.' })),
+                  Effect.fail(new SideChatRefused({ message: `no thread ${parent.id}`, hint: 'Open the thread first; `notre threads list` prints the ids.' })),
                 ),
                 Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
                 Effect.catchTag('MessageAttachmentFailed', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
@@ -363,7 +363,7 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
           {
             _tag: 'Tool',
             operation: threadsSideOpen.id,
-            cli: { capabilities: [], positional: [{ field: 'thread', env: 'MAO_THREAD_ID' }] },
+            cli: { capabilities: [], positional: [{ field: 'thread', env: 'NOTRE_THREAD_ID' }] },
             render: {
               _tag: 'Text',
               lines: [
@@ -375,13 +375,13 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
           {
             _tag: 'Tool',
             operation: threadsSideAsk.id,
-            cli: { capabilities: ['models'], positional: [{ field: 'thread', env: 'MAO_THREAD_ID' }, 'text'] },
+            cli: { capabilities: ['models'], positional: [{ field: 'thread', env: 'NOTRE_THREAD_ID' }, 'text'] },
             render: { _tag: 'Text', lines: ['asked in {sideChat.threadId}	run {runId}	{state}'] },
           },
           {
             _tag: 'Tool',
             operation: threadsSidePromote.id,
-            cli: { capabilities: [], positional: [{ field: 'thread', env: 'MAO_THREAD_ID' }] },
+            cli: { capabilities: [], positional: [{ field: 'thread', env: 'NOTRE_THREAD_ID' }] },
             render: { _tag: 'Text', lines: ['promoted into {threadId}	note {note.seq}'] },
           },
         ],

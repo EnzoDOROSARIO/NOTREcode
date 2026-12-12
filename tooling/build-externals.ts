@@ -16,7 +16,7 @@
  * imported from `apps/cli/node_modules` (a dependency of `@maocode/cli` for that reason), whose real path sits beside
  * the platform package. `apps/cli/test/bundle-pty.system.test.ts` opens a terminal through the bundle.
  *
- * `vite` is the loader `mao tui --hot` swaps this checkout's screen modules through, a development feature: leaving it
+ * `vite` is the loader `notre tui --hot` swaps this checkout's screen modules through, a development feature: leaving it
  * external keeps a release binary without it and never embeds the dev server in a bundle. `apps/tui/test/bundle.system.test.ts`
  * pins both.
  */

@@ -60,8 +60,8 @@ describe('the fleet cache over the server profile', () => {
             // and names the two commands that give a writer a key of its own.
             const owner = yield* call({ url: running.url, method: 'PUT', token: ownerToken, body: entry })
             assert.strictEqual(owner.status, 500, 'the owner token does not write to the cache')
-            assert.include(owner.body, 'mao secrets set CACHE_WRITE_TOKEN', 'the refusal names the command that issues a key')
-            assert.include(owner.body, "mao config set cache.writeToken 'secret:CACHE_WRITE_TOKEN'", 'and the one that points the cache at it')
+            assert.include(owner.body, 'notre secrets set CACHE_WRITE_TOKEN', 'the refusal names the command that issues a key')
+            assert.include(owner.body, "notre config set cache.writeToken 'secret:CACHE_WRITE_TOKEN'", 'and the one that points the cache at it')
             const anonymous = yield* call({ url: running.url, method: 'PUT', body: entry })
             assert.strictEqual(anonymous.status, 500, 'nor does an anonymous writer')
             assert.isNull(

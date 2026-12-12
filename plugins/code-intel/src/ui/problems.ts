@@ -33,7 +33,7 @@ export const problemsUrl = PanelUrl.make({ plugin: 'code-intel', fields: { q: Sc
  * no thread in view; it never reads an installation-wide list it does not have.
  *
  * Which files: every file a writing tool call of that thread named, read from `messages.list`, which every installation
- * has. A file a shell command changed is not in that list: `mao code diagnostics <file…>` reads one by name.
+ * has. A file a shell command changed is not in that list: `notre code diagnostics <file…>` reads one by name.
  *
  * Never a typecheck: one `code.diagnostics` call per read, which waits a bounded time for each language server.
  */

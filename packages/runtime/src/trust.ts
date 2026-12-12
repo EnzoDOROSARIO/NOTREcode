@@ -413,7 +413,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       if (!(yield* fs.exists(resolved)))
         return yield* new TrustError({
           reason: `project directory ${resolved} does not exist`,
-          hint: 'Pass an existing directory, for example `mao trust --project /path/to/repo`.',
+          hint: 'Pass an existing directory, for example `notre trust --project /path/to/repo`.',
         })
       return yield* fs.realPath(resolved).pipe(
         Effect.mapError(
@@ -587,9 +587,9 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       const { status, source } = trustOf({ trustAll, policy: current, empty, stored, fingerprint: inspected.fingerprint })
       const hint =
         status === 'untrusted'
-          ? 'Run `mao trust` to load .notrecode/ from this project.'
+          ? 'Run `notre trust` to load .notrecode/ from this project.'
           : status === 'changed'
-            ? 'This project’s .notrecode/ changed since you trusted it. Run `mao trust` to review it and trust it again.'
+            ? 'This project’s .notrecode/ changed since you trusted it. Run `notre trust` to review it and trust it again.'
             : null
       return {
         project,
@@ -618,12 +618,12 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
         if (invocation.participant.kind !== 'human')
           return yield* new TrustError({
             reason: `only a human can grant project trust; ${invocation.participant.kind} "${invocation.participant.id}" cannot`,
-            hint: 'Ask the user to run `mao trust` in the project directory, or to call trust.grant as a human participant.',
+            hint: 'Ask the user to run `notre trust` in the project directory, or to call trust.grant as a human participant.',
           })
         if (input.confirm !== true)
           return yield* new TrustError({
             reason: 'trust.grant needs an explicit confirm: true',
-            hint: 'Read what would load with `mao trust status`, then run `mao trust` (or pass confirm: true) to load .notrecode/ from this project.',
+            hint: 'Read what would load with `notre trust status`, then run `notre trust` (or pass confirm: true) to load .notrecode/ from this project.',
           })
         const project = yield* canonical(input.project)
         const before = yield* statusOf(project)

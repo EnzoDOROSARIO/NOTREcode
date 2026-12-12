@@ -12,7 +12,7 @@ const thread = agentIn('thread-a')
 
 /**
  * Two ledgers over one receipt store are two processes on one installation: the REPL that showed a call, and the
- * `mao runs approve` that resumed the same thread elsewhere and wrote the file. The REPL still holds the receipt of
+ * `notre runs approve` that resumed the same thread elsewhere and wrote the file. The REPL still holds the receipt of
  * the version it read; the store holds the one the other process recorded after its write.
  */
 const twoProcesses = Effect.gen(function* () {

@@ -42,7 +42,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
           {
             key: 'channels-none',
             label: 'Inbox only',
-            detail: 'turn on OS notifications (`mao plugins enable notification-os`) in /config, or web push in the web Settings',
+            detail: 'turn on OS notifications (`notre plugins enable notification-os`) in /config, or web push in the web Settings',
             section: 'channels',
             data: {},
           },

@@ -4,7 +4,7 @@ import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The Plan screen (TUI parity for the pinned step, VISION 3.24): the open thread's steps, the same read the web chip and
- * `mao todos get` show. One row per step with the glyph of its status, what it does and how long it took, under the plan's
+ * `notre todos get` show. One row per step with the glyph of its status, what it does and how long it took, under the plan's
  * own header ("Step 2 of 3", or "3 of 3 done"), and Enter reads every step in full. Read-only: the agent writes the plan
  * with `todos.write`, so nothing here changes it.
  *

@@ -15,7 +15,7 @@ const hasDshfiles = await Effect.runPromise(
   ),
 )
 
-/** The rows `mao --json dsh sync` prints (`SyncRow`), decoded so a shape change fails here instead of reading as no change. */
+/** The rows `notre --json dsh sync` prints (`SyncRow`), decoded so a shape change fails here instead of reading as no change. */
 const SyncRows = Schema.Array(
   Schema.Struct({
     id: Schema.String,
@@ -28,7 +28,7 @@ const SyncRows = Schema.Array(
 )
 const syncRows = (text: string) => Schema.decodeUnknownSync(SyncRows)(Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))(text))
 
-describe.skipIf(!hasDshfiles)('mao dsh sync: an upstream rebuild reaches the imported plugin', () => {
+describe.skipIf(!hasDshfiles)('notre dsh sync: an upstream rebuild reaches the imported plugin', () => {
   it.live(
     'imports a throwaway copy of a dshfiles package, edits its built Host module, syncs (not a dry run) and reports the operation delta it then serves',
     () =>
@@ -51,11 +51,11 @@ describe.skipIf(!hasDshfiles)('mao dsh sync: an upstream rebuild reaches the imp
         )
         yield* fs.symlink(path.join(source, 'node_modules'), path.join(upstream, 'node_modules'))
 
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home, project, args })
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home, project, args })
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult) =>
           recordOutput({
             name,
-            command: `mao ${args.join(' ').replaceAll(root, '<tmp>')}`,
+            command: `notre ${args.join(' ').replaceAll(root, '<tmp>')}`,
             text: `${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`}`,
             replace: [
               [root, '<tmp>'],
@@ -64,7 +64,7 @@ describe.skipIf(!hasDshfiles)('mao dsh sync: an upstream rebuild reaches the imp
           })
         const step = (name: string, ...args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
-            const result = yield* mao(...args)
+            const result = yield* notre(...args)
             assert.isTrue(result.success, `${args.join(' ')}\n${result.output}${result.failure?.message ?? ''}`)
             yield* record(name, args, result)
             return result
@@ -95,10 +95,10 @@ describe.skipIf(!hasDshfiles)('mao dsh sync: an upstream rebuild reaches the imp
         // A reinstall, not just a report: the reinstalled child serves the new operation and dropped the old one.
         const after = yield* step('dsh-sync-after', '--json', 'dsh-policies', 'policy-audit', '--tool', 'bash')
         assert.include(after.output, '"denied": false')
-        const gone = yield* mao('dsh-policies', 'policy-check', '--tool', 'bash')
+        const gone = yield* notre('dsh-policies', 'policy-check', '--tool', 'bash')
         yield* record('dsh-sync-old-command', ['dsh-policies', 'policy-check', '--tool', 'bash'], gone)
         assert.isFalse(gone.success, `the renamed operation is gone:\n${gone.output}`)
-        assert.include(`${gone.output}${gone.failure?.message ?? ''}`, 'Unknown subcommand "policy-check" for "mao dsh-policies"')
+        assert.include(`${gone.output}${gone.failure?.message ?? ''}`, 'Unknown subcommand "policy-check" for "notre dsh-policies"')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     boots,
   )

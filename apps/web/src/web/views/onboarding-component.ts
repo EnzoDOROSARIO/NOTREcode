@@ -260,7 +260,7 @@ export class PlaceSetupScreen extends Command.Service<PlaceSetupScreen>()('onboa
           const primary = document.querySelector('[data-setup-primary]')
           if (primary instanceof HTMLElement) primary.focus()
         }).pipe(
-          // The place is the installation's (owner round 37): the next visit, from any browser or `mao setup`, opens here.
+          // The place is the installation's (owner round 37): the next visit, from any browser or `notre setup`, opens here.
           Effect.andThen(client.invoke(onboardingPlace, { screen }).pipe(Effect.ignore)),
           Effect.as(OnboardingMessage.Placed()),
         )
@@ -909,7 +909,7 @@ const featureLines = (model: Model, step: Step, h: H) => {
 
 /**
  * The card runs a pending step in place — its prompts and button, or the inline Accounts view — so the step is the form
- * and the terminal command would only repeat it (`mao plugins configure models '{"accounts":…}'` was cut off there).
+ * and the terminal command would only repeat it (`notre plugins configure models '{"accounts":…}'` was cut off there).
  * A step with no form left (done, unavailable, skipped) keeps its command: it is the only next step the card can give.
  */
 const runsHere = (step: Step) => step.status === 'todo' && step.action !== null

@@ -14,7 +14,7 @@ describe('the boot set a hand-written command derives', () => {
       const derived = (command: ReadonlyArray<string>) => commandBuiltins({ command, bundled: true })
       for (const command of [['config', 'get'], ['usage'], ['skills', 'show']]) {
         const only = yield* derived(command)
-        assert.isTrue(Option.isSome(only), `mao ${command.join(' ')} derives a boot set`)
+        assert.isTrue(Option.isSome(only), `notre ${command.join(' ')} derives a boot set`)
         assert.includeMembers([...Option.getOrThrow(only)], ['runs', 'plugin-manager'])
       }
       // A mutation derives nothing, but its row may declare the set its writer needs: `config set` writes a setting and
@@ -150,8 +150,8 @@ describe('a narrowed hand-written boot answers like the full one', () => {
       ]
       for (const each of cases) {
         const result = yield* compared(each)
-        assert.deepStrictEqual(result.narrowed, result.full, `mao ${each.command.join(' ')} answers the same`)
-        assert.isBelow(result.narrowedIds.length, result.fullIds.length, `mao ${each.command.join(' ')} boots fewer built-ins`)
+        assert.deepStrictEqual(result.narrowed, result.full, `notre ${each.command.join(' ')} answers the same`)
+        assert.isBelow(result.narrowedIds.length, result.fullIds.length, `notre ${each.command.join(' ')} boots fewer built-ins`)
         // Every entry its row derived is up; the boot may add one a derived entry requires (`reviews` requires `threads`).
         for (const id of result.only) assert.include(result.narrowedIds, id, `${id} was derived but not booted`)
       }

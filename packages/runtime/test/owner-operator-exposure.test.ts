@@ -88,7 +88,7 @@ describe('the minted owner credential over HTTP', () => {
           const dirs = yield* scratch
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          // The owner credential `mao serve` mints: no `expose` key, so `ownerAuthorityOf` applies and the token carries
+          // The owner credential `notre serve` mints: no `expose` key, so `ownerAuthorityOf` applies and the token carries
           // `@default`, `@ui` and `@admin`.
           yield* dirs.writeJson(dirs.installationFile, {
             participant: { id: 'owner', kind: 'human' },

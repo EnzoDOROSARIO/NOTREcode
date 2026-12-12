@@ -13,7 +13,7 @@ it ([plans/19-docs-site.md](../plans/19-docs-site.md)); `docs/src` is the data l
    `operations.ts`, `pnpm-lock.yaml`); `node --run regen -- --only docs/reference` is the fast half, without the Astro
    build. A generated file holding conflict markers is regenerated, never merged.
 3. `pnpm run docs:build` refreshes `docs/reference/` from the registry, writes the Starlight content tree and runs
-   `astro build` into `docs/site/dist/` (about 25 s here: ten `mao` boots in parallel, then 9 s of Astro for 137 pages
+   `astro build` into `docs/site/dist/` (about 25 s here: ten `notre` boots in parallel, then 9 s of Astro for 137 pages
    and the Pagefind index).
 4. `pnpm run docs:check` is the CI gate, without building: CI generates `docs/reference/` first
    (`node docs/src/main.ts reference`), then `regen --check` runs every generated file's own check, so it fails when a
@@ -24,7 +24,7 @@ it ([plans/19-docs-site.md](../plans/19-docs-site.md)); `docs/src` is the data l
 5. `pnpm --filter @maocode/docs run dev` runs `astro dev` over the last generated content for live CSS and component
    work.
 
-Build and check run offline: they spawn the checkout's own `mao` on scratch installations (no project, no account, an
+Build and check run offline: they spawn the checkout's own `notre` on scratch installations (no project, no account, an
 empty environment) and read files.
 
 | Page                                 | Source of truth                                                                                                                                                                                                                                                                                                                                                                      |
@@ -35,9 +35,9 @@ empty environment) and read files.
 | Golden rules                         | the `## Golden rules` section of `AGENTS.md`                                                                                                                                                                                                                                                                                                                                         |
 | What you can do                      | [guide/what-you-can-do.md](guide/what-you-can-do.md): one task per section, its command, and where the details live                                                                                                                                                                                                                                                                  |
 | Write a plugin                       | [guide/plugin-author.md](guide/plugin-author.md), with every code block included from [guide/hello-plugin/](guide/hello-plugin/) and its tests                                                                                                                                                                                                                                       |
-| Operations                           | `mao ops --json` (the static contract table) merged with `operations.contracts` and `tools.list { scope: 'all' }` on a boot with every built-in on (contracts, streams and subscriptions included, of plugins only a boot loads), plus `tools.exposed` (classification and the internal reasons) and `tools.list` (what is exposed).                                                 |
-| Commands                             | `mao guide commands --json`: the hand-written command table plus the commands generated from exposed operations                                                                                                                                                                                                                                                                      |
-| Configuration                        | `mao config schema --json`: every plugin's settings with type, default, scopes, live or restart, environment variable                                                                                                                                                                                                                                                                |
+| Operations                           | `notre ops --json` (the static contract table) merged with `operations.contracts` and `tools.list { scope: 'all' }` on a boot with every built-in on (contracts, streams and subscriptions included, of plugins only a boot loads), plus `tools.exposed` (classification and the internal reasons) and `tools.list` (what is exposed).                                               |
+| Commands                             | `notre guide commands --json`: the hand-written command table plus the commands generated from exposed operations                                                                                                                                                                                                                                                                    |
+| Configuration                        | `notre config schema --json`: every plugin's settings with type, default, scopes, live or restart, environment variable                                                                                                                                                                                                                                                              |
 | Plugin catalog (`/catalog/<id>/`)    | `catalog.json`, built by `pnpm run docs:build` into `docs/site/src/generated/` and never versioned (a default boot and a boot with every built-in on: switch default, operations, commands, settings, grants; `profiles.list` for the built-in profiles) + [catalog/&lt;id&gt;.md](catalog/README.md) (pitch, use cases, key settings, which screenshots and CLI recordings to show) |
 | Build your profile (`/builder/`)     | the same catalog data plus each entry's pitch and key-setting explanations; [src/builder-view.ts](src/builder-view.ts) over [src/profile-builder.ts](src/profile-builder.ts), in the browser                                                                                                                                                                                         |
 | Package, Plugin, App READMEs         | each `packages/*/README.md`, `plugins/*/README.md`, `apps/*/README.md`                                                                                                                                                                                                                                                                                                               |
@@ -47,14 +47,14 @@ empty environment) and read files.
 
 1. **The plugin catalog** has one page per built-in: what it is for, on or off by default (and the command that flips
    it), real use cases, the screenshots its browser tests take and its recorded CLI sessions as terminal blocks, then
-   its operations (each is an agent tool, an MCP tool, a `mao` command and a palette action) and its settings.
+   its operations (each is an agent tool, an MCP tool, a `notre` command and a palette action) and its settings.
 2. **Build your profile** (`/builder/`) runs in the browser: start from the defaults, a built-in profile (`full`) or
    everything on; toggle plugins; set their key settings (explained, validated against their schema); see the diff
-   against the defaults; copy a `mao config import 'mao1.…'` string, a `mao profiles import 'maoprofile1.…'` string, the
-   `.notrecode/profiles/<name>.json` file or plain `mao config set` lines. The choice lives in the URL fragment, so a setup
+   against the defaults; copy a `notre config import 'notre1.…'` string, a `notre profiles import 'notreprofile1.…'` string, the
+   `.notrecode/profiles/<name>.json` file or plain `notre config set` lines. The choice lives in the URL fragment, so a setup
    is a link.
-3. **`mao setup --web`** applies nothing from this site: it opens the web UI's own setup page (`<server>/?setup`) on
-   this installation's `mao serve`, starting one when none runs, with a one-use login link
+3. **`notre setup --web`** applies nothing from this site: it opens the web UI's own setup page (`<server>/?setup`) on
+   this installation's `notre serve`, starting one when none runs, with a one-use login link
    ([apps/cli/README.md](../apps/cli/README.md)). The builder's strings are how a choice made here reaches an
    installation.
 
@@ -64,7 +64,7 @@ empty environment) and read files.
    2026-11-25, replacing the earlier `marked` generator). Search (Pagefind), theming, mobile navigation and the links
    validator come with it; Astro 7.3.1 and Starlight 0.42.0 are the versions yumcss runs. `docs/site` is not a
    workspace package of its own: its dependencies are `@maocode/docs`'s, so no workspace or cycle change.
-2. **The registry comes from the real CLI, not from importing plugins**: the pages describe exactly what `mao` serves, generated commands and exposure included. One boot switches every built-in on, for the reference and the catalog alike, so an off-by-default plugin still lists its operations (`checks.run`, `questions.ask`, `runs.storage`, the layout presets); the same run reads a default boot for the switches.
+2. **The registry comes from the real CLI, not from importing plugins**: the pages describe exactly what `notre` serves, generated commands and exposure included. One boot switches every built-in on, for the reference and the catalog alike, so an off-by-default plugin still lists its operations (`checks.run`, `questions.ask`, `runs.storage`, the layout presets); the same run reads a default boot for the switches.
 3. **Nothing generated is checked in.** The reference pages are generated Markdown of hundreds of KB
    (`docs/reference/operations.md` 454 KB, `commands.md` 160 KB, `config.md` 105 KB on 2026-11-28), so like the catalog
    data (`catalog.json`), the Starlight content tree, the copied media and the built site
@@ -86,7 +86,7 @@ empty environment) and read files.
    it imports only `profile-builder.ts` (no Effect), so the page stays small. The product UI rule (Effect UI) applies to
    `apps/web`.
 8. **The site never applies.** It writes strings and files only; applying a setup is the web UI's setup page or
-   `mao config import` / `mao profiles import`, which go through the kernel like every other caller.
+   `notre config import` / `notre profiles import`, which go through the kernel like every other caller.
 
 ## Tests
 
@@ -107,11 +107,11 @@ empty environment) and read files.
    with status 404, refuses `..`; it opens a browser when `NOTRECODE_OPEN=1` (through `BROWSER`) and not from a pipe.
 6. `site.system.test.ts` (Chromium, desktop 1280 and phone 390): the catalog index lists the built-ins, a catalog page
    shows its use cases, screenshots and terminal recordings, the builder diff follows toggles and a setting, survives a
-   reload, and the strings it prints preview the same three changes in a real `mao config import` and
-   `mao profiles import`.
+   reload, and the strings it prints preview the same three changes in a real `notre config import` and
+   `notre profiles import`.
 7. `guide/hello-plugin/test/hello.test.ts`, `hello-plugin.system.test.ts`, `hello-panel.test.ts`: the executable guide.
-8. `command-mentions.test.ts`, and the `docs:check` gate it feeds: every `mao …` an Overview, Start, Guides or catalog
-   page tells someone to run names a command the registry publishes (`/start/quick-start (line 65) mentions mao thread
+8. `command-mentions.test.ts`, and the `docs:check` gate it feeds: every `notre …` an Overview, Start, Guides or catalog
+   page tells someone to run names a command the registry publishes (`/start/quick-start (line 65) mentions notre thread
     list, which is not a command`); a shell block's command lines count, a terminal recording does not, and the
    plugin-author guide may run the `hello` plugin it writes. A catalog page renders its plugin's description, so a
    description that names a group instead of a command is fixed at the source (`packages/runtime/src/*-builtin.ts`)

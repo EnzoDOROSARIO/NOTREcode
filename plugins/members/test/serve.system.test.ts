@@ -23,7 +23,7 @@ const post = (options: { readonly url: string; readonly operation: string; reado
     return { status: response.status, text: yield* response.text }
   }).pipe(Effect.orDie)
 
-describe('members over mao serve', () => {
+describe('members over notre serve', () => {
   // A server runtime boots (SQLite, built-ins, a loopback port) and three HTTP calls go through it: above the 2 s default.
   it.live(
     'a viewer token reads over HTTP but its messages.send is refused; a non-member token reads nothing',

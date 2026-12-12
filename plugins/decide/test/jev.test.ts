@@ -18,10 +18,10 @@ const resolveKey: ResolveSecret = ref =>
     ? Effect.succeed(Redacted.make(testKey))
     : Effect.fail({
         message: `${ref} is not set: export NOTRECODE_SECRET_DSH_JEV_MEMORY in the server's environment`,
-        hint: 'Run mao secrets set DSH_JEV_MEMORY.',
+        hint: 'Run notre secrets set DSH_JEV_MEMORY.',
       })
 
-const unanswered: ResolveSecret = ref => Effect.fail({ message: `${ref} is not set`, hint: 'Run mao secrets set DSH_JEV_MEMORY.' })
+const unanswered: ResolveSecret = ref => Effect.fail({ message: `${ref} is not set`, hint: 'Run notre secrets set DSH_JEV_MEMORY.' })
 
 const asked = {
   question: 'did the release pass its checks?',
@@ -115,9 +115,9 @@ describe('Jev classifier', () => {
       assert.strictEqual(attempt._tag, 'Abstained')
       if (attempt._tag !== 'Abstained') return
       assert.strictEqual(attempt.reason, 'missing-secret')
-      assert.include(attempt.hint, 'mao secrets set DSH_JEV_MEMORY')
+      assert.include(attempt.hint, 'notre secrets set DSH_JEV_MEMORY')
       assert.lengthOf(server.requests, 0, 'no key, no call')
-      assert.deepInclude(classifier.calls()[0], { abstain: 'missing-secret', hint: 'Run mao secrets set DSH_JEV_MEMORY.' })
+      assert.deepInclude(classifier.calls()[0], { abstain: 'missing-secret', hint: 'Run notre secrets set DSH_JEV_MEMORY.' })
     }),
   )
 

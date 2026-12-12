@@ -16,7 +16,7 @@ import { SqlitePlatform } from '../../../plugins/storage-sqlite/src/index.ts'
 import { workspacesRevision } from '../../../plugins/workspace-jj/src/contracts.ts'
 import { Effect, Layer, Ref, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import { fleetOrdersRetryReview, providerRecoveryPlugin, recoveryRunIdOf } from '../mao-provider-recovery.ts'
+import { fleetOrdersRetryReview, providerRecoveryPlugin, recoveryRunIdOf } from '../notre-provider-recovery.ts'
 
 /**
  * A terminal provider failure on a native order attempt is backed off, not replayed. R14 keeps the receipt that proves

@@ -96,7 +96,7 @@ describe('claude code stream-json', () => {
       usage: { input_tokens: 120, cache_read_input_tokens: 20, output_tokens: 30 },
     })
     // Claude Code's `input_tokens` is the uncached part: 120 in with 20 served from the cache is a 140-token prompt, so
-    // `mao usage` and the context inspector divide hits by the whole prompt instead of by a remainder.
+    // `notre usage` and the context inspector divide hits by the whole prompt instead of by a remainder.
     assert.deepStrictEqual(events, [
       { _tag: 'Usage', provider: 'claude-code', model: null, inputTokens: 140, outputTokens: 30, cachedTokens: 20, costMicros: 12_000 },
     ])
@@ -513,19 +513,19 @@ describe('claude code arguments', () => {
 })
 
 describe('the MCP gateway a CLI turn is handed', () => {
-  const gateway = McpGatewayServers.for({ home: '/tmp/a home/.notrecode', host: { execPath: '/opt/mao/bin/mao', script: undefined } })
+  const gateway = McpGatewayServers.for({ home: '/tmp/a home/.notrecode', host: { execPath: '/opt/notre/bin/notre', script: undefined } })
 
   it('is maocode on stdio against this installation, serving a native agent’s catalog without the administration', () => {
     assert.deepStrictEqual(gateway, {
       name: 'maocode',
-      command: '/opt/mao/bin/mao',
+      command: '/opt/notre/bin/notre',
       args: ['mcp', 'serve', '--expose', 'mcp.*', '--exclude', 'mcp.servers.*', '--exclude', 'mcp.approvals.*'],
       env: { NOTRECODE_HOME: '/tmp/a home/.notrecode' },
     })
   })
 
-  it('runs the very CLI that serves the turn, never whichever `mao` is first on PATH', () => {
-    // A source or bundle run is `node <entry>`: the PATH `mao` was another build in the 2026-12-07 quality session (no vision.look).
+  it('runs the very CLI that serves the turn, never whichever `notre` is first on PATH', () => {
+    // A source or bundle run is `node <entry>`: the PATH `notre` was another build in the 2026-12-07 quality session (no vision.look).
     const fromScript = McpGatewayServers.for({ home: '/h', host: { execPath: '/nix/node', script: '/repo/apps/cli/dist/main.mjs' } })
     assert.strictEqual(fromScript.command, '/nix/node')
     assert.deepStrictEqual(fromScript.args.slice(0, 3), ['/repo/apps/cli/dist/main.mjs', 'mcp', 'serve'])
@@ -545,7 +545,7 @@ describe('the MCP gateway a CLI turn is handed', () => {
     const args = codexProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, model: 'gpt-5-codex', mcpGateway: gateway })
     assert.deepStrictEqual(args.slice(5, -3), [
       '-c',
-      'mcp_servers.maocode.command="/opt/mao/bin/mao"',
+      'mcp_servers.maocode.command="/opt/notre/bin/notre"',
       '-c',
       'mcp_servers.maocode.args=["mcp","serve","--expose","mcp.*","--exclude","mcp.servers.*","--exclude","mcp.approvals.*"]',
       '-c',

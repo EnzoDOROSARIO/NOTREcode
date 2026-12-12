@@ -14,7 +14,7 @@ import { runCliIn, runMainIn, scratch } from './harness.ts'
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
-/** The registry the CLI lists, plus the plugin-host contracts (`plugins.*`), which `mao ops` deliberately does not import. */
+/** The registry the CLI lists, plus the plugin-host contracts (`plugins.*`), which `notre ops` deliberately does not import. */
 const registeredIds = Effect.scoped(
   Effect.gen(function* () {
     const pluginHost = definePlugin({
@@ -32,7 +32,7 @@ const registeredIds = Effect.scoped(
 const treePaths = (): ReadonlyArray<{ readonly path: string; readonly leaf: boolean }> => {
   const tree = cliTree.handWritten()
   const walk = (path: ReadonlyArray<string>): ReadonlyArray<{ readonly path: string; readonly leaf: boolean }> => {
-    const spec = Option.getOrUndefined(CommandSpec.resolve(tree, ['mao', ...path]))
+    const spec = Option.getOrUndefined(CommandSpec.resolve(tree, ['notre', ...path]))
     if (spec === undefined) return []
     const here = path.length === 0 ? [] : [{ path: path.join(' '), leaf: spec.subcommands.length === 0 }]
     return [...here, ...spec.subcommands.flatMap(sub => walk([...path, sub.name]))]
@@ -60,7 +60,7 @@ describe('command table', () => {
         if (entry.target.kind === 'local') assert.isAbove(entry.target.action.length, 0, `${entry.path} documents its local action`)
         if (entry.target.kind === 'operations') {
           assert.isAbove(entry.target.operations.length, 0, entry.path)
-          for (const id of entry.target.operations) assert.isTrue(registered.has(id), `${entry.path || 'mao'} calls ${id}, which no contract registers`)
+          for (const id of entry.target.operations) assert.isTrue(registered.has(id), `${entry.path || 'notre'} calls ${id}, which no contract registers`)
         }
       }
     }),
@@ -104,7 +104,7 @@ describe('command table', () => {
           for (const value of values) {
             // `--minutes 0` stops the command right after parsing (its bounds check), before any consent or relay work.
             const run = yield* runCliIn({ home: dirs.home, project: dirs.project, args: [...path.split(' '), '--scope', value, '--minutes', '0'] })
-            assert.include(run.failure?.message ?? '', '--minutes must be between', `mao ${path} --scope ${value} reaches its own checks`)
+            assert.include(run.failure?.message ?? '', '--minutes must be between', `notre ${path} --scope ${value} reaches its own checks`)
           }
       }),
     // Six in-process CLI boots, each importing the command tree and booting the runtime once: the first one pays for the
@@ -118,11 +118,11 @@ describe('command table', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         for (const entry of visibleCommands) {
-          // The root's flags are under the full tree: `mao --help` is the tiered screen, which has no flags of its own.
+          // The root's flags are under the full tree: `notre --help` is the tiered screen, which has no flags of its own.
           const args = entry.path === '' ? ['--help', '--all'] : [...entry.path.split(' '), '--help']
           const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args })
           assert.isTrue(result.success, `${entry.path} --help`)
-          assert.include(result.stdout, `--json: ${entry.json}`, `mao ${entry.path} --help shows its JSON shape`)
+          assert.include(result.stdout, `--json: ${entry.json}`, `notre ${entry.path} --help shows its JSON shape`)
         }
       }),
     // ~113 in-process `--help` calls: the first imports and boots the runtime to build the exposed manifest (1.4-2.2 s
@@ -217,14 +217,14 @@ describe.concurrent('json contract and exit codes', () => {
     30_000,
   )
 
-  live('bare mao without a terminal prints the tiered help and exits 0', () =>
+  live('bare notre without a terminal prints the tiered help and exits 0', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       const result = yield* runMainIn({ home: dirs.home, project: dirs.project, args: [] })
       assert.strictEqual(result.exitCode, 0)
-      // The same screen `mao --help` prints: the everyday commands, the groups, and how to reach everything else.
+      // The same screen `notre --help` prints: the everyday commands, the groups, and how to reach everything else.
       assert.include(result.stdout, 'EVERYDAY')
-      assert.include(result.stdout, 'mao --help --all')
+      assert.include(result.stdout, 'notre --help --all')
     }),
   )
 })
@@ -315,7 +315,7 @@ describe.concurrent('guide and context', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const overview = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['guide'] })
-        assert.include(overview.stdout, 'mao -p "<prompt>"')
+        assert.include(overview.stdout, 'notre -p "<prompt>"')
         const table = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['guide', 'commands', '--json'] })
         const entries = Schema.decodeUnknownSync(
           Schema.fromJsonString(Schema.Array(Schema.Struct({ path: Schema.String, json: Schema.String, generated: Schema.optionalKey(Schema.Boolean) }))),
@@ -331,12 +331,12 @@ describe.concurrent('guide and context', () => {
           'triggers create',
         )
         const runs = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['guide', 'commands', 'runs'] })
-        assert.include(runs.stdout, 'mao runs reject')
+        assert.include(runs.stdout, 'notre runs reject')
         assert.include(runs.stdout, 'calls: runs.reject')
         // Where users and agents look for browser pairing: the human-confirmed flow, with the real flags.
         const page = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['guide', 'page'] })
         assert.include(page.stdout, 'click Pair WebMCP')
-        assert.include(page.stdout, 'mao page tools --remote --pairing <id>')
+        assert.include(page.stdout, 'notre page tools --remote --pairing <id>')
         assert.notInclude(page.stdout, '--launch')
         const missing = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['guide', 'nope'] })
         assert.strictEqual(missing.exitCode, 4)
@@ -346,40 +346,45 @@ describe.concurrent('guide and context', () => {
   )
 
   live(
-    'MAO_THREAD_ID is the default thread and status shows the context variables',
+    'NOTRE_THREAD_ID is the default thread and status shows the context variables',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const created = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'from the env', '--json'] })
         const thread = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ id: Schema.String })))(created.stdout)
-        const shown = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show'], env: { MAO_THREAD_ID: thread.id } })
+        const shown = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show'], env: { NOTRE_THREAD_ID: thread.id } })
         assert.isTrue(shown.success, shown.output)
         assert.include(shown.stdout, 'from the env')
-        const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['status'], env: { MAO_THREAD_ID: thread.id } })
-        assert.include(status.stdout, `MAO_THREAD_ID ${thread.id}`)
+        const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['status'], env: { NOTRE_THREAD_ID: thread.id } })
+        assert.include(status.stdout, `NOTRE_THREAD_ID ${thread.id}`)
       }),
     // Three CLI runs; measured alone on cachyos 2026-12-09 at load 18 (12 cores): 4.2 s, and 15 s timed out in a full run.
     30_000,
   )
 
-  // The r28 fleet report: `mao op run --remote fleet.run` from a turn's shell reached the Fleet panel as "Busy" with no
-  // thread, because the raw call never read MAO_THREAD_ID the way every generated command does.
+  // The r28 fleet report: `notre op run --remote fleet.run` from a turn's shell reached the Fleet panel as "Busy" with no
+  // thread, because the raw call never read NOTRE_THREAD_ID the way every generated command does.
   live(
-    'ops run fills a thread field the input leaves out from MAO_THREAD_ID, and a thread the input names wins',
+    'ops run fills a thread field the input leaves out from NOTRE_THREAD_ID, and a thread the input names wins',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const decodeThread = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ id: Schema.String, title: Schema.String })))
         const first = decodeThread((yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'from the turn', '--json'] })).stdout)
         const second = decodeThread((yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'named one', '--json'] })).stdout)
-        const filled = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', 'run', 'threads.get', '{}'], env: { MAO_THREAD_ID: first.id } })
+        const filled = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['ops', 'run', 'threads.get', '{}'],
+          env: { NOTRE_THREAD_ID: first.id },
+        })
         assert.isTrue(filled.success, filled.output)
         assert.strictEqual(decodeThread(filled.stdout).id, first.id)
         const named = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
           args: ['ops', 'run', 'threads.get', JSON.stringify({ thread: second.id })],
-          env: { MAO_THREAD_ID: first.id },
+          env: { NOTRE_THREAD_ID: first.id },
         })
         assert.strictEqual(decodeThread(named.stdout).id, second.id)
       }),
@@ -402,7 +407,7 @@ describe.concurrent('guide and context', () => {
           home: dirs.home,
           project: dirs.project,
           args: ['ops', 'run', 'threads.archive', '{}'],
-          env: { MAO_THREAD_ID: turn.id },
+          env: { NOTRE_THREAD_ID: turn.id },
         })
         assert.isFalse(archive.success, archive.output)
         const after = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', 'run', 'threads.get', JSON.stringify({ thread: turn.id })] })

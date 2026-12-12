@@ -53,7 +53,7 @@ describe('Settings › General: plugin titles and a refusal in the field', () =>
     Effect.gen(function* () {
       const data = yield* panel
       assert.match(data.refusal, /config is invalid/u, 'the operation names the plugin, as the field used to repeat it')
-      assert.match(data.refusal, /mao config/u, 'and hands out a CLI command the page cannot run')
+      assert.match(data.refusal, /notre config/u, 'and hands out a CLI command the page cannot run')
 
       const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: '', query: '', modifiedOnly: false })
       s.resolve(LoadConfig, loaded(data))
@@ -78,7 +78,7 @@ describe('Settings › General: plugin titles and a refusal in the field', () =>
         .toHaveText('Expected a value between 10 and 3600000')
 
       const alert = Locator.textOf(s.get(HtmlLocator.role('alert')))
-      assert.notMatch(alert, /config is invalid|mao /u, 'neither the operation nor a command reaches the field')
+      assert.notMatch(alert, /config is invalid|notre /u, 'neither the operation nor a command reaches the field')
     }),
   )
 

@@ -96,7 +96,7 @@ describe('a fleet update across two machines', () => {
             ungranted.machines.map(machine => [machine.peerId, machine.state, machine.grant, machine.machineId]),
             [['peer-target', 'no-grant', 'missing', targetMachineId]],
           )
-          assert.include(ungranted.machines[0]?.hint ?? '', 'mao harness grant --recipient installation:coordinator')
+          assert.include(ungranted.machines[0]?.hint ?? '', 'notre harness grant --recipient installation:coordinator')
           const refused = yield* withPeers(
             link,
             coordinator.kernel.invoke(harnessFleetUpdate, { planId: ungranted.planId, confirm: true as const }).pipe(withEnv(coordinator.work.env)),

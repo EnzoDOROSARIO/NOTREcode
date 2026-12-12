@@ -79,12 +79,12 @@ const workStatePaint = (page: Page, root: string) =>
       return window.getComputedStyle(probe).color.toLowerCase()
     }
     const banned = [
-      '--mao-color-warning',
-      '--mao-color-warning-ink',
-      '--mao-color-warning-subtle',
-      '--mao-color-danger',
-      '--mao-color-danger-ink',
-      '--mao-color-danger-subtle',
+      '--notre-color-warning',
+      '--notre-color-warning-ink',
+      '--notre-color-warning-subtle',
+      '--notre-color-danger',
+      '--notre-color-danger-ink',
+      '--notre-color-danger-subtle',
     ].map(painted)
     probe.remove()
     const properties = ['color', 'background-color', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color']

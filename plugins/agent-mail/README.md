@@ -7,16 +7,16 @@ Closes VT5 in [plans/14-gap-audit.md](../../plans/14-gap-audit.md#18-recommendat
 
 ## Operations
 
-| Id                  | Kind         | What                                                                                                                                                                    |
-| ------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agents.send`       | mutation     | `{ to?, body, replyTo?, wake? }` → the message (`Mail`). `to`: `agent:<id>`, `thread:<id>`, `run:<id>`, `human:<id>`, a peer's `mao://…/agent/<name>`, a bare agent id. |
-| `agents.read`       | query        | `{ box?: in \| out \| all, thread?, state?, limit? }`: the caller's messages, newest first, with their states.                                                          |
-| `agents.mail`       | query        | `{ id }`: one message with the time it reached each state.                                                                                                              |
-| `agents.mail.watch` | subscription | `{ id?, thread? }`: the current row (with `id`) then every change in this process. Internal exposure (UIs and tests); not a tool.                                       |
+| Id                  | Kind         | What                                                                                                                                                                      |
+| ------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agents.send`       | mutation     | `{ to?, body, replyTo?, wake? }` → the message (`Mail`). `to`: `agent:<id>`, `thread:<id>`, `run:<id>`, `human:<id>`, a peer's `notre://…/agent/<name>`, a bare agent id. |
+| `agents.read`       | query        | `{ box?: in \| out \| all, thread?, state?, limit? }`: the caller's messages, newest first, with their states.                                                            |
+| `agents.mail`       | query        | `{ id }`: one message with the time it reached each state.                                                                                                                |
+| `agents.mail.watch` | subscription | `{ id?, thread? }`: the current row (with `id`) then every change in this process. Internal exposure (UIs and tests); not a tool.                                         |
 
 Exposed once with `exposeTools`: agent tools `agents_send` / `agents_read` (the "send_message / read_messages" pair, in
-the default agent's allowlist through agent-loop's `optionalDefaultTools`), MCP tools, `mao agents send <to> --body …`,
-`mao agents read`, `mao agents mail <id>`, web palette actions, and `@default` client exposure
+the default agent's allowlist through agent-loop's `optionalDefaultTools`), MCP tools, `notre agents send <to> --body …`,
+`notre agents read`, `notre agents mail <id>`, web palette actions, and `@default` client exposure
 ([packages/runtime/src/exposure.ts](../../packages/runtime/src/exposure.ts)). The web panel "Agent messages" is a
 `contributeUi` `PanelKind` whose sandboxed frame ([ui/messages.html](ui/messages.html)) reads `agents.read` only.
 
@@ -24,14 +24,14 @@ Recorded CLI session: [apps/cli/artifacts/agents-send-tasks-session.txt](../../a
 
 ## Where a message goes and how it wakes
 
-| `to`                                 | Posted to                                                               | Wake (default `wake: true`)                                                                                        | `read` when                                                                                          |
-| ------------------------------------ | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| `agent:<id>`                         | the agent's mailbox thread (one per agent, `Mailbox · <id>`)            | `agent.steer` on its last turn (a new turn when it ended), or `agent.run` with a run id chosen up front on a first | the steer's `SteerDelivery delivered` / the new run's first `StepStarted` (`agent.events`)           |
-| `thread:<id>`                        | that thread                                                             | same, with the thread's last agent; a thread no agent ever worked in only gets the post                            | same                                                                                                 |
-| `run:<id>`                           | the run's thread                                                        | same, with the run's agent                                                                                         | same                                                                                                 |
-| `mao://…/agent/<name>`               | this installation's mailbox thread for that shared agent                | `agents.remote.run { agent, thread }` (VT1): the loop runs on the peer over this thread                            | the remote run completed, or its `agents_send { replyTo }` was pushed to the peer and answered there |
-| `human:<id>`                         | the person's inbox (`notifications.send`)                               | none                                                                                                               | not tracked                                                                                          |
-| `mao://…/agent/<name>` + `via: peer` | the peer's own mailbox (`peers.call agents.send`, with a reply address) | the peer's turn there, on the peer                                                                                 | the peer's answer pushed back here (`answered` here, `replyTo` this mail)                            |
+| `to`                                   | Posted to                                                               | Wake (default `wake: true`)                                                                                        | `read` when                                                                                          |
+| -------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `agent:<id>`                           | the agent's mailbox thread (one per agent, `Mailbox · <id>`)            | `agent.steer` on its last turn (a new turn when it ended), or `agent.run` with a run id chosen up front on a first | the steer's `SteerDelivery delivered` / the new run's first `StepStarted` (`agent.events`)           |
+| `thread:<id>`                          | that thread                                                             | same, with the thread's last agent; a thread no agent ever worked in only gets the post                            | same                                                                                                 |
+| `run:<id>`                             | the run's thread                                                        | same, with the run's agent                                                                                         | same                                                                                                 |
+| `notre://…/agent/<name>`               | this installation's mailbox thread for that shared agent                | `agents.remote.run { agent, thread }` (VT1): the loop runs on the peer over this thread                            | the remote run completed, or its `agents_send { replyTo }` was pushed to the peer and answered there |
+| `human:<id>`                           | the person's inbox (`notifications.send`)                               | none                                                                                                               | not tracked                                                                                          |
+| `notre://…/agent/<name>` + `via: peer` | the peer's own mailbox (`peers.call agents.send`, with a reply address) | the peer's turn there, on the peer                                                                                 | the peer's answer pushed back here (`answered` here, `replyTo` this mail)                            |
 
 The post is authored by `mail:<sender>` (kind `automation`, on behalf of the sender), so an agent messaging its own
 agent id still gives the recipient input (a turn never reads its own messages). The text names the message id and how
@@ -160,7 +160,7 @@ by waking a turn, which an agent or person asked for.
 8. Budgets: alpha → beta → alpha is one `run`-window subject holding every model call (fails when the mail turn runs
    under another correlation id).
 9. CLI: [apps/cli/test/agent-collab.test.ts](../../apps/cli/test/agent-collab.test.ts) (`NOTRECODE_SCREENSHOTS=1` records);
-   a two-installation `mao agents send --via peer` recording is listed in [plans/17](../../plans/17-verification-debt.md).
+   a two-installation `notre agents send --via peer` recording is listed in [plans/17](../../plans/17-verification-debt.md).
 
 ## Not built
 

@@ -124,7 +124,7 @@ const notInBuildHint = 'Built-in screenshots ship with a source checkout; the do
 
 /**
  * The checkout the running code sits in, found by its workspace manifest above the module: a source run starts in
- * `plugins/plugin-manager/src`, the bundle `mao-update` builds in `apps/cli/dist/chunks`, so no fixed depth fits both.
+ * `plugins/plugin-manager/src`, the bundle `notre-update` builds in `apps/cli/dist/chunks`, so no fixed depth fits both.
  * Built-in screenshots are repository files (`apps/web/artifacts/…`).
  */
 const checkoutRoot = Effect.fn('marketplace checkout root')(function* (from: URL) {
@@ -188,7 +188,7 @@ const builtinScreenshot = Effect.fn('marketplace screenshot locate')(function* (
   if (!named)
     return yield* Store.failed(
       `${input.file} is not a screenshot the catalog names for ${input.id}`,
-      `Ask for one of the files \`mao plugins catalog --query ${input.id}\` lists under screenshots.`,
+      `Ask for one of the files \`notre plugins catalog --query ${input.id}\` lists under screenshots.`,
     )
   const root = yield* checkoutRoot(input.from ?? new URL(import.meta.url)).pipe(Effect.flatMap(directory => fs.realPath(directory)))
   const real = yield* fs.realPath(path.join(root, input.file)).pipe(Effect.mapError(() => Store.failed(`${input.file} is not in this build`, notInBuildHint)))

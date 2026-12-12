@@ -56,9 +56,9 @@ describe('an MCP refusal names a recovery its caller has', () => {
         assert.notMatch(next, /approval grant/)
         // The three paths a caller really has, each in the words of the thing to do.
         assert.match(next, /does not support elicitation/)
-        // The counterpart of a tool call is `mao tool <id>`: most exposed operations have no generated `mao` command
-        // of their own (`threads.create` is `mao threads new`, hand-written and unrelated to the id).
-        assert.match(next, /`mao tool notes\.add`/)
+        // The counterpart of a tool call is `notre tool <id>`: most exposed operations have no generated `notre` command
+        // of their own (`threads.create` is `notre threads new`, hand-written and unrelated to the id).
+        assert.match(next, /`notre tool notes\.add`/)
         assert.notMatch(next, /parked run|approval grant/)
         assert.deepStrictEqual(JSON.parse(textOf(yield* client.callTool({ name: 'notes.list', arguments: {} }))), [])
       }),
@@ -77,7 +77,7 @@ describe('an MCP refusal names a recovery its caller has', () => {
         assert.notMatch(next, /tools\.list/)
         assert.match(next, /tools\/list/)
         assert.match(next, /inputSchema/)
-        assert.match(next, /`mao ops describe notes\.add` prints it/)
+        assert.match(next, /`notre ops describe notes\.add` prints it/)
       }),
     ).pipe(Effect.provide(services())),
   )
@@ -93,7 +93,7 @@ describe('an MCP refusal names a recovery its caller has', () => {
         assert.isTrue(invalid.isError)
         assert.match(nextOf(invalid), /tools\.describe/)
         assert.include(nextOf(invalid), '{"operations":["notes.add"]}')
-        assert.include(nextOf(invalid), 'mao ops describe notes.add')
+        assert.include(nextOf(invalid), 'notre ops describe notes.add')
       }),
     ).pipe(Effect.provide(services())),
   )

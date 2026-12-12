@@ -66,7 +66,7 @@ const keeperCommand = Effect.gen(function* () {
 const keeperFailure = (message: string) =>
   new ExternalAgentFailure({
     message,
-    hint: 'Retry agent.run. If it keeps failing, check that the installation home is writable (`mao doctor`), or look for `mao keeper` processes left running.',
+    hint: 'Retry agent.run. If it keeps failing, check that the installation home is writable (`notre doctor`), or look for `notre keeper` processes left running.',
   })
 
 /** A keeper the record names, when its process still runs: the one a previous server left for this run. */
@@ -124,7 +124,7 @@ const start = Effect.fn('keeper start')(function* (
     yield* host.signal({ pid: keeperPid, signal: 'SIGTERM' }).pipe(Effect.ignore)
     return yield* new ExternalAgentFailure({
       message: `the keeper for this turn did not start listening within ${Duration.format(Duration.millis(spec.listenTimeoutMs))}; its CLI never ran`,
-      hint: 'Retry the run. On a loaded host, give keepers longer with `mao config set agent-runtimes.keeperAttachTimeoutMs <ms>`.',
+      hint: 'Retry the run. On a loaded host, give keepers longer with `notre config set agent-runtimes.keeperAttachTimeoutMs <ms>`.',
     })
   }
   return listening.value

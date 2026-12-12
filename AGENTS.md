@@ -18,10 +18,10 @@ These apply even without the global contract.
 
 Never guess a command, a group or a flag from memory: ask the CLI, which reads its own tables.
 
-1. `mao --help` prints the everyday commands (`setup`, `threads`, `serve`, `doctor`…) and names every group below them.
-2. `mao help <group>` — the same screen as `mao <group> --help` — lists one group with its summary, flags and `--json` shape.
-3. `mao --help --all` prints the full tree: every hand-written command and every generated one, which is what an agent or a script wants.
-4. `mao ops list --json` is the operation registry (ids, kind, read-only or not) that both channels are generated from; `mao ops describe <id>` has one operation's schema.
+1. `notre --help` prints the everyday commands (`setup`, `threads`, `serve`, `doctor`…) and names every group below them.
+2. `notre help <group>` — the same screen as `notre <group> --help` — lists one group with its summary, flags and `--json` shape.
+3. `notre --help --all` prints the full tree: every hand-written command and every generated one, which is what an agent or a script wants.
+4. `notre ops list --json` is the operation registry (ids, kind, read-only or not) that both channels are generated from; `notre ops describe <id>` has one operation's schema.
 
 ## Architecture rules
 
@@ -51,7 +51,7 @@ Read [PRINCIPLES.md](PRINCIPLES.md): the five axioms, their corollaries and the 
 
 1. **Everything is a plugin**, on the same public API as third-party code: agent loop, storage, UI, CLI commands, transports. Every visible web UI and TUI region is a named slot or part a plugin can fill, reorder or replace. Any plugin, and any combination of plugins, can be disabled and maocode still boots and stays usable on every surface (CLI, web, TUI, MCP): degraded is fine, broken is not. This is how we prove everything is truly a plugin.
 2. **Everything is configurable.** Behavior is an operation plugins and config can replace, guard, decorate or observe; options have a Schema, sensible defaults and are switchable per installation, project, thread or plugin.
-3. **Everything exposed is exposed on every channel.** An operation a plugin marks as exposed is, from that one declaration, a tool for agents and other plugins, an MCP tool on the built-in MCP server, a `mao` CLI command (flags generated from its Schema, with completions) and a web palette action. Never wire a capability to one channel only.
+3. **Everything exposed is exposed on every channel.** An operation a plugin marks as exposed is, from that one declaration, a tool for agents and other plugins, an MCP tool on the built-in MCP server, a `notre` CLI command (flags generated from its Schema, with completions) and a web palette action. Never wire a capability to one channel only.
 4. **Plugins are effortless to manage, inside and outside the harness.** Add, install, configure, enable, disable, update, revert and remove a plugin (or a plugin pack) from the CLI, the web UI, an agent tool, or by editing files on disk; each path shows what changed. The harness and each plugin that needs setup have a guided onboarding (accounts, keys, first project), modeled on t3code, Claude Code, Codex and dshfiles.
 5. **Configuration is portable.** The whole configuration, one plugin's or one feature's can be exported, shared and imported, and the user can always see what differs from the defaults (like VS Code / dshfiles settings, or better).
 6. **Runs anywhere.** The same plugins run on a laptop, a VPS, a phone-reachable server, Cloudflare Durable Objects or a serverless function; storage, transport and process services are pluggable layers, never assumed. An operation behaves the same locally, on a paired server or on a worker.
@@ -104,7 +104,7 @@ maocode has no users yet. Until the first public release, a change does not keep
 7. **Tests are fast and deterministic.** `pnpm run test:unit` (in-process) is the inner loop; `pnpm run test:system` covers real processes, browsers and workerd. Default timeout is 10 s; a longer one is set per test with the reason. No fixed sleeps: wait on signals (Deferred, Queue, events, a child's ready line) and make timers (leases, probation, polls) configurable or drive them with `TestClock`. No wall-clock or performance assertions: speed claims live in `bench/` scripts. Spawn a process only when the claim is cross-process, and share it across tests.
 8. **A flaky test is quarantined, never deleted or silently rerun.** `tooling/quarantine/quarantine.json` names its file, test, owner, reason, start day and [plans/17](plans/17-verification-debt.md) row; the `quarantine` project runs it in CI's non-gating `quarantine` job, and an entry with no owner or older than 14 days fails the unit suite ([verification/README.md](verification/README.md#quarantined-tests)).
 9. **Main stays green: a test that turns red on main is fixed or quarantined the same day**, by whoever leads the work that day. A red left on main makes every helper chase a failure it did not cause.
-10. **The bundled CLI path is tested, not only the source run.** A change to the CLI, its boot or its loaders is checked on the bundle `node apps/cli/build.ts --no-binaries` produces (what `mao-update` builds), because generated tables, lazy chunks and snapshots behave differently there (`command-boot.ts` trusts its snapshot only in a bundle).
+10. **The bundled CLI path is tested, not only the source run.** A change to the CLI, its boot or its loaders is checked on the bundle `node apps/cli/build.ts --no-binaries` produces (what `notre-update` builds), because generated tables, lazy chunks and snapshots behave differently there (`command-boot.ts` trusts its snapshot only in a bundle).
 11. **A landing's checks take at most 3 minutes** (owner, 2026-12-06): the lander runs the selected unit files plus the tree guards (`checks.select`), the result cache serves unchanged checks, and the full unit project runs on main after the push ([plans/09](plans/09-decisions.md)). A test that reads the tree instead of importing it goes in `plugins/project-checks/src/tree-guards.ts`.
 12. **On a loaded machine, run test batches with `node --run test:remote -- unit --changed --typecheck`** (or `unit <files>`, or `typecheck`): the files `checks.select` picks and the whole-repository typecheck run on the fleet hosts named in the untracked `.notrecode/test-workers.json`, the output streams back and the worker's scratch folder is removed; with no host answering it runs here and says why ([verification/README.md](verification/README.md#unit-batches-off-a-loaded-machine)). One test file is fine locally; a batch or a typecheck on a laptop that is already busy is not.
 
@@ -135,7 +135,7 @@ Load the matching project skill from `.agents/skills/` before the work it covers
 7. `verify-maocode` — proving a change on the running app: one scripted scratch instance (no tokens), CLI and browser evidence, the feature map of existing evidence.
 8. `quality-session` — a real-user QA pass on one surface (CLI, web, TUI, remote) and host (macOS, Linux over ssh or a DSH remote thread, Mac against a Linux server) on a scratch home, written up as a ranked report and the cheapest fixes; before a release, or once enough user-facing changes landed since the last report.
 9. `plan-and-delegate` — large multi-agent work: a read-only planner, cheap executors in their own workspaces, one integrator per parallel batch, the landing checklist and a periodic audit.
-10. `traces-first` — something slow, failing or hanging: read `mao traces list` or `runs.inspect` before editing code; the span names the owner.
+10. `traces-first` — something slow, failing or hanging: read `notre traces list` or `runs.inspect` before editing code; the span names the owner.
 11. `changelog` — when summarizing landed product changes for users, by area.
 12. `work-recap` — when reporting the lead's work status, blockers and remaining core work.
 13. `chat-ux` — designing how a thread reads, how a message is sent, quoted, edited or reacted to, how unread work is triaged and who gets notified; patterns from messaging apps translated to agent threads.

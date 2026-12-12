@@ -42,8 +42,8 @@ describe('the forge manifest the CLI build writes', () => {
           assert.strictEqual(built.exitCode, 0, `the CLI build failed:\n${built.stdout}\n${built.stderr}`)
 
           const forge = Schema.decodeUnknownSync(Schema.fromJsonString(CompositionForge.Manifest))(yield* fs.readFileString(path.join(dist, 'forge.json')))
-          const entry = yield* fs.readFile(path.join(dist, 'mao.mjs'))
-          assert.strictEqual(forge.entry.file, 'mao.mjs')
+          const entry = yield* fs.readFile(path.join(dist, 'notre.mjs'))
+          assert.strictEqual(forge.entry.file, 'notre.mjs')
           assert.strictEqual(forge.entry.bytes, entry.length)
           assert.strictEqual(forge.entry.sha256, yield* digest.digestHex(Digest.sha256, entry))
           for (const chunk of forge.chunks) assert.isTrue(yield* fs.exists(path.join(dist, chunk.file)), `${chunk.file} is in forge.json but not in dist/`)
@@ -55,7 +55,7 @@ describe('the forge manifest the CLI build writes', () => {
           const unknown = forge.commands.filter(row => row.closure.status === 'unknown')
           assert.deepStrictEqual(unknown, [], 'every shipped command resolves to a chunk')
           // A command's closure always carries its own package: the plugin that declared it.
-          for (const row of forge.commands) if (row.closure.status === 'known') assert.include(row.closure.packages, row.package, `mao ${row.command}`)
+          for (const row of forge.commands) if (row.closure.status === 'known') assert.include(row.closure.packages, row.package, `notre ${row.command}`)
           assert.strictEqual(forge.distribution.profile, 'release')
         }),
       ).pipe(Effect.provide([NodeServices.layer, Digest.layerWebCrypto])),

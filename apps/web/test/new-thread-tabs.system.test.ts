@@ -12,7 +12,7 @@ const desktop: Viewport = { name: 'desktop-light', width: 1280, height: 800, col
 const script = JSON.stringify([{ text: ['Second tab answer.'] }])
 
 const threadGroup = '[data-wb-group]:has([data-thread-panel])'
-const composerIn = (panel: string) => `[data-wb-body="${panel}"] mao-composer-editor`
+const composerIn = (panel: string) => `[data-wb-body="${panel}"] notre-composer-editor`
 
 const openNewThreadTab = (page: Page) =>
   Effect.promise(async () => {

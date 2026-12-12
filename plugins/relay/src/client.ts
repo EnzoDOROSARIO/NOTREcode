@@ -478,7 +478,7 @@ const relayWebSocketConstructor = (options: {
     const target = parseRelayUrl(url)
     if (target === undefined) return options.underlying(url, protocols)
     if (target.rendezvous !== options.credentials.rendezvous || target.installation !== options.credentials.installation)
-      throw new Error(`no device credentials for ${url}: open a pairing link from \`mao pair\` on this device, then connect again`)
+      throw new Error(`no device credentials for ${url}: open a pairing link from \`notre pair\` on this device, then connect again`)
     return new RelayWebSocket({
       target,
       credentials: options.credentials,

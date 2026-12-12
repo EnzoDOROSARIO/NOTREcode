@@ -27,8 +27,8 @@ file:///tmp/forge/repo/poc/forge-bench/bench.mjs:70
         reject(new Error(`${variant.name} serve exited ${code}: ${stderr.slice(-800)}`))
                ^
 
-Error: bun-bytecode serve exited 1: error: `mao serve` (pid 131591) already serves /tmp/forge/bench/home-c at http://127.0.0.1:37641; two servers on one home would run its triggers and schedules twice
-hint: Open it with `NOTRECODE_HOME=/tmp/forge/bench/home-c mao web login`, stop it with `kill 131591`, or serve another installation with `NOTRECODE_HOME=<another directory> mao serve`.
+Error: bun-bytecode serve exited 1: error: `notre serve` (pid 131591) already serves /tmp/forge/bench/home-c at http://127.0.0.1:37641; two servers on one home would run its triggers and schedules twice
+hint: Open it with `NOTRECODE_HOME=/tmp/forge/bench/home-c notre web login`, stop it with `kill 131591`, or serve another installation with `NOTRECODE_HOME=<another directory> notre serve`.
 
     at ChildProcess.<anonymous> (file:///tmp/forge/repo/poc/forge-bench/bench.mjs:70:16)
     at ChildProcess.wrapper (node:events:639:12)

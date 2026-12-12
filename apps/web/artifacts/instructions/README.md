@@ -17,7 +17,7 @@ web dev entry ran with `--project` pointed at the fixture project (`node apps/we
   the row shows no content and the command that trusts it.
 - `<project>/docs/GUIDE.md` — imported from inside the workspace, so it loads (42 B).
 
-`web.theme` is the only thing the light and dark cells differ by (`mao config set web.theme '{"mode":"dark","name":"default"}'`
+`web.theme` is the only thing the light and dark cells differ by (`notre config set web.theme '{"mode":"dark","name":"default"}'`
 on the scratch home, then the same capture).
 
 ## Files

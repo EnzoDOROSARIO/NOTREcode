@@ -4,7 +4,7 @@
     {
       "id": "continue",
       "title": "Continue the same thread under another agent or runtime",
-      "summary": "threads.handoff with `mode: continue` keeps the thread and its whole history while a new agent or model takes it over; later agent.run calls without an agent follow that owner, and handing back to `default` reverses it. A continue handoff is refused while a run is active or on an archived thread, with a hint naming the next step. Run `mao threads handoff <thread> --to codex` or `/handoff <agent> continue` in the REPL.",
+      "summary": "threads.handoff with `mode: continue` keeps the thread and its whole history while a new agent or model takes it over; later agent.run calls without an agent follow that owner, and handing back to `default` reverses it. A continue handoff is refused while a run is active or on an archived thread, with a hint naming the next step. Run `notre threads handoff <thread> --to codex` or `/handoff <agent> continue` in the REPL.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["threads.handoff"],
       "settings": ["handoff.maxBriefBytes"],

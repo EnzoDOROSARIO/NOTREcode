@@ -7,7 +7,7 @@ import { replay } from './harness.ts'
 
 /**
  * The `.cast` export of a tape: the TUI's own frames, written as an [asciicast v2](https://docs.asciinema.org/manual/asciicast/v2/)
- * file so a recording can be watched where `.maoreplay` has no player — a browser, an issue, a README. The export is data
+ * file so a recording can be watched where `.notrereplay` has no player — a browser, an issue, a README. The export is data
  * in, data out: the frames the player draws (`frames.ts`) become a header and one event per frame, so nothing here needs a
  * kernel, a socket or a terminal, and the archive stays the playback source.
  *
@@ -69,17 +69,17 @@ const parse = (cast: string) => {
   }
 }
 
-describe('a .maoreplay exported as an asciinema .cast', () => {
+describe('a .notrereplay exported as an asciinema .cast', () => {
   it.effect('writes a v2 header and one output event per frame, in the recording’s order', () =>
     Effect.gen(function* () {
       const frames = yield* draw([{ lines: ['first frame'] }, { lines: ['first frame', 'second frame'] }])
-      const cast = castOf({ frames, title: 'session.maoreplay' })
+      const cast = castOf({ frames, title: 'session.notrereplay' })
       const { header, events } = parse(cast)
 
       assert.strictEqual(header.version, 2)
       assert.strictEqual(header.width, size.columns)
       assert.strictEqual(header.height, size.rows)
-      assert.strictEqual(header.title, 'session.maoreplay')
+      assert.strictEqual(header.title, 'session.notrereplay')
 
       // One event per frame, carrying the bytes the loop wrote: the cast is the stream a terminal received, not a redraw.
       assert.deepStrictEqual(
@@ -91,7 +91,7 @@ describe('a .maoreplay exported as an asciinema .cast', () => {
 
   it.effect('a viewer that applies the events in order ends on the last frame’s own cells', () =>
     Effect.gen(function* () {
-      const frames = yield* draw([{ lines: ['$ mao threads'] }, { lines: ['$ mao threads', 'index   thread'] }])
+      const frames = yield* draw([{ lines: ['$ notre threads'] }, { lines: ['$ notre threads', 'index   thread'] }])
       const { events } = parse(castOf({ frames }))
       const output = events.map(([, , data]) => data).join('')
       assert.strictEqual(replay(output, size), frames[1]?.text)

@@ -4,7 +4,7 @@ import { HistoryEntry } from './contracts.ts'
 /**
  * The change history of the settings (portability R13, owner 2026-12-07): every write remembers the value it replaced
  * in the file it wrote, who made it and how. One small JSON file next to the installation's data, newest last and capped
- * at `keep` entries (the retention bound), because one-shot `mao` commands are separate processes.
+ * at `keep` entries (the retention bound), because one-shot `notre` commands are separate processes.
  */
 const HistoryFile = Schema.Struct({ version: Schema.Literal(2), entries: Schema.Array(HistoryEntry) })
 

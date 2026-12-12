@@ -49,7 +49,7 @@ const Shown = Schema.Struct({
   next: Schema.NullOr(Schema.Int),
 })
 
-/** `sessions.index`: what one source's files did, in the counts `mao sessions index` prints. */
+/** `sessions.index`: what one source's files did, in the counts `notre sessions index` prints. */
 const Report = Schema.Struct({
   scanned: Schema.Int,
   indexed: Schema.Int,
@@ -146,7 +146,7 @@ const showText = (output: Schema.Json): string => {
   ].join('\n')
 }
 
-/** What the read did: the counts `mao sessions index` prints, and the files it could not read. */
+/** What the read did: the counts `notre sessions index` prints, and the files it could not read. */
 const indexText = (output: Schema.Json): string => {
   const report = ScreenSpecs.decode(Report, output)
   return [

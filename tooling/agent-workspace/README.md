@@ -99,6 +99,6 @@ test 6; disabling the refusal fails tests 3 and 4; counting only `@` (not commit
 ## Progress
 
 1. Done: create, list, remove, tests, measurements above.
-2. Not done: an operation exposed on every channel (`mao`, MCP, palette). This is repository tooling for the agents
+2. Not done: an operation exposed on every channel (`notre`, MCP, palette). This is repository tooling for the agents
    that build maocode, like `tooling/lint-ratchet`, not a product feature; a product version belongs to the VCS/threads
    plugins (thread workspaces), not here.

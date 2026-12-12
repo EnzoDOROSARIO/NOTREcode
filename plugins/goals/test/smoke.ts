@@ -72,7 +72,7 @@ const program = Effect.gen(function* () {
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...process.env, NOTRECODE_HOME: home } })))
   yield* Effect.gen(function* () {
     const kernel = yield* Kernel
-    // The trigger supervisor, as `mao serve` runs it: every goal round is a fire it consumes.
+    // The trigger supervisor, as `notre serve` runs it: every goal round is a fire it consumes.
     yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
     const thread = yield* kernel.invoke(threadsCreate, { title: 'goals smoke' })
     yield* kernel.invoke(goalsCreate, {

@@ -110,7 +110,7 @@ export const parseComposition = (options: { readonly text: string; readonly file
       catch: error =>
         new CompositionFormatError({
           message: `${options.file} is not valid ${yaml ? 'YAML' : 'JSON'}: ${error instanceof Error ? error.message : String(error)}`,
-          hint: 'Fix the syntax; `mao compositions resolve` lists every file it read and why one was skipped.',
+          hint: 'Fix the syntax; `notre compositions resolve` lists every file it read and why one was skipped.',
         }),
     })
     return yield* decodeDocument(raw).pipe(

@@ -9,4 +9,4 @@ export const PluginSurface = Schema.Literals(['web', 'tui', 'mcp'])
 export type PluginSurface = typeof PluginSurface.Type
 
 /** The command that turns a plugin off from a terminal, named where its own surface hides the switch. */
-export const disableCommand = (id: string) => `mao plugins disable ${id}`
+export const disableCommand = (id: string) => `notre plugins disable ${id}`

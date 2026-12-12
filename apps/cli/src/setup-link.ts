@@ -11,7 +11,7 @@ const url = (link: string): string => {
 
 /**
  * What the terminal reads: the link (rooted and pasteable) on stdout, then the one action left as a diagnostic. `serving`
- * is the `mao serve` this command started, which stays up until Ctrl+C.
+ * is the `notre serve` this command started, which stays up until Ctrl+C.
  */
 const lines = (options: { readonly url: string; readonly opened: boolean; readonly serving: boolean }): ReadonlyArray<string> => [
   `setup: ${options.url}`,

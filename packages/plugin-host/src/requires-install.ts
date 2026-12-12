@@ -354,7 +354,7 @@ const planFor = (deps: Pick<Deps, 'fs' | 'path'>) =>
         plugin: input.plugin,
         directory: input.directory,
         message,
-        hint: `Point directory at the plugin's own files (mao plugins list shows where each plugin lives) or install it first (plugins.install).`,
+        hint: `Point directory at the plugin's own files (notre plugins list shows where each plugin lives) or install it first (plugins.install).`,
       })
     const manifest = yield* manifestOf(deps)(input.directory)
     if (Option.isNone(manifest))

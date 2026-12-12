@@ -25,7 +25,7 @@ export const lanDirectCarrier = (carriers: LanCarriers): DirectCarrier => ({
       ? Effect.fail(
           blocked(
             'the offer lists a LAN reach with no address',
-            'Ask the other installation to serve again (`mao serve`); the path ladder falls back to the relay.',
+            'Ask the other installation to serve again (`notre serve`); the path ladder falls back to the relay.',
           ),
         )
       : carriers

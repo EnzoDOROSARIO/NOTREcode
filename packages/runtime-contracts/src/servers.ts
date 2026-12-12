@@ -2,7 +2,7 @@ import { settingKindKey } from './settings.ts'
 import { Schema } from 'effect'
 
 /**
- * The servers this installation paired, as one setting holds them. `mao servers add` redeems a `mao serve`'s one-time
+ * The servers this installation paired, as one setting holds them. `notre servers add` redeems a `notre serve`'s one-time
  * code for a token and records the entry; `--server <name>` reads it back on every remote call; `web.servers` and
  * `web.open` reach the same entries from the web UI. Name, address and a `secret:ALIAS` reference; never a token value.
  *
@@ -41,7 +41,7 @@ export type WebServer = typeof WebServer.Type
  */
 export const sameAddress = (left: string, right: string) => left.replace(/\/+$/u, '') === right.replace(/\/+$/u, '')
 
-/** The setting `mao servers` writes and `--server` reads: the same entries `web.servers` lists and `web.open` signs into. */
+/** The setting `notre servers` writes and `--server` reads: the same entries `web.servers` lists and `web.open` signs into. */
 export const serversConfigKey = 'web-app.servers'
 
 /** That setting's value: the list, and an absent or null setting is none. */

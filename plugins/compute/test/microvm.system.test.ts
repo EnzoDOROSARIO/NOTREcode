@@ -217,7 +217,7 @@ const fakeHost = (dir: Scratch, input: { readonly runsc: boolean; readonly smolv
         `if [ -n "$NOTRECODE_ENROLLMENT_TOKEN" ]; then printf 'docker token-env=set\\n' >> '${log}'; fi`,
         'while [ "$#" -gt 0 ] && [ "$1" != fake-image ]; do shift; done',
         'shift',
-        // The image's command is `mao worker join {url}`; here the real worker entry stands in for `mao`.
+        // The image's command is `notre worker join {url}`; here the real worker entry stands in for `notre`.
         'shift 3',
         'set -m',
         `'${node}' '${worker}' --url "$@" </dev/null >/dev/null 2>&1 &`,
@@ -395,14 +395,14 @@ describe.skipIf(guestSkip !== undefined)(guestSkip === undefined ? 'compute-micr
           yield* record(
             'compute-microvm-session.txt',
             `${[
-              ['mao compute microvm probe', printed(microvmProbe.id, probed, {})],
+              ['notre compute microvm probe', printed(microvmProbe.id, probed, {})],
               [
-                'mao compute provision --provider microvm --id vm-1 --labels microvm --cpu 2 --memory-mb 256',
+                'notre compute provision --provider microvm --id vm-1 --labels microvm --cpu 2 --memory-mb 256',
                 printed(computeProvision.id, machine, provisionInput),
               ],
-              ['mao compute list', printed(computeList.id, listed, {})],
-              ['mao compute show vm-1', printed(computeGet.id, shown, { machineId: 'vm-1' })],
-              ['mao compute release vm-1 --confirm', printed(computeRelease.id, released, { machineId: 'vm-1' })],
+              ['notre compute list', printed(computeList.id, listed, {})],
+              ['notre compute show vm-1', printed(computeGet.id, shown, { machineId: 'vm-1' })],
+              ['notre compute release vm-1 --confirm', printed(computeRelease.id, released, { machineId: 'vm-1' })],
             ]
               .map(([command, text]) => `$ ${command}\n${text}`)
               .join('\n\n')}\n`,
@@ -522,7 +522,7 @@ describe.skipIf(guestSkip !== undefined)(guestSkip === undefined ? 'compute-micr
           assert.notInclude(log, (yield* Ref.get(tokens))[0] ?? 'missing')
           yield* record(
             'compute-microvm-gvisor.txt',
-            `$ mao compute provision --provider microvm --id ct-1 --labels sandboxed --idle-ttl-ms 1\n${printed(computeProvision.id, machine, provisionInput)}\n`,
+            `$ notre compute provision --provider microvm --id ct-1 --labels sandboxed --idle-ttl-ms 1\n${printed(computeProvision.id, machine, provisionInput)}\n`,
           )
         }),
       ),
@@ -589,7 +589,7 @@ describe.skipIf(guestSkip !== undefined)(guestSkip === undefined ? 'compute-micr
           for (const token of issued) assert.notInclude(log, token)
           yield* record(
             'compute-microvm-fork.txt',
-            `$ mao compute microvm probe\n${printed(microvmProbe.id, probed === undefined ? [] : [probed], {})}\n\n$ mao compute fork base --count 2\n${printed(computeFork.id, copies, { machineId: 'base', count: 2 })}\n`,
+            `$ notre compute microvm probe\n${printed(microvmProbe.id, probed === undefined ? [] : [probed], {})}\n\n$ notre compute fork base --count 2\n${printed(computeFork.id, copies, { machineId: 'base', count: 2 })}\n`,
           )
         }),
       ),

@@ -15,7 +15,7 @@ Monitor, btop, htop, Stats and Grafana's node dashboards: [research](../../docs/
 | `peers.host.metrics`   | query    | Internal: answers `host.metrics` for this machine to a peer holding a `host` grant.                                                                                                          |
 | `peers.host.processes` | query    | Internal: the same for `host.processes`.                                                                                                                                                     |
 
-`host` on the two readings names a paired installation (`mao://<its key>/host/<name>`): the call goes through
+`host` on the two readings names a paired installation (`notre://<its key>/host/<name>`): the call goes through
 federation's `peers.call` and the peer's own sampler answers, so the fleet view reads every machine through the same
 operations. This plugin adds both peer operations to `peers.operations` when federation is loaded.
 
@@ -29,7 +29,7 @@ this machine.
 
 `attributeOwners` walks the process tree from what maocode is known to start: this server (`server`), the processes
 supervisor (`supervisor`) and each process it records with its thread (`supervised`), fleet workers (`worker`), other
-`mao` titles (`mao`), and, anywhere under them, harness CLIs (`harness`: claude, codex, opencode) and test runners
+`notre` titles (`notre`), and, anywhere under them, harness CLIs (`harness`: claude, codex, opencode) and test runners
 (`test`: vitest, playwright, jest). A plain child of the server is `child`. Everything else is the person's own and has no
 owner. A harness CLI's thread is unknown (null) until the runtime that starts it records one.
 

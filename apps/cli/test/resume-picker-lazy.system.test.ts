@@ -6,11 +6,11 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
  * `repl-loop.ts` imports `thread-picker.ts` only where a person picks a thread: interactive `--resume` with no id. A
- * plain `mao repl` and `mao repl --resume <id>` must never evaluate that module — it is a screen they never show.
+ * plain `notre repl` and `notre repl --resume <id>` must never evaluate that module — it is a screen they never show.
  *
  * The boundary is checked on the shipped bundle, because a source-level `import()` proves nothing about what Node
  * evaluates (the bundler decides what becomes a chunk, and a *static* import beside the dynamic one merges the module
- * back into the importer's chunk). So this runs the built `dist/mao.mjs` in a real terminal under `NODE_V8_COVERAGE` and
+ * back into the importer's chunk). So this runs the built `dist/notre.mjs` in a real terminal under `NODE_V8_COVERAGE` and
  * reads which emitted chunk held the picker's code: the file that holds the picker's own text.
  *
  * Two seeded threads give the picker two rows, so the frame assertion reads real content and not just a header.
@@ -119,7 +119,7 @@ describe('the resume picker stays off the ordinary REPL boot', () => {
             env: {},
           })
           assert.strictEqual(built.exitCode, 0, `the CLI build failed:\n${built.stdout}\n${built.stderr}`)
-          const entry = path.join(dist, 'mao.mjs')
+          const entry = path.join(dist, 'notre.mjs')
 
           /** The one emitted chunk holding the picker's own text: a static import beside the dynamic one merges it elsewhere. */
           const chunks = path.join(dist, 'chunks')
@@ -139,16 +139,16 @@ describe('the resume picker stays off the ordinary REPL boot', () => {
             NOTRECODE_SHARED_SERVER: 'off',
             PATH: globalThis.process?.env?.PATH ?? '/usr/bin:/bin',
           }
-          const mao = (args: ReadonlyArray<string>, extra: Record<string, string> = {}) =>
+          const notre = (args: ReadonlyArray<string>, extra: Record<string, string> = {}) =>
             runChild({ command: 'node', args: [entry, ...args], cwd: work, env: { ...env, ...extra } })
 
           // Two seeded threads, each with a message, so the picker's frame carries a row and a preview per thread.
           const seed = (title: string, text: string) =>
             Effect.gen(function* () {
-              const created = yield* mao(['threads', 'new', title, '--json'])
+              const created = yield* notre(['threads', 'new', title, '--json'])
               assert.strictEqual(created.exitCode, 0, created.stderr)
               const thread = yield* Schema.decodeUnknownEffect(Created)(created.stdout)
-              const sent = yield* mao(['op', 'run', 'messages.send', JSON.stringify({ thread: thread.id, parts: [{ _tag: 'Text', text }] })])
+              const sent = yield* notre(['op', 'run', 'messages.send', JSON.stringify({ thread: thread.id, parts: [{ _tag: 'Text', text }] })])
               assert.strictEqual(sent.exitCode, 0, sent.stderr)
               return { id: thread.id, title }
             })
@@ -162,7 +162,7 @@ describe('the resume picker stays off the ordinary REPL boot', () => {
               const terminal = yield* spawnBundlePty({ entry, args, cwd: work, env: { ...env, NODE_V8_COVERAGE: coverage } })
               yield* keys(terminal)
               const code = yield* terminal.exitWithin('90 seconds')
-              assert.isTrue(Option.isSome(code), `mao ${args.join(' ')} stayed on its prompt: ${(yield* terminal.text()).slice(-2000)}`)
+              assert.isTrue(Option.isSome(code), `notre ${args.join(' ')} stayed on its prompt: ${(yield* terminal.text()).slice(-2000)}`)
               yield* terminal.handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore)
               return { printed: yield* terminal.text(), evaluated: yield* evaluatedBy({ coverage }) }
             })
@@ -170,7 +170,7 @@ describe('the resume picker stays off the ordinary REPL boot', () => {
           // One: a plain REPL, no resume at all. It reaches its prompt and leaves; the picker is not part of that boot.
           const plain = yield* session(['repl'], terminal =>
             Effect.gen(function* () {
-              yield* terminal.waitFor('mao › ', 'a plain REPL reached its prompt')
+              yield* terminal.waitFor('notre › ', 'a plain REPL reached its prompt')
               yield* terminal.type('\u0004')
             }),
           )
@@ -182,13 +182,13 @@ describe('the resume picker stays off the ordinary REPL boot', () => {
           const resumed = yield* session(['repl', '--resume', first.id], terminal =>
             Effect.gen(function* () {
               yield* terminal.waitFor(`thread ${first.id}: ${first.title}`, '--resume <id> opened the seeded thread')
-              yield* terminal.waitFor(`mao ${first.id.slice(0, 8)} › `, 'the resumed REPL printed its prompt')
+              yield* terminal.waitFor(`notre ${first.id.slice(0, 8)} › `, 'the resumed REPL printed its prompt')
               yield* terminal.type('\u0004')
             }),
           )
           assert.include(resumed.printed, 'the first thread says hello', 'the resumed session printed the thread’s messages')
           assert.notInclude(resumed.printed, pickerMarker, '--resume <id> never drew the picker')
-          assert.isFalse(resumed.evaluated.has(pickerChunk), `mao repl --resume <id> evaluated the picker chunk ${pickerChunk}`)
+          assert.isFalse(resumed.evaluated.has(pickerChunk), `notre repl --resume <id> evaluated the picker chunk ${pickerChunk}`)
 
           // Three: `--resume` with no id on a terminal is the one path that shows the picker, and it shows both threads.
           const picked = yield* session(['repl', '--resume'], terminal =>

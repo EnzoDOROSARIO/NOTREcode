@@ -6,7 +6,7 @@
 │ ┌─ Side chat · side chat · 3 ──────────────────────────────────────────────┐ │
 │ │ › ◧ about the nightly sweep             reads to seq 12 · a opens a que… │ │
 │ │   [1] local: Why does the sweep wake t… 1 part(s)                        │ │
-│ │   [2] mao: Give each its own key so on… 1 part(s)                        │ │
+│ │   [2] notre: Give each its own key so on… 1 part(s)                        │ │
 │ │                                                                          │ │
 │ │ [a] Ask in the side chat  [p] Promote the answer into the thread twice … │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │

@@ -4,7 +4,7 @@
 rebases them, restores generated files from main, regenerates once at the tip, runs every gate, and pushes only when the
 tree is green — then proves the push with a fresh fetch.
 
-It replaces `/tmp/mao-land-one.sh`. The shell script trusted its writes (`jj describe … >/dev/null 2>&1` reported
+It replaces `/tmp/notre-land-one.sh`. The shell script trusted its writes (`jj describe … >/dev/null 2>&1` reported
 success while a busy `.git/index.lock` left the description unset), merged generated conflicts by hand, greped the gate
 output, and checked the push against a stale `main@origin`. Each of those is now a postcondition this tool reads back.
 

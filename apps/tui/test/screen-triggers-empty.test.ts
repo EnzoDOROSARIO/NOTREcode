@@ -66,7 +66,7 @@ describe('a key pressed on the triggers screen when nothing is scheduled', () =>
         assert.notInclude(missing, 'does not match the screen', 'the answer is not the decoder talking')
         assert.notInclude(missing, 'SchemaError', 'and it names no schema')
         assert.include(missing, 'no trigger', 'it says there is no trigger yet')
-        assert.include(missing, 'mao triggers create', 'and names the command that makes one')
+        assert.include(missing, 'notre triggers create', 'and names the command that makes one')
 
         // Every other key would ask twice on a trigger; on this row it answers on its first press, without asking to confirm.
         for (const key of ['e', 'f', 'x']) {

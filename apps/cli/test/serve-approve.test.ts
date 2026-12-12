@@ -11,9 +11,9 @@ import { runCliIn, scratch, startCli } from './harness.ts'
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
-describe('a run started in `mao serve`, answered from a one-shot command', () => {
+describe('a run started in `notre serve`, answered from a one-shot command', () => {
   live(
-    '`mao runs approve` wakes a turn `mao serve` parked, on the same plugins (no PlanDrift without plugin files)',
+    '`notre runs approve` wakes a turn `notre serve` parked, on the same plugins (no PlanDrift without plugin files)',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -29,7 +29,7 @@ describe('a run started in `mao serve`, answered from a one-shot command', () =>
           JSON.stringify({ server: { tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }], expose: ['@default', 'agent.run'] } }),
         )
         const env = { NOTRECODE_SECRET_ME: 'me-token', NOTRECODE_SCRIPTED_MODEL: script }
-        // No plugin file anywhere: before the fix, `mao serve` pinned the plugin host and the one-shot command had none.
+        // No plugin file anywhere: before the fix, `notre serve` pinned the plugin host and the one-shot command had none.
         const server = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], env })
         let wsUrl = ''
         while (!wsUrl.startsWith('ws://')) wsUrl = yield* server.nextLine
@@ -44,7 +44,7 @@ describe('a run started in `mao serve`, answered from a one-shot command', () =>
         assert.strictEqual(yield* fs.readFileString(path.join(dirs.project, 'out.txt')), 'hi\n')
         yield* server.stop
       }),
-    // `mao serve` and one more CLI runtime boot in this process (SQLite, every capability, the plugin host).
+    // `notre serve` and one more CLI runtime boot in this process (SQLite, every capability, the plugin host).
     20_000,
   )
 
@@ -95,7 +95,7 @@ describe('a run started in `mao serve`, answered from a one-shot command', () =>
         assert.strictEqual(yield* fs.readFileString(path.join(dirs.project, 'out.txt')), 'hi\n')
         yield* server.stop
       }),
-    // `mao serve` and two one-shot CLI runtimes in this process (SQLite, every capability, the plugin host).
+    // `notre serve` and two one-shot CLI runtimes in this process (SQLite, every capability, the plugin host).
     30_000,
   )
 })

@@ -11,7 +11,7 @@ import { loadPlugin } from './plugin-loaders.gen.ts'
 const frameInvocation: Invocation = { participant: { id: 'web-frame', kind: 'service' }, scope: {}, correlationId: 'web-frame' }
 
 /**
- * The web UI this installation serves (VISION §5.14): `mao serve` answers `/` with its own build, and the servers this
+ * The web UI this installation serves (VISION §5.14): `notre serve` answers `/` with its own build, and the servers this
  * installation signs into. On by default and free until a request reaches `/`: the built-in registers the page into
  * `WebAppMount`, and the server profile reads it per request. How a browser signs in is the `web-auth` built-in's.
  *

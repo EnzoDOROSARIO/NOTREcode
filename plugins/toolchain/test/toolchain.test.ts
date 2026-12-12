@@ -184,7 +184,7 @@ describe('toolchain requirements', () => {
 
   /**
    * The bug the reporter hit: pnpm re-executes the `packageManager` the cwd pins, so `pnpm --version` answers per
-   * directory, and a probe that inherits the caller's cwd measures whatever project `mao doctor` was started in — the
+   * directory, and a probe that inherits the caller's cwd measures whatever project `notre doctor` was started in — the
    * reporter's Mac read the shim's own `12.0.0`, this checkout read the `12.9.0` of a scratch project. A real child
    * process in a real directory, because the seam is the child's cwd.
    */

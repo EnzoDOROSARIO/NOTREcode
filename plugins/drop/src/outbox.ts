@@ -52,8 +52,8 @@ const storageOf = (message: string, hint: string) => failure('storage', message,
 
 const notAccepted = (message: string, hint: string) => failure('not-accepted', message, hint)
 
-/** The `mao://<owner key>/…` prefix of every resource one installation owns, from its did:key. */
-const ownerPrefix = (did: string) => `mao://${did.slice('did:key:'.length)}/`
+/** The `notre://<owner key>/…` prefix of every resource one installation owns, from its did:key. */
+const ownerPrefix = (did: string) => `notre://${did.slice('did:key:'.length)}/`
 
 const HeldCapability = Schema.Struct({ resource: Schema.String, operations: Schema.Array(Schema.String), expiresAt: Schema.Number, host: Schema.String })
 const IssuedShare = Schema.Struct({ grantee: Schema.String, expiresAt: Schema.Number, revoked: Schema.Boolean })
@@ -114,10 +114,10 @@ const knownPeer = (options: { readonly kernel: KernelShape; readonly now: number
   )
 
 const noAddressHint = (did: string) =>
-  `Ask that installation to share something with ${did} (\`mao agents share <agent> --with ${did}\`, or accept its invitation here with \`mao peers discover <url> --accept\`), then run \`mao drop outbox drain\`.`
+  `Ask that installation to share something with ${did} (\`notre agents share <agent> --with ${did}\`, or accept its invitation here with \`notre peers discover <url> --accept\`), then run \`notre drop outbox drain\`.`
 
 const unreachableHint =
-  'Check that the installation answers at its published address, that this installation is still granted something there, then run `mao drop outbox drain`; the drop stays queued until it expires.'
+  'Check that the installation answers at its published address, that this installation is still granted something there, then run `notre drop outbox drain`; the drop stays queued until it expires.'
 
 /** What a peer's own refusal said, as the sender reads it: its reason and the next step it offers. */
 const faultOf = (error: unknown) => {
@@ -181,7 +181,7 @@ const filePayload = (options: { readonly kernel: KernelShape; readonly row: Stor
         Effect.mapError(() =>
           storageOf(
             `the bytes of drop ${options.row.id} could not be read, so nothing was delivered`,
-            'Check the artifacts plugin and its storage (`mao doctor`), then run `mao drop outbox drain`.',
+            'Check the artifacts plugin and its storage (`notre doctor`), then run `notre drop outbox drain`.',
           ),
         ),
       )
@@ -250,7 +250,7 @@ export const makeDropOutbox = (deps: OutboxDeps) => {
         return {
           status: 'failed' as const,
           reason: `${row.recipient} answered a shape this version cannot read`,
-          hint: 'Update maocode on both installations, then run `mao drop outbox drain`.',
+          hint: 'Update maocode on both installations, then run `notre drop outbox drain`.',
         }
       yield* store.setStatus({ id: row.id, status: 'delivered', clearPayload: false })
       yield* store.appendEvent({ drop: row.id, at: options.now, event: 'delivered', actor: row.sender, targetKind: 'peer' })
@@ -297,7 +297,7 @@ export const makeDropOutbox = (deps: OutboxDeps) => {
         return yield* Effect.flatMap(
           refuse(
             `${sender} sent a drop, but this installation accepts none (drop.receiveFrom is off)`,
-            'Its owner can accept peer drops again with `mao config set drop.receiveFrom known` (or `ask`), then ask the sender to retry.',
+            'Its owner can accept peer drops again with `notre config set drop.receiveFrom known` (or `ask`), then ask the sender to retry.',
           ),
           Effect.fail,
         )
@@ -305,7 +305,7 @@ export const makeDropOutbox = (deps: OutboxDeps) => {
         return yield* Effect.flatMap(
           refuse(
             `${sender} is not an installation this one works with, so its drop was not accepted`,
-            'Share something with it here (`mao agents share <agent> --with <did>`), or accept peer drops from strangers with `mao config set drop.receiveFrom ask`, then ask the sender to retry.',
+            'Share something with it here (`notre agents share <agent> --with <did>`), or accept peer drops from strangers with `notre config set drop.receiveFrom ask`, then ask the sender to retry.',
           ),
           Effect.fail,
         )
@@ -334,7 +334,7 @@ export const makeDropOutbox = (deps: OutboxDeps) => {
             Effect.mapError(() =>
               storageOf(
                 `the file of drop ${input.id} could not be stored here`,
-                'Enable the artifacts plugin here (`mao plugins enable artifacts`), then ask the sender to retry.',
+                'Enable the artifacts plugin here (`notre plugins enable artifacts`), then ask the sender to retry.',
               ),
             ),
           )

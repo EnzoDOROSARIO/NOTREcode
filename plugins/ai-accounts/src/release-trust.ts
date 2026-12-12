@@ -115,7 +115,7 @@ export const makeReleaseTrust = (deps: {
         () =>
           new ReleaseTrustUnavailable({
             message: `${input.artifact} could not be read, so nothing was verified.`,
-            hint: 'Download the release artifact first, then verify the file it wrote: `mao releases verify <file> --version <release>`.',
+            hint: 'Download the release artifact first, then verify the file it wrote: `notre releases verify <file> --version <release>`.',
           }),
       ),
     )

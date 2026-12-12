@@ -11,7 +11,7 @@ const DiscordId = Schema.String.check(Schema.isPattern(/^\d{5,25}$/u, { message:
 export const ChatBridgeConfig = Schema.Struct({
   discordToken: Schema.optionalKey(
     SecretRef.annotate({
-      description: 'The Discord bot token, as a secret reference: store it with `mao secrets set DISCORD_BOT_TOKEN`.',
+      description: 'The Discord bot token, as a secret reference: store it with `notre secrets set DISCORD_BOT_TOKEN`.',
       default: 'secret:DISCORD_BOT_TOKEN',
     }),
   ),
@@ -36,7 +36,7 @@ export const ChatBridgeConfig = Schema.Struct({
   ),
   relayToken: Schema.optionalKey(
     SecretRef.annotate({
-      description: 'The Worker’s RELAY_TOKEN, as a secret reference: store the same value with `mao secrets set CHAT_BRIDGE_RELAY_TOKEN`.',
+      description: 'The Worker’s RELAY_TOKEN, as a secret reference: store the same value with `notre secrets set CHAT_BRIDGE_RELAY_TOKEN`.',
       default: 'secret:CHAT_BRIDGE_RELAY_TOKEN',
     }),
   ),
@@ -76,4 +76,4 @@ export type ChatBridgeConfig = typeof ChatBridgeConfig.Type
 
 /** What `chatBridge.status` and `chatBridge.bind` say until both ids are set. */
 export const unconfiguredHint =
-  'Set the Discord server and channel: `mao config set chat-bridge.discordGuild <server id>` and `mao config set chat-bridge.discordChannel <channel id>`, then `mao secrets set DISCORD_BOT_TOKEN`.'
+  'Set the Discord server and channel: `notre config set chat-bridge.discordGuild <server id>` and `notre config set chat-bridge.discordChannel <channel id>`, then `notre secrets set DISCORD_BOT_TOKEN`.'

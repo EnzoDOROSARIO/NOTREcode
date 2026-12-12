@@ -84,7 +84,7 @@ const cloneParent = (model: { readonly projects: ReadonlyArray<KnownProject>; re
 }
 
 /**
- * t3code's browse: a typed path is a folder and a name being typed in it (`~/dev/mao` → `~/dev/` and `mao`). The folder
+ * t3code's browse: a typed path is a folder and a name being typed in it (`~/dev/notre` → `~/dev/` and `notre`). The folder
  * is read once; the name filters its rows here, so a keystroke never waits on the server or picks from a stale list.
  */
 const splitTyped = (query: string) => {
@@ -401,7 +401,7 @@ const rowsOf = (model: PickerModel, mode: typeof PickerMode.Type, forThread: boo
       section: '',
       suffix: '',
     }
-    // A typed name ranks its folders first: `~/dev/mao` then Enter opens maocode; a bare folder offers itself first.
+    // A typed name ranks its folders first: `~/dev/notre` then Enter opens maocode; a bare folder offers itself first.
     return leaf === '' ? [use, ...folders] : [...folders, use]
   }
   const needle = query.toLowerCase()

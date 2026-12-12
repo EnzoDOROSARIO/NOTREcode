@@ -40,7 +40,7 @@ export const secretSharingBuiltin = {
               lines: [
                 {
                   each: 'grants',
-                  empty: 'No secret is shared. Propose one with `mao secrets grants propose <ALIAS> --machine <did:key:…> --scope <run kind>`.',
+                  empty: 'No secret is shared. Propose one with `notre secrets grants propose <ALIAS> --machine <did:key:…> --scope <run kind>`.',
                   lines: ['{id|pad:22}{secret|pad:24}{state|pad:10}{scope|pad:10}[[{machineLabel} ]]{machine}'],
                 },
               ],
@@ -91,7 +91,7 @@ export const secretSharingBuiltin = {
               lines: [
                 {
                   each: '',
-                  empty: 'No machine to share with yet: join a worker with mao worker join, or have a peer share something with this installation.',
+                  empty: 'No machine to share with yet: join a worker with notre worker join, or have a peer share something with this installation.',
                   lines: ['{name|pad:24}{kind|pad:8}[[{online|yes:online  }]][[{did}]]'],
                 },
               ],

@@ -372,8 +372,8 @@ const styles = {
     flexDirection: 'column',
     gap: 1.5,
     '& > [data-turn="user"]:not(:first-child)': { marginTop: 2 },
-    $raw: { fontSize: 'var(--mao-conversation-text, 14px)' },
-    phone: { $raw: { fontSize: 'max(var(--mao-conversation-text, 14px), 15px)' } },
+    $raw: { fontSize: 'var(--notre-conversation-text, 14px)' },
+    phone: { $raw: { fontSize: 'max(var(--notre-conversation-text, 14px), 15px)' } },
   }),
   author: css.class({ margin: 0, marginBottom: 0.25, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
   // A sidebar-wide pane has no room to spare for the indent that marks a message as yours: the bubble's fill already does.
@@ -403,7 +403,7 @@ const styles = {
     maxHeight: '12lh',
     overflow: 'hidden',
     // A mask reads only the alpha: any opaque token draws the lines, and the last three fade to nothing.
-    $raw: { maskImage: 'linear-gradient(to bottom, var(--mao-color-fg) calc(100% - 3lh), transparent)' },
+    $raw: { maskImage: 'linear-gradient(to bottom, var(--notre-color-fg) calc(100% - 3lh), transparent)' },
   }),
   lines: css.class({
     minHeight: '24px',

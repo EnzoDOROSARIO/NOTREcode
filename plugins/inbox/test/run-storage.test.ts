@@ -50,7 +50,7 @@ describe('run storage warning in the inbox', () => {
       assert.deepStrictEqual(others, [])
       assert.strictEqual(first?.title, 'runs.storage: run storage is past its warning threshold')
       assert.include(first?.body, 'run storage holds 2 runs (limit 1)')
-      assert.include(first?.body, 'mao runs prune --older-than-days 30 --keep-latest 100 --yes')
+      assert.include(first?.body, 'notre runs prune --older-than-days 30 --keep-latest 100 --yes')
 
       for (let day = 1; day <= 6; day++) {
         yield* TestClock.adjust('1 day')

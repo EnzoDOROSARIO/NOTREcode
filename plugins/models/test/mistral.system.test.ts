@@ -85,7 +85,7 @@ describe('the Mistral API-key provider', () => {
     withKey(
       Effect.gen(function* () {
         const server = yield* chatServer
-        // `mao accounts add --kind api --id mistral-api --provider mistral --secret secret:MISTRAL_API_KEY` stores this.
+        // `notre accounts add --kind api --id mistral-api --provider mistral --secret secret:MISTRAL_API_KEY` stores this.
         const accounts = [{ id: 'mistral-api', provider: 'mistral', apiKey: 'secret:MISTRAL_API_KEY', baseUrl: server.baseUrl }]
         const kernel = yield* modelsKernel([mistralProvider()], { accounts })
 

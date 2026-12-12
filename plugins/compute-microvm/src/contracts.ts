@@ -109,7 +109,7 @@ export const microvmImageBuild = defineOperation({
   id: 'compute.microvm.image.build',
   kind: 'mutation',
   description:
-    'Builds (or finds, by content hash) an ext4 rootfs for Firecracker on a microVM host: busybox, Node, the bundled fleet worker as `mao` and the guest init as /sbin/init, reproducible byte for byte. Writes under <homeRoot>/images on that host; runs only when the user asked.',
+    'Builds (or finds, by content hash) an ext4 rootfs for Firecracker on a microVM host: busybox, Node, the bundled fleet worker as `notre` and the guest init as /sbin/init, reproducible byte for byte. Writes under <homeRoot>/images on that host; runs only when the user asked.',
   input: Schema.Struct({
     host: Schema.optionalKey(Schema.String.annotate({ description: 'The host to build on (its name). Default: the first host.' })),
     recipe: Schema.optionalKey(ImageRecipe),

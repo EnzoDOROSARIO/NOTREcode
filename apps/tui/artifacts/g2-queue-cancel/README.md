@@ -5,7 +5,7 @@ The `/queue` screen's `t` on an entry that already settled, and the same key on 
 `apps/tui/test/queue-settled-cancel.test.ts` opens the screen over a fixture with two entries on one target: one landed,
 one queued. Pressing `t` twice on the landed row sends no `integrations.cancel` at all — the screen answers with the state
 the entry settled in and the command that queues its thread again
-(`already landed: mao integrations enqueue <thread> queues it again`), because there is nothing left to call off. Pressing
+(`already landed: notre integrations enqueue <thread> queues it again`), because there is nothing left to call off. Pressing
 `t` on the queued row still asks first and cancels second, and the call names exactly that entry's id.
 
 `integrations.cancel` keeps its own guard: a row can settle between the two presses, so the screen's answer is the first

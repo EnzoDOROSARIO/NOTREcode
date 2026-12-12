@@ -11,7 +11,7 @@ through `backlog.start` or says exactly what held it.
 instructions and its executor, and answers the canonical packet with one digest.
 
 ```sh
-mao ops run plans.previewOrders /tmp/batch.json   # the request: { version, title, landing, base, orders }
+notre ops run plans.previewOrders /tmp/batch.json   # the request: { version, title, landing, base, orders }
 ```
 
 Keep the request, its `digest` and its full `base` commit. They are what the lane is approved against: a packet edited
@@ -50,8 +50,8 @@ configured.
 ## 3. Dispatch
 
 ```sh
-mao ops run backlog.dispatchOrder '{"lane":"m12"}'              # first ready order in packet order
-mao ops run backlog.dispatchOrder '{"lane":"m12","orderKey":"m17"}'  # that order, same checks
+notre ops run backlog.dispatchOrder '{"lane":"m12"}'              # first ready order in packet order
+notre ops run backlog.dispatchOrder '{"lane":"m12","orderKey":"m17"}'  # that order, same checks
 ```
 
 One tick starts **at most one** order. The report says what happened:

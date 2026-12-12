@@ -27,11 +27,11 @@ const DoctorReport = Schema.fromJsonString(
 )
 
 /**
- * The bundle `mao-update` installs, smoke-tested the way the owner meets it first: the help screen, the doctor and the
+ * The bundle `notre-update` installs, smoke-tested the way the owner meets it first: the help screen, the doctor and the
  * web UI served from the bundle's embedded assets. The lander gate runs this file, because a source run passing says
  * nothing about generated tables, lazy chunks or embedded assets (AGENTS.md toolchain rule 10).
  */
-describe('the Node bundle with its web UI, as mao-update installs it', () => {
+describe('the Node bundle with its web UI, as notre-update installs it', () => {
   it.live(
     'prints its help, runs the doctor and serves the web UI from the bundle',
     () =>
@@ -51,17 +51,17 @@ describe('the Node bundle with its web UI, as mao-update installs it', () => {
           const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--no-binaries'], { cwd: project })
           assert.strictEqual(built.exitCode, 0, built.stderr)
 
-          // An installed `mao` runs without pnpm's NODE_PATH, so the child must too.
+          // An installed `notre` runs without pnpm's NODE_PATH, so the child must too.
           const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NODE_PATH: '' }
-          const mao = (args: ReadonlyArray<string>) => run('node', [path.join(dist, 'mao.mjs'), ...args], { cwd: home, env })
+          const notre = (args: ReadonlyArray<string>) => run('node', [path.join(dist, 'notre.mjs'), ...args], { cwd: home, env })
 
-          const help = yield* mao(['--help'])
+          const help = yield* notre(['--help'])
           assert.strictEqual(help.exitCode, 0, help.stderr)
           assert.match(help.stdout, /^USAGE$/mu)
           assert.include(help.stdout, 'doctor')
 
           // The verdict depends on the host (a pnpm older than the pin is a `fail`); what the bundle owes is a report.
-          const doctor = yield* mao(['doctor', '--json'])
+          const doctor = yield* notre(['doctor', '--json'])
           assert.oneOf(doctor.exitCode, [0, 1], doctor.stderr)
           const report = yield* Schema.decodeUnknownEffect(DoctorReport)(doctor.stdout)
           assert.isAbove(report.findings.length, 0)
@@ -71,7 +71,7 @@ describe('the Node bundle with its web UI, as mao-update installs it', () => {
           )
 
           const serve = yield* spawner.spawn(
-            ChildProcess.make('node', [path.join(dist, 'mao.mjs'), 'serve', '--port', '0'], { cwd: home, env, extendEnv: true, stdin: 'ignore' }),
+            ChildProcess.make('node', [path.join(dist, 'notre.mjs'), 'serve', '--port', '0'], { cwd: home, env, extendEnv: true, stdin: 'ignore' }),
           )
           const url = yield* serve.stdout.pipe(
             Stream.decodeText(),
@@ -80,7 +80,7 @@ describe('the Node bundle with its web UI, as mao-update installs it', () => {
             Stream.runHead,
             Effect.timeout(Duration.seconds(60)),
           )
-          if (Option.isNone(url)) return yield* Effect.die(new Error('mao serve from the bundle printed no address'))
+          if (Option.isNone(url)) return yield* Effect.die(new Error('notre serve from the bundle printed no address'))
           const client = yield* HttpClient.HttpClient
           const page = yield* client.get(`${url.value}/`)
           const html = yield* page.text

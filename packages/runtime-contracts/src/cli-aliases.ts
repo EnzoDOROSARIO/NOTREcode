@@ -1,12 +1,12 @@
-/* oxlint-disable antislop/no-export-bag -- this module is the one alias-claim rule: the claims an exposure makes, how they resolve, and the clash vocabulary, read together by the CLI plan and `mao doctor`. */
+/* oxlint-disable antislop/no-export-bag -- this module is the one alias-claim rule: the claims an exposure makes, how they resolve, and the clash vocabulary, read together by the CLI plan and `notre doctor`. */
 
 /**
  * The one-letter aliases an exposure declares (`CliNaming.aliases` strings), and how they are resolved.
  *
  * A plugin says which letters its own commands should answer to, as data on the exposure where it declares the command.
  * One table is built from every declaration, so the letters are resolved like kernel slots instead of by whoever loaded
- * first: a built-in command always keeps its letter (a plugin can never take `s` from `mao status`), and two plugins
- * claiming one letter both lose it, with the clash named in `mao --help` and `mao doctor` plus the setting that settles
+ * first: a built-in command always keeps its letter (a plugin can never take `s` from `notre status`), and two plugins
+ * claiming one letter both lose it, with the clash named in `notre --help` and `notre doctor` plus the setting that settles
  * it (`cli.aliases`, mapping the letter to an operation). Never the load order.
  */
 
@@ -18,8 +18,8 @@ export const declaredAliasLetters = (cli: { readonly aliases?: ReadonlyArray<str
 export const isAliasLetter = (alias: string) => /^[a-z]$/u.test(alias)
 
 /**
- * The word a claimed letter abbreviates: the group's own word when the command is its group's `default` (`mao i` is
- * `mao inbox`, which already runs `inbox.list`), else the command's own word where it sits (`mao notes archive` → `a`
+ * The word a claimed letter abbreviates: the group's own word when the command is its group's `default` (`notre i` is
+ * `notre inbox`, which already runs `inbox.list`), else the command's own word where it sits (`notre notes archive` → `a`
  * under `notes`).
  */
 export const aliasWordPath = (options: { readonly path: ReadonlyArray<string>; readonly default: boolean }): ReadonlyArray<string> =>
@@ -76,7 +76,7 @@ export const resolveAliasClaims = (claims: ReadonlyArray<AliasClaim>): ResolvedA
   for (const group of groups.values()) {
     const builtIn = group.find(claim => claim.plugin === null)
     if (builtIn !== undefined) {
-      // A built-in command keeps its letter: a plugin alias can never shadow `mao status`, `mao threads` or a verb.
+      // A built-in command keeps its letter: a plugin alias can never shadow `notre status`, `notre threads` or a verb.
       kept.push(builtIn)
       for (const claim of group.filter(each => each !== builtIn)) dropped.push({ ...claim, reason: `a built-in command answers to "${claim.letter}" there` })
       continue

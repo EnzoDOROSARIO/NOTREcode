@@ -35,7 +35,7 @@ const changed = { tui: { mouse: false }, approvals: { mode: 'auto-edit' } }
 const start = (config: typeof changed) =>
   Effect.gen(function* () {
     const home = yield* scratchHome(config)
-    // `config: true` is what `mao tui` boots: the settings registry plugin, last, over every other built-in.
+    // `config: true` is what `notre tui` boots: the settings registry plugin, last, over every other built-in.
     const connection = localConnection({
       home,
       project: null,

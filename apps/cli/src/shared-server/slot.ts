@@ -70,7 +70,7 @@ const readOrUndefined = (file: string) =>
 
 /**
  * A `key` file that does not hold 32 bytes: a start was interrupted between publishing the name and its body. The key is
- * never rewritten on someone's behalf (another `mao` from this home may be using it), so the user decides.
+ * never rewritten on someone's behalf (another `notre` from this home may be using it), so the user decides.
  */
 export class SharedServerKeyUnusable extends Schema.TaggedError<SharedServerKeyUnusable>()('SharedServerKeyUnusable', {
   file: Schema.String,
@@ -86,7 +86,7 @@ const readKey = Effect.fn('slot read home key')(function* (file: string) {
   return yield* new SharedServerKeyUnusable({
     file,
     length: bytes.length,
-    hint: `${file} holds ${bytes.length} bytes, not the 32 a shared-server key needs: a start was interrupted while writing it. If no \`mao\` from this home is running, delete that file and run \`mao\` again; otherwise set cli.sharedServer off to run in-process.`,
+    hint: `${file} holds ${bytes.length} bytes, not the 32 a shared-server key needs: a start was interrupted while writing it. If no \`notre\` from this home is running, delete that file and run \`notre\` again; otherwise set cli.sharedServer off to run in-process.`,
   })
 })
 

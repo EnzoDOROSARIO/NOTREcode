@@ -145,8 +145,8 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
                   message: chosen === undefined ? 'No editor was found on this machine' : `${definition?.label ?? chosen} was not found on this machine`,
                   hint:
                     detected.length === 0
-                      ? `No editor command was found on this machine: install one of ${editorLabels(['vscode', 'cursor', 'zed', 'idea'])} (or start maocode from a shell whose PATH has it), then run \`mao host editors\` to check.`
-                      : `Use one of the editors maocode found: ${editorLabels(detected)}. \`mao host editors\` lists them.`,
+                      ? `No editor command was found on this machine: install one of ${editorLabels(['vscode', 'cursor', 'zed', 'idea'])} (or start maocode from a shell whose PATH has it), then run \`notre host editors\` to check.`
+                      : `Use one of the editors maocode found: ${editorLabels(detected)}. \`notre host editors\` lists them.`,
                 })
               }
               const invocation = yield* CurrentInvocation

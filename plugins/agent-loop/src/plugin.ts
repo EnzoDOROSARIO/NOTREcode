@@ -546,11 +546,11 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           return info
         })
 
-      /** A thread's mode is its `agent-loop.mode` setting, written like `mao config set --thread` does. */
+      /** A thread's mode is its `agent-loop.mode` setting, written like `notre config set --thread` does. */
       const setThreadMode = (threadId: string, mode: 'build' | 'plan') =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const hint = 'Load the config built-in (it serves config.set), or run `mao config set agent-loop.mode <build|plan> --thread <id>`.'
+          const hint = 'Load the config built-in (it serves config.set), or run `notre config set agent-loop.mode <build|plan> --thread <id>`.'
           if (Option.isNone(yield* Effect.option(kernel.operation('config.set'))))
             return yield* new AgentLoopFailure({ message: 'config.set is not loaded, so the thread mode cannot be saved', hint })
           yield* kernel
@@ -586,7 +586,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
                   {
                     by: 'agent-loop',
                     reason: `the last turn (${last.runId}) failed${last.reason === null ? '' : `: ${last.reason.slice(0, 300)}`}`,
-                    hint: 'Read it with mao runs inspect, then send the thread a message to retry, or archive it by hand.',
+                    hint: 'Read it with notre runs inspect, then send the thread a message to retry, or archive it by hand.',
                   },
                 ],
               }
@@ -595,7 +595,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
                 Effect.succeed({
                   holds: [
                     ...output.holds,
-                    { by: 'agent-loop', reason: `the last turn could not be read: ${error._tag}`, hint: 'Check it with mao runs list.' },
+                    { by: 'agent-loop', reason: `the last turn could not be read: ${error._tag}`, hint: 'Check it with notre runs list.' },
                   ],
                 }),
               ),

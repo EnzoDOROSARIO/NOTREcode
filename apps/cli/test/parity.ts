@@ -118,7 +118,7 @@ export const parityRecorder = (dirs: Scratch, env: Readonly<Record<string, strin
         const shown = args.filter(arg => arg !== '--yes')
         const text = normalize(
           [
-            `$ mao ${shown.map(arg => (/\s/u.test(arg) ? `'${arg}'` : arg)).join(' ')}`,
+            `$ notre ${shown.map(arg => (/\s/u.test(arg) ? `'${arg}'` : arg)).join(' ')}`,
             result.output,
             result.failure === undefined ? '' : `[exit ${result.exitCode}] ${result.failure.message}\n`,
           ].join('\n'),
@@ -136,7 +136,7 @@ export const parityRecorder = (dirs: Scratch, env: Readonly<Record<string, strin
     return { check, mismatches }
   })
 
-export const mao = (dirs: Scratch, args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) =>
+export const notre = (dirs: Scratch, args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) =>
   runCliIn({ home: dirs.home, project: dirs.project, args, env })
 
 export const firstId = (text: string) => /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/u.exec(text)?.[0] ?? '<none>'
@@ -192,7 +192,7 @@ const withoutRemotePair = (args: ReadonlyArray<string>, url: string) => {
 }
 
 /**
- * One `mao serve --port 0` for the scratch home, serving `options.expose` to the `secret:ME` token; `check` runs a
+ * One `notre serve --port 0` for the scratch home, serving `options.expose` to the `secret:ME` token; `check` runs a
  * command locally and with `--remote-url <url>`, and both must print the same transcript (ids, paths, times and the url
  * normalized). A command whose remote answer names something this machine has no counterpart for passes that line as
  * `remoteOnly`, so the difference is stated where it happens instead of hidden in a looser comparison. The server, and
@@ -208,7 +208,7 @@ export const remoteParity = (dirs: Scratch, options: { readonly expose: Readonly
       Effect.gen(function* () {
         yield* server.stop
         // `processes start` leaves a supervisor behind on the env it was started with; stop it before its home goes away.
-        yield* Effect.ignore(mao(dirs, ['ops', 'run', 'processes.shutdown', '{"confirm":true}'], env))
+        yield* Effect.ignore(notre(dirs, ['ops', 'run', 'processes.shutdown', '{"confirm":true}'], env))
       }),
     )
     const mismatches: Array<string> = []
@@ -229,7 +229,7 @@ export const remoteParity = (dirs: Scratch, options: { readonly expose: Readonly
         const transcript = (result: CliResult) =>
           normalize(
             [
-              `$ mao ${withoutRemotePair(args, url)
+              `$ notre ${withoutRemotePair(args, url)
                 .map(arg => (/\s/u.test(arg) ? `'${arg}'` : arg))
                 .join(' ')}`,
               result.output,

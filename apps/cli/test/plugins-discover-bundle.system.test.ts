@@ -6,7 +6,7 @@ import { DiscoverAnswer, DiscoverListing } from '@maocode/plugin-manager/cli/dis
 import { recordOutput, scratch } from './harness.ts'
 
 /**
- * `mao plugins discover` out of the shipped bundle (the 2026-12-01 CLI quality session, plugin #9): an installed `mao`
+ * `notre plugins discover` out of the shipped bundle (the 2026-12-01 CLI quality session, plugin #9): an installed `notre`
  * has no checkout beside it, so the marketplace it reads (`plugins.catalog`, fed by `marketplace.gen.json`, which the
  * plugin manager imports) must ride inside the bundle. The bundle here is a real `apps/cli/build.ts` run into a scratch
  * directory, invoked from outside the repository, because a source run would hide a missing file.
@@ -40,7 +40,7 @@ const recording = (command: string, result: Run) =>
     ...(result.code === 0 ? [] : [`error: exit ${result.code}`, ...(result.stderr.trimEnd() === '' ? [] : [result.stderr.trimEnd()])]),
   ].join('\n')
 
-describe('mao plugins discover from the build', () => {
+describe('notre plugins discover from the build', () => {
   it.live(
     'reads the catalog the bundle carries when the checkout is not beside it',
     () =>
@@ -56,9 +56,9 @@ describe('mao plugins discover from the build', () => {
             cwd: project,
           })
           assert.strictEqual(built.code, 0, `the bundle builds:\n${built.stderr.slice(-2000)}`)
-          // The scratch build never touches the workspace's own dist/: a test that rewrote it would break the `mao`
+          // The scratch build never touches the workspace's own dist/: a test that rewrote it would break the `notre`
           // every other file runs beside it.
-          const bundle = path.join(dist, 'mao.mjs')
+          const bundle = path.join(dist, 'notre.mjs')
           assert.isTrue(yield* fs.exists(bundle), `apps/cli/build.ts wrote ${bundle}`)
 
           // A first-time install: a home and a working directory, neither of them the repository. The public catalog is off,
@@ -102,7 +102,7 @@ describe('mao plugins discover from the build', () => {
 
           yield* recordOutput({
             name: 'plugins-discover-bundle',
-            command: 'mao plugins discover out of the bundle, from a home outside the checkout',
+            command: 'notre plugins discover out of the bundle, from a home outside the checkout',
             text: `${[
               recording(bundleCommand(['plugins', 'discover', 'reviews']).join(' '), human),
               recording(`${bundleCommand(['plugins', 'discover', 'reviews', '--json']).join(' ')}   # head only`, { ...one, stdout: head(one.stdout, 3) }),

@@ -153,7 +153,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
             error =>
               new SwarmRefused({
                 message: `the packet names backlog item ${itemId}, which could not be read: ${describeFailure(error)}`,
-                hint: 'Check the id with `mao backlog list`, or drop `itemId` from the packet: a swarm attaches to an item that exists.',
+                hint: 'Check the id with `notre backlog list`, or drop `itemId` from the packet: a swarm attaches to an item that exists.',
               }),
           ),
         )
@@ -168,7 +168,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
               return Effect.fail(
                 new SwarmRefused({
                   message: `no work file of ${repository} holds ${missing.join(', ')}`,
-                  hint: 'Check each id (`^id` on a checklist line or an ask): `mao workstream board` lists the rows the work files hold.',
+                  hint: 'Check each id (`^id` on a checklist line or an ask): `notre workstream board` lists the rows the work files hold.',
                 }),
               )
             return Effect.succeed(
@@ -286,7 +286,8 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
               error =>
                 new SwarmRefused({
                   message: `the swarm run could not start: ${describeFailure(error)}`,
-                  hint: hintOf(error) ?? 'Check the runs plugin is loaded (`mao ops list`), and that the coordinator thread exists when `threadId` names one.',
+                  hint:
+                    hintOf(error) ?? 'Check the runs plugin is loaded (`notre ops list`), and that the coordinator thread exists when `threadId` names one.',
                 }),
             ),
           )
@@ -427,20 +428,20 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
               error =>
                 new SwarmRefused({
                   message: `swarm run ${runId} could not be read: ${describeFailure(error)}`,
-                  hint: 'List runs with `mao runs list`, or pass the run id `swarm.start` answered.',
+                  hint: 'List runs with `notre runs list`, or pass the run id `swarm.start` answered.',
                 }),
             ),
           )
           if (detail.kind !== SwarmRun.kind)
             return yield* new SwarmRefused({
               message: `run ${runId} is a ${detail.kind} run, not a swarm`,
-              hint: 'Pass the `swarm.run` run id `swarm.start` answered; `mao runs list --kind swarm.run` lists them.',
+              hint: 'Pass the `swarm.run` run id `swarm.start` answered; `notre runs list --kind swarm.run` lists them.',
             })
           const runInput = Option.getOrNull(decodeRunInput(detail.input))
           if (runInput === null)
             return yield* new SwarmRefused({
               message: `run ${runId} has an unreadable input`,
-              hint: 'Start the swarm again with `mao swarm start`: a run whose input cannot be read holds no tasks to read.',
+              hint: 'Start the swarm again with `notre swarm start`: a run whose input cannot be read holds no tasks to read.',
             })
           return { detail, runInput }
         })
@@ -657,7 +658,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
                     error =>
                       new SwarmRefused({
                         message: `the read-only join started but its receipt could not be recorded: ${describeFailure(error)}`,
-                        hint: `Read it with \`mao runs get ${joinRun.runId}\`; the landing itself is recorded.`,
+                        hint: `Read it with \`notre runs get ${joinRun.runId}\`; the landing itself is recorded.`,
                       }),
                   ),
                 )
@@ -884,12 +885,12 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
             if (joinRun.state !== 'completed')
               return yield* new SwarmRefused({
                 message: `the join ${joinRun.runId} did not complete (${joinRun.state})`,
-                hint: 'Read it with `mao runs get <run>`, fix what it reported, and start a fresh swarm: a failed join refuses the landing.',
+                hint: 'Read it with `notre runs get <run>`, fix what it reported, and start a fresh swarm: a failed join refuses the landing.',
               })
             if (joinRun.threadId === null)
               return yield* new SwarmRefused({
                 message: `the join run ${joinRun.runId} has no thread`,
-                hint: 'Read it with `mao runs get <run>` and start a fresh swarm: a join without a thread owns no workspace.',
+                hint: 'Read it with `notre runs get <run>` and start a fresh swarm: a join without a thread owns no workspace.',
               })
             const changed = yield* readChangedPaths(kernel, joinRun.threadId, lastCommit)
             const escaped = escapedOf(join.own, changed)
@@ -1007,7 +1008,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
                 error =>
                   new SwarmRefused({
                     message: `the read-only join started but its receipt could not be recorded: ${describeFailure(error)}`,
-                    hint: `Read it with \`mao runs get ${readJoinRun.runId}\`; the landing itself succeeded.`,
+                    hint: `Read it with \`notre runs get ${readJoinRun.runId}\`; the landing itself succeeded.`,
                   }),
               ),
             )

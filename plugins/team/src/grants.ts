@@ -53,7 +53,7 @@ const asShareFailure =
         return failure(
           'forbidden',
           `${operation} needs the ${options.plugin} plugin on this installation: ${error.message}`,
-          `Enable it (\`mao plugins enable ${options.plugin}\`), then set the visibility again.`,
+          `Enable it (\`notre plugins enable ${options.plugin}\`), then set the visibility again.`,
         )
       case 'PlanDrift':
         return failure(
@@ -107,7 +107,7 @@ export const reconcile = (options: {
       return yield* failure(
         'forbidden',
         `${options.team} cannot be shared: this installation has no members plugin, which owns the grants a team hands out`,
-        'Enable it (`mao plugins enable members`), then set the visibility again.',
+        'Enable it (`notre plugins enable members`), then set the visibility again.',
       )
     const key = (share: { readonly thread: string; readonly participant: string }) => `${share.thread}\u0000${share.participant}`
     const wanted = new Map(options.wanted.filter(share => Visibility.visible(share.level)).map(share => [key(share), share]))

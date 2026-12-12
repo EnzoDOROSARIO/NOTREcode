@@ -77,7 +77,7 @@ const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow>
       {
         key: 'no-organization',
         label: '○ no organization · membership is off',
-        detail: '`mao orgs create <id>` turns it on',
+        detail: '`notre orgs create <id>` turns it on',
         section: 'organizations',
         data: { org: '' },
       },
@@ -98,7 +98,7 @@ const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow>
 /** The refusal a key gets on the row that stands for no organization: the numbers the operation needs are not there. */
 const orgOfRow = (row: ScreenRow): string => {
   const { org } = keyOf(row)
-  if (org === '') throw new Error('no organization yet: `mao orgs create <id>` makes one')
+  if (org === '') throw new Error('no organization yet: `notre orgs create <id>` makes one')
   return org
 }
 
@@ -108,11 +108,11 @@ const rosterText = (output: Schema.Json): string => {
   return [
     `${detail.org.id} · ${TextKit.plural({ count: detail.members.length, one: 'member' })} · ${TextKit.plural({ count: detail.projects.length, one: 'project' })}`,
     ...(detail.members.length === 0
-      ? ['nobody else yet: `mao members add <org> <participant> --role member` adds a participant']
+      ? ['nobody else yet: `notre members add <org> <participant> --role member` adds a participant']
       : detail.members.map(memberLine)),
     `roles: ${detail.roles.map(role => (role.builtin ? role.name : `${role.name} (custom)`)).join(', ')}`,
-    'change one with `mao members update <org> <participant> --role <role>`',
-    'remove one with `mao members remove <org> <participant> --yes`',
+    'change one with `notre members update <org> <participant> --role <role>`',
+    'remove one with `notre members remove <org> <participant> --yes`',
   ].join('\n')
 }
 
@@ -123,8 +123,8 @@ const invitationsText = (output: Schema.Json): string => {
   return [
     `${TextKit.plural({ count: pending.length, one: 'pending invitation' })} of ${TextKit.plural({ count: listed.length, one: 'invitation' })}`,
     ...(listed.length === 0 ? ['none yet'] : listed.map(invitationLine)),
-    '`mao members invite <org> --role member` mints another code',
-    ...(pending.length === 0 ? [] : ['a waiting one stops working with `mao members uninvite <id>`']),
+    '`notre members invite <org> --role member` mints another code',
+    ...(pending.length === 0 ? [] : ['a waiting one stops working with `notre members uninvite <id>`']),
   ].join('\n')
 }
 

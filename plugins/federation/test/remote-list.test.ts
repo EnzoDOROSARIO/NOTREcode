@@ -8,12 +8,12 @@ import { as, overTheWire, startInstallation, startPair } from './harness.ts'
 
 describe.concurrent('federation: remote threads reach threads.list through a federation finalize', () => {
   it.live(
-    "B lists A's shared thread beside its own, marked by its mao:// id",
+    "B lists A's shared thread beside its own, marked by its notre:// id",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-remote-list-pair-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-remote-list-pair-' })
         const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite') })
         const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite') })
         const bob = yield* b.participant('bob')
@@ -40,7 +40,7 @@ describe.concurrent('federation: remote threads reach threads.list through a fed
         assert.isDefined(remote, 'the remote thread is on one of the two pages')
         assert.strictEqual(remote?.project, null, 'a remote thread has no local project')
         assert.isTrue(seen.some(thread => thread.id === first.id) === false, 'the owner id never leaks; the resource id names it')
-        assert.strictEqual(seen.filter(thread => thread.id.startsWith('mao://')).length, 1, 'exactly one remote row')
+        assert.strictEqual(seen.filter(thread => thread.id.startsWith('notre://')).length, 1, 'exactly one remote row')
         assert.strictEqual(seen.length, 3, 'two local rows and the remote one')
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     15_000, // two installations, a loopback HTTP call between them
@@ -101,7 +101,7 @@ describe.concurrent('federation: remote threads reach threads.list through a fed
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-remote-list-stale-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-remote-list-stale-' })
         const aScope = yield* Scope.make()
         // A closes before B's second list: the row must survive the owner going away.
         const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite') }).pipe(Effect.provideService(Scope.Scope, aScope))

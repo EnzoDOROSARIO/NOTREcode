@@ -223,7 +223,7 @@ export const workspaceContributions = ({
           Effect.fail(
             new WorkspaceStorageFailure({
               message: `thread ${thread} could not be read for the project it records: ${reasonOfStorage(error)}`,
-              hint: 'Check that NOTRECODE_HOME is writable and that `mao doctor` reports no storage problem, then pass `--project <path>` naming the project.',
+              hint: 'Check that NOTRECODE_HOME is writable and that `notre doctor` reports no storage problem, then pass `--project <path>` naming the project.',
             }),
           ),
         ),
@@ -886,7 +886,7 @@ export const workspaceContributions = ({
                     error =>
                       new ThreadsStorageFailure({
                         message: `the workspace recorded for thread ${input.thread} could not be read: ${reasonOfStorage(error)}`,
-                        hint: 'Check that NOTRECODE_HOME is writable and that `mao doctor` reports no storage problem, then send again.',
+                        hint: 'Check that NOTRECODE_HOME is writable and that `notre doctor` reports no storage problem, then send again.',
                       }),
                   ),
                 )
@@ -901,7 +901,7 @@ export const workspaceContributions = ({
                     Effect.fail(
                       new ThreadsStorageFailure({
                         message: `the thread asks for its own workspace, which could not be created: ${reasonOf(error)}`,
-                        hint: `Fix the repository (${hintOf(error)}), or turn it off with \`mao config unset workspace.autoWorkspace --thread ${input.thread}\`, then send again.`,
+                        hint: `Fix the repository (${hintOf(error)}), or turn it off with \`notre config unset workspace.autoWorkspace --thread ${input.thread}\`, then send again.`,
                       }),
                     ),
                   ),
@@ -933,7 +933,7 @@ export const workspaceContributions = ({
           // else the thread's own record decides, else this installation's workspace root.
           const target = yield* targetProject(input.thread, input.project)
           // Resolved before anything is created, so a folder with no repository fails without leaving a directory.
-          const project = yield* targetOf(target, 'mao workspaces create')
+          const project = yield* targetOf(target, 'notre workspaces create')
           const root = directoryOf(project.root, name, input.directory)
           const requestedBase = input.base ?? base
           const plan = yield* planRecipe(project)
@@ -1697,7 +1697,7 @@ export const workspaceContributions = ({
           // machine: the project the caller named, the one the thread records, this installation's workspace root.
           const project = Option.isSome(existing)
             ? existing.value.project
-            : (yield* targetOf(yield* targetProject(input.thread, input.project), 'mao workspaces recipe')).root
+            : (yield* targetOf(yield* targetProject(input.thread, input.project), 'notre workspaces recipe')).root
           // A recorded workspace reports what creation really did; a preview reports what it would do.
           if (Option.isSome(recorded) && Option.isSome(existing)) {
             const stored = recorded.value

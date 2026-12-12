@@ -5,7 +5,7 @@ replay it with a timeline slider (solo or multi)".
 
 ## What maocode replays today
 
-1. `packages/replay` is the `.maoreplay` v1 tape: a manifest, sequenced records of operation calls and UI inputs, a
+1. `packages/replay` is the `.notrereplay` v1 tape: a manifest, sequenced records of operation calls and UI inputs, a
    footer with a digest, projector allowlists for privacy, a virtual clock and a strict offline scheduler.
 2. The TUI records and plays tapes (`apps/tui/src/replay/*`); the web plays one on `?replay=<url>`
    (`apps/web/src/web/replay/page.ts`, `replay-page.ts`): the archive is folded through the real thread view into one
@@ -82,7 +82,7 @@ Disagreements and how they were settled:
 | Step                   | Previous / Next marker (`,` `.`), Space plays, Escape leaves; filters narrow the markers and the step targets                                     |
 | Together               | The presenter's presence focus is `{ panel: 'replay', anchor: <marker id> }`; a follower seeks with it, a local seek detaches, Rejoin returns     |
 | Phone                  | The dock takes the composer's place (the composer is inert in replay): rail with a 44 px hit area, then one row of 44 px controls                 |
-| One player             | The `.maoreplay` page and the thread mode draw the same scrubber; the tape's waypoints are its markers                                            |
+| One player             | The `.notrereplay` page and the thread mode draw the same scrubber; the tape's waypoints are its markers                                          |
 
 Deferred (in [plans/31-deferred.md](../../plans/31-deferred.md)): fork at a marker; per-actor lanes; followers
 playing in sync (presence carries committed seeks, not play state and rate); merging new events while replaying;

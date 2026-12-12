@@ -181,10 +181,10 @@ const RateLimited = Schema.Struct({ retry_after: Schema.Number })
 const decodeRateLimited = Schema.decodeUnknownEffect(RateLimited)
 
 const hintOf = (status: number) => {
-  if (status === 401) return 'The bot token was refused: store it again with `mao secrets set DISCORD_BOT_TOKEN`.'
+  if (status === 401) return 'The bot token was refused: store it again with `notre secrets set DISCORD_BOT_TOKEN`.'
   if (status === 403 || status === 404)
     return 'Invite the bot to the server and give it View Channels, Send Messages, Create Public Threads and Send Messages in Threads on that channel.'
-  return 'Retry in a moment; `mao chat-bridge status` shows whether the bot is connected.'
+  return 'Retry in a moment; `notre chat-bridge status` shows whether the bot is connected.'
 }
 
 const clip = (text: string, limit: number) => (text.length <= limit ? text : `${text.slice(0, limit - 1)}…`)
@@ -316,7 +316,7 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
                 new DiscordRequestFailed({
                   status: 0,
                   message: 'Discord returned invalid message history',
-                  hint: 'Check `mao chat-bridge status`, then reconnect to retry.',
+                  hint: 'Check `notre chat-bridge status`, then reconnect to retry.',
                 }),
             ),
           )

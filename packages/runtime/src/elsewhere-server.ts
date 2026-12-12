@@ -14,15 +14,15 @@ import type { SecretsShape } from './secrets.ts'
  */
 const statusInput = { states: elsewhereActiveStates, limit: 1 } as const
 
-const tokenHint = 'its stored token is not set on this machine: `mao secrets list` shows which, then `mao secrets set <ALIAS>`'
-const unreachableHint = 'the endpoint did not answer: check that `mao serve` is running there, then run Check now again'
+const tokenHint = 'its stored token is not set on this machine: `notre secrets list` shows which, then `notre secrets set <ALIAS>`'
+const unreachableHint = 'the endpoint did not answer: check that `notre serve` is running there, then run Check now again'
 const olderHint = 'that endpoint does not serve `runs.list`: update it, then run Check now again'
 /** A 200 whose listing is not the answer this probe's own query asked for: a settled state, or one nothing here has. */
 const unexpectedHint = 'that endpoint listed a run state this probe did not ask for: update it, then run Check now again'
 const redirectHint = (repair: string) => `the endpoint answered with a redirect, and a probe never follows one: ${repair}`
 const forbiddenHint = 'that token may not read runs there: grant it the runs.list read (the owner sees the missing permission), then run Check now again'
 const missingHint = (peerId: string) =>
-  `no endpoint is recorded for ${peerId}: record one with \`mao harness peer-enroll ${peerId} --url <ws url> --token-ref secret:ALIAS\``
+  `no endpoint is recorded for ${peerId}: record one with \`notre harness peer-enroll ${peerId} --url <ws url> --token-ref secret:ALIAS\``
 
 /** One `POST <address>/invoke/<operation>`: the transport's own unary channel, at the address the pairing recorded. */
 const endpointOf = (url: string, operation: string) => `${url.replace(/\/+$/u, '')}/invoke/${operation}`
@@ -101,7 +101,7 @@ const probeEndpoint = (options: {
 
 /**
  * One configuration document, in the one path this probe reads: `plugins.builtin.web-app.config.servers`. Decoded with the
- * same contract `mao servers` writes, so a document that names anything else is no pairs at all.
+ * same contract `notre servers` writes, so a document that names anything else is no pairs at all.
  */
 const SettingsDocument = Schema.Struct({
   plugins: Schema.optionalKey(
@@ -114,7 +114,7 @@ const SettingsDocument = Schema.Struct({
 /**
  * The servers this installation paired, from its installation-scope document only. A project or a thread document can
  * name an address, a name or a token reference, and none of them reaches a probe: the pairs to spend a stored credential
- * on are the installation's own, written by `mao servers add`.
+ * on are the installation's own, written by `notre servers add`.
  */
 const pairedServers = (store: ConfigStoreShape): Effect.Effect<ReadonlyArray<WebServer>> =>
   Effect.gen(function* () {
@@ -143,11 +143,11 @@ const enrolledMachines = (kernel: KernelShape): Effect.Effect<ReadonlyArray<Enro
   )
 
 /** What re-pairs one paired server, in the command its own surface prints. */
-const rePairOf = (name: string) => `pair it again with \`mao servers add ${name} <url> --code <code> --replace\`, then run Check now again`
+const rePairOf = (name: string) => `pair it again with \`notre servers add ${name} <url> --code <code> --replace\`, then run Check now again`
 
 /** What re-enrolls one machine, in the command its own surface prints. */
 const reEnrollOf = (peerId: string) =>
-  `re-enroll it with \`mao harness peer-enroll ${peerId} --url <ws url> --token-ref secret:ALIAS\`, then run Check now again`
+  `re-enroll it with \`notre harness peer-enroll ${peerId} --url <ws url> --token-ref secret:ALIAS\`, then run Check now again`
 
 /** One job for a paired server: its own row, its private origin group, and its deferred check. */
 const serverJob = (options: { readonly store: ConfigStoreShape; readonly secrets: SecretsShape }, server: WebServer): ElsewhereProbeJob => {

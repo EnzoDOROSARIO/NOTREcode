@@ -30,7 +30,7 @@ const LeftoversConfig = Schema.Struct({
 })
 
 /**
- * `leftovers.list` / `leftovers.remove` (`mao leftovers`): orphaned processes, thread workspaces whose thread is archived
+ * `leftovers.list` / `leftovers.remove` (`notre leftovers`): orphaned processes, thread workspaces whose thread is archived
  * or gone, parked runs and expired artifacts, each removed through the operation that owns it. On by default: nothing
  * runs until it is called, and its module is imported only when enabled.
  */

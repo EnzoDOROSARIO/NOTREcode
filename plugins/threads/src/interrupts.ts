@@ -2,7 +2,7 @@ import { Option, Schema } from 'effect'
 
 /**
  * The message extension the agent loop posts when a turn is stopped (cancelled or paused): every channel (web and TUI
- * timelines, `mao threads show`) reads who stopped it from these parts, as Claude Code's `Interrupt` event says it.
+ * timelines, `notre threads show`) reads who stopped it from these parts, as Claude Code's `Interrupt` event says it.
  */
 export const interruptPartKind = 'agent.interrupt'
 

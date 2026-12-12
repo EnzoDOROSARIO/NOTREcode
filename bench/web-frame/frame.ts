@@ -5,7 +5,7 @@
  *   node bench/web-frame/frame.ts [--messages 2000] [--rounds 3] [--profile <dir>] [--minify]
  *
  * Builds the page (production mode, unminified unless `--minify`, so a CPU profile names its functions), seeds a scratch
- * home in `/tmp` over the SDK with one long thread and one short one, starts `mao serve` from source on that home with
+ * home in `/tmp` over the SDK with one long thread and one short one, starts `notre serve` from source on that home with
  * `NOTRECODE_WEB_DIST` naming the build, signs the owner in with a `web.login` link and drives Chromium with Playwright (the
  * browser the web tests use).
  *
@@ -111,7 +111,7 @@ const program = Effect.gen(function* () {
   const profileDir = flag('profile')
   const here = path.dirname(yield* path.fromFileUrl(new URL(import.meta.url)))
   const repo = path.resolve(here, '../..')
-  const scratch = path.join('/tmp/mao-web-frame', `frame-${Date.now()}`)
+  const scratch = path.join('/tmp/notre-web-frame', `frame-${Date.now()}`)
   const home = path.join(scratch, 'home')
   // Kept beside the profiles, so a profile's `file:line` can be read in the chunk it names.
   const dist = profileDir === undefined ? path.join(scratch, 'dist') : path.join(profileDir, 'dist')
@@ -172,7 +172,7 @@ const program = Effect.gen(function* () {
     Effect.timeoutOption('120 seconds'),
     Effect.map(Option.flatten),
   )
-  if (address._tag === 'None') return yield* Effect.die(new Error('mao serve never printed its address'))
+  if (address._tag === 'None') return yield* Effect.die(new Error('notre serve never printed its address'))
   const url = address.value.trim()
   const token = (yield* fs.readFileString(path.join(home, 'secrets', 'SERVER_OWNER'))).trim()
   const link = yield* Effect.promise(async () => {
@@ -354,7 +354,7 @@ const program = Effect.gen(function* () {
       'type-in-composer',
       82,
       Effect.promise(async () => {
-        await page.click('mao-composer-editor')
+        await page.click('notre-composer-editor')
         await page.keyboard.type('the quick brown fox jumps over the lazy d', { delay: 40 })
         for (let index = 0; index < 41; index++) await page.keyboard.press('Backspace')
       }).pipe(Effect.andThen(Effect.void)),

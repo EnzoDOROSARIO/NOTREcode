@@ -1,7 +1,7 @@
 # Panel page widths (r87)
 
 The settings panel's one-off width splitter became the one width handle of every panel page: `panelClasses.page` /
-`pageLane` (and the Settings section page) carry the shared `mao-document-column` marker, and the shell draws a
+`pageLane` (and the Settings section page) carry the shared `notre-document-column` marker, and the shell draws a
 `DocumentColumn` handle beside every panel body. A page starts at `web.documentWidth` for its panel kind; dragging its
 edge keeps that panel's own width in the address bar (`p.web.<panel>.width`), so two panels of one kind differ, and a
 double-click (or Home) goes back to the setting.

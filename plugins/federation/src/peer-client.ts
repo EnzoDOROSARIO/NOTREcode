@@ -63,7 +63,7 @@ const timedOut = (url: string, budgetMs: number) =>
   new HostUnreachable({
     url,
     reason: `the peer did not answer within ${budgetMs} ms`,
-    hint: `Is ${url} running \`mao serve\`? Raise federation.peerTimeoutMs for slow links.`,
+    hint: `Is ${url} running \`notre serve\`? Raise federation.peerTimeoutMs for slow links.`,
   })
 
 const decodeDeclaredBudget = Schema.decodeUnknownOption(Schema.Struct({ timeoutMs: Schema.Number }))

@@ -6,8 +6,8 @@
 import type { Exposure } from '@maocode/mcp/contracts'
 
 /**
- * `mao disk`: the volume in one line, each thread by what reclaiming it would free, then the shared stores. `mao disk preview
- * --id <store>` is the receipt; `mao disk reclaim --id <store> --expected-free-bytes <n> --yes` acts on it. Removing a
+ * `notre disk`: the volume in one line, each thread by what reclaiming it would free, then the shared stores. `notre disk preview
+ * --id <store>` is the receipt; `notre disk reclaim --id <store> --expected-free-bytes <n> --yes` acts on it. Removing a
  * workspace is the Leftovers panel's job, and Storage links to it.
  */
 export const diskExposureEntries = [
@@ -30,7 +30,7 @@ export const diskExposureEntries = [
         { each: 'stores', lines: ['[[{label|pad:20}{sizeBytes|bytes|pad:10}{reclaimableBytes|bytes|pad:10}{hint}]]', ''] },
         { each: 'unattributed', lines: ['[[{label|pad:20}{sizeBytes|bytes|pad:10}{hint}]]'] },
         { each: 'scan.errors', lines: ['{path}: {reason}'] },
-        'next: mao disk preview --id <thread>',
+        'next: notre disk preview --id <thread>',
       ],
     },
   },
@@ -40,7 +40,7 @@ export const diskExposureEntries = [
     title: 'Scan disk usage',
     readOnly: false,
     cli: { path: ['disk', 'scan'] as const },
-    render: { _tag: 'Text', lines: ['the walk started ({state}); `mao disk` shows the new numbers when it finishes'] },
+    render: { _tag: 'Text', lines: ['the walk started ({state}); `notre disk` shows the new numbers when it finishes'] },
   },
   {
     _tag: 'Tool',
@@ -55,7 +55,7 @@ export const diskExposureEntries = [
         { each: 'items', lines: ['  {label|pad:40}{sizeBytes|bytes|pad:10}{rebuild}'] },
         { each: 'skipped', lines: ['  skipped {label}: {detail} — {action}'] },
         '[[stays shared: {staysSharedBytes|bytes} · {stale}]]',
-        'next: mao disk reclaim --id <store> --expected-free-bytes {expectedFreeBytes} --yes',
+        'next: notre disk reclaim --id <store> --expected-free-bytes {expectedFreeBytes} --yes',
       ],
     },
   },

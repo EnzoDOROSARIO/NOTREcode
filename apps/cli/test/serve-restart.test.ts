@@ -10,7 +10,7 @@ import { bufferedOutput } from '../src/output.ts'
 const { managedUnit, receiptLines, restartCommand, restartManagedService } = serveRestart
 
 /**
- * An update must not leave the build it installed unserved: a machine that runs `mao serve` under a launchd agent or a
+ * An update must not leave the build it installed unserved: a machine that runs `notre serve` under a launchd agent or a
  * systemd user unit drains, then restarts that unit, and the receipt says so (VISION 34: "an updated machine's managed
  * service is not restarted"). No unit means the receipt names the command instead, never a silent success.
  *
@@ -51,14 +51,14 @@ const recordingSpawner = (ran: Ref.Ref<ReadonlyArray<string>>) =>
   )
 
 /**
- * A machine that reports itself as an npm install with a managed systemd unit in `home`: `mao upgrade --run --yes` then
+ * A machine that reports itself as an npm install with a managed systemd unit in `home`: `notre upgrade --run --yes` then
  * has one update command to run and one unit that must be restarted, and both go through the recording spawner.
  */
 const machine = (host: HostShape, home: string): HostShape => ({
   ...host,
   platform: 'linux',
   execPath: '/usr/bin/node',
-  script: '/usr/lib/node_modules/@maocode/cli/dist/mao.mjs',
+  script: '/usr/lib/node_modules/@maocode/cli/dist/notre.mjs',
   env: Effect.succeed({ HOME: home }),
 })
 
@@ -136,10 +136,10 @@ describe('serve restart after an update', () => {
       if (receipt._tag !== 'NotRestarted') return
       assert.strictEqual(receipt.unit, null)
       assert.include(receipt.problem, 'no systemd user unit at')
-      assert.include(receipt.hint, 'mao serve install --now')
+      assert.include(receipt.hint, 'notre serve install --now')
       const lines = receiptLines(receipt)
       assert.include(lines[0], 'not restarted')
-      assert.include(lines[1], 'mao serve install --now')
+      assert.include(lines[1], 'notre serve install --now')
     }),
   )
 
@@ -169,7 +169,7 @@ describe('serve restart after an update', () => {
     }),
   )
 
-  live('mao upgrade --run --yes restarts the unit that serves the machine, and prints the receipt', () =>
+  live('notre upgrade --run --yes restarts the unit that serves the machine, and prints the receipt', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -199,7 +199,7 @@ describe('serve restart after an update', () => {
     }),
   )
 
-  live('mao upgrade --run --yes says nothing about a service where no unit manages this machine', () =>
+  live('notre upgrade --run --yes says nothing about a service where no unit manages this machine', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path

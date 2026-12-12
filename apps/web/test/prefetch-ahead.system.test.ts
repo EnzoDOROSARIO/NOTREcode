@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { prefetchScreens } from '@maocode/web-plugin/reach-edge'
 import { Effect, Schema } from 'effect'
-import { maoCli, openSession, platform, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
+import { notreCli, openSession, platform, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * Paged lists read their next page well before the reader reaches its end (owner round 21, item 2): one rule,
@@ -57,7 +57,7 @@ describe('web: paged lists read ahead', () => {
         Effect.gen(function* () {
           const { open, pageErrors, home } = yield* openSession('[]')
           const imported = yield* Schema.decodeEffect(Imported)(
-            yield* maoCli(home, ['ops', 'run', 'threads.import', JSON.stringify({ document: exported(Date.UTC(2026, 11, 1, 18)), asNew: true }), '--json']),
+            yield* notreCli(home, ['ops', 'run', 'threads.import', JSON.stringify({ document: exported(Date.UTC(2026, 11, 1, 18)), asNew: true }), '--json']),
           )
           const page = yield* open(desktop)
           yield* Effect.promise(() => page.goto(`${page.url().split('?')[0] ?? ''}?thread=${encodeURIComponent(imported.id)}`))

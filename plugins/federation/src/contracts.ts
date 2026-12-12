@@ -28,7 +28,7 @@ export const federatedOperations = ['messages.send', 'messages.list', 'messages.
 export const FederatedOperationId = Schema.Literals(federatedOperations)
 export type FederatedOperationId = typeof FederatedOperationId.Type
 
-/** The thread operations: what `mao share` grants and what `messages.*` routing checks. */
+/** The thread operations: what `notre share` grants and what `messages.*` routing checks. */
 export class FederatedOperations {
   static readonly includes = (value: string): value is FederatedOperationId => Schema.is(FederatedOperationId)(value)
 }
@@ -247,12 +247,13 @@ export const hostingImport = defineOperation({
 export const installationInfo = defineOperation({
   id: 'installation.info',
   kind: 'query',
-  description: "This installation's Ed25519 identity (a did:key peers can verify) and the URL it publishes in host records. Show it with `mao federation id`.",
+  description:
+    "This installation's Ed25519 identity (a did:key peers can verify) and the URL it publishes in host records. Show it with `notre federation id`.",
   input: Schema.Struct({}),
   output: Schema.Struct({ did: Did, url: HostUrl }),
 })
 
-/** One capability another installation granted this one, as `mao threads remote list` shows it. */
+/** One capability another installation granted this one, as `notre threads remote list` shows it. */
 export const HeldCapability = Schema.Struct({
   resource: ResourceId,
   operations: Schema.Array(Schema.String),

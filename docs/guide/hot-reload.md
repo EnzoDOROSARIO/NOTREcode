@@ -10,8 +10,8 @@ throws defects during probation is reverted, and `plugins.revert` restores any e
 1. **Data reload**: a plugin generation changes and a surface re-derives what it shows from it, keeping drafts, scroll,
    sessions and panels. A production feature on every surface.
 2. **Code reload**: NOTREcode's own source of a surface changes and the running process swaps the module. A development
-   feature (`mao tui --hot`), never in the bundle.
-3. **Process swap**: a new build replaces a process (a shared-daemon slot, a `mao serve` rebind, `mao server reload`),
+   feature (`notre tui --hot`), never in the bundle.
+3. **Process swap**: a new build replaces a process (a shared-daemon slot, a `notre serve` rebind, `notre server reload`),
    blue/green with a drain.
 
 ## What each surface does
@@ -23,15 +23,15 @@ throws defects during probation is reverted, and `plugins.revert` restores any e
 | Web UI                    | contributions re-register, the palette re-reads tools, panels keep their state across a kind's re-registration                                                                                                                                               |
 | TUI                       | follows `client.generations`: clears what was unavailable and re-issues the loads it had done (tools, agents, models, the open screen and thread), touching nothing else; screens a plugin declares in its manifest's `tui` entries appear without a restart |
 | MCP server                | the catalog follows generations; an added, changed or removed tool sends `notifications/tools/list_changed`, a removed resource `notifications/resources/list_changed`; HTTP sessions survive (same `Mcp-Session-Id`, no re-initialize)                      |
-| `mao tui`, `mao repl`     | boot in process with `pluginLoad: 'config'`, so plugin files and config edits from another shell apply live                                                                                                                                                  |
-| `mao serve`               | the `@tools` grant and the command manifest follow generations; a config change rebinds make-before-break                                                                                                                                                    |
-| Shared daemon             | a new build gets a new slot and the old one drains; `mao server reload <project>` swaps a project runtime make-before-break                                                                                                                                  |
-| Generated CLI commands    | the manifest is rewritten per generation; every `mao …` is a new process                                                                                                                                                                                     |
+| `notre tui`, `notre repl` | boot in process with `pluginLoad: 'config'`, so plugin files and config edits from another shell apply live                                                                                                                                                  |
+| `notre serve`             | the `@tools` grant and the command manifest follow generations; a config change rebinds make-before-break                                                                                                                                                    |
+| Shared daemon             | a new build gets a new slot and the old one drains; `notre server reload <project>` swaps a project runtime make-before-break                                                                                                                                |
+| Generated CLI commands    | the manifest is rewritten per generation; every `notre …` is a new process                                                                                                                                                                                   |
 
 A client that ignores `list_changed` still reaches a new tool through the progressive surface's `tools.search` and
 `tools.call` meta tools.
 
-## Code reload in the TUI (`mao tui --hot`)
+## Code reload in the TUI (`notre tui --hot`)
 
 `apps/tui/src/hot/` loads `apps/tui/src` through Vite's module runner, loaded on `--hot` alone (`vite` stays a runtime import of
 the bundles, `tooling/build-externals.ts`). Each accepted update is a candidate the running loop handles itself, because Vite's
@@ -48,15 +48,15 @@ runner disposes the old module before importing the new one and must never own t
 The reloader itself, the input decoders and the terminal enter and exit are never swapped. Keep timers and listeners in
 the runtime's scope, not at module scope: a module-level one leaks once per swap.
 
-## Built-in plugins under `mao serve --hot`
+## Built-in plugins under `notre serve --hot`
 
-From a source checkout, `mao serve --hot` also reloads NOTREcode's own plugins: every built-in package's `src/` is watched
+From a source checkout, `notre serve --hot` also reloads NOTREcode's own plugins: every built-in package's `src/` is watched
 (`packages/runtime/src/hot-plugins.ts`), and the server answers only once the watchers are live. A save imports that
 package's entry afresh through Vite's module runner with every bare import left to Node, so the new module shares the
 server's kernel and Effect; each plugin it makes is versioned `<version>+hot.<content hash>`, `loadPlugin` answers the new
 module, and the configuration is applied again with `strict`. The pid, every connection and every run stay; a turn in
 flight finishes on the generation it pinned. An edit that does not import, or whose setup fails, keeps the version that
-serves and shows in `mao health list` (`hot:<package>`, with the file to fix); the next save that loads answers it.
+serves and shows in `notre health list` (`hot:<package>`, with the file to fix); the next save that loads answers it.
 
 The web UI follows under the same flag (`apps/cli/src/hot-web.ts`): a child runs the production web build in watch mode
 into the directory the server serves (`NOTRECODE_WEB_DIST`, else `apps/web/dist`), keeping old chunks; each completed
@@ -66,7 +66,7 @@ when the shell changed. A file under `src/` that a package's server code never i
 `--hot` follows each package's relative import graph from its entry.
 
 Only a new process can serve a core edit: under `--hot`, a save in a package that is not a built-in plugin (`packages/kernel`,
-`packages/runtime`, …), in `apps/cli/src`, or of `pnpm-lock.yaml` runs the takeover `mao serve --restart` runs. A successor
+`packages/runtime`, …), in `apps/cli/src`, or of `pnpm-lock.yaml` runs the takeover `notre serve --restart` runs. A successor
 on the new code (`--hot` too) boots, takes the address over, and the old server finishes its runs and exits; a
 successor that dies hands the address back. Open pages reconnect without a reload, and the handed-off server stops its
 web build watcher.

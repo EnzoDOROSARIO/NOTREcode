@@ -106,7 +106,7 @@
       "plugin": "plugins/portals",
       "verdict": "keep",
       "concerns": ["mux", "gateway carrier", "attach carrier"],
-      "reason": "`PortalBrowser` and `PortalClient` are the interface already: the `mao serve` gateway and `mao portals attach` are its two carriers, and both live here on purpose so a browser sees one behavior."
+      "reason": "`PortalBrowser` and `PortalClient` are the interface already: the `notre serve` gateway and `notre portals attach` are its two carriers, and both live here on purpose so a browser sees one behavior."
     },
     {
       "plugin": "plugins/drop",

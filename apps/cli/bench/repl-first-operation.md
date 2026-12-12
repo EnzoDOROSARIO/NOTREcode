@@ -1,7 +1,7 @@
 # First usable REPL: the queued read, not the prompt
 
-What a person waits for when they type `mao`, on a shipped bundle, with the three moments kept apart:
-**first prompt** (the `mao › ` line the startup numbers report), **echo** (the line editor echoed the whole command
+What a person waits for when they type `notre`, on a shipped bundle, with the three moments kept apart:
+**first prompt** (the `notre › ` line the startup numbers report), **echo** (the line editor echoed the whole command
 back) and **result** (the REPL printed the marker row of a thread seeded for this run). The harness types `/threads`
 into the pty _before_ the prompt exists, so the sample is prompt → answered queued read and not a person typing twice.
 
@@ -17,9 +17,9 @@ Two cells, measured on the same home and project, so the rows read the same seed
 ```sh
 node apps/cli/build.ts --no-web --out-dir /tmp/rfo-dist
 mkdir -p /tmp/rfo/home /tmp/rfo/project
-(cd /tmp/rfo/project && NOTRECODE_HOME=/tmp/rfo/home node /tmp/rfo-dist/mao.mjs health list --json)   # current manifest
+(cd /tmp/rfo/project && NOTRECODE_HOME=/tmp/rfo/home node /tmp/rfo-dist/notre.mjs health list --json)   # current manifest
 NOTRECODE_HOME=/tmp/rfo/home node apps/cli/bench/repl-first-operation.ts \
-  --mao /tmp/rfo-dist/mao.mjs --project /tmp/rfo/project --runs 5
+  --notre /tmp/rfo-dist/notre.mjs --project /tmp/rfo/project --runs 5
 ```
 
 `--modes local|ready`, `--marker <title>` and `--runs <n>` are the other knobs; a refusal names the flag it wanted.
@@ -27,7 +27,7 @@ Nothing here touches the owner's `~/.notrecode` or its daemon: the home is alway
 
 ## The numbers
 
-macOS 26.5.1, Apple M1 Pro (10 cores), Node v24.21.0, bundle `mao.mjs` from commit `caa2ca3c211b` (`--no-web`), warm
+macOS 26.5.1, Apple M1 Pro (10 cores), Node v24.21.0, bundle `notre.mjs` from commit `caa2ca3c211b` (`--no-web`), warm
 manifest, `--runs 5` per mode, samples one after another. Load average read before and after each pass.
 
 Pass 1 — 4.35 → 5.72:
@@ -50,7 +50,7 @@ boot, never dropped.
 
 ## Reading it
 
-- **The painted prompt under-reports `local` by about 2×.** `mao` on a warm home answers at 281 ms, and the read queued
+- **The painted prompt under-reports `local` by about 2×.** `notre` on a warm home answers at 281 ms, and the read queued
   at that prompt is answered 219–223 ms later — 500 ms of a terminal that looks ready at 281. Any startup number that
   stops at the prompt is describing the smaller half, which is why the two columns are separate rows and not one.
 - **Attaching to a ready daemon does not shorten the wait to the first answer on the same machine.** The `ready` cell

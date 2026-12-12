@@ -1,7 +1,7 @@
 /**
  * What the words after a command's name parse against: its flags (each an input field, with the other spellings it
- * takes) and its positional arguments in order. A generated `mao` command is one (`apps/cli/src/exposed/plan.ts`), and the
- * TUI builds one from a tool's input schema and `cli` naming, so `mao`, the REPL and the TUI read typed words alike.
+ * takes) and its positional arguments in order. A generated `notre` command is one (`apps/cli/src/exposed/plan.ts`), and the
+ * TUI builds one from a tool's input schema and `cli` naming, so `notre`, the REPL and the TUI read typed words alike.
  */
 interface ArgvShape {
   readonly fields: ReadonlyArray<{ readonly flag: string; readonly key: ReadonlyArray<string> }>

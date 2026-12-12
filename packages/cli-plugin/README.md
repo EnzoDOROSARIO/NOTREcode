@@ -1,6 +1,6 @@
 # @maocode/cli-plugin
 
-The public API a plugin's `mao` command is written against. A plugin declares its commands in its own manifest (`maocode.cli`), the CLI generates one lazy loader per row, and the module itself is imported only when a person runs that command — so `mao --help` never boots a plugin ([plan 13](../../plans/13-cli.md)).
+The public API a plugin's `notre` command is written against. A plugin declares its commands in its own manifest (`maocode.cli`), the CLI generates one lazy loader per row, and the module itself is imported only when a person runs that command — so `notre --help` never boots a plugin ([plan 13](../../plans/13-cli.md)).
 
 `apps/cli` holds only the bootstrap: the entry point, the parsers, the shell, and the commands that must run before any plugin loads (`apps/cli/test/core-commands.test.ts` names each one and why).
 
@@ -46,12 +46,12 @@ and one row in `package.json`:
 
 | Service       | What it is                                                                                                                                                                                                                                                          |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Caller`      | The operation calls: this process's kernel, or the installation's `mao serve` (`remote: false`/`true`). `invoke`, `invokeTyped`, `invokeEncoded`, `stream`, `streamEncoded`.                                                                                        |
+| `Caller`      | The operation calls: this process's kernel, or the installation's `notre serve` (`remote: false`/`true`). `invoke`, `invokeTyped`, `invokeEncoded`, `stream`, `streamEncoded`.                                                                                      |
 | `Output`      | `write`, `line`, `status`, `diagnostic` — the one place a command writes, so `--json`, `--quiet` and a pipe behave the same everywhere. `render(value, human)` prints the bare value with `--json`, the command's human form otherwise, and nothing when `--quiet`. |
 | `Confirm`     | Ask a person a question on the terminal (`ConfirmOptions`), with the CLI's own approval rules.                                                                                                                                                                      |
-| `Server`      | The installation's running `mao serve`, for a row that declared `remote.url`.                                                                                                                                                                                       |
+| `Server`      | The installation's running `notre serve`, for a row that declared `remote.url`.                                                                                                                                                                                     |
 | `CliSettings` | `--json`, `--quiet`, `--verbose`, colour, width and the two terminal answers, decided once from argv.                                                                                                                                                               |
-| `CliVersion`  | The `mao` build's own version, for a command that names a release asset.                                                                                                                                                                                            |
+| `CliVersion`  | The `notre` build's own version, for a command that names a release asset.                                                                                                                                                                                          |
 | `CliKernel`   | This process's kernel, project and participant — for a command that serves another program on its own stdin/stdout.                                                                                                                                                 |
 | `Scope.Scope` | The command's own lifetime: what `prepare` acquires is released when `run` returns.                                                                                                                                                                                 |
 | Platform      | `FileSystem`, `Path`, `ChildProcessSpawner`, `Stdio`, `Terminal`, provided once by the entry point.                                                                                                                                                                 |
@@ -70,7 +70,7 @@ Everything else a command reads about the installation is an operation (`config.
 
 ## In this process only
 
-A command that serves a program over its own stdin and stdout (`mao acp`, `mao mcp serve`) posts its calls from that program's loop, so it needs the profile this process booted, not a caller that may point at another machine:
+A command that serves a program over its own stdin and stdout (`notre acp`, `notre mcp serve`) posts its calls from that program's loop, so it needs the profile this process booted, not a caller that may point at another machine:
 
 ```ts
 run: () =>

@@ -9,7 +9,7 @@ import { runCliIn, scratch, withScript } from './harness.ts'
 /**
  * `plans/17-verification-debt.md` OB1: the OTLP exporter (`plugins/observability/src/otlp.ts`) against a real collector,
  * not a stand-in. A scratch home exports to a Jaeger all-in-one bound to loopback ports, one scripted turn runs a shell
- * tool, and the trace id the local store reports for that turn (`mao traces list`) is the trace id Jaeger answers with —
+ * tool, and the trace id the local store reports for that turn (`notre traces list`) is the trace id Jaeger answers with —
  * carrying the span names the turn produced. A span that never left the process is invisible here, which is the claim.
  *
  * The collector comes from the host: `nix run nixpkgs#jaeger` leaves `jaeger-all-in-one` on PATH, or
@@ -174,16 +174,16 @@ describe.skipIf(jaegerBinary === '')('the OTLP exporter against a real Jaeger co
             }),
           )
           const scripted = yield* withScript(dirs, script)
-          const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env: scripted })
+          const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env: scripted })
 
-          const turn = yield* mao('chat', 'new', 'Prove the collector sees this turn.', '--yes')
+          const turn = yield* notre('chat', 'new', 'Prove the collector sees this turn.', '--yes')
           assert.isTrue(turn.success, turn.output)
 
           // The trace id comes from the store, never from the exporter: the claim is that the two agree.
-          const runs = yield* mao('runs', 'list', '--json')
+          const runs = yield* notre('runs', 'list', '--json')
           const runId = /"runId": "([^"]+)"/u.exec(runs.stdout)?.[1] ?? ''
           assert.notStrictEqual(runId, '', runs.output)
-          const listed = yield* mao('traces', 'list', '--run-id', runId)
+          const listed = yield* notre('traces', 'list', '--run-id', runId)
           assert.isTrue(listed.success, listed.output)
           const turnLine = listed.stdout.split('\n').find(line => line.includes('op agent.run')) ?? ''
           const traceId = /\b([0-9a-f]{32})\b/u.exec(turnLine)?.[1] ?? ''

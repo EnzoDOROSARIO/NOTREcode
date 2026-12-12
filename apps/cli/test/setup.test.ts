@@ -25,11 +25,11 @@ interface Step {
 
 const statusOf = (steps: ReadonlyArray<Step>) => Object.fromEntries(steps.map(step => [`${step.plugin}/${step.id}`, step.status]))
 
-// Sixteen in-process `mao` calls, each booting the full CLI profile (SQLite, every capability), and the setup walk reads
+// Sixteen in-process `notre` calls, each booting the full CLI profile (SQLite, every capability), and the setup walk reads
 // its status again after every action: 21 s at load 30, so 60 s leaves room.
 const boots = 60_000
 
-describe('mao setup: a real first run', () => {
+describe('notre setup: a real first run', () => {
   live(
     'detects the CLI logins in a fresh HOME, runs every safe step with --yes, resumes and skips, and asks no account anything',
     () =>
@@ -49,26 +49,26 @@ describe('mao setup: a real first run', () => {
           profiles: { claude: { loggedIn: false }, codex: { loggedIn: false }, opencode: { loggedIn: true } },
         })
         yield* onlyOnPath(bin)
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         const replace = [
           [dirs.home, '<home>'],
           [dirs.project, '<project>'],
         ] as const
 
-        const listed = yield* mao('setup')
+        const listed = yield* notre('setup')
         assert.isFalse(listed.success, 'an incomplete installation exits non-zero, so an installer can tell')
         assert.strictEqual(listed.exitCode, 1, listed.output)
         // The three states, counted first: how much blocks, what would improve it, and what is already done.
         assert.match(listed.stdout, /^setup: \d+ blocking, \d+ recommended, \d+ ready$/mu, listed.output)
         assert.include(listed.stdout, 'blocking    harness/model-source', 'the first required step still to do')
         // The one next action is a command, not a placeholder: it is copyable as printed.
-        assert.include(listed.stdout, 'next: mao accounts adopt', 'one next action, not the whole list')
+        assert.include(listed.stdout, 'next: notre accounts adopt', 'one next action, not the whole list')
         assert.notInclude(listed.stdout, 'offline/default', 'a live install never offers the offline demo')
         assert.notInclude(listed.stdout, '<provider/model>', 'no unresolved placeholder in the command setup prints')
         assert.notInclude(listed.stdout, 'operation: plugins.configure', 'the wall of rows is what --json prints')
-        yield* recordOutput({ name: 'setup-first-run', command: 'mao setup', text: listed.output, replace })
+        yield* recordOutput({ name: 'setup-first-run', command: 'notre setup', text: listed.output, replace })
 
-        const freshRun = yield* mao('--json', 'setup')
+        const freshRun = yield* notre('--json', 'setup')
         assert.isFalse(freshRun.success, 'the report goes to stdout, the exit code still says incomplete')
         const fresh = JSON.parse(freshRun.stdout)
         assert.deepInclude(statusOf(fresh.steps), {
@@ -95,15 +95,15 @@ describe('mao setup: a real first run', () => {
         const modelSource = fresh.steps.find((step: Step) => step.id === 'model-source')
         assert.strictEqual(modelSource?.optional, false, 'required: nothing answers a turn without a model (the offline demo is a test model)')
         const serveWeb = fresh.steps.find((step: Step) => step.id === 'serve-web')
-        assert.strictEqual(serveWeb?.action?.operation, 'server.ownerToken', 'the serve step mints the same owner token as `mao serve`')
+        assert.strictEqual(serveWeb?.action?.operation, 'server.ownerToken', 'the serve step mints the same owner token as `notre serve`')
         // The first task (owner round 37): Explain this repo, one command that opens the thread and asks the account.
         const firstThread = fresh.steps.find((step: Step) => step.id === 'first-thread')
         assert.strictEqual(firstThread?.action?.operation, 'onboarding.explainRepo')
-        assert.strictEqual(firstThread?.command, 'mao onboarding explain-repo', 'no account to name yet: the command asks what new threads start with')
+        assert.strictEqual(firstThread?.command, 'notre onboarding explain-repo', 'no account to name yet: the command asks what new threads start with')
         assert.notInclude(listed.stdout, '<codex|claude-code>', 'the retired agent placeholder is gone from the text too')
         assert.isFalse(fresh.complete)
 
-        const yes = yield* mao('--json', 'setup', '--yes')
+        const yes = yield* notre('--json', 'setup', '--yes')
         assert.isTrue(yes.success, 'the unattended run settles every required step: the signed-in opencode login answers turns')
         const unattended = JSON.parse(yes.stdout)
         const outcomes = Object.fromEntries(unattended.outcomes.map((each: { step: string; outcome: string }) => [each.step, each.outcome]))
@@ -136,41 +136,41 @@ describe('mao setup: a real first run', () => {
         assert.include(messages['harness/first-thread'] ?? '', '--route opencode')
         // No turn ran: the unattended run spent no tokens, so there is no thread yet.
         // SAFETY: `threads list --json` prints `threads.list`'s own output, `{ threads, next }`.
-        const page = JSON.parse((yield* mao('threads', 'list', '--json')).stdout) as { threads: ReadonlyArray<unknown> }
+        const page = JSON.parse((yield* notre('threads', 'list', '--json')).stdout) as { threads: ReadonlyArray<unknown> }
         assert.deepStrictEqual(page.threads, [], 'an unattended run asks no account anything')
-        const text = yield* mao('setup', '--yes')
+        const text = yield* notre('setup', '--yes')
         assert.include(text.stdout, 'setup complete', 'the last line says it is complete')
         assert.include(text.stdout, 'recommended step', 'and how many are left to improve it, the model account among them')
         assert.strictEqual(text.exitCode, 0, 'a model account is recommended, so leaving it does not fail the run')
-        yield* recordOutput({ name: 'setup-yes', command: 'mao --json setup --yes', text: yes.output, replace })
+        yield* recordOutput({ name: 'setup-yes', command: 'notre --json setup --yes', text: yes.output, replace })
 
-        const accounts = JSON.parse((yield* mao('--json', 'ops', 'run', 'accounts.list', '{}')).stdout)
+        const accounts = JSON.parse((yield* notre('--json', 'ops', 'run', 'accounts.list', '{}')).stdout)
         assert.deepStrictEqual(
           accounts.map((view: { account: { id: string; profileDir: string } }) => [view.account.id, view.account.profileDir]),
           [['opencode-default', path.join(dirs.home, '.local', 'share', 'opencode')]],
         )
-        assert.notInclude((yield* mao('config', 'get', 'agent-loop.defaultModel')).stdout, 'offline/default')
-        assert.include((yield* mao('config', 'get', 'approvals.mode')).stdout, 'ask')
+        assert.notInclude((yield* notre('config', 'get', 'agent-loop.defaultModel')).stdout, 'offline/default')
+        assert.include((yield* notre('config', 'get', 'approvals.mode')).stdout, 'ask')
 
         // The native loop has no model of its own here: it names how to connect one instead of answering on a test model.
-        const reply = yield* mao('-p', 'What does this project do?', '--agent', 'default')
+        const reply = yield* notre('-p', 'What does this project do?', '--agent', 'default')
         assert.isFalse(reply.success, reply.output)
-        assert.include(reply.failure?.hint ?? '', 'Run `mao setup` to connect a model')
+        assert.include(reply.failure?.hint ?? '', 'Run `notre setup` to connect a model')
 
         // Skipping is recorded and reversible; a skipped step never blocks completion.
-        const skipped = JSON.parse((yield* mao('--json', 'setup', '--skip', 'sessions/session-sources')).stdout)
+        const skipped = JSON.parse((yield* notre('--json', 'setup', '--skip', 'sessions/session-sources')).stdout)
         assert.strictEqual(statusOf(skipped.steps)['sessions/session-sources'], 'skipped')
-        const offered = JSON.parse((yield* mao('--json', 'setup', '--unskip', 'sessions/session-sources')).stdout)
+        const offered = JSON.parse((yield* notre('--json', 'setup', '--unskip', 'sessions/session-sources')).stdout)
         assert.strictEqual(statusOf(offered.steps)['sessions/session-sources'], 'todo')
-        const bad = yield* mao('setup', '--skip', 'nope')
+        const bad = yield* notre('setup', '--skip', 'nope')
         assert.isFalse(bad.success)
         assert.include(bad.failure?.hint ?? '', '<plugin>/<id>')
 
         // The import step, run by hand: enable a source, then import the most recent sessions as threads.
-        assert.isTrue((yield* mao('sessions', 'enable', 'claude')).success)
-        const imported = JSON.parse((yield* mao('--json', 'ops', 'run', 'sessions.importRecent', '{"limit":3}')).stdout)
+        assert.isTrue((yield* notre('sessions', 'enable', 'claude')).success)
+        const imported = JSON.parse((yield* notre('--json', 'ops', 'run', 'sessions.importRecent', '{"limit":3}')).stdout)
         assert.isAbove(imported.imported.length, 0)
-        const done = JSON.parse((yield* mao('--json', 'setup')).stdout)
+        const done = JSON.parse((yield* notre('--json', 'setup')).stdout)
         assert.deepInclude(statusOf(done.steps), { 'sessions/session-sources': 'done', 'sessions/import-recent': 'done' })
       }),
     boots,
@@ -178,7 +178,7 @@ describe('mao setup: a real first run', () => {
 
   /**
    * Owner round 37: a signed-in subscription whose runtime is loaded is the model: no step asks which model new threads
-   * start with (the step printed `mao agents set-default codex`, and before it `mao config set agent-loop.defaultAgent
+   * start with (the step printed `notre agents set-default codex`, and before it `notre config set agent-loop.defaultAgent
    * <codex|claude-code>`, which nobody could paste). Connecting it is enough.
    */
   live(
@@ -194,22 +194,22 @@ describe('mao setup: a real first run', () => {
           profiles: { '.claude': { loggedIn: false }, '.codex': { loggedIn: true }, opencode: { loggedIn: false } },
         })
         yield* onlyOnPath(bin)
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
-        const detected = JSON.parse((yield* mao('accounts', 'detect', '--json')).stdout)
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const detected = JSON.parse((yield* notre('accounts', 'detect', '--json')).stdout)
         assert.strictEqual(detected.pending, 1)
         assert.deepInclude(detected.logins[0], { kind: 'claude', adoptable: false })
         assert.include(detected.logins[0].hint, 'signed out')
         // The two steps a first run settles before these: adopt the login, then load the runtime it runs turns as.
-        assert.isTrue((yield* mao('accounts', 'adopt')).success)
-        assert.isTrue((yield* mao('plugins', 'enable', 'agent-runtimes')).success)
-        const report = JSON.parse((yield* mao('--json', 'setup')).stdout)
+        assert.isTrue((yield* notre('accounts', 'adopt')).success)
+        assert.isTrue((yield* notre('plugins', 'enable', 'agent-runtimes')).success)
+        const report = JSON.parse((yield* notre('--json', 'setup')).stdout)
         assert.deepInclude(statusOf(report.steps), { 'harness/model-source': 'done' }, 'the subscription answers turns')
         assert.notInclude(
           report.steps.map((step: Step) => step.id),
           'default-model',
           'each account starts on its CLI’s own model',
         )
-        const listed = yield* mao('setup')
+        const listed = yield* notre('setup')
         assert.notInclude(listed.stdout, 'agent-loop.defaultModel offline/default')
         assert.notInclude(listed.stdout, 'set-default')
       }),
@@ -245,7 +245,7 @@ describe('mao setup: a real first run', () => {
         assert.strictEqual(statusOf(unattended.report.steps)['ai-accounts/agent-runtimes'], 'done')
         // Signing in is the owner's: the run leaves it and names it.
         assert.strictEqual(outcomes['harness/model-source'], 'left')
-        assert.include(ran.failure?.hint ?? '', 'mao accounts adopt')
+        assert.include(ran.failure?.hint ?? '', 'notre accounts adopt')
       }),
     boots,
   )
@@ -307,10 +307,10 @@ describe('mao setup: a real first run', () => {
         assert.isFalse(listed.success, listed.output)
         assert.strictEqual(listed.exitCode, 1, listed.output)
         assert.include(listed.stdout, 'blocking    harness/model-source\tConnect a model', listed.output)
-        assert.include(listed.stdout, 'next: mao accounts adopt', listed.output)
+        assert.include(listed.stdout, 'next: notre accounts adopt', listed.output)
         // The second blocking step, by name and by the command that settles it.
         assert.include(listed.stdout, 'blocking    harness/approvals\tChoose what agents may do unasked', listed.output)
-        assert.include(listed.stdout, 'next: mao config set approvals.mode ask', listed.output)
+        assert.include(listed.stdout, 'next: notre config set approvals.mode ask', listed.output)
         assert.notInclude(listed.stdout, 'more blocking step', 'a count is not a name')
       }),
     boots,
@@ -328,29 +328,29 @@ describe('mao setup: a real first run', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
-        const recorded = yield* mao('--json', 'setup', '--skip', 'harness/model-source', '--skip', 'harness/approvals')
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const recorded = yield* notre('--json', 'setup', '--skip', 'harness/model-source', '--skip', 'harness/approvals')
         assert.deepInclude(statusOf(JSON.parse(recorded.stdout).steps), {
           'harness/model-source': 'skipped',
           'harness/approvals': 'skipped',
         })
-        const listed = yield* mao('setup')
+        const listed = yield* notre('setup')
         assert.notInclude(listed.stdout, 'setup complete', 'a skipped required step is still owed')
         assert.isFalse(listed.success, 'so an installer still sees a failure')
         assert.strictEqual(listed.exitCode, 1, listed.output)
         assert.include(listed.stdout, 'blocking    harness/model-source\tConnect a model (skipped)', 'the step that is owed, marked as stopped asking')
-        assert.include(listed.failure?.hint ?? '', 'mao setup --unskip harness/model-source', 'the one action that offers it again')
-        assert.include(listed.failure?.hint ?? '', 'mao accounts adopt', 'and the step’s own action')
-        assert.isFalse((yield* mao('--json', 'setup')).success, 'the JSON run exits non-zero too')
+        assert.include(listed.failure?.hint ?? '', 'notre setup --unskip harness/model-source', 'the one action that offers it again')
+        assert.include(listed.failure?.hint ?? '', 'notre accounts adopt', 'and the step’s own action')
+        assert.isFalse((yield* notre('--json', 'setup')).success, 'the JSON run exits non-zero too')
         // The action of a skipped step still finishes it by hand: the skip is a record of what was offered, not a wall.
-        const configured = yield* mao(
+        const configured = yield* notre(
           'plugins',
           'configure',
           'models',
           JSON.stringify({ accounts: [{ id: 'a', provider: 'anthropic', apiKey: 'secret:ANTHROPIC' }] }),
         )
         assert.isTrue(configured.success, configured.output)
-        assert.strictEqual(statusOf(JSON.parse((yield* mao('--json', 'setup')).stdout).steps)['harness/model-source'], 'done')
+        assert.strictEqual(statusOf(JSON.parse((yield* notre('--json', 'setup')).stdout).steps)['harness/model-source'], 'done')
       }),
     boots,
   )
@@ -373,7 +373,7 @@ describe('mao setup: a real first run', () => {
           optional: false,
           unattended: 'run' as const,
           hint: 'The check never passes.',
-          command: 'mao config set stepper.done true',
+          command: 'notre config set stepper.done true',
           action: { operation: 'stepper.run', input: {}, label: 'Step it', prompts: [] },
           observed: { operation: 'stepper.done', path: 'done', value: false },
         }
@@ -397,25 +397,25 @@ describe('mao setup: a real first run', () => {
             outcome: walked.outcomes[0]?.outcome,
           },
           {
-            message: 'Step it: the step is still to do — stepper.done still answers false; mao config set stepper.done true',
+            message: 'Step it: the step is still to do — stepper.done still answers false; notre config set stepper.done true',
             outcome: 'ran',
           },
         )
-        assert.include(output, 'the step is still to do — stepper.done still answers false; mao config set stepper.done true')
+        assert.include(output, 'the step is still to do — stepper.done still answers false; notre config set stepper.done true')
         // No JSON path, no `did not take effect`: the line a person reads *is* the sentence, and the check it reports is
         // named in words a reader can repeat (`stepper.done still answers false`, not `stepper.done done is false`).
         assert.notInclude(output, 'did not take effect')
         assert.notInclude(output, 'done is false')
         assert.notInclude(output, 'ran, but the check still fails')
         assert.deepStrictEqual(invoked, ['onboarding.status', 'stepper.run', 'onboarding.status', 'onboarding.status'])
-        yield* recordOutput({ name: 'setup-step-did-not-take-effect', command: 'mao setup --yes', text: output, replace: [] })
+        yield* recordOutput({ name: 'setup-step-did-not-take-effect', command: 'notre setup --yes', text: output, replace: [] })
       }),
     10_000,
   )
 
   /**
    * The last line of a run that settled every required step. A terminal run used to end with
-   * `setup complete; 7 recommended steps left (\`mao setup\` on a terminal offers them)` — telling the person who just
+   * `setup complete; 7 recommended steps left (\`notre setup\` on a terminal offers them)` — telling the person who just
    * walked it on a terminal to use a terminal (QA 2026-12-01, finding 6). A pipe keeps it, because that reader really is
    * not on one: `--yes` included, since that run is a script's.
    */
@@ -431,7 +431,7 @@ describe('mao setup: a real first run', () => {
           optional: false,
           unattended: 'run' as const,
           hint: 'Trust the project.',
-          command: 'mao trust',
+          command: 'notre trust',
           action: null,
         },
         {
@@ -442,12 +442,12 @@ describe('mao setup: a real first run', () => {
           optional: true,
           unattended: 'leave' as const,
           hint: 'Add an account.',
-          command: 'mao accounts add --kind api',
+          command: 'notre accounts add --kind api',
           action: null,
         },
       ],
     }
-    assert.strictEqual(SetupWalk.summary(report, 'terminal'), 'setup complete; 1 recommended step left (`mao setup` offers them again)')
-    assert.strictEqual(SetupWalk.summary(report, 'pipe'), 'setup complete; 1 recommended step left (`mao setup` on a terminal offers them)')
+    assert.strictEqual(SetupWalk.summary(report, 'terminal'), 'setup complete; 1 recommended step left (`notre setup` offers them again)')
+    assert.strictEqual(SetupWalk.summary(report, 'pipe'), 'setup complete; 1 recommended step left (`notre setup` on a terminal offers them)')
   })
 })

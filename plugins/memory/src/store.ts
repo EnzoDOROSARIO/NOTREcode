@@ -290,7 +290,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         const found = yield* sql<{ readonly id: string }>`SELECT id FROM memory_notes WHERE ${sql.in('id', input.ids)}`
         const missing = input.ids.find(id => !found.some(row => row.id === id))
         if (missing !== undefined)
-          return yield* Effect.fail(new MemoryNoteNotFound({ id: missing, hint: 'check the id; `mao memory list --status all` lists every note' }))
+          return yield* Effect.fail(new MemoryNoteNotFound({ id: missing, hint: 'check the id; `notre memory list --status all` lists every note' }))
         return yield* notes(
           sql`UPDATE memory_notes SET archived_at = ${input.at}, archive_reason = ${input.reason} WHERE ${sql.in('id', input.ids)} RETURNING ${noteFields}`,
         )

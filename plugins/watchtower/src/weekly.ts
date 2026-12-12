@@ -52,7 +52,7 @@ const openReceipt = (sql: SqlClient.SqlClient) => (receipt: { readonly id: strin
       error =>
         new WatchtowerStorageFailure({
           message: `the weekly run's receipt could not be opened: ${error.message}`,
-          hint: 'run `mao doctor` to check the data directory is writable and has free space, then retry; earlier scans are unchanged',
+          hint: 'run `notre doctor` to check the data directory is writable and has free space, then retry; earlier scans are unchanged',
         }),
     ),
   )
@@ -108,7 +108,7 @@ const registerSchedule = (input: { readonly enabled: boolean; readonly cadence: 
  * Run kind `watchtower.weekly`: scan, then render (and optionally write) the report, each a journaled activity, so a
  * crash between them resumes at the report instead of scanning twice. It only calls watchtower operations, so it needs
  * `@maocode/runs` and `watchtowerPlugin` loaded beside it. With `schedule.enabled` the plugin registers its own `timer`
- * trigger (`watchtowerScheduleId`) that starts it; without it, cron or launchd can (`mao op run runs.start
+ * trigger (`watchtowerScheduleId`) that starts it; without it, cron or launchd can (`notre op run runs.start
  * '{"kind":"watchtower.weekly","input":{}}'`), and the interval check makes a daily trigger cheap. Every run records a
  * receipt (`watchtower.runs`): started and finished, how many sources it scanned, what they added, the report path and why
  * it failed, opened by a journaled activity so a crash still leaves the trace and a resumed run finishes that same one.
@@ -131,7 +131,7 @@ export const watchtowerWeeklyPlugin = (options: WeeklyOptions = {}, schedule: We
         registerSchedule({ enabled: wanted.enabled === true, cadence: wanted.cadence ?? '1 day' }).pipe(
           Effect.catchCause(cause =>
             Effect.logWarning(
-              'watchtower: the schedule could not be registered (is the triggers plugin loaded?); the weekly run still starts from cron or `mao runs start`',
+              'watchtower: the schedule could not be registered (is the triggers plugin loaded?); the weekly run still starts from cron or `notre runs start`',
               cause,
             ),
           ),

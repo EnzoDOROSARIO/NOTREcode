@@ -10,7 +10,7 @@ import { frameMatching } from './screen-frames.ts'
 /**
  * The Holds screen (VISION 16.40, the TUI half): why the open thread is kept out of auto-archive, one row per plugin that
  * holds unfinished work on it, with the way to release it. `/holds` opens it, Enter reads the whole answer, and nothing
- * here changes the thread: the same read is `mao threads holds` and the agent's `threads.archiveHolds` tool.
+ * here changes the thread: the same read is `notre threads holds` and the agent's `threads.archiveHolds` tool.
  *
  * The hold is real: the scripted model fails the thread's first turn with an `auth` error, so the agent loop's own
  * `finalize` on `threads.archiveHolds` reports it (the case `plugins/agent-loop/test/archive-hold.test.ts` proves at the
@@ -80,7 +80,7 @@ describe('the holds screen', () => {
         assert.strictEqual(bare.model.overlay._tag === 'Screen' ? bare.model.overlay.id : bare.model.overlay._tag, 'holds', '`/holds` opens the holds screen')
         assert.strictEqual(rowsOf(bare).length, 1, 'one row while no thread is open')
         assert.include(rowsOf(bare)[0]?.label ?? '', 'No thread open')
-        assert.include(rowsOf(bare)[0]?.detail ?? '', 'mao threads list', 'the row names the command that opens a thread')
+        assert.include(rowsOf(bare)[0]?.detail ?? '', 'notre threads list', 'the row names the command that opens a thread')
         yield* snapshot('holds-no-thread', bare)
 
         // A thread is created by its first message, as a person starts one from the composer, and its first turn fails.
@@ -105,14 +105,14 @@ describe('the holds screen', () => {
         const held = yield* frameMatching(frames, seen => inScreen(seen) && rowsOf(seen).length === 1, 'the hold of the failed turn')
         assert.include(rowsOf(held)[0]?.label ?? '', 'agent-loop', 'the row names the plugin holding the thread')
         assert.include(rowsOf(held)[0]?.detail ?? '', 'failed', 'the row says why it holds it')
-        assert.include(rowsOf(held)[0]?.detail ?? '', 'mao runs inspect', 'the row says how to read the failure')
+        assert.include(rowsOf(held)[0]?.detail ?? '', 'notre runs inspect', 'the row says how to read the failure')
         yield* snapshot('holds', held)
 
         // Enter reads the hold in full: what failed, and the one step that releases it.
         yield* term.press('return')
         const read = yield* frameMatching(frames, seen => shows(seen, 'threads.archiveHolds'), 'the holds read in full')
         assert.include(read.text, 'agent-loop', 'the read names the plugin')
-        assert.include(read.text, 'mao runs inspect', 'and the way to release the hold')
+        assert.include(read.text, 'notre runs inspect', 'and the way to release the hold')
         yield* snapshot('holds-read', read)
 
         // The same answer at a wider terminal: both sizes are the recorded evidence.

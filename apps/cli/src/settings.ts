@@ -16,9 +16,9 @@ const valueOf = (args: ReadonlyArray<string>, name: string): string | undefined 
 }
 
 /**
- * The options a user may put before a command: `mao --profile <name> <command>`, and `--safe` anywhere before `--`.
- * `--profile` is read only before the command, so a command's own `--profile` (`mao dsh import --profile`, a DSH
- * profile) keeps its meaning; `--safe` is also declared as a global flag, so `mao serve --safe` parses.
+ * The options a user may put before a command: `notre --profile <name> <command>`, and `--safe` anywhere before `--`.
+ * `--profile` is read only before the command, so a command's own `--profile` (`notre dsh import --profile`, a DSH
+ * profile) keeps its meaning; `--safe` is also declared as a global flag, so `notre serve --safe` parses.
  */
 export interface LeadingOptions {
   readonly profile: string | undefined
@@ -40,7 +40,7 @@ export interface SettingsEnvironment {
   readonly stdoutIsTerminal: boolean
   readonly noColor: boolean
   readonly dumbTerminal: boolean
-  /** stderr's own answer: `mao threads list | head` still draws progress on a terminal stderr. Defaults to stdout's. */
+  /** stderr's own answer: `notre threads list | head` still draws progress on a terminal stderr. Defaults to stdout's. */
   readonly stderrIsTerminal?: boolean
   /** Columns the terminal reported; omitted means nothing measured one, which a renderer reads as "use your own". */
   readonly columns?: number

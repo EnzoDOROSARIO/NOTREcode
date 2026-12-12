@@ -1583,7 +1583,7 @@ const indentOf = (depth: number) => 6 + depth * 12
 
 /** VS Code's indent guide: a hairline under an open folder's chevron. */
 const indentGuide = (depth: number) => ({
-  backgroundImage: 'linear-gradient(var(--mao-color-border), var(--mao-color-border))',
+  backgroundImage: 'linear-gradient(var(--notre-color-border), var(--notre-color-border))',
   backgroundSize: '1px 100%',
   backgroundRepeat: 'no-repeat',
   backgroundPosition: `${indentOf(depth) + 6}px 0`,

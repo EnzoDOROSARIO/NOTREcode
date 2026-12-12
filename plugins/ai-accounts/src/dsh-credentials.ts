@@ -4,7 +4,7 @@ import { parse } from 'yaml'
 
 /**
  * The keys DSH already uses, answered as `secret:NAME` when a call resolves one: never copied into maocode, written,
- * logged or sent to a client. Read-only, and after maocode's own stores, so a key saved with `mao secrets set` wins.
+ * logged or sent to a client. Read-only, and after maocode's own stores, so a key saved with `notre secrets set` wins.
  *
  * 1. `NAME` is a variable a DSH account names in `apiKeyEnv`: its value from `refs:` in DSH's file-backed credential
  *    store (`@deepseek-ai/dsh-credentials-local`, `<DSH_HOME>/.credentials.yaml`).
@@ -53,7 +53,7 @@ const failure = (message: string) =>
   new SecretBackendFailure({
     backend: backendId,
     message,
-    hint: 'Open DSH and re-save the key in its settings, or store it in maocode instead: mao secrets set <NAME>.',
+    hint: 'Open DSH and re-save the key in its settings, or store it in maocode instead: notre secrets set <NAME>.',
   })
 
 const nonEmpty = (value: string | undefined) => Option.filter(Option.fromNullishOr(value?.trim()), each => each !== '')

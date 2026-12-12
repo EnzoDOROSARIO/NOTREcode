@@ -8,15 +8,15 @@ import { failure, type CliFailure } from './errors.ts'
  * needs no installation at all).
  */
 export interface CliInstallationShape {
-  /** This installation's home (`mao status` prints it): where a command writes what belongs to this machine. */
+  /** This installation's home (`notre status` prints it): where a command writes what belongs to this machine. */
   readonly home: string
   /**
-   * Rewrite the generated-command manifest from what just loaded, so the next `mao --help` lists it. A change made on
+   * Rewrite the generated-command manifest from what just loaded, so the next `notre --help` lists it. A change made on
    * another installation's server leaves this one's manifest alone: the caller's own help follows from its own profile.
    */
   readonly refreshManifest: Effect.Effect<void>
   /**
-   * The `mao <path> (…) dropped: …` lines for the exposed operations `ids` names, from this CLI's own manifest: over
+   * The `notre <path> (…) dropped: …` lines for the exposed operations `ids` names, from this CLI's own manifest: over
    * `--remote` they still describe what this installation generates, which is what the caller is about to read.
    */
   readonly manifestDiagnostics: (ids: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>

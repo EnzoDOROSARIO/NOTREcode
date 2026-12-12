@@ -95,7 +95,7 @@ export const callModel = (input: {
             provider: input.request.model.split('/')[0] ?? '',
             reason: 'invalid-request',
             message: `No configured provider can serve model ${input.request.model}.`,
-            hint: 'Run `mao models list` to see available models, or configure the provider and retry.',
+            hint: 'Run `notre models list` to see available models, or configure the provider and retry.',
           }),
         )
       }),

@@ -7,7 +7,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest, HttpServer, HttpServerR
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * T10 (`plans/17-verification-debt.md`): `mao upgrade --check` names the update route the install it runs from needs.
+ * T10 (`plans/17-verification-debt.md`): `notre upgrade --check` names the update route the install it runs from needs.
  * `apps/cli/test/upgrade-prefixes.system.test.ts` proves that for an npm and a pnpm install; neither is a compiled
  * binary, and the binary is the one kind that reads its own install kind from a module URL (`/$bunfs/…`) instead of
  * `argv[1]`. So this file builds the release binary the repository ships on Linux (`apps/cli/build.ts`, Bun bytecode),
@@ -44,7 +44,7 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
   )
 
 /** The header a check prints: the kind it recognized, what it recognized it from, and the version that ran. */
-const reportedKind = /^installed {2}(\S+) · (.*) · mao (\S+)$/mu
+const reportedKind = /^installed {2}(\S+) · (.*) · notre (\S+)$/mu
 
 /** What a check said about the install it ran from. */
 const kindOf = (stdout: string) => {
@@ -91,13 +91,13 @@ const releaseFixture = Effect.gen(function* () {
           draft: false,
           prerelease: false,
           assets: [
-            { name: `mao-${hostTarget}`, browser_download_url: `${base}/download/mao-${hostTarget}` },
+            { name: `notre-${hostTarget}`, browser_download_url: `${base}/download/notre-${hostTarget}` },
             { name: 'SHA256SUMS', browser_download_url: `${base}/download/SHA256SUMS` },
           ],
         }
         return HttpServerResponse.text(JSON.stringify([release]), { contentType: 'application/json' })
       }
-      if (path === '/download/SHA256SUMS') return HttpServerResponse.text(`${fixtureDigest}  mao-${hostTarget}\n`)
+      if (path === '/download/SHA256SUMS') return HttpServerResponse.text(`${fixtureDigest}  notre-${hostTarget}\n`)
       return HttpServerResponse.text('not found', { status: 404 })
     }),
   )
@@ -123,9 +123,9 @@ describe('the release fixture a bun-binary check reads', () => {
           releases.map(release => release.tag_name),
           [`cli-v${fixtureVersion}`],
         )
-        assert.include(releases[0]?.assets.map(asset => asset.name) ?? [], `mao-${hostTarget}`)
+        assert.include(releases[0]?.assets.map(asset => asset.name) ?? [], `notre-${hostTarget}`)
         const sums = yield* answerAt(`${fixture.apiUrl.replace(/\/releases$/u, '')}/download/SHA256SUMS`)
-        assert.strictEqual(sums.body, `${fixtureDigest}  mao-${hostTarget}\n`)
+        assert.strictEqual(sums.body, `${fixtureDigest}  notre-${hostTarget}\n`)
         const signature = yield* answerAt(`${fixture.apiUrl.replace(/\/releases$/u, '')}/download/SHA256SUMS.sig`)
         assert.strictEqual(signature.status, 404, 'a fixture publishes no signature: the swap reports the release unsigned')
       }),
@@ -136,9 +136,9 @@ describe('the release fixture a bun-binary check reads', () => {
 /**
  * The shipping contract for this install kind, in the two places a person reads it: the rebuild route
  * (`apps/cli/src/lkg/install-kind.ts`) and the release it would install (`apps/cli/src/lkg/swap.ts`), both printed by
- * `mao upgrade --check`. Neither fetches the asset: a check resolves, and only an apply downloads and renames.
+ * `notre upgrade --check`. Neither fetches the asset: a check resolves, and only an apply downloads and renames.
  */
-describe('mao upgrade --check from a packaged bun binary', () => {
+describe('notre upgrade --check from a packaged bun binary', () => {
   it.live.skipIf(!releaseTargets.includes(hostTarget))(
     'names the rebuild route of the compiled install it runs from, and the release it would install, without fetching either',
     () =>
@@ -158,17 +158,17 @@ describe('mao upgrade --check from a packaged bun binary', () => {
           const dist = path.join(scratch, 'dist')
           const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--no-web'], { cwd: project })
           assert.strictEqual(built.exitCode, 0, built.stderr)
-          const artifact = path.join(dist, 'mao-bun-bytecode')
+          const artifact = path.join(dist, 'notre-bun-bytecode')
           assert.isTrue(yield* fs.exists(artifact), 'the build emitted the Bun bytecode binary (`bun` on PATH builds it)')
 
           // 2. A disposable install: the binary under a directory of its own, on no PATH and in no checkout, so nothing but
           // the bytes Bun compiled can say how this install is updated.
-          const install = path.join(scratch, 'install', 'bin', 'mao')
+          const install = path.join(scratch, 'install', 'bin', 'notre')
           yield* fs.makeDirectory(path.dirname(install), { recursive: true })
           yield* fs.copy(artifact, install)
           yield* fs.chmod(install, 0o755)
           const before = yield* digestOf(install)
-          const version = (yield* run(install, ['--version'], { cwd: work })).stdout.match(/^mao (\S+)/mu)?.[1] ?? ''
+          const version = (yield* run(install, ['--version'], { cwd: work })).stdout.match(/^notre (\S+)/mu)?.[1] ?? ''
 
           // 3. What the compiled process answers about itself, against the release fixture and nothing else.
           const fixture = yield* releaseFixture
@@ -185,41 +185,41 @@ describe('mao upgrade --check from a packaged bun binary', () => {
           assert.strictEqual(checked.exitCode, 0, checked.stderr)
 
           const answer = kindOf(checked.stdout)
-          assert.strictEqual(answer.kind, 'bun-binary', `a compiled bun mao knows it is one: ${checked.stdout}`)
+          assert.strictEqual(answer.kind, 'bun-binary', `a compiled bun notre knows it is one: ${checked.stdout}`)
           assert.strictEqual(answer.evidence, install, 'the evidence is the binary that ran')
           assert.strictEqual(answer.version, version)
 
-          // The rebuild route, as `install-kind.ts` documents it for this kind: a checkout builds `mao-bun-bytecode`, and
+          // The rebuild route, as `install-kind.ts` documents it for this kind: a checkout builds `notre-bun-bytecode`, and
           // that artifact is copied over the running binary.
           assert.include(
             checked.stdout,
             [
-              'update     node apps/cli/build.ts   # in a maocode checkout; then mao upgrade --from <checkout>/apps/cli/dist',
-              `           cp <checkout>/apps/cli/dist/mao-bun-bytecode ${install}`,
+              'update     node apps/cli/build.ts   # in a maocode checkout; then notre upgrade --from <checkout>/apps/cli/dist',
+              `           cp <checkout>/apps/cli/dist/notre-bun-bytecode ${install}`,
             ].join('\n'),
             `a compiled install names its own rebuild: ${checked.stdout}`,
           )
 
           // The release the binary would install instead: resolved, from this machine's asset, and not downloaded.
-          assert.include(checked.stdout, `release    would install mao ${fixtureVersion} · ${hostTarget} · sha256 ${fixtureDigest.slice(0, 12)}…`)
+          assert.include(checked.stdout, `release    would install notre ${fixtureVersion} · ${hostTarget} · sha256 ${fixtureDigest.slice(0, 12)}…`)
           assert.include(checked.stdout, 'verified   SHA256SUMS · unsigned')
-          assert.include(checked.stdout, 'next       `mao upgrade` installs it')
+          assert.include(checked.stdout, 'next       `notre upgrade` installs it')
 
           // Nothing was fetched and nothing replaced: the check read the list and the checksums, the bytes are the same
           // bytes, and the install directory holds the one binary it started with.
           const requested = yield* Ref.get(fixture.requests)
           assert.deepEqual(
-            requested.filter(path => path.startsWith(`/download/mao-`)),
+            requested.filter(path => path.startsWith(`/download/notre-`)),
             [],
             'a check downloads no asset',
           )
           assert.strictEqual(yield* digestOf(install), before, 'a check replaces nothing')
-          assert.deepEqual(yield* fs.readDirectory(path.dirname(install)), ['mao'], 'no .previous, no staged file')
+          assert.deepEqual(yield* fs.readDirectory(path.dirname(install)), ['notre'], 'no .previous, no staged file')
 
           // 4. The negative control: the Node bundle of the same build, run the same way, in the same directory. It reads
           // `argv[1]` and not a `/$bunfs/` module URL, so the Bun kind assertion above is about the compiled artifact and
           // not about anything the fixture, the flags or the home would answer on their own.
-          const wrapper = path.join(dist, 'mao.mjs')
+          const wrapper = path.join(dist, 'notre.mjs')
           const fromWrapper = yield* run(globalThis.process.execPath, [wrapper, 'upgrade', '--check', '--allow-unsigned'], { cwd: work, env })
           assert.strictEqual(fromWrapper.exitCode, 0, fromWrapper.stderr)
           const wrapperAnswer = kindOf(fromWrapper.stdout)
@@ -231,7 +231,7 @@ describe('mao upgrade --check from a packaged bun binary', () => {
 
           // 5. The recording a person reads (`artifacts/upgrade-binary-check.txt`), from these two runs and no others: the
           //   proof command in its header, the output verbatim, and the volatile parts as placeholders. Refreshed with
-          //   `NOTRECODE_SCREENSHOTS=1`; a normal run compares, so a change in what `mao` prints turns this red.
+          //   `NOTRECODE_SCREENSHOTS=1`; a normal run compares, so a change in what `notre` prints turns this red.
           const scrub = (text: string) =>
             text
               .split(install)
@@ -245,11 +245,11 @@ describe('mao upgrade --check from a packaged bun binary', () => {
               .split(hostTarget)
               .join('<asset>')
           const transcript = [
-            '$ <install>/bin/mao upgrade --check --allow-unsigned   # the compiled release binary, against a release fixture on loopback',
+            '$ <install>/bin/notre upgrade --check --allow-unsigned   # the compiled release binary, against a release fixture on loopback',
             scrub(checked.stdout.trimEnd()),
             '[exit 0]',
             '',
-            '$ node <dist>/mao.mjs upgrade --check --allow-unsigned   # the negative control: the Node bundle of the same build',
+            '$ node <dist>/notre.mjs upgrade --check --allow-unsigned   # the negative control: the Node bundle of the same build',
             scrub(fromWrapper.stdout.trimEnd()),
             '[exit 0]',
             '',

@@ -236,7 +236,7 @@ export class TestLeaks {
 
   /**
    * The literal start of each `prefix: '…'` a source file names for a temporary directory. A template keeps its literal
-   * part (`mao-share-${name}-` → `mao-share-`), which is the part a `mkdtemp` directory name keeps. Only a prefix ending
+   * part (`notre-share-${name}-` → `notre-share-`), which is the part a `mkdtemp` directory name keeps. Only a prefix ending
    * with `-` names a temporary directory: `mkdtemp` appends its six random characters with no separator, so a prefix
    * without that boundary cannot be told apart from an ordinary name that merely begins alike. Every other `prefix:` in
    * a test is some other setting — a palette scope's `prefix: 'm'` claimed `/tmp/mistralai-vibe-login-shell-…` for a

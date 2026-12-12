@@ -67,7 +67,7 @@ describe('the Node bundle copied out of the checkout', () => {
           assert.strictEqual(stamp, head.stdout.trim())
 
           yield* fs.copy(dist, installed)
-          const bundle = path.join(installed, 'mao.mjs')
+          const bundle = path.join(installed, 'notre.mjs')
           const coverage = path.join(scratch, 'coverage')
           yield* fs.makeDirectory(coverage)
           const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NODE_V8_COVERAGE: coverage }
@@ -77,7 +77,7 @@ describe('the Node bundle copied out of the checkout', () => {
           assert.strictEqual(version.exitCode, 0, version.stderr)
           assert.match(
             version.stdout,
-            new RegExp(`^mao ${cliVersion} \\(source [0-9a-f]{12}\\)\\n$`, 'u'),
+            new RegExp(`^notre ${cliVersion} \\(source [0-9a-f]{12}\\)\\n$`, 'u'),
             'the build stamp names the commit a bug report needs',
           )
 
@@ -116,7 +116,7 @@ describe('the Node bundle copied out of the checkout', () => {
 
               const pid = yield* supervisorPid
               const command = yield* run('ps', ['-p', String(pid), '-o', 'command='], { cwd: installed })
-              assert.include(command.stdout, `mao supervisor ${path.basename(home)}`)
+              assert.include(command.stdout, `notre supervisor ${path.basename(home)}`)
 
               const stopped = yield* node(['processes', 'stop', 'probe', '--json'])
               assert.strictEqual(stopped.exitCode, 0, stopped.stderr)

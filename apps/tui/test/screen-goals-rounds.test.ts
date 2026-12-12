@@ -168,7 +168,7 @@ describe('the rounds of a goal a person picks', () => {
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
         const connection = recorded(calls, localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], scripted: sameAnswer }))
         yield* Effect.addFinalizer(() => connection.close)
-        // The trigger supervisor `mao serve` keeps open: a goal's next round starts when a turn of its thread ends, and
+        // The trigger supervisor `notre serve` keeps open: a goal's next round starts when a turn of its thread ends, and
         // nothing schedules it while `triggers.run` has no subscriber.
         const supervision = yield* connection.streamEncoded('triggers.run', {}).pipe(Stream.runDrain, Effect.forkScoped)
 

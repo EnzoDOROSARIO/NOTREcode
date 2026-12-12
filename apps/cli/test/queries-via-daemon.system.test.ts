@@ -8,7 +8,7 @@ import { cli, daemonKnobs, eventually, killDaemons, platform, readServer, spawnD
 
 /**
  * `cli.queriesViaDaemon` (on by default since 2026-12-06, plans/03-harness.md): a one-shot query asks this home's running
- * shared daemon instead of booting a runtime, and records which path served it for `mao doctor`. Cross-process by nature — a daemon, then real `mao` processes — so a system test. What it
+ * shared daemon instead of booting a runtime, and records which path served it for `notre doctor`. Cross-process by nature — a daemon, then real `notre` processes — so a system test. What it
  * holds: the bytes a script reads with `--json` are the in-process ones, the daemon really served the read (it booted
  * the project to answer), and a daemon that is gone costs nothing but the fallback.
  */
@@ -16,7 +16,7 @@ import { cli, daemonKnobs, eventually, killDaemons, platform, readServer, spawnD
 /** A daemon boots the project from sources on the first read it serves (~3 s idle); a batch loads the machine. */
 const patient = '60 seconds'
 
-const mao = (options: { readonly home: string; readonly project: string; readonly args: ReadonlyArray<string>; readonly sharedServer: 'off' | 'auto' }) =>
+const notre = (options: { readonly home: string; readonly project: string; readonly args: ReadonlyArray<string>; readonly sharedServer: 'off' | 'auto' }) =>
   Effect.scoped(
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -50,7 +50,7 @@ describe('a one-shot query through the shared daemon', () => {
           fs.readFileString(path.join(dirs.home, 'servers', 'last-query.json')),
           text => Schema.decodeUnknownSync(Schema.fromJsonString(LastQueryRoute))(text).route,
         )
-        const run = (args: ReadonlyArray<string>, sharedServer: 'off' | 'auto') => mao({ home: dirs.home, project: dirs.project, args, sharedServer })
+        const run = (args: ReadonlyArray<string>, sharedServer: 'off' | 'auto') => notre({ home: dirs.home, project: dirs.project, args, sharedServer })
         const created = yield* run(['threads', 'new', 'served by the daemon'], 'off')
         assert.strictEqual(created.exitCode, 0, created.stderr)
 
@@ -85,7 +85,7 @@ describe('a one-shot query through the shared daemon', () => {
         assert.strictEqual(fallback.stdout, local.stdout, 'with the daemon gone the read runs in-process, same bytes')
         assert.include(['no-daemon', 'fallback'], yield* lastRoute, 'a killed daemon leaves either no slot or one that does not answer')
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    // A daemon boot, its project boot, and four `mao` processes from sources.
+    // A daemon boot, its project boot, and four `notre` processes from sources.
     180_000,
   )
 })

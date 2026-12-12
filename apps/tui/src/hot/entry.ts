@@ -4,7 +4,7 @@ import { view } from '../app/view.ts'
 import { publish, type Published } from './channel.ts'
 
 /**
- * The code `mao tui --hot` serves, as one module set: an accepted save of this file or of anything it imports re-evaluates
+ * The code `notre tui --hot` serves, as one module set: an accepted save of this file or of anything it imports re-evaluates
  * it against the same runner, and the loop gets the result as one more candidate while the old code keeps serving. The
  * swap, its validation and the revert on a defect stay in `hot/swap.ts` and `runtime.ts`: Vite disposes a module before
  * importing its replacement and cannot roll back, so the make-before-break guarantee is not its to give.

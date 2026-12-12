@@ -19,7 +19,7 @@ import { PackPlan, packsExport, packsInstall, packsList, packsPreview, PackSumma
  *
  * Install is a person's action and stays one: the row's Install draws the confirmation step, and only its Install now
  * dispatches `packs.install` — the panel offers no route around it, and the plan it showed rides along as `expect`, so a
- * state that moved since the preview is refused instead of written. The operations are the same ones `mao packs` and
+ * state that moved since the preview is refused instead of written. The operations are the same ones `notre packs` and
  * agents call; this is their view, not a second implementation.
  */
 
@@ -427,7 +427,7 @@ export const PacksNoDeps = PacksDef.make({
                 PanelParts.empty(h, {
                   icon: panelIcons.box,
                   title: 'No pack here yet',
-                  text: 'Install one from a terminal with mao packs install, or save a pack folder in your maocode home.',
+                  text: 'Install one from a terminal with notre packs install, or save a pack folder in your maocode home.',
                 }),
               )
             : []

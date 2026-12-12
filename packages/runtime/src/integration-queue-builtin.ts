@@ -4,7 +4,7 @@ import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /** What the booting process asks of the queue: a property of the host, never a setting a person can flip. */
 interface QueueHost {
-  /** This boot lives for one call: an enqueue records durably and starts no pump, so `mao serve` stays the only owner. */
+  /** This boot lives for one call: an enqueue records durably and starts no pump, so `notre serve` stays the only owner. */
   readonly submitOnly?: boolean
 }
 

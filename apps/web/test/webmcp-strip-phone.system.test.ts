@@ -53,7 +53,7 @@ describe('webmcp: the paired strip', () => {
           assert.isAtMost(stripHeight, 56, `the paired strip is one row at 390 px, not a header block (${stripHeight}px)`)
           yield* paths.shoot(page, 'chrome/webmcp-01-paired-phone.png')
 
-          // The id is what a driver passes to `mao page`: the row keeps it in the page and copies it from one control.
+          // The id is what a driver passes to `notre page`: the row keeps it in the page and copies it from one control.
           yield* seeAttached(page, '#webmcp-pairing-id')
           const shown = yield* Effect.promise(() => page.locator('#webmcp-pairing-id').innerText())
           assert.strictEqual(shown, pairing, 'the row keeps the id the driver holds')

@@ -45,7 +45,7 @@ export interface SharedServerOptions {
   readonly daemonEnv?: Readonly<Record<string, string>> | undefined
 }
 
-/** What resolving or starting a shared server needs. No runtime import: `mao` boots without `@maocode/runtime`. */
+/** What resolving or starting a shared server needs. No runtime import: `notre` boots without `@maocode/runtime`. */
 export type SharedServerRequirements = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Output
 
 export type DaemonTarget = { readonly url: string; readonly token: string }
@@ -121,7 +121,7 @@ const warn = (message: string, hint: string) =>
     yield* output.status(`hint: ${hint}`)
   })
 
-/** Every slot of a home, whatever its build and secret set: what `mao server status` reads. */
+/** Every slot of a home, whatever its build and secret set: what `notre server status` reads. */
 const allSlots = (
   home: string,
 ): Effect.Effect<ReadonlyArray<{ readonly paths: SlotPaths; readonly server: ServerFile }>, never, FileSystem.FileSystem | Path.Path> =>
@@ -303,7 +303,7 @@ export const sharedServer = (options: SharedServerOptions): Effect.Effect<Option
       Effect.gen(function* () {
         const outcome = yield* Effect.exit(resolve())
         if (outcome._tag === 'Success') return outcome.value
-        yield* warn(Cause.pretty(outcome.cause), 'Set cli.sharedServer off to always run in-process, or run `mao server status` to see the slot.')
+        yield* warn(Cause.pretty(outcome.cause), 'Set cli.sharedServer off to always run in-process, or run `notre server status` to see the slot.')
         return Option.none()
       })
 
@@ -312,7 +312,7 @@ export const sharedServer = (options: SharedServerOptions): Effect.Effect<Option
         if (options.mode === 'off') return Option.none<SharedServerAttached>()
         if (Option.isNone(project))
           return yield* Effect.andThen(
-            warn(`${options.project} is not a directory`, 'Run `mao` from the project you want the shared server to host.'),
+            warn(`${options.project} is not a directory`, 'Run `notre` from the project you want the shared server to host.'),
             Effect.succeed(Option.none<SharedServerAttached>()),
           )
         const home = installationHomeOf({ env, path })
@@ -358,7 +358,7 @@ export const sharedServer = (options: SharedServerOptions): Effect.Effect<Option
             continue
           }
           return yield* Effect.andThen(
-            warn(probed.reason, `The daemon (pid ${candidate.server.pid}) still runs: see ${candidate.paths.log}, or stop it with \`mao server stop\`.`),
+            warn(probed.reason, `The daemon (pid ${candidate.server.pid}) still runs: see ${candidate.paths.log}, or stop it with \`notre server stop\`.`),
             Effect.succeed(Option.none<SharedServerAttached>()),
           )
         }
@@ -376,7 +376,7 @@ export const sharedServer = (options: SharedServerOptions): Effect.Effect<Option
           return yield* Effect.andThen(
             warn(
               `a newer NOTREcode (${newer[0]?.server.build}) owns this home's shared server`,
-              'Run that version, or `mao server stop` from it; this one runs in-process.',
+              'Run that version, or `notre server stop` from it; this one runs in-process.',
             ),
             Effect.succeed(Option.none<SharedServerAttached>()),
           )
@@ -384,7 +384,7 @@ export const sharedServer = (options: SharedServerOptions): Effect.Effect<Option
           return yield* Effect.andThen(
             warn(
               `no shared server runs for ${build}`,
-              'Run `mao` once with cli.sharedServer auto to start one, or set cli.sharedServer off to always run in-process.',
+              'Run `notre` once with cli.sharedServer auto to start one, or set cli.sharedServer off to always run in-process.',
             ),
             Effect.succeed(Option.none<SharedServerAttached>()),
           )

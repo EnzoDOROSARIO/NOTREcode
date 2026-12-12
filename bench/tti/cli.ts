@@ -29,11 +29,11 @@ def shebang_flags(path):
     return [word for word in words[start + 1:] if word.startswith('-')]
 
 flags = shebang_flags(entry)
-version = re.compile(r'^mao \S+')
+version = re.compile(r'^notre \S+')
 
 # A chat row exited 2 printing its own help (it needs a thread), so every one-shot row is a command a person runs to
 # completion, and only the two interactive rows stay on a PTY, stopping at the prompt they draw.
-rows = [('mao --version', ['--version'], False), ('mao --help', ['--help'], False), ('mao status', ['status'], False), ('mao threads list', ['threads', 'list'], False), ('mao', [], True), ('mao repl', ['repl'], True)]
+rows = [('notre --version', ['--version'], False), ('notre --help', ['--help'], False), ('notre status', ['status'], False), ('notre threads list', ['threads', 'list'], False), ('notre', [], True), ('notre repl', ['repl'], True)]
 failures = []
 with tempfile.TemporaryDirectory(prefix='maocode-tti-') as scratch:
     for surface, args, terminal in rows:
@@ -81,8 +81,8 @@ with tempfile.TemporaryDirectory(prefix='maocode-tti-') as scratch:
                     code = child.wait(timeout=60)
                     if code != 0:
                         failures.append(surface + ' sample ' + str(index) + ' exited ' + str(code) + ': ' + repr(first[:200]))
-                    elif surface == 'mao --version' and not version.match(first.split(b'\n')[0].decode(errors='replace')):
-                        failures.append(surface + ' sample ' + str(index) + ' printed ' + repr(first[:200]) + ', not a mao version line')
+                    elif surface == 'notre --version' and not version.match(first.split(b'\n')[0].decode(errors='replace')):
+                        failures.append(surface + ' sample ' + str(index) + ' printed ' + repr(first[:200]) + ', not a notre version line')
             finally:
                 if child is not None:
                     if child.poll() is None:

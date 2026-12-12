@@ -120,7 +120,7 @@ describe('acp agent', () => {
 
         const refused = yield* h.call(acpMethods.newSession, { cwd: elsewhere, mcpServers: [] })
         assert.strictEqual(refused.frame.error?.code, -32602)
-        assert.include(refused.frame.error?.message, 'mao acp')
+        assert.include(refused.frame.error?.message, 'notre acp')
       }),
     ),
   )

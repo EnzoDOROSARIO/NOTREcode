@@ -204,7 +204,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
       const proposalOf = (id: string) =>
         Effect.flatMap(store.proposals({ id }), ([found]) =>
           found === undefined
-            ? Effect.fail(new MemoryProposalNotFound({ id, hint: 'check the id; `mao memory proposals --state all` lists every proposal' }))
+            ? Effect.fail(new MemoryProposalNotFound({ id, hint: 'check the id; `notre memory proposals --state all` lists every proposal' }))
             : Effect.succeed(found),
         )
 
@@ -216,7 +216,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
           const found = new Map((yield* store.notesById(ids)).map(note => [note.id, note] as const))
           const missing = ids.find(id => !found.has(id))
           if (missing !== undefined)
-            return yield* Effect.fail(new MemoryNoteNotFound({ id: missing, hint: 'check the id; `mao memory list` lists the active notes' }))
+            return yield* Effect.fail(new MemoryNoteNotFound({ id: missing, hint: 'check the id; `notre memory list` lists the active notes' }))
           const items = yield* Effect.forEach(input.items, (change, index) =>
             Effect.gen(function* () {
               const invalid = (message: string) =>
@@ -436,7 +436,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               const proposal = yield* storeProposal({ title: 'Clean up notes', source: 'clean', items: changes })
               return {
                 proposal,
-                hint: `Review the ${changes.length} suggested change(s) in Settings › Memory › Review, or \`mao memory apply ${proposal.id} --yes\`.`,
+                hint: `Review the ${changes.length} suggested change(s) in Settings › Memory › Review, or \`notre memory apply ${proposal.id} --yes\`.`,
               }
             }),
         }),
@@ -464,7 +464,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
                 return yield* Effect.fail(
                   new MemoryApplyRefused({
                     message: `${principal.kind} ${principal.id} may not apply a memory proposal: only a person applies one`,
-                    hint: 'Ask the person to review it in Settings › Memory › Review, or to run `mao memory apply <proposal> --yes`.',
+                    hint: 'Ask the person to review it in Settings › Memory › Review, or to run `notre memory apply <proposal> --yes`.',
                   }),
                 )
               const now = yield* Clock.currentTimeMillis

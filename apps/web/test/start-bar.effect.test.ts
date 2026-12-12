@@ -173,7 +173,7 @@ describe('the new-thread start bar', () => {
       )
       s.click(Locator.attr('data-start-host', 'local'))
       s.expect(Locator.attr('data-host-option', 'add-machine')).toHaveText(/Add a machine…/u)
-      s.expect(Locator.text('mao servers add')).toBeAbsent()
+      s.expect(Locator.text('notre servers add')).toBeAbsent()
       // The kit's menu turns a press on that row into its pick, as it does for a machine's row.
       const story = yield* Story.make(StartBarNoDeps, { id: 'thread-start', project: '', host: '', mode: 'folder', base: '', pending: null, openHost: false })
       story.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))

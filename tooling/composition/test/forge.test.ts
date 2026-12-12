@@ -17,7 +17,7 @@ const chunk = (options: Partial<ForgeChunk> & Pick<ForgeChunk, 'fileName' | 'mod
 // acp command reaches statically.
 const chunks: ReadonlyArray<ForgeChunk> = [
   chunk({
-    fileName: 'mao.mjs',
+    fileName: 'notre.mjs',
     isEntry: true,
     moduleIds: [`${root}/apps/cli/src/main.ts`],
     imports: ['chunks/shared.mjs'],
@@ -97,7 +97,7 @@ describe('the forge manifest', () => {
   it.effect('records the entry, its static closure, the lazy graph and the distribution it was built from', () =>
     Effect.gen(function* () {
       const manifest = yield* forge()
-      assert.deepStrictEqual(manifest.entry.file, 'mao.mjs')
+      assert.deepStrictEqual(manifest.entry.file, 'notre.mjs')
       assert.deepStrictEqual(manifest.entry.eager.chunks, 2)
       assert.deepStrictEqual(manifest.lazy.chunks, 3)
       assert.deepStrictEqual(manifest.distribution.profile, 'release')

@@ -9,7 +9,7 @@ import { workstreamPlugin } from '../src/plugin.ts'
 
 /**
  * The asks are one declaration each (WH30, golden rule 3): every `workstream.asks.*` operation is a tool for agents and
- * other plugins, an MCP tool, a `mao` command generated from its Schema, and a web palette action. This pins the five
+ * other plugins, an MCP tool, a `notre` command generated from its Schema, and a web palette action. This pins the five
  * ids and the exposure, so a later edit that adds an operation without its channel fails here.
  */
 

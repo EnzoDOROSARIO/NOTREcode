@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { run, spawnLongRunning, succeeded } from './support/processes.ts'
-import { buildCli, installation, maoOk, platform } from './support/installation.ts'
+import { buildCli, installation, notreOk, platform } from './support/installation.ts'
 
 const RunDetail = Schema.Struct({
   runId: Schema.String,
@@ -11,7 +11,7 @@ const RunDetail = Schema.Struct({
 
 describe('criterion 5: kill and restart the harness without losing committed progress', () => {
   it.live(
-    'SIGKILL `mao chat` mid-turn; the next `mao` on the same home resumes the turn: committed steps are not re-run, the side effect happens once',
+    'SIGKILL `notre chat` mid-turn; the next `notre` on the same home resumes the turn: committed steps are not re-run, the side effect happens once',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -64,7 +64,7 @@ describe('criterion 5: kill and restart the harness without losing committed pro
         yield* fs.writeFileString(release, '')
         assert.strictEqual(yield* first.exitCode, -1, 'killed by a signal, no clean shutdown')
 
-        const stranded = (yield* maoOk(cli, where, ['runs', 'list'])).stdout
+        const stranded = (yield* notreOk(cli, where, ['runs', 'list'])).stdout
         // The table's row: run, state, kind, thread, updated.
         const row = /^(\S+) +running +agent\.turn +(\S+) /mu.exec(stranded)
         assert.isNotNull(row, `the killed turn was left running:\n${stranded}`)
@@ -73,11 +73,11 @@ describe('criterion 5: kill and restart the harness without losing committed pro
 
         // A fresh process on the same home: boot recovery resumes the stranded turn before this command's own turn.
         yield* where.writeText(script, JSON.stringify([{ text: ['finished after the crash'] }, { text: ['and the next turn'] }]))
-        const second = yield* maoOk(cli, where, ['chat', threadId, 'anything left?'], { NOTRECODE_SCRIPTED_MODEL: script })
+        const second = yield* notreOk(cli, where, ['chat', threadId, 'anything left?'], { NOTRECODE_SCRIPTED_MODEL: script })
         assert.include(second.stdout, 'and the next turn')
 
         const detail = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(RunDetail))(
-          (yield* maoOk(cli, where, ['runs', 'show', runId, '--json'])).stdout.trim(),
+          (yield* notreOk(cli, where, ['runs', 'show', runId, '--json'])).stdout.trim(),
         )
         assert.strictEqual(detail.state, 'completed')
         const names = detail.activities.map(activity => activity.name)
@@ -88,7 +88,7 @@ describe('criterion 5: kill and restart the harness without losing committed pro
           ['one', 'two'],
           'the committed step 1 did not run again; the interrupted step 2 reconciled instead of duplicating',
         )
-        const shown = (yield* maoOk(cli, where, ['threads', 'show', threadId])).stdout
+        const shown = (yield* notreOk(cli, where, ['threads', 'show', threadId])).stdout
         assert.include(shown, 'finished after the crash')
         assert.strictEqual(shown.split('finished after the crash').length - 1, 1, 'the resumed step posted its message once')
       }).pipe(Effect.scoped, Effect.provide(platform)),

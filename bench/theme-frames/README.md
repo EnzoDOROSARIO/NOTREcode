@@ -2,7 +2,7 @@
 
 ```sh
 node verification/src/scratch/main.ts up                      # prints the web url
-node verification/src/scratch/main.ts mao -- config set web.theme '{"mode":"light","name":"koi-mosaic"}'
+node verification/src/scratch/main.ts notre -- config set web.theme '{"mode":"light","name":"koi-mosaic"}'
 node bench/theme-frames/frames.ts --url <web url> [--gpu] [--cpu 4] [--width 390 --height 844 --dpr 3] [--shot f.png]
 ```
 

@@ -11,7 +11,7 @@
       "inputPerMillion": 150000,
       "outputPerMillion": 600000,
       "cachedInputPerMillion": 3000,
-      "source": "mao models list, @maocode/models opencode-go catalog"
+      "source": "notre models list, @maocode/models opencode-go catalog"
     }
   },
   "arms": {

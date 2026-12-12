@@ -8,17 +8,17 @@ import { ServedAddress } from '../src/served.ts'
 const main = new URL('../src/main.ts', import.meta.url)
 
 /**
- * A second `mao serve` on a home that already serves works instead of refusing (owner, 2026-12-07, one command since
+ * A second `notre serve` on a home that already serves works instead of refusing (owner, 2026-12-07, one command since
  * 2026-12-11): the same build prints `already running at <url>` plus a one-use login link and exits 0, `--restart` and an
  * older build are taken over and the command exits once the successor serves, and `--open` calls the browser opener
  * `BROWSER` names. One home still runs one server, because two would both run its triggers and schedules.
  *
  * A source run's build is `source-<checkout>`, so "older" is faked where a build would record it: this file rewrites the
- * home's `servers/served.json` with an older stamp, which is exactly what the next `mao serve` compares.
+ * home's `servers/served.json` with an older stamp, which is exactly what the next `notre serve` compares.
  */
-describe('mao serve: a home that already serves', () => {
+describe('notre serve: a home that already serves', () => {
   it.live(
-    'a second `mao serve` on the same home refuses and names the running one; a different home starts',
+    'a second `notre serve` on the same home refuses and names the running one; a different home starts',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -68,7 +68,7 @@ describe('mao serve: a home that already serves', () => {
             }),
           )
 
-        /** `mao <args>` against `installation`: its exit code and both outputs once it ends. */
+        /** `notre <args>` against `installation`: its exit code and both outputs once it ends. */
         const run = (options: { readonly installation: string; readonly args: ReadonlyArray<string>; readonly env?: Readonly<Record<string, string>> }) =>
           Effect.gen(function* () {
             const child = yield* spawnOf(options)
@@ -85,7 +85,7 @@ describe('mao serve: a home that already serves', () => {
             Effect.flatMap(Option.match({ onNone: () => Effect.die(new Error(`timed out waiting for ${what}`)), onSome: Effect.succeed })),
           )
 
-        /** A `mao serve` that stays up, with its address once it prints one. */
+        /** A `notre serve` that stays up, with its address once it prints one. */
         const serve = (options: { readonly installation: string; readonly args: ReadonlyArray<string>; readonly env?: Readonly<Record<string, string>> }) =>
           Effect.gen(function* () {
             const child = yield* spawnOf(options)
@@ -96,12 +96,12 @@ describe('mao serve: a home that already serves', () => {
                 Effect.flatMap(code =>
                   output
                     .errors()
-                    .pipe(Effect.flatMap(errors => Effect.die(new Error(`mao serve exited ${Number(code)} before printing an address: ${errors}`)))),
+                    .pipe(Effect.flatMap(errors => Effect.die(new Error(`notre serve exited ${Number(code)} before printing an address: ${errors}`)))),
                 ),
               ),
             )
             const url = text.split('\n').find(candidate => candidate.startsWith('http://')) ?? ''
-            assert.notStrictEqual(url, '', `mao serve printed no address:\n${text}\n${yield* output.errors()}`)
+            assert.notStrictEqual(url, '', `notre serve printed no address:\n${text}\n${yield* output.errors()}`)
             return { child, url, output }
           })
 
@@ -124,7 +124,7 @@ describe('mao serve: a home that already serves', () => {
 
         // 1. Same build: the command works — the running address, a one-use link (minted by that server), exit 0.
         const same = yield* run({ installation: home, args: ['serve', '--port', '0'] })
-        assert.strictEqual(same.code, 0, `a second \`mao serve\` on the same build exits 0: ${same.stderr}`)
+        assert.strictEqual(same.code, 0, `a second \`notre serve\` on the same build exits 0: ${same.stderr}`)
         assert.include(same.stdout, `already running at ${url}`, 'it names the server that answers')
         assert.match(same.stdout, /#login=[\w-]{10,}/u)
 
@@ -141,7 +141,7 @@ describe('mao serve: a home that already serves', () => {
           ['serve', '--no-takeover'],
         ]) {
           const removed = yield* run({ installation: home, args })
-          assert.notStrictEqual(removed.code, 0, `\`mao ${args.join(' ')}\` is refused: ${removed.stdout}`)
+          assert.notStrictEqual(removed.code, 0, `\`notre ${args.join(' ')}\` is refused: ${removed.stdout}`)
         }
 
         // 3. --open runs the browser opener `BROWSER` names, with the one-use link it printed.
@@ -171,7 +171,7 @@ describe('mao serve: a home that already serves', () => {
           const before = Option.getOrThrow(yield* record(() => true))
           if (step.stamp !== undefined) yield* fs.writeFileString(path.join(home, 'servers', 'served.json'), JSON.stringify({ ...before, build: step.stamp }))
           const replaced = yield* run({ installation: home, args: step.args })
-          assert.strictEqual(replaced.code, 0, `mao ${step.args.join(' ')}: ${replaced.stderr}`)
+          assert.strictEqual(replaced.code, 0, `notre ${step.args.join(' ')}: ${replaced.stderr}`)
           assert.include(replaced.stdout, `took ${url} over`)
           assert.match(replaced.stdout, /web UI: \S+#login=\S+/u, 'the takeover prints a fresh one-use link')
           const after = Option.getOrThrow(
@@ -193,7 +193,7 @@ describe('mao serve: a home that already serves', () => {
         const elsewhere = yield* serve({ installation: other, args: ['serve', '--port', '0'] })
         assert.notStrictEqual(elsewhere.url, url)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Several source `mao serve` processes (~2-4 s each to boot) and one takeover.
+    // Several source `notre serve` processes (~2-4 s each to boot) and one takeover.
     180_000,
   )
 })

@@ -32,8 +32,8 @@ export const makeProjectScriptsPlugin = (options: ProjectScriptsOptions = {}) =>
                 message: `This project declares no script ${id}`,
                 hint:
                   scripts.length === 0
-                    ? 'Declare one in Settings › Project scripts (or `mao config set project-scripts.scripts`), then run it again.'
-                    : `Run one it declares: ${scripts.map(each => each.id).join(', ')} (\`mao scripts list\`).`,
+                    ? 'Declare one in Settings › Project scripts (or `notre config set project-scripts.scripts`), then run it again.'
+                    : `Run one it declares: ${scripts.map(each => each.id).join(', ')} (\`notre scripts list\`).`,
               }),
             )
           : Effect.succeed(script)

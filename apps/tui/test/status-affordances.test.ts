@@ -198,7 +198,7 @@ describe('the inbox says it is there, and how to open it', () => {
 })
 
 /**
- * A plugin's status item (additions A7, `StatusItem`): data the web status bar, this status line and `mao status` all
+ * A plugin's status item (additions A7, `StatusItem`): data the web status bar, this status line and `notre status` all
  * draw from one declaration. The TUI reads the items once connected and again when a turn ends, and draws each text.
  */
 describe('a contributed status item', () => {

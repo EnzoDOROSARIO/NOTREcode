@@ -34,7 +34,7 @@ const connectionFor = (archive: string) =>
 describe('the page under playback: its connection is the recording', () => {
   it.effect('a call decodes through its own Schema, as the live client does', () =>
     Effect.gen(function* () {
-      const archive = yield* archiveOf('thread-turn.maoreplay')
+      const archive = yield* archiveOf('thread-turn.notrereplay')
       const replay = yield* connectionFor(archive)
       const client = replayTransport({ connection: replay.connection })
       const agents = yield* client.invoke(agentsList, {})
@@ -47,7 +47,7 @@ describe('the page under playback: its connection is the recording', () => {
 
   it.effect('it reports no live connection at all, instead of inventing one', () =>
     Effect.gen(function* () {
-      const archive = yield* archiveOf('thread-turn.maoreplay')
+      const archive = yield* archiveOf('thread-turn.notrereplay')
       const replay = yield* connectionFor(archive)
       const client = replayTransport({ connection: replay.connection })
       assert.strictEqual(client.participant.id, replayParticipant.id, 'an archive records no identity: a replay is a viewer')
@@ -60,7 +60,7 @@ describe('the page under playback: its connection is the recording', () => {
 
   it.effect('two streams run at once on their own call ids: neither sees the other deliveries', () =>
     Effect.gen(function* () {
-      const archive = yield* archiveOf('thread-turn.maoreplay')
+      const archive = yield* archiveOf('thread-turn.notrereplay')
       const replay = yield* connectionFor(archive)
       const client = replayTransport({ connection: replay.connection })
       // The archive opens with the page's context read, then the two Subscriptions: claims follow the recorded order.
@@ -87,7 +87,7 @@ describe('the page under playback: its connection is the recording', () => {
 
   it.effect('a call this recording does not answer fails with the divergence, not live data', () =>
     Effect.gen(function* () {
-      const archive = yield* archiveOf('thread-turn.maoreplay')
+      const archive = yield* archiveOf('thread-turn.notrereplay')
       const replay = yield* connectionFor(archive)
       const client = replayTransport({ connection: replay.connection })
       yield* client.invoke(agentsList, {})
@@ -102,7 +102,7 @@ describe('the page under playback: its connection is the recording', () => {
 
   it.effect('playback never opens a socket or a fetch', () =>
     Effect.gen(function* () {
-      const archive = yield* archiveOf('thread-turn.maoreplay')
+      const archive = yield* archiveOf('thread-turn.notrereplay')
       const replay = yield* connectionFor(archive)
       const client = replayTransport({ connection: replay.connection })
       const touched = yield* Ref.make<ReadonlyArray<string>>([])

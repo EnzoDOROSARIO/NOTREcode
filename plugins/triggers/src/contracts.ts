@@ -251,7 +251,7 @@ export const triggersRemove = defineOperation({
   id: 'triggers.remove',
   kind: 'mutation',
   description:
-    'Deletes a trigger (`mao triggers remove <id> --yes`); its history stays, and creating it again undoes it. An unknown id refuses with the list command. Runs only when the user asked.',
+    'Deletes a trigger (`notre triggers remove <id> --yes`); its history stays, and creating it again undoes it. An unknown id refuses with the list command. Runs only when the user asked.',
   input: Schema.Struct({ id: Schema.NonEmptyString, confirm: Schema.Literal(true) }),
   output: Trigger,
   error: TriggerError,
@@ -335,7 +335,7 @@ export const triggersRun = defineOperation({
   id: 'triggers.run',
   kind: 'subscription',
   description:
-    'Runs every enabled trigger while subscribed and streams each fire (one supervisor per process: a second subscriber only follows). `mao serve` and `mao triggers run` keep it open. Runs only when the user asked.',
+    'Runs every enabled trigger while subscribed and streams each fire (one supervisor per process: a second subscriber only follows). `notre serve` and `notre triggers run` keep it open. Runs only when the user asked.',
   input: Schema.Struct({}),
   output: Fire,
   error: TriggerError,

@@ -180,7 +180,7 @@ A from its shape and was wrong; the source is unambiguous.
 these in order:
 
 1. **Ship the bridge's good half into agent mode** (this is what the runtime gaps already point at): every harness tool
-   reaches a CLI agent through `mao mcp serve` — already true for Claude Code and Codex, and rank 1/2/5 of the daily-driver
+   reaches a CLI agent through `notre mcp serve` — already true for Claude Code and Codex, and rank 1/2/5 of the daily-driver
    note fixed the scope and the executable. This is inexpensive and needs no mode.
 2. **A PoC of the full bridge only behind a setting**, Claude Code first, with Vibe's kill test and Flash's floor: 30
    scripted tasks per mode on one repo with one long tool and one approval gate; kill on any duplicate side effect or

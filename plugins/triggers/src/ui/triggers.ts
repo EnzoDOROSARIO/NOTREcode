@@ -15,7 +15,7 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
- * Settings › Triggers: every trigger this installation has, its history, and a confirmed switch, whether `mao wake`, a
+ * Settings › Triggers: every trigger this installation has, its history, and a confirmed switch, whether `notre wake`, a
  * project trigger file or another thread created it. It lists (`triggers.list`), reads one
  * trigger's fires (`triggers.history`) and switches one (`triggers.enable` / `triggers.disable`); firing, creating and
  * removing stay on the CLI and the agent until they have a surface of their own. An Effect UI island

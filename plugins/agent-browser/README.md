@@ -6,7 +6,7 @@ installation made, that agents inspect (`browser.snapshot`, `browser.screenshot`
 page is read as roles, names and refs (`g<generation>e<n>`), so an agent acts on what a snapshot saw rather than on a
 selector it guessed.
 
-Off by default (`plugins.builtin.agent-browser.enabled`, `mao plugins enable agent-browser`): a browser is a process
+Off by default (`plugins.builtin.agent-browser.enabled`, `notre plugins enable agent-browser`): a browser is a process
 and machine time this installation chooses to spend, and the isolation the plan owes (OS sandbox, egress and portal
 grants) is not proven yet. The nine operations reach agents, MCP, the CLI and the palette from one declaration, and
 archiving or purging a thread closes its browser and removes its profile.
@@ -17,7 +17,7 @@ asks a person first (`Verdict.ask`): leaving this machine is a decision, never a
 
 ## Operations
 
-1. `browser.navigate` — open a URL in the thread's browser; `mao browser navigate <thread> <url>`. Off loopback asks a
+1. `browser.navigate` — open a URL in the thread's browser; `notre browser navigate <thread> <url>`. Off loopback asks a
    person.
 2. `browser.snapshot` — the page as `{generation, url, title, nodes}`, one `{ref, role, name}` per element, bounded at
    200 nodes and 160 characters per name. A ref belongs to the snapshot that minted it.

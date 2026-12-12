@@ -431,7 +431,7 @@ export const orgsHiringSet = defineOperation({
 })
 
 const requestNote = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(1_000)).annotate({
-  description: 'One line for whoever decides: `mao members requests` prints it beside the request.',
+  description: 'One line for whoever decides: `notre members requests` prints it beside the request.',
 })
 
 export const membersRequest = defineOperation({
@@ -494,7 +494,7 @@ export const membersHire = defineOperation({
     org,
     participant,
     role: RoleName.annotate({
-      description: 'The role the hired agent holds: an existing role of the organization, as `mao orgs get <org>` lists them; only an owner grants `owner`.',
+      description: 'The role the hired agent holds: an existing role of the organization, as `notre orgs get <org>` lists them; only an owner grants `owner`.',
     }),
     note: Schema.optionalKey(requestNote),
   }),

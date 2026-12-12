@@ -16,7 +16,7 @@ import { WebMcpOptions } from './contracts.ts'
 export const webmcpBuiltin = {
   id: 'webmcp',
   description:
-    'WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `mao page tools` drives an open page from outside the browser.',
+    'WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `notre page tools` drives an open page from outside the browser.',
   enabledByDefault: true,
   config: WebMcpOptions,
   manifest: { tags: ['ui', 'agents'] as const, area: 'general' as const, name: 'WebMCP', capabilities: { operations: ['webmcp.*', 'page.*'] } },

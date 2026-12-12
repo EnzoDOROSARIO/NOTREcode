@@ -15,7 +15,7 @@ import { StatusItemText } from '@maocode/runtime-contracts/status-items'
 import { Schema } from 'effect'
 
 /**
- * What a TUI session calls and what a capture may write, in one place: recording (`mao replay record`), the replay
+ * What a TUI session calls and what a capture may write, in one place: recording (`notre replay record`), the replay
  * player and the fixtures all read these two lists, so a recording is decoded through exactly the contracts that made it
  * and scrubbed by exactly the projector set the player assumes (`@maocode/replay`).
  */

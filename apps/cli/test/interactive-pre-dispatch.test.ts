@@ -8,7 +8,7 @@ import { readDefaultInterface } from '../src/shared-server/setting.ts'
 import { scratch, type Scratch } from './harness.ts'
 
 /**
- * Bare `mao`, `mao repl` and `mao tui` open an interactive surface no plugin owns, so nothing the exposed manifest or the
+ * Bare `notre`, `notre repl` and `notre tui` open an interactive surface no plugin owns, so nothing the exposed manifest or the
  * plugin lock says changes what opens: they used to read both before dispatch anyway (the manifest planned 271 generated
  * operations, the off-plugin lookup loaded the built-in snapshot), 30-60 ms in front of every prompt and first frame.
  * Counted reads, not time: a refusal these argvs reach before any boot proves the pre-dispatch path ran to its end.
@@ -75,7 +75,7 @@ const live = (name: string, test: (dirs: Scratch) => Effect.Effect<void, unknown
   it.live(name, () => Effect.flatMap(scratch, test).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), 60_000)
 
 describe('interactive commands read neither the manifest nor the plugin lock before dispatch', () => {
-  live('mao repl -c --resume x is refused without either read', dirs =>
+  live('notre repl -c --resume x is refused without either read', dirs =>
     Effect.gen(function* () {
       const ran = yield* run(dirs, ['repl', '-c', '--resume', 'x'])
       assert.include(ran.refusal, '-c and --resume both pick a thread')
@@ -84,16 +84,16 @@ describe('interactive commands read neither the manifest nor the plugin lock bef
     }),
   )
 
-  live('bare mao -c --resume is refused without reading the manifest', dirs =>
+  live('bare notre -c --resume is refused without reading the manifest', dirs =>
     Effect.gen(function* () {
       // Flags alone: a bare word could be a flag's value or a command word, and only the whole tree tells them apart.
       const ran = yield* run(dirs, ['-c', '--resume'])
       assert.include(ran.refusal, '-c and --resume both pick a thread')
-      assert.strictEqual(ran.manifestReads, 0, 'bare mao read the exposed manifest before dispatch')
+      assert.strictEqual(ran.manifestReads, 0, 'bare notre read the exposed manifest before dispatch')
     }),
   )
 
-  live('mao tui --color mauve is refused without either read', dirs =>
+  live('notre tui --color mauve is refused without either read', dirs =>
     Effect.gen(function* () {
       const ran = yield* run(dirs, ['tui', '--color', 'mauve'])
       assert.include(ran.refusal, 'mauve')

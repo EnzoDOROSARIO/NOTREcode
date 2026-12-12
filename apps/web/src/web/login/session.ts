@@ -9,7 +9,7 @@ import { disabledPluginServing } from './plugin-off.ts'
 import type { SessionProblem } from './session-watch.ts'
 
 /**
- * The served page's credential: `POST /web/login` trades the one-time code a `mao web login` link carries for a browser
+ * The served page's credential: `POST /web/login` trades the one-time code a `notre web login` link carries for a browser
  * session token, and the token is kept per origin in `localStorage` so a reload stays signed in. It is a credential, not
  * page state: nothing else writes it, and the service worker never caches it.
  *
@@ -47,7 +47,7 @@ const AccessCreated = Schema.Struct({
   matchCode: Schema.String,
   host: Schema.String,
   expiresAt: Schema.Int,
-  /** `mao approve <match code>`; never a path or a secret. */
+  /** `notre approve <match code>`; never a path or a secret. */
   approveCommand: Schema.String,
   /** The server runs on a non-default home, so the owner runs it as that server's user and home. */
   otherHome: Schema.Boolean,
@@ -104,7 +104,7 @@ const requestAccess = (name: string): Effect.Effect<typeof AccessCreated.Type, L
       catch: error =>
         new LoginFailed({
           message: `could not reach this server: ${reasonOf(error)}`,
-          hint: 'Check that the `mao serve` process is still running, then reload the page.',
+          hint: 'Check that the `notre serve` process is still running, then reload the page.',
         }),
     })
     const body = yield* Effect.tryPromise({
@@ -117,7 +117,7 @@ const requestAccess = (name: string): Effect.Effect<typeof AccessCreated.Type, L
         failureOf({
           response,
           body,
-          hint: 'Run `mao web login` for a link instead, or wait for the owner to clear a pending request and ask again.',
+          hint: 'Run `notre web login` for a link instead, or wait for the owner to clear a pending request and ask again.',
         }),
       )
     const decoded = decodeCreated(body)
@@ -134,7 +134,7 @@ const pollAccess = (requestId: string): Effect.Effect<AccessStatus, LoginFailed>
       catch: error =>
         new LoginFailed({
           message: `could not reach this server: ${reasonOf(error)}`,
-          hint: 'Check that the `mao serve` process is still running, then reload the page.',
+          hint: 'Check that the `notre serve` process is still running, then reload the page.',
         }),
     })
     const body = yield* Effect.tryPromise({
@@ -178,7 +178,7 @@ const adopt = (session: {
       : { token: session.token, sessionId: session.sessionId, participant: session.participant, expiresAt: session.expiresAt },
   )
 
-const freshLinkHint = 'Run `mao web login` for a fresh link: a link works once, for ten minutes.'
+const freshLinkHint = 'Run `notre web login` for a fresh link: a link works once, for ten minutes.'
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : 'the server did not answer')
 
@@ -190,7 +190,7 @@ const signIn = (code: string): Effect.Effect<StoredSession, LoginFailed> =>
       catch: error =>
         new LoginFailed({
           message: `could not reach this server: ${reasonOf(error)}`,
-          hint: 'Check that the `mao serve` process is still running, then reload the page.',
+          hint: 'Check that the `notre serve` process is still running, then reload the page.',
         }),
     })
     const body = yield* Effect.tryPromise({
@@ -325,7 +325,7 @@ export interface HeldCredential {
 }
 
 /**
- * The local credential lives as long as the server process: one that took this server's place (`mao serve --restart`)
+ * The local credential lives as long as the server process: one that took this server's place (`notre serve --restart`)
  * refuses it, and the page asks this machine's server for its own instead of reloading.
  */
 const localCredential = (initial: string): HeldCredential & { readonly renew: Effect.Effect<Option.Option<string>> } => {

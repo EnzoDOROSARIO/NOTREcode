@@ -7,7 +7,7 @@ import { platform, type Viewport } from './dev-session.ts'
 import { servedBundle } from './served-app.ts'
 
 /**
- * Owner, 2026-12-06: "the Share link is a localhost URL; I need a quick way to expose it for my friend". Sam's `mao serve`
+ * Owner, 2026-12-06: "the Share link is a localhost URL; I need a quick way to expose it for my friend". Sam's `notre serve`
  * binds 127.0.0.1 with no public address. In Share he invites Bea: the sheet says only this computer could open the link
  * and offers Make reachable; Turn on starts the tunnel (a fake `tailscale` that prints a Funnel URL, so nothing reaches the
  * internet) and the invitation is made on the public URL. Bea's browser then arrives the way a Funnel delivers her: at the
@@ -93,7 +93,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       Stream.runHead,
     )
     if (Option.isNone(line))
-      return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
+      return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
     return { child, url: line.value }
   })
 
@@ -152,7 +152,7 @@ describe('web: Share reaches a friend outside this computer', () => {
             )}\n`,
           )
           const serve = yield* Effect.acquireRelease(
-            startServe({ bundle: path.join(yield* servedBundle, 'mao.mjs'), home: serveHome, outside, env: { NOTRECODE_SECRET_OWNER: ownerToken } }),
+            startServe({ bundle: path.join(yield* servedBundle, 'notre.mjs'), home: serveHome, outside, env: { NOTRECODE_SECRET_OWNER: ownerToken } }),
             ({ child }) => child.kill().pipe(Effect.ignore),
           )
           const owner = (operation: string, body: typeof Schema.Json.Type) =>
@@ -253,7 +253,7 @@ describe('web: Share reaches a friend outside this computer', () => {
           assert.include(log, 'stopped', 'Stop ended the tunnel program')
           yield* shoot(samPhone, 'phone-01-offer.png')
         }).pipe(Effect.scoped),
-      // A real `mao serve` from the shared bundle, three browser pages and a fake tunnel: ~25 s measured on cachyos.
+      // A real `notre serve` from the shared bundle, three browser pages and a fake tunnel: ~25 s measured on cachyos.
       180_000,
     )
   })

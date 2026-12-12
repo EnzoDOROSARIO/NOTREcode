@@ -9,15 +9,15 @@ import { bootShell, until } from './fixtures/shell-root.ts'
 // @vitest-environment happy-dom
 
 /**
- * The 2026-11-29 setup quality session, finding 2: `mao serve` is the documented way into the web page — the installer prints its one link — yet
+ * The 2026-11-29 setup quality session, finding 2: `notre serve` is the documented way into the web page — the installer prints its one link — yet
  * the first-run card was gated on `served === false`, so a fresh installation's checklist was unreachable on every
  * page a first-time user can open. The gate narrows from "served" to "served *remotely*": the browser on the machine
  * that runs the installation keeps the card and the starter tasks behind it, and another machine's browser gets one
  * line naming the command only the host can run.
  */
 describe('web: the first-run card belongs to the machine, not to the transport', () => {
-  it('`mao serve` on 127.0.0.1 draws the card; a page reached from another machine does not', () => {
-    assert.strictEqual(EmptyActions.setupPrompt({ threadId: '', remote: false }), 'card', 'the link `mao serve` prints is this machine’s own page')
+  it('`notre serve` on 127.0.0.1 draws the card; a page reached from another machine does not', () => {
+    assert.strictEqual(EmptyActions.setupPrompt({ threadId: '', remote: false }), 'card', 'the link `notre serve` prints is this machine’s own page')
     assert.strictEqual(
       EmptyActions.setupPrompt({ threadId: '', remote: true }),
       'host',
@@ -38,7 +38,7 @@ describe('web: the first-run card belongs to the machine, not to the transport',
   it('the loopback hosts are this machine’s, and a bind another machine reaches is not', () => {
     for (const hostname of ['127.0.0.1', 'localhost', '[::1]', 'a.localhost'])
       assert.isFalse(remoteView({ served: true, hostname }), `${hostname} resolves to the machine running the installation`)
-    for (const hostname of ['10.0.5.7', 'box.tail9f2.ts.net', 'mao.example.com'])
+    for (const hostname of ['10.0.5.7', 'box.tail9f2.ts.net', 'notre.example.com'])
       assert.isTrue(remoteView({ served: true, hostname }), `${hostname} is another machine reaching in`)
     assert.isFalse(remoteView({ served: false, hostname: '10.0.5.7' }), 'the dev page is this installation’s own page')
   })
@@ -64,7 +64,7 @@ describe('web: the first-run card belongs to the machine, not to the transport',
           message: OnboardingMessage.Loaded({
             report: '{"complete":false}',
             complete: false,
-            blocking: { title: 'Pick a default model', hint: 'A turn needs a model to answer.', command: 'mao config set agent-loop.defaultModel <model>' },
+            blocking: { title: 'Pick a default model', hint: 'A turn needs a model to answer.', command: 'notre config set agent-loop.defaultModel <model>' },
           }),
         }),
       )
@@ -72,7 +72,7 @@ describe('web: the first-run card belongs to the machine, not to the transport',
       yield* appeared(
         servedRemotely.element,
         '[data-remote-setup]',
-        /Pick a default model.*A turn needs a model to answer.*mao config set agent-loop.defaultModel <model>/u,
+        /Pick a default model.*A turn needs a model to answer.*notre config set agent-loop.defaultModel <model>/u,
       )
       assert.isNull(servedRemotely.element.querySelector('#onboarding-island'), 'the remote page never draws the host’s checklist')
       // Only optional steps left: a thread can run, so the empty page is the composer alone.

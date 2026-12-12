@@ -16,8 +16,8 @@ const stylesheet = createStylesheet(maocodePreset, { tokenVariableNames: 'author
 
 const page = (scheme: 'light' | 'dark') => `<!doctype html><html data-scheme="${scheme}"><head><style>${stylesheet}</style></head><body>
 <input id="on" type="checkbox" checked><input id="off" type="checkbox"><input id="mixed" type="checkbox">
-<span id="on-probe" style="background-color: var(--mao-color-control-on)"></span>
-<span id="ground-probe" style="background-color: var(--mao-color-bg-raised)"></span>
+<span id="on-probe" style="background-color: var(--notre-color-control-on)"></span>
+<span id="ground-probe" style="background-color: var(--notre-color-bg-raised)"></span>
 <script>document.getElementById('mixed').indeterminate = true</script></body></html>`
 
 const painted = (scheme: 'light' | 'dark') =>

@@ -111,7 +111,7 @@ describe('live configuration', () => {
     10_000,
   )
 
-  // R13-J: a held run resumed after `mao budgets set` answered PlanDrift beside the dev server; the server itself kept the
+  // R13-J: a held run resumed after `notre budgets set` answered PlanDrift beside the dev server; the server itself kept the
   // pin (the drift was the CLI's own process, which never has the dev server's in-code plugins). A config-only generation
   // must keep it so.
   it.effect('a config-only generation keeps the plan identity, so a run pinned before it resumes after the old one closes', () =>

@@ -42,8 +42,8 @@ const script = JSON.stringify([
 
 const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
 
-/** One `mao` command on the session's home that must work: anything else is the environment, not the behavior. */
-const mao = (options: { readonly home: string; readonly args: ReadonlyArray<string> }) =>
+/** One `notre` command on the session's home that must work: anything else is the environment, not the behavior. */
+const notre = (options: { readonly home: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const [code, output] = yield* Effect.scoped(
@@ -61,7 +61,7 @@ const mao = (options: { readonly home: string; readonly args: ReadonlyArray<stri
         })
       }),
     )
-    if (Number(code) !== 0) return yield* Effect.die(new Error(`mao ${options.args.join(' ')} exited ${code}: ${output}`))
+    if (Number(code) !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${code}: ${output}`))
   })
 
 const Created = Schema.Struct({ id: Schema.String })
@@ -168,7 +168,7 @@ describe("web: DSH's process and subagent rows above the composer", () => {
             browserArgs: webmcpBrowser,
           })
           // The default agent may call the held tool: the child runs it.
-          yield* mao({ home, args: ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['g2.hold'] }])] })
+          yield* notre({ home, args: ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['g2.hold'] }])] })
           // The child is released last, so its turn ends before the dev server goes.
           yield* Effect.addFinalizer(() => fs.writeFileString(gate, 'released').pipe(Effect.ignore))
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') yield* fs.makeDirectory(path.join(paths.artifacts, 'stack-banners'), { recursive: true })

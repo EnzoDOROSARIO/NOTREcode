@@ -9,7 +9,7 @@ import { decodeServerFile, slotPaths, writeAtomic } from './slot.ts'
 
 /**
  * Where a one-shot query runs: the address and token of a running shared daemon (its URL already names this command's
- * project), or in-process with the reason, which `mao doctor` reports for the last query.
+ * project), or in-process with the reason, which `notre doctor` reports for the last query.
  */
 export type QueryRoute =
   | { readonly _tag: 'Daemon'; readonly url: string; readonly token: string }
@@ -75,7 +75,7 @@ export const queryRoute: Effect.Effect<QueryRoute, never, FileSystem.FileSystem 
 }).pipe(Effect.orElseSucceed(() => inProcess('no-daemon')))
 
 /**
- * Writes where the last one-shot query ran (`<home>/servers/last-query.json`), for `mao doctor`. Best effort: a home that
+ * Writes where the last one-shot query ran (`<home>/servers/last-query.json`), for `notre doctor`. Best effort: a home that
  * will not take the file costs the doctor line, never the query.
  */
 export const recordQueryRoute = Effect.fn('query route record')(

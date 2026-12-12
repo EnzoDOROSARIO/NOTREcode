@@ -33,7 +33,7 @@ const scan = (input: typeof activityScan.input.Type) =>
         detail: fire.reason,
         thread: null,
         project: null,
-        inspect: `mao triggers history --id ${fire.triggerId}`,
+        inspect: `notre triggers history --id ${fire.triggerId}`,
       }))
   }).pipe(Effect.withSpan('activity scan triggers'), Effect.mapError(activityFailure))
 

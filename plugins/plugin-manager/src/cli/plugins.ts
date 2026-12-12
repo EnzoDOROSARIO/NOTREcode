@@ -78,7 +78,7 @@ const versionOf = (plugin: PluginSummary): string => plugin.version ?? '-'
 
 /**
  * Below this many columns a description is one or two words and reads worse than none, so that row leaves it whole to
- * `mao plugins info <id>`. `plugins discover` draws the same line higher (24) because its head is only an id and a state;
+ * `notre plugins info <id>`. `plugins discover` draws the same line higher (24) because its head is only an id and a state;
  * here the id, the kind, the version and the state take 58 cells of a pipe's 80, and a taller floor would print no
  * description anywhere.
  */
@@ -88,7 +88,7 @@ const descriptionRoom = 20
  * One plugin on one line: the glyph, the id, where it comes from (`builtin`, `installed`, `hot`), its version, the state
  * in words and what the plugin does — the description is the only cell that yields, cut with `…` at the room the rest of
  * the row leaves it. A frame too narrow for the head moves the identity onto a second line instead of cutting an id or a
- * version; `mao plugins info <id>` (and `--json`) has the description whole.
+ * version; `notre plugins info <id>` (and `--json`) has the description whole.
  */
 const rowLines = (plugin: PluginSummary, columns: RowColumns, frame: number): ReadonlyArray<string> => {
   const state = stateWords[plugin.status]
@@ -125,7 +125,7 @@ const describeChanges = (files: ReadonlyArray<FileChange>, generation: Generatio
   })
 
 /**
- * A plugin change boots the runtime anyway, so it also refreshes the generated-command manifest: the next `mao --help`
+ * A plugin change boots the runtime anyway, so it also refreshes the generated-command manifest: the next `notre --help`
  * lists what the plugin added or removed, and help itself never has to boot (or write) again. A remote change runs on
  * another installation's server, whose own manifest follows there; this one is left alone.
  */
@@ -161,7 +161,7 @@ export const list = defineCliCommand({
             for (const line of rowLines(plugin, columns, frame)) yield* out.line(line)
             for (const requirement of plugin.missing) yield* out.line(`    needs ${describeRequirement(requirement)}`)
             for (const line of plugin.diagnostics) yield* out.line(`    ${line}`)
-            if (plugin.onboarding > 0) yield* out.line(`    ${TextKit.plural({ count: plugin.onboarding, one: 'setup step' })} to go: mao setup`)
+            if (plugin.onboarding > 0) yield* out.line(`    ${TextKit.plural({ count: plugin.onboarding, one: 'setup step' })} to go: notre setup`)
           }
           const configuredOn = plugins.filter(plugin => plugin.status !== 'disabled').length
           const setup = plugins.filter(plugin => plugin.onboarding > 0).length
@@ -169,9 +169,9 @@ export const list = defineCliCommand({
           yield* out.status(
             [
               `${configuredOn} of ${plugins.length} enabled${notServing(plugins)}`,
-              ...(setup === 0 ? [] : [`${setup} with setup steps to go: \`mao setup\``]),
-              ...(unmet === 0 ? [] : [`${unmet} missing a requirement: \`mao plugins info <id>\``]),
-              '`mao plugins info <id>` for one plugin',
+              ...(setup === 0 ? [] : [`${setup} with setup steps to go: \`notre setup\``]),
+              ...(unmet === 0 ? [] : [`${unmet} missing a requirement: \`notre plugins info <id>\``]),
+              '`notre plugins info <id>` for one plugin',
             ].join('; '),
           )
         }),
@@ -189,12 +189,12 @@ const stepLine = (step: OnboardingStepStatus) =>
   `${step.status === 'done' ? '✓' : step.status === 'unavailable' ? '–' : '◻'} ${step.title}${step.optional ? ' (optional)' : ''}${step.status === 'done' ? '' : ` — ${step.hint}`}`
 
 /**
- * One plugin. The clash-policy lines (`mao <path> dropped: …`) come from this CLI's own manifest, so they stay local:
+ * One plugin. The clash-policy lines (`notre <path> dropped: …`) come from this CLI's own manifest, so they stay local:
  * over `--remote` they describe what this installation generates, which is also what the caller reads.
  */
 export const info = defineCliCommand({
   args: Schema.Struct({
-    id: Schema.String.annotate({ description: 'Plugin id (`mao plugins list`).' }),
+    id: Schema.String.annotate({ description: 'Plugin id (`notre plugins list`).' }),
   }),
   flags: Schema.Struct({}),
   prepare: bootedProfile,
@@ -232,7 +232,9 @@ export const info = defineCliCommand({
               }`,
             )
           if (detail.configSchema !== null)
-            yield* out.line(`config    ${detail.config === null ? '(defaults)' : JSON.stringify(detail.config)}; schema: mao plugins info ${detail.id} --json`)
+            yield* out.line(
+              `config    ${detail.config === null ? '(defaults)' : JSON.stringify(detail.config)}; schema: notre plugins info ${detail.id} --json`,
+            )
           for (const step of detail.steps) yield* out.line(stepLine(step))
           for (const line of detail.diagnostics) yield* out.line(`! ${line}`)
         }),
@@ -291,7 +293,7 @@ export const permissions = defineCliCommand({
         rows,
         Effect.gen(function* () {
           const shown = args.id === undefined ? rows.filter(row => row.kind !== 'builtin') : rows
-          if (shown.length === 0) return yield* out.line('no installed plugins or plugin files; built-ins run in-process (mao plugins permissions <id>)')
+          if (shown.length === 0) return yield* out.line('no installed plugins or plugin files; built-ins run in-process (notre plugins permissions <id>)')
           for (const row of shown) {
             yield* out.line(`${row.id}\t${row.tier}\t${row.kind}`)
             for (const token of row.granted) yield* out.line(`  granted  ${token}`)
@@ -310,7 +312,7 @@ const nextSteps = (steps: ReadonlyArray<OnboardingStepStatus>) =>
     if (pending.length === 0) return
     yield* out.line('setup:')
     for (const step of pending) yield* out.line(`  ${stepLine(step)}`)
-    yield* out.status('run `mao setup` to go through them')
+    yield* out.status('run `notre setup` to go through them')
   })
 
 const installWith = (options: {
@@ -426,7 +428,7 @@ export const update = defineCliCommand({
 
 export const remove = defineCliCommand({
   args: Schema.Struct({
-    id: Schema.String.annotate({ description: 'Plugin id (`mao plugins list`).' }),
+    id: Schema.String.annotate({ description: 'Plugin id (`notre plugins list`).' }),
   }),
   flags: Schema.Struct({ yes: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Remove without asking.' })) }),
   prepare: bootedProfile,
@@ -442,9 +444,9 @@ export const remove = defineCliCommand({
         const accepted = yield* confirm({
           yes: flags.yes === true,
           question: `Remove ${args.id}? Its files, lock entry and settings are deleted.`,
-          unattended: { message: `removing ${args.id} needs a confirmation`, hint: `Re-run \`mao plugins remove ${args.id} --yes\`.` },
+          unattended: { message: `removing ${args.id} needs a confirmation`, hint: `Re-run \`notre plugins remove ${args.id} --yes\`.` },
         })
-        if (!accepted) return yield* failure(`${args.id} stays installed`, `Run \`mao plugins disable ${args.id}\` to keep it but unload it.`)
+        if (!accepted) return yield* failure(`${args.id} stays installed`, `Run \`notre plugins disable ${args.id}\` to keep it but unload it.`)
         const result = yield* caller.invoke(pluginsRemove, { id: args.id, confirm: true } as const)
         yield* render(
           result,
@@ -462,8 +464,8 @@ const projectTrustHint = (remote: boolean) =>
     const out = yield* Output
     yield* out.line(
       remote
-        ? 'If the next command still shows the old value, run mao trust status, then mao trust on the server in its project to review and load the changed config.'
-        : 'If the next command still shows the old value, run mao trust status, then mao trust in this project to review and load the changed config.',
+        ? 'If the next command still shows the old value, run notre trust status, then notre trust on the server in its project to review and load the changed config.'
+        : 'If the next command still shows the old value, run notre trust status, then notre trust in this project to review and load the changed config.',
     )
   })
 
@@ -493,7 +495,7 @@ const toggle = (options: {
           )
           yield* describeChanges(result.files, result.generation)
           for (const followUp of result.followUps ?? []) yield* out.line(`${followUp.message} Next: ${followUp.next}`)
-          if ((result.turnedOff ?? []).length > 1) yield* out.line(`Undo: ${(result.turnedOff ?? []).map(id => `mao plugins enable ${id}`).join(' && ')}`)
+          if ((result.turnedOff ?? []).length > 1) yield* out.line(`Undo: ${(result.turnedOff ?? []).map(id => `notre plugins enable ${id}`).join(' && ')}`)
           if (options.project) yield* projectTrustHint(caller.remote)
         }),
       )
@@ -508,7 +510,7 @@ const inProfileFlag = Schema.optionalKey(
   Schema.Boolean.annotate({ description: "Save the switch in the active user profile's own file, so it travels with the profile." }),
 )
 
-const pluginIdArgument = Schema.String.annotate({ description: 'Plugin id (`mao plugins list`).' })
+const pluginIdArgument = Schema.String.annotate({ description: 'Plugin id (`notre plugins list`).' })
 
 export const enable = defineCliCommand({
   args: Schema.Struct({ id: pluginIdArgument }),
@@ -531,7 +533,7 @@ export const disable = defineCliCommand({
     project: projectScopeFlag,
     'in-profile': inProfileFlag,
     'with-dependents': Schema.optionalKey(
-      Schema.Boolean.annotate({ description: 'Also turn off the plugins that require it (`mao plugins impact <id>` lists them).' }),
+      Schema.Boolean.annotate({ description: 'Also turn off the plugins that require it (`notre plugins impact <id>` lists them).' }),
     ),
   }),
   prepare: bootedProfile,
@@ -565,13 +567,13 @@ export const configure = defineCliCommand({
         if (flags.reset !== true && args.config === undefined)
           return yield* failure(
             `no config given for ${args.id}`,
-            `Pass the config as JSON (or - for stdin), or --reset for the defaults; \`mao plugins info ${args.id} --json\` shows its configSchema.`,
+            `Pass the config as JSON (or - for stdin), or --reset for the defaults; \`notre plugins info ${args.id} --json\` shows its configSchema.`,
             'missing_required',
           )
         const text = flags.reset === true ? 'null' : yield* readInput(args.config ?? '')
         const config = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.NullOr(Schema.Json)))(text).pipe(
           Effect.mapError(error =>
-            failure(`the config is not JSON: ${error.message}`, 'Quote it for the shell: mao plugins configure <id> \'{"key":"value"}\'.', 'invalid_value'),
+            failure(`the config is not JSON: ${error.message}`, 'Quote it for the shell: notre plugins configure <id> \'{"key":"value"}\'.', 'invalid_value'),
           ),
         )
         const result = yield* caller.invoke(pluginsConfigure, { id: args.id, config, ...(flags.project === true ? { scope: 'project' as const } : {}) })

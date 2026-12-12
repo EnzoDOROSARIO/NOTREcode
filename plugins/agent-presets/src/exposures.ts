@@ -12,7 +12,7 @@ import {
 } from './contracts.ts'
 
 /** A thread id argument that falls back to the thread of the agent turn the command runs in. */
-const thread = { field: 'threadId', env: 'MAO_THREAD_ID' }
+const thread = { field: 'threadId', env: 'NOTRE_THREAD_ID' }
 const presetIds = { list: agentPresetsList.id, rows: 'presets' }
 const entryLines = [
   '{id}\t{name}\t{source}[[ (shadows {shadows|join:, })]]',
@@ -25,7 +25,7 @@ const entryLines = [
 ]
 
 /**
- * `mao presets list|show|create|update|remove|set|resolve`, the agent and MCP tools and the web palette, from these
+ * `notre presets list|show|create|update|remove|set|resolve`, the agent and MCP tools and the web palette, from these
  * entries. Every command boots the core profile only (`set` adds the config built-in that writes the choice): presets are
  * files and config, no agent loop needed to edit them.
  */

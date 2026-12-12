@@ -85,7 +85,7 @@ const reportObserverFailure: ObserverFailureHandler = failure =>
     : reportHealth({
         source: `observer:${failure.contribution}`,
         problem: `the observer ${failure.contribution} on ${failure.operationId} failed; the call it watched was not affected`,
-        hint: `Check or disable the plugin ${failure.pluginId} (mao plugins disable ${failure.pluginId}); mao ops explain ${failure.operationId} lists its observers.`,
+        hint: `Check or disable the plugin ${failure.pluginId} (notre plugins disable ${failure.pluginId}); notre ops explain ${failure.operationId} lists its observers.`,
         cause: failure.cause,
       })
 
@@ -196,7 +196,7 @@ const loadHostedExtras = Effect.fn('runtime hosted extras')(function* (options: 
         commandTimeoutMs: settings.commandTimeoutMs,
         testCommand: settings.testCommand,
         minFreeDiskMb: settings.minFreeDiskMb,
-        // The rejoin tokens live in the installation's data directory, so a restart of `mao serve` admits its workers again.
+        // The rejoin tokens live in the installation's data directory, so a restart of `notre serve` admits its workers again.
         stateDirectory: options.config.dataDir,
       }),
     )
@@ -241,14 +241,14 @@ export interface ProfileOptions {
   /** Overrides `plugins.load`: a one-shot CLI command passes `off`, so the plugin host is never imported. */
   readonly pluginLoad?: PluginLoad
   /**
-   * Overrides `server.host` / `server.port` for this process (the server profile and `mao serve --port` use it);
-   * `handoff` takes a taken port over from the server holding it (`mao serve --restart`).
+   * Overrides `server.host` / `server.port` for this process (the server profile and `notre serve --port` use it);
+   * `handoff` takes a taken port over from the server holding it (`notre serve --restart`).
    */
   readonly server?: {
     readonly host?: string
     readonly port?: number | undefined
     readonly handoff?: ServerHandoff | undefined
-    /** `serve.restart` in this process: the `mao serve` command starts its successor (`apps/cli/src/serve-handoff.ts`). */
+    /** `serve.restart` in this process: the `notre serve` command starts its successor (`apps/cli/src/serve-handoff.ts`). */
     readonly restart?: Effect.Effect<ServeRestarted, ServeRestartFailed> | undefined
     /** Emits when a successor `restart` started died and this server serves on (`--hot` watches core saves again). */
     readonly servingAgain?: Stream.Stream<void> | undefined
@@ -276,12 +276,12 @@ export interface ProfileOptions {
   readonly submitOnly?: boolean
   /**
    * The live-event backend when the installation's `events.backend` is unset. Default `sqlite` for a file-backed home
-   * (the `mao` CLI, the web dev server, the SDK's `connectLocal`), so every process on the home sees each other's
+   * (the `notre` CLI, the web dev server, the SDK's `connectLocal`), so every process on the home sees each other's
    * changes live. A `:memory:` database always stays in-process: no other process can read it.
    */
   readonly eventsBackend?: 'in-process' | 'sqlite'
   /**
-   * Reload a built-in plugin in this process when its source in this checkout is saved (`mao serve --hot`,
+   * Reload a built-in plugin in this process when its source in this checkout is saved (`notre serve --hot`,
    * `hot-plugins.ts`). Off by default; a bundle has no sources and ignores it.
    */
   readonly hot?: boolean
@@ -293,7 +293,7 @@ interface HostLifetimeShape {
 }
 
 /**
- * Who owns the fibers a boot starts, as a property of the host process: a one-shot `mao` command exits after its call, so
+ * Who owns the fibers a boot starts, as a property of the host process: a one-shot `notre` command exits after its call, so
  * a pump forked into it would die and leave its target claimed, while a server, daemon or embedded kernel pumps and
  * recovers. Default: long-lived, which is every runtime that outlives one call.
  */
@@ -413,7 +413,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       const store: ConfigStoreShape =
         options.configStore === undefined ? yield* defaultConfigStore(paths) : Context.get(yield* Layer.build(options.configStore), ConfigStore)
       const installation = yield* loadInstallation({ home: paths.home, store })
-      /** `mao --safe` / `NOTRECODE_SAFE=1`: no profile and no project config, and no plugin files; the recovery boot. */
+      /** `notre --safe` / `NOTRECODE_SAFE=1`: no profile and no project config, and no plugin files; the recovery boot. */
       const safe = Option.getOrElse(yield* Config.option(Config.String('NOTRECODE_SAFE')), () => '') !== ''
       // Trust is decided before the project document is read: an untrusted repository cannot even make boot fail through it.
       const trust = yield* makeProjectTrust({
@@ -595,7 +595,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               Option.match(kernel, { onNone: () => Effect.void, onSome: shape => Effect.ignore(shape.invoke(secretsUsed, { alias })) }),
             ),
         }),
-        // Persisted, so `decisions.recent` (and `mao decisions`) also lists what another process recorded.
+        // Persisted, so `decisions.recent` (and `notre decisions`) also lists what another process recorded.
         sqlDecisionRing(),
         sqlUsageStore,
         Layer.succeed(FederationMount, federationMount),
@@ -617,7 +617,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         Layer.succeed(ConfigStore, store),
         Layer.succeed(LiveConfig, liveConfig),
         // Built once per runtime, so watchers keep their feeds across generations; `events.backend: sqlite` reaches
-        // every process on this home (a CLI sees what `mao serve` publishes).
+        // every process on this home (a CLI sees what `notre serve` publishes).
         layerFromSettings(eventSettings(config, options.eventsBackend ?? 'sqlite')),
       ).pipe(Layer.provideMerge(storage))
       // With plugin loading on, the host composes `base`, its own plugin and the plugin files as soon as boot starts.
@@ -934,7 +934,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             yield* Effect.forkIn(
               shape.streamEncoded('triggers.run', {}).pipe(
                 Stream.runDrain,
-                Effect.catchCause(cause => Effect.logWarning('the trigger supervisor stopped; restart mao serve, or run mao triggers run', cause)),
+                Effect.catchCause(cause => Effect.logWarning('the trigger supervisor stopped; restart notre serve, or run notre triggers run', cause)),
               ),
               background,
             )
@@ -943,7 +943,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             yield* Effect.forkIn(
               shape.streamEncoded('chatBridge.serve', {}).pipe(
                 Stream.runDrain,
-                Effect.catchCause(cause => Effect.logWarning('the chat bridge stopped listening; run mao chat-bridge status, then restart mao serve', cause)),
+                Effect.catchCause(cause =>
+                  Effect.logWarning('the chat bridge stopped listening; run notre chat-bridge status, then restart notre serve', cause),
+                ),
               ),
               background,
             )
@@ -953,7 +955,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               shape.streamEncoded('relay.serve', {}).pipe(
                 Stream.runDrain,
                 Effect.catchCause(cause =>
-                  Effect.logWarning('the relay connection stopped; check plugins.builtin.relay.config.url, then restart mao serve', cause),
+                  Effect.logWarning('the relay connection stopped; check plugins.builtin.relay.config.url, then restart notre serve', cause),
                 ),
               ),
               background,
@@ -981,7 +983,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             // a config saved right after boot (the edit a person is most likely to make) cannot be missed.
             yield* store.armed
           })
-        // `mao serve --hot`: a built-in's source saved in this checkout reloads here, through the same strict apply.
+        // `notre serve --hot`: a built-in's source saved in this checkout reloads here, through the same strict apply.
         if (options.hot === true && profile !== 'worker') {
           const { watchHotBuiltins } = yield* Effect.promise(() => import('./hot-plugins.ts'))
           const path = yield* Path.Path
@@ -992,15 +994,15 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             cacheDir: path.join(paths.home, 'cache', 'hot'),
             report: line => Effect.logWarning(line),
             reportHealth,
-            // A core edit runs the takeover `mao serve --restart` runs: make-before-break, rolled back if the successor dies.
+            // A core edit runs the takeover `notre serve --restart` runs: make-before-break, rolled back if the successor dies.
             onCoreEdit:
               restartForHot === undefined
                 ? undefined
                 : () => Effect.map(restartForHot, started => `handed over to pid ${started.nextPid}; this one finishes its runs and exits`),
             servingAgain: options.server?.servingAgain,
-          }).pipe(Effect.catchCause(cause => Effect.logWarning('hot: built-in plugin sources are not watched; restart mao serve --hot', cause)))
+          }).pipe(Effect.catchCause(cause => Effect.logWarning('hot: built-in plugin sources are not watched; restart notre serve --hot', cause)))
         }
-        // `trust.json` is per home, not per runtime: another process (`mao trust` in a shell, another runtime) may
+        // `trust.json` is per home, not per runtime: another process (`notre trust` in a shell, another runtime) may
         // grant or revoke while this one keeps running. `trust.*` reactions only fire in the process that called them,
         // so watch the file and send a changed verdict through the same `applyTrust` path.
         const trustProject = paths.project

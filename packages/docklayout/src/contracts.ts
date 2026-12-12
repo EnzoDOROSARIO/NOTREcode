@@ -6,7 +6,7 @@ import { PresetShape } from './layout/schema.ts'
 
 /**
  * The layout's kernel operations: where a device's layout and the named presets are stored, and the UI plugins
- * contribute. Every client (web, TUI, palette, an agent, `mao`) reads and writes layouts through these, never through
+ * contribute. Every client (web, TUI, palette, an agent, `notre`) reads and writes layouts through these, never through
  * browser storage, so a layout is portable and inspectable like any other setting.
  */
 
@@ -106,7 +106,7 @@ export const layoutPresetsApply = defineOperation({
   description:
     "Switch a device to a saved panel layout preset: the preset becomes `device`'s layout, or the layout of the device that saved last when none is named; a page open on that device shows it when it next loads (the page's own Layouts menu and palette rows switch at once). Runs only when the user asked.",
   input: Schema.Struct({
-    name: PresetName.annotate({ description: 'The preset to switch to, as `mao docklayout presets list` prints it.' }),
+    name: PresetName.annotate({ description: 'The preset to switch to, as `notre docklayout presets list` prints it.' }),
     device: Schema.optionalKey(DeviceId).annotate({ description: 'The device to switch; omitted, the device that saved its layout last.' }),
   }),
   output: Schema.Struct({ device: DeviceId, updatedAt: Schema.Int }),

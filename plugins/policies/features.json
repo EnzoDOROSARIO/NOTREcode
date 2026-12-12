@@ -51,7 +51,7 @@
     {
       "id": "every-channel",
       "title": "Rules are tools, MCP tools, commands and palette actions",
-      "summary": "Each policy operation keeps its input JSON-Schema encodable, so one declaration serves it as an agent tool, an MCP tool, a generated `mao policies …` command and a web palette action.",
+      "summary": "Each policy operation keeps its input JSON-Schema encodable, so one declaration serves it as an agent tool, an MCP tool, a generated `notre policies …` command and a web palette action.",
       "surfaces": ["agent"],
       "operations": ["policies.list", "policies.check", "policies.save", "policies.remove"],
       "proof": [

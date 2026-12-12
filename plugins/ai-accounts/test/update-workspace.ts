@@ -46,10 +46,10 @@ export const workspace = (
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-harness-update-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-harness-update-' })
     const bin = path.join(root, 'bin')
     // The real path, because `/var/...` resolves through `/private/var/...` and every derived prefix must match it.
-    const prefix = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'mao-npm-prefix-' }))
+    const prefix = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notre-npm-prefix-' }))
     const log = path.join(root, 'installer.log')
     const installerLock = path.join(root, 'installer.lock')
     const write = (at: string, body: string, mode = 0o755) =>

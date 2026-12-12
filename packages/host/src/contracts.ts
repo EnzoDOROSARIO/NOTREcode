@@ -55,7 +55,7 @@ export interface HostShape {
   readonly isAlive: (pid: number) => Effect.Effect<boolean>
   /** `true` while any member of the process group `pid` exists. */
   readonly isGroupAlive: (pid: number) => Effect.Effect<boolean>
-  /** Signals the one process `pid`, not its group: a `mao serve` a test spawned shares its launcher's group. */
+  /** Signals the one process `pid`, not its group: a `notre serve` a test spawned shares its launcher's group. */
   readonly signal: (input: { readonly pid: number; readonly signal: HostSignal }) => Effect.Effect<void, HostSignalFailed>
   /** Signals the whole process group led by `pid`: a detached child's pid is its group id. */
   readonly signalGroup: (input: { readonly pid: number; readonly signal: HostSignal }) => Effect.Effect<void, HostSignalFailed>

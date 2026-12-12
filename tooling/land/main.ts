@@ -8,7 +8,7 @@ import { localHeavyWarning, planSelection } from './selection.ts'
 
 /**
  * `node --run land -- <workspace> [test paths…] [--accept-flaky] [--no-push] [--keep-workspace] [--local-heavy]`
- * replaces `/tmp/mao-land-one.sh`: one lock, every jj write verified, generated files restored from main@origin and
+ * replaces `/tmp/notre-land-one.sh`: one lock, every jj write verified, generated files restored from main@origin and
  * regenerated once at the tip, every gate read structurally, and a push the tool proves with a fresh fetch before it
  * reports success. The system suite stays off this machine unless `--local-heavy` says otherwise.
  * A base that moves while the gates run is read again before the push, rebased onto, and only the gates whose own paths

@@ -68,7 +68,7 @@ describe('a running run whose process ended', () => {
       const run = yield* server.kernel.invoke(runsGet, { runId: 'run-1' })
       assert.strictEqual(run.state, 'failed')
       assert.include(run.reason ?? '', 'its process ended')
-      assert.include(run.reason ?? '', 'mao runs retry run-1')
+      assert.include(run.reason ?? '', 'notre runs retry run-1')
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 

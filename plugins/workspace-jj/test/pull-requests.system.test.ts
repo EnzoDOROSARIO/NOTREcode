@@ -16,7 +16,7 @@ const fixture = Effect.gen(function* () {
 
 const token: SecretsShape = { resolve: () => Effect.succeed(Redacted.make('fixture-token-never-printed')) }
 const missingToken: SecretsShape = {
-  resolve: ref => Effect.fail(new SecretNotFound({ ref, variable: 'NOTRECODE_SECRET_GITHUB', message: 'not set', hint: 'mao secrets set GITHUB' })),
+  resolve: ref => Effect.fail(new SecretNotFound({ ref, variable: 'NOTRECODE_SECRET_GITHUB', message: 'not set', hint: 'notre secrets set GITHUB' })),
 }
 
 const withSecrets = (secrets: SecretsShape) => Layer.merge(services, Layer.succeed(Secrets, secrets))
@@ -93,7 +93,7 @@ describe.concurrent('thread pull requests', () => {
         const refused = yield* Effect.result(kernel.invoke(threadPullRequestOpen, { thread: 'pr', title: 'Publish the thread change', confirm: true }))
         if (refused._tag !== 'Failure') assert.fail('a dirty workspace must refuse')
         assert.strictEqual(refused.failure.message, 'The workspace has uncommitted changes.')
-        assert.include(refused.failure.hint, 'mao workspaces snapshot')
+        assert.include(refused.failure.hint, 'notre workspaces snapshot')
         assert.deepStrictEqual(recording.requests, [])
       }).pipe(Effect.provide(withSecrets(token))),
     30_000,
@@ -120,7 +120,7 @@ describe.concurrent('thread pull requests', () => {
         const refused = yield* Effect.result(kernel.invoke(threadPullRequestOpen, { thread: 'pr', title: 'Publish the thread change', confirm: true }))
         if (refused._tag !== 'Failure') assert.fail('an unconfigured installation must refuse')
         assert.include(refused.failure.message, 'publishing is off')
-        assert.include(refused.failure.hint, 'mao config set workspace.pullRequests.secret secret:GITHUB')
+        assert.include(refused.failure.hint, 'notre config set workspace.pullRequests.secret secret:GITHUB')
       }).pipe(Effect.provide(withSecrets(token))),
     30_000,
   )
@@ -134,7 +134,7 @@ describe.concurrent('thread pull requests', () => {
         const refused = yield* Effect.result(kernel.invoke(threadPullRequestList, { thread: 'pr' }))
         if (refused._tag !== 'Failure') assert.fail('a missing token must refuse')
         assert.include(refused.failure.message, 'secret:GITHUB is not set')
-        assert.include(refused.failure.hint, 'mao secrets set GITHUB')
+        assert.include(refused.failure.hint, 'notre secrets set GITHUB')
         assert.deepStrictEqual(recording.requests, [])
       }).pipe(Effect.provide(withSecrets(missingToken))),
     30_000,

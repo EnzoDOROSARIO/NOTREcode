@@ -9,7 +9,7 @@ import { writeScreenshotReported } from './screenshot-write.ts'
 /**
  * The served UI on the real thing, two processes plus a browser. Process 1 is the built CLI bundle (`--no-binaries`),
  * run from a directory that holds no checkout, so `GET /` answers the UI embedded in the bundle; it serves a temp
- * home whose `server.expose` names `@ui`. The browser signs in from the `#login=` link `mao web login` mints (desktop)
+ * home whose `server.expose` names `@ui`. The browser signs in from the `#login=` link `notre web login` mints (desktop)
  * or pastes that link into the sign-in screen (phone). Process 2 runs `threads new --remote-url` as another
  * participant, and its thread appears in the sidebar **without a reload**, labelled with who started it.
  * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/served-{desktop,phone}-0{1-login,2-list}.png`.
@@ -38,7 +38,7 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
     )
   })
 
-/** `mao serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
+/** `notre serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
 const startServe = (options: { readonly bundle: string; readonly home: string; readonly cwd: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
     const child = yield* spawn({
@@ -53,12 +53,12 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       Stream.filter(candidate => candidate.startsWith('http://')),
       Stream.runHead,
     )
-    if (Option.isNone(line)) return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address`))
+    if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
     return { child, url: line.value }
   })
 
 /** One command in another installation (`HOME`, so it never reads this checkout's config), as that home's participant. */
-const runMao = (options: { readonly home: string; readonly env: Readonly<Record<string, string>>; readonly args: ReadonlyArray<string> }) =>
+const runNotre = (options: { readonly home: string; readonly env: Readonly<Record<string, string>>; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const child = yield* spawn({
       args: [cliMain, ...options.args],
@@ -68,10 +68,10 @@ const runMao = (options: { readonly home: string; readonly env: Readonly<Record<
     yield* child.stdout.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
     const stderr = yield* child.stderr.pipe(Stream.decodeText, Stream.mkString)
     const code = Number(yield* child.exitCode)
-    if (code !== 0) return yield* Effect.die(new Error(`mao ${options.args.join(' ')} exited ${code}: ${stderr}`))
+    if (code !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${code}: ${stderr}`))
   })
 
-/** A one-use link for this server, minted by its owner token: what `mao web login` prints, over the served origin. */
+/** A one-use link for this server, minted by its owner token: what `notre web login` prints, over the served origin. */
 const mintLink = (options: { readonly url: string; readonly token: string }) =>
   Effect.gen(function* () {
     const response = yield* Effect.tryPromise(() =>
@@ -173,7 +173,7 @@ describe('web: the served UI', () => {
           const bundle = yield* servedBundle
           const serve = yield* Effect.acquireRelease(
             startServe({
-              bundle: path.join(bundle, 'mao.mjs'),
+              bundle: path.join(bundle, 'notre.mjs'),
               home: serveHome,
               cwd: outside,
               env: { NOTRECODE_SECRET_OWNER: ownerToken, NOTRECODE_SECRET_MAC: macToken },
@@ -204,7 +204,7 @@ describe('web: the served UI', () => {
               yield* Effect.promise(() => page.fill('#login-code', link))
               yield* Effect.promise(() => page.getByRole('button', { name: 'Sign in', exact: true }).click())
             } else {
-              // A fresh document, as a link printed by `mao serve` opens in a browser (a fragment change alone does not reload).
+              // A fresh document, as a link printed by `notre serve` opens in a browser (a fragment change alone does not reload).
               yield* Effect.promise(() => page.goto('about:blank'))
               yield* Effect.promise(() => page.goto(link))
             }
@@ -216,7 +216,7 @@ describe('web: the served UI', () => {
 
             // Another participant on another home creates a thread: no turn, no reload on this page.
             const title = `from the mac ${viewport.name}`
-            yield* runMao({ home: remoteHome, env: { NOTRECODE_SECRET_MAC: macToken }, args: ['threads', 'new', title, '--remote-url', serve.url] })
+            yield* runNotre({ home: remoteHome, env: { NOTRECODE_SECRET_MAC: macToken }, args: ['threads', 'new', title, '--remote-url', serve.url] })
             // A phone draws one panel at a time: the Threads panel has to be the shown one before its rows exist.
             if (viewport.touch) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
             yield* seeThread(page, title)
@@ -239,7 +239,7 @@ describe('web: the served UI', () => {
             'no page errors: no CSP refusal, no unhandled throw',
           )
         }).pipe(Effect.scoped),
-      // Builds the whole web UI inside the CLI bundle, boots a real `mao serve` from it, signs in twice, and runs two
+      // Builds the whole web UI inside the CLI bundle, boots a real `notre serve` from it, signs in twice, and runs two
       // remote CLI creations; the work is cross-process and the machine may be loaded.
       180_000,
     )

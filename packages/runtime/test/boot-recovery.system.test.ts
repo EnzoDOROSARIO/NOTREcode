@@ -129,7 +129,7 @@ describe('boot recovery of runs another process leases', () => {
   /**
    * `runs.recover` reports a live lease with the deadline it lapses at, and the boot that ran it ends there. A profile
    * that stays up has to come back to that result on its own: after the deadline, the same kernel asks again, takes the
-   * run the dead owner left, and finishes it without a restart and without anyone typing `mao runs resume`.
+   * run the dead owner left, and finishes it without a restart and without anyone typing `notre runs resume`.
    */
   it.live('one boot recovers a live-looking lease after its owner dies', () =>
     Effect.gen(function* () {

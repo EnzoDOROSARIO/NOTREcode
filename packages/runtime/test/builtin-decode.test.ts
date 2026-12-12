@@ -76,9 +76,9 @@ describe('built-in config decode', () => {
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
-  // Golden rule 1: a `config.json` that turns off a built-in others require (by hand, or `mao config import`) leaves the
+  // Golden rule 1: a `config.json` that turns off a built-in others require (by hand, or `notre config import`) leaves the
   // dependents unloaded, transitively, instead of loading them against operations nobody serves, which rejected the whole
-  // generation and with it every surface, `mao plugins enable` included (plans/work/any-plugin-off.md, S2).
+  // generation and with it every surface, `notre plugins enable` included (plans/work/any-plugin-off.md, S2).
   it.live('an entry turned off leaves what requires it unloaded instead of rejecting the boot', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

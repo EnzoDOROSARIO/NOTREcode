@@ -195,17 +195,17 @@ export const digestThread = (input: DigestInput): ThreadDigest => {
   const active = run !== null && activeStates.includes(run.state)
   const attention: Array<string> = []
   if (run?.state === 'waitingApproval')
-    attention.push(`run ${run.runId} waits for approval (${run.pendingApproval ?? 'a tool call'}): mao runs approve ${run.runId}`)
-  if (run?.state === 'paused') attention.push(`run ${run.runId} is paused: mao runs resume ${run.runId}`)
-  if (run?.state === 'failed') attention.push(`run ${run.runId} failed${run.reason === null ? '' : ` (${excerpt(run.reason)})`}: mao runs retry ${run.runId}`)
-  if (!active && unansweredCalls > 0) attention.push(`${unansweredCalls} tool call(s) never got a result: mao runs show ${run?.runId ?? '<run>'}`)
+    attention.push(`run ${run.runId} waits for approval (${run.pendingApproval ?? 'a tool call'}): notre runs approve ${run.runId}`)
+  if (run?.state === 'paused') attention.push(`run ${run.runId} is paused: notre runs resume ${run.runId}`)
+  if (run?.state === 'failed') attention.push(`run ${run.runId} failed${run.reason === null ? '' : ` (${excerpt(run.reason)})`}: notre runs retry ${run.runId}`)
+  if (!active && unansweredCalls > 0) attention.push(`${unansweredCalls} tool call(s) never got a result: notre runs show ${run?.runId ?? '<run>'}`)
   const lastTurn = turns.at(-1)
   if (lastTurn !== undefined && lastTurn.toolErrors > 0) attention.push(`the last turn had ${lastTurn.toolErrors} failed tool call(s)`)
   const lastTurnCalls = toolCallsIn(turnMessages.at(-1) ?? [])
   for (const [signature, count] of countBy(lastTurnCalls, call => `${call.tool} ${JSON.stringify(call.input)}`))
     if (count >= 3) attention.push(`the same call repeated ${count}× in the last turn: ${excerpt(signature)}`)
   if (!active && last !== undefined && last.author.kind !== 'agent')
-    attention.push(`seq ${last.seq} from ${whoOf(last)} has no answer yet: mao chat ${thread.id} "<text>" starts a turn`)
+    attention.push(`seq ${last.seq} from ${whoOf(last)} has no answer yet: notre chat ${thread.id} "<text>" starts a turn`)
   return {
     thread: {
       id: thread.id,

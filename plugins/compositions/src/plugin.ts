@@ -58,7 +58,7 @@ export interface CompositionsPluginOptions<R = never> {
 const failure = (message: string, hint: string) => new CompositionsFailure({ message, hint })
 
 const storeFailure = (what: string) => (error: { readonly message: string }) =>
-  failure(`${what}: ${error.message}`, 'Check the database (dataDir) is writable, then retry; mao compositions history shows what is stored.')
+  failure(`${what}: ${error.message}`, 'Check the database (dataDir) is writable, then retry; notre compositions history shows what is stored.')
 
 const summaryOf = (plan: PlanExplanation): PlanSummary => ({
   winner: plan.impl.winner,
@@ -76,7 +76,7 @@ const unarranged: ArrangementSpec = { identity: '', rearrange: () => undefined }
 const isFile = (name: string) => /\.(json|ya?ml)$/iu.test(name)
 
 /**
- * `mao compositions get`: the version a person names it by, who saved it and why, then what it rules. Nothing stored is
+ * `notre compositions get`: the version a person names it by, who saved it and why, then what it rules. Nothing stored is
  * its own screen, because the empty document a read answers looks like a stored one that happens to set nothing.
  */
 const getLines = [
@@ -97,7 +97,7 @@ const getLines = [
   },
   {
     when: '{version|missing:1}',
-    lines: ['no stored composition; every operation runs its default', 'next: mao compositions propose --reason "why" --changes "[…]"'],
+    lines: ['no stored composition; every operation runs its default', 'next: notre compositions propose --reason "why" --changes "[…]"'],
   },
 ]
 
@@ -159,7 +159,7 @@ const exposures = exposeTools({
           { label: 'RULES', value: '{rules}' },
           { label: 'MESSAGE', value: '{message}' },
         ],
-        empty: 'No stored composition yet: mao operations configure saves the first version.',
+        empty: 'No stored composition yet: notre operations configure saves the first version.',
       },
     },
     { _tag: 'Tool' as const, operation: compositionsGet.id, render: { _tag: 'Text' as const, lines: getLines } },
@@ -180,7 +180,7 @@ const exposures = exposeTools({
           'proposal {id} ({status}) by {author}: {reason}',
           { each: 'diff', lines: ['  {path}: {before|json} → {after|json}'] },
           planLines('preview'),
-          { status: 'A person applies it with: mao compositions approve {id} --yes' },
+          { status: 'A person applies it with: notre compositions approve {id} --yes' },
         ],
       },
     },
@@ -212,7 +212,7 @@ const exposures = exposeTools({
           { label: 'PHASES', value: '{phases|join:,}' },
           { label: 'WHAT', value: '{description}' },
         ],
-        empty: 'no building blocks; next: mao plugins list names a plugin that offers one',
+        empty: 'no building blocks; next: notre plugins list names a plugin that offers one',
       },
     },
     {
@@ -304,7 +304,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
             const trusted = yield* options.projectTrusted ?? Effect.succeed(true)
             if (trusted) collect(yield* readDirectory(directory, 'project'))
             else if (yield* fs.exists(directory).pipe(Effect.orElseSucceed(() => false)))
-              unloaded.push({ label: directory, kind: 'file', scope: 'project', loaded: false, why: 'the project is not trusted: mao trust grant loads it' })
+              unloaded.push({ label: directory, kind: 'file', scope: 'project', loaded: false, why: 'the project is not trusted: notre trust grant loads it' })
           }
           return { resolved: CompositionRules.resolve(layers, unloaded), version: storeVersion }
         })
@@ -321,7 +321,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
           const block = blocks.find(each => each.id === entry.use.block)
           if (block === undefined) {
             warnings.push(
-              `${entry.source}: use ${entry.use.name} names block ${entry.use.block}, which no loaded plugin offers (mao compositions blocks lists them)`,
+              `${entry.source}: use ${entry.use.name} names block ${entry.use.block}, which no loaded plugin offers (notre compositions blocks lists them)`,
             )
             return []
           }
@@ -503,7 +503,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
 
       const humanOnly = (what: string) => () =>
         Effect.map(Effect.service(CurrentInvocation), invocation =>
-          invocation.participant.kind === 'human' ? Verdict.allow : Verdict.deny(`only a person may ${what}; ask the user to run it (mao compositions …)`),
+          invocation.participant.kind === 'human' ? Verdict.allow : Verdict.deny(`only a person may ${what}; ask the user to run it (notre compositions …)`),
         )
 
       const personFirst = (reason: string) =>
@@ -525,7 +525,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
         warnings,
       })
 
-      const notFound = (id: string) => failure(`no composition proposal ${id}`, 'mao compositions proposals lists them.')
+      const notFound = (id: string) => failure(`no composition proposal ${id}`, 'notre compositions proposals lists them.')
 
       return [
         ...blockContributions,
@@ -607,7 +607,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
               const found = input.at === undefined ? yield* versions.latest : yield* versions.get(input.at)
               if (Option.isNone(found)) {
                 if (input.at === undefined) return { version: null, author: '', message: 'no stored composition yet', createdAt: 0, document: emptyComposition }
-                return yield* failure(`no composition version ${input.at}`, 'mao compositions history lists the stored versions.')
+                return yield* failure(`no composition version ${input.at}`, 'notre compositions history lists the stored versions.')
               }
               return found.value
             }).pipe(Effect.catchTag(['SqlError', 'SchemaError'], storeFailure('reading the composition'))),
@@ -623,7 +623,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
                   ? Effect.succeed(emptyComposition)
                   : Effect.flatMap(versions.get(version), found =>
                       Option.match(found, {
-                        onNone: () => Effect.fail(failure(`no composition version ${version}`, 'mao compositions history lists the stored versions.')),
+                        onNone: () => Effect.fail(failure(`no composition version ${version}`, 'notre compositions history lists the stored versions.')),
                         onSome: each => Effect.succeed(each.document),
                       }),
                     )
@@ -645,7 +645,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
               const kernel = yield* Kernel
               const current = yield* currentDocument
               const target = input.to === 0 ? emptyComposition : Option.getOrUndefined(Option.map(yield* versions.get(input.to), each => each.document))
-              if (target === undefined) return yield* failure(`no composition version ${input.to}`, 'mao compositions history lists the stored versions.')
+              if (target === undefined) return yield* failure(`no composition version ${input.to}`, 'notre compositions history lists the stored versions.')
               const checked = yield* check(kernel, current.document, target)
               const committed = yield* commit(kernel, { document: target, message: `rollback to v${input.to}` })
               return { version: committed.version, restored: input.to, generation: committed.generation, changes: checked.diff }
@@ -695,7 +695,10 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
               if (Option.isNone(found)) return yield* notFound(input.id)
               const proposal = found.value
               if (proposal.status !== 'pending')
-                return yield* failure(`proposal ${input.id} is already ${proposal.status}`, 'mao compositions proposals --status pending lists the open ones.')
+                return yield* failure(
+                  `proposal ${input.id} is already ${proposal.status}`,
+                  'notre compositions proposals --status pending lists the open ones.',
+                )
               const current = yield* currentDocument
               // Changes re-apply to what is active now, so a proposal made on an older version keeps the newer rules.
               const next = proposal.document ?? CompositionRules.applyChanges(current.document, proposal.changes ?? [])

@@ -37,7 +37,7 @@ Round 1 asked for references, not a score. Flash failed: the free tier answered 
    key the active profile sets lands in the installation file and the effective value does not move; the answer's
    `effective.source` says `profile` but `note` stays null ([service.ts:356-366](../../plugins/config/src/service.ts#L356-L366)).
    ⚠ inferred from the code, no test yet (slice S1 below adds it).
-5. `mao profiles` is `profiles.list|get|diff|create|use|update|export|import|remove`
+5. `notre profiles` is `profiles.list|get|diff|create|use|update|export|import|remove`
    ([profile-contracts.ts](../../plugins/config/src/profile-contracts.ts)). `profiles.update` edits description,
    composition, plugin switches and approval mode only (lines 207-246); arbitrary settings reach a profile only by
    `profiles.create` (from scratch, `extends`, `use`, or `fromCurrent`: switches and approvals, line 160) or by editing
@@ -45,7 +45,7 @@ Round 1 asked for references, not a score. Flash failed: the free tier answered 
    Built-in profiles (`minimal`, `full`) cannot be edited (line 211).
 6. Export/Import: `config.export` covers the installation and project file layers by default
    ([contracts.ts:290-308](../../plugins/config/src/contracts.ts#L290-L308)) and never the profile layer;
-   `profiles.export` is a second document and share format (`maoprofile1.`, lines 248-265). `config.import` previews,
+   `profiles.export` is a second document and share format (`notreprofile1.`, lines 248-265). `config.import` previews,
    then needs `apply` + `confirm` (lines 337-353).
 
 ## Facts on main (Q1)

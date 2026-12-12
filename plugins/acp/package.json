@@ -29,7 +29,7 @@
         "path": [
           "acp"
         ],
-        "summary": "Serve maocode as an Agent Client Protocol agent on stdin/stdout (Zed, Cursor, Goose: command \"mao\", args [\"acp\"]).",
+        "summary": "Serve maocode as an Agent Client Protocol agent on stdin/stdout (Zed, Cursor, Goose: command \"notre\", args [\"acp\"]).",
         "module": "./cli/acp",
         "export": "serve",
         "operations": [
@@ -48,7 +48,7 @@
         "json": "not applicable (ACP JSON-RPC on stdout)",
         "repl": false,
         "remote": {
-          "localOnly": "an editor spawns mao acp on its own machine and talks to it over stdio"
+          "localOnly": "an editor spawns notre acp on its own machine and talks to it over stdio"
         }
       }
     ]

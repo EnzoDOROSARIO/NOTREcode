@@ -44,7 +44,7 @@ const refusedImport: InstructionEntry = {
 }
 
 /** The one command that trusts the refused import: the plugin option the recovery names, set as JSON for `plugins.configure`. */
-const trustCommand = `mao plugins configure instructions '{"externalImports":"allow"}'`
+const trustCommand = `notre plugins configure instructions '{"externalImports":"allow"}'`
 
 const inRow = (index: number, locator: Locator.Locator) => Locator.inside(Locator.attr('data-instruction', String(index)), locator)
 const loaded = (documents: ReadonlyArray<InstructionDocument>, entries?: ReadonlyArray<InstructionEntry>) =>

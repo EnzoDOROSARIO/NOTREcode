@@ -404,7 +404,7 @@ const makeExecutorDispatch = (options: { readonly lanes: ReadonlyArray<DispatchL
         if (started._tag === 'Failure')
           return yield* new DispatchFailure({
             message: `the dispatch intent for ${order.key} could not be journaled: ${reasonText(started.failure)}`,
-            hint: 'Check that the runs plugin is loaded and its database is writable (`mao doctor`), then retry the dispatch.',
+            hint: 'Check that the runs plugin is loaded and its database is writable (`notre doctor`), then retry the dispatch.',
           })
         const after = yield* settled(runId, lane.lane, packet.digest, 'keep')
         if (Option.isSome(after)) return after.value.report

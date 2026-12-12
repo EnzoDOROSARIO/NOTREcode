@@ -10,7 +10,7 @@ const homeDirectories = ['plugins', 'packs', 'skills', 'profiles']
 const dataDirectories = ['config', 'plugin-history']
 const excluded = [
   'secret values: config keeps `secret:ALIAS` references and env var names only; export the variables on the restored machine',
-  'ai-accounts: official CLI logins hold credentials; log in again with `mao accounts`',
+  'ai-accounts: official CLI logins hold credentials; log in again with `notre accounts`',
   'lkg, cache, backups, processes, logs: rebuilt or machine-local',
 ]
 
@@ -41,7 +41,7 @@ const walk = (root: string) =>
         if (info.type === 'File') return files.push({ relative, size: Number(info.size) })
         if (info.type !== 'Directory') return skipped.push({ path: absolute, reason: `not a regular file (${info.type})` })
         if (path.basename(absolute) === 'node_modules')
-          return skipped.push({ path: absolute, reason: 'dependencies: reinstall with `mao plugins sync` after restoring' })
+          return skipped.push({ path: absolute, reason: 'dependencies: reinstall with `notre plugins sync` after restoring' })
         const names = [...(yield* fs.readDirectory(absolute))].sort()
         yield* Effect.forEach(names, name => visit(relative === '' ? name : path.join(relative, name)), { discard: true })
       }).pipe(
@@ -199,7 +199,7 @@ const plan = Effect.fn('installation restore plan')(function* (options: {
     Effect.mapError((reason: ArchiveInvalid | PlatformError.PlatformError) =>
       reason._tag === 'ArchiveInvalid'
         ? reason
-        : failed(`could not read ${archivePath}: ${reason.message}`, 'Pass the path of a .tar.gz written by `mao backup create`.'),
+        : failed(`could not read ${archivePath}: ${reason.message}`, 'Pass the path of a .tar.gz written by `notre backup create`.'),
     ),
   )
   const manifestBytes = yield* opened.bytesOf('manifest.json').pipe(Effect.option)
@@ -290,7 +290,7 @@ const plan = Effect.fn('installation restore plan')(function* (options: {
       skipped: manifest.skipped,
       excluded: manifest.excluded,
       applied: false,
-      next: `Run installation.restore with confirm: true (\`mao backup restore ${archivePath}${home === path.resolve(options.current.home) ? '' : ` --home ${home}`}\` --yes\`) to apply it.`,
+      next: `Run installation.restore with confirm: true (\`notre backup restore ${archivePath}${home === path.resolve(options.current.home) ? '' : ` --home ${home}`}\` --yes\`) to apply it.`,
     } satisfies RestorePlan,
   }
 })
@@ -336,8 +336,8 @@ const restore = Effect.fn('installation restore')(function* (options: {
     ...planned.plan,
     applied: true,
     next: planned.plan.database.atRestart
-      ? 'Restart maocode (stop `mao serve` and the web server first): the restored database is swapped in at the next start.'
-      : `Restored. Use it with NOTRECODE_HOME=${planned.plan.home} mao status; export the secret variables the config references, then run \`mao plugins sync\` if plugins had dependencies.`,
+      ? 'Restart maocode (stop `notre serve` and the web server first): the restored database is swapped in at the next start.'
+      : `Restored. Use it with NOTRECODE_HOME=${planned.plan.home} notre status; export the secret variables the config references, then run \`notre plugins sync\` if plugins had dependencies.`,
   } satisfies RestorePlan
 }, Effect.scoped)
 

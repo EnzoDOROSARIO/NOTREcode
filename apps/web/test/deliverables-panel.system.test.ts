@@ -44,7 +44,7 @@ const pageSource = '<h1>Release plan</h1><p id="drawn">not drawn</p><script>docu
 const picture = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 
 /** One CLI call on this session's home, its stdout as text; a nonzero exit fails the test with what it printed. */
-const mao = (options: { readonly home: string; readonly project: string; readonly args: ReadonlyArray<string> }) =>
+const notre = (options: { readonly home: string; readonly project: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const [code, stdout, stderr] = yield* Effect.scoped(
@@ -63,11 +63,11 @@ const mao = (options: { readonly home: string; readonly project: string; readonl
         )
       }),
     )
-    if (Number(code) !== 0) return yield* Effect.die(new Error(`mao ${options.args.join(' ')} exited ${Number(code)}: ${stderr}`))
+    if (Number(code) !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${Number(code)}: ${stderr}`))
     return stdout
   })
 
-/** The id `mao threads new --json` answered. */
+/** The id `notre threads new --json` answered. */
 const threadId = (stdout: string) =>
   Effect.gen(function* () {
     const decoded: unknown = yield* Effect.try(() => {
@@ -75,20 +75,20 @@ const threadId = (stdout: string) =>
       return parsed
     }).pipe(Effect.orDie)
     if (typeof decoded !== 'object' || decoded === null || !('id' in decoded) || typeof decoded.id !== 'string')
-      return yield* Effect.die(new Error(`mao threads new answered no id: ${stdout}`))
+      return yield* Effect.die(new Error(`notre threads new answered no id: ${stdout}`))
     return decoded.id
   })
 
 /** Stores the three files of one thread, and one file of another thread the panel must never show. */
 const seed = (options: { readonly home: string; readonly project: string }) =>
   Effect.gen(function* () {
-    const thread = yield* Effect.flatMap(mao({ ...options, args: ['threads', 'new', 'Deliverables proof', '--json'] }), threadId)
-    const other = yield* Effect.flatMap(mao({ ...options, args: ['threads', 'new', 'Another thread', '--json'] }), threadId)
-    const put = (args: ReadonlyArray<string>) => mao({ ...options, args: ['artifacts', 'put', ...args, '--thread', thread, '--json'] })
+    const thread = yield* Effect.flatMap(notre({ ...options, args: ['threads', 'new', 'Deliverables proof', '--json'] }), threadId)
+    const other = yield* Effect.flatMap(notre({ ...options, args: ['threads', 'new', 'Another thread', '--json'] }), threadId)
+    const put = (args: ReadonlyArray<string>) => notre({ ...options, args: ['artifacts', 'put', ...args, '--thread', thread, '--json'] })
     yield* put(['--text', noteText, '--media-type', 'text/plain', '--name', 'notes.txt'])
     yield* put(['--text', pageSource, '--media-type', 'text/html', '--name', 'plan.html'])
     yield* put(['--base64', picture, '--media-type', 'image/png', '--name', 'shot.png'])
-    yield* mao({
+    yield* notre({
       ...options,
       args: ['artifacts', 'put', '--text', 'not this thread', '--media-type', 'text/plain', '--name', 'elsewhere.txt', '--thread', other, '--json'],
     })

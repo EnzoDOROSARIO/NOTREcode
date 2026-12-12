@@ -9,12 +9,12 @@ import { makeFrames, makeTestTerminal, scratchHome } from './harness.ts'
 
 /**
  * A fresh installation has no model account, and the offline demo is a test model that never loads there: the first
- * message names `mao setup` as the next step instead of answering.
+ * message names `notre setup` as the next step instead of answering.
  */
 describe('a first message on a fresh install', () => {
   it.layer(NodeServices.layer)(it => {
     it.effect(
-      'names mao setup as the next step, never answering on the offline demo',
+      'names notre setup as the next step, never answering on the offline demo',
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({})
@@ -26,8 +26,8 @@ describe('a first message on a fresh install', () => {
           yield* frames.until(seen => seen.model.connection === 'ready')
           yield* term.type('hi')
           yield* term.press('return')
-          const refused = yield* frames.until(seen => seen.text.includes('mao setup'), { timeoutMs: 20_000 })
-          assert.include(refused.text, 'Run `mao setup` to connect a model')
+          const refused = yield* frames.until(seen => seen.text.includes('notre setup'), { timeoutMs: 20_000 })
+          assert.include(refused.text, 'Run `notre setup` to connect a model')
           assert.isFalse(
             refused.model.messages.some(message => message.author.kind === 'agent'),
             'nothing answered',

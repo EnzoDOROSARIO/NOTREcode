@@ -81,15 +81,15 @@ const notConfigured = (key: 'url' | 'appUrl') =>
   failure(
     `relay.${key} is not set`,
     key === 'url'
-      ? 'Pairing needs this installation’s own relay. Deploy one (deploy/README.md) or run `mao config set relay.url wss://…`, then offer again.'
-      : 'Set relay.appUrl to the page a phone opens (`mao config set relay.appUrl https://…`), then offer again.',
+      ? 'Pairing needs this installation’s own relay. Deploy one (deploy/README.md) or run `notre config set relay.url wss://…`, then offer again.'
+      : 'Set relay.appUrl to the page a phone opens (`notre config set relay.appUrl https://…`), then offer again.',
   )
 
-const notALink = failure('this is not a relay pairing link', 'Pass the whole link `mao pair` printed, or a `mao-door-1:` code with --method code.')
+const notALink = failure('this is not a relay pairing link', 'Pass the whole link `notre pair` printed, or a `notre-door-1:` code with --method code.')
 
 const notACode = failure(
   'this is not a pairing code',
-  'Pass the whole `mao-door-1:` code the other machine printed (`mao get-help --method code`), or a pairing link.',
+  'Pass the whole `notre-door-1:` code the other machine printed (`notre get-help --method code`), or a pairing link.',
 )
 
 /** A transport failure carries no hint of its own: the recovery path is the one a pairing retry takes. */
@@ -248,15 +248,15 @@ export const relayPairingMethods = (deps: PairingMethodDeps): ReadonlyArray<Cont
       return Effect.fail(
         failure(
           'a link pairing asks no one to decide: it pairs once and expires',
-          'A link’s device is confirmed with `mao devices confirm <id> --code XXXX-XXXX`; `mao pairing requests` lists the codes that wait for a decision.',
+          'A link’s device is confirmed with `notre devices confirm <id> --code XXXX-XXXX`; `notre pairing requests` lists the codes that wait for a decision.',
         ),
       )
     return Effect.gen(function* () {
       const found = yield* stored(deps.store.request(input.request))
       if (found === undefined)
-        return yield* failure(`no pairing request ${input.request}`, 'List the ones waiting with `mao pairing requests`, then pass one of their ids.')
+        return yield* failure(`no pairing request ${input.request}`, 'List the ones waiting with `notre pairing requests`, then pass one of their ids.')
       if (found.status !== 'pending')
-        return yield* failure(`pairing request ${input.request} is already ${found.status}`, '`mao pairing requests` lists what still waits for you.')
+        return yield* failure(`pairing request ${input.request} is already ${found.status}`, '`notre pairing requests` lists what still waits for you.')
       if (!input.allow) {
         const refused = yield* stored(deps.store.refuseRequest(found.id))
         return { request: toPairingRequest(refused ?? found), decision: 'refused' as const, deviceId: null }
@@ -265,7 +265,7 @@ export const relayPairingMethods = (deps: PairingMethodDeps): ReadonlyArray<Cont
       if (approved === undefined)
         return yield* failure(
           'the door this request waits at expired before the approval',
-          'Ask for a fresh pairing code (on the other machine, `mao get-help --method code` mints one), then join it again.',
+          'Ask for a fresh pairing code (on the other machine, `notre get-help --method code` mints one), then join it again.',
         )
       return { request: toPairingRequest(approved.request), decision: 'allowed' as const, deviceId: approved.device.id }
     }).pipe(

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Clock, Effect, FileSystem, Path, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
-import { buildCli, installation, mao, maoOk, platform } from './support/installation.ts'
+import { buildCli, installation, notre, notreOk, platform } from './support/installation.ts'
 
 const Listed = Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String, description: Schema.String }))
 
@@ -30,7 +30,7 @@ const best = (values: ReadonlyArray<number>) => sorted(values)[0] ?? Number.POSI
 
 describe('criterion 1: a minimal local CLI boots in under 200 ms with embedded storage and no services', () => {
   it.live(
-    '`mao ops --json` and `mao threads list` from the built bundle: no daemon, SQLite in the home, boot wall time under budget',
+    '`notre ops --json` and `notre threads list` from the built bundle: no daemon, SQLite in the home, boot wall time under budget',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -40,25 +40,25 @@ describe('criterion 1: a minimal local CLI boots in under 200 ms with embedded s
         const database = path.join(where.home, 'data', 'notrecode.sqlite')
 
         // Registry only: lists every contract (including capabilities it does not load) without opening storage.
-        const ops = yield* maoOk(cli, where, ['ops', '--json'])
+        const ops = yield* notreOk(cli, where, ['ops', '--json'])
         const ids = (yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Listed))(ops.stdout.trim())).map(operation => operation.id)
         assert.includeMembers(ids, ['threads.list', 'threads.create', 'runs.start', 'agent.run', 'models.invoke'])
-        assert.isFalse(yield* fs.exists(database), '`mao ops` boots a bare kernel: no SQLite file')
+        assert.isFalse(yield* fs.exists(database), '`notre ops` boots a bare kernel: no SQLite file')
 
         // The core profile: embedded SQLite in the installation home, created on first use; nothing else to start.
-        const empty = yield* maoOk(cli, where, ['threads', 'list'])
+        const empty = yield* notreOk(cli, where, ['threads', 'list'])
         assert.include(empty.stdout, 'no threads yet')
         assert.isTrue(yield* fs.exists(database), 'threads live in the embedded SQLite file under NOTRECODE_HOME')
-        const created = yield* maoOk(cli, where, ['threads', 'new', 'first thread'])
+        const created = yield* notreOk(cli, where, ['threads', 'new', 'first thread'])
         const threadId = created.stdout.split('\n')[0] ?? ''
-        const listed = yield* maoOk(cli, where, ['threads', 'list'])
+        const listed = yield* notreOk(cli, where, ['threads', 'list'])
         assert.include(listed.stdout, `${threadId}\t`)
         assert.include(listed.stdout, 'first thread')
 
         const timed = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
             const started = yield* Clock.currentTimeMillis
-            const ran = yield* mao(cli, where, args)
+            const ran = yield* notre(cli, where, args)
             assert.strictEqual(ran.exitCode, 0, ran.stderr)
             return (yield* Clock.currentTimeMillis) - started
           })

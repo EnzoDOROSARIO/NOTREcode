@@ -12,7 +12,7 @@ import { ScreenRegistry } from '../src/app/screens/index.ts'
  */
 const coreScreens = {
   'index.ts': 'keep: the screen registry, core screens plus every plugin’s declared one',
-  'plugins.ts': 'keep: plugin management is core, symmetric with `mao plugins *`',
+  'plugins.ts': 'keep: plugin management is core, symmetric with `notre plugins *`',
   'spec.ts': 'keep: re-exports the `@maocode/cli-plugin/tui` contract that core and plugin screens implement',
 } satisfies Record<string, string>
 

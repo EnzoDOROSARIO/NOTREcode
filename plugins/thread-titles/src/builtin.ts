@@ -3,7 +3,7 @@ import { ThreadTitlesConfig } from './config.ts'
 /**
  * The `thread-titles` built-in entry, as data (see `@maocode/drop/builtin`): the runtime builds the registry entry from
  * it, so this module imports no runtime code. Off by default: every new thread would spend a model call on its own.
- * `mao plugins enable thread-titles`, or its switch in Settings › Plugins, turns it on.
+ * `notre plugins enable thread-titles`, or its switch in Settings › Plugins, turns it on.
  */
 export const threadTitlesBuiltin = {
   id: 'thread-titles',

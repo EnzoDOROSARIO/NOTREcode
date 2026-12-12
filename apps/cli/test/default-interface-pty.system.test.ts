@@ -5,8 +5,8 @@ import { spawnPty } from './pty.ts'
 import { platform } from './shared-server.ts'
 
 /**
- * A bare `mao` on a real terminal follows `cli.defaultInterface` (EX3, `plans/17-verification-debt.md`): with the
- * installation set to `tui`, bare `mao` draws the full-screen UI and ctrl+q gives the shell its screen back, while `mao
+ * A bare `notre` on a real terminal follows `cli.defaultInterface` (EX3, `plans/17-verification-debt.md`): with the
+ * installation set to `tui`, bare `notre` draws the full-screen UI and ctrl+q gives the shell its screen back, while `notre
  * -p` still answers in one shot and never takes the screen. The status lines are the signal: `no threads yet` is drawn
  * only once the TUI connected to its kernel and listed the project's threads, and the alternate screen sequence is a
  * frame no line-mode command ever writes.
@@ -16,9 +16,9 @@ import { platform } from './shared-server.ts'
 const alternateScreen = '\u001b[?1049h'
 const shellScreen = '\u001b[?1049l'
 
-describe('bare mao follows cli.defaultInterface', () => {
+describe('bare notre follows cli.defaultInterface', () => {
   it.live(
-    'with cli.defaultInterface at tui, bare mao draws the TUI and leaves on ctrl+q, and mao -p still prints its answer',
+    'with cli.defaultInterface at tui, bare notre draws the TUI and leaves on ctrl+q, and notre -p still prints its answer',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -46,9 +46,9 @@ describe('bare mao follows cli.defaultInterface', () => {
         const tui = yield* open({ args: [], name: 'default-interface.pid' })
         // `waitFor` returns the terminal as it stood when the line appeared; the alternate screen is painted before the
         // list, so that text carries both.
-        const frame = yield* tui.waitFor('no threads yet', 'a bare `mao` with cli.defaultInterface: tui did not draw the TUI frame')
+        const frame = yield* tui.waitFor('no threads yet', 'a bare `notre` with cli.defaultInterface: tui did not draw the TUI frame')
         assert.include(frame, alternateScreen, 'the TUI painted on the alternate screen')
-        assert.notInclude(frame, 'Ctrl-D to leave', 'bare `mao` opened the REPL instead of the TUI')
+        assert.notInclude(frame, 'Ctrl-D to leave', 'bare `notre` opened the REPL instead of the TUI')
 
         yield* tui.type('\u0011')
         // The restore is the last thing the TUI writes, and a kernel can report the exit before the reader drained those
@@ -59,10 +59,10 @@ describe('bare mao follows cli.defaultInterface', () => {
 
         const script = yield* withScript(dirs, [{ text: ['answered in one shot'] }])
         const printed = yield* open({ args: ['-p', 'say hi'], name: 'print.pid', env: script })
-        const answer = yield* printed.waitFor('answered in one shot', '`mao -p` printed no answer')
-        assert.notInclude(answer, alternateScreen, '`mao -p` took the screen instead of printing its answer')
+        const answer = yield* printed.waitFor('answered in one shot', '`notre -p` printed no answer')
+        assert.notInclude(answer, alternateScreen, '`notre -p` took the screen instead of printing its answer')
         const finished = yield* printed.exitWithin('30 seconds')
-        assert.isTrue(Option.isSome(finished), '`mao -p` was still running 30 s after it printed its answer')
+        assert.isTrue(Option.isSome(finished), '`notre -p` was still running 30 s after it printed its answer')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     180_000,
   )

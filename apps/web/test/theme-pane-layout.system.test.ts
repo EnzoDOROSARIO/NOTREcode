@@ -70,7 +70,7 @@ const paint = (page: Page, name: string) =>
 
 const sendLong = (page: Page, title: string) =>
   Effect.promise(async () => {
-    const composer = page.locator('[data-thread-panel] mao-composer-editor:visible').first()
+    const composer = page.locator('[data-thread-panel] notre-composer-editor:visible').first()
     await composer.fill(title)
     await composer.press('Enter')
     await page.getByText('Paragraph 60. A long reply under a theme.', { exact: true }).first().waitFor()

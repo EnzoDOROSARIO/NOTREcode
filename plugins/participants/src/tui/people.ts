@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 import { type Profile, Profile as ProfileOf, participantsGet, participantsList, participantsNickname, type ProfileKind } from '../contracts.ts'
 
 /**
- * The People screen (the TUI half of the participants plugin, beside `mao participants` and the web roster): every
+ * The People screen (the TUI half of the participants plugin, beside `notre participants` and the web roster): every
  * identity this installation knows, as `participants.list` answers it — the name it resolves to, its kind, the nickname
  * the caller keeps for it and where that name came from — Enter reads the picked one (`participants.get`) and `n`
  * nicknames it through the operation's own one-line input form (`participants.nickname`).
@@ -50,7 +50,7 @@ const byName = (left: Profile, right: Profile): number => {
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const profiles = ScreenSpecs.decode(Listed, output).profiles
   // Nobody has a profile: one row names the command that stores the first one, instead of a list whose keys do nothing.
-  if (profiles.length === 0) return [{ key: 'empty', label: 'no profile yet', detail: '`mao participants set --name <you>` stores the first one', data: {} }]
+  if (profiles.length === 0) return [{ key: 'empty', label: 'no profile yet', detail: '`notre participants set --name <you>` stores the first one', data: {} }]
   return profiles.toSorted(byName).map(profile => ({
     key: `participant:${profile.participant}`,
     label: `${badge[profile.kind]} ${nameOf(profile)}`,
@@ -61,7 +61,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
 
 /** The participant a row names, or the reason this row names none: the empty row is not a participant. */
 const participantOf = (row: ScreenRow): string => {
-  if (row.key === 'empty') throw new Error('no participant to act on yet: `mao participants set --name <you>` stores the first profile')
+  if (row.key === 'empty') throw new Error('no participant to act on yet: `notre participants set --name <you>` stores the first profile')
   return ScreenSpecs.decode(RowKey, row.data).participant
 }
 

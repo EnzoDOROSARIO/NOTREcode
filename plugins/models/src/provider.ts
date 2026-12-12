@@ -302,7 +302,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
               provider: spec.id,
               reason: 'missing-account',
               message: `no ${spec.id} account is configured; add { id, provider: '${spec.id}', apiKey: 'secret:${keyVariableOf(spec)}' } to models.accounts, or add an API-key account with accounts.add (ai-accounts)`,
-              hint: `Add a ${spec.id} account to models.accounts (mao onboarding walks through it), or accounts.add an API-key account.`,
+              hint: `Add a ${spec.id} account to models.accounts (notre onboarding walks through it), or accounts.add an API-key account.`,
             })
           }
           if (Option.isNone(secrets))

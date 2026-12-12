@@ -57,7 +57,7 @@ const federationStandIn = (calls: Ref.Ref<ReadonlyArray<string>>) =>
     ]),
   })
 
-const studio = 'mao://z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/host/studio'
+const studio = 'notre://z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/host/studio'
 
 /** Federation's held capabilities, as `capabilities.list` answers them: one host grant, one thread grant. */
 const capabilitiesList = defineOperation({ id: 'capabilities.list', kind: 'query', input: Schema.Struct({}), output: Schema.Json })
@@ -72,7 +72,7 @@ const heldGrants = definePlugin({
         Effect.succeed([
           { resource: studio, operations: ['peers.host.metrics', 'peers.host.processes'], expiresAt: 0, host: 'https://studio.example' },
           {
-            resource: 'mao://z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/thread/t1',
+            resource: 'notre://z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/thread/t1',
             operations: ['peers.thread.read'],
             expiresAt: 0,
             host: 'https://studio.example',
@@ -124,7 +124,7 @@ describe('host-monitor', () => {
       assert.strictEqual(paired?._tag === 'Paired' ? paired.host : '', studio)
       const worker = targets.find(target => target._tag === 'Worker' && target.id === 'cachyos')
       assert.deepInclude(worker, { connected: true, freeMemoryBytes: 24 * 1024 ** 3 })
-      assert.include(worker?._tag === 'Worker' ? worker.hint : '', 'mao pair')
+      assert.include(worker?._tag === 'Worker' ? worker.hint : '', 'notre pair')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
@@ -177,7 +177,7 @@ describe('host-monitor', () => {
     Effect.gen(function* () {
       const calls = yield* Ref.make<ReadonlyArray<string>>([])
       const kernel = yield* boot([federationStandIn(calls)])
-      const host = 'mao://z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/host/emi'
+      const host = 'notre://z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/host/emi'
       const metrics = yield* kernel.invoke(hostMetrics, { host })
       const processes = yield* kernel.invoke(hostProcesses, { host, scope: 'maocode' })
       assert.isAbove(metrics.host.cores, 0)

@@ -24,9 +24,9 @@ const question: ApprovalView = {
       command: 'page.panel.open',
       input: { kind: 'questions.questions', params: { thread: '$threadId' } },
       primary: true,
-      cli: 'mao questions list --thread $threadId',
+      cli: 'notre questions list --thread $threadId',
     },
-    { label: 'Skip', command: 'runs.approve', input: { runId: '$runId' }, quiet: true, cli: 'mao runs approve $runId' },
+    { label: 'Skip', command: 'runs.approve', input: { runId: '$runId' }, quiet: true, cli: 'notre runs approve $runId' },
   ],
 }
 

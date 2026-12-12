@@ -5,8 +5,8 @@ import { matrixRows, type Row, type RowResult } from './matrix.ts'
 import { baselineDoctorFails, type Binaries, dependentsGraph, enabledBuiltins, launchBrowser, probeRow } from './probe.ts'
 
 /**
- * The `mao` bundle the matrix drives, built once into `directory` (`apps/cli/build.ts --no-binaries`): it carries the web
- * UI, so `mao serve` answers `GET /` from the assets a release ships instead of the "not built" page a checkout serves.
+ * The `notre` bundle the matrix drives, built once into `directory` (`apps/cli/build.ts --no-binaries`): it carries the web
+ * UI, so `notre serve` answers `GET /` from the assets a release ships instead of the "not built" page a checkout serves.
  */
 export const buildBundle = (options: { readonly repoRoot: string; readonly directory: string }) =>
   Effect.scoped(
@@ -30,7 +30,7 @@ export const buildBundle = (options: { readonly repoRoot: string; readonly direc
         concurrency: 'unbounded',
       })
       if (Number(code) !== 0) return yield* Effect.die(new Error(`apps/cli/build.ts exited ${code}: ${stderr.slice(-2000)}`))
-      return { bundle: path.join(out, 'mao.mjs') } satisfies Binaries
+      return { bundle: path.join(out, 'notre.mjs') } satisfies Binaries
     }),
   )
 

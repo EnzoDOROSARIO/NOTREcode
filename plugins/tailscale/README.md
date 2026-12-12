@@ -1,6 +1,6 @@
 # @maocode/tailscale
 
-Use this machine's tailnet from maocode: the other machines on it, `mao serve` reachable over HTTPS on a tailnet address
+Use this machine's tailnet from maocode: the other machines on it, `notre serve` reachable over HTTPS on a tailnet address
 when asked, and Taildrop as a drop target. Off by default, because it spawns the `tailscale` CLI and reads the owner's
 tailnet.
 
@@ -8,12 +8,12 @@ It never runs `tailscale funnel`, `up`, `down`, `set` or an ACL call. The only s
 and `file cp`, and a test asserts that every recorded call stays inside that list. `serve` runs only on an explicit
 request; Funnel would need its own owner opt-in (maocode lead, 2026-12-05).
 
-Not built yet: `mao fleet add --tailnet`, adding a tailnet machine to the fleet from this plugin's machine list (the
+Not built yet: `notre fleet add --tailnet`, adding a tailnet machine to the fleet from this plugin's machine list (the
 decided second slice).
 
 ## Tailnet machines (`tailscale.machines`)
 
-`mao tailscale machines` (the MCP tool and the palette read the same operation) runs `tailscale status --json` and
+`notre tailscale machines` (the MCP tool and the palette read the same operation) runs `tailscale status --json` and
 answers:
 
 ```
@@ -34,31 +34,31 @@ A Tailscale that is missing, logged out or not running answers one typed error w
 3. `permission`: run `sudo tailscale set --operator=$USER` once.
 4. `timeout`: the daemon did not answer within `tailscale.timeoutSeconds`, with the command to run by hand.
 
-While the plugin is enabled, `mao doctor` adds a `tailscale` finding: ok with how many machines answered, or the same
+While the plugin is enabled, `notre doctor` adds a `tailscale` finding: ok with how many machines answered, or the same
 hint as a warning. A one-shot command never fails because Tailscale is missing unless it asked for a Tailscale feature.
 
 ## Serve this maocode on the tailnet (`tailscale.serve.status`, `.start`, `.stop`)
 
-`mao tailscale serve status` shows every HTTPS port the tailnet serves, what its `/` handler proxies, and whether that
-is this installation's `mao serve` (`mine`). It also says whether a Funnel is on: read-only information, because this
+`notre tailscale serve status` shows every HTTPS port the tailnet serves, what its `/` handler proxies, and whether that
+is this installation's `notre serve` (`mine`). It also says whether a Funnel is on: read-only information, because this
 plugin never runs `funnel`.
 
-`mao tailscale serve start` publishes this `mao serve` port on the HTTPS port asked for (default
+`notre tailscale serve start` publishes this `notre serve` port on the HTTPS port asked for (default
 `tailscale.serveHttpsPort`, 8444, so a server already on 443 keeps it) with `tailscale serve --bg --yes --https=<p> http://127.0.0.1:<server.port>`, and answers
 the `https://…ts.net` URL. Two rules hold: a port that already proxies another target is refused, with the retry at
 another port named, because this plugin never replaces somebody else's entry; and already serving ours is success, without a
-second command. `mao tailscale serve stop` removes only the entry whose `/` proxies this port — an entry proxying
+second command. `notre tailscale serve stop` removes only the entry whose `/` proxies this port — an entry proxying
 another target is refused with the command to remove it by hand, and no entry is not an error.
 
-An entry this process started is removed when the process stops (`mao serve` exits or the plugin is turned off), as
+An entry this process started is removed when the process stops (`notre serve` exits or the plugin is turned off), as
 long as it still proxies the target it added: nothing outlives its owner. An entry it found already serving belongs to
-whoever added it and is left. `server.port` is read per call, so restarting `mao serve` on another port is seen
+whoever added it and is left. `server.port` is read per call, so restarting `notre serve` on another port is seen
 without reloading the plugin.
 
 ## Add a machine… suggestions (wraps `servers.suggest`)
 
 While web-app is loaded, the plugin wraps its `servers.suggest` and appends this tailnet's computers (macOS, Linux,
-Windows, FreeBSD; phones and tablets left out) as `http://<dnsName>:<tailscale.maoPort>`, online first. A missing or
+Windows, FreeBSD; phones and tablets left out) as `http://<dnsName>:<tailscale.notrePort>`, online first. A missing or
 logged-out Tailscale becomes one note carrying its fix, never a failure. No peer is probed: Test connection does that on
 pick. Proof: `test/suggest.test.ts`, `apps/web/test/add-machine-suggestions.system.test.ts`.
 
@@ -74,5 +74,5 @@ bounds and records the send; see its README. Proof: `test/taildrop.test.ts`.
 
 1. `tailscale.binary`: the program to run instead of `tailscale` from `PATH`.
 2. `tailscale.timeoutSeconds`: how long one call may take before it is killed. Default 10.
-3. `tailscale.serveHttpsPort`: the HTTPS port `mao tailscale serve start` asks for. Default 8444.
-4. `tailscale.maoPort`: the port a maocode on another tailnet machine serves on, used when suggesting machines. Default 7340.
+3. `tailscale.serveHttpsPort`: the HTTPS port `notre tailscale serve start` asks for. Default 8444.
+4. `tailscale.notrePort`: the port a maocode on another tailnet machine serves on, used when suggesting machines. Default 7340.

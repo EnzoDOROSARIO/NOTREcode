@@ -22,7 +22,7 @@ channel; publishing and listing work without federation loaded, search needs it.
 | `discovery.peerSearch` | query    | Served to peers: this installation's own unexpired, unrevoked entries plus its signed revocations. Internal; peers reach it through `discovery.search`.                                                           |
 
 One `exposeTools` declaration in [src/plugin.ts](src/plugin.ts): every published operation is an agent tool, an MCP tool,
-a generated `mao discovery publish|list|search|revoke` command and a web palette action (the four are in the runtime's
+a generated `notre discovery publish|list|search|revoke` command and a web palette action (the four are in the runtime's
 `@default` client exposure, [packages/runtime/src/exposure.ts](../../packages/runtime/src/exposure.ts)).
 
 Recorded CLI session: [apps/cli/artifacts/discovery-session.txt](../../apps/cli/artifacts/discovery-session.txt) (enable,
@@ -65,13 +65,13 @@ Config (`plugins.builtin.discovery.config` / `discovery.*`):
 | `maxEntries`        | 500     | Live entries kept before publish refuses `indexFull`.    |
 | `peerTimeoutMillis` | 5000    | One peer answer’s budget.                                |
 
-Enable it with `mao plugins enable discovery`, then for example:
+Enable it with `notre plugins enable discovery`, then for example:
 
 ```sh
-mao config set discovery.publish '["agent"]'
-mao discovery publish agent reviewer --ref default --description "reviews diffs" --tags review
-mao config set discovery.peers '["http://127.0.0.1:7341"]'
-mao discovery search reviewer
+notre config set discovery.publish '["agent"]'
+notre discovery publish agent reviewer --ref default --description "reviews diffs" --tags review
+notre config set discovery.peers '["http://127.0.0.1:7341"]'
+notre discovery search reviewer
 ```
 
 ## Design decisions
@@ -122,7 +122,7 @@ Open for that future: a `discovery.bridges.atproto` config with a PDS url and a 
   verifies B's signature and reports the source; B's signed revocation removes the entry from A's next search; stray
   queries match nothing.
 - `pnpm exec vitest run plugins/discovery` — 6 tests, three consecutive green runs.
-- `apps/cli/artifacts/discovery-session.txt` — the real `mao` session above: `discovery publish` refuses before the
+- `apps/cli/artifacts/discovery-session.txt` — the real `notre` session above: `discovery publish` refuses before the
   opt-in and names the config key; after it the entry is signed, listed, searched, revoked and gone from the next search.
 
 ## Open

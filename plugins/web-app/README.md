@@ -1,11 +1,11 @@
 # Web app
 
-A server serves the whole maocode web UI itself: `mao serve` answers `/` with the build it carries (`GET /`, `/assets/*`,
+A server serves the whole maocode web UI itself: `notre serve` answers `/` with the build it carries (`GET /`, `/assets/*`,
 and each plugin's `/ui/frame/*` document under its own narrow policy). How a browser signs in is `web-auth`'s
 ([plugins/web-auth/README.md](../web-auth/README.md)).
 
 - `web.servers` / `web.open <name>`: the servers this installation signs into (`plugins.builtin.web-app.config.servers`),
-  and a fresh link minted by asking that server (`mao web open worker-a`). A stored token stays server-side.
+  and a fresh link minted by asking that server (`notre web open worker-a`). A stored token stays server-side.
 - `web.serverInvoke` / `web.serverStart`: the new-thread page's start bar reads a paired server's folders and start
   options, and starts a thread there, with the token this installation keeps for it.
 - Fleet threads: `threads.list` adds each paired server's threads as `server:<name>/<id>` rows, and `threads.facts`
@@ -27,10 +27,10 @@ and each plugin's `/ui/frame/*` document under its own narrow policy). How a bro
 
 `plugins.builtin.web-app.config`:
 
-| Field           | Default | Meaning                                                                                                  |
-| --------------- | ------- | -------------------------------------------------------------------------------------------------------- |
-| `servers`       | `[]`    | `{ name, url, token: "secret:ALIAS" }`, up to 32: the servers Settings › Servers and `mao web open` use. |
-| `serverThreads` | on      | List the paired servers' threads beside this server's own; `false` dials nothing.                        |
+| Field           | Default | Meaning                                                                                                    |
+| --------------- | ------- | ---------------------------------------------------------------------------------------------------------- |
+| `servers`       | `[]`    | `{ name, url, token: "secret:ALIAS" }`, up to 32: the servers Settings › Servers and `notre web open` use. |
+| `serverThreads` | on      | List the paired servers' threads beside this server's own; `false` dials nothing.                          |
 
 ## Operations
 

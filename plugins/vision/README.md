@@ -10,7 +10,7 @@ A built-in, **on by default**: it spends nothing on its own, only when a blind a
 | ------------- | ----- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `vision.look` | query | yes     | `image` (artifact id, `artifact:` URI or a server path), optional `question`, optional `model` → `{ text, model, image, cached, costMicros }`. Fails with `VisionUnavailable` (no model with vision), `VisionImageUnreadable`, `ModelError` |
 
-`mao vision look <image> [--question …]`, the agent tool `vision_look`, the MCP tool and the palette all run it.
+`notre vision look <image> [--question …]`, the agent tool `vision_look`, the MCP tool and the palette all run it.
 
 ## How it behaves
 

@@ -116,7 +116,7 @@ const boundThread = (resource: string) => {
     return refused(
       'thread',
       `${resource} is not a thread resource id`,
-      'watch a mao://<owner>/thread/<id> resource; another kind names the topics its own source registered',
+      'watch a notre://<owner>/thread/<id> resource; another kind names the topics its own source registered',
     )
   }
   return parsed

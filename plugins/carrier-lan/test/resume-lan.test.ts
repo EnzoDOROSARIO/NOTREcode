@@ -78,7 +78,7 @@ const offerOn = (kernel: Kernel) =>
     return { offer, code: offer.present.find(present => present.kind === 'code')?.value ?? '' }
   })
 
-/** The owner's side of a `code` join: wait for the request, then let it in, as `mao get-help` does after comparing codes. */
+/** The owner's side of a `code` join: wait for the request, then let it in, as `notre get-help` does after comparing codes. */
 const approveNext = (kernel: Kernel, offer: string) =>
   Effect.gen(function* () {
     const requests = yield* kernel

@@ -53,7 +53,7 @@ describe('microvm provider on real hosts', () => {
         const path = yield* Path.Path
         yield* fs.writeFileString(
           path.resolve(import.meta.dirname, '..', '..', '..', 'apps', 'cli', 'artifacts', 'compute-microvm-probe-real.txt'),
-          `$ mao compute microvm probe\n${lines.join('\n')}\n`,
+          `$ notre compute microvm probe\n${lines.join('\n')}\n`,
         )
       }).pipe(Effect.scoped, Effect.provide(platformLayer)),
     // 60 s: one ssh round trip per host, ConnectTimeout 5 s, over a LAN or a tailnet.

@@ -7,7 +7,7 @@ import { buildKey } from '../shared-server/build-id.ts'
 import { configNamesPlugins, locate, offOwnerOf, pluginState } from './plugin-state.ts'
 
 /**
- * The exposed operations `mao` turns into commands, cached per project under the installation home so `--help` and
+ * The exposed operations `notre` turns into commands, cached per project under the installation home so `--help` and
  * completion never boot plugins. The cache is keyed by a stat signature of everything that decides what is exposed
  * (config files, trust, the plugin lock, plugin directories, the CLI build); a mismatch means stale.
  */
@@ -58,7 +58,7 @@ const ManifestStamp = Schema.fromJsonString(Schema.Struct({ format: Schema.Liter
 /**
  * What decides the exposed set, as `path:mtime:size` entries plus the build that wrote it: a changed config, trust
  * decision, lockfile or plugin file changes the key, and so does a different build (`buildKey`: the injected
- * `MAO_BUILD_ID`, else `source-<hash of the checkout root>`, so two checkouts never share a cached manifest). Only stats
+ * `NOTRE_BUILD_ID`, else `source-<hash of the checkout root>`, so two checkouts never share a cached manifest). Only stats
  * and directory listings, never a parse.
  *
  * The catalog's own source is not read. `RenderSpec` travels in the manifest as data, so a shape change fails its decode
@@ -126,7 +126,7 @@ const pluginOf = (contribution: string) => contribution.slice(0, contribution.la
 
 /**
  * Operation id → the plugin it belongs to, for the clash policy. An operation any built-in plugin implements is built
- * in, even while a plugin file replaces its implementation (a hot `threads.list` override keeps `mao threads list`);
+ * in, even while a plugin file replaces its implementation (a hot `threads.list` override keeps `notre threads list`);
  * otherwise it belongs to the plugin whose implementation wins. Without the plugin manager (`plugins.list`), or for an
  * operation `explain` cannot plan without an input, nothing is recorded and it counts as built in.
  */
@@ -204,7 +204,7 @@ const bootPlansOf = (explained: ReadonlyMap<string, PlanExplanation>, unplanned:
 /**
  * The operation ids `tools.list` answers for `operations` (or every exposed id when it is omitted), read through a caller
  * so a `--remote` run asks the server. It lives here because this module is the CLI's reader of that catalog, and because
- * a command module that imports one plugin's operations belongs in that plugin (`tooling/plugin-boundaries`): `mao tool`
+ * a command module that imports one plugin's operations belongs in that plugin (`tooling/plugin-boundaries`): `notre tool`
  * stays a command and still reads the contract.
  */
 const listedToolIds = Effect.fn('exposed tools list')(function* (caller: Caller, operations?: ReadonlyArray<string>) {
@@ -263,7 +263,7 @@ const write = (kernel: KernelShape) =>
       }),
     }
     yield* fs.makeDirectory(path.dirname(where.file), { recursive: true })
-    // Write then rename: a concurrent `mao --help` reads the old manifest or the new one, never half of one.
+    // Write then rename: a concurrent `notre --help` reads the old manifest or the new one, never half of one.
     const temporary = `${where.file}.${generation.id}-${Math.random().toString(36).slice(2)}.tmp`
     yield* fs.writeFileString(temporary, yield* Schema.encodeEffect(ManifestJson)(manifest))
     yield* fs.rename(temporary, where.file)
@@ -284,7 +284,7 @@ const builtinSnapshot: Effect.Effect<ReadonlyArray<ExposedOperation>> = Effect.p
 const cachedOperations = (cached: Option.Option<Manifest>): Effect.Effect<ReadonlyArray<ExposedOperation>> =>
   Option.match(cached, { onNone: () => builtinSnapshot, onSome: manifest => Effect.succeed(manifest.operations) })
 
-/** The manifest as it is on disk, and whether it is current: `mao ops exposed` and the pre-parse typo check. */
+/** The manifest as it is on disk, and whether it is current: `notre ops exposed` and the pre-parse typo check. */
 const inspect = Effect.gen(function* () {
   const where = yield* locate
   const cached = yield* read(where.file)
@@ -319,7 +319,7 @@ const unnarrowed = (operations: ReadonlyArray<ExposedOperation>) => operations.m
  * is loaded may expose a command the snapshot does not list).
  */
 const snapshotIsTheTable: Effect.Effect<boolean, never, FileSystem.FileSystem | Path.Path> = Effect.gen(function* () {
-  if (globalThis.MAO_BUILD_ID === undefined) return false
+  if (globalThis.NOTRE_BUILD_ID === undefined) return false
   if (yield* configNamesPlugins) return false
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -375,13 +375,15 @@ const refresh = (kernel: KernelShape) =>
   }).pipe(Effect.withSpan('cli manifest refresh'))
 
 /**
- * Long-running runtimes (`mao serve`, the REPL) refresh the manifest on every generation, so a hot reload that adds or
- * removes an exposed operation shows up in the next `mao --help` without a second boot.
+ * Long-running runtimes (`notre serve`, the REPL) refresh the manifest on every generation, so a hot reload that adds or
+ * removes an exposed operation shows up in the next `notre --help` without a second boot.
  */
 const follow = (kernel: KernelShape) =>
   kernel.generations.pipe(
     Stream.runForEach(() =>
-      refresh(kernel).pipe(Effect.catchCause(cause => Effect.logDebug('the CLI command manifest was not rewritten; the next `mao --help` rebuilds it', cause))),
+      refresh(kernel).pipe(
+        Effect.catchCause(cause => Effect.logDebug('the CLI command manifest was not rewritten; the next `notre --help` rebuilds it', cause)),
+      ),
     ),
   )
 

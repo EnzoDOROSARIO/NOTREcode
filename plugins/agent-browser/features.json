@@ -4,7 +4,7 @@
     {
       "id": "thread-browser",
       "title": "A browser per thread that an agent reads and drives",
-      "summary": "browser.navigate opens a URL in that thread's own Chromium, browser.snapshot reads the page as roles, names and refs, and browser.click and browser.fill act on one ref of the latest snapshot; a stale ref is refused with \"take a new snapshot\". browser.screenshot returns a PNG, browser.console and browser.network read the bounded console messages and request metadata (never a body), and browser.close ends it. Try it with `mao browser navigate <thread> http://127.0.0.1:3000/`, then `mao browser snapshot <thread>`.",
+      "summary": "browser.navigate opens a URL in that thread's own Chromium, browser.snapshot reads the page as roles, names and refs, and browser.click and browser.fill act on one ref of the latest snapshot; a stale ref is refused with \"take a new snapshot\". browser.screenshot returns a PNG, browser.console and browser.network read the bounded console messages and request metadata (never a body), and browser.close ends it. Try it with `notre browser navigate <thread> http://127.0.0.1:3000/`, then `notre browser snapshot <thread>`.",
       "surfaces": ["agent", "mcp"],
       "operations": [
         "browser.navigate",
@@ -26,7 +26,7 @@
         {
           "kind": "system",
           "file": "plugins/agent-browser/test/channels.system.test.ts",
-          "test": "is off by default, and `mao plugins enable agent-browser` puts its eight operations on every channel"
+          "test": "is off by default, and `notre plugins enable agent-browser` puts its eight operations on every channel"
         }
       ]
     },
@@ -48,7 +48,7 @@
     {
       "id": "off-by-default",
       "title": "Off until you turn it on, and gone when the thread is archived",
-      "summary": "A browser is a process and machine time this installation chooses to spend, so a default profile leaves the plugin disabled: every operation refuses with `mao plugins enable agent-browser` as the one step, and enabling it puts the nine operations on the agent, MCP, the CLI and the palette from one declaration. Archiving or purging a thread closes its browser and removes its profile.",
+      "summary": "A browser is a process and machine time this installation chooses to spend, so a default profile leaves the plugin disabled: every operation refuses with `notre plugins enable agent-browser` as the one step, and enabling it puts the nine operations on the agent, MCP, the CLI and the palette from one declaration. Archiving or purging a thread closes its browser and removes its profile.",
       "surfaces": ["server"],
       "operations": ["browser.close"],
       "proof": [

@@ -71,7 +71,7 @@ export const makePortalTunnels = Effect.gen(function* () {
       if (spawner === undefined)
         return yield* refusal(
           'this installation cannot start the tunnel command',
-          'Publish from `mao serve` or an agent there: this process hosts no command runner.',
+          'Publish from `notre serve` or an agent there: this process hosts no command runner.',
         )
       if (!input.command.includes('{url}'))
         return yield* refusal(
@@ -81,7 +81,7 @@ export const makePortalTunnels = Effect.gen(function* () {
       if ((yield* Ref.get(running)).has(input.portal))
         return yield* refusal(
           `the portal ${input.portal} already has a public link`,
-          'Unpublish it first if that tunnel points somewhere else: `mao portals unpublish <id> --confirm`.',
+          'Unpublish it first if that tunnel points somewhere else: `notre portals unpublish <id> --confirm`.',
         )
 
       const scope = yield* Scope.fork(generation)

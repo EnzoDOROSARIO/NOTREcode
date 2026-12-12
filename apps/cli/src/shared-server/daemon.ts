@@ -218,7 +218,7 @@ const defaults: SharedServerSettings = { idleMs: 5 * 60_000, projectIdleMs: 10 *
 /**
  * What the daemon reads once, at start: `cli.sharedServer*` from `<home>/config.json`, overridden by
  * `NOTRECODE_SHARED_SERVER_IDLE_MS` / `_PROJECT_IDLE_MS` / `_GRACE_MS` for tests (the settings apply on restart, so a
- * running daemon keeps its own values). An unreadable config is not fatal: the defaults run, like a plain `mao`.
+ * running daemon keeps its own values). An unreadable config is not fatal: the defaults run, like a plain `notre`.
  */
 const readSettings = (options: { readonly home: string; readonly env: Readonly<Record<string, string | undefined>> }) =>
   Effect.gen(function* () {
@@ -299,13 +299,13 @@ export const runDaemon = (options: RunDaemonOptions): Effect.Effect<number, unkn
       draining,
       sessions,
       home: options.home,
-      // Read per project boot, so `mao server reload <project>` applies an edited script instead of the daemon's snapshot.
+      // Read per project boot, so `notre server reload <project>` applies an edited script instead of the daemon's snapshot.
       scriptedModelFile: options.env['NOTRECODE_SCRIPTED_MODEL'],
       drain,
     })
     const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', websocket: { clientTracking: false } })
     // The daemon answers `server.info`, `server.drain`, `server.reload` and `server.unload` itself, so a command with no
-    // project of its own (`mao server status|stop|restart|reload|unload`) never boots a runtime to reach them.
+    // project of its own (`notre server status|stop|restart|reload|unload`) never boots a runtime to reach them.
     const daemonInfo: Effect.Effect<ServerInfo> = Effect.gen(function* () {
       return {
         pid: host.pid,
@@ -377,8 +377,8 @@ export const runServer = (): Effect.Effect<number, CliFailure, CliRequirements> 
     const path = yield* Path.Path
     const { home } = yield* runtimePaths({ project: null }).pipe(Effect.mapError(cliErrors.renderError))
     // One daemon serves every project of one home (a second home gets its own): the home is what tells two of them apart,
-    // and `mao daemon` is what tells it apart from the terminals attached to it.
-    titleProcess(`mao daemon ${path.basename(home)}`)
+    // and `notre daemon` is what tells it apart from the terminals attached to it.
+    titleProcess(`notre daemon ${path.basename(home)}`)
     const build = yield* buildKey
     const key = yield* homeKey(home)
     const environmentKey = yield* envKey({ key, env })
@@ -391,6 +391,6 @@ export const runServer = (): Effect.Effect<number, CliFailure, CliRequirements> 
     Effect.scoped,
     Effect.mapError(cliErrors.renderError),
     // The CLI keeps INFO out of a person's terminal; the daemon's stderr is its slot log, where a boot or an unload is the
-    // record `mao server status` points at, so it logs INFO again.
+    // record `notre server status` points at, so it logs INFO again.
     Effect.provideService(References.MinimumLogLevel, 'Info'),
   )

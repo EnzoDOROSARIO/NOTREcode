@@ -13,7 +13,7 @@ import { makeFramePainter, type TuiFrame } from './frames.ts'
 import { InjectedMessage } from './messages.ts'
 
 /**
- * Plays a `.maoreplay` through the TUI's real loop: `step` (the update, with the mouse resolved against the frame the
+ * Plays a `.notrereplay` through the TUI's real loop: `step` (the update, with the mouse resolved against the frame the
  * user saw), `view`, `Paint.frame`, `runCommand` and `subscriptionStream` — the loop's own code, folded over the
  * archive's records. Every answer comes from the recording (`archive-connection.ts`), so nothing here can reach a
  * kernel, a socket, a process, the clipboard or a file, and a missing, extra, reordered or different value stops the
@@ -99,7 +99,7 @@ export interface TuiReplayRun {
 }
 
 export interface TuiReplayOptions {
-  /** The exported NDJSON of a `.maoreplay` v1 archive. */
+  /** The exported NDJSON of a `.notrereplay` v1 archive. */
   readonly archive: string
   /** The operation contracts this build has, for the recorded calls to be decoded through. */
   readonly operations: ReadonlyArray<AnyOperation>

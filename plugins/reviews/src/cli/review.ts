@@ -26,7 +26,7 @@ const humanWidth = (width: number | undefined): number => (width === undefined |
 const blocks = (each: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<string> => each.flatMap((lines, index) => (index === 0 ? lines : ['', ...lines]))
 
 /**
- * One review as a person reads it: the id alone on its first line, whole (it is what `mao review show|accept` takes),
+ * One review as a person reads it: the id alone on its first line, whole (it is what `notre review show|accept` takes),
  * then the fields a decision needs, ages as ages.
  */
 const reviewBlock = (review: ReviewSummary, now: number, width: number): ReadonlyArray<string> => [
@@ -55,9 +55,9 @@ const pendingBlock = (reviews: ReadonlyArray<ReviewSummary>, scope: string, widt
     `${waiting.length} pending ${scope}`,
     ...presentation.keyValues(
       [
-        { key: 'show', value: `mao review show ${first.id}` },
-        { key: 'accept', value: `mao review accept ${first.id}` },
-        { key: 'changes', value: `mao review changes ${first.id} --text …` },
+        { key: 'show', value: `notre review show ${first.id}` },
+        { key: 'accept', value: `notre review accept ${first.id}` },
+        { key: 'changes', value: `notre review changes ${first.id} --text …` },
       ],
       { indent: '  ', width },
     ),
@@ -93,7 +93,7 @@ const envelopeBlock = (envelope: Envelope, width: number): ReadonlyArray<string>
 ]
 
 /**
- * `mao review list`: pending by default and `--all` for every status (the generated command would need an explicit
+ * `notre review list`: pending by default and `--all` for every status (the generated command would need an explicit
  * `--status` and default to all), so the defaults live in this module.
  */
 export const list = defineCliCommand({
@@ -121,8 +121,8 @@ export const list = defineCliCommand({
           ? Effect.forEach(
               presentation.emptyState(
                 status === 'pending'
-                  ? { subject: 'no review waits for a decision', scope, next: { command: 'mao review list --all', why: 'shows decided ones' } }
-                  : { subject: 'no reviews', scope, next: { command: 'mao -p "<task>"', why: 'a turn that changes files opens one' } },
+                  ? { subject: 'no review waits for a decision', scope, next: { command: 'notre review list --all', why: 'shows decided ones' } }
+                  : { subject: 'no reviews', scope, next: { command: 'notre -p "<task>"', why: 'a turn that changes files opens one' } },
               ),
               line => out.line(line),
               { discard: true },
@@ -139,7 +139,7 @@ export const list = defineCliCommand({
 /** `file:line` (new side) or `file:line --old`: one argument the operation splits into `file` and `line`. */
 export const comment = defineCliCommand({
   args: Schema.Struct({
-    reviewId: Schema.String.annotate({ description: 'Review id from `mao review list`.' }),
+    reviewId: Schema.String.annotate({ description: 'Review id from `notre review list`.' }),
     at: Schema.String.annotate({ description: 'The line, as path:line of the reviewed diff.' }),
     body: Schema.String.annotate({ description: 'The comment.' }),
   }),
@@ -150,7 +150,7 @@ export const comment = defineCliCommand({
       const out = yield* Output
       const match = /^(.+):(\d+)$/u.exec(args.at)
       if (match?.[1] === undefined || match[2] === undefined)
-        return yield* failure(`${args.at} is not file:line`, 'Name the line as path:line, e.g. `src/a.ts:12` (see `mao review show`).', 'invalid_value')
+        return yield* failure(`${args.at} is not file:line`, 'Name the line as path:line, e.g. `src/a.ts:12` (see `notre review show`).', 'invalid_value')
       const added = yield* caller.invoke(reviewsComment, {
         reviewId: args.reviewId,
         file: match[1],
@@ -169,7 +169,7 @@ export const comment = defineCliCommand({
     }),
 })
 
-/** `mao envelopes list`: active by default and `--all` for ended ones (the generated `active` flag defaults to all). */
+/** `notre envelopes list`: active by default and `--all` for ended ones (the generated `active` flag defaults to all). */
 export const listEnvelopes = defineCliCommand({
   args: Schema.Struct({}),
   flags: Schema.Struct({
@@ -194,9 +194,9 @@ export const listEnvelopes = defineCliCommand({
                 ? presentation.emptyState({
                     subject: 'no envelopes',
                     scope,
-                    next: { command: 'mao envelopes create --thread <thread> --op <operation>', why: 'approves one operation for a while' },
+                    next: { command: 'notre envelopes create --thread <thread> --op <operation>', why: 'approves one operation for a while' },
                   })
-                : presentation.emptyState({ subject: 'no active envelopes', scope, next: { command: 'mao envelopes list --all', why: 'shows ended ones' } }),
+                : presentation.emptyState({ subject: 'no active envelopes', scope, next: { command: 'notre envelopes list --all', why: 'shows ended ones' } }),
               line => out.line(line),
               { discard: true },
             )

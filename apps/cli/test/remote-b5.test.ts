@@ -5,13 +5,13 @@ import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { scratch, type Scratch } from './harness.ts'
-import { mao, parityRecorder, remoteParity } from './parity.ts'
+import { notre, parityRecorder, remoteParity } from './parity.ts'
 
 /**
  * Batch B5 of the remote-command plan (VISION §10.5): the relay commands (`pair`, `devices list|revoke|self|confirm`,
  * `relay status`). They stay hand-written, so this file holds two recordings: the transcript they printed before they
  * learned `--remote-url` (recorded with `NOTRECODE_RENDER_BASELINE=1`, kept under `artifacts/render-parity/`), and the
- * same commands run locally and with `--remote-url` against one `mao serve`.
+ * same commands run locally and with `--remote-url` against one `notre serve`.
  */
 
 /**
@@ -95,21 +95,21 @@ describe('the relay commands print their recorded baseline', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         yield* writeHomeConfig(dirs)
-        assert.isTrue((yield* mao(dirs, ['devices', 'list'])).success)
+        assert.isTrue((yield* notre(dirs, ['devices', 'list'])).success)
         yield* seedDevices(dirs)
         const parity = yield* parityRecorder(dirs)
         for (const each of cases) yield* parity.check(each.name, each.args)
         assert.deepStrictEqual(parity.mismatches, [])
         // `relay status` names the installation did:key this home generated, so its transcript cannot be a baseline,
         // only its shape can. The connection line says this one-shot command holds no relay connection.
-        const status = yield* mao(dirs, ['relay', 'status'])
+        const status = yield* notre(dirs, ['relay', 'status'])
         assert.isTrue(status.success, status.output)
         assert.match(
           status.stdout,
           /^relay {8}wss:\/\/relay\.example\.test\nrendezvous {3}[A-Za-z0-9_-]+\ninstallation did:key:z[0-9A-Za-z]+\npeer url {5}relays:\/\//u,
         )
         assert.include(status.stdout, 'devices      2 paired, 0 pairing link(s) open')
-        assert.include(status.stdout, 'connection   held by `mao serve`, not this command')
+        assert.include(status.stdout, 'connection   held by `notre serve`, not this command')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Fourteen in-process boots of the CLI profile, one sqlite seed and one status read: over 2 s at load 30.
     120_000,
@@ -119,14 +119,14 @@ describe('the relay commands print their recorded baseline', () => {
 /** The token `remoteParity` writes into `server.tokens`, resolved server-side from this environment variable. */
 const tokenEnv = { NOTRECODE_SECRET_ME: 'me-token' }
 
-describe('the relay commands reach a running `mao serve`', () => {
+describe('the relay commands reach a running `notre serve`', () => {
   it.live(
     'local and --remote-url agree, and the server answers for the caller its token names',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         yield* writeHomeConfig(dirs)
-        assert.isTrue((yield* mao(dirs, ['devices', 'list'])).success)
+        assert.isTrue((yield* notre(dirs, ['devices', 'list'])).success)
         yield* seedDevices(dirs)
         const parity = yield* remoteParity(dirs, { expose: ['@default', '@admin'] })
         const check = parity.check
@@ -138,9 +138,9 @@ describe('the relay commands reach a running `mao serve`', () => {
 
         // Confirming admits the device, so the waiting state goes back between the local call and the server's.
         const confirming: ReadonlyArray<string> = ['devices', 'confirm', 'dev_waiting', '--code', 'ABCD-EFGH']
-        const localConfirm = yield* mao(dirs, confirming)
+        const localConfirm = yield* notre(dirs, confirming)
         yield* reseedWaiting(dirs)
-        const remoteConfirm = yield* mao(dirs, [...confirming, '--remote-url', parity.url], tokenEnv)
+        const remoteConfirm = yield* notre(dirs, [...confirming, '--remote-url', parity.url], tokenEnv)
         assert.isTrue(localConfirm.success, localConfirm.output)
         assert.isTrue(remoteConfirm.success, remoteConfirm.output)
         assert.strictEqual(remoteConfirm.output, localConfirm.output)
@@ -152,8 +152,8 @@ describe('the relay commands reach a running `mao serve`', () => {
 
         // `devices self` answers for whoever calls: locally that is this process, over the wire it is the participant the
         // token names (`me`), never the server itself and never one of the paired devices seeded above.
-        const localSelf = yield* mao(dirs, ['devices', 'self'])
-        const remoteSelf = yield* mao(dirs, ['devices', 'self', '--remote-url', parity.url], tokenEnv)
+        const localSelf = yield* notre(dirs, ['devices', 'self'])
+        const remoteSelf = yield* notre(dirs, ['devices', 'self', '--remote-url', parity.url], tokenEnv)
         assert.isFalse(localSelf.success, localSelf.output)
         assert.include(localSelf.failure?.message ?? '', 'local is not a paired device')
         assert.isFalse(remoteSelf.success, remoteSelf.output)
@@ -161,8 +161,8 @@ describe('the relay commands reach a running `mao serve`', () => {
         assert.strictEqual(remoteSelf.stdout, '')
 
         // `relay status` describes the process that answers: a one-shot command holds no connection, the server may.
-        const localStatus = yield* mao(dirs, ['relay', 'status'])
-        const remoteStatus = yield* mao(dirs, ['relay', 'status', '--remote-url', parity.url], tokenEnv)
+        const localStatus = yield* notre(dirs, ['relay', 'status'])
+        const remoteStatus = yield* notre(dirs, ['relay', 'status', '--remote-url', parity.url], tokenEnv)
         assert.isTrue(localStatus.success, localStatus.output)
         assert.isTrue(remoteStatus.success, remoteStatus.output)
         // Everything but the connection line is the installation's state, which both calls read from one home.
@@ -173,12 +173,12 @@ describe('the relay commands reach a running `mao serve`', () => {
           remoteLines.filter(line => !line.startsWith('connection')),
           localLines.filter(line => !line.startsWith('connection')),
         )
-        assert.strictEqual(connectionLine(localLines), 'connection   held by `mao serve`, not this command')
+        assert.strictEqual(connectionLine(localLines), 'connection   held by `notre serve`, not this command')
         assert.match(connectionLine(remoteLines), /^connection {3}(connecting|connected|reconnecting)$/u)
 
         // `pair` mints one-time state, so its two runs differ by pairing id and secret; the installation and rendezvous
         // it names must not. Both render the QR here, on this machine: a server cannot draw a terminal.
-        const pairRun = (extra: ReadonlyArray<string>, env: Readonly<Record<string, string>>) => mao(dirs, ['pair', ...extra], env)
+        const pairRun = (extra: ReadonlyArray<string>, env: Readonly<Record<string, string>>) => notre(dirs, ['pair', ...extra], env)
         const pairs = [
           ['local', yield* pairRun([], {})],
           ['remote', yield* pairRun(['--remote-url', parity.url], tokenEnv)],
@@ -194,7 +194,7 @@ describe('the relay commands reach a running `mao serve`', () => {
           assert.isTrue(Option.isSome(link), `${side} pair link: ${linkLine}`)
           links.push(Option.getOrThrow(link))
           assert.include(result.output, 'grants @default', `${side} pair`)
-          assert.include(result.output, 'Keep `mao serve` running', `${side} pair`)
+          assert.include(result.output, 'Keep `notre serve` running', `${side} pair`)
         }
         const [localLink, remoteLink] = links
         assert.isDefined(localLink)
@@ -205,7 +205,7 @@ describe('the relay commands reach a running `mao serve`', () => {
 
         assert.deepStrictEqual(parity.mismatches, [])
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // `mao serve` plus two full CLI profiles per compared case and two pairing runs: over 2 s at load 30.
+    // `notre serve` plus two full CLI profiles per compared case and two pairing runs: over 2 s at load 30.
     120_000,
   )
 })

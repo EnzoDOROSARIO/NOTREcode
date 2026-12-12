@@ -18,7 +18,7 @@ import { relayPlugin } from '../src/plugin.ts'
 /**
  * An owner device (r81): the owner names one of their own paired devices as theirs (`devices.trust { owner: true }`), and
  * it then acts with the owner's standing — the transport maps the flag to `owner: true`, so `ownerOnly` operations like
- * `secrets.reveal` answer it, exactly as they answer the credential `mao serve` minted. A paired device without the flag
+ * `secrets.reveal` answer it, exactly as they answer the credential `notre serve` minted. A paired device without the flag
  * is still refused them, the owner can take the standing back at any time, and a device can never grant it to itself.
  */
 

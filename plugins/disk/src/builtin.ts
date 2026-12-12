@@ -37,7 +37,7 @@ type DiskConfig = typeof DiskConfig.Type
 
 /**
  * The `disk` built-in entry, as data. On by default: setup starts nothing, and the first walk starts the first time a
- * person opens Storage, `mao disk` or an agent asks `disk.usage`.
+ * person opens Storage, `notre disk` or an agent asks `disk.usage`.
  */
 export const diskBuiltin = {
   id: 'disk',

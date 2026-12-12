@@ -138,7 +138,7 @@ Each run starts a private loopback coordinator and one SSH reverse tunnel per wo
 the end.
 `fleet.exec` sends the current jj workspace files, including local edits and new non-ignored files, not a GitHub clone.
 The fleet's exclusions still apply (including symlinks, `node_modules`, VCS internals, local databases and credentials).
-SSH bootstraps the worker, not the test process; the live `mao serve` and its home are not used or changed.
+SSH bootstraps the worker, not the test process; the live `notre serve` and its home are not used or changed.
 
 On a cache miss, the worker runs a frozen install with a persistent pnpm store. It keeps one archive of the linked
 `node_modules` layout, keyed by the lockfile, workspace manifests and toolchain. A hit extracts a private copy before
@@ -212,7 +212,7 @@ Results are gitignored: they name a machine and a date, not a decision. The deci
 | `clis/codex-probe`                      | `codex` on PATH, signed in                                                                                   | tokens  | C2            | `codex exec --sandbox read-only` answers `pong` in a temp directory                                                                                                                                                                |
 | `agent-runtimes/claude-turn`            | `claude` on PATH, signed in                                                                                  | tokens  | C3            | A whole thread turn on the real Claude Code CLI reaches `completed` (`plugins/agent-runtimes/test/smoke.ts`)                                                                                                                       |
 | `agent-runtimes/codex-turn`             | `codex` on PATH, signed in                                                                                   | tokens  | C4            | A whole thread turn on the real Codex CLI reaches `completed` (`plugins/agent-runtimes/test/smoke.ts`)                                                                                                                             |
-| `agent-runtimes/no-orphans`             | `claude` on PATH, signed in; `bash`, `pgrep`, `git`                                                          | tokens  | C9            | A warm Claude Code session on a scratch `mao serve --port 0` answers, its idle keeper ends it, and no process of the scratch home runs 30 s after `serve` stops (`plugins/agent-runtimes/test/warm-no-orphans.sh`)                 |
+| `agent-runtimes/no-orphans`             | `claude` on PATH, signed in; `bash`, `pgrep`, `git`                                                          | tokens  | C9            | A warm Claude Code session on a scratch `notre serve --port 0` answers, its idle keeper ends it, and no process of the scratch home runs 30 s after `serve` stops (`plugins/agent-runtimes/test/warm-no-orphans.sh`)               |
 | `ai-accounts/claude-quota`              | `claude`, `NOTRECODE_SMOKE_CLAUDE_PROFILE`                                                                   | tokens  | A2            | Claude Code reports real session/weekly windows (`"state": "known"`)                                                                                                                                                               |
 | `ai-accounts/codex-quota`               | `codex`, `NOTRECODE_SMOKE_CODEX_PROFILE`                                                                     | tokens  | A3            | Codex's app-server probe reports a real quota reading                                                                                                                                                                              |
 | `ai-accounts/fresh-isolation`           | at least one of `claude`, `codex`, `opencode`, `copilot` on PATH                                             | none    | A1            | A fresh profile answers “signed out” for every subscription CLI on this machine                                                                                                                                                    |
@@ -254,7 +254,7 @@ Results are gitignored: they name a machine and a date, not a decision. The deci
 | `compute/microvm-real`                  | `NOTRECODE_VERIFY_MICROVM_HOSTS` (`name=user@host,…`), else the CP2 target and `VPS_DEPLOY_HOST`; `ssh`      | machine | CP5           | Read-only probe of your own hosts: OS, KVM, engines, and the engine/isolation `--provider microvm` would choose; installs and starts nothing                                                                                       |
 | `memory/ledger`                         | macOS (`footprint`, `pgrep`); slow (builds the CLI and measures every `bench/memory` scenario once)          | none    | MEM1          | Every `bench/memory` scenario stays within 10 % / 5 MB of the last recorded commit on this machine                                                                                                                                 |
 | `runs/fault-sweep`                      | `pnpm`; slow (~2 min, `--skip-slow` leaves it out): the exhaustive sweep plus 240 seeded schedules           | machine | R7            | A crash before every journal write of five run scenarios ends like the crash-free run, and 240 generated schedules keep I1–I6                                                                                                      |
-| `acceptance/boot-budget`                | `vitest`; slow (builds the CLI bundle and boots it up to 53 times)                                           | machine | T14           | `mao ops` and `mao threads list` boot under the 200 ms cold budget on this machine, with the assertion on                                                                                                                          |
+| `acceptance/boot-budget`                | `vitest`; slow (builds the CLI bundle and boots it up to 53 times)                                           | machine | T14           | `notre ops` and `notre threads list` boot under the 200 ms cold budget on this machine, with the assertion on                                                                                                                      |
 | `deploy/cloudflare-plan`                | `CLOUDFLARE_API_TOKEN`, `pnpm`                                                                               | machine | D1            | `alchemy plan` resolves the Worker and Durable Object against the real API (creates nothing)                                                                                                                                       |
 | `deploy/vps-plan`                       | `NOTRECODE_VPS_HOST`, `pnpm`                                                                                 | machine | D2            | `alchemy plan` resolves the VPS stack against the real host (creates nothing)                                                                                                                                                      |
 
@@ -310,12 +310,12 @@ plans/23 §3). The agent-facing instructions are [.agents/skills/verify-maocode/
 
 | Command                                                                         | What it does                                                                                                                                                                                                                                                                                                             |
 | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `smoke`                                                                         | up → doctor → `mao status`, `threads new`, `-p`, `threads list` → the CLI's thread visible on web desktop and phone → down                                                                                                                                                                                               |
+| `smoke`                                                                         | up → doctor → `notre status`, `threads new`, `-p`, `threads list` → the CLI's thread visible on web desktop and phone → down                                                                                                                                                                                             |
 | `up`                                                                            | `apps/web/src/dev.ts --port 0 --home <scratch>/home`, detached (own process group), waits on `READY` in its log                                                                                                                                                                                                          |
 | `doctor`                                                                        | read-only: process group alive, page served with its transport meta, home written, kernel on the scripted model                                                                                                                                                                                                          |
-| `mao -- <args>`                                                                 | the real CLI on the scratch home, from an empty project dir; appended to `<evidence>/cli.txt`                                                                                                                                                                                                                            |
+| `notre -- <args>`                                                               | the real CLI on the scratch home, from an empty project dir; appended to `<evidence>/cli.txt`                                                                                                                                                                                                                            |
 | `shot --name <n> [--at] [--expect] [--click] [--select] [--role] [--phone-tap]` | Playwright Chromium, 1280×800 and 390×844 (touch); waits for the connection and visible `--expect` text; runs the ordered `--click`/`--select <css>`/`--role <role>:<name>` steps on each viewport, the selector and role ones scoped to the topmost open dialog and refusing unless exactly one visible element matches |
-| `shot --url <url> --token secret:ALIAS`                                         | the same captures against an already-running `mao serve` elsewhere: the URL's own page is opened (the web app is embedded), or, for a transport-only URL, the repo's web app is served locally against that transport; nothing is started or torn down there                                                             |
+| `shot --url <url> --token secret:ALIAS`                                         | the same captures against an already-running `notre serve` elsewhere: the URL's own page is opened (the web app is embedded), or, for a transport-only URL, the repo's web app is served locally against that transport; nothing is started or torn down there                                                           |
 | `smoke --url <url> --token secret:ALIAS`                                        | remote: `runtime.info`, `threads.create`, both viewports, `threads.get`, `threads.archive`; no local instance                                                                                                                                                                                                            |
 | `down [--dry-run]`                                                              | SIGTERM to the process group (SIGKILL after 15 s), removes the scratch dir, fails if any process still names it                                                                                                                                                                                                          |
 | `map --check [--registry <ops.json>]`                                           | the skill's feature map against every operation (all built-ins on, see 4.): unmapped, stale, duplicate, `TODO` cells, unresolved paths                                                                                                                                                                                   |
@@ -326,21 +326,21 @@ Decisions:
 1. **Scripted model, sealed environment.** Every scratch process gets only `PATH`, `TMPDIR`, `LANG`, `TERM` plus
    `NOTRECODE_HOME`, `NOTRECODE_SCRIPTED_MODEL` and a `HOME` inside the scratch dir: no provider key, no `~/.notrecode`, no
    signed-in CLI to adopt. The instance cannot spend a token, so the skill is safe to run on every change.
-2. **The CLI runs locally on the shared home**, not `--remote`: that is how a user runs `mao` beside the web app, and
-   the smoke proves the two channels see one store (a thread made with `mao` shows in the web list).
+2. **The CLI runs locally on the shared home**, not `--remote`: that is how a user runs `notre` beside the web app, and
+   the smoke proves the two channels see one store (a thread made with `notre` shows in the web list).
 3. **Detached process group, state file.** `up` returns; `<dir>/state.json` (mode 600) records the group pid, URLs and
    paths. `down` signals that group only, never by pattern, then lists `ps` lines naming the dir: zero or it fails.
 4. **The map is one row per operation namespace with every operation id**, so adding an operation to an existing
    namespace still fails the check until someone places it and names its evidence. The registry is read the way
-   `docs/src/collect.ts` reads it for the reference: `mao plugins list`, then `mao ops --json` and
-   `tools.list {"scope":"all"}` on a fresh home with every built-in switched on. `mao ops --json` alone lists only the
+   `docs/src/collect.ts` reads it for the reference: `notre plugins list`, then `notre ops --json` and
+   `tools.list {"scope":"all"}` on a fresh home with every built-in switched on. `notre ops --json` alone lists only the
    contracts a default boot loads (256 of 476 on 2026-11-25) and missed off-by-default plugins such as presence.
 
-5. **Remote mode is a capture, not a server.** `shot`/`smoke` take `--url` (what `mao serve` printed) and `--token
-   secret:ALIAS` (read from `$NOTRECODE_SECRET_<ALIAS>`, never printed). A `mao serve` serves its own page (the web app is
+5. **Remote mode is a capture, not a server.** `shot`/`smoke` take `--url` (what `notre serve` printed) and `--token
+   secret:ALIAS` (read from `$NOTRECODE_SECRET_<ALIAS>`, never printed). A `notre serve` serves its own page (the web app is
    embedded), so a URL that serves the app is opened as is; a transport-only URL (an older build, or the web app
    switched off) gets the repo's dev web app on a loopback port, wired to that transport by its meta tags. `up`, `down`,
-   `doctor`, `mao`, `map` and `processes` refuse `--url`: `up --remote` does not exist.
+   `doctor`, `notre`, `map` and `processes` refuse `--url`: `up --remote` does not exist.
 
 **Skill or check?** Use the skill (`up` … `down`) while working on a change: you drive the feature you touched and keep
 its screenshots and CLI output as the feature's evidence. `scratch map --check` and `scratch smoke` prove the harness
@@ -358,11 +358,11 @@ Every user-visible surface owes evidence (golden rule 9). `features:check` count
 
 `node --run proofs:generate` (`src/proofs/`) fills what it can derive, on one scratch instance with the scripted model:
 
-1. **cli**: `apps/cli/artifacts/generated/<operation>.txt` for each operation an owing feature names: `mao <cmd> --help`,
+1. **cli**: `apps/cli/artifacts/generated/<operation>.txt` for each operation an owing feature names: `notre <cmd> --help`,
    then one invocation when the operation is a read-only query with no required input, or when
    `src/proofs/inputs.json` declares safe argv for it. Mutations never run undeclared.
 2. **web** (`NOTRECODE_SCREENSHOTS=1`): `apps/web/artifacts/generated/<panel|settings>-<id>-{desktop,phone}.png` for each
-   panel kind and Settings section the owing plugin contributes (`mao ui contributions`), opened the way a person does
+   panel kind and Settings section the owing plugin contributes (`notre ui contributions`), opened the way a person does
    (the palette's `Open …` row, the Settings deep link) at 1280×800 and 390×844, dark.
 3. **tui**: the plugin's own `flow-<plugin>-*` snapshots of two sizes in `apps/tui/test/__screens__`.
 

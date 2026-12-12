@@ -98,7 +98,7 @@ const remember = <V>(map: Map<string, V>, key: string, value: V) => {
   return value
 }
 
-const threadResource = /^mao:\/\/z[1-9A-HJ-NP-Za-km-z]+\/thread\/([^/]+)$/
+const threadResource = /^notre:\/\/z[1-9A-HJ-NP-Za-km-z]+\/thread\/([^/]+)$/
 const localThreadOf = (thread: string) => threadResource.exec(thread)?.[1] ?? thread
 
 const Target = Schema.Struct({
@@ -200,7 +200,7 @@ const unavailable = (what: string) =>
   new MembersFailure({
     reason: 'storage',
     message: `membership could not ${what}`,
-    hint: 'Retry; if it keeps failing, check that the threads and runs plugins are healthy (mao doctor).',
+    hint: 'Retry; if it keeps failing, check that the threads and runs plugins are healthy (notre doctor).',
   })
 
 export interface AccessOptions {
@@ -239,7 +239,7 @@ export const makeAccess = (options: AccessOptions) => {
 
   /**
    * `undefined` when no such thread exists here (the operation itself then fails with its own not-found error). A
-   * federation resource id (`mao://<owner>/thread/<id>`) is decided on the local thread it names, so a peer's call and
+   * federation resource id (`notre://<owner>/thread/<id>`) is decided on the local thread it names, so a peer's call and
    * a grant on the resource get the same rights as the local id.
    */
   const factsOf = (named: string): Effect.Effect<ThreadFacts | undefined, MembersFailure, Kernel> => {
@@ -314,7 +314,7 @@ export const makeAccess = (options: AccessOptions) => {
                 new MembersFailure({
                   reason: 'not-found',
                   message: `the scope of ${named} could not be resolved, so ${input.page === undefined ? 'the space' : 'the page'} could not be checked`,
-                  hint: 'Read the tree with `mao spaces list` and `mao spaces get`, or enable spaces (`mao plugins enable spaces`), then retry.',
+                  hint: 'Read the tree with `notre spaces list` and `notre spaces get`, or enable spaces (`notre plugins enable spaces`), then retry.',
                 }),
               ),
         ),
@@ -326,7 +326,7 @@ export const makeAccess = (options: AccessOptions) => {
           new MembersFailure({
             reason: 'storage',
             message: `the scope of ${named} came back unreadable`,
-            hint: 'Retry; if it keeps failing, run `mao doctor`.',
+            hint: 'Retry; if it keeps failing, run `notre doctor`.',
           }),
         )
       return remember(state.spaces, named, { thread: decoded.thread, project: decoded.project })
@@ -425,7 +425,7 @@ export const makeAccess = (options: AccessOptions) => {
       operationId: operation,
       reason,
       by: 'members/access',
-      hint: 'Ask an owner or admin of the organization for access (mao members add / mao threads share), then retry.',
+      hint: 'Ask an owner or admin of the organization for access (notre members add / notre threads share), then retry.',
     })
 
   const admit = (operation: string, right: Right) => (decoded: Target | undefined) =>
@@ -438,7 +438,7 @@ export const makeAccess = (options: AccessOptions) => {
       if (target.missing) return Verdict.allow
       if (target.unresolved)
         return Verdict.deny(
-          `${operation} names a page or a space whose scope could not be resolved, so its access could not be checked; nothing was changed. Read the tree with \`mao spaces list\` (or enable spaces with \`mao plugins enable spaces\`), then retry.`,
+          `${operation} names a page or a space whose scope could not be resolved, so its access could not be checked; nothing was changed. Read the tree with \`notre spaces list\` (or enable spaces with \`notre plugins enable spaces\`), then retry.`,
         )
       if (target.thread === undefined && (resolvesOwnThread.has(operation) || filteredWhenUnscoped.has(operation))) return Verdict.allow
       const decision = decide({ snapshot, invocation, operation, right, thread: target.thread, project: target.project })

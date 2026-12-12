@@ -6,7 +6,7 @@ import { scratch, withScript } from './harness.ts'
 import { spawnPty, type PtySession } from './pty.ts'
 
 /**
- * The interactive `mao setup` wizard on a real terminal (plans/17-verification-debt.md ON2): every pending step offers its
+ * The interactive `notre setup` wizard on a real terminal (plans/17-verification-debt.md ON2): every pending step offers its
  * action, skip or later with the action first, so Enter takes it; skipping records a step without settling it; the run that
  * ends names the skipped step and the commands that put it back and settle it; and a second run lists what it will not ask
  * again and resumes at the first step still todo.
@@ -82,7 +82,7 @@ const tail = [
   'harness/serve-web',
 ].flatMap(step => ['--skip', step])
 
-describe('mao setup on a terminal: the interactive wizard', () => {
+describe('notre setup on a terminal: the interactive wizard', () => {
   it.live(
     'offers run, skip and later with the default first, takes it on Enter, skips, and resumes at the first step todo',
     () =>
@@ -123,7 +123,7 @@ describe('mao setup on a terminal: the interactive wizard', () => {
         ])
         // A required step skipped from the keyboard stops the walk asking, and the run records it as skipped.
         yield* first.type('\u001b[B\r')
-        yield* waitForPlain(first, 'skipped (mao setup --unskip harness/approvals offers it again)', 'the step was skipped, not settled')
+        yield* waitForPlain(first, 'skipped (notre setup --unskip harness/approvals offers it again)', 'the step was skipped, not settled')
 
         // "Later" is the third choice, two arrows down: the step is left and comes back on the next run.
         yield* waitForPlain(first, 'Explain this repo?', 'the optional first thread is offered')
@@ -135,8 +135,8 @@ describe('mao setup on a terminal: the interactive wizard', () => {
         yield* waitForPlain(first, 'for the whole list', 'the run ended with its one next step')
         const ended = plain(yield* first.text())
         assert.include(ended, 'setup is not complete: 1 required step left', 'the skipped step is still owed')
-        assert.include(ended, 'Do the next one: mao setup --unskip harness/approvals.', 'the skipped step is named at the end')
-        assert.include(ended, "the step's own action is `mao config set approvals.mode ask`", 'and the command that settles it')
+        assert.include(ended, 'Do the next one: notre setup --unskip harness/approvals.', 'the skipped step is named at the end')
+        assert.include(ended, "the step's own action is `notre config set approvals.mode ask`", 'and the command that settles it')
         assert.isTrue(Option.isSome(yield* first.exitWithin('60 seconds')), 'the run ended')
 
         // A second run lists what it will not ask again — done and skipped — and resumes at the first step still todo.

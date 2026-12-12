@@ -215,7 +215,7 @@ describe('web bundle budget', () => {
     buildTimeout,
   )
   it.effect(
-    'the production build carries no swap-time model carry: only the mao serve --hot build has it',
+    'the production build carries no swap-time model carry: only the notre serve --hot build has it',
     () =>
       Effect.gen(function* () {
         const files = yield* productionBuild

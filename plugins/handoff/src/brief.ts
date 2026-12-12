@@ -156,7 +156,7 @@ const build = (input: BriefInput): HandoffBrief => {
     `# Handoff: ${title}`,
     '',
     `Handed off by ${by} from ${clipToBytes(refText(input.from), refBytes)} to ${clipToBytes(refText(input.to), refBytes)}. Source thread \`${id}\`: ${messages.length} message(s) through seq ${throughSeq}.`,
-    `The full history stays there: read it with \`messages.list { thread: "${id}" }\` (\`mao threads messages ${id}\`).`,
+    `The full history stays there: read it with \`messages.list { thread: "${id}" }\` (\`notre threads messages ${id}\`).`,
   ]
   const noteTitle = `Note from ${by}`
   const tail = [

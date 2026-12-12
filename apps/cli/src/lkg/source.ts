@@ -16,7 +16,7 @@ const checkoutAbove = (start: string): Effect.Effect<Option.Option<string>, unkn
 
 /**
  * The checkout to build from: `--source`, else the one this module runs from (sources), else the working directory's.
- * A bundled `mao` lives outside any checkout, so it finds one through the working directory only.
+ * A bundled `notre` lives outside any checkout, so it finds one through the working directory only.
  */
 const findCheckout = (explicit: Option.Option<string>) =>
   Effect.gen(function* () {

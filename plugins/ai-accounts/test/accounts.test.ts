@@ -167,7 +167,7 @@ describe('enable, disable, remove', () => {
       const refused = yield* Effect.flip(kernel.invoke(accountsEnable, { account: 'ds', verify: true }).pipe(withEnv({})))
       assert(refused._tag === 'InvalidAccount')
       assert.match(refused.message, /ds is not signed in: .*VERIFY_KEY is not set/)
-      assert.include(refused.hint, 'mao accounts login --account ds')
+      assert.include(refused.hint, 'notre accounts login --account ds')
       assert.isFalse((yield* kernel.invoke(accountsList, {}))[0]?.account.enabled)
       const enabled = yield* kernel.invoke(accountsEnable, { account: 'ds', verify: true }).pipe(withEnv({ VERIFY_KEY: sentinel }))
       assert.isTrue(enabled.enabled)
@@ -334,7 +334,7 @@ describe('accounts.select', () => {
       const signedOut = yield* Effect.flip(kernel.invoke(accountsSelect, { kind: 'api', provider: 'deepseek' }).pipe(withEnv({})))
       assert(signedOut._tag === 'NoAccountAvailable')
       assert.match(signedOut.skipped.find(entry => entry.account === added.id)?.reason ?? '', /signed out/)
-      // The person exported the key in their shell: the next turn finds it, with no `mao accounts status` in between.
+      // The person exported the key in their shell: the next turn finds it, with no `notre accounts status` in between.
       const selected = yield* kernel.invoke(accountsSelect, { kind: 'api', provider: 'deepseek' }).pipe(withEnv({ DEEPSEEK_KEY: sentinel }))
       assert.strictEqual(selected.account.id, added.id)
     }),
@@ -907,7 +907,7 @@ describe('a quota probe that cannot start', () => {
 describe('the accounts an active profile declares', () => {
   /**
    * `~/.notrecode/profiles/alex.json` declares the accounts a person expects (`{provider: 'claude', name: 'claude-work'}`).
-   * They were documentation only: nothing read the block into the store, so `mao accounts list` answered "no accounts"
+   * They were documentation only: nothing read the block into the store, so `notre accounts list` answered "no accounts"
    * and no route ever used the ids the profile names.
    */
   const declarations = [
@@ -926,7 +926,7 @@ describe('the accounts an active profile declares', () => {
       const home = path.dirname(where.profilesRoot)
       yield* fs.makeDirectory(path.join(home, '.claude'), { recursive: true })
       const { kernel } = yield* accountsKernel({ profile: declarations }).pipe(withEnv({ HOME: home }))
-      // The first read is the first use: no explicit declare, the way `mao accounts list` and doctor find them.
+      // The first read is the first use: no explicit declare, the way `notre accounts list` and doctor find them.
       const listed = yield* kernel.invoke(accountsList, {})
       assert.deepStrictEqual(
         listed.map(view => view.account.id),
@@ -949,7 +949,7 @@ describe('the accounts an active profile declares', () => {
         declared.manual.map(each => each.account),
         ['opencode-go-alex', 'mystery'],
       )
-      assert.match(declared.manual[0]?.command ?? '', /mao accounts add --id opencode-go-alex --kind api --provider <models provider>/)
+      assert.match(declared.manual[0]?.command ?? '', /notre accounts add --id opencode-go-alex --kind api --provider <models provider>/)
       assert.match(declared.manual[0]?.reason ?? '', /models provider/)
       assert.match(declared.manual[1]?.reason ?? '', /not one of claude, codex, opencode, copilot, vibe, api/)
       // A second call creates nothing: every declaration is already an entry.
@@ -960,7 +960,7 @@ describe('the accounts an active profile declares', () => {
 
 describe('a probe of an official CLI that never answers', () => {
   /**
-   * Measured by the user (2026-11-26): right after `codex login` created the account's profile, `mao accounts status
+   * Measured by the user (2026-11-26): right after `codex login` created the account's profile, `notre accounts status
    * codex-alex2` hung past a 120 s timeout. A read of a CLI may not hold a command: it is bounded, and what it could not
    * learn is `unknown` with what to run by hand. `it.live`: the bound is a real-clock one (the effect tests above run on
    * the test clock, where a timeout cannot elapse).

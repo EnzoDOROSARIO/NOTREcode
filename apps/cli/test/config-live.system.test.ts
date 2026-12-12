@@ -9,10 +9,10 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { recordOutput, runCliIn } from './harness.ts'
 
 /**
- * Proof for live configuration: a running `mao serve` (its own process) applies what a separate one-shot
- * `mao config set` writes, without a restart, and says which settings wait for one.
+ * Proof for live configuration: a running `notre serve` (its own process) applies what a separate one-shot
+ * `notre config set` writes, without a restart, and says which settings wait for one.
  */
-describe('mao config against a running mao serve', () => {
+describe('notre config against a running notre serve', () => {
   it.live(
     'a set applies to the running server live: approvals, a built-in switch, a thread value; a restart-only key is reported',
     () =>
@@ -45,10 +45,10 @@ describe('mao config against a running mao serve', () => {
         const client = yield* connect(yield* Deferred.await(wsUrl), { token: 'token' })
         const transcript: Array<string> = []
         const note = (text: string) => transcript.push(`# ${text}`)
-        const mao = (args: ReadonlyArray<string>) =>
+        const notre = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
             const result = yield* runCliIn({ home, project: home, args })
-            transcript.push(`$ mao ${args.join(' ')}\n${result.output.trimEnd()}`)
+            transcript.push(`$ notre ${args.join(' ')}\n${result.output.trimEnd()}`)
             assert.isTrue(result.success, result.output)
             return result
           })
@@ -65,25 +65,25 @@ describe('mao config against a running mao serve', () => {
           `server: approvals=${info.approvals} builtins=[${info.plugins.builtin.join(',')}] pendingRestart=[${info.pendingRestart.map(each => each.key).join(',')}]`
 
         const before = yield* client.invoke(runtimeInfo, {})
-        note(`mao serve is running (pid ${child.pid}); every check below asks that same process over its WebSocket.`)
+        note(`notre serve is running (pid ${child.pid}); every check below asks that same process over its WebSocket.`)
         transcript.push(show(before))
         assert.strictEqual(before.approvals, 'ask')
         assert.include(before.plugins.builtin, 'inbox')
 
         let generation = (yield* generationNow).id
-        yield* mao(['config', 'set', 'approvals.mode', 'auto-edit'])
+        yield* notre(['config', 'set', 'approvals.mode', 'auto-edit'])
         generation = (yield* nextGeneration(generation)).id
         const approvals = yield* client.invoke(runtimeInfo, {})
         transcript.push(`${show(approvals)}  (generation ${generation}, no restart)`)
         assert.strictEqual(approvals.approvals, 'auto-edit')
 
-        yield* mao(['config', 'set', 'inbox.enabled', 'false'])
+        yield* notre(['config', 'set', 'inbox.enabled', 'false'])
         generation = (yield* nextGeneration(generation)).id
         const disabled = yield* client.invoke(runtimeInfo, {})
         transcript.push(`${show(disabled)}  (generation ${generation})`)
         assert.notInclude(disabled.plugins.builtin, 'inbox')
 
-        yield* mao(['config', 'set', 'sqlite', 'elsewhere.sqlite'])
+        yield* notre(['config', 'set', 'sqlite', 'elsewhere.sqlite'])
         generation = (yield* nextGeneration(generation)).id
         const pending = yield* client.invoke(runtimeInfo, {})
         transcript.push(`${show(pending)}\n  ${pending.pendingRestart.map(each => `${each.key}: ${each.reason}. ${each.hint}`).join('\n  ')}`)
@@ -95,7 +95,7 @@ describe('mao config against a running mao serve', () => {
 
         const thread = yield* client.invoke(threadsCreate, { title: 'yolo' })
         const other = yield* client.invoke(threadsCreate, { title: 'careful' })
-        yield* mao(['config', 'set', 'approvals.mode', 'full-access', '--thread', thread.id])
+        yield* notre(['config', 'set', 'approvals.mode', 'full-access', '--thread', thread.id])
         const own = yield* client.invoke(configResolve, { key: 'approvals.mode', threadId: thread.id })
         const elsewhere = yield* client.invoke(configResolve, { key: 'approvals.mode', threadId: other.id })
         transcript.push(
@@ -107,7 +107,7 @@ describe('mao config against a running mao serve', () => {
 
         yield* recordOutput({
           name: 'config-live',
-          command: 'mao serve --port 0 (running) while another shell runs mao config set …',
+          command: 'notre serve --port 0 (running) while another shell runs notre config set …',
           text: transcript.join('\n'),
           replace: [
             [home, '<home>'],
@@ -160,7 +160,7 @@ describe('mao config against a running mao serve', () => {
         )
         const client = yield* connect(yield* Deferred.await(wsUrl), { token: 'token' })
         const generationNow = Effect.map(Stream.runHead(client.generations), Option.getOrThrow)
-        const transcript: Array<string> = ['# mao serve boots with ~/.notrecode/profiles/live.json: no backlog.']
+        const transcript: Array<string> = ['# notre serve boots with ~/.notrecode/profiles/live.json: no backlog.']
         const before = yield* client.invoke(runtimeInfo, {})
         const baseline = (yield* generationNow).id
         transcript.push(`server: builtins=[${before.plugins.builtin.join(',')}] (generation ${baseline})`)
@@ -181,7 +181,7 @@ describe('mao config against a running mao serve', () => {
 
         yield* recordOutput({
           name: 'profile-live',
-          command: 'mao serve --port 0 (running) while a profile file is edited by hand',
+          command: 'notre serve --port 0 (running) while a profile file is edited by hand',
           text: transcript.join('\n'),
           replace: [
             [home, '<home>'],
@@ -194,7 +194,7 @@ describe('mao config against a running mao serve', () => {
   )
 
   it.live(
-    'mao profile use switches the running server live, and a thread open on it keeps its messages',
+    'notre profile use switches the running server live, and a thread open on it keeps its messages',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -227,7 +227,7 @@ describe('mao config against a running mao serve', () => {
         )
         const client = yield* connect(yield* Deferred.await(wsUrl), { token: 'token' })
         const generationNow = Effect.map(Stream.runHead(client.generations), Option.getOrThrow)
-        const transcript: Array<string> = ['# mao serve boots on the defaults; a thread is opened and written to first.']
+        const transcript: Array<string> = ['# notre serve boots on the defaults; a thread is opened and written to first.']
         const before = yield* client.invoke(runtimeInfo, {})
         const baseline = (yield* generationNow).id
         transcript.push(`server: builtins=[${before.plugins.builtin.join(',')}] (generation ${baseline}, pid ${child.pid})`)
@@ -238,10 +238,10 @@ describe('mao config against a running mao serve', () => {
         yield* client.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'keep me' }] })
         const written = yield* client.invoke(messagesList, { thread: thread.id })
 
-        // The switch is another process writing profile.default, exactly as `mao profile use alex` does.
+        // The switch is another process writing profile.default, exactly as `notre profile use alex` does.
         const used = yield* runCliIn({ home, project: home, args: ['profile', 'use', 'alex'] })
         assert.isTrue(used.success, used.output)
-        transcript.push(`$ mao profile use alex\n${used.stdout.trimEnd()}`)
+        transcript.push(`$ notre profile use alex\n${used.stdout.trimEnd()}`)
         assert.include(used.stdout, 'profile.default = alex')
 
         const applied = yield* client.generations.pipe(
@@ -269,11 +269,11 @@ describe('mao config against a running mao serve', () => {
         const listed = yield* runCliIn({ home, project: home, args: ['profile', 'list'] })
         assert.isTrue(listed.success, listed.output)
         assert.include(listed.stdout, 'active: alex (installation, home)')
-        transcript.push(`$ mao profile list\n${listed.stdout.split('\n').slice(0, 2).join('\n')}`)
+        transcript.push(`$ notre profile list\n${listed.stdout.split('\n').slice(0, 2).join('\n')}`)
 
         yield* recordOutput({
           name: 'profile-switch-live',
-          command: 'mao serve --port 0 (running, a thread open) while another shell runs mao profile use alex',
+          command: 'notre serve --port 0 (running, a thread open) while another shell runs notre profile use alex',
           text: transcript.join('\n'),
           replace: [
             [home, '<home>'],

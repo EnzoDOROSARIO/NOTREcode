@@ -45,7 +45,7 @@ describe('drop › channel targets', () => {
       const kernel = yield* dropKernel()
       const failure = yield* refusalOf(send(kernel, root, { target, payload: { kind: 'text', text: 'hello' } }))
       assert.strictEqual(failure.reason, 'invalid')
-      assert.include(failure.hint, 'mao plugins list')
+      assert.include(failure.hint, 'notre plugins list')
       assert.lengthOf(yield* rowsIn('drops'), 0)
     }).pipe(Effect.provide(dropServices())),
   )

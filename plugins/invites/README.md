@@ -44,7 +44,7 @@ A loopback or other plain-HTTP origin is refused: it would only open on this mac
 
 `invites.create`, `invites.list` and `invites.revoke` need `manage` on the thread. With **no organization** membership is
 not enforced, so the manage right would allow everyone: there only the installation owner may invite. A guest never
-invites. With `members` not loaded the call fails `members-off` and points at `mao plugins enable members` **before**
+invites. With `members` not loaded the call fails `members-off` and points at `notre plugins enable members` **before**
 sharing anything or minting a credential.
 
 `invites.audit` is `@admin` (it is the read that names who acted), with the same owner-or-manage decision. Every
@@ -64,7 +64,7 @@ wrap subscriptions.
 
 ## Operations
 
-Every operation is exposed through `exposeTools`: one declaration gives the agent tool, the MCP tool, `mao invites …` and
+Every operation is exposed through `exposeTools`: one declaration gives the agent tool, the MCP tool, `notre invites …` and
 the palette action.
 
 | Operation                                                                                | Kind                  | What it does                                                                                                                                |
@@ -89,4 +89,4 @@ the palette action.
 `plugins/invites/test/invites.test.ts` drives real threads, members, participants and web-app plugins on a real SQLite
 file: a created link redeemed into a guest that reaches only its thread, the roles' refusals, every denial, a revoke that
 removes access before it ends sessions, and the bounded audit trail. `apps/cli/artifacts/invites-session.txt` records
-`mao invites create`, `list`, `revoke` and `audit` on a scratch installation (refresh it with `NOTRECODE_SCREENSHOTS=1`).
+`notre invites create`, `list`, `revoke` and `audit` on a scratch installation (refresh it with `NOTRECODE_SCREENSHOTS=1`).

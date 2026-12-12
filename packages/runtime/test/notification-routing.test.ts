@@ -19,7 +19,7 @@ const request = (audience: RouteRequest['audience']): RouteRequest => ({
   subject: { kind: 'thread', id: 't1' },
 })
 
-/** The local participant: what every `mao` process calls itself, and the installation owner membership reports. */
+/** The local participant: what every `notre` process calls itself, and the installation owner membership reports. */
 const asLocal = withInvocation(human('local', { correlationId: 'notify-routing' }))
 
 const fixtureKind = NotificationKinds.define({
@@ -141,11 +141,11 @@ describe('the notification router is composed like any other built-in', () => {
         profile: { project: dirs.project, pluginLoad: 'off', onlyBuiltins: ['threads', 'runs', 'notification-routing', 'members'] },
         use: Effect.gen(function* () {
           const kernel = yield* KernelService
-          const routed = yield* kernel.invoke(notifyRoute, request({ _tag: 'Team', team: 'mao://did:key:x/team/1' })).pipe(asLocal)
+          const routed = yield* kernel.invoke(notifyRoute, request({ _tag: 'Team', team: 'notre://did:key:x/team/1' })).pipe(asLocal)
           assert.strictEqual(routed._tag, 'Unsupported')
           if (routed._tag !== 'Unsupported') return
           assert.strictEqual(routed.audience, 'Team')
-          assert.include(routed.hint, 'mao plugins enable team', 'the runtime names the plugin that decides a Team audience')
+          assert.include(routed.hint, 'notre plugins enable team', 'the runtime names the plugin that decides a Team audience')
           assert.isTrue((yield* Effect.option(kernel.operation('team.list')))._tag === 'None', 'the team plugin is off by default')
         }),
       })

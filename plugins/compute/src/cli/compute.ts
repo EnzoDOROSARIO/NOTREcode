@@ -6,15 +6,15 @@ import { computeRender } from '../exposures.ts'
 
 /**
  * What a read says when nothing on this installation hosts a coordinator: the subject an empty result would print, and
- * one command to change that. The adapter switches it does not name are in `mao help compute`, so the hint stays inside
+ * one command to change that. The adapter switches it does not name are in `notre help compute`, so the hint stays inside
  * the 80 cells a terminal has.
  */
-const disabled = () => failure('no compute on this installation', '`mao config set fleet.enabled true` — then `mao serve` hosts the coordinator.')
+const disabled = () => failure('no compute on this installation', '`notre config set fleet.enabled true` — then `notre serve` hosts the coordinator.')
 
 /**
  * A disabled plugin explains how to enable it instead of answering "unknown operation": compute rides on the fleet
  * coordinator the running server hosts, so the server that has it off decides. A missing address or token raises its own
- * failure first, and that one names `mao serve` too. A `--server` name nothing is paired under is the exception: that
+ * failure first, and that one names `notre serve` too. A `--server` name nothing is paired under is the exception: that
  * failure names the flag to fix, and relabelling it as a plugin switch is a dead end.
  */
 const onCompute = <A>(call: Effect.Effect<A, CliFailure>): Effect.Effect<A, CliFailure> =>
@@ -89,12 +89,12 @@ const release = (options: { readonly machineId: string; readonly confirm: boolea
     : Effect.fail(
         failure(
           `releasing ${options.machineId} destroys the machine and its worker directory`,
-          `Run \`mao compute release ${options.machineId} --confirm\`; its record and cost stay in \`mao compute list\`.`,
+          `Run \`notre compute release ${options.machineId} --confirm\`; its record and cost stay in \`notre compute list\`.`,
         ),
       )
 
 const toggle = (description: string) => Schema.optionalKey(Schema.Boolean.annotate({ description }))
-const machineId = Schema.String.annotate({ description: 'Machine id (`mao compute list`).' })
+const machineId = Schema.String.annotate({ description: 'Machine id (`notre compute list`).' })
 
 /** Comma lists are what the flag has always taken: `--labels gpu,region=eu` is two entries. */
 const commaList = (text: string) =>
@@ -134,7 +134,7 @@ export const computeProvidersCommand = defineCliCommand({
 export const computeProvisionCommand = defineCliCommand({
   args: Schema.Struct({}),
   flags: Schema.Struct({
-    provider: Schema.String.annotate({ description: 'A provider from `mao compute providers` (local, ssh, docker, …).' }),
+    provider: Schema.String.annotate({ description: 'A provider from `notre compute providers` (local, ssh, docker, …).' }),
     id: Schema.optionalKey(Schema.String.annotate({ description: 'Machine id and idempotency key (default: generated).' })),
     cpu: Schema.optionalKey(Schema.Int.annotate({ description: 'vCPUs (the local adapter: worker slots).' })),
     memoryMb: Schema.optionalKey(Schema.Int.annotate({ description: 'Memory in MiB.' })),

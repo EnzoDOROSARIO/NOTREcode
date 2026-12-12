@@ -2,9 +2,9 @@
 readme: plugins/tunnel/README.md
 ---
 
-A public https URL for this `mao serve`, so someone outside your network can open an invitation link. It starts only when
-a person asks (`mao tunnel start --remote`, or Make reachable in the Share menu), belongs to whoever started it, and stops
-with `tunnel.stop` or when `mao serve` stops. Tailscale Funnel first, in the foreground so nothing outlives the server;
+A public https URL for this `notre serve`, so someone outside your network can open an invitation link. It starts only when
+a person asks (`notre tunnel start --remote`, or Make reachable in the Share menu), belongs to whoever started it, and stops
+with `tunnel.stop` or when `notre serve` stops. Tailscale Funnel first, in the foreground so nothing outlives the server;
 a cloudflared quick tunnel otherwise. Everyone arriving through it signs in or holds an invitation: the server treats a
 tunnelled request as remote, never as the owner's page.
 

@@ -68,7 +68,7 @@ const processes = {
     matched: 5,
     processes: [
       row(900, 'claude', 58.3, 0.5 * gib, { kind: 'harness', label: 'claude', thread: null }),
-      row(812, 'mao serve :7340', 12.4, 0.4 * gib, { kind: 'server', label: 'maocode server', thread: null }),
+      row(812, 'notre serve :7340', 12.4, 0.4 * gib, { kind: 'server', label: 'maocode server', thread: null }),
       row(950, 'node', 8.2, 0.3 * gib, { kind: 'test', label: 'vitest', thread: null }),
       row(501, 'zed', 4.2, 0.8 * gib, null),
       row(702, 'node', 3.1, 0.2 * gib, { kind: 'supervised', label: 'web-dev', thread: 'th_web' }),

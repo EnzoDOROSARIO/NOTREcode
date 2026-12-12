@@ -28,7 +28,7 @@ const isBrokenPipe = (error: PlatformError.PlatformError) =>
 
 /**
  * The real stdout sink. One sink for the process: `endOnDone` stays false, so a write never closes stdout. A reader that
- * went away (`mao backlog list | head -3`) ends the command like Ctrl-C does, quietly; any other write failure is a defect.
+ * went away (`notre backlog list | head -3`) ends the command like Ctrl-C does, quietly; any other write failure is a defect.
  */
 export const stdioOutput: Layer.Layer<Output, never, Stdio.Stdio> = Layer.effect(
   Output,

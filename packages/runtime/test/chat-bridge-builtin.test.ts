@@ -11,9 +11,9 @@ const session = <A, E>(options: { readonly home: string; readonly profile: Profi
   options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home })))))
 
 /**
- * `mao secrets set DISCORD_BOT_TOKEN` stores the token in a secret store, which a plugin can read only through the
+ * `notre secrets set DISCORD_BOT_TOKEN` stores the token in a secret store, which a plugin can read only through the
  * kernel. The chat bridge resolved it while its own generation was being set up, before any kernel answered, so a cold
- * `mao serve` reported the stored token as not set and never listened, while a hot reload of the same config worked.
+ * `notre serve` reported the stored token as not set and never listened, while a hot reload of the same config worked.
  */
 describe('the chat bridge built-in', () => {
   it.live('reads a bot token kept in a secret store on a cold boot', () =>

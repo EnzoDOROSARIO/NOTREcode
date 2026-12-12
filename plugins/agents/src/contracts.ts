@@ -15,7 +15,7 @@ export { agentGlyphNames, AgentTemplate }
 
 /** A mentionable handle: lowercase, starting with a letter, at most 32 characters (DSH's rule). */
 const AgentHandle = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/)).annotate({
-  description: 'The agent’s @handle without the @: lowercase letters, digits and dashes (`mao agents list` names them).',
+  description: 'The agent’s @handle without the @: lowercase letters, digits and dashes (`notre agents list` names them).',
 })
 
 /** The loop's own agent, always present; it may be edited and switched off, never removed. */
@@ -36,7 +36,7 @@ export const agentLimits = {
 
 /**
  * Everything a person or an agent decides about an agent; usage (threads, events) is the directory's own record. Only
- * `handle` is required: a field left out keeps its saved value (a new agent: its default), so `mao agents save
+ * `handle` is required: a field left out keeps its saved value (a new agent: its default), so `notre agents save
  * --agent.handle reviewer --agent.reasoning-effort high` changes the effort alone. `null`, `''` and `enabled: true` are
  * the defaults and clear a saved value.
  */
@@ -63,14 +63,14 @@ export const AgentDraft = Schema.Struct({
   /** A model id (`provider/model`); `null` follows the loop's default model. */
   model: Schema.optionalKey(
     Schema.NullOr(Schema.NonEmptyString).annotate({
-      description: 'The model it runs on (`provider/model`, `mao models list`); null uses the installation default.',
+      description: 'The model it runs on (`provider/model`, `notre models list`); null uses the installation default.',
     }),
   ),
-  /** Who pays for `model` (`mao accounts list`): an id, or several as `{ ids, order, rest }`; `null` is any account. */
+  /** Who pays for `model` (`notre accounts list`): an id, or several as `{ ids, order, rest }`; `null` is any account. */
   account: Schema.optionalKey(
     Schema.NullOr(AccountChoice).annotate({
       description:
-        'Who pays for its model (`mao accounts list`): an account id; or several as JSON {"ids":[…],"order":"listed"|"best","rest":"stop"|"any"}; null lets any usable account pay, best first.',
+        'Who pays for its model (`notre accounts list`): an account id; or several as JSON {"ids":[…],"order":"listed"|"best","rest":"stop"|"any"}; null lets any usable account pay, best first.',
     }),
   ),
   /** The routes its turns move to, in order, when its model fails in a retryable way; `[]` clears them. */
@@ -86,7 +86,7 @@ export const AgentDraft = Schema.Struct({
   ),
   /** An agent preset id (`agentPresets.list`); `null` runs the host default. */
   preset: Schema.optionalKey(
-    Schema.NullOr(Schema.NonEmptyString).annotate({ description: 'The tool preset it runs with (`mao presets list`); null uses the host default.' }),
+    Schema.NullOr(Schema.NonEmptyString).annotate({ description: 'The tool preset it runs with (`notre presets list`); null uses the host default.' }),
   ),
   /** The external runtime that runs its turns; `null` returns it to the native loop. */
   harness: Schema.optionalKey(
@@ -166,7 +166,7 @@ export const agentsSave = defineOperation({
     from: Schema.optionalKey(
       Schema.NonEmptyString.annotate({
         description:
-          'A template id (`mao agents templates`): fills every field the draft leaves out, and sets the model and fallbacks from the template routes this install can call.',
+          'A template id (`notre agents templates`): fills every field the draft leaves out, and sets the model and fallbacks from the template routes this install can call.',
       }),
     ),
   }),

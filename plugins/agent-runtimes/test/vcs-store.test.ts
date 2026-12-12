@@ -27,7 +27,7 @@ const secondaryWorkspace = (base: string, checkout: string) =>
   })
 
 /**
- * Owner r119: `mao chat --agent codex --yes --permission-mode full-access` in a jj workspace whose store lives outside the
+ * Owner r119: `notre chat --agent codex --yes --permission-mode full-access` in a jj workspace whose store lives outside the
  * checkout could not commit: Codex's sandbox refused the store's lock and asked to escalate, which a headless turn cannot
  * answer. The argv builder and the store resolver are tested apart; here the process is the proof that they are wired.
  */
@@ -36,7 +36,7 @@ describe('the version-control store a workspace keeps outside its checkout', () 
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const base = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-vcs-store-' })
+      const base = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-vcs-store-' })
       const main = path.join(base, 'main')
       yield* fs.makeDirectory(path.join(main, '.jj', 'repo'), { recursive: true })
       const secondary = path.join(base, 'thread')
@@ -53,7 +53,7 @@ describe('the version-control store a workspace keeps outside its checkout', () 
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const base = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-vcs-git-' })
+      const base = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-vcs-git-' })
       const gitDir = path.join(base, 'main', '.git', 'worktrees', 'thread')
       yield* fs.makeDirectory(gitDir, { recursive: true })
       const worktree = path.join(base, 'thread')

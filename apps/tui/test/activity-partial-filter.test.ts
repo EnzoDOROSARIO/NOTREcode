@@ -69,7 +69,7 @@ const fixture = (seeds: Ref.Ref<ReadonlyArray<Seed>>) =>
         contribute(activityScan).impl({
           name: `${build}-fixture`,
           match: { keys: [build] },
-          run: () => Effect.fail(new ActivityFailure({ message: buildReason, hint: 'Run `mao doctor`.' })),
+          run: () => Effect.fail(new ActivityFailure({ message: buildReason, hint: 'Run `notre doctor`.' })),
         }),
       ),
     ]),

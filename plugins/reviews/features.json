@@ -4,7 +4,7 @@
     {
       "id": "review-gates",
       "title": "A finished run waits for review instead of completing",
-      "summary": "With `reviews.mode` set, an agent run ends in review instead of completed and shows its diff, files, commands and tests; a forged wake or the agent itself cannot release it. `off` leaves every run as before, a thread setting wins over agent, project, trigger and delegated rules, and `reviews.mode` reports which rule applies. Run `mao review list` and `mao review show <review>`.",
+      "summary": "With `reviews.mode` set, an agent run ends in review instead of completed and shows its diff, files, commands and tests; a forged wake or the agent itself cannot release it. `off` leaves every run as before, a thread setting wins over agent, project, trigger and delegated rules, and `reviews.mode` reports which rule applies. Run `notre review list` and `notre review show <review>`.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["reviews.open", "reviews.get", "reviews.list", "reviews.submit", "reviews.decision", "reviews.mode"],
       "settings": ["reviews.mode", "reviews.agents", "reviews.projects", "reviews.triggers", "reviews.delegated"],
@@ -106,7 +106,7 @@
     {
       "id": "thread-diff",
       "title": "Review a thread's whole change set in one diff",
-      "summary": "reviews.threadDiff reads the thread workspace's jj range against the base it branched from and groups it by file with hunks, added and removed lines, renames and binary markers, the totals; a thread with no workspace says so instead of reporting an empty change. A line comment on that change set (the Review panel's line input) is an annotation draft on the file's line (annotations.add with path, startLine and side), which rides the next message a person sends to the thread as a quote of that line. reviews.markViewed marks files viewed at the version the diff showed (each file's fingerprint); a file changed again reads as not viewed. `mao threads changes <thread>` prints the grouped list.",
+      "summary": "reviews.threadDiff reads the thread workspace's jj range against the base it branched from and groups it by file with hunks, added and removed lines, renames and binary markers, the totals; a thread with no workspace says so instead of reporting an empty change. A line comment on that change set (the Review panel's line input) is an annotation draft on the file's line (annotations.add with path, startLine and side), which rides the next message a person sends to the thread as a quote of that line. reviews.markViewed marks files viewed at the version the diff showed (each file's fingerprint); a file changed again reads as not viewed. `notre threads changes <thread>` prints the grouped list.",
       "surfaces": ["web", "cli", "tui", "agent"],
       "evidence": {
         "web": {

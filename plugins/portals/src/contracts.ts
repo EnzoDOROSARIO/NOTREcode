@@ -188,7 +188,7 @@ export const portalsTicket = defineOperation({
   id: 'portals.ticket',
   kind: 'mutation',
   description:
-    'Mint a single-use gateway ticket for one portal (valid 60 seconds) and return the `/__mao_portal/enter?t=…` URL a browser opens. Runs only when a viewer asked to open the portal in a browser.',
+    'Mint a single-use gateway ticket for one portal (valid 60 seconds) and return the `/__notre_portal/enter?t=…` URL a browser opens. Runs only when a viewer asked to open the portal in a browser.',
   input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1)) }),
   output: Schema.Struct({ url: Schema.String }),
   error: PortalsError,
@@ -197,7 +197,7 @@ export const portalsTicket = defineOperation({
 export const portalsLink = defineOperation({
   id: 'portals.link',
   kind: 'query',
-  description: 'The `mao-portal:<id>` link another installation attaches to. Read-only.',
+  description: 'The `notre-portal:<id>` link another installation attaches to. Read-only.',
   input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1)) }),
   output: Schema.Struct({ link: Schema.String }),
   error: PortalsError,
@@ -242,7 +242,7 @@ export const portalsConnect = defineOperation({
   error: PortalsError,
 })
 
-/** What `mao portals attach` prints once its loopback listener serves the portal, and keeps printing never: the stream lasts as long as the listener. */
+/** What `notre portals attach` prints once its loopback listener serves the portal, and keeps printing never: the stream lasts as long as the listener. */
 export const PortalAttachEvent = Schema.Struct({
   /** The distinct origin a browser opens: `http://<id>.portal.localhost:<port>`. */
   url: Schema.String,
@@ -255,9 +255,9 @@ export const portalsAttach = defineOperation({
   id: 'portals.attach',
   kind: 'stream',
   description:
-    'Serve one portal on this machine over the owner installation’s relay channel, at `http://<id>.portal.localhost:<port>` (and the loopback form it prints), until interrupted. Needs a `mao-portal:` link from the owner (`mao portals link <id>`) and a pairing with the owner installation. Runs only when the user asked.',
+    'Serve one portal on this machine over the owner installation’s relay channel, at `http://<id>.portal.localhost:<port>` (and the loopback form it prints), until interrupted. Needs a `notre-portal:` link from the owner (`notre portals link <id>`) and a pairing with the owner installation. Runs only when the user asked.',
   input: Schema.Struct({
-    /** The `mao-portal:…` link the owner installation printed. */
+    /** The `notre-portal:…` link the owner installation printed. */
     link: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4_096)),
     /** The loopback port to listen on; 0 (a free port) by default. */
     port: Schema.optionalKey(Port),

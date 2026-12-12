@@ -18,7 +18,7 @@ export interface PageDeclarations {
 /**
  * `served`: the server's own build connects to its own origin. `relay`: `?relay=1`, or a page that declares no
  * transport at all and falls back to the pairing link this browser kept. `transport`: the address the page was given,
- * which wins over the relay: a served app with injected meta tags (a capture against a remote `mao serve`, a page behind
+ * which wins over the relay: a served app with injected meta tags (a capture against a remote `notre serve`, a page behind
  * a proxy) is a transport page whatever its build, and it carries no pairing of its own.
  */
 /**

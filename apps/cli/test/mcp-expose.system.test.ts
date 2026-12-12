@@ -16,7 +16,7 @@ import { scratch } from './harness.ts'
 const root = new URL('../../../', import.meta.url)
 
 /** The one line a pattern matching no loaded tool prints, exactly as a person reads it. */
-const warning = (pattern: string) => `warning: --expose ${pattern} matches no loaded tool; use mao ops list to check the id.`
+const warning = (pattern: string) => `warning: --expose ${pattern} matches no loaded tool; use notre ops list to check the id.`
 
 const Message = Schema.fromJsonString(
   Schema.Struct({
@@ -33,7 +33,7 @@ const ListAnswer = Schema.fromJsonString(Schema.Struct({ result: ToolList }))
 
 const nonEmptyLines = (text: string) => text.split('\n').filter(line => line.trim() !== '')
 
-describe('mao mcp serve --expose', () => {
+describe('notre mcp serve --expose', () => {
   it.live(
     'a pattern matching no loaded tool warns once on stderr; stdout stays JSON-RPC only',
     () =>

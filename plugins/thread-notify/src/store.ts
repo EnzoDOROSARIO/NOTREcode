@@ -51,7 +51,7 @@ const recordOf = (row: typeof WatchRow.Type, watching: boolean): WatchRecord => 
 })
 
 const failure = (what: string) => (cause: unknown) =>
-  new ThreadNotifyStorageFailed({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database (`mao doctor`), then retry.' })
+  new ThreadNotifyStorageFailed({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database (`notre doctor`), then retry.' })
 
 export interface WatchStore {
   /** Every recorded edge, for the cycle check and for tests. */

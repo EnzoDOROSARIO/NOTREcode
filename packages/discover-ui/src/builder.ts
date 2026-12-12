@@ -43,7 +43,7 @@ const invalidValue = (setting: CatalogSetting, value: JsonValue): string | undef
     return undefined
   }
   if (control._tag === 'Text') return typeof value === 'string' ? undefined : 'expects text'
-  return 'edit this one with mao config set'
+  return 'edit this one with notre config set'
 }
 
 /**
@@ -65,7 +65,7 @@ const changes = (catalog: CatalogData, state: BuilderState): ReadonlyArray<Chang
 
 const settingOf = (catalog: CatalogData, key: string) => catalog.plugins.flatMap(plugin => plugin.settings).find(setting => setting.key === key)
 
-/** `mao config export`'s document (format `maocode.config`, version 1) for these changes, every value at installation scope. */
+/** `notre config export`'s document (format `maocode.config`, version 1) for these changes, every value at installation scope. */
 const exportDocument = (options: { readonly catalog: CatalogData; readonly state: BuilderState; readonly exportedAt: string }) => {
   const list = changes(options.catalog, options.state)
   return {
@@ -138,10 +138,10 @@ const base64Url = (bytes: Uint8Array) => {
 }
 
 /**
- * `<prefix><base64url(gzip(json))>`: the encoding `mao config export --share` (`mao1.`) and `mao profiles export`
- * (`maoprofile1.`) print, done in the browser.
+ * `<prefix><base64url(gzip(json))>`: the encoding `notre config export --share` (`notre1.`) and `notre profiles export`
+ * (`notreprofile1.`) print, done in the browser.
  */
-const shareString = async <A>(prefix: 'mao1.' | 'maoprofile1.', document: A) => {
+const shareString = async <A>(prefix: 'notre1.' | 'notreprofile1.', document: A) => {
   const compressed = new Blob([JSON.stringify(document)]).stream().pipeThrough(new CompressionStream('gzip'))
   return `${prefix}${base64Url(new Uint8Array(await new Response(compressed).arrayBuffer()))}`
 }
@@ -167,12 +167,12 @@ const presetState = (catalog: CatalogData, preset: CatalogPreset): BuilderState 
 /** One POSIX shell word: an apostrophe inside a single-quoted string is written `'\''`. */
 const shellQuoted = (text: string) => `'${text.replaceAll("'", "'\\''")}'`
 
-/** One `mao config set` line per change: the manual way to apply the same thing. */
+/** One `notre config set` line per change: the manual way to apply the same thing. */
 const setCommands = (catalog: CatalogData, state: BuilderState) =>
   changes(catalog, state).map(change =>
     change._tag === 'Switch'
-      ? `mao config set ${change.plugin}.enabled ${change.enabled}`
-      : `mao config set ${change.key} ${shellQuoted(JSON.stringify(change.to))}`,
+      ? `notre config set ${change.plugin}.enabled ${change.enabled}`
+      : `notre config set ${change.key} ${shellQuoted(JSON.stringify(change.to))}`,
   )
 
 /**

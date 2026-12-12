@@ -348,7 +348,7 @@ describe('presence leases', () => {
       const kernel = yield* makeKernelWithBus([makePresencePlugin()])
       const error = yield* Effect.flip(kernel.invoke(presenceList, {}))
       assert.strictEqual(error._tag, 'PresenceInputInvalid')
-      assert.include(error._tag === 'PresenceInputInvalid' ? error.hint : '', 'mao presence list')
+      assert.include(error._tag === 'PresenceInputInvalid' ? error.hint : '', 'notre presence list')
     }).pipe(Effect.provide(database)),
   )
 })

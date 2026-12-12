@@ -8,7 +8,7 @@ Web access for agents and people: `web.fetch` turns a URL into readable markdown
 ## Use cases
 
 1. **Read the docs of a library**: an agent fetches the changelog page as markdown instead of guessing the API; the result is flagged `untrusted`.
-2. **Search without a browser**: `mao web search "effect 4 schema union"` from the terminal, same results for the agent.
+2. **Search without a browser**: `notre web search "effect 4 schema union"` from the terminal, same results for the agent.
 3. **Stay safe on odd URLs**: loopback and private addresses are refused (`web.fetch` answers why), so a prompt-injected URL cannot read your local services.
 
 ## Key settings

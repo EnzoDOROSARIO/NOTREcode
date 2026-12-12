@@ -20,9 +20,9 @@ describe('the environment a CLI child spawns with', () => {
         environment: { CLAUDE_CONFIG_DIR: '/profile/claude-work' },
         profile: { CLAUDE_CONFIG_DIR: '/profile/claude-work' },
         terminal: { CLAUDE_CONFIG_DIR: '/ambient/claude', PATH: '/usr/bin' },
-        gateway: { MAO_THREAD_ID: 'thread-1' },
+        gateway: { NOTRE_THREAD_ID: 'thread-1' },
       }),
-      { PATH: '/usr/bin', CLAUDE_CONFIG_DIR: '/profile/claude-work', MAO_THREAD_ID: 'thread-1' },
+      { PATH: '/usr/bin', CLAUDE_CONFIG_DIR: '/profile/claude-work', NOTRE_THREAD_ID: 'thread-1' },
     )
   })
 

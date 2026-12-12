@@ -344,7 +344,7 @@ describe('a turn that asks, under a keeper', () => {
   /**
    * l-q3-stuck: the keeper of a CLI that asked was SIGKILLed while the person had not answered yet. The drive kept its
    * lease and the approval card kept waiting for an answer nothing could read; an approve then left the run `running`
-   * forever, its drive blocked writing to the dead connection, and the `mao chat` holding it ignored SIGTERM.
+   * forever, its drive blocked writing to the dead connection, and the `notre chat` holding it ignored SIGTERM.
    */
   it.live(
     'a keeper killed while its CLI asks withdraws the card and settles the run as delivery uncertain, with the fresh-start command',

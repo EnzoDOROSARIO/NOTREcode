@@ -7,7 +7,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
 /**
- * What `mao trust status` and `mao trust revoke` print: one line naming the state, the project and where the trust comes
+ * What `notre trust status` and `notre trust revoke` print: one line naming the state, the project and where the trust comes
  * from, then what a trusted project would load. A tab is a column that a terminal, a log and a screen reader each read
  * differently, so none is left.
  */
@@ -41,7 +41,7 @@ describe('trust output', () => {
         const untrusted = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['trust', 'status'] })
         assert.match(untrusted.stdout.split('\n')[0] ?? '', /^✗ untrusted {2}\S.*\/project · no grant recorded$/u, untrusted.stdout)
         // The one command that fixes it rides beside the report, on stderr so stdout stays the report.
-        assert.include(untrusted.stderr, 'next: Run `mao trust`')
+        assert.include(untrusted.stderr, 'next: Run `notre trust`')
         assert.include(untrusted.stdout, 'config  ')
         assert.notInclude(untrusted.stdout, '\t')
 

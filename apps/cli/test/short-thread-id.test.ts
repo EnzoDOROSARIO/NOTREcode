@@ -4,7 +4,7 @@ import { Effect } from 'effect'
 import { runCliIn, scratch } from './harness.ts'
 
 /**
- * The REPL prompt shows `mao a5409c7d ›`: the first 8 characters of the thread id. Every command that takes a thread
+ * The REPL prompt shows `notre a5409c7d ›`: the first 8 characters of the thread id. Every command that takes a thread
  * id reads that prefix, so the id a person sees on screen is one they can paste (QA 2026-11-26, B10.2).
  */
 describe('the 8-character thread id the prompt shows', () => {

@@ -110,7 +110,7 @@ export class WorkerClaudeProfile {
       if (Option.isNone(registryInfo))
         return yield* refuse(
           `this worker keeps no ${registryName}, so no Claude account binds a launch here`,
-          `Write ${registryFile} (mode 0600) with one entry per account — {"<account id>": {"profileDir": "/absolute/home", "alias": "CLAUDE_TOKEN"}} — and run \`mao secrets set CLAUDE_TOKEN\` on this worker, then restart it.`,
+          `Write ${registryFile} (mode 0600) with one entry per account — {"<account id>": {"profileDir": "/absolute/home", "alias": "CLAUDE_TOKEN"}} — and run \`notre secrets set CLAUDE_TOKEN\` on this worker, then restart it.`,
         )
       if (registryInfo.value.type === 'SymbolicLink')
         return yield* refuse(
@@ -190,7 +190,7 @@ export class WorkerClaudeProfile {
         Effect.mapError(() =>
           refuse(
             `the token for ${input.selector} is not in this worker's secrets directory`,
-            `Run \`mao secrets set ${binding.alias}\` on this worker, or write the value to ${secretsDirectory}/${binding.alias} (mode 0600), then retry the turn.`,
+            `Run \`notre secrets set ${binding.alias}\` on this worker, or write the value to ${secretsDirectory}/${binding.alias} (mode 0600), then retry the turn.`,
           ),
         ),
       )
@@ -199,7 +199,7 @@ export class WorkerClaudeProfile {
       if (searchPath === undefined)
         return yield* refuse(
           'this worker has no PATH of its own, so the claude CLI cannot be resolved',
-          'Start the worker daemon with a PATH that holds the Claude Code CLI, then run mao worker join again.',
+          'Start the worker daemon with a PATH that holds the Claude Code CLI, then run notre worker join again.',
         )
       const found = yield* WorkerClaudeProfile.findOnPath({ searchPath, name: 'claude' })
       if (Option.isNone(found))

@@ -28,7 +28,7 @@ const placeholders = (dirs: Scratch, text: string) => [
 
 describe('plan mode and the context inspector from the CLI', () => {
   live(
-    '/plan, a planning turn, /context, /plan approve: the plan becomes the instruction and the build turn edits; `mao context` and `mao mode` read the thread',
+    '/plan, a planning turn, /context, /plan approve: the plan becomes the instruction and the build turn edits; `notre context` and `notre mode` read the thread',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -49,7 +49,7 @@ describe('plan mode and the context inspector from the CLI', () => {
         assert.strictEqual(yield* dirs.read('notes.txt'), 'goodbye world\n')
         yield* recordOutput({
           name: 'repl-plan',
-          command: "mao repl  # then: '/plan', 'Plan how to change…', '/context', '/plan approve', '/approve', '/exit'",
+          command: "notre repl  # then: '/plan', 'Plan how to change…', '/context', '/plan approve', '/approve', '/exit'",
           text: repl.output,
           replace: placeholders(dirs, repl.output),
         })
@@ -64,12 +64,12 @@ describe('plan mode and the context inspector from the CLI', () => {
         assert.include(context.stdout, 'cache   65% of 6000 prompt tokens served from the provider cache over 4 calls')
         for (const section of ['system', 'instructions', 'memory', 'mode', 'tools', 'history', 'attachments'])
           assert.match(context.stdout, new RegExp(`^${section}\\s+\\d+ tokens`, 'mu'))
-        yield* recordOutput({ name: 'context', command: 'mao context <thread>', text: context.output, replace: placeholders(dirs, context.output) })
+        yield* recordOutput({ name: 'context', command: 'notre context <thread>', text: context.output, replace: placeholders(dirs, context.output) })
 
         const mode = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['mode', threadId, 'plan'], env })
         assert.isTrue(mode.success, mode.output)
         assert.include(mode.stdout, 'plan mode (was build)')
-        yield* recordOutput({ name: 'mode', command: 'mao mode <thread> plan', text: mode.output, replace: placeholders(dirs, mode.output) })
+        yield* recordOutput({ name: 'mode', command: 'notre mode <thread> plan', text: mode.output, replace: placeholders(dirs, mode.output) })
 
         const usage = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['usage', '--by', 'thread'] })
         assert.include(usage.stdout, `${threadId}\t4 calls\t6000 in\t45 out\t3900 cached (65% hit)`)

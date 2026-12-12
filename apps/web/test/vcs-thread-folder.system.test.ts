@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { runChild } from '@maocode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, maoCli, openSession, platform, press, pressKey, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, notreCli, openSession, platform, press, pressKey, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * Owner round 13: the VCS graph detects the repository of the folder a thread runs in — "if the current folder is a
@@ -96,8 +96,8 @@ describe('VCS graph of a thread folder', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') yield* fs.makeDirectory(path.join(session.paths.artifacts, 'vcs-r13'), { recursive: true })
-          yield* maoCli(session.home, ['projects', 'add', worktree])
-          yield* maoCli(session.home, ['projects', 'add', project])
+          yield* notreCli(session.home, ['projects', 'add', worktree])
+          yield* notreCli(session.home, ['projects', 'add', project])
           const page = yield* session.openAt(desktop, '/')
           yield* seeAttached(page, '#connection[data-status="connected"]')
 

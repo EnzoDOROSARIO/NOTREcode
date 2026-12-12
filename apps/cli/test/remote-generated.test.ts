@@ -9,7 +9,7 @@ const Shown = Schema.fromJsonString(Schema.Struct({ state: Schema.String }))
 
 describe('a generated mutation with `wait`: who keeps the run alive decides the default', () => {
   it.live(
-    'in-process it waits for the run; with --remote it returns at once with the run id and `mao runs watch <id>`',
+    'in-process it waits for the run; with --remote it returns at once with the run id and `notre runs watch <id>`',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -30,32 +30,32 @@ describe('a generated mutation with `wait`: who keeps the run alive decides the 
           }),
         )
         const env = { NOTRECODE_SECRET_ME: 'me-token', NOTRECODE_SCRIPTED_MODEL: script }
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
         const create = (title: string) =>
-          Effect.map(mao('backlog', 'create', '--title', title, '--json'), created => Schema.decodeUnknownSync(Created)(created.stdout).id)
+          Effect.map(notre('backlog', 'create', '--title', title, '--json'), created => Schema.decodeUnknownSync(Created)(created.stdout).id)
 
         // In-process: the call waits, so the run it answers is already settled and no watch hint is printed.
         const local = yield* create('Started here')
-        const here = yield* mao('backlog', 'start', local, '--json')
+        const here = yield* notre('backlog', 'start', local, '--json')
         assert.isTrue(here.success, here.output)
         const hereRun = Schema.decodeUnknownSync(Started)(here.stdout).runId
-        assert.notInclude(here.stderr, 'mao runs watch')
-        const settled = Schema.decodeUnknownSync(Shown)((yield* mao('runs', 'show', hereRun, '--json')).stdout)
+        assert.notInclude(here.stderr, 'notre runs watch')
+        const settled = Schema.decodeUnknownSync(Shown)((yield* notre('runs', 'show', hereRun, '--json')).stdout)
         assert.notInclude(['pending', 'running'], settled.state)
 
-        // --remote: `mao serve` owns the run; the command returns without waiting and says how to follow it.
+        // --remote: `notre serve` owns the run; the command returns without waiting and says how to follow it.
         const server = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], env })
         const url = yield* server.nextLine
         assert.match(url, /^http:\/\//u)
         const remote = yield* create('Started on the server')
-        const there = yield* mao('backlog', 'start', remote, '--remote-url', url)
+        const there = yield* notre('backlog', 'start', remote, '--remote-url', url)
         assert.isTrue(there.success, there.output)
         const runId = /run (\S+) on thread/u.exec(there.stdout)?.[1] ?? ''
         assert.notStrictEqual(runId, '')
-        assert.include(there.stderr, `the server keeps run ${runId} going: follow it with \`mao runs watch ${runId}\``)
+        assert.include(there.stderr, `the server keeps run ${runId} going: follow it with \`notre runs watch ${runId}\``)
         yield* recordOutput({
           name: 'remote-backlog-start',
-          command: 'mao backlog start <item> --remote-url <url>',
+          command: 'notre backlog start <item> --remote-url <url>',
           text: there.output,
           replace: [
             [url, '<url>'],
@@ -65,12 +65,12 @@ describe('a generated mutation with `wait`: who keeps the run alive decides the 
           ],
         })
         // `--no-wait` is not needed: an explicit `--wait` still waits on the server.
-        const waited = yield* mao('backlog', 'start', yield* create('Waited on the server'), '--remote-url', url, '--wait')
+        const waited = yield* notre('backlog', 'start', yield* create('Waited on the server'), '--remote-url', url, '--wait')
         assert.isTrue(waited.success, waited.output)
-        assert.notInclude(waited.stderr, 'mao runs watch')
+        assert.notInclude(waited.stderr, 'notre runs watch')
         yield* server.stop
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // `mao serve` and several full CLI profiles boot in this process (SQLite, every capability, the backlog).
+    // `notre serve` and several full CLI profiles boot in this process (SQLite, every capability, the backlog).
     60_000,
   )
 })
@@ -136,8 +136,8 @@ describe('a generated table from a server is laid out here, where the terminal i
           yield* fs.writeFileString(path.join(source, name), text)
         }
         const env = { NOTRECODE_SECRET_ME: 'me-token' }
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
-        const installed = yield* mao('plugins', 'install', source, '--grant', 'trusted')
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
+        const installed = yield* notre('plugins', 'install', source, '--grant', 'trusted')
         assert.isTrue(installed.success, installed.output)
         // The install wrote the plugin's enablement into the installation config; the server config joins it there.
         const configFile = path.join(dirs.home, 'config.json')
@@ -157,7 +157,7 @@ describe('a generated table from a server is laid out here, where the terminal i
         const url = yield* server.nextLine
         assert.match(url, /^http:\/\//u)
 
-        const remote = yield* mao('ledger', 'list', '--remote-url', url)
+        const remote = yield* notre('ledger', 'list', '--remote-url', url)
         assert.isTrue(remote.success, remote.output)
         const lines = remote.stdout.trimEnd().split('\n')
         for (const line of lines) assert.isAtMost(columnsOf(line), 80, `too wide: ${line}`)
@@ -166,11 +166,11 @@ describe('a generated table from a server is laid out here, where the terminal i
         assert.strictEqual(remote.stderr, '')
 
         // The same call for a script: the server's encoded output, unchanged by the layout.
-        const json = yield* mao('ledger', 'list', '--remote-url', url, '--json')
+        const json = yield* notre('ledger', 'list', '--remote-url', url, '--json')
         assert.deepStrictEqual(JSON.parse(json.stdout), { entries: [{ id: 'ledger-1', title: ledgerTitle }] })
         yield* server.stop
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // `mao serve` plus three full CLI profiles in this process (SQLite, every capability, the plugin host).
+    // `notre serve` plus three full CLI profiles in this process (SQLite, every capability, the plugin host).
     60_000,
   )
 })

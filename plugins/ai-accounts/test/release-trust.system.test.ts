@@ -9,9 +9,9 @@ const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).p
 const digestOf = (bytes: Uint8Array) =>
   Effect.promise(() => globalThis.crypto.subtle.digest('SHA-256', Uint8Array.from(bytes))).pipe(Effect.map(raw => hex(new Uint8Array(raw))))
 
-const artifactName = 'mao-cli-darwin-arm64'
+const artifactName = 'notre-cli-darwin-arm64'
 /** A stand-in release binary: the bytes only matter for the digest this test computes over them. */
-const artifactBytes = new TextEncoder().encode('#!/bin/sh\nprintf "mao 0.0.1\\n"\n')
+const artifactBytes = new TextEncoder().encode('#!/bin/sh\nprintf "notre 0.0.1\\n"\n')
 
 /**
  * A scratch release directory: the artifact, a SHA256SUMS next to it, and a fixture `gh` that answers for the repository,
@@ -21,7 +21,7 @@ const releaseDirectory = (options: { readonly digest?: string; readonly gh?: 'ac
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-release-trust-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-release-trust-' })
     const artifact = path.join(root, artifactName)
     const digest = options.digest ?? (yield* digestOf(artifactBytes))
     yield* fs.writeFile(artifact, artifactBytes)

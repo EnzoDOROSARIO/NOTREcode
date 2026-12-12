@@ -33,7 +33,7 @@ const exposures = exposeTools({
           {
             each: 'rules',
             lines: ['{enabled|map:true=on,false=off}\t{name}\t{tool}\t{match|default:*}\t{source}[[\t{reason}]]'],
-            empty: 'no policies; add one with `mao policies save <name> --tool <operation> --match <regex> --reason <why>`.',
+            empty: 'no policies; add one with `notre policies save <name> --tool <operation> --match <regex> --reason <why>`.',
           },
         ],
       },
@@ -92,7 +92,7 @@ export const policiesPlugin = (options: PoliciesOptions = {}) =>
         source: 'config',
       }))
 
-      // Saved rules are cached and reloaded when another connection (a `mao policies save` in another process) committed.
+      // Saved rules are cached and reloaded when another connection (a `notre policies save` in another process) committed.
       const cache = yield* Ref.make<{ readonly version: number; readonly rules: ReadonlyArray<ListedRule> }>({ version: -1, rules: [] })
       const dataVersion = sql<{ readonly data_version: number }>`PRAGMA data_version`.pipe(Effect.map(rows => rows[0]?.data_version ?? 0))
       const reload = Effect.gen(function* () {
@@ -114,7 +114,7 @@ export const policiesPlugin = (options: PoliciesOptions = {}) =>
         if (invocation.participant.kind === 'human') return
         return yield* new PolicyChangeDenied({
           message: `${invocation.participant.id} may not change policies`,
-          hint: 'Only a person can change policies. Ask the user to run `mao policies save` or `mao policies remove` themselves.',
+          hint: 'Only a person can change policies. Ask the user to run `notre policies save` or `notre policies remove` themselves.',
         })
       })
 

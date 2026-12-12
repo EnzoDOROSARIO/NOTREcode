@@ -64,8 +64,8 @@ No span name either: the installation this case drives has the tracing plugin **
 
 ```
 $ node apps/cli/src/main.ts traces list --home <a dev home with the defaults>
-error: the tracing plugin is built in and disabled, so mao traces is not a command
-hint: Enable it: mao plugins enable tracing. See what it does: mao plugins info tracing.
+error: the tracing plugin is built in and disabled, so notre traces is not a command
+hint: Enable it: notre plugins enable tracing. See what it does: notre plugins info tracing.
 ```
 
 So there is no `where the wait goes` in stored spans; the overrun is spread over the two full viewport passes of the

@@ -15,15 +15,15 @@ const line = (command: string, result: CliResult) =>
   ].join('\n')
 
 /**
- * The two ways a `.maoreplay` a person was handed does not open: bytes that are not an archive at line 1, and an archive
+ * The two ways a `.notrereplay` a person was handed does not open: bytes that are not an archive at line 1, and an archive
  * written by another major version. Both have to name the file and the reason with a next step, never a decoder dump.
  */
 const notRecordings = {
-  garbage: 'not a .maoreplay\n',
+  garbage: 'not a .notrereplay\n',
   newer: `${JSON.stringify({ kind: 'manifest', formatVersion: '9.0' })}\n`,
 } as const
 
-describe('mao replay: the CLI player', () => {
+describe('notre replay: the CLI player', () => {
   live(
     'a bare group prints its two verbs, and a file that is not a recording says which line or version refused it',
     () =>
@@ -31,40 +31,40 @@ describe('mao replay: the CLI player', () => {
         const dirs = yield* scratch
         const at = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         const recorded: Array<string> = []
-        const mao = (args: ReadonlyArray<string>) =>
+        const notre = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
             const result = yield* at(args)
-            recorded.push(line(`mao ${args.map(arg => arg.replace(dirs.root, '<scratch>')).join(' ')}`, result))
+            recorded.push(line(`notre ${args.map(arg => arg.replace(dirs.root, '<scratch>')).join(' ')}`, result))
             return result
           })
 
         // A bare group is its help, with both verbs a person can run from here.
-        const group = yield* mao(['replay'])
+        const group = yield* notre(['replay'])
         assert.isTrue(group.success)
         assert.include(group.output, 'USAGE')
         assert.match(group.output, /record {4}Run the full-screen TUI with the session recorded/u)
-        assert.match(group.output, /play {6}Open a \.maoreplay in the TUI player/u)
+        assert.match(group.output, /play {6}Open a \.notrereplay in the TUI player/u)
 
         // A path that is not there names the file, exits 4 (a missing target) and says how to get one.
-        const missing = yield* mao(['replay', 'play', dirs.file('documents.maoreplay')])
+        const missing = yield* notre(['replay', 'play', dirs.file('documents.notrereplay')])
         assert.isFalse(missing.success)
         assert.strictEqual(missing.exitCode, 4)
-        assert.match(missing.failure?.message ?? '', /documents\.maoreplay does not exist$/u)
-        assert.match(missing.failure?.hint ?? '', /`mao replay record`/u)
+        assert.match(missing.failure?.message ?? '', /documents\.notrereplay does not exist$/u)
+        assert.match(missing.failure?.hint ?? '', /`notre replay record`/u)
 
         // Bytes that are not NDJSON stop at the line, not at a stack.
-        const garbage = dirs.file('garbage.maoreplay')
+        const garbage = dirs.file('garbage.notrereplay')
         yield* dirs.writeFile(garbage, notRecordings.garbage)
-        const malformed = yield* mao(['replay', 'play', garbage])
+        const malformed = yield* notre(['replay', 'play', garbage])
         assert.isFalse(malformed.success)
         assert.strictEqual(malformed.exitCode, 1)
         assert.match(malformed.failure?.message ?? '', /ReplayMalformed \(line 0, reason the line is not JSON\)/u)
-        assert.match(malformed.failure?.hint ?? '', /^Line 1 of the recording is not a \.maoreplay v1 line/u)
+        assert.match(malformed.failure?.hint ?? '', /^Line 1 of the recording is not a \.notrereplay v1 line/u)
 
         // A recording from another major version is refused by version, with the re-record path.
-        const newer = dirs.file('newer.maoreplay')
+        const newer = dirs.file('newer.notrereplay')
         yield* dirs.writeFile(newer, notRecordings.newer)
-        const unsupported = yield* mao(['replay', 'play', newer])
+        const unsupported = yield* notre(['replay', 'play', newer])
         assert.isFalse(unsupported.success)
         assert.strictEqual(unsupported.exitCode, 1)
         assert.match(unsupported.failure?.message ?? '', /ReplayUnsupported \(field formatVersion, value "9\.0"\)/u)
@@ -73,7 +73,7 @@ describe('mao replay: the CLI player', () => {
         // Golden rule 9: the CLI surface keeps a transcript a person can read, regenerated with NOTRECODE_SCREENSHOTS=1.
         yield* recordOutput({
           name: 'replay-cli',
-          command: 'mao replay (bare) / replay play <a file that is not a recording> (one session)',
+          command: 'notre replay (bare) / replay play <a file that is not a recording> (one session)',
           text: recorded.join('\n\n'),
           replace: [[dirs.root, '<scratch>']],
         })

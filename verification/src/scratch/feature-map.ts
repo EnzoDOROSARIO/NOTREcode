@@ -107,7 +107,7 @@ const compare = (options: { readonly rows: ReadonlyArray<FeatureRow>; readonly o
         findings.push({
           kind: 'stale',
           message: `\`${id}\` (row ${row.feature}, line ${row.line}) is not in the operation registry`,
-          fix: 'Remove it from the row, or rename it to the id `mao ops` lists now.',
+          fix: 'Remove it from the row, or rename it to the id `notre ops` lists now.',
         })
     }
   // One finding per namespace: a new plugin adds a dozen operations, and its row is one decision.
@@ -125,7 +125,7 @@ const compare = (options: { readonly rows: ReadonlyArray<FeatureRow>; readonly o
       message: `${listed} ${ids.length === 1 ? 'is' : 'are'} registered but the feature map does not list ${ids.length === 1 ? 'it' : 'them'}`,
       fix:
         home === undefined
-          ? `Add a \`${namespace}\` row: its operations, the command that drives them (\`mao ops describe ${ids[0]}\`) and their evidence (or \`none\`).`
+          ? `Add a \`${namespace}\` row: its operations, the command that drives them (\`notre ops describe ${ids[0]}\`) and their evidence (or \`none\`).`
           : `Add ${ids.length === 1 ? 'it' : 'them'} to the \`${namespace}\` row (line ${home.line}) and name evidence of ${ids.length === 1 ? 'its' : 'their'} own if any.`,
     })
   }

@@ -4,7 +4,7 @@ import { Config, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * `mao serve --hot`, the web half (plans/work/true-hmr.md S3): the web UI rebuilt on every save and swapped into the
+ * `notre serve --hot`, the web half (plans/work/true-hmr.md S3): the web UI rebuilt on every save and swapped into the
  * open pages without a reload.
  *
  * A child runs the production web build in watch mode (`apps/web/src/build.ts --watch`) into the directory the server
@@ -21,7 +21,7 @@ export const watchHotWeb = (options: { readonly kernel: KernelShape; readonly re
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const host = yield* Host
     const script = yield* path.fromFileUrl(new URL('../../web/src/build.ts', import.meta.url))
-    if (!(yield* fs.exists(script))) return yield* options.report('hot: this build has no web UI sources; web edits need a new build and mao serve --restart')
+    if (!(yield* fs.exists(script))) return yield* options.report('hot: this build has no web UI sources; web edits need a new build and notre serve --restart')
     const override = yield* Config.option(Config.String('NOTRECODE_WEB_DIST'))
     const outDir = Option.isSome(override) ? override.value : yield* path.fromFileUrl(new URL('../../web/dist', import.meta.url))
     const child = yield* spawner.spawn(
@@ -41,7 +41,7 @@ export const watchHotWeb = (options: { readonly kernel: KernelShape; readonly re
     )
     yield* child.stderr.pipe(Stream.runDrain, Effect.forkScoped)
     yield* options.report(`hot: rebuilding the web UI into ${outDir} on every save`)
-    /** The failure `mao health list` shows now, answered by the next build that completes. */
+    /** The failure `notre health list` shows now, answered by the next build that completes. */
     let failing: string | undefined
     // By id: the health plugin may be off, and the CLI imports no plugin's runtime (a missing one is only not recorded).
     const health = (input: { readonly source: string; readonly problem: string; readonly hint: string; readonly status?: 'recovered' }) =>
@@ -81,6 +81,6 @@ export const watchHotWeb = (options: { readonly kernel: KernelShape; readonly re
       Effect.withSpan('web build watch'),
     )
   }).pipe(
-    Effect.catch(error => options.report(`hot: the web UI is not rebuilt on save (${error.message}); restart mao serve --hot`)),
+    Effect.catch(error => options.report(`hot: the web UI is not rebuilt on save (${error.message}); restart notre serve --hot`)),
     Effect.scoped,
   )

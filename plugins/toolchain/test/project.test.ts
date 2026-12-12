@@ -43,7 +43,7 @@ const pnpmRow: ToolRequirement = {
 }
 
 /**
- * The `tools` finding `mao doctor` answers in one scratch project: the `package.json` it carries and the rows the test
+ * The `tools` finding `notre doctor` answers in one scratch project: the `package.json` it carries and the rows the test
  * declares, with the project directory the boot hands the doctor, so a caller never passes a path.
  */
 const toolsInProject = (options: { readonly project: string; readonly manifest: Manifest; readonly requirements: ReadonlyArray<ToolRequirement> }) =>
@@ -64,7 +64,7 @@ const floorsOf = (manifest: Manifest) => Option.getOrThrow(Toolchain.projectFloo
 describe('a project that raises the toolchain floor', () => {
   /**
    * The floor a project needs and this build's manifest does not know: a repository whose Node requirement moved past
-   * the manifest answered `met` for a host the project's own `engines` refuses, so `mao doctor` sent that host on.
+   * the manifest answered `met` for a host the project's own `engines` refuses, so `notre doctor` sent that host on.
    */
   it.effect('holds node to the floor `engines.node` raises, and says which file raised it', () =>
     Effect.gen(function* () {

@@ -37,7 +37,7 @@ describe('maintenance consent on this machine', () => {
           // No grant yet: a transport-authenticated caller is refused, and the hint names the command that would allow it.
           const refused = yield* Effect.exit(asTransport(invoke(kernel, harnessUpdatePlan, {}, work.env)))
           assert.isTrue(Exit.isFailure(refused))
-          assert.include(JSON.stringify(Exit.isFailure(refused) ? refused.cause : {}), 'mao harness grant')
+          assert.include(JSON.stringify(Exit.isFailure(refused) ? refused.cause : {}), 'notre harness grant')
           assert.deepEqual(yield* work.installerLog(), [])
           // The owner issues a grant, restricted to one CLI and one short lifetime.
           const grant = yield* invoke(

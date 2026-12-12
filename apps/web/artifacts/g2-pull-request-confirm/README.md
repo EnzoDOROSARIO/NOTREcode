@@ -11,12 +11,12 @@ and a second review, and a refusal that hands the draft back). These four cells 
 
 One fixture on one scratch instance, four cells: desktop light, phone light, desktop dark, phone dark.
 
-| File                | Viewport | Scheme | Theme     | Actions                                                                       | Settled on                    |
-| ------------------- | -------- | ------ | --------- | ----------------------------------------------------------------------------- | ----------------------------- |
-| `desktop-light.png` | 1280×800 | light  | `default` | palette `Open Pull request` → `Open pull request` → fill → Continue           | `[data-pull-request-confirm]` |
-| `phone-light.png`   | 390×844  | light  | `default` | the same, touch emulation                                                     | `[data-pull-request-confirm]` |
-| `desktop-dark.png`  | 1280×800 | dark   | `default` | the same, after `mao config set web.theme '{"mode":"dark","name":"default"}'` | `[data-pull-request-confirm]` |
-| `phone-dark.png`    | 390×844  | dark   | `default` | the same                                                                      | `[data-pull-request-confirm]` |
+| File                | Viewport | Scheme | Theme     | Actions                                                                         | Settled on                    |
+| ------------------- | -------- | ------ | --------- | ------------------------------------------------------------------------------- | ----------------------------- |
+| `desktop-light.png` | 1280×800 | light  | `default` | palette `Open Pull request` → `Open pull request` → fill → Continue             | `[data-pull-request-confirm]` |
+| `phone-light.png`   | 390×844  | light  | `default` | the same, touch emulation                                                       | `[data-pull-request-confirm]` |
+| `desktop-dark.png`  | 1280×800 | dark   | `default` | the same, after `notre config set web.theme '{"mode":"dark","name":"default"}'` | `[data-pull-request-confirm]` |
+| `phone-dark.png`    | 390×844  | dark   | `default` | the same                                                                        | `[data-pull-request-confirm]` |
 
 `confirmed-body.txt` is the confirmation's own body text, read with `innerText` in the same instance: its blank line and
 line breaks survive, which is what the effect test pins on the view value with `Locator.textOf`.
@@ -39,9 +39,9 @@ A scratch installation (`--home` a temp dir, scripted model, no provider key), a
 `https://github.com/example/project` (a name that exists nowhere) and `workspace.autoWorkspace` on, so the thread's
 workspace is a real JJ workspace branched from `main`. Publishing is then turned on without a credential:
 
-1. `mao config set secret-stores.writeTo file`, then `mao secrets set GITHUB` from stdin with a dummy value — the token
+1. `notre config set secret-stores.writeTo file`, then `notre secrets set GITHUB` from stdin with a dummy value — the token
    is a fixture, never a real one, and stays in that scratch home;
-2. `mao config set workspace.pullRequests '{"secret":"secret:GITHUB","apiBase":"http://127.0.0.1:57188"}'`, so the
+2. `notre config set workspace.pullRequests '{"secret":"secret:GITHUB","apiBase":"http://127.0.0.1:57188"}'`, so the
    GitHub half of the forge seam sends its list call to a local stub that answers `[]` (no pull request on the branch).
 
 No network call, no live installation, no repository URL or body that exists anywhere is captured. Only the panel's own

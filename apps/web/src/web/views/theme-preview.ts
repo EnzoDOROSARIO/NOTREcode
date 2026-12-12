@@ -7,7 +7,7 @@ import { isThemeDecoration } from '@maocode/web-plugin/theme-decoration'
  * picture down when the card leaves the page.
  */
 class ThemePreview extends HTMLElement {
-  static readonly tag = 'mao-theme-preview'
+  static readonly tag = 'notre-theme-preview'
   static readonly observedAttributes = ['module', 'name', 'scheme']
 
   #stop: (() => void) | undefined

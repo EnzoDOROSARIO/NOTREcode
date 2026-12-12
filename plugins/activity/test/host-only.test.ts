@@ -54,7 +54,7 @@ describe('activity host-only kinds', () => {
           ['trace', 'withheld', 0],
         ],
       )
-      for (const kind of listed.kinds) assert.match(kind.message ?? '', /Ask an admin, or run `mao activity` on the host\./)
+      for (const kind of listed.kinds) assert.match(kind.message ?? '', /Ask an admin, or run `notre activity` on the host\./)
       assert.deepStrictEqual(yield* Ref.get(scans), [])
     }).pipe(Effect.scoped),
   )

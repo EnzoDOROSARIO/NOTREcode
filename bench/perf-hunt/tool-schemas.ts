@@ -3,7 +3,7 @@
  *
  *   node bench/perf-hunt/tool-schemas.ts [operations=533] [calls=20]
  *
- * A fully enabled installation exposes 533 operations (`mao tools --scope all --json` answered 533 on 2026-11-29), and
+ * A fully enabled installation exposes 533 operations (`notre tools --scope all --json` answered 533 on 2026-11-29), and
  * every `tools.list`, `tools.surface`, `tools.describe` and `tools.call` needs their schemas: MCP's own listing, the web
  * palette, an agent's tool catalog. `raw` rebuilds each document per call; `cached` is `jsonSchemaOf`, which holds one
  * document per codec identity. JSON line, no timing assertion.

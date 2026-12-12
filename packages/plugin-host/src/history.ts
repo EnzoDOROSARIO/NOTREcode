@@ -201,7 +201,7 @@ export const makePluginHistory = (options: {
 
     /**
      * Drops the entries that can never be tried again: a `rejected` attempt whose plugin files are all gone (the install
-     * rolled its shim back, or the file was deleted) is a failure nobody can fix, and counting it kept `mao doctor` red
+     * rolled its shim back, or the file was deleted) is a failure nobody can fix, and counting it kept `notre doctor` red
      * forever with one more entry per later attempt. A `reverted` entry stays, and so does anything holding refused
      * content: `plugins.revert` restores a reverted version's files from its blobs, and a condemned version must stay
      * condemned.

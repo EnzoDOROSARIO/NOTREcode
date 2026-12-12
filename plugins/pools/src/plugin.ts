@@ -112,15 +112,15 @@ const limitsOf = (wanted: { readonly units: number | undefined; readonly calls: 
 }
 
 const leaseHints = {
-  expired: 'Take a new lease with `mao pools lease <pool>` (pools.lease).',
-  exhausted: 'Take a new lease with higher limits (`mao pools lease <pool> --limits.units N`), or release this one.',
-  released: 'Take a new lease with `mao pools lease <pool>`.',
+  expired: 'Take a new lease with `notre pools lease <pool>` (pools.lease).',
+  exhausted: 'Take a new lease with higher limits (`notre pools lease <pool> --limits.units N`), or release this one.',
+  released: 'Take a new lease with `notre pools lease <pool>`.',
 } as const
 
 const leaseLine =
   'lease {id} on {offer} for {holder}: {state}, used {used.units}[[/{limits.units}]] units in {used.calls}[[/{limits.calls}]] calls, until {expiresAt|time}'
 
-/** One declaration: agent tool, MCP tool, `mao pools …` command and web palette action for each. */
+/** One declaration: agent tool, MCP tool, `notre pools …` command and web palette action for each. */
 const exposures = exposeTools({
   name: 'pools',
   entries: [
@@ -145,7 +145,7 @@ const exposures = exposeTools({
         lines: [
           'invitation for {resource}:',
           '{invitation|json}',
-          { status: 'On the peer: mao op run capabilities.accept <invitation>, then mao pools join {resource}' },
+          { status: 'On the peer: notre op run capabilities.accept <invitation>, then notre pools join {resource}' },
         ],
       },
     },
@@ -168,7 +168,7 @@ const exposures = exposeTools({
           { label: 'remote', value: '{remote|yes:yes}{remote|no:no}' },
           { label: 'resource', value: '{pool.resource|default:-}' },
         ],
-        empty: 'no pools: create one with `mao pools create <id>`',
+        empty: 'no pools: create one with `notre pools create <id>`',
       },
     },
     {
@@ -199,7 +199,7 @@ const exposures = exposeTools({
           { label: 'price', value: '{price}' },
           { label: 'state', value: '{state}' },
         ],
-        empty: 'no offers yet: `mao pools offer <pool>` contributes capacity',
+        empty: 'no offers yet: `notre pools offer <pool>` contributes capacity',
       },
     },
     { _tag: 'Tool', operation: poolsLease.id, cli: { positional: ['pool'] }, render: { _tag: 'Text', lines: [leaseLine] } },
@@ -377,7 +377,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
       const unreadable = (operation: string, error: { readonly _tag: string }, next: string) =>
         new PoolsFailure({
           message: `${operation} failed (${error._tag}), so this capacity could not be checked`,
-          hint: `${next}, then retry; \`mao pools offer\` refuses rather than price capacity it cannot read.`,
+          hint: `${next}, then retry; \`notre pools offer\` refuses rather than price capacity it cannot read.`,
         })
 
       /**
@@ -391,7 +391,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
           onFailure: error =>
             error._tag === 'ResolutionError' && error.kind === 'UnknownOperation'
               ? Effect.succeed(Option.none())
-              : Effect.fail(unreadable('accounts.list', error, 'Run `mao accounts list` to see why')),
+              : Effect.fail(unreadable('accounts.list', error, 'Run `notre accounts list` to see why')),
           onSuccess: views => Effect.succeed(Option.some(views)),
         })
       })
@@ -403,7 +403,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
           onFailure: error =>
             error._tag === 'ResolutionError' && error.kind === 'UnknownOperation'
               ? Effect.succeed(null)
-              : Effect.fail(unreadable('identities.ensure', error, 'Enable federation (`mao plugins enable federation`) or check its key store')),
+              : Effect.fail(unreadable('identities.ensure', error, 'Enable federation (`notre plugins enable federation`) or check its key store')),
           onSuccess: ensured => Effect.succeed(ensured.did),
         })
       })
@@ -430,7 +430,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
           return yield* Peers.refused(
             'not-member',
             `${participant.id} is not a member of pool ${pool.id}`,
-            `Join it first with \`mao pools join ${pool.resource ?? pool.id}\` (a peer needs the pool's invitation, from \`mao pools invite\`).`,
+            `Join it first with \`notre pools join ${pool.resource ?? pool.id}\` (a peer needs the pool's invitation, from \`notre pools invite\`).`,
           )
         })
 
@@ -537,8 +537,8 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
                     message: `the leased call failed on ${self}: ${'message' in error && typeof error.message === 'string' ? error.message : error._tag}`,
                     hint:
                       use._tag === 'Model'
-                        ? "Check the owner's model setup (`mao models list` there); the lease is not charged for a failed call."
-                        : 'Check that the owner runs the fleet plugin (`mao fleet workers` there); the lease is not charged for a failed call.',
+                        ? "Check the owner's model setup (`notre models list` there); the lease is not charged for a failed call."
+                        : 'Check that the owner runs the fleet plugin (`notre fleet workers` there); the lease is not charged for a failed call.',
                   }),
             ),
           )
@@ -605,7 +605,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
                   return yield* Peers.refused(
                     'no-capacity',
                     `no open offer in pool ${pool.id} serves ${input.need._tag === 'Model' ? input.need.model : `compute [${(input.need.labels ?? []).join(', ')}]`} with a free slot`,
-                    `See what is offered with \`mao pools offers ${pool.id}\`; wait for a lease to end or ask a member to \`mao pools offer\`.`,
+                    `See what is offered with \`notre pools offers ${pool.id}\`; wait for a lease to end or ask a member to \`notre pools offer\`.`,
                   )
                 const kernel = yield* Kernel
                 const ranked = yield* kernel.invoke(poolsRank, {
@@ -616,7 +616,11 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
                 })
                 const chosen = candidates.find(offer => offer.id === ranked[0]) ?? candidates[0]
                 if (chosen === undefined)
-                  return yield* Peers.refused('no-capacity', `the ${pool.policy} policy picked no offer`, 'Check the policy with `mao ops explain pools.rank`.')
+                  return yield* Peers.refused(
+                    'no-capacity',
+                    `the ${pool.policy} policy picked no offer`,
+                    'Check the policy with `notre ops explain pools.rank`.',
+                  )
                 const limitUnits = allowance === undefined ? input.limits?.units : Math.min(input.limits?.units ?? allowance, allowance)
                 const ttl = Math.min(input.ttlMs ?? pool.maxLeaseMs, pool.maxLeaseMs)
                 const grant = {
@@ -663,7 +667,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
             return yield* Peers.refused(
               'unknown-lease',
               `pool ${pool.id} has no lease ${input.lease}`,
-              `List leases with \`mao pools leases ${pool.id}\`, or take one with pools.lease.`,
+              `List leases with \`notre pools leases ${pool.id}\`, or take one with pools.lease.`,
             )
           if (lease.holder !== participant.id)
             return yield* Peers.refused(
@@ -802,7 +806,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
             Effect.gen(function* () {
               const participant = yield* caller
               if ((yield* store.pool(input.id)) !== undefined)
-                return yield* Peers.refused('invalid', `pool ${input.id} already exists`, `Pick another id, or see it with \`mao pools list\`.`)
+                return yield* Peers.refused('invalid', `pool ${input.id} already exists`, `Pick another id, or see it with \`notre pools list\`.`)
               const agent = yield* poolAgent
               const at = yield* now
               const pool: Pool = {
@@ -845,7 +849,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
               const pool = yield* poolOf(input.pool)
               const participant = yield* caller
               if (participant.id !== pool.owner)
-                return yield* Peers.refused('not-owner', `only ${pool.owner} invites into pool ${pool.id}`, 'Ask the pool owner to run `mao pools invite`.')
+                return yield* Peers.refused('not-owner', `only ${pool.owner} invites into pool ${pool.id}`, 'Ask the pool owner to run `notre pools invite`.')
               if (pool.resource === null || !(yield* hasOperation('capabilities.grant')))
                 return yield* new PoolsFailure({
                   message: 'inviting a peer needs federation',
@@ -862,7 +866,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
                 .pipe(
                   Effect.mapError(
                     error =>
-                      new PoolsFailure({ message: `could not sign the invitation: ${error._tag}`, hint: 'Check `mao federation id` works, then retry.' }),
+                      new PoolsFailure({ message: `could not sign the invitation: ${error._tag}`, hint: 'Check `notre federation id` works, then retry.' }),
                   ),
                 )
               return { resource: pool.resource, invitation: Schema.decodeUnknownSync(Schema.Json)(invitation) }
@@ -907,7 +911,11 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
               // A member's offer to a remote pool: the capacity stays here; the coordinator gets a grant to run it.
               const pool = Option.getOrUndefined(located.pool)
               if (pool === undefined || pool.agent === null)
-                return yield* Peers.refused('not-member', `join ${located.resource} before offering to it`, `Run \`mao pools join ${located.resource}\` first.`)
+                return yield* Peers.refused(
+                  'not-member',
+                  `join ${located.resource} before offering to it`,
+                  `Run \`notre pools join ${located.resource}\` first.`,
+                )
               yield* checkTerms(input.offer)
               const participant = yield* caller
               const offerId = ResourceIds.of({ owner: self, kind: 'pool-offer', id: yield* random.uuidV4() })
@@ -944,7 +952,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
               const participant = yield* requireMember(pool)
               const offer = yield* store.offer(input.offer)
               if (offer === undefined || offer.pool !== pool.id)
-                return yield* Peers.refused('invalid', `pool ${pool.id} has no offer ${input.offer}`, `List offers with \`mao pools offers ${pool.id}\`.`)
+                return yield* Peers.refused('invalid', `pool ${pool.id} has no offer ${input.offer}`, `List offers with \`notre pools offers ${pool.id}\`.`)
               if (offer.owner !== participant.id && pool.owner !== participant.id)
                 return yield* Peers.refused(
                   'not-owner',
@@ -985,7 +993,11 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
               const participant = yield* requireMember(pool)
               const lease = yield* store.lease(input.lease)
               if (lease === undefined || lease.pool !== pool.id)
-                return yield* Peers.refused('unknown-lease', `pool ${pool.id} has no lease ${input.lease}`, `List leases with \`mao pools leases ${pool.id}\`.`)
+                return yield* Peers.refused(
+                  'unknown-lease',
+                  `pool ${pool.id} has no lease ${input.lease}`,
+                  `List leases with \`notre pools leases ${pool.id}\`.`,
+                )
               if (lease.holder !== participant.id && pool.owner !== participant.id)
                 return yield* Peers.refused('not-owner', `lease ${lease.id} belongs to ${lease.holder}`, 'Only its holder or the pool owner releases it.')
               if (lease.state === 'active') yield* store.setLeaseState(lease.id, 'released')
@@ -1005,7 +1017,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
                   `no offer ${input.offer} here`,
                   'The owner withdrew or never made this offer; take a lease on another one.',
                 )
-              const poolResource = input.pool.startsWith('mao://') ? input.pool : ((yield* store.pool(input.pool))?.resource ?? null)
+              const poolResource = input.pool.startsWith('notre://') ? input.pool : ((yield* store.pool(input.pool))?.resource ?? null)
               yield* verifyLease(input.lease, poolResource)
               return yield* runUse({ offer, lease: input.lease, use: input.use })
             }),
@@ -1058,7 +1070,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
               return Verdict.deny(
                 `reciprocity: ${participant.id} gave ${row?.given ?? 0} and took ${row?.taken ?? 0} units in pool ${pool.id}; ` +
                   `the pool admits ${pool.reciprocity.k} × given + ${pool.reciprocity.grace} (${allowance} left, ${wanted} wanted). ` +
-                  `Offer capacity with \`mao pools offer ${pool.id}\` and let others use it, then lease again.`,
+                  `Offer capacity with \`notre pools offer ${pool.id}\` and let others use it, then lease again.`,
               )
             }).pipe(Effect.orElseSucceed(() => Verdict.deny('reciprocity: the ledger could not be read; retry once the database is writable'))),
         }),

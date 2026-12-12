@@ -62,7 +62,7 @@ export const WorkerReceipt = Schema.Struct({
     localEntries: Schema.Int,
   }),
   base: Schema.Struct({ sha, toolchain: Toolchain }),
-  /** The one coordinator every worker reads: an R2 Worker or `mao serve`, never a value holding a token. */
+  /** The one coordinator every worker reads: an R2 Worker or `notre serve`, never a value holding a token. */
   remote: Schema.Struct({
     endpoint: Schema.String.check(Schema.isMinLength(1)),
     team: Schema.String.check(Schema.isMinLength(1)),

@@ -94,7 +94,7 @@ describe('policies', () => {
         const denied = yield* Effect.flip(kernel.invoke(demoRun, { command: 'rm -rf /' }).pipe(withInvocation(agent)))
         assert.strictEqual(denied._tag, 'OperationDenied')
 
-        // A second kernel on the same file (another `mao` process) sees the rule and adds one the first kernel then applies.
+        // A second kernel on the same file (another `notre` process) sees the rule and adds one the first kernel then applies.
         yield* Effect.gen(function* () {
           const other = yield* makeKernel([demo, policiesPlugin()])
           assert.deepStrictEqual(

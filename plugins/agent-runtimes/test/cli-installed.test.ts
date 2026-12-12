@@ -13,7 +13,7 @@ describe('cliInstalled', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-cli-installed-' })
+      const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-cli-installed-' })
       yield* fs.writeFileString(path.join(bin, 'vibe'), '#!/bin/sh\n')
       yield* fs.chmod(path.join(bin, 'vibe'), 0o755)
       const installed = cliInstalled({ fs, path })

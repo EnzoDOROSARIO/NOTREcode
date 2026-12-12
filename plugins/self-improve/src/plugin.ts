@@ -128,7 +128,7 @@ const BudgetCeiling = Schema.Struct({
 })
 const decodeCeilings = Schema.decodeUnknownOption(Schema.Array(BudgetCeiling))
 
-/** Rendered once as data: `mao improve …`, the TUI and the palette print the same text (dogfooding F19: they printed JSON). */
+/** Rendered once as data: `notre improve …`, the TUI and the palette print the same text (dogfooding F19: they printed JSON). */
 const exposures = exposeTools({
   name: 'self-improve',
   entries: [
@@ -145,7 +145,7 @@ const exposures = exposeTools({
           { label: 'KEY', value: '{key}' },
         ],
         empty: 'no friction recorded yet: failed and slow calls, rejected approvals, retries and corrections show up here.',
-        after: [{ status: '[[{@count|unless:0} signal(s) from {events} event(s); `mao improve review` turns the recurring ones into proposals]]' }],
+        after: [{ status: '[[{@count|unless:0} signal(s) from {events} event(s); `notre improve review` turns the recurring ones into proposals]]' }],
       },
     },
     {
@@ -179,7 +179,7 @@ const exposures = exposeTools({
             ],
           },
           { each: 'warnings', lines: [{ status: 'warning: {.}' }] },
-          { status: '[[{proposals|count|unless:0} open proposal(s): `mao improve apply <id> --yes` or `mao improve dismiss <id> --reason …`]]' },
+          { status: '[[{proposals|count|unless:0} open proposal(s): `notre improve apply <id> --yes` or `notre improve dismiss <id> --reason …`]]' },
         ],
       },
     },
@@ -313,7 +313,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
         if (invocation.participant.kind === 'human' || invocation.participant.onBehalfOf?.kind === 'human') return
         return yield* new ImproveRefused({
           message: `only a person, or an agent acting for one, reads the session-pattern ledger; ${invocation.participant.id} is a ${invocation.participant.kind}`,
-          hint: 'Run `mao improve patterns`, or have the retro thread (an agent acting for its owner) run it.',
+          hint: 'Run `notre improve patterns`, or have the retro thread (an agent acting for its owner) run it.',
         })
       })
 
@@ -565,7 +565,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
               skipped = {
                 reason:
                   ceilingMicros === undefined
-                    ? 'no automatic retro: review.dailyCeilingMicros is unset, so nothing would bound an unattended review. Set plugins.builtin.self-improve.config.review.dailyCeilingMicros, or run `mao improve review` yourself; the rules-only proposals are kept.'
+                    ? 'no automatic retro: review.dailyCeilingMicros is unset, so nothing would bound an unattended review. Set plugins.builtin.self-improve.config.review.dailyCeilingMicros, or run `notre improve review` yourself; the rules-only proposals are kept.'
                     : `${retroParticipant.id} spent ${spentMicros} of its ${ceilingMicros} µ$ daily ceiling already, so the retro is skipped; the ceiling resets at ${new Date(resetsAt).toISOString()}. Raise review.dailyCeilingMicros to spend more today; the rules-only proposals are kept.`,
                 spentMicros,
                 ceilingMicros: ceilingMicros ?? null,
@@ -647,13 +647,13 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
           if (read._tag === 'Failure') {
             const failure = read.failure
             if (failure._tag === 'ResolutionError' && failure.kind === 'UnknownOperation')
-              return `retro.budgetId names ${id}, which this installation cannot read: the budgets plugin is not loaded, so the retro did not spend. Enable it with \`mao plugins enable budgets\`, or clear retro.budgetId.`
-            return `retro.budgetId names ${id}, which could not be read (${errorTagOf(failure)}), so the retro did not spend. Check \`mao budgets show ${id}\`, or clear retro.budgetId.`
+              return `retro.budgetId names ${id}, which this installation cannot read: the budgets plugin is not loaded, so the retro did not spend. Enable it with \`notre plugins enable budgets\`, or clear retro.budgetId.`
+            return `retro.budgetId names ${id}, which could not be read (${errorTagOf(failure)}), so the retro did not spend. Check \`notre budgets show ${id}\`, or clear retro.budgetId.`
           }
           const tightest = Option.getOrElse(decodeCeilings(read.success), () => []).toSorted((left, right) => left.remaining - right.remaining)[0]
           if (tightest === undefined) return undefined
           if (tightest.state !== 'exhausted' && tightest.remaining > 0) return undefined
-          return `the loop’s budget ${id} has ${tightest.spent} of ${tightest.limit} ${tightest.metric} left this ${tightest.window}: raise it with \`mao budgets set ${id} --limit <n>\`, or point retro.budgetId at another budget.`
+          return `the loop’s budget ${id} has ${tightest.spent} of ${tightest.limit} ${tightest.metric} left this ${tightest.window}: raise it with \`notre budgets set ${id} --limit <n>\`, or point retro.budgetId at another budget.`
         })
 
       /** A trigger fires this. Every path — including each skip — writes the row that says what happened and why. */
@@ -681,7 +681,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
           const skip = (reason: string) => record({ outcome: 'skipped', reason, proposals: 0, model: null })
           if (retroOptions?.enabled !== true)
             return yield* skip(
-              'the loop runs on a trigger only when retro.enabled is set, because a fire spends tokens: set plugins.builtin.self-improve.config.retro.enabled, or run `mao improve review` for one review by hand.',
+              'the loop runs on a trigger only when retro.enabled is set, because a fire spends tokens: set plugins.builtin.self-improve.config.retro.enabled, or run `notre improve review` for one review by hand.',
             )
           const lastRun = yield* store.newestRetro('ran')
           if (lastRun !== undefined && now - lastRun.at < cooldownMillis)

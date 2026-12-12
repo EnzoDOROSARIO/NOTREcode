@@ -8,7 +8,7 @@ import { servedBundle, setupLeft } from './served-app.ts'
 
 /**
  * Multiplayer M5 on the real app (docs/research/multiplayer-web-2026-12-06.md): the phone approval from an invitation to
- * everyone's receipt. One real `mao serve`, the owner's page at 1280 px and a member invitation's page (named Bea, allowed
+ * everyone's receipt. One real `notre serve`, the owner's page at 1280 px and a member invitation's page (named Bea, allowed
  * to approve) at 390 px on one thread whose run parks on a write. Bea approves on her phone; both pages then read
  * "Approved by Bea" where the buttons were, and the owner never pressed anything.
  * The second case is D22 and M6: a link's viewer reads the parked call redacted while the owner reads it bound to its
@@ -50,8 +50,8 @@ const connected = (page: Page) =>
   )
 
 /**
- * A loopback port the OS hands out and takes back again: `mao serve` then binds that exact port, so the invitation link
- * (`invites.create` refuses a loopback origin) names the address `mao serve` really answers on.
+ * A loopback port the OS hands out and takes back again: `notre serve` then binds that exact port, so the invitation link
+ * (`invites.create` refuses a loopback origin) names the address `notre serve` really answers on.
  */
 const tailnetHost = 'mates.tail1234.ts.net'
 const browserArgs = [`--host-resolver-rules=MAP ${tailnetHost} 127.0.0.1`] as const
@@ -76,7 +76,7 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
   })
 
 /**
- * `mao serve` from the run's shared bundle (`served-app.ts`), which carries the page in memory. A source `mao serve`
+ * `notre serve` from the run's shared bundle (`served-app.ts`), which carries the page in memory. A source `notre serve`
  * reads `apps/web/dist` once, on the first request, and other system files rebuild that directory in parallel
  * (`emptyOutDir`): a read that met an emptied or half-written dist kept a page with no `index.html` or no scripts for the
  * server's whole life, and the viewer's browser drew nothing. It binds the config's port, so the invitation's origin is
@@ -110,7 +110,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       Stream.runHead,
     )
     if (Option.isNone(line))
-      return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
+      return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
     return { child, url: line.value }
   })
 
@@ -162,7 +162,7 @@ const openThread = (page: Page, viewport: Viewport, title: string, threadId: str
   })
 
 /**
- * One real `mao serve` whose owner turn parks on a file write, one invitation minted with `invite`, and a Chromium to open
+ * One real `notre serve` whose owner turn parks on a file write, one invitation minted with `invite`, and a Chromium to open
  * pages in. Every page and the server end with the test's scope.
  */
 /** What `invites.create` is asked for besides the thread. */
@@ -218,7 +218,7 @@ const multiplayerSession = (invite: InviteAsk) =>
         2,
       )}\n`,
     )
-    const bundle = path.join(yield* servedBundle, 'mao.mjs')
+    const bundle = path.join(yield* servedBundle, 'notre.mjs')
     const serve = yield* Effect.acquireRelease(
       startServe({
         bundle,
@@ -394,7 +394,7 @@ describe('web: multiplayer approval receipt', () => {
           yield* session.noSidewaysScroll(bea)
           assert.deepStrictEqual(session.pageErrors, [], 'no page errors on any page')
         }).pipe(Effect.scoped),
-      // A whole web build, a real `mao serve`, two Chromium contexts and a scripted turn parking on its approval.
+      // A whole web build, a real `notre serve`, two Chromium contexts and a scripted turn parking on its approval.
       240_000,
     )
 
@@ -443,7 +443,7 @@ describe('web: multiplayer approval receipt', () => {
           yield* session.noSidewaysScroll(lee)
           assert.deepStrictEqual(session.pageErrors, [], 'no page errors on any page')
         }).pipe(Effect.scoped),
-      // A whole web build, a real `mao serve`, two Chromium contexts and a scripted turn parking on its approval.
+      // A whole web build, a real `notre serve`, two Chromium contexts and a scripted turn parking on its approval.
       240_000,
     )
 

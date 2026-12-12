@@ -4,7 +4,7 @@ import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * The fleet coordinator's result cache (`cache.*`). Off by default: a machine earns and reuses its own passes from its
- * local directory store, and sharing them with the fleet is a server's decision (a `mao serve` with this entry on).
+ * local directory store, and sharing them with the fleet is a server's decision (a `notre serve` with this entry on).
  *
  * When it is on, the server profile mounts Turborepo's `/v8/artifacts/:hash` beside the transport, so a machine with no
  * R2 credentials reads and writes the same entries the Worker in `deploy/` serves. The trust model does not change: an

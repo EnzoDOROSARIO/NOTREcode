@@ -369,7 +369,7 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
   /**
    * Records that a person asked for this entry to be cancelled, before the cancel does anything else: a landing whose
    * driver dies after the request applies it on recovery instead of landing anyway. The note says so on the row too, so
-   * `mao integrations list` shows a live landing that is on its way out. An already settled row records nothing, so a
+   * `notre integrations list` shows a live landing that is on its way out. An already settled row records nothing, so a
    * late request never reopens one.
    */
   const requestCancel = (id: string, note: string) =>

@@ -22,11 +22,11 @@ const warnUnmatchedExposes = (kernel: KernelShape, patterns: ReadonlyArray<strin
     const loaded = (yield* kernel.invoke(toolsIds, { scope: 'all' })).operations
     for (const pattern of new Set(patterns))
       if (!loaded.some(id => ToolCatalog.matchesToolPattern(pattern, id)))
-        yield* out.status(`warning: --expose ${pattern} matches no loaded tool; use mao ops list to check the id.`)
+        yield* out.status(`warning: --expose ${pattern} matches no loaded tool; use notre ops list to check the id.`)
   })
 
 /**
- * `mao mcp serve`: the harness as an MCP server on stdin/stdout. Every capability boots (exposed tools may come from any
+ * `notre mcp serve`: the harness as an MCP server on stdin/stdout. Every capability boots (exposed tools may come from any
  * of them) — the manifest row omits `capabilities` — and plugin files load as configured; stdout carries only MCP
  * messages, diagnostics go to stderr. The client spawned this process, so its calls run on this process's kernel.
  */
@@ -40,14 +40,14 @@ export const serve = defineCliCommand({
   run: ({ flags }) =>
     Effect.flatMap(cliKernel, services =>
       Effect.gen(function* () {
-        // The long-lived half of `mao mcp`: an editor's process list shows which server it started.
-        titleProcess('mao mcp serve')
+        // The long-lived half of `notre mcp`: an editor's process list shows which server it started.
+        titleProcess('notre mcp serve')
         const expose = flags.expose ?? []
         if (expose.length > 0) yield* warnUnmatchedExposes(services.kernel, expose)
         const mcp = yield* Effect.promise(() => import('../index.ts'))
-        // An agent CLI's turn (agent-runtimes) spawns this server with its thread in MAO_THREAD_ID, like every shell
+        // An agent CLI's turn (agent-runtimes) spawns this server with its thread in NOTRE_THREAD_ID, like every shell
         // command of a turn: its calls then run in that thread, under the thread's own approval mode and settings.
-        const thread = yield* Config.option(Config.String('MAO_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+        const thread = yield* Config.option(Config.String('NOTRE_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
         return yield* Layer.launch(
           mcp.layerStdio({
             kernel: services.kernel,
@@ -87,7 +87,7 @@ const transportOf = (options: { readonly command: ReadonlyArray<string>; readonl
     if ((command === undefined) === (url === undefined))
       return yield* failure(
         command === undefined ? 'name a command or a URL for the server' : 'pass either a command or --url, not both',
-        'Run `mao mcp add <name> -- <command> [args…]` for a stdio server, or `mao mcp add <name> --url https://…/mcp` for HTTP.',
+        'Run `notre mcp add <name> -- <command> [args…]` for a stdio server, or `notre mcp add <name> --url https://…/mcp` for HTTP.',
         'missing_required',
       )
     if (url !== undefined) return { _tag: 'Http' as const, url, ...(headers.length === 0 ? {} : { headers: yield* pairs(headers, 'header') }) }
@@ -134,12 +134,12 @@ interface Answer {
 }
 
 /**
- * `mao mcp login <name>`: the OAuth sign-in of a remote MCP server, the way `gh auth login` and `claude mcp` run it. A
+ * `notre mcp login <name>`: the OAuth sign-in of a remote MCP server, the way `gh auth login` and `claude mcp` run it. A
  * one-shot listener on a loopback port takes the browser's redirect, so the code never passes through a terminal, and
  * the tokens are stored as secret references on the server; nothing here prints one.
  */
 export const login = defineCliCommand({
-  args: Schema.Struct({ name: Schema.String.annotate({ description: 'Server name (`mao mcp list`).' }) }),
+  args: Schema.Struct({ name: Schema.String.annotate({ description: 'Server name (`notre mcp list`).' }) }),
   flags: Schema.Struct({
     clientId: Schema.optionalKey(
       Schema.String.annotate({ description: "A client id registered with the server's provider; default: maocode registers itself." }),
@@ -173,22 +173,22 @@ export const login = defineCliCommand({
         yield* out.status(started.authorizationUrl)
         const answer = yield* Deferred.await(answered).pipe(Effect.timeoutOption('10 minutes'))
         if (Option.isNone(answer))
-          return yield* failure(`the sign-in to ${args.name} was not finished in ten minutes`, `Run \`mao mcp login ${args.name}\` again.`)
+          return yield* failure(`the sign-in to ${args.name} was not finished in ten minutes`, `Run \`notre mcp login ${args.name}\` again.`)
         if (answer.value.error !== null)
           return yield* failure(
             `the provider refused the sign-in to ${args.name}: ${answer.value.error}`,
-            `Run \`mao mcp login ${args.name}\` again and approve the access it asks for.`,
+            `Run \`notre mcp login ${args.name}\` again and approve the access it asks for.`,
           )
         const status = yield* caller.invoke(mcpServersLoginComplete, { state: answer.value.state, code: answer.value.code })
         yield* render(
           status,
-          out.line(`✓ signed in to ${status.name}: ${status.state}, ${status.operations.length} tools; sign out: mao mcp logout ${status.name}`),
+          out.line(`✓ signed in to ${status.name}: ${status.state}, ${status.operations.length} tools; sign out: notre mcp logout ${status.name}`),
         )
       }),
     ),
 })
 
-/** `mao mcp add`: register an MCP server whose tools become `mcp.<name>.<tool>` operations. */
+/** `notre mcp add`: register an MCP server whose tools become `mcp.<name>.<tool>` operations. */
 export const add = defineCliCommand({
   args: Schema.Struct({
     name: Schema.String.annotate({ description: 'Server name: the <name> in mcp.<name>.<tool>.' }),
@@ -210,7 +210,7 @@ export const add = defineCliCommand({
         status,
         Effect.gen(function* () {
           // A terminal that reports no columns (a pipe, or nothing measured one) gets the width every transcript is
-          // read at, the same rule `mao status` follows.
+          // read at, the same rule `notre status` follows.
           const settings = yield* CliSettings
           const width = settings.width === undefined || settings.width <= 0 ? 80 : settings.width
           for (const line of statusLines(status, width)) yield* out.line(line)

@@ -23,7 +23,7 @@ const GoalsConfig = Schema.Struct({
 
 /**
  * Long-running goals (`goals.*`). On by default because it costs nothing until a goal exists: no table is read and no
- * trigger runs before `goals.create`. Rounds continue through the triggers supervisor (`mao serve`, the REPL, the web
+ * trigger runs before `goals.create`. Rounds continue through the triggers supervisor (`notre serve`, the REPL, the web
  * server), so a goal created by a one-shot command continues once one of those runs.
  */
 export const goalsBuiltin = (): BuiltinPlugin =>

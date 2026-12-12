@@ -127,7 +127,7 @@ describe('the picker draws the shell’s picker state', () => {
       s.resolve(HtmlCommand.Focus, { found: true })
       s.resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
       s.expectMount(RevealActiveListRow({ id: '' }))
-      s.expect(Locator.attr('id', 'picker-empty')).toHaveText('No model can run yet: add an AI account with mao accounts add on the host.')
+      s.expect(Locator.attr('id', 'picker-empty')).toHaveText('No model can run yet: add an AI account with notre accounts add on the host.')
       s.expect(Locator.attr('id', 'picker-fix')).toBeAbsent()
       // The plugins' sections arrive after a picker opened at boot: the fix appears once one declares it.
       s.subscription('fix', PickerMessage.FixChanged({ fix: { section: 'plugin:ai-accounts.accounts', title: 'Accounts' } }))
@@ -246,7 +246,7 @@ describe('the picker draws the shell’s picker state', () => {
       s.resolve(HtmlCommand.Focus, { found: true })
       s.resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
       s.expectMount(RevealActiveListRow({ id: '' }))
-      s.expect(Locator.attr('id', 'picker-signin')).toHaveText(/Sign an account in with mao accounts add on the host\.$/u)
+      s.expect(Locator.attr('id', 'picker-signin')).toHaveText(/Sign an account in with notre accounts add on the host\.$/u)
       s.expect(Locator.attr('id', 'picker-signin-button')).toBeAbsent()
     }),
   )

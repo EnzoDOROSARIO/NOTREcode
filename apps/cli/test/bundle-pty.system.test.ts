@@ -21,7 +21,7 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
 const ProcessRow = Schema.fromJsonString(Schema.Struct({ name: Schema.String, status: Schema.String, terminal: Schema.optional(Schema.Boolean) }))
 const Failure = Schema.fromJsonString(Schema.Struct({ ok: Schema.Literal(false), error: Schema.Struct({ message: Schema.String, hint: Schema.String }) }))
 
-/** Builds the bundle into `dist` and returns a `mao` runner on a scratch home beside it. */
+/** Builds the bundle into `dist` and returns a `notre` runner on a scratch home beside it. */
 const buildBundle = (scratch: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -33,14 +33,14 @@ const buildBundle = (scratch: string) =>
     const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--no-binaries', '--no-web'], { cwd: project })
     assert.strictEqual(built.exitCode, 0, built.stderr)
     // `pnpm exec` puts `node_modules/.pnpm/node_modules` on NODE_PATH, where every hoisted platform package resolves;
-    // an installed `mao` runs without it, so the child must too or the test passes where the owner's terminal fails.
+    // an installed `notre` runs without it, so the child must too or the test passes where the owner's terminal fails.
     const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NODE_PATH: '' }
-    return (args: ReadonlyArray<string>) => run('node', [path.join(dist, 'mao.mjs'), ...args], { cwd: home, env })
+    return (args: ReadonlyArray<string>) => run('node', [path.join(dist, 'notre.mjs'), ...args], { cwd: home, env })
   })
 
 const openTerminal = ['processes', 'start', 'shell', 'sleep 30', '--terminal.cols', '80', '--terminal.rows', '24', '--json']
 
-describe('the Node bundle built inside apps/cli, as mao-update installs it', () => {
+describe('the Node bundle built inside apps/cli, as notre-update installs it', () => {
   it.live(
     'opens a terminal: the native pty binding resolves from the bundle, not only from the sources',
     () =>

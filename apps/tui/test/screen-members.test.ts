@@ -94,8 +94,8 @@ describe('the members screen', () => {
         assert.include(roster.text, 'ada · member', 'the added member is listed with their role')
         assert.include(roster.text, 'token (Ada)', 'the roster says where the member came from')
         assert.include(roster.text, 'roles: owner, admin, member, commenter, viewer', 'the roles the organization defines')
-        assert.include(roster.text, 'mao members update <org> <participant> --role <role>', 'a role change is a command')
-        assert.include(roster.text, 'mao members remove <org> <participant> --yes', 'so is a removal')
+        assert.include(roster.text, 'notre members update <org> <participant> --role <role>', 'a role change is a command')
+        assert.include(roster.text, 'notre members remove <org> <participant> --yes', 'so is a removal')
         assert.include(roster.text, 'orgs.get', 'the result names the operation it ran')
         yield* snapshot('members-roster', roster)
 
@@ -105,7 +105,7 @@ describe('the members screen', () => {
         yield* term.type('i')
         const pending = yield* frameMatching(frames, seen => shows(seen, '1 pending invitation'), 'the invitations')
         assert.include(pending.text, 'viewer', 'the invitation names the role it grants')
-        assert.include(pending.text, 'mao members invite <org> --role member', 'another invitation is a command')
+        assert.include(pending.text, 'notre members invite <org> --role member', 'another invitation is a command')
         yield* snapshot('members-invitations', pending)
 
         // The same rows and the same roster at a wider terminal: both sizes are the recorded evidence.
@@ -141,7 +141,7 @@ describe('the members screen', () => {
         const empty = yield* open(term, frames, seen => rowsOf(seen) === 1)
         assert.include(empty.text, 'no organization', 'the empty state says there is none')
         assert.include(empty.text, 'membership is off', 'and that membership is off until there is one')
-        assert.include(empty.text, 'mao orgs create <id>', 'with the one command that turns it on')
+        assert.include(empty.text, 'notre orgs create <id>', 'with the one command that turns it on')
         yield* snapshot('members-empty', empty)
 
         // Enter and `i` on that row say the same thing rather than calling an operation that needs an organization.
@@ -169,7 +169,7 @@ describe('the members screen module', () => {
     const [row] = rows
     if (row === undefined) throw new Error('the empty answer is one row')
     assert.include(row.label, '○ no organization · membership is off')
-    assert.include(row.detail, 'mao orgs create <id>')
+    assert.include(row.detail, 'notre orgs create <id>')
     assert.deepStrictEqual(
       membersScreen.actions.map(action => action.key),
       ['return', 'i'],

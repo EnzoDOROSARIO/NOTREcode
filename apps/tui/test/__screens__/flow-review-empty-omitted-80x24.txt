@@ -4,7 +4,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Review · thread · 1 ────────────────────────────────────────────────────┐ │
-│ │ › ○ patch omitted `mao threads changes <id>… │ │
+│ │ › ○ patch omitted `notre threads changes <id>… │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

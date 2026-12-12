@@ -35,7 +35,7 @@ import { ConfigDocument, type FileLayer, type Layers, type ProfileLayer, resolve
 import type { ConfigStoreShape, ConfigTarget, JsonObject } from './store.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
-/** A whole number written as text, as `mao config set` sends one. */
+/** A whole number written as text, as `notre config set` sends one. */
 const isDigitString = Schema.is(Schema.String.check(Schema.isPattern(/^-?\d+$/u)))
 
 export interface ConfigServiceOptions {
@@ -88,7 +88,7 @@ const ensureHuman = (key: string, scope: ConfigScope | 'profile', force = false)
       key,
       scope: scope === 'profile' ? 'installation' : scope,
       message: `${invocation.participant.kind} "${invocation.participant.id}" cannot change ${key}`,
-      hint: `Only a person changes approval and trust settings. Ask the user to run \`mao config set ${key} …\` themselves.`,
+      hint: `Only a person changes approval and trust settings. Ask the user to run \`notre config set ${key} …\` themselves.`,
     })
   })
 
@@ -103,7 +103,7 @@ const readProfileLayer = (options: {
   readonly installation: JsonObject
   readonly project: { readonly path: string; readonly document: JsonObject; readonly active: boolean } | null
   readonly requested: string | undefined
-  /** `mao --safe` / `NOTRECODE_SAFE=1`: the boot applied no profile, so reads show none either. */
+  /** `notre --safe` / `NOTRECODE_SAFE=1`: the boot applied no profile, so reads show none either. */
   readonly safe?: boolean
 }) =>
   Effect.gen(function* () {
@@ -124,7 +124,7 @@ const readProfileLayer = (options: {
           new ConfigValueInvalid({
             key: 'profile.default',
             message: error.message,
-            hint: error._tag === 'InvalidConfig' ? error.hint : 'Check NOTRECODE_PROFILE; `mao profiles list` shows the profiles.',
+            hint: error._tag === 'InvalidConfig' ? error.hint : 'Check NOTRECODE_PROFILE; `notre profiles list` shows the profiles.',
           }),
       ),
     )
@@ -136,7 +136,7 @@ const readProfileLayer = (options: {
           new ConfigValueInvalid({
             key: 'profile.default',
             message: `the ${resolved.active.file ?? `builtin:${resolved.active.name}`} profile is not a settings document: ${error.message}`,
-            hint: 'Fix the profile file this name points at (`mao profiles show` names it), or select another with `mao profiles use`.',
+            hint: 'Fix the profile file this name points at (`notre profiles show` names it), or select another with `notre profiles use`.',
           }),
       ),
     )
@@ -195,11 +195,11 @@ const requestsOf = (installed: Schema.Json | null): ReadonlyMap<string, { readon
 
 const Installed = Schema.Struct({ version: Schema.String, lock: Schema.Struct({ integrity: Schema.String }) })
 
-/** `mao plugins install acme` is refused (`acme is neither a directory, a git URL nor an npm package`): say which forms it takes. */
+/** `notre plugins install acme` is refused (`acme is neither a directory, a git URL nor an npm package`): say which forms it takes. */
 const notInstalledHint = (id: string, source: string | undefined): string =>
   source === undefined
-    ? `${id} is not installed here: install it (\`mao plugins install <its directory, a git URL or npm:package>\`), then import again; its settings are skipped until then.`
-    : `${id} is not installed here: install it from the document's own source (\`mao plugins install ${source}\`), then import again; its settings are skipped until then.`
+    ? `${id} is not installed here: install it (\`notre plugins install <its directory, a git URL or npm:package>\`), then import again; its settings are skipped until then.`
+    : `${id} is not installed here: install it from the document's own source (\`notre plugins install ${source}\`), then import again; its settings are skipped until then.`
 
 /** The list without `kind: 'builtin'` rows: the built-ins ship with every installation, so a share names only what to install. */
 const nonBuiltinRows = (installed: Schema.Json | null): Schema.Json | null => {
@@ -216,9 +216,9 @@ const maskedNote = (options: { readonly key: string; readonly scope: WriteScope;
   const saved = `Saved to the ${options.scope}, but`
   switch (options.effective.source) {
     case 'profile':
-      return `${saved} the ${options.profile ?? 'active'} profile sets it to ${value}, which wins: write it there instead (\`mao config set ${options.key} <value> --scope profile\`).`
+      return `${saved} the ${options.profile ?? 'active'} profile sets it to ${value}, which wins: write it there instead (\`notre config set ${options.key} <value> --scope profile\`).`
     case 'project':
-      return `${saved} this project sets it to ${value}, which wins here: write it there instead (\`mao config set ${options.key} <value> --scope project\`).`
+      return `${saved} this project sets it to ${value}, which wins here: write it there instead (\`notre config set ${options.key} <value> --scope project\`).`
     case 'thread':
       return `${saved} this thread sets it to ${value}, which wins for the thread.`
     case 'env':
@@ -305,14 +305,14 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
             key,
             scope: 'profile',
             message: 'no profile is active, so there is no profile to write',
-            hint: 'Create one and use it (`mao profiles create <name>`, then `mao profiles use <name>`), or write to the installation.',
+            hint: 'Create one and use it (`notre profiles create <name>`, then `notre profiles use <name>`), or write to the installation.',
           })
         if (active.source === 'builtin')
           return yield* new ConfigScopeRefused({
             key,
             scope: 'profile',
             message: `${active.name} is a built-in profile and cannot be edited`,
-            hint: `Create your own from it and use it (\`mao profiles create <name> --extends ${active.name}\`, then \`mao profiles use <name>\`), then write again.`,
+            hint: `Create your own from it and use it (\`notre profiles create <name> --extends ${active.name}\`, then \`notre profiles use <name>\`), then write again.`,
           })
         const project = projectOf(where)
         return { scope: 'profile', name: active.name, project: active.source === 'project' ? project : null } satisfies ConfigTarget
@@ -359,7 +359,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
           key,
           suggestions,
           message: `no setting is named ${key}`,
-          hint: `${suggestions.length === 0 ? '' : `Did you mean ${suggestions.join(', ')}? `}\`mao config search <words>\` finds a setting; \`mao config schema\` lists them all.`,
+          hint: `${suggestions.length === 0 ? '' : `Did you mean ${suggestions.join(', ')}? `}\`notre config search <words>\` finds a setting; \`notre config schema\` lists them all.`,
         })
       })
 
@@ -421,7 +421,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
               key,
               scope,
               message: 'the thread scope needs a thread id',
-              hint: 'Pass --thread <id> (or set MAO_THREAD_ID).',
+              hint: 'Pass --thread <id> (or set NOTRE_THREAD_ID).',
             })
           return { scope, thread: where.thread } satisfies ConfigTarget
         }
@@ -589,14 +589,14 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
           key: entry.key,
           scope: entry.scope,
           message: `that change to ${entry.key} was written to ${entry.location}, which is no longer where the ${entry.scope} writes`,
-          hint: `Set it yourself where you want it: \`mao config set ${entry.key} <value> --scope ${entry.scope}\`.`,
+          hint: `Set it yourself where you want it: \`notre config set ${entry.key} <value> --scope ${entry.scope}\`.`,
         })
       const current = ConfigDocument.getAt(yield* readTarget(target.value), pathIn(target.value, definition.info.path))
       if (!ConfigDocument.sameJson(current, entry.after))
         return yield* new ConfigValueInvalid({
           key: entry.key,
           message: `${entry.key} changed in ${entry.location} since that change, so it is left alone`,
-          hint: `Set it yourself: \`mao config set ${entry.key} <value> --scope ${entry.scope}\`, or \`mao config unset ${entry.key} --scope ${entry.scope}\`.`,
+          hint: `Set it yourself: \`notre config set ${entry.key} <value> --scope ${entry.scope}\`, or \`notre config unset ${entry.key} --scope ${entry.scope}\`.`,
         })
       return yield* change({
         key: entry.key,
@@ -634,7 +634,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         return yield* new ConfigValueInvalid({
           key: null,
           message: `no remembered change has the id ${input.id}`,
-          hint: 'List them with `mao config history`; the history keeps the newest 500 changes.',
+          hint: 'List them with `notre config history`; the history keeps the newest 500 changes.',
         })
       const result: RevertResult = { reverted: yield* putBack(entry, input, 'revert'), hint: backTo(entry) }
       return result
@@ -877,13 +877,13 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       if ((input.document === undefined) === (input.share === undefined))
         return yield* new ConfigImportInvalid({
           message: 'config.import takes exactly one of document or share',
-          hint: 'Pass the JSON document (`mao config import <file>`) or the `mao1.` share string.',
+          hint: 'Pass the JSON document (`notre config import <file>`) or the `notre1.` share string.',
         })
       const document = input.share !== undefined ? yield* ConfigShare.decode(input.share) : yield* ConfigShare.decodeDocument(input.document)
       if (input.apply === true && input.confirm !== true)
         return yield* new ConfigConfirmationRequired({
           message: 'applying an import rewrites config files and needs confirm: true',
-          hint: 'Preview it first without apply, then re-run with apply: true and confirm: true (`mao config import <file> --apply --yes`).',
+          hint: 'Preview it first without apply, then re-run with apply: true and confirm: true (`notre config import <file> --apply --yes`).',
         })
       const mode = input.mode ?? 'merge'
       const wanted = input.plugins === undefined ? null : new Set(input.plugins)
@@ -983,7 +983,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
               {
                 id: row.id,
                 permissions,
-                hint: `Grant them yourself after the import: \`mao plugins enable ${row.id} --grant ${permissions.join(' --grant ')}\`.`,
+                hint: `Grant them yourself after the import: \`notre plugins enable ${row.id} --grant ${permissions.join(' --grant ')}\`.`,
               },
             ]
       })
@@ -1056,8 +1056,8 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         missingSecrets,
         restartRequired: applied && restartRequired,
         hint: applied
-          ? `Wrote ${TextKit.plural({ count: total, one: 'change' })}; a running runtime applies them now.${restartRequired ? ' Restart `mao serve` or the web app for the restart-only ones (`runtime.info.pendingRestart` lists them).' : ''}${missingSecrets.length === 0 ? '' : ` Provide ${missingSecrets.map(alias => `NOTRECODE_SECRET_${alias}`).join(', ')} before the settings that use them work.`}`
-          : `Nothing was written. ${TextKit.plural({ count: total, one: 'change' })} would apply: re-run with apply and confirm (\`mao config import <file>${input.install === true ? ' --install' : ''} --apply --yes\`).`,
+          ? `Wrote ${TextKit.plural({ count: total, one: 'change' })}; a running runtime applies them now.${restartRequired ? ' Restart `notre serve` or the web app for the restart-only ones (`runtime.info.pendingRestart` lists them).' : ''}${missingSecrets.length === 0 ? '' : ` Provide ${missingSecrets.map(alias => `NOTRECODE_SECRET_${alias}`).join(', ')} before the settings that use them work.`}`
+          : `Nothing was written. ${TextKit.plural({ count: total, one: 'change' })} would apply: re-run with apply and confirm (\`notre config import <file>${input.install === true ? ' --install' : ''} --apply --yes\`).`,
         live: appliedLive,
       }
       return result
@@ -1078,7 +1078,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       if (kernel === undefined || !(yield* kernel.served('plugins.install')))
         return yield* new ConfigImportInvalid({
           message: 'installing the missing plugins needs the plugin manager, which is off here',
-          hint: 'Enable it (`mao plugins enable plugin-manager`), or import without install and install them yourself.',
+          hint: 'Enable it (`notre plugins enable plugin-manager`), or import without install and install them yourself.',
         })
       const document = input.share !== undefined ? yield* ConfigShare.decode(input.share) : yield* ConfigShare.decodeDocument(input.document)
       const asks = requestsOf(document.plugins?.installed ?? null)
@@ -1093,7 +1093,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
               error =>
                 new ConfigImportInvalid({
                   message: `${plugin.id} could not be installed from ${plugin.source}: ${error.message}`,
-                  hint: `Install it yourself (\`mao plugins install ${plugin.source}\`), then import again without install.`,
+                  hint: `Install it yourself (\`notre plugins install ${plugin.source}\`), then import again without install.`,
                 }),
             ),
           ),

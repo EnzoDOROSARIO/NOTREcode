@@ -1,6 +1,6 @@
 /* oxlint-disable antislop/no-export-bag -- bench/ is evidence, not product code: these are the cells, the argv reader, the priming step and the runner one report is reproduced from, and a namespace class would only add a level between the test and the matrix it asserts. */
 /**
- * What a *cold installation* costs a shipped `mao`: a fresh `NOTRECODE_HOME` and a cold V8 compile cache are two causes, so
+ * What a *cold installation* costs a shipped `notre`: a fresh `NOTRECODE_HOME` and a cold V8 compile cache are two causes, so
  * the matrix varies them independently and adds an inert control. The 200 ms budget in `plans/03-harness.md` is a claim
  * about a cold CLI start; a run that quietly reuses yesterday's home, or a cache primed by a different build, measures
  * neither. `apps/cli/bench/perf-2026-11-27.py` varied the home (`cold`) and the compile cache (`cached`) as two separate
@@ -10,7 +10,7 @@
  * Build the artifact once, then measure it:
  *
  *     node apps/cli/build.ts --no-binaries --no-web --out-dir /tmp/chs/dist
- *     node apps/cli/bench/cold-home-startup.ts --artifact /tmp/chs/dist/mao.mjs --root /tmp/chs/run-1 --runs 7
+ *     node apps/cli/bench/cold-home-startup.ts --artifact /tmp/chs/dist/notre.mjs --root /tmp/chs/run-1 --runs 7
  *
  * `--root` must be new: a fresh home is one that does not exist yet, and a reused one that this run seeded. The priming
  * home and the primed compile cache are used only to prepare the reused cells — no cell measures them, which is what
@@ -103,7 +103,7 @@ class ColdHomeRefusal extends Schema.TaggedError<ColdHomeRefusal>()('ColdHomeRef
 }) {}
 export type Refusal = ColdHomeRefusal
 
-const usage = 'node apps/cli/bench/cold-home-startup.ts --artifact <dist/mao.mjs> --root <new directory> [--runs <samples>]'
+const usage = 'node apps/cli/bench/cold-home-startup.ts --artifact <dist/notre.mjs> --root <new directory> [--runs <samples>]'
 
 const refused = (message: string, hint: string): Refusal => new ColdHomeRefusal({ message, hint })
 
@@ -231,7 +231,7 @@ export const environmentOf = (plan: Plan, cell: PlannedCase) => {
 const encoded = new TextEncoder()
 
 /** The version line `main.ts` prints: the package version, and the build's commit when the bundle carries one. */
-const versionAnswer = /^mao \d+\.\d+\.\d+( \(source [0-9a-f]{12}\))?$/u
+const versionAnswer = /^notre \d+\.\d+\.\d+( \(source [0-9a-f]{12}\))?$/u
 
 /** `threads list --json` as the contract declares it; anything else is not the answer this cell claims to measure. */
 const ThreadsAnswer = Schema.Struct({
@@ -274,7 +274,7 @@ export const answerOf = (cell: PlannedCase, run: Run): Result.Result<number | nu
     return Result.fail(
       refused(
         `${label} printed no \`threads list --json\` answer`,
-        'Check the artifact is this CLI and that `mao threads list --json` prints `{"threads":[…],"next":…}`: an undecodable answer measures a missing output, not a startup.',
+        'Check the artifact is this CLI and that `notre threads list --json` prints `{"threads":[…],"next":…}`: an undecodable answer measures a missing output, not a startup.',
       ),
     )
   const threads = decoded.success.threads.length

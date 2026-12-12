@@ -23,16 +23,16 @@ const served = (name: string) =>
 describe('the checked-in replay recordings', () => {
   it.effect('each fixture is byte for byte the session its generator describes', () =>
     Effect.gen(function* () {
-      const turn = yield* served('thread-turn.maoreplay')
+      const turn = yield* served('thread-turn.notrereplay')
       assert.strictEqual(turn.source, yield* threadTurnArchive)
-      const error = yield* served('thread-error.maoreplay')
+      const error = yield* served('thread-error.notrereplay')
       assert.strictEqual(error.source, yield* threadErrorArchive)
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
   it.effect('both are whole v1 archives a reader accepts', () =>
     Effect.gen(function* () {
-      for (const name of ['thread-turn.maoreplay', 'thread-error.maoreplay']) {
+      for (const name of ['thread-turn.notrereplay', 'thread-error.notrereplay']) {
         const { lines } = yield* served(name)
         const footer = lines.at(-1)
         assert.strictEqual(footer?.kind, 'footer')

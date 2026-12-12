@@ -11,8 +11,8 @@ import { demoPlugin, makeFrames, makeTestTerminal, scratchHome, type Seen } from
 
 /**
  * The product round trip, at the surfaces a person uses: a short session is driven through the real TUI loop (a real
- * kernel, a real SQLite home), recorded by the same recorder `mao replay record` runs, written, then opened in the TUI
- * player `mao replay play` shows. The player must draw the recording's own frames — the same text, in the same order,
+ * kernel, a real SQLite home), recorded by the same recorder `notre replay record` runs, written, then opened in the TUI
+ * player `notre replay play` shows. The player must draw the recording's own frames — the same text, in the same order,
  * with the same bytes the session wrote — so a replay cannot drift from the session it came from. Nothing here reads a
  * fixture: the archive is produced by this test, which is what makes it a round trip rather than a fixture check.
  */
@@ -38,7 +38,7 @@ const recordSession = Effect.gen(function* () {
   const recording = yield* startTuiRecording({
     size: { columns: 80, rows: 24 },
     projectors,
-    producer: { name: 'mao tui', revision: 'test' },
+    producer: { name: 'notre tui', revision: 'test' },
     seed: 11,
   })
   yield* runTui({
@@ -84,8 +84,8 @@ describe('replay: record then play', () => {
               return { frames: viewer.frames, written: term.output.join('') }
             })
 
-          const first = yield* play('recorded.maoreplay')
-          const second = yield* play('recorded.maoreplay')
+          const first = yield* play('recorded.notrereplay')
+          const second = yield* play('recorded.notrereplay')
 
           // The player ends on the conversation the session ended on: the thread it created, the prompt it typed and
           // the answer it received. The one cell a replay cannot reproduce is the author label: a capture carries no

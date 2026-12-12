@@ -620,7 +620,7 @@ const styles = {
       height: '12px',
       marginTop: '-1.5',
       pointerEvents: 'none',
-      backgroundImage: 'linear-gradient(to bottom, transparent, var(--mao-color-bg))',
+      backgroundImage: 'linear-gradient(to bottom, transparent, var(--notre-color-bg))',
     },
   }),
   scrim: css.class({ position: 'fixed', inset: 0, zIndex: 40, backgroundColor: 'backdrop' }),

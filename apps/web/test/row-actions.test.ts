@@ -23,7 +23,7 @@ import { rowActions } from '../src/web/views/row-actions.ts'
 
 const toJson = Schema.decodeUnknownSync(Schema.Json)
 
-/** One operation as `tools.list` lists it: its input as the JSON Schema `mao ops describe` prints. */
+/** One operation as `tools.list` lists it: its input as the JSON Schema `notre ops describe` prints. */
 const described = (operation: AnyOperation): PaletteTool => {
   const document = Schema.toJsonSchemaDocument(operation.input)
   const definitions = Object.keys(document.definitions).length === 0 ? {} : { $defs: document.definitions }

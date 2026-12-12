@@ -3,7 +3,7 @@ import { HttpClient, HttpClientRequest, HttpServerResponse } from 'effect/http'
 import { verifyInteractionSignature } from './signature.ts'
 
 /**
- * `POST /chat/discord/interactions` for `mao serve`: Discord's HTTP interaction endpoint. Every request carries an
+ * `POST /chat/discord/interactions` for `notre serve`: Discord's HTTP interaction endpoint. Every request carries an
  * Ed25519 signature over `timestamp + raw body`, made with the application's key (`secret:discord-public-key`), so an
  * unverified request is refused before it reaches anything. What a verified request may do lives in the chat-bridge
  * plugin; this module is the transport and its policy gate: acknowledge inside Discord's three seconds, answer once as
@@ -176,7 +176,7 @@ const placeOf = (options: DiscordInteractionsOptions, payload: Interaction): Cha
 
 const actorOf = (payload: Interaction): string | undefined => payload.member?.user.id
 
-/** The subcommand and prompt a `/mao …` invocation carries: Discord nests them under the group command's options. */
+/** The subcommand and prompt a `/notre …` invocation carries: Discord nests them under the group command's options. */
 const subcommandOf = (payload: Interaction) => {
   const group = payload.data?.options?.find(option => option.type === 1)
   if (group === undefined) return undefined
@@ -197,10 +197,10 @@ const runCommand = (options: DiscordInteractionsOptions, payload: Interaction) =
     const subcommand = subcommandOf(payload)
     const token = payload.token
     if (actor === undefined || subcommand === undefined) {
-      return privately(`Pick one of /mao ask, /mao subscribe, /mao unsubscribe, /mao status, /mao link.`)
+      return privately(`Pick one of /notre ask, /notre subscribe, /notre unsubscribe, /notre status, /notre link.`)
     }
     // Without a token Discord gave us nowhere to answer; a silent acknowledgement would leave the asker waiting.
-    if (token === undefined) return privately('Discord sent no follow-up token. Try /mao ask again, or ask in maocode.')
+    if (token === undefined) return privately('Discord sent no follow-up token. Try /notre ask again, or ask in maocode.')
     const place = placeOf(options, payload)
     const call: SlashCall = { command: subcommand.name, actor, place, ...(subcommand.prompt === undefined ? {} : { text: subcommand.prompt }) }
     const isPrivate = subcommand.name !== 'ask'
@@ -223,18 +223,18 @@ const runCommand = (options: DiscordInteractionsOptions, payload: Interaction) =
 const runButton = (options: DiscordInteractionsOptions, payload: Interaction) =>
   Effect.gen(function* () {
     const customId = payload.data?.custom_id
-    if (customId === undefined) return privately('This button carries no approval. Run `mao inbox` to answer it in maocode.')
+    if (customId === undefined) return privately('This button carries no approval. Run `notre inbox` to answer it in maocode.')
     const separator = customId.lastIndexOf(':')
     const suffix = customId.slice(separator + 1)
     const decision = suffix === 'deny' ? 'deny' : 'allow'
     const approvalId = suffix === 'allow' || suffix === 'deny' ? customId.slice(0, separator) : customId
     const actor = actorOf(payload)
     const token = payload.token
-    if (actor === undefined) return privately('Discord sent no user with this click. Answer the approval with `mao inbox` instead.')
-    if (token === undefined) return privately('Discord sent no follow-up token. Answer the approval with `mao inbox`.')
+    if (actor === undefined) return privately('Discord sent no user with this click. Answer the approval with `notre inbox` instead.')
+    if (token === undefined) return privately('Discord sent no follow-up token. Answer the approval with `notre inbox`.')
     const approval = yield* options.chat.approval(approvalId)
     if (approval === undefined || approval.status !== 'pending') {
-      return privately(`That approval is no longer waiting. Run \`mao inbox\` to see what is.`)
+      return privately(`That approval is no longer waiting. Run \`notre inbox\` to see what is.`)
     }
     if (approval.requester !== actor) {
       return privately(`Only ${approval.requester}, who asked for this run, can answer it. Nothing changed; ask them to answer it in maocode.`)
@@ -277,7 +277,7 @@ export const handleInteraction = Effect.fn('discord interaction handle')(functio
     case messageComponent:
       return yield* runButton(options, payload)
     default:
-      return privately(`This bot does not answer that kind of interaction. Try /mao ask, or run \`mao chat bindings\`.`)
+      return privately(`This bot does not answer that kind of interaction. Try /notre ask, or run \`notre chat bindings\`.`)
   }
 })
 

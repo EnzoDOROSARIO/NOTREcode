@@ -235,7 +235,7 @@ describe('goal complete', () => {
     none.bytes(`/goal complete ${evidence}\r`)
     assert.deepStrictEqual(none.commands, [])
     assert.include(none.model.notice, 'no goal')
-    assert.include(none.model.notice, 'mao goals create', 'the notice names the command that creates one')
+    assert.include(none.model.notice, 'notre goals create', 'the notice names the command that creates one')
   })
 
   it('the palette offers goal.complete while work is left, and takes the evidence the person types', () => {

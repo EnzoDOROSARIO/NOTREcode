@@ -147,7 +147,7 @@ describe('a holder answers its coordinator with a projected billing reading, nev
 
           // A grant on another resource kind is refused where the grant is issued: only an account-holder resource is
           // grantable for these two verbs.
-          const threadResource = `mao://${holder.did.slice('did:key:'.length)}/thread/t1`
+          const threadResource = `notre://${holder.did.slice('did:key:'.length)}/thread/t1`
           const wrongKind = yield* Effect.flip(
             holder.kernel
               .invoke(capabilitiesGrant, { resource: threadResource, grantee: pair.caller.id, operations: ['peers.accounts.holderStatus'], ttlMs: 3_600_000 })
@@ -190,7 +190,7 @@ describe('a holder answers its coordinator with a projected billing reading, nev
           const unconfigured = yield* readStatus(missing)
           assert.deepInclude(unconfigured, { account: 'not-configured', state: 'unknown' })
           assert.include(unconfigured.detail, 'no account not-configured')
-          assert.include(unconfigured.detail, 'mao accounts add')
+          assert.include(unconfigured.detail, 'notre accounts add')
 
           // A disabled account answers a row naming the fix, and reads no bucket.
           yield* holder.kernel.invoke(accountsAdd, { id: 'mistral-off', kind: 'api', provider: 'mistral', secret: 'secret:HOLDER_MISTRAL_KEY' }).pipe(asOwner)

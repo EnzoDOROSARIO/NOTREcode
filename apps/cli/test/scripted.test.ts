@@ -73,7 +73,7 @@ describe('NOTRECODE_SCRIPTED_MODEL', () => {
 
   it.effect('a conversation another process already answered resumes at its next `match` turn, not its first', () =>
     Effect.gen(function* () {
-      // A fresh process (`mao runs approve` resuming a parked turn) reads the script again: without the skip it replayed
+      // A fresh process (`notre runs approve` resuming a parked turn) reads the script again: without the skip it replayed
       // the tool call that parked the run, which parked it again, forever.
       const steps = yield* load([
         { match: 'record', toolCalls: [{ name: 'fs_write', params: { path: 'a.md', content: 'a' } }] },

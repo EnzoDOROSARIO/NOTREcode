@@ -83,7 +83,7 @@ describe('`?` on an open screen', () => {
       Effect.gen(function* () {
         // Two settings this installation changed, in two plugins: the cursor has a second row to stand on.
         const home = yield* scratchHome({ tui: { mouse: false }, approvals: { mode: 'auto-edit' } })
-        // `config: true` is what `mao tui` boots: the settings registry plugin, last, over every other built-in.
+        // `config: true` is what `notre tui` boots: the settings registry plugin, last, over every other built-in.
         const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], config: true })
         yield* Effect.addFinalizer(() => connection.close)
 

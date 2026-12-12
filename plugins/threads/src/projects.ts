@@ -121,7 +121,7 @@ const noFiles = (path: string) =>
   new ProjectUnavailable({
     path,
     message: 'this server has no file system to browse',
-    hint: 'Start threads in a folder from a server running on a machine (`mao serve`), or pass a project label.',
+    hint: 'Start threads in a folder from a server running on a machine (`notre serve`), or pass a project label.',
   })
 
 const expand = (files: Files, typed: string): string => {
@@ -143,7 +143,7 @@ const refuseOutsideProjects = Effect.fn('projects refuse outside')(function* (co
   return yield* new ProjectBrowseRefused({
     path: directory,
     message: `remote ${invocation.participant.kind} caller ${invocation.participant.id} may only use folders inside the known projects`,
-    hint: 'Ask the person at this installation to add the folder as a project (`mao projects add <dir>` or Add project in the thread list).',
+    hint: 'Ask the person at this installation to add the folder as a project (`notre projects add <dir>` or Add project in the thread list).',
   })
 })
 
@@ -168,7 +168,7 @@ const directoryAt = Effect.fn('projects directory')(function* (files: Files, typ
   return { named: trimmed, real: Option.getOrElse(real, () => trimmed) }
 })
 
-/** `~/dev/` → list `~/dev`; `~/dev/mao` → list `~/dev` filtered by `mao`; `mao` → the home folder filtered by `mao`. */
+/** `~/dev/` → list `~/dev`; `~/dev/notre` → list `~/dev` filtered by `notre`; `notre` → the home folder filtered by `notre`. */
 const splitTyped = (files: Files, typed: string) => {
   const trimmed = typed.trim()
   if (trimmed === '' || trimmed === '~') return { directory: files.home, filter: '' }
@@ -264,7 +264,7 @@ const move = Effect.fn('projects move')(function* (context: ProjectsContext, pat
     return yield* new ProjectUnavailable({
       path: unknown,
       message: `${unknown} is not a known project`,
-      hint: 'Pick a path `mao projects list` prints, or add the folder first (`mao projects add <dir>`).',
+      hint: 'Pick a path `notre projects list` prints, or add the folder first (`notre projects add <dir>`).',
     })
   const rest = known.map(project => project.path).filter(each => each !== path)
   // Before itself: it stays where it was.

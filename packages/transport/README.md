@@ -62,7 +62,7 @@ HTTP: `curl -X POST -H 'Authorization: Bearer <token>' -H 'x-correlation-id: …
 ## Callers in other languages
 
 A caller written in any language needs two calls and no per-language wire format. `POST /invoke/operations.contracts`
-is the describe document (`mao ops describe <id>` prints the same one): for each operation its kind, JSON Schema draft
+is the describe document (`notre ops describe <id>` prints the same one): for each operation its kind, JSON Schema draft
 2020-12 for its input, output and error, and a `fingerprint` — the first 16 hex characters of the SHA-256 of the
 canonical JSON of `{ id, kind, input, output[, error] }`. A caller rebuilds that hash from the schemas it was served, so
 it knows whether the contract it was written against still holds, and refuses a call that drifted **before sending it**
@@ -88,7 +88,7 @@ assert fingerprint(contract) == contract["fingerprint"]  # no drift: the call ma
 threads = call("/invoke/threads.list", {})
 ```
 
-`test/foreign-http-caller.system.test.ts` runs `test/fixtures/foreign/client.py` this way against `mao serve --port 0`
+`test/foreign-http-caller.system.test.ts` runs `test/fixtures/foreign/client.py` this way against `notre serve --port 0`
 on a scratch installation: it rebuilds the fingerprint of two operations, reads its describe document over HTTP, calls
 `threads.list`, is refused `threads.create` with no token (401 `Unauthenticated`), and refuses a `threads.create` whose
 remembered fingerprint drifted — the thread list is unchanged afterwards, so neither write reached the server. Ported

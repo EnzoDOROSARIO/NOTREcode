@@ -47,7 +47,7 @@ const connected = Effect.gen(function* () {
   })
   yield* gateway.hello(60_000)
   yield* gateway.next
-  yield* gateway.dispatch({ t: 'READY', s: 1, d: { user: { id: 'bot-1', username: 'maobot' }, application: { id: 'app-1' } } })
+  yield* gateway.dispatch({ t: 'READY', s: 1, d: { user: { id: 'bot-1', username: 'notrebot' }, application: { id: 'app-1' } } })
   return { gateway, discord, commands, presses }
 })
 
@@ -99,11 +99,11 @@ describe('discord slash commands over the Gateway', () => {
             guild_id: 'guild-1',
             channel_id: 'thread-1',
             member: { user: { id: 'discord-owner' } },
-            data: { custom_id: 'mao:run:run-1:approve', component_type: 2 },
+            data: { custom_id: 'notre:run:run-1:approve', component_type: 2 },
           },
         })
         const press = yield* Queue.take(presses).pipe(Effect.timeout('4 seconds'))
-        assert.deepStrictEqual(press, { id: 'i-press', button: 'mao:run:run-1:approve', place: 'thread-1', authorId: 'discord-owner' })
+        assert.deepStrictEqual(press, { id: 'i-press', button: 'notre:run:run-1:approve', place: 'thread-1', authorId: 'discord-owner' })
         const reply = yield* discord.nextCall
         assert.strictEqual(reply.path, '/interactions/i-press/interaction-token/callback')
         assert.deepStrictEqual(reply.body, {

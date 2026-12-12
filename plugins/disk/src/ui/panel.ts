@@ -235,7 +235,7 @@ const styles = {
   // Bytes we could not confirm are not the same promise as reclaimable ones: a quieter, striped fill.
   uniqueUnknown: css.class({
     backgroundColor: 'bg-muted',
-    $raw: { backgroundImage: 'repeating-linear-gradient(45deg, var(--mao-color-border-strong) 0 2px, transparent 2px 5px)' },
+    $raw: { backgroundImage: 'repeating-linear-gradient(45deg, var(--notre-color-border-strong) 0 2px, transparent 2px 5px)' },
   }),
   shared: css.class({ backgroundColor: 'border-strong' }),
   legend: css.class({ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center', color: 'fg-muted', fontSize: 'xs' }),
@@ -578,7 +578,7 @@ export const DiskNoDeps = DiskDef.make({
               .class(panelClasses.note)
               .children(
                 usage.roots.length === 0
-                  ? 'No root is measured yet. A thread workspace appears here after its first turn, or add a folder with `mao disk roots add`.'
+                  ? 'No root is measured yet. A thread workspace appears here after its first turn, or add a folder with `notre disk roots add`.'
                   : 'Every measured root belongs to something else: the shared caches are below.',
               )
           : h.ul

@@ -24,7 +24,7 @@ const fatalCloses = new Map([
     4004,
     {
       message: 'Discord refused the bot token',
-      hint: 'Store the bot token again with `mao secrets set DISCORD_BOT_TOKEN`, then `mao chat-bridge status`.',
+      hint: 'Store the bot token again with `notre secrets set DISCORD_BOT_TOKEN`, then `notre chat-bridge status`.',
     },
   ],
   [
@@ -38,7 +38,7 @@ const fatalCloses = new Map([
     4014,
     {
       message: 'Discord has not granted the Message Content intent',
-      hint: 'In the Discord developer portal, open the application → Bot and switch on Message Content Intent, then `mao chat-bridge status`.',
+      hint: 'In the Discord developer portal, open the application → Bot and switch on Message Content Intent, then `notre chat-bridge status`.',
     },
   ],
 ])

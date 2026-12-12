@@ -8,7 +8,7 @@ import { ChildProcess } from 'effect/process'
 
 /**
  * `deploy/install/install.sh`, driven the way a person runs it: a real `sh` process against a local server with a
- * release's shape (`cli/latest.txt`, `cli/<version>/SHA256SUMS`, `cli/<version>/mao-<target>`). The binary is a shell
+ * release's shape (`cli/latest.txt`, `cli/<version>/SHA256SUMS`, `cli/<version>/notre-<target>`). The binary is a shell
  * stub, so what is proven here is the installer — platform detection, the checksum refusal, the in-place update and the
  * `setup --web` hand-off — not the CLI's own behavior.
  */
@@ -43,7 +43,7 @@ const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
 
 /** A release's `SHA256SUMS`: the real hash of this machine's asset, placeholder hashes for the others. */
 const sumsOf = (options: { readonly target: string; readonly hash: string }) =>
-  ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'].map(name => `${name === options.target ? options.hash : fakeSum(name)}  mao-${name}`).join('\n')
+  ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'].map(name => `${name === options.target ? options.hash : fakeSum(name)}  notre-${name}`).join('\n')
 
 interface Release {
   readonly baseUrl: string
@@ -70,7 +70,7 @@ const releaseServer = () =>
           yield* Ref.update(requests, seen => [...seen, request.url])
           if (request.url.endsWith('/cli/latest.txt')) return HttpServerResponse.text(yield* Ref.get(latest))
           if (request.url.endsWith('/SHA256SUMS')) return HttpServerResponse.text(yield* Ref.get(sums))
-          if (/\/mao-(?:darwin|linux)-/u.test(request.url)) return HttpServerResponse.uint8Array(yield* Ref.get(asset))
+          if (/\/notre-(?:darwin|linux)-/u.test(request.url)) return HttpServerResponse.uint8Array(yield* Ref.get(asset))
           return HttpServerResponse.text('not found', { status: 404 })
         }),
       )
@@ -97,8 +97,8 @@ const runInstaller = (options: {
     Effect.gen(function* () {
       // `PATH` is either the case's shim (an unsupported `uname`) or this process's, so `curl` and `shasum` resolve.
       const env = {
-        MAO_RELEASE_BASE_URL: options.baseUrl,
-        MAO_INSTALL_DIR: options.installDir,
+        NOTRE_RELEASE_BASE_URL: options.baseUrl,
+        NOTRE_INSTALL_DIR: options.installDir,
         MARKER: options.marker,
         PATH: options.path ?? process.env['PATH'],
         ...options.env,
@@ -167,16 +167,16 @@ describe('the install one-liner', () => {
 
       const installed = yield* runInstaller({ baseUrl: release.baseUrl, installDir, marker })
       assert.strictEqual(installed.exitCode, 0, installed.output)
-      assert.include(installed.output, `installed mao 0.0.1 at ${installDir}/mao`, 'the version and the path it wrote')
+      assert.include(installed.output, `installed notre 0.0.1 at ${installDir}/notre`, 'the version and the path it wrote')
       assert.include(installed.output, 'SHA256 ok', 'the check it passed is named')
-      assert.include(installed.output, 'next: mao setup --web', 'with no terminal the setup page is a printed command')
+      assert.include(installed.output, 'next: notre setup --web', 'with no terminal the setup page is a printed command')
       assert.isFalse(yield* fs.exists(marker), 'no terminal: nothing ran `setup --web`')
 
-      assert.deepStrictEqual(decode(yield* fs.readFile(path.join(installDir, 'mao'))), stubBinary, 'the installed bytes are the asset SHA256SUMS covered')
-      const info = yield* fs.stat(path.join(installDir, 'mao'))
+      assert.deepStrictEqual(decode(yield* fs.readFile(path.join(installDir, 'notre'))), stubBinary, 'the installed bytes are the asset SHA256SUMS covered')
+      const info = yield* fs.stat(path.join(installDir, 'notre'))
       assert.strictEqual(Number(info.mode) & 0o111, 0o111, 'it can be executed')
 
-      assert.deepStrictEqual(yield* Ref.get(release.requests), ['/cli/latest.txt', '/cli/0.0.1/SHA256SUMS', `/cli/0.0.1/mao-${target}`])
+      assert.deepStrictEqual(yield* Ref.get(release.requests), ['/cli/latest.txt', '/cli/0.0.1/SHA256SUMS', `/cli/0.0.1/notre-${target}`])
     }),
   )
 
@@ -199,7 +199,7 @@ describe('the install one-liner', () => {
       assert.notStrictEqual(refused.exitCode, 0, refused.output)
       assert.include(refused.output, 'does not match SHA256SUMS')
       assert.include(refused.output, 'nothing was installed')
-      assert.isFalse(yield* fs.exists(path.join(installDir, 'mao')), 'a binary that fails its checksum is never installed')
+      assert.isFalse(yield* fs.exists(path.join(installDir, 'notre')), 'a binary that fails its checksum is never installed')
       assert.deepStrictEqual(yield* fs.readDirectory(installDir), [], 'no staged file is left behind')
       assert.isFalse(yield* fs.exists(marker), 'and it is never run')
     }),
@@ -231,7 +231,7 @@ describe('the install one-liner', () => {
       assert.include(unsupported.output, 'macOS arm64')
       assert.include(unsupported.output, 'Linux arm64')
       assert.deepStrictEqual(yield* Ref.get(release.requests), [], 'nothing is downloaded for a platform with no asset')
-      assert.isFalse(yield* fs.exists(path.join(installDir, 'mao')))
+      assert.isFalse(yield* fs.exists(path.join(installDir, 'notre')))
     }),
   )
 
@@ -261,9 +261,9 @@ describe('the install one-liner', () => {
       yield* Ref.set(release.latest, `${release.baseUrl}/cli/0.0.2/\n`)
       const updated = yield* runInstaller({ baseUrl: release.baseUrl, installDir, marker })
       assert.strictEqual(updated.exitCode, 0, updated.output)
-      assert.include(updated.output, 'installed mao 0.0.2')
-      assert.strictEqual(decode(yield* fs.readFile(path.join(installDir, 'mao'))), '#!/bin/sh\necho second\n', 'the new bytes replaced the old')
-      assert.deepStrictEqual(yield* fs.readDirectory(installDir), ['mao'], 'one binary, no staged or backed-up copy')
+      assert.include(updated.output, 'installed notre 0.0.2')
+      assert.strictEqual(decode(yield* fs.readFile(path.join(installDir, 'notre'))), '#!/bin/sh\necho second\n', 'the new bytes replaced the old')
+      assert.deepStrictEqual(yield* fs.readDirectory(installDir), ['notre'], 'one binary, no staged or backed-up copy')
 
       // The same release again: the check runs, nothing is downloaded, and it still exits 0.
       const before = (yield* Ref.get(release.requests)).length
@@ -274,7 +274,7 @@ describe('the install one-liner', () => {
     }),
   )
 
-  live('hands the terminal to `mao setup --web` when a person is watching', () =>
+  live('hands the terminal to `notre setup --web` when a person is watching', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -289,8 +289,8 @@ describe('the install one-liner', () => {
       yield* Ref.set(release.sums, sumsOf({ target, hash }))
       yield* Ref.set(release.latest, `${release.baseUrl}/cli/0.0.1/\n`)
 
-      // MAO_SETUP=1 is what a wrapper uses when it forwards a terminal of its own: the same path a TTY takes.
-      const setup = yield* runInstaller({ baseUrl: release.baseUrl, installDir, marker, env: { MAO_SETUP: '1' } })
+      // NOTRE_SETUP=1 is what a wrapper uses when it forwards a terminal of its own: the same path a TTY takes.
+      const setup = yield* runInstaller({ baseUrl: release.baseUrl, installDir, marker, env: { NOTRE_SETUP: '1' } })
       assert.strictEqual(setup.exitCode, 0, setup.output)
       assert.strictEqual(yield* fs.readFileString(marker), 'setup --web\n', 'the installed binary ran, with the setup page')
     }),

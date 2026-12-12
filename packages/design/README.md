@@ -16,8 +16,8 @@ this package holds the values.
 
 ## Contract
 
-1. **`--mao-*` custom properties.** The preset publishes authored names (`--mao-color-fg`, `--mao-space-2`,
-   `--mao-radius-md`, `--mao-text-sm`, `--mao-duration-fast`, `--mao-ease-out`, `--mao-elevation-popover`, …). A
+1. **`--notre-*` custom properties.** The preset publishes authored names (`--notre-color-fg`, `--notre-space-2`,
+   `--notre-radius-md`, `--notre-text-sm`, `--notre-duration-fast`, `--notre-ease-out`, `--notre-elevation-popover`, …). A
    runtime-installed plugin's own CSS reads them, so renaming one is a breaking change; the list is in
    [apps/web/README.md](../../apps/web/README.md) ("Styling a plugin view") and `apps/web/test/styles.test.ts` fails
    when one goes missing.

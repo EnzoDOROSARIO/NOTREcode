@@ -117,7 +117,7 @@ export const makeTracesScreen = (): ScreenSpec => {
     slash: 'traces',
     load: { operation: tracesList.id, input: () => ({ limit: 50 }) },
     filter: { operation: tracesList.id, input: filterInput, rows: narrowedRows },
-    // A local install runs the same plugins as `mao`, so the screen is offered and says what to turn on; a remote one
+    // A local install runs the same plugins as `notre`, so the screen is offered and says what to turn on; a remote one
     // shows it only while it exposes the read (stored spans are an admin read).
     when: model => model.channel === 'local' || (model.tools ?? []).some(tool => tool.operation === tracesList.id),
     rows,

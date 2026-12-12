@@ -4,7 +4,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Holds · 1 ──────────────────────────────────────────────────────────────┐ │
-│ │ › No thread open open one with mao threads list, then /holds says what … │ │
+│ │ › No thread open open one with notre threads list, then /holds says what … │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

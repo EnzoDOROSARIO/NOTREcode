@@ -8,7 +8,7 @@ The developer tools a host is held to (node, pnpm, git, jj), and how to raise on
 | `toolchain.plan`         | each tool's version here, the package managers this host has, and the argv each would run for a tool that is old or absent |
 | `toolchain.upgrade`      | one tool raised through one manager: a preview without `--apply`, a person only, never a shell or sudo                     |
 
-`Toolchain.requirements` (`src/toolchain.ts`) is the one manifest: `mao doctor`'s `tools` check reads it, and
+`Toolchain.requirements` (`src/toolchain.ts`) is the one manifest: `notre doctor`'s `tools` check reads it, and
 `tooling/toolchain-pin` holds CI's jj pin to its floor. `src/fix.ts` holds the recipes per manager.
 
 ## Which manager raises a tool

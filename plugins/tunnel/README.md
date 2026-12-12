@@ -1,15 +1,15 @@
 # @maocode/tunnel
 
-A public https URL for this `mao serve`, so a friend outside your network can open an invitation link. Started only when
-a person asks, owned by them, stopped by `tunnel.stop` or when `mao serve` stops. On by default because it does nothing
+A public https URL for this `notre serve`, so a friend outside your network can open an invitation link. Started only when
+a person asks, owned by them, stopped by `tunnel.stop` or when `notre serve` stops. On by default because it does nothing
 until asked: no program runs and nothing is published before `tunnel.start`.
 
 ## Use
 
 ```sh
-mao tunnel start --remote     # runs inside the running `mao serve`; prints the https URL
-mao tunnel status --remote
-mao tunnel stop --remote
+notre tunnel start --remote     # runs inside the running `notre serve`; prints the https URL
+notre tunnel status --remote
+notre tunnel stop --remote
 ```
 
 The web Share menu does the same with one button (Make reachable from the internet), and Copy link then copies the
@@ -19,7 +19,7 @@ invitation on the public URL.
 
 1. **Tailscale Funnel first** when `tailscale status --json` says connected and the tailnet grants the `funnel`
    attribute: `tailscale funnel --yes --https=<port> http://127.0.0.1:<server.port>`, in the foreground.
-   No `--bg`: the Funnel lives exactly as long as that child process, so a crash of `mao serve` cannot leave the machine on
+   No `--bg`: the Funnel lives exactly as long as that child process, so a crash of `notre serve` cannot leave the machine on
    the internet (golden rule 13). Port 8443 leaves a `tailscale serve` on 443 alone (`tunnel.funnelHttpsPort`: 443, 8443
    or 10000, the ports Funnel allows).
 2. **Funnel not allowed on the tailnet**: `auto` takes cloudflared when it is installed; otherwise (or asked for
@@ -37,7 +37,7 @@ A tunnel connects to 127.0.0.1 from this machine, so its socket looks local. The
 tunnel's headers (`Tailscale-Funnel-Request`, `Cf-Connecting-Ip`, `Cf-Ray`) or a proxy's (`X-Forwarded-For`, …), or
 naming a non-loopback `Host`, as remote: no page credential, sign-in or an invitation required, the guest role applies
 (`packages/runtime/src/local-sign-in.ts`, tests in `packages/runtime/test/web-sign-in.test.ts`). `tunnel.start` refuses
-when sign-in is off (`sign-in-off`) and outside `mao serve` (`not-serving`). The three operations are `@admin`: no guest,
+when sign-in is off (`sign-in-off`) and outside `notre serve` (`not-serving`). The three operations are `@admin`: no guest,
 paired device or `@tools` token can open a tunnel.
 
 ## Operations
@@ -53,7 +53,7 @@ paired device or `@tools` token can open a tunnel.
 1. `provider`: `auto` (default: the first usable of Funnel and cloudflared), `tailscale-funnel` or `cloudflared`.
    `tunnel.status` lists both with whether each can start now and why (installed or not, Tailscale connected or not,
    Funnel allowed on the tailnet or not), and Share shows a chooser when both can.
-   `mao config set tunnel.provider cloudflared` pins one.
+   `notre config set tunnel.provider cloudflared` pins one.
 2. `tailscaleBinary`, `cloudflaredBinary`: the programs to run. Default: `PATH`, then the macOS app and Homebrew paths.
 3. `funnelHttpsPort`: 443, 8443 or 10000; unset, the first of them no `tailscale serve` entry holds.
 4. `readySeconds`: how long a tunnel may take to print its URL. Default 45.

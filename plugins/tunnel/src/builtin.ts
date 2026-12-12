@@ -10,7 +10,7 @@ import { TunnelOptions } from './options.ts'
 export const tunnelBuiltin = {
   id: 'tunnel',
   description:
-    'A public https URL for this `mao serve`, started only when asked: Tailscale Funnel when this machine is on a tailnet, else a cloudflared quick tunnel. It stops with `mao serve`, and every visitor signs in or holds an invitation.',
+    'A public https URL for this `notre serve`, started only when asked: Tailscale Funnel when this machine is on a tailnet, else a cloudflared quick tunnel. It stops with `notre serve`, and every visitor signs in or holds an invitation.',
   enabledByDefault: true,
   config: TunnelOptions,
   manifest: {

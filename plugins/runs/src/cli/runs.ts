@@ -45,14 +45,14 @@ interface Followed {
   readonly threadId: string | null
   readonly createdAt: number
   /**
-   * The state the run is in now, when the caller already read it: `mao runs follow` opens at the state a run is in, so
-   * its header names it. A follow of the journal (`mao runs watch`) passes none: the first entry it prints says it.
+   * The state the run is in now, when the caller already read it: `notre runs follow` opens at the state a run is in, so
+   * its header names it. A follow of the journal (`notre runs watch`) passes none: the first entry it prints says it.
    */
   readonly state?: RunState
 }
 
 /**
- * What `mao runs watch <id>` prints for one run: a header naming it, a line per lifecycle change, and one line per step
+ * What `notre runs watch <id>` prints for one run: a header naming it, a line per lifecycle change, and one line per step
  * with that step's activities folded — `step 3  model ✓  pending ✓  review ✓  close ✓` — instead of two lines each time
  * an activity starts and commits. Pure: the same entries print the same text, so a test reads the block without a clock,
  * a terminal or a run.
@@ -181,8 +181,8 @@ export const runsWatchCommand = defineCliCommand({
 /**
  * Attaches to a run another process drives: the state it is in now, then one line per change until it settles, and the
  * state it settled in on stderr (stdout stays the run's own lines, so a pipe reads them and nothing else). Where
- * `mao runs watch` replays a journal from its first entry — and so prints `running` for a run that has since parked —
- * this starts where the run is, which is what a person who copied an id out of `mao runs list` is asking for.
+ * `notre runs watch` replays a journal from its first entry — and so prints `running` for a run that has since parked —
+ * this starts where the run is, which is what a person who copied an id out of `notre runs list` is asking for.
  */
 const follow = (options: { readonly after: number | undefined; readonly runId: string }) =>
   Effect.gen(function* () {
@@ -218,7 +218,7 @@ const follow = (options: { readonly after: number | undefined; readonly runId: s
 
 export const runsFollowCommand = defineCliCommand({
   args: Schema.Struct({
-    id: Schema.String.annotate({ description: 'Run id, or the 8-character prefix `mao runs list` prints.' }),
+    id: Schema.String.annotate({ description: 'Run id, or the 8-character prefix `notre runs list` prints.' }),
   }),
   flags: Schema.Struct({
     after: Schema.optionalKey(Schema.Int.annotate({ description: 'Resume after this cursor (the last `cursor` you saw).' })),
@@ -245,12 +245,12 @@ const stop = (options: { readonly runId: string; readonly yes: boolean }) =>
       question: `Stop run ${short} (${detail.kind}, ${detail.state})?`,
       unattended: {
         message: `run ${short} is ${detail.state}, and stopping it ends work another process is driving, but nobody can be asked on a pipe`,
-        hint: `Pass --yes to stop it: mao runs stop ${detail.runId} --yes.`,
+        hint: `Pass --yes to stop it: notre runs stop ${detail.runId} --yes.`,
       },
     })
     if (!accepted)
       return yield* failure(`run ${short} was not stopped`, `Nothing changed; it is still ${detail.state}. Run the command again when you want it gone.`)
-    const signalled = yield* caller.invoke(runsCancel, { runId: detail.runId, reason: 'stopped with mao runs stop' })
+    const signalled = yield* caller.invoke(runsCancel, { runId: detail.runId, reason: 'stopped with notre runs stop' })
     yield* render(
       { runId: detail.runId, state: signalled.run.state, stopped: true },
       out.line(`stopped run ${short} ${RunStateIcons.label(signalled.run.state)}`),
@@ -271,8 +271,8 @@ const waitingRun = Effect.fn('runs approve resolve')(function* (runId: string | 
     return yield* failure(
       waiting.length === 0 ? 'no run waits for approval' : `${waiting.length} runs wait for approval`,
       waiting.length === 0
-        ? 'Nothing to approve; `mao runs list --states parked` shows the runs that stopped.'
-        : `Name one: ${waiting.map(run => `mao runs approve ${run.runId.slice(0, 8)}`).join(', ')}.`,
+        ? 'Nothing to approve; `notre runs list --states parked` shows the runs that stopped.'
+        : `Name one: ${waiting.map(run => `notre runs approve ${run.runId.slice(0, 8)}`).join(', ')}.`,
     )
   return yield* caller.invoke(runsGet, { runId: only.runId })
 })
@@ -290,7 +290,7 @@ const approve = Effect.fn('runs approve')(function* (options: { readonly runId: 
   const short = detail.runId.slice(0, 8)
   const pending = detail.pendingApproval
   if (pending === null)
-    return yield* failure(`run ${short} waits for no approval (${RunStateIcons.label(detail.state)})`, `Read it with \`mao runs get ${detail.runId}\`.`)
+    return yield* failure(`run ${short} waits for no approval (${RunStateIcons.label(detail.state)})`, `Read it with \`notre runs get ${detail.runId}\`.`)
   const request = pending.request
   if (request !== undefined) yield* out.status(`${requestLine(request)}\n  ${pending.reason}`)
   const accepted = yield* ask({
@@ -298,10 +298,10 @@ const approve = Effect.fn('runs approve')(function* (options: { readonly runId: 
     question: request === undefined ? `Approve run ${short}: ${pending.reason}?` : `Approve ${request.tool} for run ${short}?`,
     unattended: {
       message: `run ${short} waits for approval (${request === undefined ? pending.reason : requestLine(request)}), but nobody can be asked on a pipe`,
-      hint: `Read the call with \`mao runs get ${detail.runId}\`, then pass --yes to approve it: mao runs approve ${detail.runId} --yes.`,
+      hint: `Read the call with \`notre runs get ${detail.runId}\`, then pass --yes to approve it: notre runs approve ${detail.runId} --yes.`,
     },
   })
-  if (!accepted) return yield* failure(`run ${short} was not approved`, 'Nothing changed; it still waits. Reject it with `mao runs reject`.')
+  if (!accepted) return yield* failure(`run ${short} was not approved`, 'Nothing changed; it still waits. Reject it with `notre runs reject`.')
   const answered = yield* caller
     .invokeTyped(
       runsApprove,
@@ -323,7 +323,7 @@ const approve = Effect.fn('runs approve')(function* (options: { readonly runId: 
 export const runsApproveCommand = defineCliCommand({
   args: Schema.Struct({
     id: Schema.optionalKey(
-      Schema.String.annotate({ description: 'Run id, or the 8-character prefix `mao runs list` prints; without it, the only run waiting.' }),
+      Schema.String.annotate({ description: 'Run id, or the 8-character prefix `notre runs list` prints; without it, the only run waiting.' }),
     ),
   }),
   flags: Schema.Struct({
@@ -334,7 +334,7 @@ export const runsApproveCommand = defineCliCommand({
 
 export const runsStopCommand = defineCliCommand({
   args: Schema.Struct({
-    id: Schema.String.annotate({ description: 'Run id, or the 8-character prefix `mao runs list` prints.' }),
+    id: Schema.String.annotate({ description: 'Run id, or the 8-character prefix `notre runs list` prints.' }),
   }),
   flags: Schema.Struct({
     yes: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Stop it without asking (required when nobody can be asked: a pipe, --json).' }),

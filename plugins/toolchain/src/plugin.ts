@@ -7,7 +7,7 @@ import { ToolchainOperations } from './operations.ts'
 import { Toolchain } from './toolchain.ts'
 
 /**
- * `mao toolchain …`: the generated commands, MCP tools, agent tools and palette actions of the toolchain operations. The
+ * `notre toolchain …`: the generated commands, MCP tools, agent tools and palette actions of the toolchain operations. The
  * loader adds it only while the mcp built-in is active: `tools.exposed` is that plugin's operation.
  */
 export const toolchainExposures = exposeTools({
@@ -45,7 +45,7 @@ export const toolchainExposures = exposeTools({
             ],
           },
           '',
-          '{upgrades|yes:`mao toolchain upgrade <tool>` previews the chosen step; --apply runs it}{upgrades|no:`mao toolchain upgrade <tool>` previews a step; `mao config set doctor.toolchainUpgrade true` lets --apply run it}',
+          '{upgrades|yes:`notre toolchain upgrade <tool>` previews the chosen step; --apply runs it}{upgrades|no:`notre toolchain upgrade <tool>` previews a step; `notre config set doctor.toolchainUpgrade true` lets --apply run it}',
         ],
       },
     },

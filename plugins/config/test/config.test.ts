@@ -132,7 +132,7 @@ describe('provenance', () => {
       const load = one((yield* untrusted.service.get({ key: 'plugins.load' })).settings)
       assert.deepInclude(load, { value: 'watch', source: 'default', modified: true })
       assert.isFalse(load.layers[0]?.active)
-      assert.include(load.note, 'mao trust')
+      assert.include(load.note, 'notre trust')
 
       const env = yield* setup({ installation: { trust: { default: 'ask' } }, env: { NOTRECODE_TRUST_ALL: '1' } })
       const trust = one((yield* env.service.get({ key: 'trust.default' })).settings)
@@ -350,7 +350,7 @@ describe('export and import', () => {
         { plugin: 'acme-tools', scope: 'installation', action: 'set', from: null, to: { greeting: 'hello', token: 'secret:ACME_TOKEN' } },
       )
       assert.deepStrictEqual(preview.pendingGrants, [
-        { id: 'acme-tools', permissions: ['fs.read'], hint: 'Grant them yourself after the import: `mao plugins enable acme-tools --grant fs.read`.' },
+        { id: 'acme-tools', permissions: ['fs.read'], hint: 'Grant them yourself after the import: `notre plugins enable acme-tools --grant fs.read`.' },
       ])
       assert.deepStrictEqual(preview.missingSecrets, ['ACME_TOKEN'])
       assert.deepStrictEqual(yield* target.readJson(target.installationFile), { server: { port: 9999 } }, 'a preview writes nothing')
@@ -366,7 +366,7 @@ describe('export and import', () => {
       const bare = yield* setup({})
       const skipped = yield* bare.service.import({ document: exported.document, apply: true, confirm: true })
       assert.isUndefined(skipped.changes.find(change => change.key === 'acme-tools.config'))
-      assert.include(skipped.unknownPlugins[0]?.hint, 'mao plugins install npm:@acme/tools')
+      assert.include(skipped.unknownPlugins[0]?.hint, 'notre plugins install npm:@acme/tools')
     }),
   )
 
@@ -506,13 +506,13 @@ describe('export and import', () => {
           ['runs.enabled', 'unset'],
         ],
       )
-      // The hint names a command that runs: `mao plugins install acme` is refused (`acme is neither a directory, a git
+      // The hint names a command that runs: `notre plugins install acme` is refused (`acme is neither a directory, a git
       // URL nor an npm package`), so it names the forms an install takes, or the source the document itself carries.
       assert.deepStrictEqual(replaced.unknownPlugins, [
         {
           id: 'acme',
           keys: ['acme.colour'],
-          hint: 'acme is not installed here: install it (`mao plugins install <its directory, a git URL or npm:package>`), then import again; its settings are skipped until then.',
+          hint: 'acme is not installed here: install it (`notre plugins install <its directory, a git URL or npm:package>`), then import again; its settings are skipped until then.',
         },
       ])
       const sourced = {
@@ -527,7 +527,7 @@ describe('export and import', () => {
       assert.deepStrictEqual(
         withSource.unknownPlugins.map(plugin => plugin.hint),
         [
-          "acme is not installed here: install it from the document's own source (`mao plugins install npm:@acme/plugin`), then import again; its settings are skipped until then.",
+          "acme is not installed here: install it from the document's own source (`notre plugins install npm:@acme/plugin`), then import again; its settings are skipped until then.",
         ],
       )
       assert.deepStrictEqual(

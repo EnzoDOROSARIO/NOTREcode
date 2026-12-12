@@ -18,7 +18,7 @@ const request = (audience: RouteRequest['audience']): RouteRequest => ({
 /** The same human on three installations: the owner (an admin) and a plain member twice, under two dids. */
 const roster: SignedRoster = {
   roster: {
-    team: 'mao://did:key:owner/team/1',
+    team: 'notre://did:key:owner/team/1',
     name: 'Acme app',
     repoKey: 'github.com/acme/app',
     version: 3,
@@ -107,9 +107,9 @@ describe('team notification audience', () => {
         if (members._tag !== 'NotificationAudienceUnsupported') return assert.fail('expected an unsupported audience')
         assert.include(members.message, 'member to notify')
 
-        const unknown = yield* Effect.flip(kernel.invoke(notificationsAudience, request({ _tag: 'Team', team: 'mao://did:key:nobody/team/9' })).pipe(owner))
+        const unknown = yield* Effect.flip(kernel.invoke(notificationsAudience, request({ _tag: 'Team', team: 'notre://did:key:nobody/team/9' })).pipe(owner))
         if (unknown._tag !== 'NotificationAudienceUnsupported') return assert.fail('expected an unsupported audience')
-        assert.include(unknown.message, 'no team mao://did:key:nobody/team/9 on this installation')
+        assert.include(unknown.message, 'no team notre://did:key:nobody/team/9 on this installation')
 
         const foreign = yield* Effect.flip(kernel.invoke(notificationsAudience, request({ _tag: 'Owner' })).pipe(owner))
         if (foreign._tag !== 'NotificationAudienceUnsupported') return assert.fail('expected an unsupported audience')

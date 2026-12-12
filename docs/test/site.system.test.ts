@@ -37,8 +37,8 @@ const servingDocs = Effect.gen(function* () {
   )
 })
 
-/** `mao <args>` on a fresh, empty installation: what the builder's strings preview there. */
-const maoOnScratch = (args: ReadonlyArray<string>) =>
+/** `notre <args>` on a fresh, empty installation: what the builder's strings preview there. */
+const notreOnScratch = (args: ReadonlyArray<string>) =>
   Effect.scoped(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -71,10 +71,10 @@ const viewports = [
 ] as const
 
 describe('docs site', () => {
-  // Builds the site when docs/site/dist is missing (mao boots + astro build: tens of seconds), then drives Chromium over
-  // two viewports and boots `mao` once more for the import preview.
+  // Builds the site when docs/site/dist is missing (notre boots + astro build: tens of seconds), then drives Chromium over
+  // two viewports and boots `notre` once more for the import preview.
   it.live(
-    'serves the catalog and the builder; the builder string previews the same changes in the real mao',
+    'serves the catalog and the builder; the builder string previews the same changes in the real notre',
     () =>
       Effect.gen(function* () {
         const base = yield* servingDocs
@@ -94,18 +94,18 @@ describe('docs site', () => {
 
           yield* Effect.promise(() => page.goto(`${base}/catalog/goals/`))
           yield* Effect.promise(() => page.locator('h2#use-cases').waitFor())
-          assert.isAtLeast(yield* Effect.promise(() => page.locator('.mao-shots img').count()), 1)
+          assert.isAtLeast(yield* Effect.promise(() => page.locator('.notre-shots img').count()), 1)
           assert.isAtLeast(yield* Effect.promise(() => page.locator('.expressive-code').count()), 1)
           yield* shoot(page, `${each.name}-catalog-02-goals`)
           yield* Effect.promise(() => page.locator('h2#cli-recordings').scrollIntoViewIfNeeded())
           yield* shoot(page, `${each.name}-catalog-03-recording`)
 
           yield* Effect.promise(() => page.goto(`${base}/builder/`))
-          yield* Effect.promise(() => page.locator('#mao-builder[data-ready="true"] [data-output="empty"]').waitFor())
+          yield* Effect.promise(() => page.locator('#notre-builder[data-ready="true"] [data-output="empty"]').waitFor())
           yield* shoot(page, `${each.name}-builder-01-defaults`)
           yield* Effect.promise(() => page.locator('[data-toggle="backlog"]').check())
           yield* Effect.promise(() => page.locator('[data-toggle="tracing"]').check())
-          yield* Effect.promise(() => page.locator('[data-plugin="goals"] .mao-settings > summary').click())
+          yield* Effect.promise(() => page.locator('[data-plugin="goals"] .notre-settings > summary').click())
           yield* Effect.promise(() => page.locator('[data-setting="goals.defaultMaxRounds"] input').fill('40'))
           yield* Effect.promise(() => page.locator('[data-setting="goals.defaultMaxRounds"] input').press('Enter'))
           yield* Effect.promise(() => page.locator('[data-output="diff"] li', { hasText: 'goals.defaultMaxRounds' }).waitFor())
@@ -125,17 +125,17 @@ describe('docs site', () => {
           yield* Effect.promise(() => context.close())
         }
 
-        const match = /mao config import '(mao1\.[A-Za-z0-9_-]+)'/u.exec(share)
+        const match = /notre config import '(notre1\.[A-Za-z0-9_-]+)'/u.exec(share)
         assert.isDefined(match?.[1], share)
-        const preview = yield* maoOnScratch(['config', 'import', match?.[1] ?? ''])
+        const preview = yield* notreOnScratch(['config', 'import', match?.[1] ?? ''])
         assert.strictEqual(preview.code, 0, preview.output)
         assert.match(preview.output, /set\s+backlog\.enabled = true/u)
         assert.match(preview.output, /set\s+tracing\.enabled = true/u)
         assert.match(preview.output, /set\s+goals\.defaultMaxRounds = 40/u)
         assert.match(preview.output, /3 changes would apply/u)
-        const profile = /mao profiles import '(maoprofile1\.[A-Za-z0-9_-]+)'/u.exec(profileShare)?.[1]
+        const profile = /notre profiles import '(notreprofile1\.[A-Za-z0-9_-]+)'/u.exec(profileShare)?.[1]
         assert.isDefined(profile, profileShare)
-        const profilePreview = yield* maoOnScratch(['profiles', 'import', profile ?? '', '--json'])
+        const profilePreview = yield* notreOnScratch(['profiles', 'import', profile ?? '', '--json'])
         assert.strictEqual(profilePreview.code, 0, profilePreview.output)
         assert.include(profilePreview.output, '"name": "my-setup"')
         assert.include(profilePreview.output, '"applied": false')

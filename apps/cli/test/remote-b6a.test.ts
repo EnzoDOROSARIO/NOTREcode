@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { type CliResult, runCliIn, scratch, type Scratch, withScript } from './harness.ts'
-import { mao, remoteParity } from './parity.ts'
+import { notre, remoteParity } from './parity.ts'
 import { writeRecording } from './scrub.ts'
 
 /**
@@ -22,7 +22,7 @@ const MessageSeq = /^(\d+)\t/mu
 const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu
 
 /**
- * The path as `mao status` printed it: it wraps a value at the terminal's width and aligns the continuation under the
+ * The path as `notre status` printed it: it wraps a value at the terminal's width and aligns the continuation under the
  * value's column, so a scratch root long enough to reach the edge (macOS keeps its temp directories under
  * `/private/var/folders/…`) arrives split over two lines and no plain replace finds it.
  */
@@ -80,7 +80,7 @@ const recorder = (dirs: Scratch, env: Readonly<Record<string, string>> = {}) =>
         const text = recorded(
           [
             // `--remote-url <url>` is how the call left, not what it did: both sides show one command line.
-            `$ mao ${args.map(arg => (/\s/u.test(arg) ? `'${arg}'` : arg)).join(' ')}`,
+            `$ notre ${args.map(arg => (/\s/u.test(arg) ? `'${arg}'` : arg)).join(' ')}`,
             result.output,
             result.failure === undefined ? '' : `[exit ${result.exitCode}] ${result.failure.message}\n`,
           ].join('\n'),
@@ -110,9 +110,9 @@ const parkedScript = JSON.stringify([
 /** The thread and run of a turn that parked: `chat new` without `--yes` leaves it `waitingApproval`. */
 const parkedTurn = (dirs: Scratch, env: Readonly<Record<string, string>>, prompt: string) =>
   Effect.gen(function* () {
-    const parked = yield* mao(dirs, ['chat', 'new', prompt], env)
+    const parked = yield* notre(dirs, ['chat', 'new', prompt], env)
     assert.isFalse(parked.success, `the turn parks on the edit approval: ${parked.output}`)
-    const runs = yield* Schema.decodeUnknownEffect(JsonArray)((yield* mao(dirs, ['runs', 'list', '--json', '--state', 'waitingApproval'], env)).stdout)
+    const runs = yield* Schema.decodeUnknownEffect(JsonArray)((yield* notre(dirs, ['runs', 'list', '--json', '--state', 'waitingApproval'], env)).stdout)
     const run = runs[0]
     assert.isDefined(run, 'the scripted turn parked on its edit approval')
     return { threadId: run?.threadId ?? '<none>', runId: run?.runId ?? '<none>' }
@@ -131,7 +131,7 @@ describe('batch B6a commands print their recorded baseline', () => {
         const check = parity.check
 
         yield* check('b6a-status', ['status'])
-        const thread = (yield* mao(dirs, ['threads', 'new', 'parity thread'])).stdout.split('\n')[0] ?? '<none>'
+        const thread = (yield* notre(dirs, ['threads', 'new', 'parity thread'])).stdout.split('\n')[0] ?? '<none>'
         yield* check('b6a-ops-run', ['ops', 'run', 'threads.list'])
         yield* check('b6a-ops-run-missing', ['ops', 'run', 'nope.nothing'])
         yield* check('b6a-ops-run-thread-missing', ['ops', 'run', 'threads.get', '{"thread":"no-such-thread"}'])
@@ -142,12 +142,12 @@ describe('batch B6a commands print their recorded baseline', () => {
         yield* check('b6a-threads-send', ['threads', 'send', thread, 'hello parity'])
         yield* check('b6a-threads-send-empty', ['threads', 'send', thread, '-'])
         yield* check('b6a-threads-show', ['threads', 'show', thread])
-        yield* check('b6a-threads-show-env', ['threads', 'show'], { MAO_THREAD_ID: thread })
+        yield* check('b6a-threads-show-env', ['threads', 'show'], { NOTRE_THREAD_ID: thread })
         yield* check('b6a-threads-show-missing', ['threads', 'show', 'no-such-thread'])
         yield* check('b6a-threads-digest', ['threads', 'digest', thread])
 
         // The export document `threads import` reads: written by the generated `threads export`, so it is a real one.
-        const exported = yield* mao(dirs, ['threads', 'export', thread])
+        const exported = yield* notre(dirs, ['threads', 'export', thread])
         assert.isTrue(exported.success, exported.output)
         const document = dirs.file('export.json')
         yield* fs.writeFileString(document, exported.stdout)
@@ -205,7 +205,7 @@ describe('batch B6a commands print the same text locally and over --remote-url',
         assert.isFalse(unknown.success, unknown.output)
         assert.include(unknown.failure?.message ?? '', 'is not exposed by this server')
 
-        const thread = (yield* mao(dirs, ['threads', 'new', 'parity thread'], env)).stdout.split('\n')[0] ?? '<none>'
+        const thread = (yield* notre(dirs, ['threads', 'new', 'parity thread'], env)).stdout.split('\n')[0] ?? '<none>'
         yield* check('b6a-threads-show', ['threads', 'show', thread])
         yield* check('b6a-threads-show-missing', ['threads', 'show', 'no-such-thread'])
         yield* check('b6a-threads-digest', ['threads', 'digest', thread])
@@ -215,7 +215,7 @@ describe('batch B6a commands print the same text locally and over --remote-url',
         // Mutations run once: each remote run prints the transcript the hand-written command recorded locally.
         yield* againstBaseline('b6a-threads-send', ['threads', 'send', thread, 'hello parity'], {}, parity.url)
         yield* againstBaseline('b6a-threads-send-empty', ['threads', 'send', thread, '-'], {}, parity.url)
-        const exported = yield* mao(dirs, ['threads', 'export', thread], env)
+        const exported = yield* notre(dirs, ['threads', 'export', thread], env)
         assert.isTrue(exported.success, exported.output)
         yield* fs.writeFileString(dirs.file('export.json'), exported.stdout)
         yield* fs.writeFileString(dirs.file('broken.json'), '{"format":"nope"}')
@@ -233,8 +233,8 @@ describe('batch B6a commands print the same text locally and over --remote-url',
         // `status` cannot compare line for line by design: `--remote` describes the server (its profile, its boot time,
         // its address, the participant its token runs as). The installation facts it shares with the local call must
         // still agree, so a reader of either one sees the same home, database and trust state.
-        const local = yield* mao(dirs, ['status'], env)
-        const remote = yield* mao(dirs, ['status', '--remote-url', parity.url], env)
+        const local = yield* notre(dirs, ['status'], env)
+        const remote = yield* notre(dirs, ['status', '--remote-url', parity.url], env)
         assert.isTrue(remote.success, remote.output)
         // The block names the runtime that answered, so a reader of either one knows which installation it is.
         assert.match(local.stdout, /^ {2}mode +local$/mu)
@@ -246,7 +246,7 @@ describe('batch B6a commands print the same text locally and over --remote-url',
         const shared = (text: string) => text.split('\n').filter(line => /^ {2}(home|who|project|approvals|trust) +/u.test(line))
         assert.deepStrictEqual(shared(remote.stdout), shared(local.stdout))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // One `mao serve`, a scripted turn per side and two boots per case (local and `--remote-url`): over 2 s at load 30.
+    // One `notre serve`, a scripted turn per side and two boots per case (local and `--remote-url`): over 2 s at load 30.
     120_000,
   )
 })

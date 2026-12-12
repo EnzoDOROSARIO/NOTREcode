@@ -62,7 +62,7 @@ const hugeFile = Array.from({ length: 3_000 }, (_, line) => `line ${line} ${'x'.
 /**
  * The file and shell tools with a root of their own: the SDK's connection carries neither `Workspace` nor `ShellJobs`,
  * which `@maocode/capability-builtins` provides at the CLI's entry point, and a test has no project to resolve. The
- * workspace-jj plugin then answers `workspace.root` for the thread's own workspace, as `mao` boots it.
+ * workspace-jj plugin then answers `workspace.root` for the thread's own workspace, as `notre` boots it.
  */
 const toolsIn = (root: string) => {
   const tools = toolsCorePlugin()
@@ -161,12 +161,12 @@ describe('an empty Review screen', () => {
     const omitted = answer({ truncated: true })
     assert.deepStrictEqual(labels(omitted), ['○ patch omitted'], 'a truncated empty change set is its own row')
     assert.include(rowText(omitted), 'omitted', 'the row says the patch was omitted, not that nothing changed')
-    assert.include(rowText(omitted), 'mao threads changes t-1 --max-bytes', 'and names how to read this thread’s change set')
+    assert.include(rowText(omitted), 'notre threads changes t-1 --max-bytes', 'and names how to read this thread’s change set')
     assert.notInclude(rowText(omitted), 'no changed files', 'a truncated change set never reads as a clean tree')
 
-    const none = answer({ source: 'none', note: 'This thread has no workspace yet: create one with `mao workspaces create`.' })
+    const none = answer({ source: 'none', note: 'This thread has no workspace yet: create one with `notre workspaces create`.' })
     assert.deepStrictEqual(labels(none), ['no workspace'], 'the no-workspace row stays as it was')
-    assert.include(detailOf(none), 'create one with `mao workspaces create`', 'and keeps its own hint')
+    assert.include(detailOf(none), 'create one with `notre workspaces create`', 'and keeps its own hint')
     assert.notInclude(rowText(none), 'omitted', 'a thread with no workspace has no change set to call cut')
     assert.notInclude(rowText(omitted), 'no workspace', 'the omitted patch is not the no-workspace hint')
   })
@@ -179,7 +179,7 @@ describe('an empty Review screen', () => {
 
     const omitted = diffAction(answer({ truncated: true }))
     assert.include(omitted, 'omitted', 'the read says the patch was omitted')
-    assert.include(omitted, 'mao threads changes t-1 --max-bytes', 'and names the inspection path, with this thread in it')
+    assert.include(omitted, 'notre threads changes t-1 --max-bytes', 'and names the inspection path, with this thread in it')
     assert.notInclude(omitted, '+++ b/', 'with no partial patch')
 
     const none = diffAction(answer({ source: 'none', note: 'This thread has no workspace yet.' }))
@@ -216,7 +216,7 @@ describe('the Review screen on a real workspace', () => {
         assert.deepStrictEqual(bounded.files, [], 'not one whole file fits the bound')
         assert.strictEqual(bounded.truncated, true, 'and the read says the patch was cut')
         assert.deepStrictEqual(labels(bounded), ['○ patch omitted'], 'the screen says the patch was omitted, not that nothing changed')
-        assert.include(detailOf(bounded), `mao threads changes ${thread.id} --max-bytes`, 'and names the way to read it whole')
+        assert.include(detailOf(bounded), `notre threads changes ${thread.id} --max-bytes`, 'and names the way to read it whole')
         assert.strictEqual(reviewScreen.load.operation, 'reviews.threadDiff', 'both rows come from the one read the screen loads')
       }),
     60_000,
@@ -269,7 +269,7 @@ describe('the Review screen on a real workspace', () => {
         // `d` reads the same fact again: a pager wraps, so there the command is readable in full.
         yield* term.type('d')
         const read = yield* frameMatching(frames, seen => seen.model.overlay._tag === 'OpResult' && seen.text.includes('omitted'), 'the d read')
-        assert.include(oneLine(read.text), `mao threads changes ${thread.id} --max-bytes <bytes>`, 'the read names the inspection path')
+        assert.include(oneLine(read.text), `notre threads changes ${thread.id} --max-bytes <bytes>`, 'the read names the inspection path')
         assert.notInclude(read.text, '+++', 'and prints no patch it does not have')
         yield* record('review-omitted-read', read)
         yield* snapshot('review-empty-omitted-read', read)
@@ -285,7 +285,7 @@ describe('the Review screen on a real workspace', () => {
         const wide = yield* frameMatching(frames, seen => seen.model.width === 120 && seen.text.includes('○ patch omitted'), 'the wide omitted row')
         // A row is one clipped line at either width: it carries the command and the start of this thread's id, and the pager
         // above is where the whole id is readable.
-        assert.include(wide.text, `mao threads changes ${thread.id.slice(0, 8)}`, 'at 120 columns the row names the inspection path and this thread')
+        assert.include(wide.text, `notre threads changes ${thread.id.slice(0, 8)}`, 'at 120 columns the row names the inspection path and this thread')
         yield* record('review-omitted', wide)
         yield* snapshot('review-empty-omitted', wide)
 

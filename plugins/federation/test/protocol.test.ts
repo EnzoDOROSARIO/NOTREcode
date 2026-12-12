@@ -17,7 +17,7 @@ const shared = (aProtocol?: { readonly min: number; readonly max: number }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-federation-protocol-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-federation-protocol-' })
     const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), protocol: aProtocol })
     const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite') })
     const bob = yield* b.participant('bob')

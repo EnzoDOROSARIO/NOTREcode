@@ -152,7 +152,7 @@ describe('the process rows of the composer stack', () => {
       s.expect(Locator.attr('data-logs', 'plan-edit')).toBeAbsent()
     }),
   )
-  // mao-live: an older build's supervisor still ran processes, and the rows said only "Run `mao processes shutdown`".
+  // notre-live: an older build's supervisor still ran processes, and the rows said only "Run `notre processes shutdown`".
   it.effect("an older build's busy supervisor offers Restart supervisor, which runs processes.shutdown and reads again", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProcessRowsNoDeps, {})

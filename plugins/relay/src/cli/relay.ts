@@ -27,7 +27,7 @@ const requireRelay = (caller: CallerShape) =>
       () =>
         failure(
           'the relay is not enabled in this installation',
-          'Run `mao web login` for a one-use link to this installation in a browser on this machine. To pair another device over the internet, run `mao plugins enable relay`, then `mao config set relay.url wss://…` and `mao config set relay.appUrl https://…` to point it at a relay and at the page a phone opens, and `mao serve` to hold the connection.',
+          'Run `notre web login` for a one-use link to this installation in a browser on this machine. To pair another device over the internet, run `notre plugins enable relay`, then `notre config set relay.url wss://…` and `notre config set relay.appUrl https://…` to point it at a relay and at the page a phone opens, and `notre serve` to hold the connection.',
         ),
     ),
   )
@@ -72,7 +72,7 @@ const deviceLines = (device: Device, now: number): ReadonlyArray<string> => {
         : presentation.statusLabel('ok', { word: 'confirmed' })
   const expires =
     device.expiresAt === null
-      ? 'never; `mao devices revoke` ends it'
+      ? 'never; `notre devices revoke` ends it'
       : device.expiresAt <= now
         ? `expired ${dayOf(device.expiresAt)}`
         : `on ${dayOf(device.expiresAt)}`
@@ -95,7 +95,7 @@ const deviceLines = (device: Device, now: number): ReadonlyArray<string> => {
       { indent: '  ' },
     ),
   ]
-  if (device.confirmedAt === null && device.revokedAt === null) lines.push(`  next: \`mao devices confirm ${device.id} --code ${device.sas ?? 'XXXX-XXXX'}\``)
+  if (device.confirmedAt === null && device.revokedAt === null) lines.push(`  next: \`notre devices confirm ${device.id} --code ${device.sas ?? 'XXXX-XXXX'}\``)
   return lines
 }
 
@@ -111,7 +111,7 @@ const commaList = (text: string) =>
     .map(each => each.trim())
     .filter(each => each !== '')
 
-const deviceId = Schema.String.annotate({ description: 'Device id from `mao devices list`.' })
+const deviceId = Schema.String.annotate({ description: 'Device id from `notre devices list`.' })
 
 /** The `link` pairing method's offer, printed as its QR code and the link a phone opens. */
 const pairDevice = (options: {
@@ -154,7 +154,7 @@ const pairDevice = (options: {
           yield* out.line(presented('qr'))
           yield* out.line(presented('link'))
           yield* out.status(
-            `Scan with the phone, or open the link on it. Single use, expires ${since(offer.expiresAt)}; grants ${expose.join(', ')}. The device ${deviceExpiresAt === null ? 'never expires (mao devices revoke ends it)' : `expires ${since(deviceExpiresAt)}`}. ${options.approve ? 'It may approve runs.' : 'Approvals stay with you (pair with --approve to grant them).'}${options.confirm ? ' It waits for you to compare the 8-character code both screens show and run `mao devices confirm`.' : ''} Keep \`mao serve\` running so the phone can reach this installation.`,
+            `Scan with the phone, or open the link on it. Single use, expires ${since(offer.expiresAt)}; grants ${expose.join(', ')}. The device ${deviceExpiresAt === null ? 'never expires (notre devices revoke ends it)' : `expires ${since(deviceExpiresAt)}`}. ${options.approve ? 'It may approve runs.' : 'Approvals stay with you (pair with --approve to grant them).'}${options.confirm ? ' It waits for you to compare the 8-character code both screens show and run `notre devices confirm`.' : ''} Keep \`notre serve\` running so the phone can reach this installation.`,
           )
         }),
       )
@@ -174,7 +174,7 @@ const list = (options: { readonly all: boolean }) =>
               presentation.emptyState({
                 subject: 'no paired device',
                 scope: options.all ? 'on this installation, revoked ones included' : 'on this installation',
-                next: { command: '`mao pair`', why: 'prints the QR code a phone scans, then `mao serve` keeps it reachable' },
+                next: { command: '`notre pair`', why: 'prints the QR code a phone scans, then `notre serve` keeps it reachable' },
               }),
               line => out.line(line),
               { discard: true },
@@ -190,7 +190,7 @@ const list = (options: { readonly all: boolean }) =>
     }),
   )
 
-/** `mao devices confirm`: the owner compares the code both screens showed and admits the device. */
+/** `notre devices confirm`: the owner compares the code both screens showed and admits the device. */
 const confirmDevice = (options: { readonly id: string; readonly code: string }) =>
   withRelay(caller =>
     Effect.gen(function* () {
@@ -204,7 +204,7 @@ const confirmDevice = (options: { readonly id: string; readonly code: string }) 
     }),
   )
 
-/** `mao devices trust`: the owner names a paired device their own, or takes that standing back. */
+/** `notre devices trust`: the owner names a paired device their own, or takes that standing back. */
 const trust = (options: { readonly id: string; readonly asOwner: boolean; readonly revokeOwner: boolean }) =>
   withRelay(caller =>
     Effect.gen(function* () {
@@ -232,7 +232,7 @@ const revoke = (options: { readonly id: string; readonly yes: boolean }) =>
         question: `Revoke ${options.id}? Its open sessions close and it must pair again.`,
         unattended: { message: `${options.id} is still paired: nobody can be asked`, hint: 'Re-run with --yes to revoke it.' },
       })
-      if (!accepted) return yield* failure(`${options.id} stays paired`, 'Run `mao devices revoke <id>` again when you want to cut it off.')
+      if (!accepted) return yield* failure(`${options.id} stays paired`, 'Run `notre devices revoke <id>` again when you want to cut it off.')
       const device = yield* caller.invoke(devicesRevoke, { id: options.id, confirm: true } as const)
       const now = yield* Clock.currentTimeMillis
       yield* render(
@@ -253,7 +253,7 @@ const self = (options: { readonly revoke: boolean; readonly yes: boolean }) =>
           question: 'Revoke this device? It must pair again to reach the installation.',
           unattended: { message: 'this device is still paired: nobody can be asked', hint: 'Re-run with --yes to revoke it.' },
         })
-        if (!accepted) return yield* failure('this device stays paired', 'Run `mao devices self --revoke` again when you want to cut it off.')
+        if (!accepted) return yield* failure('this device stays paired', 'Run `notre devices self --revoke` again when you want to cut it off.')
       }
       const device = yield* caller.invoke(devicesSelf, options.revoke ? { revoke: true } : {})
       const now = yield* Clock.currentTimeMillis
@@ -277,7 +277,7 @@ const status = () =>
         { key: 'installation', value: result.installation },
         { key: 'peer url', value: result.peerUrl },
         { key: 'devices', value: `${result.devices} paired, ${result.pendingPairings} pairing link(s) open` },
-        { key: 'connection', value: result.connection ?? 'held by `mao serve`, not this command' },
+        { key: 'connection', value: result.connection ?? 'held by `notre serve`, not this command' },
         ...result.direct.map(reach => ({
           key: 'direct',
           value: `${reach.kind} ${reach.addresses.join(', ')}${reach.relayUrl === undefined ? '' : ` (relay ${reach.relayUrl})`}`,
@@ -308,13 +308,13 @@ export const pair = defineCliCommand({
     ),
     expires: Schema.optionalKey(
       Schema.String.annotate({
-        description: 'How long the paired device keeps access (60s–365d): 30m, 2h, 7d, 1d12h, or seconds. Omitted: no expiry until `mao devices revoke`.',
+        description: 'How long the paired device keeps access (60s–365d): 30m, 2h, 7d, 1d12h, or seconds. Omitted: no expiry until `notre devices revoke`.',
       }),
     ),
     approve: toggle(
       'Owner-granted: let this device approve and reject runs. Without it a device can start runs but a person on this installation answers their parked approvals.',
     ),
-    confirm: toggle('Hold the device until you compare the 8-character code both screens show and run `mao devices confirm <id> --code XXXX-XXXX`.'),
+    confirm: toggle('Hold the device until you compare the 8-character code both screens show and run `notre devices confirm <id> --code XXXX-XXXX`.'),
     ttl: Schema.optionalKey(Schema.Int.annotate({ description: 'Seconds the single-use pairing link stays valid (30–86400). Default 600.' })),
   }),
   run: ({ flags }) =>

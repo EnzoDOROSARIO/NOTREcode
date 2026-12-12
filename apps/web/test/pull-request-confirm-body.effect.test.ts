@@ -129,7 +129,7 @@ describe('Pull request confirmation', () => {
       s.click(action('review'))
       s.click(action('confirm'))
       s.expectExact(OpenPullRequest.make({ thread, title: 'Publish the thread change', body }))
-      const hint = 'Snapshot them first (`mao workspaces snapshot --message <text>`), then retry: a pull request publishes committed work only.'
+      const hint = 'Snapshot them first (`notre workspaces snapshot --message <text>`), then retry: a pull request publishes committed work only.'
       s.resolve(OpenPullRequest, PullRequestMessage.Refused({ threadId: thread, message: 'The workspace has uncommitted changes.', hint }))
       s.expect(Locator.attr('data-pull-request-refusal')).toHaveText('The workspace has uncommitted changes.')
       s.expect(Locator.attr('data-pull-request-hint')).toHaveText(hint)

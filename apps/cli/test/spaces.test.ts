@@ -21,7 +21,7 @@ const placeholders = (home: string, project: string, text: string) => [
  */
 describe('spaces in the CLI', () => {
   live(
-    'mao spaces builds a page tree, appends an edit and lists the revisions',
+    'notre spaces builds a page tree, appends an edit and lists the revisions',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -32,35 +32,35 @@ describe('spaces in the CLI', () => {
         const enabled = yield* run(['plugins', 'enable', 'spaces'])
         assert.isTrue(enabled.success, enabled.output)
         assert.include(enabled.output, 'enabled spaces')
-        step('mao plugins enable spaces', enabled)
+        step('notre plugins enable spaces', enabled)
 
         const created = yield* run(['spaces', 'create', '--title', 'Launch plan', '--scope', '{"kind":"team"}'])
         assert.isTrue(created.success, created.output)
         assert.include(created.output, 'launch-plan', 'the slug comes from the title and is what an agent addresses')
-        step('mao spaces create --title "Launch plan" --scope \'{"kind":"team"}\'', created)
+        step('notre spaces create --title "Launch plan" --scope \'{"kind":"team"}\'', created)
 
         const page = yield* run(['spaces', 'page', 'create', 'launch-plan', 'Plan', '--text', '# Plan\n\n- freeze at 18:00\n'])
         assert.isTrue(page.success, page.output)
         assert.include(page.output, 'launch-plan/plan')
-        step("mao spaces page create launch-plan Plan --text $'# Plan\\n\\n- freeze at 18:00\\n'", page)
+        step("notre spaces page create launch-plan Plan --text $'# Plan\\n\\n- freeze at 18:00\\n'", page)
 
         const appended = yield* run(['spaces', 'page', 'append', 'launch-plan/plan', '--text', 'Agent: risks listed.\n'])
         assert.isTrue(appended.success, appended.output)
         assert.include(appended.output, 'Agent: risks listed.')
-        step("mao spaces page append launch-plan/plan --text $'Agent: risks listed.\\n'", appended)
+        step("notre spaces page append launch-plan/plan --text $'Agent: risks listed.\\n'", appended)
 
         const read = yield* run(['spaces', 'page', 'read', 'launch-plan/plan'])
         assert.isTrue(read.success, read.output)
         assert.include(read.output, 'launch-plan/plan')
         assert.include(read.output, 'freeze at 18:00')
         assert.include(read.output, 'Agent: risks listed.', 'the agent edit is in the body the CLI reads')
-        step('mao spaces page read launch-plan/plan', read)
+        step('notre spaces page read launch-plan/plan', read)
 
         const history = yield* run(['spaces', 'page', 'history', 'launch-plan/plan'])
         assert.isTrue(history.success, history.output)
         assert.include(history.stdout, 'REV')
         assert.include(history.stdout, 'agent', 'both edits are agent revisions')
-        step('mao spaces page history launch-plan/plan', history)
+        step('notre spaces page history launch-plan/plan', history)
 
         // A page nobody wrote keeps the page's own not-found and a next step (obvious-or-guided), never a bare error.
         const missing = yield* run(['spaces', 'page', 'read', 'launch-plan/missing'])
@@ -72,7 +72,7 @@ describe('spaces in the CLI', () => {
         yield* recordOutput({
           name: 'spaces-session',
           command:
-            'mao spaces … (one session: enable the built-in, create a team space, create a page, append an agent edit, read the merged body, list its revisions)',
+            'notre spaces … (one session: enable the built-in, create a team space, create a page, append an agent edit, read the merged body, list its revisions)',
           text,
           replace: placeholders(dirs.home, dirs.project, text),
         })

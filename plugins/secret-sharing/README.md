@@ -5,11 +5,11 @@ Share a `secret:ALIAS` with another of the owner's machines for one kind of run.
 
 ## How it works
 
-1. A grant is secret × machine × scope. The machine is the other installation's key (`did:key:…`, `mao federation id`
+1. A grant is secret × machine × scope. The machine is the other installation's key (`did:key:…`, `notre federation id`
    on that machine); the scope is the run kind (`bridge`, `fleet`, `agent`, a plugin id).
 2. Anyone may propose a grant (`secrets.grants.propose`); it waits as `proposed`. Only a person who owns the
    installation approves it (`secrets.grants.approve`): an agent is refused with the command the person runs.
-3. The worker runs `mao secrets run --owner <url> --scope bridge --secrets '[{"secret":"DISCORD_TOKEN"}]' --command
+3. The worker runs `notre secrets run --owner <url> --scope bridge --secrets '[{"secret":"DISCORD_TOKEN"}]' --command
    '["node","bridge.js"]'`. It makes an X25519 key for this run only, asks `secrets.share.resolve` over `peers.ask` (a
    request signed by its installation key), and gets one lease and one envelope per secret, sealed to that key with
    drop's sealing (X25519, HKDF-SHA-256, AES-256-GCM). Federation's answer redaction never sees a value.

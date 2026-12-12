@@ -8,7 +8,7 @@ const unreachable = (audience: string, reason: string) =>
   new NotificationAudienceUnsupported({
     audience,
     message: `notifications.audience could not resolve the ${audience} audience: ${reason}`,
-    hint: 'Retry; if it keeps failing, run `mao doctor` for the plugin that resolves audiences.',
+    hint: 'Retry; if it keeps failing, run `notre doctor` for the plugin that resolves audiences.',
   })
 
 /**

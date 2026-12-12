@@ -35,9 +35,9 @@ export const runtimeContracts = [
 ] as const
 
 /**
- * Every operation contract the CLI can reach, without a single implementation or plugin module: `mao ops` boots this and
+ * Every operation contract the CLI can reach, without a single implementation or plugin module: `notre ops` boots this and
  * lists it, so listing costs no storage, no model provider, no tools and no agent loop. The rows are
- * `contract-loaders.gen.ts`, one lazy import per plugin contract module (`tooling/plugin-contracts`), so a `mao` command
+ * `contract-loaders.gen.ts`, one lazy import per plugin contract module (`tooling/plugin-contracts`), so a `notre` command
  * that never lists an operation never reads one of those modules. Implementations come from the real plugins in the
  * profile a command boots (see `profile.ts`).
  */

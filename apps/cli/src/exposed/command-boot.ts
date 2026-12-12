@@ -20,7 +20,7 @@ export const commandBuiltins = (options: {
 }): Effect.Effect<Option.Option<ReadonlyArray<string>>> =>
   Effect.gen(function* () {
     // From a source checkout the snapshot is the last build's, and a plugin's own edit does not change it: only a bundle
-    // may trust it (the same reason `narrowedBuiltins` waits for `MAO_BUILD_ID`).
+    // may trust it (the same reason `narrowedBuiltins` waits for `NOTRE_BUILD_ID`).
     if (!options.bundled) return Option.none()
     const entry = commandEntry(options.command.join(' '))
     if (entry === undefined) return Option.none()

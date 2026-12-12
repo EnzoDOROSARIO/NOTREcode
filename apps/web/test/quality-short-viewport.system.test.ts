@@ -239,7 +239,7 @@ describe('a short viewport', () => {
           const page = yield* open(phoneLight)
           yield* ready(page)
           // The mutation: the composer is still focused and still in the document, and its box is 2000 px down.
-          yield* Effect.promise(() => page.addStyleTag({ content: 'mao-composer-editor[aria-label="Message"]{position:fixed;top:2000px}' }))
+          yield* Effect.promise(() => page.addStyleTag({ content: 'notre-composer-editor[aria-label="Message"]{position:fixed;top:2000px}' }))
           yield* Effect.promise(() => page.locator('#message-draft').evaluate(node => node.focus()))
           const clipped = yield* composerGeometry(page)
           yield* Effect.log(line('mutated', clipped))

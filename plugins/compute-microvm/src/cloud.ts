@@ -51,7 +51,7 @@ export const cloudIsolation: Isolation = { kind: 'microvm', via: 'microsandbox-c
  */
 export class MicrovmCloudCli {
   /** Where the worker lives inside the pinned image: the one executable named by absolute path. */
-  static readonly worker = '/usr/local/bin/mao'
+  static readonly worker = '/usr/local/bin/notre'
 
   /** `<prefix><machineId>`, lower-cased and stripped to what a sandbox name may hold. UUID-safe, so it is stable. */
   static sandboxName(machineId: string) {
@@ -180,12 +180,12 @@ const exactlyLabeled = (stdout: string, machineId: string) => {
 }
 
 const configHint =
-  'Set fleet.compute.microvmCloud: { "enabled": true, "msb": "/abs/path/to/msb", "image": "<repo>@sha256:<digest>", "apiKey": "secret:MSB_API_KEY", "coordinatorUrl": "wss://<host>/fleet" } (mao config edit), then retry.'
+  'Set fleet.compute.microvmCloud: { "enabled": true, "msb": "/abs/path/to/msb", "image": "<repo>@sha256:<digest>", "apiKey": "secret:MSB_API_KEY", "coordinatorUrl": "wss://<host>/fleet" } (notre config edit), then retry.'
 
 const describeInfo = (options: MicrovmCloudOptions, configured: boolean, hint: string | null): ProviderInfo => ({
   provider: microvmCloudProvider,
   description:
-    'A libkrun microVM on Microsandbox’s managed cloud, one per machine, booted from a pinned OCI digest through the `msb` CLI and removed when released. The image must carry the worker at /usr/local/bin/mao.',
+    'A libkrun microVM on Microsandbox’s managed cloud, one per machine, booted from a pinned OCI digest through the `msb` CLI and removed when released. The image must carry the worker at /usr/local/bin/notre.',
   configured,
   hint,
   costMicrosPerHour: options.costMicrosPerHour ?? 0,
@@ -224,7 +224,7 @@ export const microvmCloudPlugin = (options: MicrovmCloudPluginOptions = {}) =>
        * fix from `compute.providers`, and cannot spend money by provisioning with it.
        */
       if (resolveSecret === undefined)
-        return refuse(`no secret resolver: compute-microvm's managed backend runs inside \`mao serve\`, which resolves ${apiKeyRef}.`)
+        return refuse(`no secret resolver: compute-microvm's managed backend runs inside \`notre serve\`, which resolves ${apiKeyRef}.`)
       if (!secretRefShape.test(apiKeyRef))
         return refuse(`fleet.compute.microvmCloud.apiKey must be a secret reference such as "secret:MSB_API_KEY" (got ${apiKeyRef}).`)
       if (msb === undefined || !msb.startsWith('/'))
@@ -233,7 +233,7 @@ export const microvmCloudPlugin = (options: MicrovmCloudPluginOptions = {}) =>
         )
       if (image === undefined || !digestShape.test(image))
         return refuse(
-          `fleet.compute.microvmCloud.image must be an OCI image pinned by digest, \`repository@sha256:<64 hex>\`, carrying the worker at /usr/local/bin/mao (got ${image ?? 'nothing'}); a tag can move between two provisions.`,
+          `fleet.compute.microvmCloud.image must be an OCI image pinned by digest, \`repository@sha256:<64 hex>\`, carrying the worker at /usr/local/bin/notre (got ${image ?? 'nothing'}); a tag can move between two provisions.`,
         )
       if (coordinatorUrl === undefined)
         return refuse(
@@ -268,7 +268,7 @@ export const microvmCloudPlugin = (options: MicrovmCloudPluginOptions = {}) =>
             }),
         ),
       )
-      const hint = `The sandbox is on Microsandbox’s cloud: \`mao compute get <machineId>\` shows its handle, and \`msb inspect --remote <name>\` its state. ${configHint}`
+      const hint = `The sandbox is on Microsandbox’s cloud: \`notre compute get <machineId>\` shows its handle, and \`msb inspect --remote <name>\` its state. ${configHint}`
 
       /** The binary must be the pinned release: 0.8.x is what these flags and their remote restrictions were read from. */
       const verifyVersion = (outcome: CliOutcome) =>
@@ -317,7 +317,7 @@ export const microvmCloudPlugin = (options: MicrovmCloudPluginOptions = {}) =>
           yield* reportHealth({
             source: 'compute-microvm.cloud',
             problem: `the worker of ${input.name} left the managed sandbox (exec exited ${code})`,
-            hint: `Release the machine (\`mao compute release <machineId> --confirm\`) and provision again, then look at the sandbox with \`msb inspect --remote ${input.name}\`.`,
+            hint: `Release the machine (\`notre compute release <machineId> --confirm\`) and provision again, then look at the sandbox with \`msb inspect --remote ${input.name}\`.`,
             error: `msb exec ${input.name} exited ${code}: ${stderr.trim().split('\n').slice(-3).join(' | ') || 'no output'}`,
           })
         }).pipe(Effect.scoped, Effect.withSpan('microvm cloud worker', { attributes: { sandbox: input.name } }))

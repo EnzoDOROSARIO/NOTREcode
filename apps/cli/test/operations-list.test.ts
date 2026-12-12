@@ -20,15 +20,15 @@ const Listing = Schema.fromJsonString(
   }),
 )
 
-describe('mao operations list: the live registry of this generation', () => {
+describe('notre operations list: the live registry of this generation', () => {
   it.live(
     'lists every operation sorted, filters by id prefix, and a winner the text output names',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
-        const all = yield* mao('operations', 'list', '--json')
+        const all = yield* notre('operations', 'list', '--json')
         assert.isTrue(all.success, all.output)
         const listed = Schema.decodeUnknownSync(Listing)(all.stdout)
         assert.isAbove(listed.operations.length, 0)
@@ -39,14 +39,14 @@ describe('mao operations list: the live registry of this generation', () => {
           'the live registry comes sorted',
         )
 
-        const threads = yield* mao('operations', 'list', '--prefix', 'threads.', '--json')
+        const threads = yield* notre('operations', 'list', '--prefix', 'threads.', '--json')
         assert.isTrue(threads.success, threads.output)
         const filtered = Schema.decodeUnknownSync(Listing)(threads.stdout)
         assert.isAbove(filtered.operations.length, 0)
         assert.isTrue(filtered.operations.every(row => row.id.startsWith('threads.')))
         assert.strictEqual(filtered.generation, listed.generation)
 
-        const text = yield* mao('operations', 'list', '--prefix', 'operations.')
+        const text = yield* notre('operations', 'list', '--prefix', 'operations.')
         assert.isTrue(text.success, text.output)
         assert.include(text.stdout, 'generation ')
         assert.include(text.stdout, 'runtime/', 'the text output names the winning contribution')

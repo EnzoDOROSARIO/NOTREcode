@@ -11,11 +11,11 @@ import { scratch, type Scratch } from './harness.ts'
 /**
  * The REPL draws its prompt before `@maocode/runtime` loads. Three facts, none of them a wall clock:
  *
- * - the static module graph of `commands/repl.ts` holds neither the runtime's barrel nor `../runtime.ts`, so `mao` can
+ * - the static module graph of `commands/repl.ts` holds neither the runtime's barrel nor `../runtime.ts`, so `notre` can
  *   answer a keystroke while the boot is still a chunk nobody parsed;
  * - the loop runs before the boot and asks for it exactly where it must — once, right after the first prompt — so a REPL
  *   that is left at its prompt never started a runtime;
- * - and every path that calls before that prompt (`mao "<prompt>"`, `-c`, `--resume <id>`) starts the boot first, which is
+ * - and every path that calls before that prompt (`notre "<prompt>"`, `-c`, `--resume <id>`) starts the boot first, which is
  *   what keeps them from waiting on a runtime nothing started.
  */
 
@@ -167,7 +167,7 @@ describe('the REPL prompt does not wait for the runtime', () => {
         const log = yield* Ref.make<ReadonlyArray<string>>([])
         const booted = yield* Deferred.make<ReplCalls, CliFailure>()
         // What `commands/repl.ts` passes: the boot, started here and nowhere else. It records itself and hands its calls
-        // to `pendingCalls`, which is the one thing keeping `mao "<prompt>"`, `-c` and `--resume <id>` off a runtime that
+        // to `pendingCalls`, which is the one thing keeping `notre "<prompt>"`, `-c` and `--resume <id>` off a runtime that
         // only a prompt would have started.
         const start = Effect.asVoid(
           Effect.andThen(

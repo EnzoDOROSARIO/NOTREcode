@@ -1,6 +1,6 @@
 # Windows
 
-Windows is not a host `mao` runs on: it is a host it reaches through WSL, with the OpenSSH server so this machine can also
+Windows is not a host `notre` runs on: it is a host it reaches through WSL, with the OpenSSH server so this machine can also
 be driven from a Mac or another machine on the same network. One short line does that setup, in an elevated PowerShell:
 
 <!-- doc-skip: needs Windows, WSL and an elevated PowerShell, run on the target machine -->
@@ -23,7 +23,7 @@ runs the same file without waiting for a release: `pwsh -File deploy/install/win
 4. Installs the OpenSSH server capability, starts `sshd` at boot, and adds one inbound rule for TCP 22.
 5. Writes the authorised key into `%ProgramData%\ssh\administrators_authorized_keys`, readable by Administrators and
    SYSTEM only — the permissions `sshd` insists on before it reads that file.
-6. Inside WSL, runs the same `curl … | sh` installer a Mac or a Linux box uses, so `mao` lands in `~/.local/bin` there.
+6. Inside WSL, runs the same `curl … | sh` installer a Mac or a Linux box uses, so `notre` lands in `~/.local/bin` there.
 
 Re-running the line is the repair path: every step whose result is already there is skipped and says so.
 
@@ -54,12 +54,12 @@ $s = irm https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/windows.ps1
 step 1/12 windows-build: Windows 10 build 19041 or newer, because WSL 2 refuses to start on anything older
 step 3/12 wsl-feature: dism /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart
 step 6/12 distro: wsl --install -d Ubuntu --no-launch --web-download, then wsl --set-default-version 2
-step 11/12 maocode: inside WSL: wsl -d Ubuntu -- sh -lc 'curl -fsSL …/cli/install.sh | MAO_NO_SETUP=1 sh', then …
+step 11/12 maocode: inside WSL: wsl -d Ubuntu -- sh -lc 'curl -fsSL …/cli/install.sh | NOTRE_NO_SETUP=1 sh', then …
 ```
 
 ## After the setup
 
-1. `wsl -d Ubuntu -- ~/.local/bin/mao setup --web` opens the web UI's setup page, served from inside WSL; `mao` runs there, not on
+1. `wsl -d Ubuntu -- ~/.local/bin/notre setup --web` opens the web UI's setup page, served from inside WSL; `notre` runs there, not on
    Windows.
 2. From the other machine: `ssh <windows user>@<this machine>`, then `wsl` to reach the same Linux home.
 3. `NOTRECODE_RELEASE_BASE_URL` points the script and the installer it runs at another release, for a mirror or a test

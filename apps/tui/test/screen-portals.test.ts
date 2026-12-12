@@ -352,7 +352,7 @@ describe('the portals screen', () => {
         yield* frameMatching(frames, seen => settled(seen) && seen.text.includes('No exposed portals'), 'the sidebar thread')
         yield* openThreadInSidebar(term, frames, thread.id)
 
-        // A local install runs the same plugins as `mao portals`, so the screen is listed from the first frame (no
+        // A local install runs the same plugins as `notre portals`, so the screen is listed from the first frame (no
         // `nothing matches` while `tools.list` is in flight) and says what its plugin needs instead of failing silently.
         assert.include(paletteLabels(yield* typePalette(term, frames, 'Open Portals')), 'Open Portals')
         yield* term.press('return')

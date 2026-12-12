@@ -4,27 +4,27 @@ import { Effect, type Scope } from 'effect'
 import { runCliIn, scratch, type Scratch } from './harness.ts'
 
 /**
- * QA 2026-11-28, 17: three commands answered the same mistake in three shapes. `mao threads show` (a hand-written command,
- * parsed by the CLI) said `Missing required argument: thread`, `mao threads archive` (generated from the operation) said
- * `mao threads archive needs <thread>`, and `mao plugins remove tracing --yes` said `tracing is not an installed plugin`
+ * QA 2026-11-28, 17: three commands answered the same mistake in three shapes. `notre threads show` (a hand-written command,
+ * parsed by the CLI) said `Missing required argument: thread`, `notre threads archive` (generated from the operation) said
+ * `notre threads archive needs <thread>`, and `notre plugins remove tracing --yes` said `tracing is not an installed plugin`
  * above a hint about built-ins.
  */
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), 30_000)
 
-const mao = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+const notre = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
 describe('one mistake, one shape', () => {
   live('a hand-written command and a generated one report a missing argument alike', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      const shown = yield* mao(dirs, ['threads', 'show'])
-      const archived = yield* mao(dirs, ['threads', 'archive'])
+      const shown = yield* notre(dirs, ['threads', 'show'])
+      const archived = yield* notre(dirs, ['threads', 'archive'])
       assert.isFalse(shown.success, shown.output)
       assert.isFalse(archived.success, archived.output)
-      assert.strictEqual(shown.failure?.message, 'mao threads show needs <thread>')
-      assert.strictEqual(archived.failure?.message, 'mao threads archive needs <thread>')
+      assert.strictEqual(shown.failure?.message, 'notre threads show needs <thread>')
+      assert.strictEqual(archived.failure?.message, 'notre threads archive needs <thread>')
       assert.strictEqual(shown.failure?.code, archived.failure?.code, 'both are a missing required argument')
       assert.strictEqual(shown.exitCode, archived.exitCode)
     }),
@@ -38,17 +38,17 @@ describe('one mistake, one shape', () => {
     Effect.gen(function* () {
       const dirs = yield* scratch
       const cases = [
-        { args: ['threads', 'show'], message: 'mao threads show needs <thread>' },
-        { args: ['plugins', 'info'], message: 'mao plugins info needs <id>' },
+        { args: ['threads', 'show'], message: 'notre threads show needs <thread>' },
+        { args: ['plugins', 'info'], message: 'notre plugins info needs <id>' },
       ] as const
       for (const each of cases) {
-        const result = yield* mao(dirs, each.args)
+        const result = yield* notre(dirs, each.args)
         const path = each.args.join(' ')
         assert.isFalse(result.success, result.output)
-        assert.strictEqual(result.stdout.match(/^USAGE/gmu)?.length ?? 0, 1, `mao ${path} prints one help block: ${result.stdout}`)
+        assert.strictEqual(result.stdout.match(/^USAGE/gmu)?.length ?? 0, 1, `notre ${path} prints one help block: ${result.stdout}`)
         assert.strictEqual(result.failure?.message, each.message)
-        assert.strictEqual(result.failure?.hint, `Run \`mao ${path} --help\` for its arguments and flags; \`mao guide commands\` lists every command.`)
-        assert.strictEqual(result.exitCode, 2, `mao ${path} exits 2`)
+        assert.strictEqual(result.failure?.hint, `Run \`notre ${path} --help\` for its arguments and flags; \`notre guide commands\` lists every command.`)
+        assert.strictEqual(result.exitCode, 2, `notre ${path} exits 2`)
       }
     }),
   )
@@ -56,11 +56,11 @@ describe('one mistake, one shape', () => {
   live('a built-in that cannot be removed says so, instead of "not an installed plugin" plus a hint about built-ins', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      const removed = yield* mao(dirs, ['plugins', 'remove', 'tracing', '--yes'])
+      const removed = yield* notre(dirs, ['plugins', 'remove', 'tracing', '--yes'])
       assert.isFalse(removed.success, removed.output)
       assert.include(removed.failure?.message ?? '', 'tracing is a built-in plugin, so it cannot be removed')
       assert.notInclude(removed.failure?.message ?? '', 'is not an installed plugin')
-      assert.include(removed.failure?.hint ?? '', 'mao plugins disable tracing')
+      assert.include(removed.failure?.hint ?? '', 'notre plugins disable tracing')
     }),
   )
 })

@@ -89,15 +89,15 @@ interface RuleProposal {
 const proofForTarget = (target: ProposalTarget): ProposalProof => {
   switch (target) {
     case 'agents-md':
-      return { before: 'mao improve signals', after: 'node --run features:check && pnpm exec vitest run tooling/agents-md' }
+      return { before: 'notre improve signals', after: 'node --run features:check && pnpm exec vitest run tooling/agents-md' }
     case 'skill':
-      return { before: 'mao improve signals', after: 'pnpm exec vitest run tooling/agents-md' }
+      return { before: 'notre improve signals', after: 'pnpm exec vitest run tooling/agents-md' }
     case 'docs':
-      return { before: 'mao improve signals', after: 'node --run docs:check' }
+      return { before: 'notre improve signals', after: 'node --run docs:check' }
     case 'config':
     case 'plugin-fix':
     case 'test':
-      return { before: 'mao improve signals', after: 'pnpm exec vitest run plugins' }
+      return { before: 'notre improve signals', after: 'pnpm exec vitest run plugins' }
   }
 }
 

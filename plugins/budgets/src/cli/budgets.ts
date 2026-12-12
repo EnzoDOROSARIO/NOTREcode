@@ -41,7 +41,7 @@ const amount = (metric: BudgetMetric, value: number) => amounts[metric](value)
 const figure = (metric: BudgetMetric, value: number) => (metric === 'costMicros' || metric === 'wallMillis' ? amounts[metric](value) : `${value}`)
 
 /** The one command that defines a budget, short enough to fit the hint line of an 80-column terminal. */
-const firstBudget = 'mao budgets set cap --scope project --metric calls --window day --limit 10'
+const firstBudget = 'notre budgets set cap --scope project --metric calls --window day --limit 10'
 
 /** The terminal's width in cells: 80 when it cannot be read (a pipe, a CI job, a terminal reporting 0). */
 const terminalWidth = Effect.gen(function* () {
@@ -62,7 +62,7 @@ interface Column {
  *
  * A row too wide for the width is never cut — an id, a command and a path have to stay copyable — and stacks instead as
  * one `label  value` block per row, each value wrapped under its own start. Two tables of this group share the layout, so
- * `mao budgets` and `mao budgets list` put the same fact in the same column.
+ * `notre budgets` and `notre budgets list` put the same fact in the same column.
  */
 const grid = (options: {
   readonly columns: ReadonlyArray<Column>
@@ -124,7 +124,7 @@ const stateRole = (state: BudgetStatus['state']): 'ok' | 'warning' | 'error' =>
 
 /**
  * What each budget counts, what it has spent of it, and when the window rolls over. Both reads of this group draw it, so
- * `mao budgets list` (the definitions) and `mao budgets` (the spend) put a fact in one column.
+ * `notre budgets list` (the definitions) and `notre budgets` (the spend) put a fact in one column.
  */
 const spendColumns: ReadonlyArray<Column> = [
   { label: 'BUDGET' },
@@ -152,7 +152,7 @@ const statusCells = (status: BudgetStatus, now: number) => [
 ]
 
 /** How a held run continues: a paused one resumes, one whose call was refused retries from the call that failed. */
-const resumeHint = (held: HeldRun) => (held.mode === 'paused' ? `mao runs resume ${held.runId}` : `mao runs retry ${held.runId}`)
+const resumeHint = (held: HeldRun) => (held.mode === 'paused' ? `notre runs resume ${held.runId}` : `notre runs retry ${held.runId}`)
 
 /**
  * Held runs are what a person has to answer for: they come before the table, each naming the budget it counts against, why
@@ -398,7 +398,7 @@ interface SetFlags {
   readonly resume: boolean
 }
 
-/** Creating a budget is the opt-in: `mao budgets set` turns the built-in on first, live, instead of asking for a separate step. */
+/** Creating a budget is the opt-in: `notre budgets set` turns the built-in on first, live, instead of asking for a separate step. */
 const ensureBudgets = (caller: CallerShape) =>
   Effect.gen(function* () {
     const listed = yield* Effect.result(caller.invoke(budgetsList, {}))
@@ -419,13 +419,13 @@ const setInput = (input: { readonly budget: unknown; readonly resume: boolean })
     Effect.mapError(error =>
       failure(
         `invalid input for ${budgetsSet.id}: ${error.message.split('\n')[0] ?? error.message}`,
-        'Run `mao budgets set --help` for the flags it takes; `mao ops describe budgets.set` prints the exact input.',
+        'Run `notre budgets set --help` for the flags it takes; `notre ops describe budgets.set` prints the exact input.',
         'invalid_value',
       ),
     ),
   )
 
-/** Flags over the current definition: `mao budgets set daily --limit 9000` raises an existing budget and keeps the rest. */
+/** Flags over the current definition: `notre budgets set daily --limit 9000` raises an existing budget and keeps the rest. */
 const save = (flags: SetFlags) =>
   Effect.gen(function* () {
     const caller = yield* Caller
@@ -481,10 +481,10 @@ const removeDefinition = (options: { readonly id: string; readonly confirm: bool
     if (!options.confirm)
       return yield* failure(
         `removing budget ${options.id} needs --confirm`,
-        `Run \`mao budgets remove ${options.id} --confirm\`; its spend history stays.`,
+        `Run \`notre budgets remove ${options.id} --confirm\`; its spend history stays.`,
         'missing_required',
       )
-    // Waits: a one-shot `mao` that forked the resumes would exit before they ran.
+    // Waits: a one-shot `notre` that forked the resumes would exit before they ran.
     const removed = yield* caller.invoke(budgetsRemove, { id: options.id, confirm: true, wait: true })
     const lines = [`removed ${removed.removed.budget.id}`, ...(yield* resumedLines(caller, removed, width))]
     yield* render(
@@ -541,7 +541,7 @@ const resumeRuns = (options: { readonly id: string; readonly subject: string | u
       resumed.length === 0 && result.released.length === 0
         ? presentation.emptyState({
             subject: `budget ${options.id} holds no run`,
-            next: { command: `mao budgets override ${options.id}`, why: 'lets the next call through' },
+            next: { command: `notre budgets override ${options.id}`, why: 'lets the next call through' },
           })
         : [...resumed, ...(result.released.length === 0 ? [] : [`released ${result.released.join(', ')} (no longer paused or failed)`])]
     yield* render(
@@ -551,7 +551,7 @@ const resumeRuns = (options: { readonly id: string; readonly subject: string | u
   })
 
 const noFields = Schema.Struct({})
-const budgetId = Schema.Struct({ id: Schema.String.annotate({ description: 'Budget id (`mao budgets list`).' }) })
+const budgetId = Schema.Struct({ id: Schema.String.annotate({ description: 'Budget id (`notre budgets list`).' }) })
 /** The flag help lists the contract's literals, so `--help` and the operation schema never disagree. */
 const choices = (values: ReadonlyArray<string>) => values.join(' | ')
 const subject = Schema.optionalKey(

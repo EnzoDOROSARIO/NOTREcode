@@ -41,7 +41,7 @@ const message = (seq: number, author: typeof human | typeof agent, text: string)
 })
 
 const disclaimer =
-  'No model account is set up yet, so this is the offline fallback answering. Run `mao setup` to adopt a login or add an API key, then ask again.'
+  'No model account is set up yet, so this is the offline fallback answering. Run `notre setup` to adopt a login or add an API key, then ask again.'
 
 const model = (messages: ReadonlyArray<Message>, change: Partial<Model> = {}): Model => ({
   ...TuiModel.initial({ width: 80, height: 24, channel: 'local' }),
@@ -87,7 +87,7 @@ describe('a repeated answer', () => {
 
   it('the failure banner clears once a turn completes, so it never describes the previous turn', () => {
     const failed = model([message(1, human, 'hi')], {
-      error: 'AgentModelMissing → Run `mao setup` to connect a model',
+      error: 'AgentModelMissing → Run `notre setup` to connect a model',
       run: { runId: 'r1', state: 'running', step: 1 },
     })
     expect(rendered(failed)).toContain('! AgentModelMissing')

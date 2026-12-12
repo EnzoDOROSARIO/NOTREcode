@@ -441,8 +441,8 @@ const tracked = <A, E>(handle: ConnectionHandle | undefined, call: TrackedCall, 
 
 const incompatibleHint = (server: ProtocolRange, client: ProtocolRange) =>
   client.max < server.min
-    ? `This server speaks transport protocol ${server.min}–${server.max} and the client at most ${client.max}: upgrade the client (mao upgrade, or @maocode/sdk to the server's version).`
-    : `This server speaks transport protocol ${server.min}–${server.max} and the client at least ${client.min}: upgrade the server (mao upgrade on that installation), or connect with an older client.`
+    ? `This server speaks transport protocol ${server.min}–${server.max} and the client at most ${client.max}: upgrade the client (notre upgrade, or @maocode/sdk to the server's version).`
+    : `This server speaks transport protocol ${server.min}–${server.max} and the client at least ${client.min}: upgrade the server (notre upgrade on that installation), or connect with an older client.`
 
 /** The contract fingerprints of every operation this participant may call: what the client compares its own against. */
 const exposedContracts = (dispatch: Dispatch): Effect.Effect<ContractFingerprints> =>
@@ -821,7 +821,7 @@ const defectAnswer = (cause: Cause.Cause<unknown>) =>
     return respond(
       500,
       encodeHttpWireError(
-        new InternalError({ correlationId, message: 'the server failed unexpectedly', hint: `Run mao traces get ${correlationId} on the server` }),
+        new InternalError({ correlationId, message: 'the server failed unexpectedly', hint: `Run notre traces get ${correlationId} on the server` }),
       ),
     )
   })
@@ -834,7 +834,7 @@ const defectAnswer = (cause: Cause.Cause<unknown>) =>
 const socketDefect = Effect.fn('socket invoke defect')(function* (operationId: string, cause: Cause.Cause<WireError>) {
   const correlationId = yield* defectCorrelationId
   yield* Effect.logError('socket invoke defect', { operationId, correlationId }, cause)
-  const hint = `Run mao traces get ${correlationId} on the server`
+  const hint = `Run notre traces get ${correlationId} on the server`
   return yield* Effect.fail(
     new OperationFailed({
       operationId,

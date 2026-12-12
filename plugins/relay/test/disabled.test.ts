@@ -16,10 +16,10 @@ import { Effect, Schema, Stream } from 'effect'
 import { pair } from '../src/cli/relay.ts'
 
 /**
- * `mao pair` on an installation whose relay plugin is off. The caller answers the way the CLI renders a call no loaded
+ * `notre pair` on an installation whose relay plugin is off. The caller answers the way the CLI renders a call no loaded
  * plugin serves, which is what `requireRelay` catches, so the refusal and its hint are the ones a first-time owner reads.
  */
-const disabled = failure('relay.status is not served by this installation', 'Run `mao ops` to list what this installation provides.', 'not_found')
+const disabled = failure('relay.status is not served by this installation', 'Run `notre ops` to list what this installation provides.', 'not_found')
 
 const caller: CallerShape = {
   remote: false,
@@ -41,7 +41,7 @@ const nobodyToAsk: (options: ConfirmOptions) => Effect.Effect<boolean, CliFailur
 const noServer: ServerShape = { invoke: () => Effect.fail(disabled) }
 
 const refusal = pair
-  .run({ args: {}, flags: {}, usage: 'mao pair', prepared: undefined })
+  .run({ args: {}, flags: {}, usage: 'notre pair', prepared: undefined })
   .pipe(
     Effect.provideService(Caller, caller),
     Effect.provideService(Output, stdout),
@@ -53,13 +53,13 @@ const refusal = pair
   )
 
 describe('a relay that is not enabled', () => {
-  it.effect('names `mao web login` first, and keeps the relay settings for pairing another device over the internet', () =>
+  it.effect('names `notre web login` first, and keeps the relay settings for pairing another device over the internet', () =>
     Effect.gen(function* () {
       const refused = Schema.decodeUnknownSync(CliFailure)(yield* refusal)
       assert.strictEqual(refused.message, 'the relay is not enabled in this installation')
-      assert.include(refused.hint, 'mao web login')
-      assert.isBelow(refused.hint.indexOf('mao web login'), refused.hint.indexOf('mao plugins enable relay'), 'the local path comes first')
-      assert.include(refused.hint, 'mao plugins enable relay')
+      assert.include(refused.hint, 'notre web login')
+      assert.isBelow(refused.hint.indexOf('notre web login'), refused.hint.indexOf('notre plugins enable relay'), 'the local path comes first')
+      assert.include(refused.hint, 'notre plugins enable relay')
     }),
   )
 })

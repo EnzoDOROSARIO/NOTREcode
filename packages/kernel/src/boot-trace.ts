@@ -28,7 +28,7 @@ const record = (phase: string, millis: number, detail: string | undefined): void
 }
 
 /**
- * The phases a `mao` one-shot spends its start in: pre-runtime, plugin resolution, each plugin's setup, the registry
+ * The phases a `notre` one-shot spends its start in: pre-runtime, plugin resolution, each plugin's setup, the registry
  * build, config decode, the DB open, and command dispatch. `NOTRECODE_BOOT_TRACE=1` prints the table to stderr when the
  * command ends; otherwise a call site keeps the effect it had: no span, no allocation, one boolean compare on a path
  * that runs once per boot. It is a startup measurement, so it lives beside the kernel it measures and never on an
@@ -88,7 +88,7 @@ export class BootTrace {
     const width = Math.max(...rows.map(row => row.phase.length), 'total'.length) + 2
     const line = (phase: string, millis: number, detail?: string) =>
       `  ${phase.padEnd(width)}${millis.toFixed(1).padStart(7)}${detail === undefined ? '' : `  ${detail}`}`
-    return ['mao boot phases (ms) · NOTRECODE_BOOT_TRACE=1', ...rows.map(row => line(row.phase, row.millis, row.detail)), line('total', sinceSpawn())].join(
+    return ['notre boot phases (ms) · NOTRECODE_BOOT_TRACE=1', ...rows.map(row => line(row.phase, row.millis, row.detail)), line('total', sinceSpawn())].join(
       '\n',
     )
   }

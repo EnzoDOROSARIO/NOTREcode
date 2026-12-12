@@ -134,7 +134,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bsteer/i, /\bqueue\b.*\bmessage/i, /\bqueue-reorder\b/i, /^queue\b/i, /\binterrupt/i],
     operations: ['agent.steer', 'agent.interrupt'],
     curated: {
-      maocode: yes('`agent.steer`/`agent.interrupt`, steering lands mid-turn; `mao threads steer`'),
+      maocode: yes('`agent.steer`/`agent.interrupt`, steering lands mid-turn; `notre threads steer`'),
       opencode: yes('session prompt queue'),
       dsh: yes('prompt mode queue|steer'),
       dshfiles: yes('queue-reorder, request-messages'),
@@ -338,7 +338,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bask[- ]user\b/i, /\bquestions?\b.*\btool\b/i, /\bagent-questions\b/i, /\bquestion-attachments\b/i],
     operations: ['questions.'],
     curated: {
-      maocode: yes('plugins/agent-loop `questions.ask`: choices, a typed answer, an HTML preview card; `mao questions …`'),
+      maocode: yes('plugins/agent-loop `questions.ask`: choices, a typed answer, an HTML preview card; `notre questions …`'),
       t3code: yes('docs/user/question-attachments.md'),
       opencode: yes('question tool'),
       dsh: yes('ask_user_question'),
@@ -515,7 +515,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bresume\b/i, /^--continue\b/i, /\bsessions?\b/i, /\bthreads?\b/i],
     operations: ['threads.'],
     curated: {
-      maocode: yes('plugins/threads; `mao --continue` / `--resume <thread>`'),
+      maocode: yes('plugins/threads; `notre --continue` / `--resume <thread>`'),
       t3code: yes('thread sidebar'),
       opencode: yes('`-c`, `-s`, `session`'),
       dsh: yes('sessions'),
@@ -764,7 +764,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     priority: 20,
     patterns: [/^--bg\b/i, /\bbackground (agents?|sessions?|service)\b/i, /^attach\b/i, /^agents\b/i, /^service\b/i],
     curated: {
-      maocode: partial('`mao runs list/watch/get`, `processes` supervisor, web RunControl; no `attach`/`logs` wrapper for a running turn'),
+      maocode: partial('`notre runs list/watch/get`, `processes` supervisor, web RunControl; no `attach`/`logs` wrapper for a running turn'),
       t3code: yes('docs/user/background-service.md'),
       opencode: yes('`service start|status|stop`'),
       dsh: yes('background sessions'),
@@ -892,7 +892,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bmcp[- ](server|endpoint)\b/i, /\boutside agents\b/i, /\bmcp serve\b/i],
     operations: ['mcp.serve'],
     curated: {
-      maocode: yes('plugins/mcp: `mao mcp serve` + HTTP endpoint from exposure marks'),
+      maocode: yes('plugins/mcp: `notre mcp serve` + HTTP endpoint from exposure marks'),
       t3code: yes('docs/user/outside-agents.md (MCP)'),
       happier: yes('`happier mcp serve`'),
       'vibe-kanban': yes('Vibe Kanban MCP server'),
@@ -913,7 +913,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     operations: ['acp.'],
     curated: {
       maocode: yes(
-        'plugins/acp: `mao acp` serves maocode as an ACP agent over stdin/stdout; an editor tool permission is a `runs.approve`/`runs.reject` (I10, 2026-11-26)',
+        'plugins/acp: `notre acp` serves maocode as an ACP agent over stdin/stdout; an editor tool permission is a `runs.approve`/`runs.reject` (I10, 2026-11-26)',
       ),
       t3code: yes('packages/effect-acp, provider-acp'),
       opencode: yes('`opencode acp`'),
@@ -955,7 +955,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\boauth\b/i, /\blogin\b/i, /^auth\b/i, /\bsetup-token\b/i, /\bsubscription/i, /\bcredential/i],
     operations: ['accounts.', 'auth.'],
     curated: {
-      maocode: yes('plugins/ai-accounts, a CLI built-in: one official-CLI profile per account, `mao accounts login|quota`'),
+      maocode: yes('plugins/ai-accounts, a CLI built-in: one official-CLI profile per account, `notre accounts login|quota`'),
       paseo: yes('runs provider CLIs with their own logins'),
       t3code: yes('uses the provider CLIs’ logins'),
       opencode: yes('`auth login`, github-copilot'),
@@ -1128,7 +1128,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       /\bjsonl\b/i,
     ],
     curated: {
-      maocode: yes('`mao -p` with JSON and stream-JSON output'),
+      maocode: yes('`notre -p` with JSON and stream-JSON output'),
       t3code: no('server API'),
       opencode: yes('`run --format json`'),
       dshfiles: yes('dshx `--json` envelope'),
@@ -1147,7 +1147,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/^op(s)?\b/i, /\btools call\b/i, /\bone contract\b/i],
     operations: ['operations.explain'],
     curated: {
-      maocode: yes('`mao ops`, `mao op run <id>`'),
+      maocode: yes('`notre ops`, `notre op run <id>`'),
       'rat-stack': yes('one contract → command, HTTP, toolkit, RPC, code mode'),
       mischief: yes('capability package: CLI, HTTP, MCP, RPC, code mode'),
       opencode: partial('`opencode api <operation-id>`'),
@@ -1164,7 +1164,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     priority: 24,
     patterns: [/^doctor\b/i, /^debug\b/i, /\bcompletions?\b/i],
     curated: {
-      maocode: yes('`mao doctor` (`installation.doctor`) with a recovery hint on every warning, generated help and shell completions'),
+      maocode: yes('`notre doctor` (`installation.doctor`) with a recovery hint on every warning, generated help and shell completions'),
       t3code: yes('`t3 trace`, `triage`'),
       opencode: yes('`debug`, `--completions`'),
       dshfiles: yes('dshx check/doctor'),
@@ -1379,7 +1379,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\btraces?\b/i, /\btelemetry\b/i, /\bopentelemetry\b/i, /\btriage\b/i, /\bactivity[- ](log|timeline)\b/i],
     operations: ['decisions.recent', 'operations.explain'],
     curated: {
-      maocode: yes('stored spans and `operations.explain`, `mao traces list|get`, and Settings → Traces with a span waterfall and run inspection (opt-in)'),
+      maocode: yes('stored spans and `operations.explain`, `notre traces list|get`, and Settings → Traces with a span waterfall and run inspection (opt-in)'),
       t3code: yes('`t3 trace`, activity log'),
       opencode: partial('event-logger.ts'),
       dsh: yes('traces and errors tools, traces plugin'),
@@ -1567,7 +1567,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     operations: ['profiles.'],
     curated: {
       maocode: yes(
-        'plugins/config: `profiles.list/get/diff/create/use/export/import/remove`; defaults→installation→profile→project→thread, `minimal`/`full` built-ins, `mao --profile` (plans/14 §1.25)',
+        'plugins/config: `profiles.list/get/diff/create/use/export/import/remove`; defaults→installation→profile→project→thread, `minimal`/`full` built-ins, `notre --profile` (plans/14 §1.25)',
       ),
       dsh: yes('`cordis.yml` + `cordis.patch.yml` profile layers (plugins/dsh-compat/README.md)'),
       dshfiles: yes('checked-in profile directories (`profiles/web`, README.md)'),
@@ -1600,7 +1600,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     operations: ['webmcp.page', 'page.tools', 'page.call'],
     curated: {
       maocode: yes(
-        'plugins/webmcp: every exposed operation and page action registered on `document.modelContext`; `page.tools`/`page.call` attach over the Chrome DevTools protocol (`mao page …`)',
+        'plugins/webmcp: every exposed operation and page action registered on `document.modelContext`; `page.tools`/`page.call` attach over the Chrome DevTools protocol (`notre page …`)',
       ),
       cmux: yes('`sites` REPL exposes WebMCP site tools to its agent (`docs/browser-repl/site-tools.md`, `Resources/browser-repl/sites/webmcp.js`)'),
     },
@@ -1694,7 +1694,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bcommit trailers?\b/i, /\bthread trailer\b/i, /\bMaocode-Thread\b/, /\bAmp-Thread-ID\b/],
     curated: {
       maocode: yes(
-        'plugins/team + plugins/workspace-jj: `Maocode-Thread: mao://…` on `workspaces.snapshot`/`integrate`, `team.commitTrailers` on/off, `mao thread-of <commit>`',
+        'plugins/team + plugins/workspace-jj: `Maocode-Thread: notre://…` on `workspaces.snapshot`/`integrate`, `team.commitTrailers` on/off, `notre thread-of <commit>`',
       ),
       amp: yes(
         '`Amp-Thread-ID: <thread-url>` on every agent commit, on by default; `AMP_DISABLE_AMP_THREAD_TRAILER=1` turns it off (ampcode.com/docs/cli/settings, /docs/github)',

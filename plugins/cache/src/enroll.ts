@@ -5,7 +5,7 @@ import { SecureRandom, Signature } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
 
 /**
- * Enrolling a machine as a *writer* of the shared result cache, in one command: `mao cache enroll <machine>` generates an
+ * Enrolling a machine as a *writer* of the shared result cache, in one command: `notre cache enroll <machine>` generates an
  * Ed25519 key into this installation's secret store and prints the `trusted-keys.json` line a reviewer commits.
  *
  * Why the key is per machine and not the owner's: an entry is accepted by a gate only when the key that signed it is
@@ -21,7 +21,7 @@ import { SqlClient } from 'effect/sql'
  *
  * The public half is also recorded in this installation's own table: a secret store answers a value only to the runtime's
  * resolution chain (`secrets.lookup` refuses to encode one), so reprinting the line on a second call needs a record the
- * plugin may read. That record is public data, one row, and it is what makes a second `mao cache enroll` idempotent.
+ * plugin may read. That record is public data, one row, and it is what makes a second `notre cache enroll` idempotent.
  */
 
 /** The `secret:ALIAS` this installation's signing key lives under: only the public half is ever printed. */
@@ -103,7 +103,7 @@ const refusalOf = (error: unknown) => Option.getOrUndefined(Schema.decodeUnknown
 const noStore = () =>
   new CacheEnrollFailure({
     message: 'this installation has no secret store loaded, so a signing key has nowhere to live',
-    hint: 'Enable the store with `mao plugins enable secret-stores` (it registers the plain file store on every platform), then run `mao cache enroll <machine>` again.',
+    hint: 'Enable the store with `notre plugins enable secret-stores` (it registers the plain file store on every platform), then run `notre cache enroll <machine>` again.',
   })
 
 /** A refusal from `secrets.set`, as this operation's answer: the recovery path, never the value. */
@@ -112,11 +112,11 @@ const storeRefusal = (error: { readonly _tag: string; readonly error?: unknown }
   if (inner?._tag === 'SecretExists')
     return new CacheEnrollFailure({
       message: `${signingKeyReference} already holds a signing key, and this installation has no record of its public half, so the line a gate needs cannot be reprinted`,
-      hint: `Remove the key with \`mao secrets remove ${signingKeyAlias} --yes\` and run \`mao cache enroll <machine>\` again, then commit the new line to tooling/cache/trusted-keys.json and remove the old one in the same commit.`,
+      hint: `Remove the key with \`notre secrets remove ${signingKeyAlias} --yes\` and run \`notre cache enroll <machine>\` again, then commit the new line to tooling/cache/trusted-keys.json and remove the old one in the same commit.`,
     })
   return new CacheEnrollFailure({
     message: `the signing key could not be stored: ${inner?.message ?? error._tag}`,
-    hint: 'Run `mao secrets backends` to see which store is ready and the one command that makes one usable, then enroll again.',
+    hint: 'Run `notre secrets backends` to see which store is ready and the one command that makes one usable, then enroll again.',
   })
 }
 
@@ -138,7 +138,7 @@ const generateKeyPair = Effect.gen(function* () {
     cause =>
       new CacheEnrollFailure({
         message: `this runtime cannot generate an Ed25519 key: ${cause.message}`,
-        hint: 'Run `mao cache enroll <machine>` on a machine whose WebCrypto has Ed25519 (Node 20+, workerd, every current browser), or sign with `tooling/cache` and point a gate at keys committed there.',
+        hint: 'Run `notre cache enroll <machine>` on a machine whose WebCrypto has Ed25519 (Node 20+, workerd, every current browser), or sign with `tooling/cache` and point a gate at keys committed there.',
       }),
   ),
 )
@@ -184,7 +184,7 @@ export const makeEnroller = (options: { readonly sql: SqlClient.SqlClient }) =>
           if (enrolled.name !== input.name)
             return yield* new CacheEnrollFailure({
               message: `${signingKeyReference} holds the signing key of ${enrolled.name}, and this machine was named ${input.name}`,
-              hint: `Enrol under the name already committed to tooling/cache/trusted-keys.json (\`mao cache enroll ${enrolled.name}\`), or remove ${signingKeyReference} with \`mao secrets remove ${signingKeyAlias} --yes\` and enroll the new name in its own commit.`,
+              hint: `Enrol under the name already committed to tooling/cache/trusted-keys.json (\`notre cache enroll ${enrolled.name}\`), or remove ${signingKeyReference} with \`notre secrets remove ${signingKeyAlias} --yes\` and enroll the new name in its own commit.`,
             })
           return enrollmentOf({ name: enrolled.name, publicKey: enrolled.public_key }, false)
         }
@@ -211,7 +211,7 @@ export const makeEnroller = (options: { readonly sql: SqlClient.SqlClient }) =>
             cause =>
               new CacheEnrollFailure({
                 message: `the signing key was stored as ${signingKeyReference} but its public half could not be recorded: ${cause.message}`,
-                hint: `Run \`mao cache enroll ${input.name}\` again once the SQLite database is writable; if it reports the key already stored, \`mao secrets remove ${signingKeyAlias} --yes\` clears it.`,
+                hint: `Run \`notre cache enroll ${input.name}\` again once the SQLite database is writable; if it reports the key already stored, \`notre secrets remove ${signingKeyAlias} --yes\` clears it.`,
               }),
           ),
         )

@@ -9,7 +9,7 @@ Go). Decision row: [plans/work/chat-bots.md](../../plans/work/chat-bots.md) ("Op
 
 1. Gateway transport: Discord sends every event to every Gateway session of one bot token, so two servers on one bot
    both answer. The lock is a message the bot writes (`plugins/chat-discord/src/guard.ts`), renewed every 30 s, free
-   after 90 s; `mao chat-bridge takeover --confirm` moves it.
+   after 90 s; `notre chat-bridge takeover --confirm` moves it.
 2. Relay transport: `packages/chat-bridge-worker` (deployed 2026-12-06) is one Durable Object per bot: it polls history,
    takes signed interactions, keeps an outbox and redelivers until acked. Servers dial `/relay/socket`. Today the object
    **broadcasts every event to every authenticated socket** (`object.ts` `#broadcast`), and the server side keeps the

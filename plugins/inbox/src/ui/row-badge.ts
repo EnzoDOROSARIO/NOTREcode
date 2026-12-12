@@ -44,7 +44,7 @@ export class Configure extends Command.Service<Configure>()('inbox-row-badge/Con
   )
 }
 
-/** Reads the rows the picked thread holds: `inbox.markRead`, the same call `mao inbox read` makes. */
+/** Reads the rows the picked thread holds: `inbox.markRead`, the same call `notre inbox read` makes. */
 export class MarkRead extends Command.Service<MarkRead>()('inbox-row-badge/MarkRead', {
   args: { ids: Schema.NonEmptyArray(Schema.String) },
   success: RowBadgeMessage,

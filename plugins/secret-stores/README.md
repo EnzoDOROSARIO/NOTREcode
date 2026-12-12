@@ -26,7 +26,7 @@ this plugin registers, in the declared order. Nothing changes for an installatio
 A value only ever reaches a store on stdin: `security add-generic-password -w` reads it twice from the pipe, and
 `secret-tool store` takes the raw stream, so it never appears in `ps`, in a shell history or in a span. Each store's row
 carries its state and the one command that fixes it (`security unlock-keychain …`, `sudo apt install libsecret-tools`,
-`mao config set secret-stores.writeTo file`).
+`notre config set secret-stores.writeTo file`).
 
 The service name is `maocode` for `~/.notrecode` and `maocode-<first 8 hex of sha256(home)>` for any other home, so a
 scratch home, a test (`maocode-test-<random>`, deleted after) or a second installation never reads this person's items.

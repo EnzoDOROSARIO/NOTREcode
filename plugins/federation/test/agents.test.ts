@@ -16,7 +16,7 @@ const plantedKey = `sk-ant-api03-${'K'.repeat(24)}reply`
 const startCaller = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-agent-caller-' })
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-agent-caller-' })
   return yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite') })
 })
 

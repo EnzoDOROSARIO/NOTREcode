@@ -24,7 +24,7 @@ class MissingDefaultEnvironment extends Schema.TaggedError<MissingDefaultEnviron
  *
  * An implementation, not an `around`: the plan must show which of the three answered, and `previous` is this plugin's own
  * default that reports the process's environment, so nothing is copied from a session that does not describe the calling
- * thread. Only a kernel the shared server booted provides the sessions, so a one-shot `mao` command is untouched.
+ * thread. Only a kernel the shared server booted provides the sessions, so a one-shot `notre` command is untouched.
  */
 export const sharedServerEnvironment = (sessions: SharedServerEnvironmentShape) =>
   contribute(shellEnvironment).impl({

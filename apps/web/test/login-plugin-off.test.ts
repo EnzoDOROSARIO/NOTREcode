@@ -28,7 +28,7 @@ const summary = (id: string, status: PluginSummary['status'], exposes: ReadonlyA
 })
 
 describe('the sign-in page with the UI operations unserved', () => {
-  it('names the turned-off plugin that serves ui.contributions, so the page says `mao plugins enable docklayout`', () => {
+  it('names the turned-off plugin that serves ui.contributions, so the page says `notre plugins enable docklayout`', () => {
     const plugins = [summary('threads', 'enabled', ['threads.*']), summary('docklayout', 'disabled', ['docklayout.*', 'ui.*'])]
     assert.deepStrictEqual(disabledPluginServing({ plugins, operationId: 'ui.contributions' }), Option.some('docklayout'))
   })

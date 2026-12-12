@@ -229,7 +229,7 @@ describe('threads show author lines', () => {
         // Recorded because the plugin is loaded here only: it is the evidence a named author line exists.
         yield* recordOutput({
           name: 'threads-show-names',
-          command: 'mao threads show <thread>',
+          command: 'notre threads show <thread>',
           text: shown.output,
           replace: [
             [thread, '<thread>'],

@@ -15,7 +15,7 @@ A runtime built-in (`skills`, on by default, imported lazily; nothing is read un
 | `skills.importable` | query    | `{ source? }`: the skills Claude Code, Codex, opencode and pi keep, with `path`, `files` and `status` (`new`, `installed`, `differs`, `invalid` + `reason`). |
 | `skills.import`     | mutation | `{ source, names, mode: 'copy' \| 'link', replace? }`: installs those skills under `<home>/skills`, returning their summaries.                               |
 
-All six are marked as tools (agents, MCP, `mao tool`); `skills.remove` is destructive. `skills.list` and `skills.get` are in the `@default` client exposure (the web Plugins page); the writes run only when the user asked. CLI: `mao skills list [query]`, `mao skills show <name> [--files]`, `mao skills importable`, `mao skills import <names…> --mode copy|link`.
+All six are marked as tools (agents, MCP, `notre tool`); `skills.remove` is destructive. `skills.list` and `skills.get` are in the `@default` client exposure (the web Plugins page); the writes run only when the user asked. CLI: `notre skills list [query]`, `notre skills show <name> [--files]`, `notre skills importable`, `notre skills import <names…> --mode copy|link`.
 
 ## Where skills come from
 

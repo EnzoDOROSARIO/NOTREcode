@@ -1,7 +1,7 @@
 import { Flag } from 'effect/cli'
 import { Option } from 'effect'
 
-/** Where a call runs: this process's own runtime, or the installation's running `mao serve`. */
+/** Where a call runs: this process's own runtime, or the installation's running `notre serve`. */
 export type RemoteTarget = { readonly _tag: 'Local' } | { readonly _tag: 'Remote'; readonly url: string | undefined; readonly server?: string | undefined }
 
 /**
@@ -12,13 +12,13 @@ export type RemoteTarget = { readonly _tag: 'Local' } | { readonly _tag: 'Remote
 export const remoteFlags = {
   remote: Flag.Boolean('remote').pipe(
     Flag.withDefault(false),
-    Flag.withDescription("Call it on this installation's running `mao serve` (server.host:server.port); work it starts keeps running there."),
+    Flag.withDescription("Call it on this installation's running `notre serve` (server.host:server.port); work it starts keeps running there."),
   ),
   remoteUrl: Flag.optional(Flag.String('remote-url')).pipe(
-    Flag.withDescription('Like --remote, at this `mao serve` address (e.g. after `mao serve --port 0`).'),
+    Flag.withDescription('Like --remote, at this `notre serve` address (e.g. after `notre serve --port 0`).'),
   ),
   server: Flag.optional(Flag.String('server')).pipe(
-    Flag.withDescription('Like --remote, at a server `mao servers add` paired: its address and its own token, never this installation’s first one.'),
+    Flag.withDescription('Like --remote, at a server `notre servers add` paired: its address and its own token, never this installation’s first one.'),
   ),
 }
 

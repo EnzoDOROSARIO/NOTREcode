@@ -144,7 +144,7 @@ describe('presets', () => {
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             // tracing was off before the pack and the pack turned it on. A preset undo reports it kept and leaves it on:
-            // turning it off is the user's call (mao plugins disable), and the record says it is what a `restored` undo
+            // turning it off is the user's call (notre plugins disable), and the record says it is what a `restored` undo
             // would write back.
             yield* kernel.invoke(pluginsDisable, { id: 'tracing' })
             const installed = yield* kernel.invoke(packsInstall, { pack: documentOf('essentials', ['agent-loop', 'tracing']), confirm: true })

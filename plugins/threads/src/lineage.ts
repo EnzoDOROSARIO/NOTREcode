@@ -36,7 +36,7 @@ export const LineageVisibility = Context.Reference<LineageVisibilityShape>('maoc
 const notReadable = (threadId: string) =>
   new ThreadNotFound({
     thread: threadId,
-    hint: 'no thread you can read has this id; `mao threads list` prints the threads you can read',
+    hint: 'no thread you can read has this id; `notre threads list` prints the threads you can read',
   })
 
 /** A thread's `forkedFrom`/`importedFrom` names another thread; one this caller cannot read is dropped rather than named. */

@@ -24,7 +24,7 @@ import { Socket } from 'effect/socket'
 import { carrierLanPlugin } from '../src/plugin.ts'
 
 /**
- * A portal over the LAN: the owner's `mao portals link` lists the addresses it answers on, and `mao portals attach`
+ * A portal over the LAN: the owner's `notre portals link` lists the addresses it answers on, and `notre portals attach`
  * races them in front of the relay, so two installations on one network forward the page directly. Both sides run the
  * same portal channel, the same end-to-end handshake and the same access check; only the carrier differs, and the audit
  * says which one carried the connection.
@@ -119,7 +119,7 @@ const viewerInstallation = (identity: KeyIdentity) =>
 
 const createThread = (kernel: KernelShape) => kernel.invoke(threadsCreate, { title: 'Portal over the LAN' }).pipe(withInvocation(alice))
 
-/** Starts `mao portals attach`, then takes its first event or the failure that ended it, whichever comes first. */
+/** Starts `notre portals attach`, then takes its first event or the failure that ended it, whichever comes first. */
 const attach = (kernel: KernelShape, link: string) =>
   Effect.gen(function* () {
     const events = yield* Queue.unbounded<PortalAttachEvent>()

@@ -63,7 +63,7 @@ describe('plugins.anatomy and plugins.impact', () => {
             assert.strictEqual(row?.area, 'plugins')
             assert.isTrue(row?.core)
             const refused = yield* Effect.flip(kernel.invoke(pluginsDisable, { id: 'threads' }))
-            assert.include(refused.hint, 'mao plugins impact threads')
+            assert.include(refused.hint, 'notre plugins impact threads')
             assert.include(refused.hint, '--with-dependents')
           }),
         })

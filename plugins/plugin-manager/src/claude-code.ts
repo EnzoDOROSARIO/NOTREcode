@@ -103,7 +103,7 @@ const unmappedKeyReasons: ReadonlyMap<string, { readonly reason: string; readonl
     'lspServers',
     {
       reason: 'language servers are configured by the code-intel plugin, not by packs',
-      hint: 'Configure them: mao plugins configure code-intel.',
+      hint: 'Configure them: notre plugins configure code-intel.',
     },
   ],
 ])
@@ -272,7 +272,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
         unmapped.push({
           part: `${relative(file.file)} tools: ${missing.join(', ')}`,
           reason: 'no maocode operation does what these tools do',
-          hint: `Add operations to the agent's tools by hand (mao agents show ${id}; tools.search finds candidates).`,
+          hint: `Add operations to the agent's tools by hand (notre agents show ${id}; tools.search finds candidates).`,
         })
       const model = Frontmatter.text(parsed.fields, 'model')
       const modelId = model !== undefined && /^[a-z0-9][a-z0-9_-]*\/.+$/.test(model) ? model : undefined
@@ -382,7 +382,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
             unmapped.push({
               part,
               reason: `a "${String(handler.hook['type'])}" hook asks a model or runs inside Claude Code; triggers run commands and operations`,
-              hint: 'Recreate it as a trigger whose action wakes an agent (mao wake …).',
+              hint: 'Recreate it as a trigger whose action wakes an agent (notre wake …).',
             })
             return
           }
@@ -429,14 +429,14 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
           unmapped.push({
             part,
             reason: hookReasons.get(event) ?? 'no trigger source emits this event',
-            hint: 'Port it as a maocode plugin contribution, or a trigger on the closest source (mao triggers sources lists them).',
+            hint: 'Port it as a maocode plugin contribution, or a trigger on the closest source (notre triggers sources lists them).',
           })
         })
       }
     }
     if (triggers.length > 0)
       warnings.push(
-        `${TextKit.plural({ count: triggers.length, one: 'hook' })} became disabled triggers running shell.run without Claude Code's JSON input on stdin: review each (mao triggers show <id>), then enable it (mao triggers enable <id>).`,
+        `${TextKit.plural({ count: triggers.length, one: 'hook' })} became disabled triggers running shell.run without Claude Code's JSON input on stdin: review each (notre triggers show <id>), then enable it (notre triggers enable <id>).`,
       )
 
     const extras = yield* Effect.forEach(['.lsp.json', 'output-styles'], extra =>
@@ -447,7 +447,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
         part: extra,
         reason: extra === '.lsp.json' ? 'language servers are configured by the code-intel plugin, not by packs' : 'maocode has no output styles',
         hint:
-          extra === '.lsp.json' ? 'Configure them: mao plugins configure code-intel.' : 'Put the style instructions in AGENTS.md or an agent system prompt.',
+          extra === '.lsp.json' ? 'Configure them: notre plugins configure code-intel.' : 'Put the style instructions in AGENTS.md or an agent system prompt.',
       })
 
     const readmeFile = path.join(root, 'README.md')
@@ -455,7 +455,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
     const externalCount = Object.values(externalHooks).reduce((count, groups) => count + groups.length, 0)
     if (externalCount > 0)
       warnings.push(
-        `${TextKit.plural({ count: externalCount, one: 'hook' })} run unmodified through the external-hooks plugin, each once a person approves it: mao hooks list, then mao hooks approve <id>.`,
+        `${TextKit.plural({ count: externalCount, one: 'hook' })} run unmodified through the external-hooks plugin, each once a person approves it: notre hooks list, then notre hooks approve <id>.`,
       )
     const plugins: Array<PackPlugin> = [
       ...(prompts.length > 0 ? [{ id: 'prompt-stash' }] : []),
@@ -508,7 +508,7 @@ const mapValues = (options: { readonly values: Schema.Json | undefined; readonly
       options.unmapped.push({
         part: `${options.part} ${key}`,
         reason: 'a literal credential: packs carry secret references only, so it was not imported',
-        hint: `Store it as a secret and reference it: ${key}=secret:<ALIAS> (mao mcp add).`,
+        hint: `Store it as a secret and reference it: ${key}=secret:<ALIAS> (notre mcp add).`,
       })
       continue
     }
@@ -550,7 +550,7 @@ const mapMcpServer = (options: {
         {
           part: options.part,
           reason: `the ${type} transport: maocode connects over stdio or streamable HTTP`,
-          hint: 'If the server also serves streamable HTTP, add it with mao mcp add <name> --url <url>.',
+          hint: 'If the server also serves streamable HTTP, add it with notre mcp add <name> --url <url>.',
         },
       ],
     }

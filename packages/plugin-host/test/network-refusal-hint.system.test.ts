@@ -9,7 +9,7 @@ layer(platform, { excludeTestServices: true })('network refusal', it => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-refused-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-refused-' })
         const wrapper = path.join(root, 'unshare')
         yield* fs.copyFile(path.join(import.meta.dirname, '../../host/test/fixtures/fake-unshare.sh'), wrapper)
         yield* fs.chmod(wrapper, 0o755)

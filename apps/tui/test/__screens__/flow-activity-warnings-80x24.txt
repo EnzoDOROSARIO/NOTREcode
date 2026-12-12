@@ -3,7 +3,7 @@
 │●│ warn or above, last 7 days · 2 entries                                   │ │
 │ │                                                                          │ │
 │ │ ✗ frontend build failed                                                  │ │
-│ │   build · 2m ago · a thread · → mao runs show run_01                     │ │
+│ │   build · 2m ago · a thread · → notre runs show run_01                     │ │
 │ │   tsc exited 2                                                           │ │
 │ │                                                                          │ │
 │ │ ! release note is still a draft                                          │ │

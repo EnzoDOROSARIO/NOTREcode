@@ -519,7 +519,7 @@ describe('agent mail', () => {
             kernel.invoke(agentsSend, {
               to: 'agent:beta',
               body: 'local',
-              reply: { thread: 'mao://did/thread/x', invitation: {}, mail: 'm', depth: 1 },
+              reply: { thread: 'notre://did/thread/x', invitation: {}, mail: 'm', depth: 1 },
             }),
           )
           assert.deepInclude(refused, { _tag: 'MailRefused', reason: 'notAllowed' })

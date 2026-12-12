@@ -19,7 +19,7 @@ const pageBudget = 20
 const unavailable = (error: { readonly _tag: string; readonly message?: string }) =>
   new CatchUpUnavailable({
     message: `the thread could not be read: ${error.message === undefined || error.message === '' ? error._tag : error.message}`,
-    hint: 'Check the thread id with `mao threads list`, and that the threads plugin is on (`mao plugins list`).',
+    hint: 'Check the thread id with `notre threads list`, and that the threads plugin is on (`notre plugins list`).',
   })
 
 const exposures = exposeTools({

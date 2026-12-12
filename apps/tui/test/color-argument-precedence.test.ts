@@ -9,7 +9,7 @@ import { makeTestTerminal, scratchHome } from './harness.ts'
 
 /**
  * `--color auto` asks for the terminal's own answer again, so it clears whatever an earlier `--color` picked: the last
- * flag wins. Treating `auto` as a no-op would leave `mao tui --color none --color auto` colorless on a 256-color
+ * flag wins. Treating `auto` as a no-op would leave `notre tui --color none --color auto` colorless on a 256-color
  * terminal, which is the opposite of what the flag says.
  */
 
@@ -100,14 +100,14 @@ const colorSgr = (bytes: string) => {
 /**
  * The depth the standalone TUI would paint at for each flag order, and the bytes its first frame writes there: the one
  * scripted home (`FirstFrame.remember`), one 80×24 terminal, the depth the parser resolved from the same `TERM` and
- * `NO_COLOR` the row names. Painted by `FirstFrame.paint`, which is what `mao tui` runs before the runtime exists.
+ * `NO_COLOR` the row names. Painted by `FirstFrame.paint`, which is what `notre tui` runs before the runtime exists.
  */
 const captures = (home: string): Effect.Effect<string, never, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     yield* FirstFrame.remember({ home, env: {}, target: undefined, threads: [drawn] })
     const width = Math.max(...rows.map(row => label(row).length)) + 2
     const parts: Array<string> = [
-      '--color precedence, as the standalone `mao tui` parser resolves it (the last --color wins; auto reads TERM again)',
+      '--color precedence, as the standalone `notre tui` parser resolves it (the last --color wins; auto reads TERM again)',
       `${'flags and terminal'.padEnd(width)}resolved`,
     ]
     for (const row of rows) parts.push(`${label(row).padEnd(width)}${colorOf(row.argv, row.env) ?? '?'}`)
