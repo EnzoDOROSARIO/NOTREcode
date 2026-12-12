@@ -99,7 +99,7 @@ import { makeProvisionStore, provisionMigrations } from './provision-store.ts'
 import { SessionCarry } from './session-carry.ts'
 import { makeStore, migrations } from './store.ts'
 import { makeUpdatePlans, updatePlanMigrations } from './update-plans.ts'
-import { answersVia, healthyAlternative, subscriptionRoute } from './subscription-route.ts'
+import { agentNames, answersVia, healthyAlternative, subscriptionRoute } from './subscription-route.ts'
 import { adoptRuntimes } from './adopt-runtimes.ts'
 import { closeHarnessUpdateNotices, scheduledHarnessUpdateCheck } from './update-check.ts'
 import { harnessVersions } from './version-contract.ts'
@@ -1067,32 +1067,37 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         ...agentIntegration,
         whenLoaded(
           contribute(modelsListRender).around({
-            name: 'codex-cli-catalog',
+            name: 'subscription-cli-catalog',
             wrap: next => input =>
               Effect.gen(function* () {
                 const args = Schema.decodeUnknownOption(modelsList.input)(input.input)
                 const provider = Option.getOrUndefined(args)?.provider
-                if (provider !== undefined && provider !== 'codex') return yield* next(input)
+                const requested = ['codex', 'claude-code'].filter(agent => provider === undefined || agent === provider)
+                if (requested.length === 0) return yield* next(input)
                 const kernel = yield* Kernel
-                const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'codex' }).pipe(Effect.option)
-                if (Option.isNone(catalog) || catalog.value.choices.length === 0) return yield* next(input)
-                const rows = catalog.value.choices
-                  .toSorted((left, right) => Number(right.available) - Number(left.available))
-                  .map(choice => ({
-                    available: choice.available,
-                    line: {
-                      status: false,
-                      text: `${choice.available ? 'ready' : 'unavailable'}\t${choice.id.includes('/') ? choice.id : `codex/${choice.id}`}\tcodex\tCodex CLI`,
-                    },
+                const catalogs = yield* Effect.forEach(requested, agent =>
+                  kernel.invoke(agentExternalModels, { agent }).pipe(
+                    Effect.map(catalog => catalog.choices.map(choice => ({ agent, choice }))),
+                    Effect.orElseSucceed(() => []),
+                  ),
+                )
+                const choices = catalogs.flat()
+                if (choices.length === 0) return yield* next(input)
+                const rows = choices
+                  .toSorted((left, right) => Number(right.choice.available) - Number(left.choice.available))
+                  .map(({ agent, choice }) => ({
+                    status: false,
+                    text: `${choice.available ? 'ready' : 'unavailable'}\t${choice.id.includes('/') ? choice.id : `${agent}/${choice.id}`}\t${agent}\t${agentNames.get(agent) ?? agent} CLI`,
                   }))
                 // These routes run a CLI, not models.invoke. Keep them out of the native provider list and recommender.
-                if (provider === 'codex' && Array.isArray(input.output) && input.output.length === 0) return { lines: rows.map(row => row.line) }
+                if (provider !== undefined && Array.isArray(input.output) && input.output.length === 0) return { lines: rows }
                 const rendered = yield* next(input)
                 // A signed-in subscription's models before the rows no account serves, spent ones included (QA 2026-12-11
                 // codex-b D: they sat last under 54 `no account` rows). They name the route and whether it answers now, so
                 // the `ready … (codex) answers via` line would only repeat them, or contradict them once the quota is spent.
+                const replaced = [...new Set(choices.map(row => answersVia(row.agent)))]
                 return {
-                  lines: [...rows.map(row => row.line), ...rendered.lines.filter(line => !line.text.includes(answersVia('codex')))],
+                  lines: [...rows, ...rendered.lines.filter(line => !replaced.some(answer => line.text.includes(answer)))],
                 }
               }),
           }),

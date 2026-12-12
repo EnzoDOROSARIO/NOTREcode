@@ -6,7 +6,7 @@ import { drivers } from './drivers.ts'
 import { AccountNames } from './account-names.ts'
 
 /** The agents as people name their CLIs. */
-const agentNames = new Map([
+export const agentNames: ReadonlyMap<string, string> = new Map([
   ['claude-code', 'Claude Code'],
   ['codex', 'Codex'],
   ['opencode', 'OpenCode'],

@@ -129,7 +129,7 @@ describe('models from the CLI', () => {
   )
 
   it.live(
-    'lists the Codex subscription model ids from the same catalog as the picker',
+    'lists Codex and Claude Code subscription model ids from the same catalog as the picker',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -138,16 +138,25 @@ describe('models from the CLI', () => {
         const shim = path.join(dirs.root, 'codex')
         yield* fs.writeFileString(shim, '#!/bin/sh\nprintf "Logged in using ChatGPT\\n"\n')
         yield* fs.chmod(shim, 0o755)
+        const claudeShim = path.join(dirs.root, 'claude')
+        yield* fs.writeFileString(claudeShim, `#!/bin/sh\necho '{"loggedIn":true}'\n`)
+        yield* fs.chmod(claudeShim, 0o755)
         yield* fs.writeFileString(
           path.join(dirs.home, 'config.json'),
           JSON.stringify({
-            plugins: { builtin: { 'ai-accounts': { config: { cli: { codex: { binary: shim } } } } } },
+            plugins: { builtin: { 'ai-accounts': { config: { cli: { codex: { binary: shim }, claude: { binary: claudeShim } } } } } },
           }),
         )
         const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         const added = yield* mao(['accounts', 'add', '--kind', 'codex', '--id', 'codex-test'])
         assert.isTrue(added.success, added.output)
+        const claude = yield* mao(['accounts', 'add', '--kind', 'claude', '--id', 'claude-test'])
+        assert.isTrue(claude.success, claude.output)
+        const aliases = yield* mao(['models', 'list', '--provider', 'claude-code'])
+        for (const id of ['opus', 'sonnet', 'haiku', 'fable']) assert.include(aliases.stdout, `\tclaude-code/${id}\tclaude-code\tClaude Code CLI`)
+        assert.notInclude(aliases.stdout, '\tcodex/')
         const listed = yield* mao(['models', 'list', '--provider', 'codex'])
+        assert.notInclude(listed.stdout, '\tclaude-code/')
         assert.isTrue(listed.success, listed.output)
         assert.include(listed.stdout, '\tcodex/gpt-6.1-sol\tcodex')
         assert.notInclude(listed.stdout, 'no model from provider codex')
@@ -168,6 +177,8 @@ describe('models from the CLI', () => {
         assert.isAtLeast(firstCodex, 0, all.stdout)
         assert.isTrue(firstUnserved === -1 || firstCodex < firstUnserved, all.stdout)
         assert.notInclude(all.stdout, '(codex) answers via the Codex CLI')
+        assert.include(all.stdout, '\tclaude-code/haiku\tclaude-code')
+        assert.notInclude(all.stdout, '(claude-code) answers via the Claude Code CLI')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
   )

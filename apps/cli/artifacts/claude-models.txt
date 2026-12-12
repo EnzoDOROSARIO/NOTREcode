@@ -1,0 +1,9 @@
+$ mao models list --provider claude-code
+unavailable	claude-code/opus	claude-code	Claude Code CLI
+unavailable	claude-code/sonnet	claude-code	Claude Code CLI
+unavailable	claude-code/haiku	claude-code	Claude Code CLI
+unavailable	claude-code/fable	claude-code	Claude Code CLI
+unavailable	claude-code/claude-opus-5-5	claude-code	Claude Code CLI
+unavailable	claude-code/claude-sonnet-5-5	claude-code	Claude Code CLI
+unavailable	claude-code/claude-haiku-5-5	claude-code	Claude Code CLI
+unavailable	claude-code/claude-fable-5-2	claude-code	Claude Code CLI
