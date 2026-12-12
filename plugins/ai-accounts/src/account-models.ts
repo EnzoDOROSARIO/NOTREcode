@@ -1,4 +1,5 @@
-import { CallerGrant, CurrentInvocation, type Kernel, Verdict } from '@maocode/kernel'
+import { agentExternalModels } from '@maocode/agent-runtime-contracts'
+import { CallerGrant, CurrentInvocation, Kernel, Verdict } from '@maocode/kernel'
 import type { Exposure } from '@maocode/mcp/contracts'
 import { type Duration, Effect, Option } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -30,9 +31,8 @@ export interface AccountModelsDeps {
 }
 
 /**
- * `accounts.models`: the model identifiers one enabled OpenCode account may run, read by running the official CLI inside
- * that account's own profile. The account is selected and a process starts only after the refusals below, so an absent,
- * a disabled or a non-OpenCode account, and a listing the CLI cannot answer, never reach a command.
+ * Claude Code and Codex share the picker's curated catalogue. Only OpenCode starts a process, inside the enabled
+ * account's own profile, because its Go and free identifiers depend on the login.
  */
 export const makeAccountModels = (deps: AccountModelsDeps) => {
   const runnerFor = (account: Account): CliRunner => (account.host === localHost ? CliRunners.local(deps.spawner) : CliRunners.fleet(account.host))
@@ -47,15 +47,21 @@ export const makeAccountModels = (deps: AccountModelsDeps) => {
 
   const models = Effect.fn('accounts models')(function* (id: string) {
     const account = (yield* require(id)).account
-    if (account.kind !== 'opencode')
-      return yield* new InvalidAccount({
-        message: `a ${account.kind} account lists no model catalogue here`,
-        hint: `Only an opencode account answers accounts.models (an OpenCode profile knows its Go and free model ids); add one with \`mao accounts add --kind opencode\`, or open the ${account.kind} account's own CLI for its models.`,
-      })
     if (!account.enabled)
       return yield* new InvalidAccount({
         message: `the ${account.kind} account ${account.id} is disabled`,
         hint: `Enable it with \`mao accounts enable ${account.id}\`, then read the catalogue again.`,
+      })
+    if (account.kind === 'claude' || account.kind === 'codex') {
+      const agent = account.kind === 'claude' ? 'claude-code' : 'codex'
+      const kernel = yield* Kernel
+      const catalog = yield* kernel.invoke(agentExternalModels, { agent })
+      return catalog.choices.filter(choice => choice.accounts.includes(account.id)).map((choice): AccountModel => ({ id: choice.id, agent }))
+    }
+    if (account.kind !== 'opencode')
+      return yield* new InvalidAccount({
+        message: `a ${account.kind} account lists no model catalogue here`,
+        hint: `Choose a claude, codex or opencode account from \`mao accounts list\`.`,
       })
     const binary = deps.cli?.binary ?? 'opencode'
     const prefix = deps.cli?.args ?? []
@@ -98,7 +104,7 @@ export const makeAccountModels = (deps: AccountModelsDeps) => {
   return { models }
 }
 
-const refusal = `accounts.models reads an account's catalogue by starting its official CLI in that profile: ask the person at this machine to run \`mao accounts models --account <id>\`, or grant this caller accounts.models.`
+const refusal = `accounts.models reads an account's catalogue and may start its official CLI in that profile: ask the person at this machine to run \`mao accounts models --account <id>\`, or grant this caller accounts.models.`
 
 /**
  * Reading a catalogue selects an account and starts its CLI: the same reach as `accounts.status`. The person at this

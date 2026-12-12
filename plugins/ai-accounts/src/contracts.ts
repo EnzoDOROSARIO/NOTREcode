@@ -255,7 +255,7 @@ export const accountsStatus = defineOperation({
 export const AccountModel = Schema.Struct({
   id: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(160)),
   /** The agent the identifier runs on, from the account's own kind, so a picker groups rows per CLI. */
-  agent: Schema.Literal('opencode'),
+  agent: Schema.Literals(['opencode', 'codex', 'claude-code']),
 })
 export type AccountModel = typeof AccountModel.Type
 
@@ -263,7 +263,7 @@ export const accountsModels = defineOperation({
   id: 'accounts.models',
   kind: 'query',
   description:
-    "The models one enabled account may run, as its official CLI names them: OpenCode's `models --standalone` inside that account's own profile, so the OpenCode Go and free identifiers that profile is entitled to come back and no other profile's do. Bounded, sorted and unique. A listing the CLI cannot answer is a refusal with the command to run by hand, never an empty catalogue. Starts that CLI (it spends no tokens) only for a person at this machine or a caller granted accounts.models.",
+    "The models one enabled account may run: Claude Code and Codex use the model picker's catalogue for this account. OpenCode runs `models --standalone` inside that account's own profile for its Go and free identifiers. Only a person at this machine or a caller granted accounts.models may ask.",
   input: AccountRef,
   output: Schema.Array(AccountModel),
   error: AccountsError,

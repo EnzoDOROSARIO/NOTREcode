@@ -93,6 +93,18 @@ describe('accounts.models', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('offers the picker catalogue for Codex and Claude without starting their CLIs', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel({
+        accounts: { cli: { claude: { binary: '/nonexistent/claude', models: ['sonnet'] }, codex: { binary: '/nonexistent/codex', models: ['custom-codex'] } } },
+      })
+      yield* kernel.invoke(accountsAdd, { id: 'work', kind: 'claude' })
+      yield* kernel.invoke(accountsAdd, { id: 'other', kind: 'codex' })
+      assert.deepStrictEqual(yield* kernel.invoke(accountsModels, { account: 'work' }), [{ id: 'sonnet', agent: 'claude-code' }])
+      assert.deepStrictEqual(yield* kernel.invoke(accountsModels, { account: 'other' }), [{ id: 'custom-codex', agent: 'codex' }])
+    }),
+  )
+
   it.effect('refuses an absent, a disabled and an unsupported account before starting its CLI', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -106,14 +118,14 @@ describe('accounts.models', () => {
       const { kernel } = yield* accountsKernel({ accounts: { cli } })
       yield* kernel.invoke(accountsAdd, { id: 'off', kind: 'opencode', profileDir: profile })
       yield* kernel.invoke(accountsDisable, { account: 'off' })
-      yield* kernel.invoke(accountsAdd, { id: 'claude-1', kind: 'claude' })
+      yield* kernel.invoke(accountsAdd, { id: 'vibe-1', kind: 'vibe' })
 
       const absent = yield* Effect.flip(kernel.invoke(accountsModels, { account: 'nobody' }))
       assert.strictEqual(absent._tag, 'AccountNotFound')
       const disabled = yield* Effect.flip(kernel.invoke(accountsModels, { account: 'off' }))
       assert.strictEqual(disabled._tag, 'InvalidAccount')
       assert.match(disabled._tag === 'InvalidAccount' ? disabled.hint : '', /mao accounts enable off/)
-      const notOpencode = yield* Effect.flip(kernel.invoke(accountsModels, { account: 'claude-1' }))
+      const notOpencode = yield* Effect.flip(kernel.invoke(accountsModels, { account: 'vibe-1' }))
       assert.strictEqual(notOpencode._tag, 'InvalidAccount')
       assert.match(notOpencode._tag === 'InvalidAccount' ? notOpencode.hint : '', /opencode/)
       // Enabled again, the same account reaches the CLI: the refusals above never did (the configured binary is missing).
