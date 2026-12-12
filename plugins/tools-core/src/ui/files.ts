@@ -1055,12 +1055,8 @@ const gutterBase = {
 } as const
 
 /** The tree column beside the file (GitHub's code view, VS Code's explorer): 260 px wide, the whole pane when narrow. */
-// yumcss 0.1.0 leaves a css() call to the runtime when a style constant it reads is also used elsewhere: spelled out here.
 const treeColumnBase = {
-  display: 'flex',
-  flexDirection: 'column',
-  minWidth: 0,
-  minHeight: 0,
+  ...column,
   flex: 'none',
   width: '260px',
   borderRightWidth: '1px',

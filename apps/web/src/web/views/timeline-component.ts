@@ -309,10 +309,7 @@ const foldLine = {
   display: 'flex',
   alignItems: 'center',
   gap: 1,
-  // yumcss 0.1.0 leaves a css() call to the runtime when a style constant it reads is also used elsewhere: spelled out here.
-  minHeight: '24px',
-  paddingBlock: 0,
-  phone: { position: 'relative', '&::after': { content: '""', position: 'absolute', top: '-10px', bottom: '-10px', left: 0, right: 0 } },
+  ...processLine,
   marginLeft: '-1',
   paddingInline: 1,
   border: 0,
@@ -921,8 +918,7 @@ const styles = {
     top: 0,
     zIndex: 1,
     backgroundColor: 'bg',
-    // yumcss 0.1.0 leaves a css() call to the runtime when a style constant it reads is also used elsewhere: spelled out here.
-    phone: { '&::after': { content: '""', position: 'absolute', top: '-10px', bottom: '-10px', left: 0, right: 0 }, position: 'sticky' },
+    phone: { ...processLine.phone, position: 'sticky' },
   }),
   /** The row after an open turn's work: folds it back in one press, where the reading ended. */
   foldCollapse: css.class({
