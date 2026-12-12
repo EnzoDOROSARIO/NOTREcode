@@ -1,7 +1,7 @@
 import { contribute, CurrentInvocation, Kernel, KernelHandle, ParticipantSchema, withInvocation } from '@maocode/kernel'
 import { runsGet, runsKinds, runsList, runsWatch } from '@maocode/runs/contracts'
 import { type Migration, migrate } from '@maocode/storage'
-import { MessagePart, messagesList, messagesSend } from '@maocode/threads/contracts'
+import { type Message, MessagePart, messagesList, messagesSend } from '@maocode/threads/contracts'
 import { Array as Arr, Cause, Clock, Effect, Option, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentRun, agentSteer } from './contracts.ts'
@@ -53,7 +53,29 @@ const migrations: ReadonlyArray<Migration> = [
     id: '003-sender',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE message_queue ADD COLUMN sender TEXT`)),
   },
+  {
+    // The seq of the last message the queue posted on each thread: the next one waits until a turn answered it.
+    id: '004-awaiting-answer',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE TABLE message_queue_awaiting (thread_id TEXT PRIMARY KEY, seq INTEGER NOT NULL)`),
+    ),
+  },
 ]
+
+/** The prompt a turn's message read (its `agent.step` stamp): an answer covers the input up to it, not past it. */
+const StepRead = Schema.Struct({ promptThrough: Schema.Number })
+const decodeStepRead = Schema.decodeUnknownOption(StepRead)
+
+/**
+ * Whether `message` answers input at `seq`: an agent's message after it whose turn read it. A message stamped with the
+ * prompt its turn read counts only when that prompt reached `seq` — a wake run's late output, posted after a queued
+ * message it never read, answers nothing.
+ */
+const answers = (message: Message, seq: number) => {
+  if (message.author.kind !== 'agent' || message.seq <= seq) return false
+  const stamps = message.parts.flatMap(part => (part._tag === 'Extension' && part.kind === 'agent.step' ? Option.toArray(decodeStepRead(part.data)) : []))
+  return stamps.length === 0 || stamps.some(stamp => stamp.promptThrough >= seq)
+}
 
 const activeStates: ReadonlyArray<string> = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
 
@@ -82,6 +104,9 @@ const attachmentsOf = (row: Row): ReadonlyArray<MessagePart> => (row.attachments
 /** The request a turn was started with, read loosely: the agent and model its next turn keeps. */
 const TurnRequest = Schema.Struct({ agent: Schema.optionalKey(Schema.String), model: Schema.optionalKey(Schema.String) })
 const decodeTurnRequest = Schema.decodeUnknownOption(TurnRequest)
+
+/** A wake run's input (agent-runtimes): it reads a background task's late output, never the thread's new input. */
+const decodeWakeTurn = Schema.decodeUnknownOption(Schema.Struct({ wake: Schema.Struct({ keeperId: Schema.String }) }))
 const externalPrefix = 'agent.external.'
 
 const toMessage = (row: Row): QueuedMessage => ({
@@ -174,6 +199,40 @@ export const queueContributions = Effect.gen(function* () {
       )
     })
 
+  /** Notes that the queue's last post on `threadId` is `seq`: the next row waits until a turn answered it. */
+  const awaitAnswer = (threadId: string, seq: number) =>
+    sql`INSERT INTO message_queue_awaiting (thread_id, seq) VALUES (${threadId}, ${seq}) ON CONFLICT (thread_id) DO UPDATE SET seq = ${seq}`
+
+  /**
+   * Whether the message the queue last posted on the thread got its answer. One queued message per turn (owner
+   * 2026-12-12: the whole queue went out when a turn ended): a turn that ends without having read it — a wake run posting
+   * a background task's output, a turn the post joined — sends nothing more until the turn that answers it ends.
+   */
+  const lastPostAnswered = (threadId: string, completed: Option.Option<{ readonly runId: string; readonly createdAt: number }>) =>
+    Effect.gen(function* () {
+      const [awaiting] = yield* sql<{ readonly seq: number }>`SELECT seq FROM message_queue_awaiting WHERE thread_id = ${threadId}`
+      if (awaiting === undefined) return true
+      const kernel = yield* Kernel
+      const answered = sql`DELETE FROM message_queue_awaiting WHERE thread_id = ${threadId} AND seq = ${awaiting.seq}`.pipe(Effect.as(true))
+      // A turn that started after the post and is not a wake run read it, even one that wrote nothing back.
+      if (Option.isSome(completed)) {
+        const [posted] = (yield* kernel.invoke(messagesList, { thread: threadId, cursor: awaiting.seq - 1, limit: 1 })).messages
+        const input = (yield* kernel.invoke(runsGet, { runId: completed.value.runId })).input
+        const wake = Option.isSome(decodeWakeTurn(input))
+        if (posted !== undefined && posted.seq === awaiting.seq && completed.value.createdAt >= posted.at && !wake) return yield* answered
+      }
+      let cursor = awaiting.seq
+      // Bounded: a few pages after the post are enough to find its answer.
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
+      for (let page = 0; page < 4; page++) {
+        const read = yield* kernel.invoke(messagesList, { thread: threadId, cursor, limit: 200 })
+        if (read.messages.some(message => answers(message, awaiting.seq))) return yield* answered
+        if (read.next === null) return false
+        cursor = read.next
+      }
+      return false
+    })
+
   /**
    * Sends one claimed row under its own id as the correlation id: a steer on the thread's last turn (read at its next
    * step while it runs, a new turn once it ended, the same agent and model), or a first turn on a thread that never ran
@@ -207,7 +266,8 @@ export const queueContributions = Effect.gen(function* () {
                 ? previous.value.kind.slice(externalPrefix.length)
                 : undefined
           const model = 'model' in request ? request.model : undefined
-          yield* kernel.invoke(messagesSend, { thread: row.thread_id, parts }).pipe(posted)
+          const message = yield* kernel.invoke(messagesSend, { thread: row.thread_id, parts }).pipe(posted)
+          yield* awaitAnswer(row.thread_id, message.seq)
           const threadId = row.thread_id
           const turn: typeof agentRun.input.Type =
             agent === undefined
@@ -228,7 +288,11 @@ export const queueContributions = Effect.gen(function* () {
       const started =
         attachments.length > 0 || Option.isNone(last)
           ? yield* postAndRun(last)
-          : (yield* kernel.invoke(agentSteer, { runId: last.value.runId, text: row.text }).pipe(posted)).runId
+          : yield* kernel.invoke(agentSteer, { runId: last.value.runId, text: row.text }).pipe(
+              posted,
+              Effect.tap(steered => (steered.messageSeq === undefined ? Effect.void : awaitAnswer(row.thread_id, steered.messageSeq))),
+              Effect.map(steered => steered.runId),
+            )
       yield* sql`DELETE FROM message_queue WHERE id = ${row.id}`
       return { runId: started }
     }).pipe(Effect.tapError(error => sql`UPDATE message_queue SET state = 'failed', error = ${reasonOf(error)} WHERE id = ${row.id}`.pipe(Effect.ignore)))
@@ -247,6 +311,7 @@ export const queueContributions = Effect.gen(function* () {
       // A later turn of the same thread may already run (a steer started it): its own end sends the next one.
       const last = yield* lastTurn(threadId)
       if (Option.isNone(last) || last.value.state !== 'completed' || (runId !== undefined && last.value.runId !== runId)) return
+      if (!(yield* lastPostAnswered(threadId, last))) return
       yield* sendNext(threadId)
     })
 

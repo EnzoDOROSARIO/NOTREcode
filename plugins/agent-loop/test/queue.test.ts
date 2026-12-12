@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, Kernel, withInvocation } from '@maocode/kernel'
-import { runKind, runsGet, runsStart, runsWatch } from '@maocode/runs'
-import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { Deferred, Effect, Fiber, Ref, Schedule, Schema, type Scope, Stream } from 'effect'
+import { runKind, runsGet, runsList, runsStart, runsWatch } from '@maocode/runs'
+import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
+import { Deferred, Effect, Fiber, Option, Ref, Schedule, Schema, type Scope, Stream } from 'effect'
 import { agentRun, agentSteer } from '../src/index.ts'
 import { agentQueueAdd, agentQueueList, agentQueueMove, agentQueueRemove, agentQueueSend } from '../src/queue-contracts.ts'
 import { fixtureTools, scratch, session } from './harness.ts'
@@ -87,6 +87,61 @@ const externalRuntime = (
   })
 }
 
+/**
+ * An external runtime whose steer lands while a wake run answers (agent-runtimes: a background task's output is read by
+ * a turn of its own, `input.wake`): the queued message is posted, but the run that completes next is the wake run, which
+ * never read it. The first turn waits on `release`.
+ */
+const wakeRuntime = (gates: { readonly reached: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }, wakes: Ref.Ref<number>) => {
+  const kind = 'fixture.wake.turn'
+  return definePlugin({
+    id: 'fixture-wake-runtime',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      ...runKind({
+        kind,
+        description: 'A fixture turn that may be a wake run.',
+        input: Schema.Struct({ threadId: Schema.String, wake: Schema.optionalKey(Schema.Struct({ keeperId: Schema.String })) }),
+        output: Schema.Struct({}),
+        startOperation: agentRun.id,
+        run: input =>
+          Effect.gen(function* () {
+            if (input.wake !== undefined) return yield* Ref.update(wakes, count => count + 1).pipe(Effect.as({}))
+            yield* Deferred.succeed(gates.reached, undefined)
+            yield* Deferred.await(gates.release)
+            return {}
+          }),
+      }),
+      contribute(agentRun).impl({
+        name: 'wk',
+        strength: 'normal',
+        match: { keys: ['wk'] },
+        run: input =>
+          Effect.flatMap(Effect.service(Kernel), kernel =>
+            kernel
+              .invoke(runsStart, { kind, input: { threadId: input.threadId }, threadId: input.threadId })
+              .pipe(Effect.forkDetach, Effect.as({ runId: 'pending', started: true, state: 'queued' as const })),
+          ),
+      }),
+      contribute(agentSteer).around({
+        name: 'wk',
+        band: 'policy',
+        wrap: next => input =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const run = yield* kernel.invoke(runsGet, { runId: input.runId }).pipe(Effect.orDie)
+            if (run.kind !== kind || run.threadId === null) return yield* next(input)
+            const message = yield* kernel.invoke(messagesSend, { thread: run.threadId, parts: [{ _tag: 'Text', text: input.text }] })
+            yield* kernel
+              .invoke(runsStart, { kind, input: { threadId: run.threadId, wake: { keeperId: 'k1' } }, threadId: run.threadId })
+              .pipe(Effect.forkDetach)
+            return { runId: 'pending', messageSeq: message.seq, delivered: 'new-run' as const }
+          }),
+      }),
+    ]),
+  })
+}
+
 const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), 10_000)
 
@@ -142,6 +197,43 @@ const queuedBehindAGate = (options: { readonly home: string; readonly workspace:
   })
 
 describe('the message queue', () => {
+  // Owner 2026-12-12: the whole queue went out when a turn ended. A wake run that completes without having read the
+  // queued message it overlapped is not the turn that answered it: the next queued message waits.
+  live('sends one queued message per answering turn: a wake run that never read the last one sends nothing more', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      const wakes = yield* Ref.make(0)
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, agentLoop: { agents: [{ id: 'default', model }] }, plugins: [wakeRuntime(gates, wakes)], turns: [] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'one at a time' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'wk' })
+          yield* Deferred.await(gates.reached)
+          const [run] = yield* kernel.invoke(runsList, { kind: 'fixture.wake.turn', threadId: thread.id })
+          assert.isNull((yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })).sent)
+          assert.isNull((yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'third' })).sent)
+          const next = yield* nextCompleted(run?.runId ?? '')
+          yield* Deferred.succeed(gates.release, undefined)
+          yield* Fiber.join(next)
+          // The wake run that took `second` completed; give the follower time to act on it.
+          yield* Ref.get(wakes).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: count => count > 0 }), Effect.timeout('5 seconds'))
+          const thirdPosted = yield* kernel.stream(messagesWatch, { thread: thread.id }).pipe(
+            Stream.filter(event => texts(event._tag === 'Delta' ? [event.message] : event.messages).includes('human:third')),
+            Stream.runHead,
+            Effect.timeoutOption('1 second'),
+          )
+          assert.isTrue(Option.isNone(thirdPosted), 'the follower posted nothing more')
+          const listed = (yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages.map(message => message.text)
+          assert.deepStrictEqual(listed, ['third'], 'the next message waits for the turn that answers the last one')
+          assert.notInclude(yield* messagesOf(thread.id), 'human:third')
+        }),
+      )
+    }),
+  )
+
   live('holds a message while the turn runs, sends it as the next turn once that one completes, and drops a removed one', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
