@@ -88,3 +88,23 @@ describe('accounts a profile declares', () => {
     20_000,
   )
 })
+
+describe('mao accounts merge-homes', () => {
+  // QA rerun 2026-12-12 N5: without --yes it printed the raw JSON preview and failed "destructive and needs a confirmation".
+  live(
+    'previews as text and exits 0 without --yes: the preview is the answer, nothing changes',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const preview = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['accounts', 'merge-homes'] })
+        assert.isTrue(preview.success, preview.output)
+        assert.include(preview.stdout, 'every CLI home is one account')
+        assert.notInclude(preview.output, '"groups"')
+        const json = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['accounts', 'merge-homes', '--json'] })
+        assert.isTrue(json.success, json.output)
+        assert.include(json.stdout, '"applied": false')
+      }),
+    // Two CLI boots on a fresh home.
+    30_000,
+  )
+})

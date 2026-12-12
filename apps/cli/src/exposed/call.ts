@@ -2,7 +2,7 @@ import { type KernelShape, type WireError } from '@maocode/kernel'
 import { renderedFromFormatter, type Rendered, type RenderedLine, renderOutput, TableLayout } from '@maocode/runtime-contracts/render'
 import { RenderFormatterOutput } from '@maocode/runtime-contracts/render-formatter-output'
 import type { QueryRouteReason } from '@maocode/runtime-contracts/cli-settings'
-import { Clock, Config, Effect, Option, Schema } from 'effect'
+import { Clock, Config, Effect, Option, Schema, Stdio } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { capabilities } from '../capabilities.ts'
 import { confirm } from '../confirm.ts'
@@ -331,7 +331,11 @@ export const callGenerated = (options: GeneratedCall & { readonly target?: CallT
         'missing_required',
       )
     }
-    if (command.destructive) {
+    // An optional opt-in off a terminal (a pipe, `--json`): the call without it is the preview, answered and rendered as
+    // any call is, and it exits 0 because nothing changed (golden rule 17). A terminal still previews, then asks.
+    const previewOnly =
+      command.previewFirst && !options.yes && ((yield* CliSettings).json || !(yield* Effect.flatMap(Stdio.Stdio, stdio => stdio.stdinIsTerminal)))
+    if (command.destructive && !previewOnly) {
       // An optional opt-in: the call without it changes nothing and answers what the confirmed one would do.
       const preview =
         command.previewFirst && !options.yes
@@ -347,7 +351,11 @@ export const callGenerated = (options: GeneratedCall & { readonly target?: CallT
                 use: kernel => kernel.invokeEncoded(operationId, input).pipe(Effect.mapError(cliErrors.renderCommandError)),
               })
           : undefined
-      if (preview !== undefined) yield* Effect.flatMap(formats.prettyJson(preview), text => Effect.flatMap(Output, out => out.line(text)))
+      const previewSpec = command.exposed.render
+      const previewText = previewSpec?._tag === 'Text' && preview !== undefined ? renderOutput({ spec: previewSpec, output: preview, input }) : undefined
+      if (previewText !== undefined && previewText.table === undefined)
+        yield* Effect.flatMap(Output, out => Effect.forEach(previewText.lines, line => out.line(line.text), { discard: true }))
+      else if (preview !== undefined) yield* Effect.flatMap(formats.prettyJson(preview), text => Effect.flatMap(Output, out => out.line(text)))
       const accepted = yield* confirm({
         yes: options.yes,
         question:
@@ -356,7 +364,7 @@ export const callGenerated = (options: GeneratedCall & { readonly target?: CallT
       })
       if (!accepted) return yield* cliErrors.failure(`${operationId} was not called`, 'Nothing changed. Re-run with --yes to confirm.', 'not_applied')
     }
-    const final = command.confirmKey === undefined ? input : setAt(input, [command.confirmKey], true)
+    const final = command.confirmKey === undefined || previewOnly ? input : setAt(input, [command.confirmKey], true)
     /**
      * `mao web login` must name the address the running `mao serve` bound: a link minted from config alone can point at a
      * port nothing listens on. The preflight is loaded on demand, so a generated command never pulls it (or its HTTP client).
