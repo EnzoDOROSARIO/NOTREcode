@@ -6,6 +6,7 @@ import { Console, Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { GateCache } from '../gate-cache/cache.ts'
 import { cacheInputsOf, type Generated, generated, isConflicted } from './generated.ts'
+import { type CheckVerdict, verdictOf } from './verdict.ts'
 
 const usage = `node tooling/regen/main.ts [--check] [--only <file|generator>]... [--root <dir>] [--no-cache]
 
@@ -143,7 +144,7 @@ const regenerate = (options: { readonly root: string; readonly checkout: string;
 
 const check = (options: { readonly root: string; readonly checkout: string; readonly entries: ReadonlyArray<Generated>; readonly noCache: boolean }) =>
   Effect.gen(function* () {
-    const failed: Array<{ readonly name: string; readonly paths: ReadonlyArray<string>; readonly output: string }> = []
+    const failed: Array<{ readonly name: string; readonly verdict: CheckVerdict }> = []
     yield* Effect.forEach(
       options.entries,
       entry =>
@@ -159,20 +160,18 @@ const check = (options: { readonly root: string; readonly checkout: string; read
               const states = yield* readPaths({ root: options.root, paths: entry.paths })
               const conflicted = states.filter(state => state.conflicted).map(state => state.file)
               if (entry.verify === undefined) {
-                if (conflicted.length === 0) {
+                const untouched = verdictOf({ code: 0, output: '', conflicted, paths: entry.paths })
+                if (untouched === undefined) {
                   yield* Console.log(`${entry.name}: no check; CI's pnpm install --frozen-lockfile proves the lockfile is current`)
                   return true
                 }
-                failed.push({ name: entry.name, paths: entry.paths, output: `holds conflict markers in ${conflicted.join(', ')}` })
+                failed.push({ name: entry.name, verdict: untouched })
                 return false
               }
               const result = yield* runCommand({ root: options.root, checkout: options.checkout, entry, argv: entry.verify(options.root) })
-              if (result.code !== 0 || conflicted.length > 0) {
-                failed.push({
-                  name: entry.name,
-                  paths: entry.paths,
-                  output: [result.output, conflicted.length === 0 ? '' : `holds conflict markers.`].join('\n'),
-                })
+              const answer = verdictOf({ code: result.code, output: result.output, conflicted, paths: entry.paths })
+              if (answer !== undefined) {
+                failed.push({ name: entry.name, verdict: answer })
                 return false
               }
               yield* Console.log(`${entry.name}: current`)
@@ -184,9 +183,16 @@ const check = (options: { readonly root: string; readonly checkout: string; read
       { concurrency: 1, discard: true },
     )
     if (failed.length === 0) return yield* Console.log('regen: every generated file is current')
-    for (const failure of failed) yield* Console.error(`${failure.name}:\n${failure.output}`)
+    for (const failure of failed) yield* Console.error(`${failure.name}:\n${failure.verdict.output}`)
+    const stale = failed.filter(failure => failure.verdict.kind === 'stale')
+    const broken = failed.filter(failure => failure.verdict.kind === 'failed')
+    if (stale.length === 0)
+      return yield* new RegenFailed({
+        message: `could not check: ${broken.map(failure => failure.name).join(', ')}`,
+        hint: 'The check never compared its output with the tree, so the generated files are not known to be stale: fix what its own output names. On a copy of the tree with no node_modules, install first.',
+      })
     return yield* new RegenFailed({
-      message: `stale: ${failed.flatMap(failure => failure.paths).join(', ')}`,
+      message: `stale: ${stale.flatMap(failure => failure.verdict.paths).join(', ')}${broken.length === 0 ? '' : `; could not check: ${broken.map(failure => failure.name).join(', ')}`}`,
       hint: 'Run node --run regen in this tree, then commit the regenerated files. A write in a copy — a scratch clone, a remote-test.sh copy — is thrown away with the copy, so the same stale check repeats there forever.',
     })
   })
