@@ -6,9 +6,10 @@ import { inboxList } from '@maocode/inbox/contracts'
 import { usageReport, usageThread } from '@maocode/observability'
 import { JournalError, runsApprove, runsGet, runsList, runsStart, runsWatch } from '@maocode/runs'
 import { approvalsPlugin } from '@maocode/tools-core'
-import { messagesSend, messagesWatch, type Message, threadsModel } from '@maocode/threads/contracts'
-import { Deferred, Effect, Fiber, FileSystem, Schedule, Schema, Stream } from 'effect'
+import { interruptPartKind, messagesSend, messagesWatch, type Message, threadsModel } from '@maocode/threads/contracts'
+import { Deferred, Effect, Fiber, FileSystem, Option, Schedule, Schema, Stream } from 'effect'
 import { ExternalTurnOutput } from '@maocode/agent-runtime-contracts'
+import { ExternalThreadHistory } from '../src/history.ts'
 import { harnessProcesses } from '../src/index.ts'
 import { agentOscKind } from '../src/notification.ts'
 import { findPart, live, messagesOf, scratch, session, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
@@ -141,22 +142,28 @@ describe.concurrent('external agent runtimes', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const threadId = yield* threadWith('work forever')
-          const started = yield* Effect.forkChild(
-            kernel.stream(agentEvents, { threadId }).pipe(
-              Stream.filter(isAgentProgress),
-              Stream.map(delivery => delivery.event),
-              Stream.filter(event => event._tag === 'StepStarted'),
-              Stream.runHead,
-              Effect.timeoutOption('5 seconds'),
-            ),
-            { startImmediately: true },
-          )
+          const listen = (tag: 'StepStarted' | 'Interrupted') =>
+            Effect.forkChild(
+              kernel.stream(agentEvents, { threadId }).pipe(
+                Stream.filter(isAgentProgress),
+                Stream.map(delivery => delivery.event),
+                Stream.filter(event => event._tag === tag),
+                Stream.runHead,
+                Effect.timeout('5 seconds'),
+              ),
+              { startImmediately: true },
+            )
+          const started = yield* listen('StepStarted')
+          const stopped = yield* listen('Interrupted')
           const run = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code' })
           const step = yield* Fiber.join(started)
           yield* kernel.invoke(agentInterrupt, { runId: run.runId })
-          assert.isTrue(step._tag === 'Some' && step.value._tag === 'Some', 'no StepStarted reached agent.events while the turn ran')
-          if (step._tag !== 'Some' || step.value._tag !== 'Some') return
-          assert.deepInclude(step.value.value, { runId: run.runId, threadId, step: 1 })
+          const end = yield* Fiber.join(stopped)
+          assert.deepInclude(Option.getOrThrow(step), { runId: run.runId, threadId, step: 1 })
+          assert.deepInclude(Option.getOrThrow(end), { runId: run.runId, threadId, state: 'cancelled' })
+          const messages = yield* messagesOf(threadId)
+          assert.isTrue(messages.some(message => message.parts.some(part => part._tag === 'Extension' && part.kind === interruptPartKind)))
+          assert.strictEqual(ExternalThreadHistory.lastOwnSeq(messages, 'claude-code'), 0, 'a stop notice did not answer the prompt')
         }),
       ),
     spawns(1),

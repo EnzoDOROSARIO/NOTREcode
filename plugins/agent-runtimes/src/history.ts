@@ -1,5 +1,5 @@
 import { Kernel } from '@maocode/kernel'
-import { type Message, messagesList, Quotes } from '@maocode/threads/contracts'
+import { interruptPartKind, type Message, messagesList, Quotes } from '@maocode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import { ExternalSpent, sessionMarkerKind, sessionSpentKind } from '@maocode/agent-runtime-contracts'
 
@@ -123,11 +123,14 @@ const promptLine = (message: Message, images = false) => {
 }
 
 /**
- * A message the agent wrote only to record its CLI session. It says which session a later turn resumes; it is not an
+ * A message that only records a CLI session or who stopped the turn is not an
  * answer to the thread, so it neither consumes the prompt before it nor marks where this runtime's own writing began.
  */
-const isSessionMarkerOnly = (message: Message): boolean =>
-  message.parts.length > 0 && message.parts.every(part => part._tag === 'Extension' && (part.kind === sessionMarkerKind || part.kind === sessionSpentKind))
+const isNoticeOnly = (message: Message): boolean =>
+  message.parts.length > 0 &&
+  message.parts.every(
+    part => part._tag === 'Extension' && (part.kind === sessionMarkerKind || part.kind === sessionSpentKind || part.kind === interruptPartKind),
+  )
 
 /**
  * The thread as the external runtime reads it: the CLI's own session marker, the seq its last turn answered, the
@@ -156,7 +159,7 @@ export class ExternalThreadHistory {
   static readonly lastOwnSeq = (messages: ReadonlyArray<Message>, agent: string): number =>
     messages.reduce((highest, message) => {
       if (message.author.kind !== 'agent' || message.author.id !== participantIdOf(agent)) return highest
-      if (isSessionMarkerOnly(message)) return highest
+      if (isNoticeOnly(message)) return highest
       return Math.max(highest, answeredThrough(message))
     }, 0)
 
@@ -268,7 +271,7 @@ export class ExternalThreadHistory {
     // The agent's own answers count wherever they sit: an answer is stamped with the prompt its turn read, so it can follow
     // input the frontier has not reached.
     const earlier = messages.filter(message => message.seq <= input.after || message.author.id === own)
-    const answers = earlier.filter(message => message.author.id === own && !isSessionMarkerOnly(message))
+    const answers = earlier.filter(message => message.author.id === own && !isNoticeOnly(message))
     if (answers.length === 0) return null
     const calls = earlier.flatMap(message => message.parts.flatMap(part => (part._tag === 'ToolCall' ? [{ part, seq: message.seq }] : [])))
     const results = new Set(earlier.flatMap(message => message.parts.flatMap(part => (part._tag === 'ToolResult' ? [part.callId] : []))))

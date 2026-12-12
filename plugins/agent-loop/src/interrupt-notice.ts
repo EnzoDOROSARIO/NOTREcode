@@ -21,9 +21,9 @@ const noticeFor = (entry: RunEvent, publish: (event: AgentEvent) => Effect.Effec
     if (event._tag !== 'Lifecycle' || (event.state !== 'cancelled' && event.state !== 'paused') || event.stoppedBy === undefined) return
     const kernel = yield* Kernel
     const run = yield* kernel.invoke(runsGet, { runId: entry.runId })
-    if (run.kind !== turnRunKind || run.threadId === null) return
+    if (run.threadId === null) return
     const agent = Option.getOrUndefined(decodeAgent(run.input))?.agent
-    if (agent === undefined) return
+    if (agent === undefined || (run.kind !== turnRunKind && run.kind !== `agent.external.${agent}`)) return
     const notice: Interrupt = { runId: run.runId, state: event.state, by: event.stoppedBy, reason: event.reason }
     const key = `interrupt:${run.runId}:${entry.cursor}`
     yield* postOnce({
