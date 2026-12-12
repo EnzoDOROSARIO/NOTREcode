@@ -167,7 +167,10 @@ export const agentRun = defineOperation({
     "Runs the native agent loop on a thread's pending messages as a durable `agent.turn` run and returns its run id; follow it with agent.events or runs.watch. A thread that already has an active turn returns that run (new messages join it at its next model call). `wait: true` returns once the run completes or parks. Spends model tokens: runs only when the user asked. `freshSession: true` makes an external CLI runtime start a new CLI session.",
   input: Schema.Struct({
     threadId: Schema.String,
-    model: Schema.optionalKey(ModelId),
+    model: Schema.optionalKey(Schema.NonEmptyString).annotate({
+      description:
+        'provider/model (`claude-code/haiku`), or a bare id (`haiku`) that one CLI runtime lists: the turn runs there; an id several CLIs list is refused with the full ids to pick from.',
+    }),
     agent: Schema.optionalKey(Schema.String),
     profile: Schema.optionalKey(Schema.NonEmptyString).annotate({
       description:

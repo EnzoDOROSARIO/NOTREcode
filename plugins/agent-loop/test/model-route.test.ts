@@ -4,7 +4,7 @@ import { configSet } from '@maocode/config/contracts'
 import { Kernel } from '@maocode/kernel'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { Effect } from 'effect'
+import { Effect, Exit, Schema } from 'effect'
 import { agentContext } from '../src/context-contracts.ts'
 import { agentRun } from '../src/index.ts'
 import { scratch, session } from './harness.ts'
@@ -186,4 +186,15 @@ describe('a thread’s model route', () => {
     // Boots the local runtime profile once, no model call.
     20_000,
   )
+})
+
+describe('agent.run’s model field', () => {
+  // QA rerun 2026-12-12 N9: `mao chat new … --model haiku --remote-url` was refused by the input Schema a remote call
+  // encodes with, while the same bare id runs in process (agent.run hands it to the one CLI that lists it).
+  it('accepts a bare model id as well as provider/model, as agent.run resolves both', () => {
+    const decode = Schema.decodeUnknownExit(agentRun.input)
+    assert.isTrue(Exit.isSuccess(decode({ threadId: 't1', model: 'haiku' })))
+    assert.isTrue(Exit.isSuccess(decode({ threadId: 't1', model: 'claude-code/haiku' })))
+    assert.isTrue(Exit.isFailure(decode({ threadId: 't1', model: '' })))
+  })
 })
