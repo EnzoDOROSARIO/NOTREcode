@@ -5,6 +5,7 @@ import { Kernel } from '@maocode/kernel'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect } from 'effect'
+import { agentContext } from '../src/context-contracts.ts'
 import { agentRun } from '../src/index.ts'
 import { scratch, session } from './harness.ts'
 
@@ -153,6 +154,36 @@ describe('a thread’s model route', () => {
       )
     },
     // Boots the local runtime profile once and runs one model call: about 2 s on an M-series laptop.
+    20_000,
+  )
+
+  it.live(
+    'agent.context describes a thread on the installation’s or the thread’s route, with no defaultModel set',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          // No usable model of its own, as an installation whose only route is a CLI's: models.recommend names none.
+          { home: dirs.home, workspace: dirs.workspace, config: true, turns: [], models: { providers: [], settings: {} } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            // QS 2026-12-12 N2: the TUI read agent.context on every thread and showed `! AgentModelMissing` above turns that answered.
+            yield* kernel.invoke(configSet, { key: 'agent-loop.modelRoute', value: { model, account: null, effort: 'low' }, scope: 'installation' })
+            const started = yield* kernel.invoke(threadsCreate, { title: 'installation route' })
+            const onInstallation = yield* kernel.invoke(agentContext, { threadId: started.id }).pipe(Effect.result)
+            assert.isTrue(onInstallation._tag === 'Success', `installation route: ${JSON.stringify(onInstallation)}`)
+            yield* kernel.invoke(configSet, {
+              key: 'agent-loop.modelRoute',
+              value: { model, account: null, effort: 'high' },
+              scope: 'thread',
+              thread: started.id,
+            })
+            const onThread = yield* kernel.invoke(agentContext, { threadId: started.id }).pipe(Effect.result)
+            assert.isTrue(onThread._tag === 'Success', `thread route: ${JSON.stringify(onThread)}`)
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime profile once, no model call.
     20_000,
   )
 })
