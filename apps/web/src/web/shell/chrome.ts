@@ -272,7 +272,8 @@ export const shellStyles = {
     color: 'fg',
     paneTight: { display: 'block' },
   }),
-  chipEffort: css.class({ flex: 'none', whiteSpace: 'nowrap', paneTight: { display: 'none' } }),
+  // Narrow, the model's name keeps the room (`gpt-6.3… · Low`, QA rerun 2026-12-12 N7): the tip and the picker name the effort.
+  chipEffort: css.class({ flex: 'none', whiteSpace: 'nowrap', phone: { display: 'none' }, paneNarrow: { display: 'none' }, paneTight: { display: 'none' } }),
   /** A view drawn on the shared panel page (`@maocode/web-plugin/panel`) owns its inset, so the host adds none. */
   panelPadding: css.class({
     boxSizing: 'border-box',
