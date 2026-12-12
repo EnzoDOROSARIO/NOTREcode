@@ -168,7 +168,7 @@ describe('notre bundle', () => {
           const stoppedSupervisor = yield* node([path.join(dist, 'notre.mjs'), 'processes', 'shutdown', '--yes', '--json'], { cwd: project, env: psEnv })
           assert.strictEqual(stoppedSupervisor.exitCode, 0, stoppedSupervisor.stderr)
 
-          // Dogfooding (plans/21-dogfood.md): `notre backlog start` answered a run id, exited, and `notre runs show` then said
+          // Dogfooding ([verification/README.md](../../../verification/README.md#dogfooding-a-pass)): `notre backlog start` answered a run id, exited, and `notre runs show` then said
           // "no run": without `wait` the turn is forked into the one-shot process, which ends before the run is recorded.
           const backlogHome = path.join(home, 'with-backlog')
           yield* fs.makeDirectory(backlogHome)

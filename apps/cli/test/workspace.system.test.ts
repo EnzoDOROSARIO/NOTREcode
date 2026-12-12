@@ -142,7 +142,7 @@ describe.concurrent('automatic thread workspaces', () => {
 
         const integrated = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['workspaces', 'integrate', thread ?? ''] })
         assert.isTrue(integrated.success, integrated.output)
-        // Dogfooding (plans/21-dogfood.md): the human output was the raw result, whose `upToDate: false` read as a failure.
+        // Dogfooding ([verification/README.md](../../../verification/README.md#dogfooding-a-pass)): the human output was the raw result, whose `upToDate: false` read as a failure.
         assert.match(integrated.stdout, new RegExp(`^integrated 1 revision\\(s\\) of thread ${thread}: main → [a-z]{12}$`, 'mu'))
         assert.include(integrated.stderr, '`jj new main` starts on it')
         assert.strictEqual(yield* jj(['file', 'show', '-r', 'main', 'inside.txt'], dirs.project), 'cli work\n')

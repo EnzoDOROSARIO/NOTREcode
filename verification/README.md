@@ -350,6 +350,37 @@ entry, the CLI boot, the skill or an operation id, never instead of driving your
 Evidence defaults to `verification/results/scratch/<time>/` (gitignored). The recorded clean-shell smoke run is
 [evidence/scratch-smoke/](evidence/scratch-smoke/).
 
+## Dogfooding a pass
+
+A dogfood pass uses notrecode the way a person would, for real tasks, and turns every friction into a fix with a test
+that fails without it (gap X-1). It is the check a feature's own tests cannot make: the tests prove the feature does
+what it says, a pass proves the whole flow gets a person from a task to a finished item.
+
+1. **Build the CLI.** `node apps/cli/build.ts --out-dir .tmp/dogfood/dist --no-binaries`, then
+   `node .tmp/dogfood/dist/notre.mjs`; rebuild into a second `dist-fix` directory after each fix, so a friction can be
+   shown again on the same home.
+2. **Seal the home.** `NOTRECODE_HOME=.tmp/dogfood/home`, `HOME=.tmp/dogfood/fakehome`, and the project is a copy of the
+   checkout with its own `jj git init` and a `main` bookmark, so workspaces, review gates and integration write nothing
+   to the real repository. The same rules as `scratch up` (decision 1 above) apply.
+3. **Spend nothing.** With no provider key set, `notre setup --yes` may adopt the Codex and OpenCode logins through
+   `CODEX_HOME` / `XDG_DATA_HOME` and still choose `offline/default`; every agent turn then runs the scripted model
+   (`NOTRECODE_SCRIPTED_MODEL`, `agent-loop.defaultModel = scripted/default`). Its tool calls are real, its decisions are
+   scripted: a scripted pass cannot judge an investigation, so a task that needs one stays open on
+   [plans/17-verification-debt.md](../plans/17-verification-debt.md). A browser surface is driven with
+   `node verification/src/scratch/main.ts shot`.
+4. **Do real tasks end to end**, one log per step, and drive every channel the change touches (CLI, TUI through a PTY,
+   web at 1280×800 and 390×844).
+5. **Turn every friction into a row**: what the person saw, the command, the log, how bad it is. Then fix it with a test
+   that fails without the fix, run both ways, and name the fix's test in the row. A friction nobody fixes yet keeps its
+   query into `notre improve signals` / `notre improve review` so the next pass starts ranked.
+6. **Retire what no longer reproduces.** A friction whose surface was replaced is re-checked against the current code,
+   never assumed fixed; whatever is still open, and cannot be re-driven today, goes to
+   [plans/31-deferred.md](../plans/31-deferred.md).
+
+The 2026-11-25 pass recorded 21 frictions (F1–F21): 19 landed with their test and their decision row in
+[plans/09-decisions.md](../plans/09-decisions.md) (tagged `dogfooding F<n>`); F14 landed with `notre serve` embedding the
+page, and F15's surface was replaced by the backlog plugin's board island, its remaining phone residue deferred.
+
 ## Generated evidence (`node --run proofs:generate`)
 
 Every user-visible surface owes evidence (golden rule 9). `features:check` counts, per feature and surface (`web`,

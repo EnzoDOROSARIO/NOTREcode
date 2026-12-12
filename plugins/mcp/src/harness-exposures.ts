@@ -2170,7 +2170,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
-  // Dogfooding (plans/21-dogfood.md): these printed the whole item as JSON, and `start` named no next step.
+  // Dogfooding ([verification/README.md](../../../verification/README.md#dogfooding-a-pass)): these printed the whole item as JSON, and `start` named no next step.
   { _tag: 'Tool', operation: 'backlog.create', render: { _tag: 'Text', lines: [backlogItemLine] } },
   ...['backlog.update', 'backlog.claim', 'backlog.release'].map((operation): Exposure => ({
     _tag: 'Tool',

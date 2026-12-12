@@ -51,7 +51,7 @@ Collectors are synchronous `around` taps, not `observe`: observers run detached 
 
 ## Built-in, on by default
 
-`packages/runtime` registers it as the built-in `self-improve` (`notre plugins enable|disable self-improve`, `plugins.builtin.self-improve.config`): recording is on, the model review stays off. The config Schema lives in `src/settings.ts`, which imports `effect` only, so the built-in table never evaluates the plugin; the plugin itself is imported in `load`, and its tables are migrated on the first event or `improve.*` call, not at boot. Dogfooding F4 ([plans/21-dogfood.md](../../plans/21-dogfood.md)).
+`packages/runtime` registers it as the built-in `self-improve` (`notre plugins enable|disable self-improve`, `plugins.builtin.self-improve.config`): recording is on, the model review stays off. The config Schema lives in `src/settings.ts`, which imports `effect` only, so the built-in table never evaluates the plugin; the plugin itself is imported in `load`, and its tables are migrated on the first event or `improve.*` call, not at boot. Dogfooding F4 ([verification/README.md](../../verification/README.md#dogfooding-a-pass)).
 
 Measured with both it and `agent-plan` on by default (bundle, `hyperfine -N --runs 30`, instructions median because the machine ran at load 30–50, Apple M4): `notre --version` 1163 M → 1162 M instructions, `notre ops` 1806 M → 1818 M (other work landed between the two builds), and a runtime boot (`notre threads list`) 2505 M with both off against 2526 M with both on (+0.8 %).
 
