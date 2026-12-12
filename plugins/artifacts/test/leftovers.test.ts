@@ -42,6 +42,8 @@ describe('leftovers kind artifact', () => {
           listed.items.map(entry => [entry.id, entry.removable, entry.blocker]),
           [[`artifact:${expiring.id}`, true, null]],
         )
+        // An artifact knows its own bytes, so its row and the Remove receipt name a real size instead of `?`.
+        assert.strictEqual(listed.items[0]?.sizeBytes, expiring.size)
 
         const removed = yield* kernel.invoke(leftoversRemove, {
           ids: [`artifact:${expiring.id}`, `artifact:${pinned.id}`],

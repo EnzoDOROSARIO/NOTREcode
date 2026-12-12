@@ -133,6 +133,16 @@
           "test": "answers each action per item, and blocks what the action cannot do"
         },
         {
+          "kind": "scene",
+          "file": "plugins/leftovers/test/panel.effect.test.ts",
+          "test": "scene: a receipt folds identical names into one ×N row, drops a fact nobody needs, and names the bytes it frees"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/leftovers/test/panel.effect.test.ts",
+          "test": "scene: a receipt row whose size nothing measured says nothing about bytes, never `? freed`"
+        },
+        {
           "kind": "unit",
           "file": "plugins/leftovers/test/actions.test.ts",
           "test": "changes its token when a fact moved, so a write can refuse a stale receipt"

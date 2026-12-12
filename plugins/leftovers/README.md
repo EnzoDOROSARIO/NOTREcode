@@ -103,19 +103,24 @@ count per state, then one card per section — grouped by **the reason it needs 
 shows the copy's name and path, when it was last written, what it holds in words (`2 commits`, `Used by node 4321`,
 `nothing`), its size with a bar scaled to the largest copy (`not measured` when nothing measured it, never `0`), and its
 one verb with that verb's consequence under it. Opening a row reads `leftovers.inspect` and draws the held commits
-(subject, change, age, lines, whether a bookmark already keeps it) and the ignored files as headed rows.
+(subject, change, age, lines, whether a bookmark already keeps it) and the ignored files as headed rows. An artifact is a
+blob, not a folder: its own `size` is the bytes removing it frees, so its row names a real size and the Storage walk is
+only asked about the folders nothing else measured.
 
 Four verbs, each behind a receipt (`leftovers.preview`): **land** (a thread workspace through `workspaces.integrate`, a
 stray JJ workspace through a `leftovers/<name>` bookmark), **abandon** (through `vcs.abandon`, which Undo brings back),
 **save files** (copies the ignored files out before a removal) and **remove** (through each owner's own reap). A write
-takes the receipt's token back, so a selection that moved returns a fresh receipt and changes nothing. `j`/`k` walk the
+takes the receipt's token back, so a selection that moved returns a fresh receipt and changes nothing. A receipt folds
+identical items into one `×N` row (a scan lists `system-prompt.md` once per run), prints a fact only when it is not zero
+and names the bytes it frees only when its owner measured them. `j`/`k` walk the
 rows, `x` selects the open one, `a` selects the group, `l`/`d`/`r` open that verb's receipt, `Esc` closes it; the row
 actions, the selection bar and the receipt are also typed page commands, so the palette reaches them. Grouping, sorting,
 the reason filter, the search, the selection and the `path` a cross-link carries live in the address bar.
 
 `Settings › Leftovers` keeps only the settings: the grace period, the kinds and auto-scan, plus one button that opens the
-panel. The size column and the "in use" reason come from `plugins/disk` by operation id — `disk.sizes` (batched, from its
-snapshot) and `disk.liveness` — decoded here, so an installation without that plugin shows `?` and keeps working.
+panel. A folder's size column and the "in use" reason come from `plugins/disk` by operation id — `disk.sizes` (batched,
+from its snapshot) and `disk.liveness` — decoded here, so an installation without that plugin shows `?` for a folder and
+keeps working; an artifact's size is its own and needs no plugin.
 
 ## Design notes
 

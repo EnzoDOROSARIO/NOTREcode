@@ -244,10 +244,78 @@ describe('the Leftovers panel', () => {
         .expect(Locator.attr('data-receipt', 'remove'))
         .toExist()
         // The blocked copy is named in the receipt, with the reason, not silently dropped.
-        .expect(Locator.attr('data-receipt-item', holdingWork.id))
-        .toExist()
+        .expect(Locator.attr('data-receipt-group', holdingWork.title))
+        .toHaveText(/agent-x 2 commits It holds 2 commit\(s\) nothing durable keeps/u)
         .expect(Locator.attr('data-receipt-run', 'remove'))
         .toHaveText('Remove 1 copy')
+    }),
+  )
+
+  it.effect('scene: a receipt folds identical names into one ×N row, drops a fact nobody needs, and names the bytes it frees', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      // The owner's sheet listed `system-prompt.md` forty times, every row `0 commits · 0 files · ? freed`.
+      const repeated: LeftoverPreview = {
+        action: 'remove',
+        steps: ['remove'],
+        items: [1, 2, 3].map(index => ({
+          id: `artifact:system-prompt-${String(index)}`,
+          title: 'system-prompt.md',
+          path: null,
+          outcome: 'will' as const,
+          commits: 0,
+          files: 0,
+          bytes: 1_024,
+          note: null,
+        })),
+        bytes: 3_072,
+        counts: { will: 3, blocked: 0, skipped: 0 },
+        token: 'artifact:system-prompt:token',
+        blocked: null,
+      }
+      s.click(Locator.attr('data-select', safeCopy.id))
+        .resolve(url.writing, undefined)
+        .click(Locator.attr('data-bulk-action', 'remove'))
+        .resolve(PreviewLeftovers, PanelMessage.Previewed({ receipt: repeated }))
+        .expect(Locator.attr('data-receipt-run', 'remove'))
+        .toHaveText('Remove 3 copies')
+        // One row names the three copies once; the count says how many it stands for.
+        .expect(Locator.attr('data-receipt-group', 'system-prompt.md'))
+        .toHaveCount(1)
+        .expect(Locator.attr('data-receipt-name', ''))
+        .toHaveText('system-prompt.md ×3')
+        .expect(Locator.attr('data-receipt-freed', ''))
+        .toHaveText('3.0 KiB freed')
+        .expect(Locator.attr('data-receipt-repeated', '3'))
+        .toHaveCount(1)
+      // `0 commits · 0 files` carries nothing: no cell says it.
+      s.expect(Locator.attr('data-receipt-holds')).toBeAbsent()
+      s.expect(Locator.text('0 commits')).toBeAbsent()
+      s.expect(Locator.text('0 files')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a receipt row whose size nothing measured says nothing about bytes, never `? freed`', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const unmeasured: LeftoverPreview = {
+        action: 'remove',
+        steps: ['remove'],
+        items: [{ id: 'workspace:t9', title: 'agent-unmeasured', path: '/dev/w/t9', outcome: 'will', commits: 0, files: 0, bytes: null, note: null }],
+        bytes: null,
+        counts: { will: 1, blocked: 0, skipped: 0 },
+        token: 'workspace:t9:token',
+        blocked: null,
+      }
+      s.click(Locator.attr('data-select', safeCopy.id))
+        .resolve(url.writing, undefined)
+        .click(Locator.attr('data-bulk-action', 'remove'))
+        .resolve(PreviewLeftovers, PanelMessage.Previewed({ receipt: unmeasured }))
+        .expect(Locator.attr('data-receipt-name', ''))
+        .toHaveText('agent-unmeasured')
+      // Nothing measured it: the receipt does not claim a number it does not have.
+      s.expect(Locator.attr('data-receipt-freed')).toBeAbsent()
+      s.expect(Locator.text('? freed')).toBeAbsent()
     }),
   )
 

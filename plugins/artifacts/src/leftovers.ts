@@ -45,6 +45,8 @@ const scan = () =>
         blocker: null,
         owner: { thread: artifact.thread, by: artifact.createdBy, test: false, pid: null, since: artifact.createdAt },
         ownerGone: false,
+        // An artifact is a blob, not a folder: its own size is the bytes removing it frees, already read above.
+        sizeBytes: artifact.size,
       }))
   }).pipe(Effect.withSpan('leftovers scan artifacts'), Effect.mapError(leftoverFailure))
 

@@ -240,7 +240,9 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
       const enriched = (item: Leftover, sizes: ReadonlyMap<string, number | null>) =>
         Effect.gen(function* () {
           const inUse = yield* livenessOf(item)
-          const sizeBytes = item.path === null || item.path === undefined ? null : (sizes.get(item.path) ?? null)
+          // A blob's owner answers its own size; the Storage walk only adds the bytes of a folder nothing else measured.
+          const walked = item.path === null || item.path === undefined ? null : (sizes.get(item.path) ?? null)
+          const sizeBytes = item.sizeBytes ?? walked
           const withFacts: Leftover = {
             ...item,
             sizeBytes,

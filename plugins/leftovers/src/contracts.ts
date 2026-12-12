@@ -81,7 +81,10 @@ export const Leftover = Schema.Struct({
       }),
     ),
   ),
-  /** What the folder costs on disk, when the Storage panel answered; null draws `?`, never 0. */
+  /**
+   * What it costs on disk, when known: a folder's walk (the Storage panel's answer) or a blob's own bytes. Null draws
+   * `?`, never 0.
+   */
   sizeBytes: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 })
 export type Leftover = typeof Leftover.Type
@@ -393,6 +396,7 @@ export const PreviewItem = Schema.Struct({
   outcome: Schema.Literals(['will', 'blocked', 'skipped']),
   commits: Schema.Int,
   files: Schema.Int,
+  /** The bytes it would free, when its owner knows them (a blob's size, a folder's walk); null draws no number. */
   bytes: Schema.NullOr(Schema.Int),
   note: Schema.NullOr(Schema.String),
 })

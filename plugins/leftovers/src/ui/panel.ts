@@ -23,6 +23,7 @@ import {
   LeftoverAction,
   LeftoverDetail,
   LeftoverPreview,
+  type PreviewItem,
   leftoversAbandon,
   leftoversInspect,
   leftoversLand,
@@ -566,6 +567,7 @@ const styles = {
   receiptHead: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }),
   receiptTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
   receiptList: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
+  receiptName: css.class({ display: 'flex', alignItems: 'baseline', gap: 0.75, minWidth: 0 }),
   receiptRow: css.class({
     display: 'grid',
     gridTemplateColumns: 'minmax(0, 1fr) 7rem minmax(0, 1.4fr)',
@@ -1005,6 +1007,80 @@ const rowView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.T
   ]
 }
 
+interface ReceiptRow {
+  readonly key: string
+  readonly title: string
+  readonly ids: ReadonlyArray<string>
+  readonly outcome: PreviewItem['outcome']
+  readonly note: string | null
+  readonly commits: number
+  readonly files: number
+  readonly bytes: number | null
+}
+
+/**
+ * A receipt's rows, identical ones folded: a scan can list the same name forty times (`system-prompt.md`), and a sheet
+ * that repeats it forty times says nothing a single `×40` does not. Only rows the sheet would draw the same fold, so a
+ * blocked copy never disappears into a row that will act.
+ */
+const receiptRows = (items: ReadonlyArray<PreviewItem>, frees: boolean): ReadonlyArray<ReceiptRow> => {
+  const folded = new Map<
+    string,
+    { readonly first: PreviewItem; readonly ids: Array<string>; readonly bytes: Array<number>; commits: number; files: number }
+  >()
+  for (const item of items) {
+    const key = JSON.stringify([item.outcome, item.title, item.note ?? ''])
+    const entry = folded.get(key)
+    if (entry === undefined) {
+      folded.set(key, { first: item, ids: [item.id], bytes: item.bytes === null ? [] : [item.bytes], commits: item.commits, files: item.files })
+      continue
+    }
+    entry.ids.push(item.id)
+    entry.commits += item.commits
+    entry.files += item.files
+    if (item.bytes !== null) entry.bytes.push(item.bytes)
+  }
+  return [...folded.entries()].map(([key, entry]) => ({
+    key,
+    title: entry.first.title,
+    ids: entry.ids,
+    outcome: entry.first.outcome,
+    note: entry.first.note,
+    commits: entry.commits,
+    files: entry.files,
+    // A total of some measured rows would understate the rest: the fold names a size only when every copy has one.
+    bytes: !frees || entry.bytes.length !== entry.ids.length ? null : entry.bytes.reduce((sum, value) => sum + value, 0),
+  }))
+}
+
+/** What one folded row holds, in the words a person needs: nothing for zero, so a `0 commits · 0 files` is never drawn. */
+const holdsWords = (row: ReceiptRow): string =>
+  [row.commits === 0 ? null : TextKit.plural({ count: row.commits, one: 'commit' }), row.files === 0 ? null : TextKit.plural({ count: row.files, one: 'file' })]
+    .filter((part): part is string => part !== null)
+    .join(' · ')
+
+const receiptRowView = (h: Html.H<typeof PanelMessage.Type>, row: ReceiptRow) => {
+  const holds = holdsWords(row)
+  const freed = row.note ?? (row.bytes === null ? '' : `${bytes(row.bytes)} freed`)
+  return h.div
+    .key(row.key)
+    .attr('data-receipt-group', row.title)
+    .attr('data-outcome', row.outcome)
+    .class(styles.receiptRow)
+    .children(
+      h.span.attr('data-receipt-name', '').class(styles.receiptName).children(
+        h.span.class(styles.clip).children(row.title),
+        row.ids.length === 1
+          ? null
+          : [' ', h.span.attr('data-receipt-repeated', String(row.ids.length)).class(panelClasses.chip).children(`×${String(row.ids.length)}`)],
+      ),
+      holds === '' ? h.span.class(styles.muted) : h.span.attr('data-receipt-holds', '').class(styles.muted).children(holds),
+      freed === ''
+        ? h.span.class(styles.note)
+        : h.span.attr('data-receipt-freed', '').class(row.outcome === 'blocked' ? styles.danger : styles.note).children(freed),
+    )
+}
+
 const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, receipt: LeftoverPreview) => {
   const verb = { land: 'Land', abandon: 'Abandon', remove: 'Remove', rescue: 'Save files' }[receipt.action]
   const primary = {
@@ -1037,20 +1113,7 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
         ),
       receipt.blocked === null ? [] : h.p.class(styles.blocked).children(receipt.blocked),
       h.div.class(styles.receiptList).children(
-        ...receipt.items.map(item =>
-          h.div
-            .key(item.id)
-            .attr('data-receipt-item', item.id)
-            .attr('data-outcome', item.outcome)
-            .class(styles.receiptRow)
-            .children(
-              h.span.class(styles.clip).children(item.title),
-              h.span
-                .class(styles.muted)
-                .children(`${TextKit.plural({ count: item.commits, one: 'commit' })} · ${TextKit.plural({ count: item.files, one: 'file' })}`),
-              h.span.class(item.outcome === 'blocked' ? styles.danger : styles.note).children(item.note ?? `${bytes(item.bytes)} freed`),
-            ),
-        ),
+        ...receiptRows(receipt.items, receipt.action === 'remove' || receipt.action === 'rescue').map(row => receiptRowView(h, row)),
       ),
       receipt.action === 'abandon'
         ? h.p.class(styles.note).children('Reversible: the repository’s own operation log brings these commits back with Undo.')
