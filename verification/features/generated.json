@@ -114,13 +114,6 @@
     },
     {
       "kind": "panel",
-      "plugin": "plugin-manager",
-      "id": "notrecode-update",
-      "title": "Update NOTREcode",
-      "threadView": false
-    },
-    {
-      "kind": "panel",
       "plugin": "artifacts",
       "id": "media",
       "title": "Media",
@@ -131,6 +124,13 @@
       "plugin": "inbox",
       "id": "notification-inbox",
       "title": "Notifications",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
+      "plugin": "plugin-manager",
+      "id": "notrecode-update",
+      "title": "Update NOTREcode",
       "threadView": false
     },
     {
