@@ -583,6 +583,20 @@ const scenarios = {
     me.stdin.end()
     await soft(waitFor(exited(me.pid), 30_000, 'exit'))
   },
+  // Real subscription (with --real): a subagent that starts its own subagent, forwarded keyed by the inner Agent call.
+  'real-nested-agent': async () => {
+    process.env.CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH = '2'
+    const me = await start(['--permission-mode', 'bypassPermissions', '--model', 'haiku', '--forward-subagent-text'])
+    send(
+      "Use the Agent tool once (description outer, model haiku); tell it to use the Agent tool once (description inner) to run `echo inner`; answer with inner's output only.",
+    )
+    await waitFor(resultAfter(0), 240_000, 'launching turn result')
+    record('note', { phase: 'turn settled' })
+    if (events.some(event => event.kind === 'stdout' && event.line.type === 'system' && event.line.subtype === 'task_started' && event.line.is_backgrounded))
+      await soft(waitFor(resultAfter(1), 240_000, 'wake result'))
+    me.stdin.end()
+    await soft(waitFor(exited(me.pid), 30_000, 'exit'))
+  },
 }
 
 server.listen(0, '127.0.0.1', async () => {

@@ -11,7 +11,7 @@ by `plugins/agent-runtimes/test/claude-live-captures.test.ts`, and `fake-claude.
 ```sh
 # loopback: a scratch CLAUDE_CONFIG_DIR and a fake API key, no subscription spent
 CLAUDE_BIN=$(readlink -f "$(command -v claude)") node poc/claude-live-capture/capture.mjs <scenario> <outDir>
-# one real run: the profile in CLAUDE_CONFIG_DIR pays (real-background-agent only)
+# one real run: the profile in CLAUDE_CONFIG_DIR pays (real-background-agent, real-nested-agent)
 CLAUDE_CONFIG_DIR=<profile> node poc/claude-live-capture/capture.mjs real-background-agent <outDir> --real
 # fixture: paths, thinking signatures, account MCP tools, skills and quota details removed
 node poc/claude-live-capture/capture.mjs --sanitize <raw.ndjson> <fixture.ndjson> '{"claude":"2.1.332","host":"…","model":"…","recorded":"YYYY-MM-DD"}'
@@ -19,7 +19,8 @@ node poc/claude-live-capture/capture.mjs --sanitize <raw.ndjson> <fixture.ndjson
 
 Scenarios: `two-turns`, `priority-{next,later,now}-during-running-tool`, `priority-{next,later,now}-during-final-request`,
 `priority-now-during-sleep`, `interrupt-held-permission`, `interrupt-running-tool`, `interrupt-with-queued-later`,
-`resume-same-uuid`, `background-agent-late`, `background-agent-stdin-closed`, `nested-agent`, `real-background-agent`.
+`resume-same-uuid`, `background-agent-late`, `background-agent-stdin-closed`, `nested-agent`, `real-background-agent`,
+`real-nested-agent`.
 
 ## What it proved (2026-12-11)
 
@@ -57,6 +58,11 @@ is one patch line older.
     `spawn_depth` (1, 2) and, for the inner one, `parent_task_id` = the outer task. The top-level `Agent` call, asked
     without `run_in_background`, still started backgrounded (`is_backgrounded: true`, an "Async agent launched" result
     and a wake turn); the inner one ran in the foreground. The outer subagent's own kickoff prompt is not forwarded.
+
+11. `real-nested-agent` (2026-12-12, `2.1.314` on the Apple M4, Claude Work, haiku): the same shape on the real
+    subscription, with the outer `Agent` in the foreground this time (`is_backgrounded: false` at depth 1 and 2) and no
+    wake turn; the inner subagent's `Bash` call, result and answer arrive keyed by the inner call, then the outer
+    answers `inner`, then the turn's own answer.
 
 ## Limitations
 

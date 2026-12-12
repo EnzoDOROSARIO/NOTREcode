@@ -268,46 +268,60 @@ describe('recorded claude live sessions', () => {
         }),
       )
 
-    it.effect('nested-agent: with --forward-subagent-text, a subagent’s own subagent streams under the inner Agent call', () =>
-      Effect.gen(function* () {
-        const entries = yield* read('nested-agent')
-        assert.isTrue(
-          entries.some(entry => entry.dir === 'spawn' && JSON.stringify(entry.data).includes('--forward-subagent-text')),
-          'recorded with the flag that forwards depth 2',
-        )
-        const [outer, inner] = tasksStarted(entries).map(each => each.value)
-        assert.deepInclude(outer ?? {}, { spawn_depth: 1 })
-        assert.deepInclude(inner ?? {}, { spawn_depth: 2, parent_task_id: outer?.task_id })
-        const underInner = keyed(entries).filter(each => each.value.parent_tool_use_id === inner?.tool_use_id)
-        assert.deepStrictEqual([...new Set(underInner.map(each => each.value.type))].sort(), ['assistant', 'user'])
-        // The inner Agent call itself is one of the outer subagent's lines, keyed by the outer call.
-        const innerCall = keyed(entries).find(
-          each => each.value.type === 'assistant' && JSON.stringify(entries[each.at]?.data).includes(`"id":"${inner?.tool_use_id}"`),
-        )
-        assert.strictEqual(innerCall?.value.parent_tool_use_id, outer?.tool_use_id)
-      }),
-    )
+    const nestedCaptures = [
+      {
+        name: 'nested-agent',
+        outer: { name: 'outer', task: 'OUTER-TASK: start one agent', model: null },
+        inner: { name: 'inner', task: 'INNER-TASK: run `echo inner`', model: null },
+      },
+      {
+        name: 'real-nested-agent',
+        outer: { name: 'outer delegation to haiku', model: 'haiku' },
+        inner: { name: 'inner', task: 'Run the shell command `echo inner` and report its output exactly.', model: null },
+      },
+    ]
+    for (const capture of nestedCaptures) {
+      it.effect(`${capture.name}: with --forward-subagent-text, a subagent’s own subagent streams under the inner Agent call`, () =>
+        Effect.gen(function* () {
+          const entries = yield* read(capture.name)
+          assert.isTrue(
+            entries.some(entry => entry.dir === 'spawn' && JSON.stringify(entry.data).includes('--forward-subagent-text')),
+            'recorded with the flag that forwards depth 2',
+          )
+          const [outer, inner] = tasksStarted(entries).map(each => each.value)
+          assert.deepInclude(outer ?? {}, { spawn_depth: 1 })
+          assert.deepInclude(inner ?? {}, { spawn_depth: 2, parent_task_id: outer?.task_id })
+          const underInner = keyed(entries).filter(each => each.value.parent_tool_use_id === inner?.tool_use_id)
+          assert.deepStrictEqual([...new Set(underInner.map(each => each.value.type))].sort(), ['assistant', 'user'])
+          // The inner Agent call itself is one of the outer subagent's lines, keyed by the outer call.
+          const innerCall = keyed(entries).find(
+            each => each.value.type === 'assistant' && JSON.stringify(entries[each.at]?.data).includes(`"id":"${inner?.tool_use_id}"`),
+          )
+          assert.strictEqual(innerCall?.value.parent_tool_use_id, outer?.tool_use_id)
+        }),
+      )
 
-    it.effect('nested-agent: each Agent call posts a Started naming it, the inner one under the outer subagent', () =>
-      Effect.gen(function* () {
-        const entries = yield* read('nested-agent')
-        const events = entries.flatMap(entry =>
-          entry.dir === 'stdout' ? Option.getOrElse(claudeCodeProtocol.parseLine(JSON.stringify(entry.data)), () => []) : [],
-        )
-        const outer = events.find(event => event._tag === 'ToolCall' && event.tool === 'Agent')
-        const outerId = outer?._tag === 'ToolCall' ? outer.callId : ''
-        const inner = events.find(event => event._tag === 'Subagent' && event.parent === outerId && event.activity._tag === 'ToolCall')
-        const innerId = inner?._tag === 'Subagent' && inner.activity._tag === 'ToolCall' ? inner.activity.callId : ''
-        const startedOf = (callId: string) =>
-          events.flatMap(event => (event._tag === 'Subagent' && event.parent === callId && event.activity._tag === 'Started' ? [event.activity] : []))
-        assert.deepInclude(startedOf(outerId)[0] ?? {}, { name: 'outer', task: 'OUTER-TASK: start one agent', model: null })
-        assert.deepInclude(startedOf(innerId)[0] ?? {}, { name: 'inner', task: 'INNER-TASK: run `echo inner`', model: null })
-        assert.isTrue(
-          events.some(event => event._tag === 'Subagent' && event.parent === innerId && event.activity._tag === 'ToolCall' && event.activity.tool === 'Bash'),
-          "the inner subagent's own call is under the inner Agent call",
-        )
-      }),
-    )
+      it.effect(`${capture.name}: each Agent call posts a Started naming it, the inner one under the outer subagent`, () =>
+        Effect.gen(function* () {
+          const entries = yield* read(capture.name)
+          const events = entries.flatMap(entry =>
+            entry.dir === 'stdout' ? Option.getOrElse(claudeCodeProtocol.parseLine(JSON.stringify(entry.data)), () => []) : [],
+          )
+          const outer = events.find(event => event._tag === 'ToolCall' && event.tool === 'Agent')
+          const outerId = outer?._tag === 'ToolCall' ? outer.callId : ''
+          const inner = events.find(event => event._tag === 'Subagent' && event.parent === outerId && event.activity._tag === 'ToolCall')
+          const innerId = inner?._tag === 'Subagent' && inner.activity._tag === 'ToolCall' ? inner.activity.callId : ''
+          const startedOf = (callId: string) =>
+            events.flatMap(event => (event._tag === 'Subagent' && event.parent === callId && event.activity._tag === 'Started' ? [event.activity] : []))
+          assert.deepInclude(startedOf(outerId)[0] ?? {}, capture.outer)
+          assert.deepInclude(startedOf(innerId)[0] ?? {}, capture.inner)
+          assert.isTrue(
+            events.some(event => event._tag === 'Subagent' && event.parent === innerId && event.activity._tag === 'ToolCall' && event.activity.tool === 'Bash'),
+            "the inner subagent's own call is under the inner Agent call",
+          )
+        }),
+      )
+    }
 
     it.effect("real-background-agent: the subagent's start, steps and answer read apart from the agent's, under its Agent call", () =>
       Effect.gen(function* () {
