@@ -117,6 +117,28 @@ const compileCacheRoot = (): string | undefined => {
 
 // The checkout updater prints shell completions unattended; it must not create or migrate an installation.
 const printingCompletions = args[0] === 'completions'
+/**
+ * A renamed variable that still picks a home or a project refuses before this process creates anything (a compile cache, a
+ * migrated home, a database): the code reads only `NOTRECODE_*`, so `MAOCODE_HOME` would boot `notre` on the default home
+ * while every command was meant to act on another installation (2026-12-12: a fleet server booted on an empty home that
+ * way). The rule and the sentence live in `@notrecode/runtime-contracts/home-environment` and are repeated here, inlined,
+ * because the entry chunk may import nothing but the import-free modules (apps/cli/test/entry-chunk.test.ts) and
+ * `apps/cli/test/renamed-environment.system.test.ts` keeps the two texts equal.
+ */
+const renamedRefusal = (
+  [
+    ['MAOCODE_HOME', 'NOTRECODE_HOME'],
+    ['MAOCODE_PROJECT', 'NOTRECODE_PROJECT'],
+  ] as const
+).find(([renamed, current]) => {
+  const value = globalThis.process?.env[renamed]
+  const replacement = globalThis.process?.env[current]
+  return value !== undefined && value !== '' && (replacement === undefined || replacement === '')
+})
+const refusalOfRenamedEnvironment =
+  renamedRefusal === undefined
+    ? undefined
+    : `${renamedRefusal[0]} is set but NOTREcode reads ${renamedRefusal[1]}: set ${renamedRefusal[1]}=<same path> (or unset ${renamedRefusal[0]})`
 const user = globalThis.process?.env.HOME
 const migrating =
   !printingCompletions &&
@@ -148,7 +170,10 @@ const boot = () => {
 
 // No top-level await: the bundler would then split every module the entry shares with a lazy chunk into chunks of their
 // own, and `notre --version` would parse them (apps/cli/test/entry-chunk.test.ts).
-if (migrating && user !== undefined) {
+if (refusalOfRenamedEnvironment !== undefined) {
+  console.error(`error: ${refusalOfRenamedEnvironment}`)
+  if (globalThis.process !== undefined) globalThis.process.exitCode = 1
+} else if (migrating && user !== undefined) {
   // Moving the home is the owner's moment: a script or a service started without a terminal stops here instead of
   // migrating under someone, or creating an empty ~/.notrecode that would hide the old one for good.
   const interactive = Boolean(globalThis.process?.stdin?.isTTY && globalThis.process?.stderr?.isTTY)
