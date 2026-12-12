@@ -1029,10 +1029,7 @@ interface ReceiptRow {
  * blocked copy never disappears into a row that will act.
  */
 const receiptRows = (items: ReadonlyArray<PreviewItem>, frees: boolean): ReadonlyArray<ReceiptRow> => {
-  const folded = new Map<
-    string,
-    { readonly first: PreviewItem; readonly ids: Array<string>; readonly bytes: Array<number>; commits: number; files: number }
-  >()
+  const folded = new Map<string, { readonly first: PreviewItem; readonly ids: Array<string>; readonly bytes: Array<number>; commits: number; files: number }>()
   for (const item of items) {
     const key = JSON.stringify([item.outcome, item.title, item.note ?? ''])
     const entry = folded.get(key)
@@ -1073,16 +1070,28 @@ const receiptRowView = (h: Html.H<typeof PanelMessage.Type>, row: ReceiptRow) =>
     .attr('data-outcome', row.outcome)
     .class(styles.receiptRow)
     .children(
-      h.span.attr('data-receipt-name', '').class(styles.receiptName).children(
-        h.span.class(styles.clip).children(row.title),
-        row.ids.length === 1
-          ? null
-          : [' ', h.span.attr('data-receipt-repeated', String(row.ids.length)).class(panelClasses.chip).children(`×${String(row.ids.length)}`)],
-      ),
+      h.span
+        .attr('data-receipt-name', '')
+        .class(styles.receiptName)
+        .children(
+          h.span.class(styles.clip).children(row.title),
+          row.ids.length === 1
+            ? null
+            : [
+                ' ',
+                h.span
+                  .attr('data-receipt-repeated', String(row.ids.length))
+                  .class(panelClasses.chip)
+                  .children(`×${String(row.ids.length)}`),
+              ],
+        ),
       holds === '' ? h.span.class(styles.muted) : h.span.attr('data-receipt-holds', '').class(styles.muted).children(holds),
       freed === ''
         ? h.span.class(styles.note)
-        : h.span.attr('data-receipt-freed', '').class(row.outcome === 'blocked' ? styles.danger : styles.note).children(freed),
+        : h.span
+            .attr('data-receipt-freed', '')
+            .class(row.outcome === 'blocked' ? styles.danger : styles.note)
+            .children(freed),
     )
 }
 
@@ -1118,9 +1127,9 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
             ),
         ),
       receipt.blocked === null ? [] : h.p.class(styles.blocked).children(receipt.blocked),
-      h.div.class(styles.receiptList).children(
-        ...receiptRows(receipt.items, receipt.action === 'remove' || receipt.action === 'rescue').map(row => receiptRowView(h, row)),
-      ),
+      h.div
+        .class(styles.receiptList)
+        .children(...receiptRows(receipt.items, receipt.action === 'remove' || receipt.action === 'rescue').map(row => receiptRowView(h, row))),
       receipt.action === 'abandon'
         ? h.p.class(styles.note).children('Reversible: the repository’s own operation log brings these commits back with Undo.')
         : [],

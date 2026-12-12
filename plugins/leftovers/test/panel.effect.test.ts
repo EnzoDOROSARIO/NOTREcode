@@ -256,9 +256,7 @@ describe('the Leftovers panel', () => {
         // keeps its own (`data-scroll-lock` is the dock body's hook, `overscroll-behavior` the sheet's own).
         .expect(Locator.attr('data-scroll-lock', ''))
         .toExist()
-      s.click(Locator.attr('data-receipt-cancel', ''))
-        .expect(Locator.attr('data-receipt', 'remove'))
-        .toBeAbsent()
+      s.click(Locator.attr('data-receipt-cancel', '')).expect(Locator.attr('data-receipt', 'remove')).toBeAbsent()
       s.expect(Locator.attr('data-scroll-lock')).toBeAbsent()
     }),
   )
