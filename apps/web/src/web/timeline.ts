@@ -295,9 +295,15 @@ const principalNameOf = (message: ThreadMessage, me: string, names: ReadonlyMap<
 export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   const callKey = (stamp: { readonly runId: string; readonly step: number } | undefined, callId: string) => toolKey(stamp, callId, callId)
   const results = new Map<string, { readonly output: Json; readonly isError: boolean }>()
-  for (const message of input.messages)
-    for (const part of message.parts)
-      if (part._tag === 'ToolResult') results.set(callKey(stampOf(message), part.callId), { output: part.output, isError: part.isError })
+  // A stopped run's last call that answered with an error was killed by the stop (Claude Code reports it as a failure).
+  const lastCallOfRun = new Map<string, string>()
+  for (const message of input.messages) {
+    const stamp = stampOf(message)
+    for (const part of message.parts) {
+      if (part._tag === 'ToolResult') results.set(callKey(stamp, part.callId), { output: part.output, isError: part.isError })
+      if (part._tag === 'ToolCall' && stamp !== undefined) lastCallOfRun.set(stamp.runId, callKey(stamp, part.callId))
+    }
+  }
 
   // The runs someone stopped (`agent.interrupt`): a call of theirs that never answered was cut off, not left to run.
   const stoppedRuns = new Set(
@@ -307,8 +313,9 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   )
   const statusOf = (key: string, callId: string, runId: string): ToolStatus => {
     const result = results.get(key)
-    if (result !== undefined) return result.isError ? 'failed' : 'done'
-    if (runId !== '' && stoppedRuns.has(runId)) return 'stopped'
+    const stopped = runId !== '' && stoppedRuns.has(runId)
+    if (result !== undefined) return !result.isError ? 'done' : stopped && lastCallOfRun.get(runId) === key ? 'stopped' : 'failed'
+    if (stopped) return 'stopped'
     return input.toolStatus[callId] ?? (input.busy ? 'running' : 'idle')
   }
 
@@ -449,7 +456,8 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   const shown = items
     .filter((item, index) => item._tag !== 'TurnEnd' || (item.runId !== running && lastEnd.get(item.runId) === index))
     .flatMap(item => {
-      const first = item._tag === 'TurnEnd' ? receipts.get(item.runId) : undefined
+      // A stopped turn did not answer: it reads Stopped, never "Answered on …".
+      const first = item._tag === 'TurnEnd' && !stoppedRuns.has(item.runId) ? receipts.get(item.runId) : undefined
       return first === undefined ? [item] : [first, item]
     })
   if (input.live.runId !== '' && !livePosted(input.messages, input.live)) {

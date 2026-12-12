@@ -420,6 +420,43 @@ describe('timeline model changes', () => {
     )
   })
 
+  // QA 2026-12-12 #2/#15: a stopped Claude turn read `1 failed` for the call Stop killed, then `Answered on …` as if it answered.
+  it('a stopped turn reads its killed last call as Stopped and carries no Answered-on receipt; an earlier failure stays failed', () => {
+    const messages = [
+      message(1, me, [{ _tag: 'Text', text: 'Wait 44 s' }]),
+      message(2, agent, [
+        { _tag: 'Extension', kind: 'agent.step', data: { runId: 'r1', step: 1, promptThrough: 1 } },
+        change({
+          from: null,
+          to: ref('claude-code/haiku'),
+          reason: 'initial',
+          by: 'web-dev',
+          detail: null,
+          runId: 'r1',
+          via: { machine: 'mac-1', account: 'claude-r' },
+        }),
+        { _tag: 'ToolCall', callId: 'c1', tool: 'Bash', input: { command: 'false' } },
+        { _tag: 'ToolResult', callId: 'c1', output: 'exit 1', isError: true },
+        { _tag: 'ToolCall', callId: 'c2', tool: 'Bash', input: { command: 'node -e setTimeout' } },
+        { _tag: 'ToolResult', callId: 'c2', output: 'Interrupted by user', isError: true },
+      ]),
+      message(3, agent, [
+        { _tag: 'Extension', kind: 'agent.interrupt', data: { runId: 'r1', state: 'cancelled', by: { id: me.id, as: 'person' }, reason: null } },
+      ]),
+    ]
+    const drawn = rows(input({ messages }))
+    const rowsOf = drawn.flatMap(item =>
+      item._tag === 'Fold'
+        ? [`fold:${item.count} call, ${item.failed} failed`]
+        : item._tag === 'Tool'
+          ? [`${item.callId}:${item.status}`]
+          : item._tag === 'Notice' && item.receipt === true
+            ? ['receipt']
+            : [],
+    )
+    assert.deepStrictEqual(rowsOf, ['fold:1 call, 1 failed', 'c2:stopped'])
+  })
+
   it('draws a silent remote turn as a notice that names the worker and the next step', () => {
     const messages = [
       message(1, me, [{ _tag: 'Text', text: 'Hi' }]),
