@@ -162,6 +162,8 @@ const stepsOf = (input: {
   readonly views: ReadonlyMap<string, ToolView>
   /** Calls whose background command still runs: their launch answered at once, their end has not come yet. */
   readonly inBackground: ReadonlySet<string>
+  /** Calls that started a subagent of its own: each is its row one level in, never a step of this transcript too. */
+  readonly startsSubagent: (callId: string) => boolean
 }): ReadonlyArray<SubagentStep> => {
   const answered = new Map<string, boolean>()
   for (const each of input.activity) if (each._tag === 'ToolResult') answered.set(each.callId, each.isError)
@@ -169,7 +171,7 @@ const stepsOf = (input: {
     .flatMap((each): ReadonlyArray<SubagentStep> => {
       if (each._tag === 'Text')
         return each.text.trim() === '' ? [] : [{ kind: 'text', text: TextKit.clip({ text: each.text.trim(), max: 1_000 }), state: 'finished', at: each.at }]
-      if (each._tag !== 'ToolCall') return []
+      if (each._tag !== 'ToolCall' || input.startsSubagent(each.callId)) return []
       const failed = input.inBackground.has(each.callId) ? undefined : (input.results.get(each.callId)?.isError ?? answered.get(each.callId))
       return [
         {
@@ -252,7 +254,7 @@ export const cliTurnChildren = (input: {
       activity.set(decoded.value.parent, [...(activity.get(decoded.value.parent) ?? []), { part: decoded.value, at: message.at, seq: message.seq }])
     }
   }
-  const startsSubagent = (call: { readonly callId: string }) => (activity.get(call.callId) ?? []).some(each => each.part.activity._tag === 'Started')
+  const startsSubagent = (callId: string) => (activity.get(callId) ?? []).some(each => each.part.activity._tag === 'Started')
   // Commands a subagent left running in the background: each answers its call only with its own `task_notification`.
   const inBackground = new Set(
     [...activity.entries()]
@@ -287,7 +289,7 @@ export const cliTurnChildren = (input: {
         : ended.state === 'finished'
           ? 'finished'
           : 'failed'
-    const written = stepsOf({ activity: own.map(each => ({ ...each.part.activity, at: each.at })), results, views, inBackground })
+    const written = stepsOf({ activity: own.map(each => ({ ...each.part.activity, at: each.at })), results, views, inBackground, startsSubagent })
     // Its closing words are its answer, which the opened row reads once, under its steps.
     const closing = written.at(-1)
     const steps = closing?.kind === 'text' && answer !== null && closing.text === answer.trim() ? written.slice(0, -1) : written
@@ -331,14 +333,14 @@ export const cliTurnChildren = (input: {
     const children = (activity.get(call.callId) ?? [])
       .toSorted((a, b) => a.seq - b.seq)
       .flatMap(({ part, at }): ReadonlyArray<SubagentCall> =>
-        part.activity._tag === 'ToolCall' && startsSubagent(part.activity)
+        part.activity._tag === 'ToolCall' && startsSubagent(part.activity.callId)
           ? [{ callId: part.activity.callId, input: part.activity.input, at, model: row.model, parent: call.callId, depth: call.depth + 1 }]
           : [],
       )
     return [row, ...children.flatMap(child => rowsUnder(child, row.state === 'running'))]
   }
   return turnCalls
-    .filter(startsSubagent)
+    .filter(call => startsSubagent(call.callId))
     .toSorted((a, b) => a.at - b.at)
     .flatMap(call => rowsUnder({ callId: call.callId, input: call.input, at: call.at, model: call.model, parent: null, depth: 0 }, false))
 }

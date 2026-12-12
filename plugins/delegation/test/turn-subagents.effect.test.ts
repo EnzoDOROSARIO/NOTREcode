@@ -235,7 +235,7 @@ describe('the subagents under a turn', () => {
     }),
   )
 
-  it.effect("open, a delegation's Open thread opens its thread; a CLI subagent's Show its call reveals the call's row", () =>
+  it.effect("open, a delegation's Open thread opens its thread; a CLI subagent's call is its row's ↗ alone", () =>
     Effect.gen(function* () {
       const s = yield* loaded([delegated, cli])
       s.click(row('run-a'))
@@ -243,8 +243,8 @@ describe('the subagents under a turn', () => {
         IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'child-a' } }),
       )
       s.click(row('toolu_1'))
-      s.expect(Locator.inside(Locator.attr('id', 'turn-subagent-body-toolu_1'), Locator.attr('data-part', 'open'))).toHaveText('Show its call')
-      s.click(Locator.inside(Locator.attr('id', 'turn-subagent-body-toolu_1'), Locator.attr('data-part', 'open'))).emitted(
+      s.expect(Locator.inside(Locator.attr('id', 'turn-subagent-body-toolu_1'), Locator.attr('data-part', 'open'))).toBeAbsent()
+      s.click(Locator.attr('data-turn-subagent-go', 'toolu_1')).emitted(
         IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId: 'toolu_1' } }),
       )
     }),
@@ -423,6 +423,87 @@ describe('the subagents under a turn', () => {
       s.expect(row('run-a')).toHaveAttribute('data-state', 'finished')
       const failed = yield* loaded([delegated, crashed], true)
       failed.expect(head).toHaveAttribute('aria-expanded', 'true')
+    }),
+  )
+
+  // plans/work/subagents-all-runtimes.md S5: dshfiles' SubagentHeaderLineage, a subagent's own subagents one level in.
+  const outer: TurnChild = {
+    ...cli,
+    id: 'toolu_o',
+    callId: 'toolu_o',
+    name: 'outer',
+    task: 'Start inner',
+    state: 'finished',
+    result: 'inner',
+    finishedAt: 9_000,
+  }
+  const inner: TurnChild = {
+    ...cli,
+    id: 'toolu_i',
+    callId: 'toolu_i',
+    name: 'inner',
+    task: 'Run echo inner',
+    state: 'finished',
+    result: 'inner',
+    finishedAt: 8_000,
+    parent: 'toolu_o',
+    depth: 1,
+  }
+
+  it.effect("a subagent's own subagents fold under its row, one level in; the header counts the turn's own only", () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([outer, inner, crashed])
+      s.expect(Locator.attr('data-part', 'summary')).toHaveAttribute('aria-label', '2 subagents · 1 failed · 1 succeeded')
+      s.expect(Locator.attr('data-part', 'count')).toHaveText('2 subagents')
+      s.expect(row('toolu_o')).toHaveAttribute('data-depth', '0')
+      s.expect(part('toolu_o', 'nested')).toHaveText('1 subagent')
+      s.expect(part('toolu_o', 'chevron')).toHaveAttribute('data-tone', false)
+      // Folded by default: the nested row waits for its parent to open.
+      s.expect(row('toolu_i')).toBeAbsent()
+      s.expect(part('run-b', 'nested')).toBeAbsent()
+      s.click(row('toolu_o'))
+      s.expect(row('toolu_i')).toHaveAttribute('data-depth', '1')
+      s.expect(part('toolu_i', 'outcome')).toHaveText('inner')
+      // Under its parent in the parent's group, never a group of its own.
+      s.expect(Locator.attr('data-part', 'group')).toHaveCount(2)
+      s.expect(Locator.attr('id', 'turn-subagents-toolu_o')).toHaveText(/^Failed\s*pears.*Succeeded\s*outer.*inner/su)
+      // Right under its parent (GitHub's sub-issues): the parent's own detail comes after its children.
+      s.expect(Locator.attr('id', 'turn-subagents-toolu_o')).toHaveText(/Start inner$/u)
+      s.click(row('toolu_o'))
+      s.expect(row('toolu_i')).toBeAbsent()
+    }),
+  )
+
+  it.effect("a nested failure marks each ancestor's chevron in the danger tone and leaves their own state alone", () =>
+    Effect.gen(function* () {
+      const deepest: TurnChild = {
+        ...inner,
+        id: 'toolu_d',
+        callId: 'toolu_d',
+        name: 'deepest',
+        parent: 'toolu_i',
+        depth: 2,
+        state: 'failed',
+        result: 'Failed · boom',
+      }
+      const s = yield* loaded([outer, inner, deepest, delegated])
+      s.expect(Locator.attr('data-part', 'summary')).toHaveAttribute('aria-label', '2 subagents · 2 succeeded')
+      s.expect(row('toolu_o')).toHaveAttribute('data-state', 'finished')
+      s.expect(part('toolu_o', 'chevron')).toHaveAttribute('data-tone', 'danger')
+      s.expect(part('run-a', 'chevron')).toHaveAttribute('data-tone', false)
+      // A list holding a nested failure stays open, so the marked chevron is in view.
+      s.expect(row('toolu_o')).toExist()
+      s.click(row('toolu_o'))
+      s.expect(part('toolu_i', 'chevron')).toHaveAttribute('data-tone', 'danger')
+      s.expect(part('toolu_i', 'nested')).toHaveText('1 subagent')
+      s.expect(row('toolu_d')).toBeAbsent()
+      s.click(row('toolu_i'))
+      s.expect(row('toolu_d')).toHaveAttribute('data-depth', '2')
+      s.expect(row('toolu_d')).toHaveAttribute('data-state', 'failed')
+      // Folding the top row hides every descendant, opened or not.
+      s.click(row('toolu_o'))
+      s.expect(row('toolu_i')).toBeAbsent()
+      s.expect(row('toolu_d')).toBeAbsent()
     }),
   )
 

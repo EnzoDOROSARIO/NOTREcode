@@ -297,6 +297,9 @@ describe('the CLI subagents of a turn', () => {
           rows[1]?.steps.map(each => each.text),
           ['Bash echo inner'],
         )
+        // The call that started `inner` is its row, one level in: the outer's transcript does not list it again.
+        assert.deepStrictEqual(rows[0]?.steps, [])
+        assert.strictEqual(rows[0]?.current, null)
       }),
     )
 

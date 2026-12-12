@@ -107,7 +107,7 @@
     {
       "id": "turn-rows",
       "title": "See the subagents each turn started, under that turn",
-      "summary": "Under a turn, every subagent it started (under its Working line while it runs, under the turn once it ended), a maocode delegation or the Claude Code CLI's own Agent call alike: a summary in DSH's run-fold words (3 subagents · 1 failed · 2 succeeded), then one row each with a glyph by state, its task, and its outcome, or for a running one the tool call it is on (Running · shell.run sleep 30), with its elapsed time. A press anywhere on a row opens it in place to its whole task and closing message, with Open thread for a delegation or Show its call for a CLI subagent's Agent call. delegation.turnChildren is the read, on every channel.",
+      "summary": "Under a turn, every subagent it started (under its Working line while it runs, under the turn once it ended), a maocode delegation or the Claude Code CLI's own Agent call alike: a summary in DSH's run-fold words (3 subagents · 1 failed · 2 succeeded), then one row each with a glyph by state, its task, and its outcome, or for a running one the tool call it is on (Running · shell.run sleep 30), with its elapsed time. A press anywhere on a row opens it in place to its whole task and closing message, with Open thread for a delegation; each row's own ↗ opens a delegation's thread or reveals a CLI subagent's Agent call. A subagent that started its own subagents says how many beside its name and opens to them one level in, right under it, a failure under it turning its chevron red. delegation.turnChildren is the read, on every channel.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["delegation.turnChildren"],
       "proof": [
@@ -124,7 +124,12 @@
         {
           "kind": "unit",
           "file": "plugins/delegation/test/turn-subagents.effect.test.ts",
-          "test": "open, a delegation's Open thread opens its thread; a CLI subagent's Show its call reveals the call's row"
+          "test": "open, a delegation's Open thread opens its thread; a CLI subagent's call is its row's ↗ alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/turn-subagents.effect.test.ts",
+          "test": "a subagent's own subagents fold under its row, one level in; the header counts the turn's own only"
         },
         {
           "kind": "cli",
