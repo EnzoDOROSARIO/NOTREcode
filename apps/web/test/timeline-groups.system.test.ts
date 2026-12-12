@@ -9,12 +9,11 @@ import { fill, notreCli, openSession, platform, press, seeAttached, seeText, see
  * A scripted turn runs three real shell commands side by side: once the turn ended and its fold is opened, the three
  * calls read as one "Ran 3 commands" row; open, one line per command; a line opens that call's whole row in its place,
  * scrolled into view and washed. Then the thread delegates one task (`agent.delegate`) to a scripted child: its report
- * reaches the thread as "Subagent run completed <time>", which opens to the child's closing message and Open thread.
+ * reaches the thread as one "1 subagent reported back <time>" line, and wakes the thread.
  *
  * Screenshots under `apps/web/artifacts/timeline-groups/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
-// The phone first: the desktop's Open thread leaves the child's thread in the layout the next page starts from.
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'phone', width: 390, height: 844, touch: true },
   { name: 'desktop', width: 1280, height: 900 },
@@ -32,7 +31,7 @@ const script = JSON.stringify(
     },
     { match: `Run the checks on ${viewport.name}`, text: ['All three ran.'] },
     { match: `Task: summarize the parser on ${viewport.name}`, text: [closing] },
-    { match: 'Subagent result', text: ['Noted the report.'] },
+    { match: `Run the checks on ${viewport.name}`, text: ['Noted the report.'] },
   ]),
 )
 
@@ -62,7 +61,7 @@ const clickOn = (page: Page, selector: string) => Effect.promise(() => page.loca
 describe('web: groups of tool calls and subagent notices in the timeline', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'three shell calls read "Ran 3 commands", a line reveals its call, and a subagent report reads "Subagent run completed"',
+      'three shell calls read "Ran 3 commands", a line reveals its call, and a subagent report reads "1 subagent reported back"',
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
@@ -136,23 +135,17 @@ describe('web: groups of tool calls and subagent notices in the timeline', () =>
             )
             const child = delegated.children[0]
             assert.isDefined(child)
-            const notice = '[data-part="subagent-result"]'
+            // The notice is one line (884554443518): the child's own row, outcome and closing message live in the
+            // turn's subagent list, so the report reads only that it came back, and when.
+            const notice = '[data-part="subagent-reported"]'
             yield* seeVisible(page, notice, 90_000)
-            yield* seeText(page, notice, 'Subagent run completed')
+            yield* seeText(page, notice, '1 subagent reported back')
             yield* seeText(page, '#messages', 'Noted the report.')
             const transcript = yield* Effect.promise(() => page.locator('#messages').innerText())
             assert.notInclude(transcript, 'Subagent result (1 reported)', 'the notice stands for the report, whose text is left out')
+            assert.notInclude(transcript, 'Parser handles nested groups', 'the child’s closing message is not quoted in the coordinator’s thread')
             if (viewport.touch === true) yield* seeTouchTarget(page, notice)
             yield* shoot('04-subagent')
-
-            // Open, the child's closing message as it wrote it, and Open thread shows the child's own thread.
-            yield* clickOn(page, notice)
-            yield* seeText(page, '[data-part="subagent-result-text"]', 'Parser handles nested groups')
-            yield* shoot('05-subagent-open')
-            if (viewport.touch !== true) {
-              yield* clickOn(page, '[data-part="subagent-result-open"]')
-              yield* seeVisible(page, `[data-thread-panel="${child?.threadId ?? ''}"]`, 60_000)
-            }
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])

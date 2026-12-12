@@ -230,7 +230,7 @@
         {
           "kind": "system",
           "file": "apps/web/test/timeline-groups.system.test.ts",
-          "test": "three shell calls read \"Ran 3 commands\", a line reveals its call, and a subagent report reads \"Subagent run completed\""
+          "test": "three shell calls read \"Ran 3 commands\", a line reveals its call, and a subagent report reads \"1 subagent reported back\""
         },
         {
           "kind": "screenshot",

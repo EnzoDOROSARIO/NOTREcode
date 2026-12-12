@@ -31,15 +31,18 @@ const script = JSON.stringify(
     })),
     { match: `Check the repo on ${viewport.name}`, text: ['Ran the checks. Everything is in place.'] },
     {
-      match: `One more on ${viewport.name}`,
+      match: `Check the repo on ${viewport.name}`,
       reasoning: ['Only the lockfile is left.'],
       toolCalls: [{ id: `${viewport.name}-x`, name: 'shell_run', params: { command: 'echo lockfile' } }],
     },
-    { match: `One more on ${viewport.name}`, text: ['The lockfile is fine.'] },
+    { match: `Check the repo on ${viewport.name}`, text: ['The lockfile is fine.'] },
   ]),
 )
 
-/** The process lines the reader sees, top to bottom: their drawn height, their pitch and their hit area. */
+/**
+ * The process lines in document order: their drawn height, their pitch and their hit area. Not sorted by position: an
+ * open turn's sticky header stuck at the top would sit between rows it scrolled past.
+ */
 const processLines = (page: Page) =>
   Effect.promise(async () => {
     const measured = await page.evaluate(() => {
@@ -58,7 +61,6 @@ const processLines = (page: Page) =>
           const after = getComputedStyle(element, '::after')
           return { part: element.dataset.part ?? '', top: box.top, height: box.height, after: { content: after.content, top: after.top, bottom: after.bottom } }
         })
-        .sort((left, right) => left.top - right.top)
     })
     return measured.map(line => ({ ...line, hit: tappableHeight(line.height, line.after) }))
   })
@@ -130,7 +132,8 @@ describe('web: the process list is as dense as DSH’s transcript', () => {
             // The first turn: its four thoughts collapsed into the run of its four calls, one group under the fold.
             yield* seeText(page, '[data-part="calls-head"]', 'Ran 4 commands')
             assert.strictEqual(
-              yield* Effect.promise(() => page.locator('#messages > [data-part="thought"]').count()),
+              // An open turn's rows sit in its fold group, not directly under #messages; a grouped thought is a call-thought.
+              yield* Effect.promise(() => page.locator('#messages [data-part="thought"]').count()),
               1,
               'only the lone call’s thought keeps a row',
             )
