@@ -146,12 +146,8 @@ const minuteTicks = Stream.fromSchedule(Schedule.spaced('1 minute')).pipe(
   Stream.map(now => RunControlMessage.Ticked({ now })),
 )
 
-/**
- * The row that holds the two answers, and what each answer carries. Exported as declarations, not as class strings, so
- * `test/run-control-phone.effect.test.ts` compiles the same atoms and reads the rules a phone gets: the extractor folds
- * a `css.class` call whose argument is a constant of this module, so these are the rules the page ships, not a copy.
- */
-export const answersRow = {
+// YumCSS only folds private constants. The phone test extracts this module rather than importing its styles.
+const answersRow = {
   display: 'flex',
   flexDirection: 'row',
   justifyContent: 'flex-end',
@@ -163,19 +159,19 @@ export const answersRow = {
   phone: { flexDirection: 'column' },
 } as const
 /** The phone seat of one answer: the shared button recipe lifts every size to 44 px, and the finger needs it here too. */
-export const answerSeat = { phone: { minHeight: '44px', minWidth: '44px', width: '100%' } } as const
+const answerSeat = { phone: { minHeight: '44px', minWidth: '44px', width: '100%' } } as const
 
 /**
  * A question wait's answers (Answer or Open in Questions, then Skip): no write to guard, so on a phone they share one
  * row, the main one first, each half the card and 44 px tall, as GitHub's and Slack's mobile prompts put them.
  */
-export const declaredRow = { display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1, marginTop: 0.5 } as const
-export const declaredSeat = { phone: { flex: '1 1 0', minHeight: '44px', minWidth: '44px' } } as const
+const declaredRow = { display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1, marginTop: 0.5 } as const
+const declaredSeat = { phone: { flex: '1 1 0', minHeight: '44px', minWidth: '44px' } } as const
 /**
  * Skip's and See all questions' seat: its bounds a quiet border on every screen (one look for a mouse and a finger), and
  * 44 px on a phone, since a finger cannot find invisible padding.
  */
-export const quietSeat = {
+const quietSeat = {
   color: 'fg-muted',
   // Over the ghost recipe's transparent border, whichever atom the stylesheet writes last: `:is()` adds the weight.
   '&:is(:enabled, :disabled)': { borderColor: 'border' },

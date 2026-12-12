@@ -4,9 +4,11 @@ import { maocodePreset } from '@maocode/design/preset'
 import { assert, describe, it } from '@effect/vitest'
 import type { ApprovalView } from '@maocode/runtime-contracts/ui'
 import { pageApprovalViews } from '@maocode/web-plugin/approval-views'
-import { Effect } from 'effect'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Effect, FileSystem, Path } from 'effect'
 import { createStylesheet } from 'yumcss/css/create-stylesheet'
-import { answerSeat, answersRow, declaredRow, declaredSeat, quietSeat, RunControl } from '../src/web/views/run-control-component.ts'
+import { createCssExtractionService } from 'yumcss/vite/css-extract'
+import { RunControl } from '../src/web/views/run-control-component.ts'
 import { type RunControlFacts, runControlChannels } from '../src/web/views/run-control-facts.ts'
 import { appeared } from './fixtures/appeared.ts'
 
@@ -59,7 +61,15 @@ const rulesOf = (text: string): Map<string, ReadonlyArray<SheetRule>> => {
   return rules
 }
 
-const sheet = createStylesheet(maocodePreset, { tokenVariableNames: 'authored' }).generate([answersRow, answerSeat, declaredRow, declaredSeat, quietSeat])
+// Extract only this view: another component emitting the same atom must not mask a missed declaration here.
+const sheet = await Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const file = path.resolve(import.meta.dirname, '../src/web/views/run-control-component.ts')
+  const source = yield* fs.readFileString(file)
+  const extractor = createCssExtractionService({ preset: maocodePreset, matchers: ['../design/css.ts'] })
+  return createStylesheet(maocodePreset, { tokenVariableNames: 'authored' }).generate(extractor.extractStyles(source, file, new Set(['css'])))
+}).pipe(Effect.provide(NodeServices.layer), Effect.runPromise)
 const rules = rulesOf(sheet)
 
 /** A class name as CSS writes it: a name that starts with a digit is escaped (`3obni5` → `\33 obni5`). */
