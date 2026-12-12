@@ -127,6 +127,29 @@ describe('recorded claude live sessions', () => {
       }),
     )
 
+    // plans/work/runtime-hardening.md R9: recorded through `mao serve` with claudeSessions on, on the real subscription.
+    it.effect('real-warm-steer: a plain steer during a real Bash tool joins that turn, three turns on one warm process', () =>
+      Effect.gen(function* () {
+        const entries = yield* read('real-warm-steer')
+        const uuids = sent(entries)
+        const [one, two, tool, steer] = [nth(uuids, 0), nth(uuids, 1), nth(uuids, 2), nth(uuids, 3)]
+        assert.deepStrictEqual(
+          sentUsers(entries).map(each => each.value.priority),
+          [undefined, undefined, undefined, 'next'],
+        )
+        assert.deepStrictEqual(
+          results(entries).map(each => each.value.user_message_uuids),
+          [[one], [two], [tool, steer]],
+        )
+        assert.deepStrictEqual(states(entries, steer), ['queued', 'started', 'completed'])
+        assert.strictEqual(entries.filter(entry => entry.dir === 'spawn').length, 1)
+        assert.deepStrictEqual(
+          exits(entries).map(each => each.value.code),
+          [0],
+        )
+      }),
+    )
+
     it.effect('priority later during a running tool waits for the turn and runs as its own turn', () =>
       Effect.gen(function* () {
         const entries = yield* read('priority-later-during-running-tool')

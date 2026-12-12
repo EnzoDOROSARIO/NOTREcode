@@ -45,6 +45,11 @@ is one patch line older.
    turn whose `result` has no `user_message_uuids`. Proven on loopback and on the real subscription; the subagent's own
    Bash task is reported with `owned_by_subagent: true`.
 8. With stdin closed right after the result, the CLI waits for its background agent, runs the wake turn, then exits 0.
+9. `real-warm-steer` (2026-12-12, cachyos, 2.1.332, Claude Work, haiku) was not made by this tool: it is the stdin and
+   stdout of the warm `claude` a `mao serve` on a scratch home ran with `agent-runtimes.claudeSessions` on, recorded by a
+   tee in front of the binary. Three turns ran on one process; `mao threads steer` during a real `sleep 20` Bash call
+   went out as `priority: "next"` and the turn's one result listed both uuids; the idle keeper closed its stdin after
+   `claudeIdleMs` (30 s) and the CLI exited 0.
 
 ## Limitations
 
