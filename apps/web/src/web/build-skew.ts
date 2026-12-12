@@ -29,8 +29,12 @@ let updateReady = false
 /** The server refused one of this page's operation contracts: only a reload brings the matching code, whatever the manifest says. */
 let contractsDrifted = false
 
+/**
+ * Every look at the served build and every refused call offers the reload. The bar's Later puts the card off, never the
+ * fact that this page's code and the server's contracts differ: a page holding refused calls has no other way to the
+ * build that matches, so the next offer has to reach it again.
+ */
 const announceUpdate = () => {
-  if (updateReady) return
   updateReady = true
   for (const listener of listeners) listener()
 }

@@ -137,8 +137,16 @@
     "apps/web": {
       // The service worker install.ts registers by URL, and index.html loads theme-boot.js by path; a browser probe in test/fixtures is imported by URL from a page.
       // `pnpm run sandbox` launches `sandbox/main.ts`, whose page (`sandbox/index.html`) loads `sandbox/viewer.ts`.
-      // `test/build-skew.system.test.ts` builds `test/fixtures/build-skew/index.html` with Vite, which loads its entry.
-      "entry": ["public/sw.js", "public/theme-boot.js", "test/fixtures/*.ts", "test/fixtures/build-skew/entry.ts", "sandbox/main.ts", "sandbox/viewer.ts"],
+      // `test/build-skew.system.test.ts` builds `test/fixtures/build-skew/index.html` with Vite, which loads its entry; `test/build-skew-offers.system.test.ts` does the same for `test/fixtures/build-skew-offers/`.
+      "entry": [
+        "public/sw.js",
+        "public/theme-boot.js",
+        "test/fixtures/*.ts",
+        "test/fixtures/build-skew/entry.ts",
+        "test/fixtures/build-skew-offers/entry.ts",
+        "sandbox/main.ts",
+        "sandbox/viewer.ts",
+      ],
     },
     "deploy": {
       // `alchemy deploy alchemy.<target>.ts`; build-worker.ts bundles src/worker.ts (which imports the relay object) by
