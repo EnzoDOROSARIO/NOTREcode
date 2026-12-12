@@ -694,7 +694,8 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
                 agent: current.agent,
                 model: current.model,
                 decide: () => Effect.succeed('park' as const),
-                emit: turnRender.textRenderer(transcript.push, phase),
+                // Every park is shown by `showApproval`, with its reason and the answers: the bracketed line would repeat it.
+                emit: turnRender.textRenderer(transcript.push, phase, true),
                 onRun: runId =>
                   Effect.andThen(
                     Ref.update(session, state => ({ ...state, runId })),

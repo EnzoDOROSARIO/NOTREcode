@@ -86,9 +86,13 @@ const progress = Effect.gen(function* () {
 /** Runs a turn with its pending line, erasing it on every exit: the answer, a failure, or Ctrl-C. */
 const withProgress = <A, E, R>(active: Progress, turn: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => turn.pipe(Effect.ensuring(active.clear))
 
-/** Text mode: the transcript chunk on stdout, the diagnostic line on stderr, the pending phase on a terminal. */
+/**
+ * Text mode: the transcript chunk on stdout, the diagnostic line on stderr, the pending phase on a terminal. `prompts`:
+ * the caller names each approval itself on the line that asks for the answer (the REPL's `⏸`), so the bracketed line
+ * would say it twice.
+ */
 const textRenderer =
-  (push: (event: TurnEvent) => string, phase: Progress = silentProgress) =>
+  (push: (event: TurnEvent) => string, phase: Progress = silentProgress, prompts = false) =>
   (emitted: Emitted) =>
     Effect.gen(function* () {
       const out = yield* Output
@@ -99,7 +103,7 @@ const textRenderer =
       const chunk = push(emitted.event)
       // With --json, stdout holds only the final document; the text still accumulates for it.
       if (chunk.length > 0 && !settings.json) yield* out.write(chunk)
-      const diagnostic = diagnosticOf(emitted.event)
+      const diagnostic = prompts && emitted.event.type === 'approval' ? undefined : diagnosticOf(emitted.event)
       // RESTING states, approvals and failures always print: they are what the user must see, not the run's own trace.
       if (diagnostic !== undefined && (settings.verbose || !isRunTrace(emitted.event))) yield* out.status(diagnostic)
     })
@@ -139,7 +143,7 @@ const oneShotDecide =
           `Opt in explicitly: re-run with --permission-mode auto-edit (file edits run, shell still asks) or --yes (approves every call of this run); keep it for this thread's later turns with \`mao config set approvals.mode auto-edit --thread ${run.threadId}\`; approve this parked call with \`mao runs approve ${run.runId} --yes\` (runs approve cannot ask on a pipe either).`,
         )
       const out = yield* Output
-      yield* out.status(`approval needed: ${pending.reason}`)
+      // The turn's `[approval needed: …]` line already named the call: the question follows it, not a second copy.
       const approved = yield* Prompt.run(Prompt.Confirm({ message: 'Approve this call?', initial: false })).pipe(
         Effect.catchTag('QuitError', () => Effect.succeed(false)),
         // The call was answered on another surface (the web, `mao runs approve`): the question is taken back and the turn

@@ -451,8 +451,14 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
     const { runId, launched } = yield* opened
     yield* Ref.set(currentRun, runId)
     if (options.onRun !== undefined) yield* options.onRun(runId)
+    // The wait an answer takes: its journal is followed from past that park, which the terminal already showed (QA
+    // 2026-12-12: `[run waitingApproval]` came back after `y`, as if the run still waited).
+    const answered =
+      start._tag === 'answer'
+        ? (start.shown?.key ?? (yield* calls.invoke(runsGet, { runId }).pipe(Effect.mapError(cliErrors.renderError))).pendingApproval?.key)
+        : undefined
 
-    const following = yield* calls.stream(runsWatch, { runId }).pipe(
+    const following = yield* (answered === undefined ? calls.stream(runsWatch, { runId }) : afterWait(calls, runId, answered)).pipe(
       Stream.runForEach(entry =>
         Effect.gen(function* () {
           const event = fromRunEvent(entry)
@@ -475,11 +481,10 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
     // Detached from this fiber's interruption: on Ctrl-C the driver keeps going until `agent.interrupt` ends the run.
     const driver = yield* Effect.gen(function* () {
       if (start._tag === 'answer') {
-        const waiting = start.shown?.key ?? (yield* calls.invoke(runsGet, { runId }).pipe(Effect.mapError(cliErrors.renderError))).pendingApproval?.key
         yield* answer(calls, { runId, answer: start.answer, reason: start.reason, shown: start.shown, remember: start.remember })
         // A live wait (an agent CLI that asked mid-turn) goes on in the drive that asked, not in `runs.approve`: follow the
         // journal to the turn's next rest, so the answer it writes is printed here (the REPL's `/approve`).
-        if (waiting !== undefined) yield* pastWait(calls, runId, waiting)
+        if (answered !== undefined) yield* pastWait(calls, runId, answered)
       } else {
         if (start._tag === 'message') yield* awaitRecorded(calls, runId)
         const resting = yield* RunStates.untilResting(calls.stream(runsWatch, { runId })).pipe(Effect.mapError(cliErrors.renderError))
