@@ -28,6 +28,37 @@ const scratchEnv = (path: Path.Path, root: string, home: string) => ({
   XDG_DATA_HOME: path.join(home, '.local', 'share'),
 })
 
+/**
+ * Signed-in Claude Code and Codex stand-ins, pinned in the scratch home's config. The real CLIs read the person's own
+ * login (Claude Code's macOS Keychain entry outlives a scratch `CLAUDE_CONFIG_DIR`), so with them the step passed on a
+ * developer's Mac and failed on a host with no login: a test never reads the host's real sign-in (golden rule 18).
+ */
+const pinSignedInClis = (options: {
+  readonly fs: FileSystem.FileSystem
+  readonly path: Path.Path
+  readonly root: string
+  readonly env: Readonly<Record<string, string>>
+}) =>
+  Effect.gen(function* () {
+    const bin = options.path.join(options.root, 'bin')
+    yield* options.fs.makeDirectory(bin, { recursive: true })
+    const script = (name: string, body: string) =>
+      Effect.gen(function* () {
+        const file = options.path.join(bin, name)
+        yield* options.fs.writeFileString(file, `#!/bin/sh\n${body}\n`)
+        yield* options.fs.chmod(file, 0o755)
+        return file
+      })
+    const claude = yield* script('claude', `echo '{"loggedIn":true,"authMethod":"claude.ai"}'`)
+    const codex = yield* script('codex', 'echo "Logged in using ChatGPT"')
+    const home = options.env['MAOCODE_HOME'] ?? options.path.join(options.root, 'maocode')
+    yield* options.fs.makeDirectory(home, { recursive: true })
+    yield* options.fs.writeFileString(
+      options.path.join(home, 'config.json'),
+      JSON.stringify({ plugins: { builtin: { 'ai-accounts': { config: { cli: { claude: { binary: claude }, codex: { binary: codex } } } } } } }),
+    )
+  })
+
 /** A runtime on `env`, keeping only the entry the step belongs to: the check runs on what this machine really has. */
 const installation = (env: Readonly<Record<string, string>>) =>
   local({
@@ -61,6 +92,7 @@ describe('the adopt-logins onboarding step on a home with no CLI login', () => {
           const home = path.join(root, 'home')
           yield* fs.makeDirectory(home, { recursive: true })
           const env = scratchEnv(path, root, home)
+          yield* pinSignedInClis({ fs, path, root, env })
           const step = adoptLoginsStep()
           // The hint is shown in both states, so it may never claim a login exists before one is found, nor a state
           // nobody checked: it says what the step does and what to do when nothing is listed.
@@ -105,8 +137,8 @@ describe('the adopt-logins onboarding step on a home with no CLI login', () => {
           const home = path.join(root, 'home')
           yield* fs.makeDirectory(home, { recursive: true })
           const env = scratchEnv(path, root, home)
+          yield* pinSignedInClis({ fs, path, root, env })
           const step = adoptLoginsStep()
-
           yield* Effect.gen(function* () {
             // Two CLIs sign in; only the second login is adopted.
             yield* fs.makeDirectory(path.join(home, '.claude'), { recursive: true })
