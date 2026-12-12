@@ -1191,14 +1191,49 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: 'accounts.login' },
-  { _tag: 'Tool', operation: 'accounts.status' },
-  { _tag: 'Tool', operation: 'accounts.quota' },
+  {
+    _tag: 'Tool',
+    operation: 'accounts.status',
+    render: { _tag: 'Text', lines: ['{account}\t{state}[[ ({method})]][[ — {detail}]]'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'accounts.quota',
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{account}\t{state}[[ · {plan}]][[ · {remainingPercent}% left]]{exhausted|yes: · exhausted}[[ — {reason}]]',
+        { each: 'windows', lines: ['  {label}: {usedPercent}% used[[ · resets {resetsAt|time}]]'] },
+      ],
+    },
+  },
   { _tag: 'Tool', operation: 'accounts.enable' },
   { _tag: 'Tool', operation: 'accounts.disable' },
   { _tag: 'Tool', operation: 'accounts.remove', destructive: true },
   { _tag: 'Tool', operation: 'accounts.refresh' },
-  { _tag: 'Tool', operation: 'accounts.detect' },
-  { _tag: 'Tool', operation: 'accounts.adopt' },
+  {
+    _tag: 'Tool',
+    operation: 'accounts.detect',
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: 'logins', lines: ['{kind}\t{profileDir} — {hint}'], empty: 'no CLI profiles found; run mao setup to add an account' },
+        '[[next: mao accounts adopt ({pending|unless:0} available)]]',
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'accounts.adopt',
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: 'adopted', lines: ['adopted {id}\t{kind}'], empty: 'no new logins adopted' },
+        { each: 'skipped', lines: ['skipped {profileDir} — {reason}'] },
+        '{runtimesEnabled|yes:agent runtimes turned on}',
+      ],
+    },
+  },
   // Renaming an account and its extra-usage switch: the AI accounts panel's write, on every channel (golden rule 3).
   {
     _tag: 'Tool',

@@ -18,6 +18,20 @@ const declareInProfile = (dirs: Scratch, accounts: ReadonlyArray<{ provider: str
   })
 
 describe('accounts a profile declares', () => {
+  live('status, quota, detect and adopt read as text unless JSON is requested', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const accounts = (...args: Array<string>) => runCliIn({ home: dirs.home, project: dirs.project, args: ['accounts', ...args] })
+      yield* accounts('add', '--kind', 'api', '--provider', 'openai', '--secret', 'secret:NOT_SET', '--id', 'sample')
+      for (const args of [['status', 'sample'], ['quota', 'sample'], ['detect'], ['adopt']]) {
+        const result = yield* accounts(...args)
+        assert.isTrue(result.success, result.output)
+        assert.match(result.stdout, args.length === 2 ? /^sample\s+\w/u : /^no /u)
+        assert.match((yield* accounts(...args, '--json')).stdout, /^\{/u)
+      }
+    }),
+  )
+
   live(
     '`mao accounts list` shows the secret reference an account is attached to, never its value',
     () =>

@@ -211,16 +211,12 @@ export interface PendingReport {
  * deletes it, and lowers `pendingCeiling` in the same change.
  */
 const pendingRows = {
-  'accounts.adopt': { shows: 'one row per detected CLI login adopted, naming the account it became' },
   'accounts.declare': { shows: 'one row per declared account: created, adopted an existing login, or refused and why' },
-  'accounts.detect': { shows: 'one row per official CLI login found on this machine, and whether an account already uses it' },
   'accounts.disable': { shows: 'the account, and the routing that will no longer use it until `mao accounts enable`' },
   'accounts.enable': { shows: 'the account back in routing, and the next step if it still needs a sign-in' },
   'accounts.login': { shows: 'whether the provider CLI signed in, and the profile directory it signed in to' },
-  'accounts.quota': { shows: 'one row per account: its usage windows, when each was read, and the one nearest its limit' },
   'accounts.refresh': { shows: 'which accounts were re-read, and which provider CLI answered or failed and why' },
   'accounts.remove': { shows: 'the account forgotten, and whether its profile directory went with it' },
-  'accounts.status': { shows: 'one line per account: signed in or not, through which provider CLI, and the fix when not' },
   'agent.children': { shows: 'one row per subagent: its run state, whether it reported back, and the thread it runs as' },
   'agent.delegate': { shows: 'one row per child thread started: its task, the thread it runs as, and how to follow it' },
   'agent.interrupt': { shows: 'which turn stopped, in what state it left the thread, and whether a tool was allowed to finish' },
@@ -289,7 +285,7 @@ export const pendingReports: ReadonlyMap<string, PendingReport> = new Map(Object
  * report deletes its row and lowers this number in the same change; a new verb that needs one pushes the ledger over and
  * fails, so the gap cannot grow by adding a command that prints JSON.
  */
-export const pendingCeiling = 68
+export const pendingCeiling = 64
 
 /** One hand-written command that prints JSON on purpose, with the recording that proves what it prints. */
 export interface HandWrittenRaw {
