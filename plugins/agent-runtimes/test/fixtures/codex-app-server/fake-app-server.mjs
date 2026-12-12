@@ -170,6 +170,18 @@ const runTurn = (id, params) => {
     })
     return
   }
+  if (argv.includes('--fake-child-thread')) {
+    // A spawned agent runs on its own thread, whose notifications reach the same connection (codex-cli 0.177.1
+    // `ItemCompletedNotification.threadId`, `Thread.parentThreadId`): none of them is the parent turn's own.
+    const child = `${threadId}_child`
+    const childTurn = `${turnId}_child`
+    notify('thread/started', { threadId: child })
+    const command = { id: `${childTurn}_cmd`, type: 'commandExecution', command: 'echo child', status: 'inProgress' }
+    notify('item/started', { threadId: child, turnId: childTurn, item: command })
+    completedItem(child, childTurn, { ...command, aggregatedOutput: 'child', exitCode: 0, status: 'completed' })
+    completedItem(child, childTurn, { id: `${childTurn}_say`, type: 'agentMessage', text: 'child' })
+    notify('turn/completed', { threadId: child, turn: { id: childTurn, status: 'completed' } })
+  }
   if (crashes) {
     process.stderr.write('fake codex app-server: sandbox setup failed\n')
     process.exit(1)

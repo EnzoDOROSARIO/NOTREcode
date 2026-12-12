@@ -131,6 +131,17 @@ const decodeTurnCompleted = Schema.decodeUnknownOption(TurnCompleted)
 const decodeTurnError = Schema.decodeUnknownOption(TurnError)
 const decodeThreadReply = Schema.decodeUnknownOption(ThreadReply)
 const decodeTurnStarted = Schema.decodeUnknownOption(Schema.Struct({ turn: Schema.Struct({ id: Schema.String }) }))
+
+const decodeOnThread = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.String }))
+
+/**
+ * Whether a notification belongs to another thread of this server: an agent the turn spawned runs on its own thread
+ * (codex-cli 0.177.1 `Thread.parentThreadId`), and its items, its `thread/started` and its `turn/completed` would
+ * otherwise read as the turn's own rows, a second session or the turn's end. Its spend still counts: the turn paid it.
+ */
+const onOtherThread = (message: ServerMessage, threadId: string) =>
+  message.method !== 'thread/tokenUsage/updated' &&
+  Option.match(decodeOnThread(message.params), { onNone: () => false, onSome: params => params.threadId !== threadId })
 const decodeFields = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
 
 /**
@@ -552,6 +563,7 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
             if (turnId !== null) yield* Ref.set(running, { turnId, ended })
             const end = yield* Ref.make<'completed' | 'reported' | null>(null)
             const answered = Stream.fromQueue(messages).pipe(
+              Stream.filter(message => !onOtherThread(message, threadId)),
               Stream.tap(message =>
                 message.method === 'turn/completed' ? Ref.set(end, 'completed') : message.method === 'error' ? Ref.set(end, 'reported') : Effect.void,
               ),

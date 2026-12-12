@@ -106,6 +106,20 @@ describe('codex app-server: one process per thread', () => {
     }),
   )
 
+  live('never posts a spawned agent’s thread as the turn’s own rows, nor ends the turn on its completion', () =>
+    Effect.gen(function* () {
+      const session = yield* serverOf({ mode: ['--fake-child-thread'] })
+      const events = yield* eventsOfTurn(session, 'spawn')
+      assert.deepStrictEqual(tagsOf(events), ['Session', 'Text', 'ToolCall', 'ToolResult', 'Usage'])
+      assert.deepStrictEqual(
+        events.filter(event => event._tag === 'Session'),
+        [{ _tag: 'Session', sessionId: 'thr_1' }],
+      )
+      assert.notInclude(textsOf(events), 'child')
+      assert.match(textsOf(events).join('\n'), /prompt:spawn thread:thr_1/)
+    }),
+  )
+
   live('resumes the stored thread id instead of starting a thread', () =>
     Effect.gen(function* () {
       const session = yield* serverOf({ threadId: 'thr_stored' })
