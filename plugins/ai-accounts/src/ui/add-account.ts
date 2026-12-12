@@ -456,17 +456,15 @@ export const AddAccountDialogNoDeps = AddAccountDef.make({
       const pending = $.model.pending
       if (mode === 'key') return pending === null ? next : next.evolve({ pending: null }).run(Discard.make({ account: pending.account, close: false }))
       if (choice.kind === null) return next
-      return next
-        .evolve({ busy: 'preparing' })
-        .run(
-          Prepare.make({
-            kind: choice.kind,
-            name: $.model.name.trim() || choice.label,
-            profileDir: $.model.profileDir.trim(),
-            replaces: '',
-            intent: $.model.intent,
-          }),
-        )
+      return next.evolve({ busy: 'preparing' }).run(
+        Prepare.make({
+          kind: choice.kind,
+          name: $.model.name.trim() || choice.label,
+          profileDir: $.model.profileDir.trim(),
+          replaces: '',
+          intent: $.model.intent,
+        }),
+      )
     },
     PressedEditName: $ => $.evolve({ editingName: true }),
     TypedName: ($, { value }) => $.evolve({ name: value }),
