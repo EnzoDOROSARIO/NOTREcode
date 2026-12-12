@@ -1,4 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
+import { AgentEvent } from '@maocode/agent-loop/contracts'
+import { defineOperation, StreamStopped } from '@maocode/kernel'
 import { Schema } from 'effect'
 
 /**
@@ -78,6 +79,16 @@ export const webServerInvoke = defineOperation({
   }),
   output: Schema.Json,
   error: WebServerFailure,
+})
+
+export const webServerTurns = defineOperation({
+  id: 'web.serverTurns',
+  kind: 'subscription',
+  description:
+    "The turn steps of every paired server (`web.servers`), as its `agent.events` says them without the text deltas, each thread and run id read as `server:<name>/<id>`: what moves a fleet thread's row in this server's thread list. The owner's only; a server that is off adds nothing until it answers again. Read-only.",
+  input: Schema.Struct({}),
+  output: AgentEvent,
+  error: StreamStopped,
 })
 
 export const webServerStart = defineOperation({
@@ -162,4 +173,4 @@ export const serversSuggest = defineOperation({
   }),
 })
 
-export const operations = [webServers, webOpen, webServerInvoke, webServerStart, serversCheck, serversAdd, serversSuggest] as const
+export const operations = [webServers, webOpen, webServerInvoke, webServerTurns, webServerStart, serversCheck, serversAdd, serversSuggest] as const

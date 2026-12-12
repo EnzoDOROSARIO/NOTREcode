@@ -1,4 +1,4 @@
-import { AgentLoopFailure, agentEvents, agentInterrupt, agentRun, agentSteer } from '@maocode/agent-loop/contracts'
+import { type AgentEvent, AgentLoopFailure, agentEvents, agentInterrupt, agentRun, agentSteer, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { hostWhere } from '@maocode/host-open/contracts'
 import {
   callerRootedAtOwner,
@@ -19,6 +19,7 @@ import { JournalError, runsApprove, runsGet, runsList, runsReject, runsWatch } f
 import { type Message, type MessagesEvent, messagesList, messagesSend, messagesWatch, threadsGet, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { encodedOperation } from '@maocode/transport/client'
 import { Duration, Effect, Exit, Option, Schedule, Schema, Stream } from 'effect'
+import { webServerTurns } from './contracts.ts'
 import type { ServerLinks } from './server-links.ts'
 import { ServerThreadIds } from './server-threads.ts'
 
@@ -263,6 +264,18 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
       })),
     }))
   const rejectThere = forward(runsReject, runFailure(runsReject.id), 'write')
+  /** A delta moves no list row and is most of a turn's traffic: the page gets the steps that change a row. */
+  const movesRow = (event: AgentEvent) => event._tag !== 'TextDelta' && event._tag !== 'ReasoningDelta'
+  /** One server's turn steps (QR#5); a server that is off or drops is asked again, so its rows move once it answers. */
+  const turnsThere = (server: WebServer) =>
+    eventsThere(server, {}).pipe(
+      Stream.filter(isAgentProgress),
+      Stream.map(delivery => delivery.event),
+      Stream.filter(movesRow),
+      // A server that refuses (an older maocode, no agent loop there) is not asked again every redial.
+      Stream.catchTag('OperationDenied', () => Stream.empty),
+      Stream.retry(Schedule.spaced(options.redial ?? '2 seconds')),
+    )
   const whereRead = forward(hostWhere, failure => new FsFailure({ path: '.', message: failure.message, hint: failure.hint }))
   /** The machine and folder are that server's (QR#4); its editor opens on that machine's screen, never from here. */
   const whereThere = (server: WebServer, input: typeof hostWhere.input.Type) =>
@@ -284,6 +297,13 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
     })
 
   return [
+    contribute(webServerTurns).impl({
+      name: 'server-threads',
+      run: () =>
+        Stream.unwrap(
+          Effect.map(callerRootedAtOwner, owner => (owner ? Stream.mergeAll(options.servers.map(turnsThere), { concurrency: 'unbounded' }) : Stream.empty)),
+        ),
+    }),
     // Acting there spends that machine's accounts under the owner's session there (owner, 2026-12-11): its own rights
     // (`threads.access` answered there) decide, and a refusal keeps its words.
     routeBy(threadsAccess, input => input.thread, accessThere),

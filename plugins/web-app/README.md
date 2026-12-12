@@ -13,7 +13,8 @@ and each plugin's `/ui/frame/*` document under its own narrow policy). How a bro
   WebSocket per paired server is dialed on first use and redials by itself; a server that misses the 1.5 s budget keeps
   its last-known rows, and `web.servers` says how each link stands. A forwarded list asks `localOnly`, so two servers
   paired both ways never loop. A paired server is the owner's fleet: no share step, and no thread is copied here. The
-  list merges each link's `threads.watch`, so a thread started there appears without a reload; a thread on a machine
+  list merges each link's `threads.watch`, so a thread started there appears without a reload, and `web.serverTurns`
+  (each link's `agent.events` without deltas), so its row moves to Working or Waiting for you as there; a thread on a machine
   that is off keeps its last screen and its composer says `<machine> is offline · last answered …`. Opening such a row
   routes `threads.get`, `threads.access`, `messages.list|watch|send`, `runs.list|get|watch|approve|reject` and
   `agent.run|steer|interrupt|events`, `usage.threadRoutes` and `host.where` (no editor offered here) to that server over the same link, ids read back as `server:<name>/<id>`; streams

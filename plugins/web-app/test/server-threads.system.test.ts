@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernelWithBus } from '@maocode/events-bus/testing'
-import { agentRun, agentSteer } from '@maocode/agent-loop/contracts'
+import { agentEvents, agentRun, agentSteer } from '@maocode/agent-loop/contracts'
 import { hostWhere } from '@maocode/host-open/contracts'
 import { CallerGrant, contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape, withInvocation } from '@maocode/kernel'
 import { threadsAccess } from '@maocode/members/contracts'
@@ -25,6 +25,7 @@ import {
 import { threadsFacts } from '@maocode/threads/facts'
 import { type Authenticated, layerStaticTokens, serve } from '@maocode/transport'
 import { Clock, Effect, Exit, FileSystem, Layer, Option, Queue, Schedule, Scope, Stream } from 'effect'
+import { webServerTurns } from '../src/contracts.ts'
 import { webAppPlugin, webServers } from '../src/index.ts'
 
 /**
@@ -41,8 +42,24 @@ const asked: Array<readonly [string, unknown]> = []
 const bWork = definePlugin({
   id: 'fixture-b-work',
   version: '1.0.0',
-  operations: [agentRun, agentSteer, runsList, threadsAccess, usageThreadRoutes, hostWhere],
+  operations: [agentEvents, agentRun, agentSteer, runsList, threadsAccess, usageThreadRoutes, hostWhere],
   setup: Effect.succeed([
+    // B's whole feed: a reasoning delta, then a turn parked on an approval.
+    contribute(agentEvents).impl({
+      name: 'b',
+      run: () =>
+        Stream.concat(
+          Stream.make(
+            { _tag: 'Delivery' as const, cursor: 1, event: { _tag: 'TextDelta' as const, runId: 'run_1', threadId: 'thread_b', step: 1, delta: 'hm' } },
+            {
+              _tag: 'Delivery' as const,
+              cursor: 2,
+              event: { _tag: 'ApprovalNeeded' as const, runId: 'run_1', threadId: 'thread_b', step: 1, callId: 'c1', reason: 'Run ls /' },
+            },
+          ),
+          Stream.never,
+        ),
+    }),
     contribute(hostWhere).impl({
       name: 'b',
       run: () => Effect.succeed({ machine: 'b-host', folder: '/srv/b-proj', name: 'b-proj', editor: 'Zed' }),
@@ -132,6 +149,7 @@ const serveB = (kernel: KernelShape, port: number) =>
         threadsAccess.id,
         usageThreadRoutes.id,
         hostWhere.id,
+        agentEvents.id,
         threadsWatch.id,
       ],
       port,
@@ -419,6 +437,16 @@ describe("fleet threads: acting on a paired server's thread", () => {
       const onB = yield* b.invoke(threadsCreate, { title: 'There on B' }).pipe(withInvocation(owner))
       const where = yield* a.invoke(hostWhere, { thread: `server:b/${onB.id}` }).pipe(withInvocation(owner))
       assert.deepStrictEqual(where, { machine: 'b-host', folder: '/srv/b-proj', name: 'b-proj', editor: null })
+    }),
+  )
+
+  scenario("a turn waiting on B reaches this server's turn feed under B's thread id, without its deltas", ({ a }) =>
+    Effect.gen(function* () {
+      const steps = yield* a.stream(webServerTurns, {}).pipe(Stream.take(1), Stream.runCollect, withInvocation(owner))
+      assert.deepStrictEqual(
+        steps.map(step => [step._tag, step.threadId, step.runId]),
+        [['ApprovalNeeded', 'server:b/thread_b', 'server:b/run_1']],
+      )
     }),
   )
 

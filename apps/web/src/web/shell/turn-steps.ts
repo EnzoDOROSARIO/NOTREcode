@@ -1,5 +1,6 @@
 import { agentEvents, isAgentProgress, type AgentEvent } from '@maocode/agent-loop/contracts'
 import { type RunEvent, RunStates, runsGet, runsWatch } from '@maocode/runs/contracts'
+import { webServerTurns } from '@maocode/web-app/contracts'
 import { KernelClient } from '@maocode/web-plugin/client'
 import type { TurnStep } from '@maocode/web-plugin/page-sources'
 import { Effect, Queue, Stream } from 'effect'
@@ -94,7 +95,8 @@ export class TurnSteps {
 
 /**
  * The page's turn steps (`@maocode/web-plugin/page-sources`), read from `agent.events` once a view follows them, and the
- * lifecycle of every run on a thread: an answered approval, and the end of the run.
+ * lifecycle of every run on a thread: an answered approval, and the end of the run. A paired server's turns come from
+ * `web.serverTurns` (QR#5: a fleet row read Idle while its turn waited); a server without web-app adds none.
  */
 export const turnSteps = Stream.unwrap(
   KernelClient.use(client =>
@@ -116,7 +118,11 @@ export const turnSteps = Stream.unwrap(
             Effect.orElseSucceed(() => null),
           ),
       })
-      return Stream.merge(Stream.merge(turns, answers), answeredHere)
+      const fleet = client.stream(webServerTurns, {}).pipe(
+        Stream.map(turnStepOf),
+        Stream.catch(() => Stream.empty),
+      )
+      return Stream.merge(Stream.merge(Stream.merge(turns, answers), answeredHere), fleet)
     }),
   ),
 )

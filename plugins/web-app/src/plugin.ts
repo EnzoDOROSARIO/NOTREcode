@@ -2,10 +2,20 @@ import { contribute, definePlugin, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import type { WebServer } from '@maocode/runtime-contracts/servers'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { type Duration, Effect, Layer, Option, Schema } from 'effect'
+import { type Duration, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
 import type { Socket } from 'effect/socket'
-import { serversAdd, serversCheck, serversSuggest, WebServerFailure, webOpen, webServerInvoke, webServers, webServerStart } from './contracts.ts'
+import {
+  serversAdd,
+  serversCheck,
+  serversSuggest,
+  WebServerFailure,
+  webOpen,
+  webServerInvoke,
+  webServers,
+  webServerStart,
+  webServerTurns,
+} from './contracts.ts'
 import { addServer, checkServer } from './pairing.ts'
 import { makeServerLinks } from './server-links.ts'
 import { makeServerRowsStore } from './server-rows-store.ts'
@@ -121,6 +131,11 @@ const exposures = exposeTools({
       operation: webServerInvoke.id,
       reason: "the new-thread page's start bar reads a paired server's folders and start options through it; a tool caller asks that server directly",
     },
+    {
+      _tag: 'Internal',
+      operation: webServerTurns.id,
+      reason: "the thread list's feed of fleet rows; a tool caller follows one fleet thread with agent.events and its server:<name>/<id> thread id",
+    },
   ],
 })
 
@@ -133,7 +148,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
   definePlugin({
     id: 'web-app',
     version: '0.1.0',
-    operations: [webServers, webOpen, webServerInvoke, webServerStart, serversCheck, serversAdd, serversSuggest],
+    operations: [webServers, webOpen, webServerInvoke, webServerTurns, webServerStart, serversCheck, serversAdd, serversSuggest],
     setup: Effect.gen(function* () {
       const settings = yield* Schema.decodeUnknownEffect(WebAppOptions)(options)
       const servers = settings.servers ?? []
@@ -295,7 +310,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
       return [
         // Each binds only when the plugin that defines the operation is loaded: a home without runs or the agent loop still opens threads.
         ...(settings.serverThreads === false
-          ? []
+          ? [contribute(webServerTurns).impl({ name: 'none', run: () => Stream.empty })]
           : [
               ...serverThreadContributions({ servers, links, listBudget: options.links?.listBudget, store, initial }),
               ...serverThreadRoutes({ servers, links, readTimeout: options.links?.readTimeout, redial: options.links?.redial }),
