@@ -47,7 +47,7 @@ export const SessionsSettings = Schema.Struct({
       'List DSH sessions in the thread list (a DSH group) and open each as a read-only thread that follows DSH as it writes. Off by default: it reads DSH’s session files.',
   }),
   dshGuiUrl: Schema.optionalKey(Schema.String).annotate({
-    description: 'The DSH web GUI address “Open in DSH” links to. Default http://127.0.0.1:3080.',
+    description: 'The DSH web GUI address “Open in DSH” links to. Default `http://127.0.0.1:3080`.',
   }),
 })
 export type SessionsSettings = typeof SessionsSettings.Type
