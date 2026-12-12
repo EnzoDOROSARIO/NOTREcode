@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { webkit, type Browser, type Page } from '@playwright/test'
 import { Console, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
-import { ChildProcess } from 'effect/process'
+import { devReady, startDevChild } from './dev-child.ts'
 import { fill, platform, seeAttached, seeText, type Viewport, composerValue } from './dev-session.ts'
 
 /**
@@ -13,8 +13,6 @@ import { fill, platform, seeAttached, seeText, type Viewport, composerValue } fr
  * The dev session here is `dev-session.ts`'s, with WebKit in Chromium's place: the same scripted provider, the same
  * `--port 0 --home` child and the same ready line, so the page under test is the one `pnpm run dev` serves.
  */
-const Ready = Schema.fromJsonString(Schema.Struct({ url: Schema.String, wsUrl: Schema.String, home: Schema.String }))
-
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 
@@ -27,11 +25,14 @@ const script = JSON.stringify([...turns, ...turns])
 
 const startDev = (options: { readonly root: string; readonly dev: string; readonly home: string; readonly scriptFile: string }) =>
   Effect.gen(function* () {
-    const child = yield* ChildProcess.make(process.execPath, [options.dev, '--port', '0', '--home', options.home], {
+    // `dev-child.ts` owns the child: detached, with a finalizer that ends its whole process group however this test ends.
+    const { child } = yield* startDevChild({
+      dev: options.dev,
       cwd: options.root,
+      home: options.home,
+      args: [],
       // A fresh dev home would open `?setup` on its first visit; this page drives the shell.
       env: { NOTRECODE_SCRIPTED_MODEL: options.scriptFile, NOTRECODE_OPEN: '0', NOTRECODE_WEB_SETUP_OPENS: 'never' },
-      extendEnv: true,
     })
     yield* child.stderr.pipe(Stream.decodeText, Stream.runForEach(Console.error), Effect.forkScoped)
     const line = yield* child.stdout.pipe(
@@ -41,7 +42,7 @@ const startDev = (options: { readonly root: string; readonly dev: string; readon
       Stream.runHead,
     )
     if (Option.isNone(line)) return yield* Effect.die(new Error(`the dev server exited with ${yield* child.exitCode} before READY`))
-    return yield* Schema.decodeUnknownEffect(Ready)(line.value.slice('READY '.length))
+    return yield* Schema.decodeUnknownEffect(devReady)(line.value.slice('READY '.length))
   })
 
 /** A dev process and WebKit, booting together; both end with the test's scope. */

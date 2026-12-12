@@ -2,10 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { chromium, firefox, type Locator, type Page, webkit } from '@playwright/test'
 import { Console, Effect, Fiber, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { devReady as Ready, startDevChild } from './dev-child.ts'
 import { stopSupervisorOnClose } from './scratch-supervisor.ts'
 import { writeScreenshotReported } from './screenshot-write.ts'
-
-const Ready = Schema.fromJsonString(Schema.Struct({ url: Schema.String, wsUrl: Schema.String, home: Schema.String }))
 
 export const platform = NodeServices.layer
 
@@ -57,7 +56,10 @@ export const sessionViteCacheDir = (options: { readonly path: Path.Path; readonl
 
 const devTailLines = 40
 
-/** The real dev entry in a child process, so Vite and the runtime run exactly as `pnpm run dev` runs them. */
+/**
+ * The real dev entry in a child process, so Vite and the runtime run exactly as `pnpm run dev` runs them. `dev-child.ts`
+ * owns the child: detached, with a finalizer that ends its whole process group however this test ends.
+ */
 const startDev = (options: {
   readonly paths: Layout
   readonly home: string
@@ -68,11 +70,13 @@ const startDev = (options: {
   readonly env: Readonly<Record<string, string | undefined>>
 }) =>
   Effect.gen(function* () {
-    const child = yield* ChildProcess.make(process.execPath, [options.paths.dev, '--port', '0', '--home', options.home, ...options.args], {
+    // A test that wants no model at all (a live install with no account) passes `NOTRECODE_SCRIPTED_MODEL: undefined`.
+    const { child, pid } = yield* startDevChild({
+      dev: options.paths.dev,
       cwd: options.paths.root,
-      // A test that wants no model at all (a live install with no account) passes `NOTRECODE_SCRIPTED_MODEL: undefined`.
+      home: options.home,
+      args: options.args,
       env: { NOTRECODE_SCRIPTED_MODEL: options.scriptFile, ...options.env, NOTRECODE_OPEN: '0', NOTRECODE_WEB_VITE_CACHE_DIR: options.viteCacheDir },
-      extendEnv: true,
     })
     // The child's last output lines, so a server that dies before READY names its cause in the test's own error.
     const tail: Array<string> = []
@@ -100,7 +104,7 @@ const startDev = (options: {
       yield* Fiber.join(stderr).pipe(Effect.timeoutOption('5 seconds'))
       return yield* Effect.die(new Error(`the dev server exited with ${code} before READY; its last output:\n${tail.join('\n')}`))
     }
-    return yield* Schema.decodeUnknownEffect(Ready)(line.value.slice('READY '.length))
+    return { ...(yield* Schema.decodeUnknownEffect(Ready)(line.value.slice('READY '.length))), pid }
   })
 
 /**

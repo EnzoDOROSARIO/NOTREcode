@@ -699,6 +699,24 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
   # (docs/research/land-parity-2026-12-08.md #3), while the tests step (405-643 s) is the gate's wall time. Lowered, they
   # still end before the tests and give way to the shard. LAND_STATIC_NICE=0 keeps them level.
   gs() { STEP_NICE=${LAND_STATIC_NICE:-10} gm "$@"; }
+  # What this gate started and lost (golden rule 13): a test step ended by fail_fast, or a vitest run killed outright,
+  # runs no finalizer, so the servers its tests started are reparented to init and stay — seven `apps/web/src/dev.ts
+  # --port 0` processes under m1-perso's `~/wt/_lander` did that for days (2026-12-12). Only a process this gate orphaned
+  # is swept: it names this gate's own tree, and its parent is gone (reparented to init). A detached leader's pid is its
+  # group id, so its whole group goes with it (Vite, a supervisor); anything else gets its own pid and nothing else.
+  sweep_gate_children() { # sweep_gate_children: ends this gate's leftovers, writes $G/sweep.log, echoes what it ended
+    local p pgid pids=""
+    for p in $(ps -A -ww -o pid=,ppid= -o command= 2>/dev/null | awk -v w="$W/" '$2 == 1 && index($0, w) { print $1 }'); do
+      pids="$pids $p"
+      pgid=$(ps -o pgid= -p "$p" 2>/dev/null | tr -d ' ')
+      if [ -n "$pgid" ] && [ "$pgid" = "$p" ]; then kill -TERM -- "-$p" 2>/dev/null; else kill -TERM -- "$p" 2>/dev/null; fi
+    done
+    [ -z "$pids" ] && return 0
+    sleep 2
+    for p in $pids; do kill -KILL -- "-$p" 2>/dev/null || kill -KILL -- "$p" 2>/dev/null; done
+    echo "swept the leftovers this gate started:$pids" >"$G/sweep.log"
+    echo "swept the leftovers this gate started:$pids"
+  }
   kill_group() { # kill_group <pid>: the job's group, plus its children's groups (GNU timeout puts its command in its own)
     local p=$1 c g groups=" -$p"
     for c in $(ps -o pid=,ppid= -A 2>/dev/null | awk -v p="$p" '$2 == p { print $1 }'); do
@@ -759,6 +777,9 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
     [ "$(cat "$G/$n.rc" 2>/dev/null)" = 0 ] && continue
     host_retry "$n" || true
   done
+  # Before the verdict: whatever a step left running under this tree is ended here, never carried into the next landing.
+  sweep_gate_children >/dev/null 2>&1
+  [ -s "$G/sweep.log" ] && STOPNOTE="$STOPNOTE; $(cat "$G/sweep.log")"
   # Triage first: a flake the rerun excuses rewrites that step's rc to 0, and only then can the derived repair tell a
   # line whose other steps are green from one that is red anyway (2026-12-08: a system 10 s timeout blocked tonight's
   # fmt repair and refused the line at fmt).
