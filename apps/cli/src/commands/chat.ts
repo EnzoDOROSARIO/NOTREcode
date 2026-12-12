@@ -1,6 +1,6 @@
 import { runtimeInfo } from '@maocode/runtime'
 import { runsList } from '@maocode/runs/contracts'
-import { threadsCreate, threadsGet, ThreadTitles } from '@maocode/threads/contracts'
+import { threadsArchive, threadsCreate, threadsGet, threadsPurge, ThreadTitles } from '@maocode/threads/contracts'
 import { workspacesCreate, workspacesGet } from '@maocode/workspace-jj/contracts'
 import { Effect } from 'effect'
 import { Socket } from 'effect/socket'
@@ -146,18 +146,33 @@ const chatTurn = (options: ChatOptions, calls: ReplCalls, project: string, threa
     if (expanded.attached.length > 0) yield* out.status(`[attached ${expanded.attached.join(', ')}]`)
     const transcript = turns.transcript()
     const phase = yield* turnRender.progress
-    const outcome = yield* turnRender.withProgress(
-      phase,
-      turns.run({
-        kernel: calls,
-        threadId,
-        start: { _tag: 'message', parts: expanded.parts, attachments: expanded.attachments },
-        agent: options.agent,
-        model: options.model,
-        decide: turnRender.oneShotDecide({ yes: options.yes, interactive: true }),
-        emit: turnRender.textRenderer(transcript.push, phase),
-      }),
-    )
+    let started = false
+    // A turn refused before it started (an unknown agent, a model no one serves) leaves no thread this command created
+    // for it (QA rerun 2026-12-12 N9): the thread holds only the message just sent, so it goes with the refusal.
+    const discardCreated =
+      options.thread === 'new'
+        ? Effect.andThen(calls.invoke(threadsArchive, { thread: threadId }), calls.invoke(threadsPurge, { threads: [threadId], confirm: true })).pipe(
+            Effect.catch(() => out.status(`thread ${threadId} was left behind; \`mao threads archive ${threadId}\` hides it`)),
+          )
+        : Effect.void
+    const outcome = yield* turnRender
+      .withProgress(
+        phase,
+        turns.run({
+          kernel: calls,
+          threadId,
+          start: { _tag: 'message', parts: expanded.parts, attachments: expanded.attachments },
+          agent: options.agent,
+          model: options.model,
+          decide: turnRender.oneShotDecide({ yes: options.yes, interactive: true }),
+          emit: turnRender.textRenderer(transcript.push, phase),
+          onRun: () =>
+            Effect.sync(() => {
+              started = true
+            }),
+        }),
+      )
+      .pipe(Effect.tapError(() => (started ? Effect.void : discardCreated)))
     const run = outcome.run
     yield* out.status(`run ${run.runId}: ${run.state}${run.reason === null ? '' : ` — ${run.reason}`}`)
     // `runs.pause` records no reason, and a budget at its pause threshold is the usual cause.
