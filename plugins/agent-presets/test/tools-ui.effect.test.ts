@@ -87,4 +87,21 @@ describe('the composer agent menu', () => {
       s.expect(Locator.attr('id', 'thread-tools')).toHaveText('Designer')
     }),
   )
+
+  // Owner 2026-12-12: on a tab opened while the server was slow the select stayed disabled for good, with no word why.
+  it.effect('a read that did not answer says so, and opening the menu reads again', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ThreadToolsNoDeps, {})
+      const trigger = Locator.attr('id', 'thread-tools')
+      s.expect(trigger).toHaveAttribute('disabled', '')
+      s.expectExact(Load.make()).resolve(Load, Message.Failed({ error: 'The agents could not be read: the server did not answer.' }))
+      s.expect(trigger).toHaveAttribute('disabled', false)
+      s.expect(trigger).toHaveAttribute('data-tip', 'The agents could not be read: the server did not answer.')
+      s.childEmit(Menu, 'thread-tools', MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: 'thread-tools' }))
+      s.expectExact(Load.make())
+        .resolve(Load, Message.Loaded({ thread: '', agents, presets, current: 'reviewer' }))
+        .emitted(IslandEvents.ThreadSettingDrafted({ key: 'agent-presets.preset', value: null }))
+      s.expect(trigger).toHaveText('Reviewer')
+    }),
+  )
 })

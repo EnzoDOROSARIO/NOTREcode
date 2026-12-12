@@ -2408,6 +2408,8 @@ const readLastRun = (threadId: string): Stream.Stream<ThreadViewMessage, never, 
     ),
   )
 
+const routeNamesWithin = '10 seconds'
+
 const readModelRoute = (thread: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
   thread === ''
     ? Stream.empty
@@ -2426,10 +2428,19 @@ const readModelRoute = (thread: string): Stream.Stream<ThreadViewMessage, never,
               host === '' ? client.invoke(agentsList, { includeModels: true }) : FleetCatalog.agents(host, { includeModels: true })
             const readAccounts: Effect.Effect<typeof accountsList.output.Type, unknown, KernelClient> =
               host === '' ? client.invoke(accountsList, {}) : FleetCatalog.accounts(host)
+            // Bounded: a server slow to list its agents or accounts still gets the chip its route, named by the account id.
             const [agents, accounts] = yield* Effect.all(
               [
-                readAgents.pipe(Effect.orElseSucceed(() => [])),
-                route.account === null ? Effect.succeed([]) : readAccounts.pipe(Effect.orElseSucceed(() => [])),
+                readAgents.pipe(
+                  Effect.timeout(routeNamesWithin),
+                  Effect.orElseSucceed(() => []),
+                ),
+                route.account === null
+                  ? Effect.succeed([])
+                  : readAccounts.pipe(
+                      Effect.timeout(routeNamesWithin),
+                      Effect.orElseSucceed(() => []),
+                    ),
               ],
               { concurrency: 'unbounded' },
             )

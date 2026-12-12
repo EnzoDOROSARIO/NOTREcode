@@ -110,11 +110,18 @@ export class Load extends Command.Service<Load>()('agent-presets-tools/Load', { 
               current: profiles.some(profile => profile.id === currentId) ? currentId : (profiles.find(profile => profile.isDefault)?.id ?? ''),
             })
           }),
+          // A server that never answers would leave the menu disabled for good; past this it says so and a press reads again.
+          Effect.timeoutOrElse({
+            duration: readWithin,
+            orElse: () => Effect.succeed(Message.Failed({ error: 'The agents could not be read: the server did not answer. Open the menu to try again.' })),
+          }),
           Effect.catch(error => Effect.succeed(Message.Failed({ error: failure(error, 'read') }))),
         )
     }),
   )
 }
+
+const readWithin = '15 seconds'
 
 /** The refusal in the person's words, with the operation's own next step when it gave one. */
 const failure = (error: unknown, action: string) => `The agents could not be ${action}: ${describeError(error)}`
@@ -256,7 +263,10 @@ export const ThreadToolsNoDeps = ToolsDef.make({
       return thread === '' ? next.emit(IslandEvents.ThreadSettingDrafted({ key: presetSetting, value: null })) : next
     },
     Failed: ($, { error }) => $.evolve({ busy: false, error }),
-    Toggled: ($, { open }) => $.evolve({ open, highlighted: null }),
+    Toggled: ($, { open }) =>
+      open && $.model.error !== null && $.model.agents.length === 0
+        ? $.evolve({ busy: true, error: null }).run(Load.make())
+        : $.evolve({ open, highlighted: null }),
     Highlighted: ($, { value }) => $.evolve({ highlighted: value }),
     Picked: ($, { value }) =>
       value === $.model.current
