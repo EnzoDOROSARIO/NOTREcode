@@ -1,11 +1,12 @@
 # NOTREcode
 
-Our coding harness. Every part is a plugin — yours to swap.
+A coding-agent harness where every part is a plugin you can replace.
 
-NOTREcode runs coding agents in threads you can open from the terminal, the browser or a TUI. The agent loop, storage,
-the CLI commands and every panel of the web UI are plugins on the same public API as anything you write.
+NOTREcode runs Claude Code, Codex, OpenCode and its own agent loop in threads you open from the terminal, the browser,
+your phone or a TUI. The agent loop, storage, the CLI and every panel of the web UI are plugins on the same public API
+as the ones you write.
 
-![A thread in the web UI: the thread list on the left, the agent's edit to src/client.ts shown as a diff inside its tool card, the context column on the right and the composer below](docs/assets/readme-hero.png)
+![A thread in the web UI: the thread list grouped into Needs you, Active and Idle; the request, the agent's folded tool calls, its answer with a table of checks, a Land card for the thread's own workspace, the composer, and the status bar with the AI accounts](docs/assets/readme-hero.png)
 
 ## Install
 
@@ -29,28 +30,121 @@ mao --help     # everyday commands; `mao --help --all` lists every one
 Pass `--help` to a command group to see its commands. An unknown command gets a suggestion. The
 [quick start](docs/start/quick-start.md) walks from install to a first answer and a second device.
 
-## What you can do
+## Agents and accounts you already have
 
-1. **Use the subscriptions you already have.** Claude Code, Codex, OpenCode and Copilot run through their official
-   CLIs, with several accounts per provider; API keys work too.
-2. **Work in threads from anywhere.** The same thread opens in the CLI, the web UI (phone included) and the TUI.
-3. **Swap any part.** Every behavior is an operation plugins can replace, guard, decorate or observe; turn off any
-   plugin and NOTREcode still runs.
-4. **Get every capability on every channel.** One declaration makes an operation a CLI command, an agent tool, an MCP
-   tool and a web palette action.
-5. **Run agents on other machines.** Add a server or a fleet worker over SSH or Tailscale and send work to it.
-6. **Keep long work alive.** Runs are journaled: they survive a crash or a closed laptop and resume without repeating
-   side effects.
-7. **Give each agent its own workspace.** A thread can get its own Jujutsu workspace, so parallel agents never edit the
-   same checkout.
+1. **Official CLIs, never extracted tokens.** Claude Code, Codex and OpenCode run through their own CLIs (Copilot and
+   Mistral Vibe too), next to NOTREcode's own agent loop. API keys work as well, stored as `secret:ALIAS` references.
+2. **Several accounts per provider.** Each turn picks an account, skips a signed-out or exhausted one and falls back
+   when a quota refuses. The status bar shows what each account has left and when it resets.
+3. **Accounts on other machines.** A turn can run on the machine that holds the account, and its edits come back to
+   the thread.
 
-## Screens
+![The status bar with one chip per AI account, two Claude accounts and a Codex one, and the tooltip of the Work account: 14% of its session left, working for one thread](docs/assets/readme-accounts.png)
 
-![Four panels side by side: an agent's question with three options to pick from, a card of three subagents that all succeeded, the Usage panel with token and request totals, and the VCS graph showing a change with its two changed files](docs/assets/readme-panels.png)
+## Parallel agents, separate checkouts
 
-![The same thread in three themes: Light, the dark Ember theme and the animated Koi pond theme](docs/assets/readme-themes.png)
+1. **A workspace per thread.** In a Jujutsu repository each thread gets its own jj workspace; in a git-only repository,
+   its own git worktree. Parallel agents never edit the same checkout.
+2. **See where every thread sits.** The VCS graph draws the repository's changes in lanes, with each thread's
+   workspace and bookmark inline.
+3. **Land in batches.** An optional integration queue stacks queued workspaces, runs the project's checks once and
+   bisects a red batch. It is off until you turn it on.
 
-<img src="docs/assets/readme-phone.png" width="260" alt="The same thread on a 390 px phone screen: the agent's answer, the folded context and the composer">
+![The VCS graph: the thread's workspace commit selected on top of main with its three changed files, then main and a side bookmark in its own lane](docs/assets/readme-vcs-graph.png)
+
+## Everything is a plugin, and reloads live
+
+1. **One declaration, every channel.** A plugin declares an operation once and gets an agent tool, an MCP tool on the
+   built-in MCP server, a `mao` command with flags and completion, and a web palette action. `mao ops list` shows the
+   registry.
+2. **Hot reload without downtime.** Saving a server plugin builds the next generation, swaps it in, then drains the
+   old one. Work already running keeps the behavior it started with. Web plugins reload too, keeping UI state and
+   connections (partial: an edit is not re-tested yet).
+3. **Every version kept.** Each loaded plugin version is recorded by content hash. A version that throws during
+   probation is reverted on its own, and `plugins.revert` restores any earlier one, also after a restart.
+4. **UI slots.** Every region of the web shell is a named slot a plugin can fill, reorder or replace (partial: a
+   plugin cannot yet add a new region to the page frame, and the TUI's regions are not slots yet).
+5. **Turn anything off.** Disable any plugin, or any set of them, and NOTREcode still boots on every surface.
+
+## Discover plugins
+
+Discover is the in-app store: search, filters by area, a page per plugin with its features and screenshots, and a
+switch to turn it on. `mao plugins add` installs from a folder, git, a tarball, npm or a Claude Code plugin
+marketplace; `mao plugins publish` checks a plugin is ready to share on GitHub.
+
+Not built yet: adding your own registry sources next to the built-in catalog (decided, not started), and installs from
+remote marketplaces are not tested end to end.
+
+![Discover: plugin cards with screenshots and an Enable or Disable button, and a filter column by category, state and source](docs/assets/readme-discover.png)
+
+## A workbench, not a chat window
+
+1. **Dock layout.** Split, tab, float and maximize any panel; layouts and presets are saved per device. Every thread
+   tab is a live thread with its own run, timeline and composer.
+2. **Panels from plugins.** Workstreams (plans and asks as a list, a board and a phone feed), the Host panel (CPU,
+   memory and every process with the maocode owner that started it, for this machine and paired ones), Usage,
+   Traces, Files, Review, Terminal and more.
+3. **Themes.** Light, dark, high contrast and animated themes, which move only while your system allows motion.
+4. **WebMCP.** An agent drives an open page through the same typed commands a click sends (`mao page call`, the agent
+   tool or the MCP tool), and can ask the person to point at an element. A tab pairs after a person presses Pair
+   WebMCP; only the owner's own loopback tab pairs itself. Reading the page is off unless you turn it on.
+
+![The dock: a thread, and a column split into Workstreams above the VCS graph](docs/assets/readme-dock.png)
+
+<table>
+  <tr>
+    <td><img src="docs/assets/readme-workstreams.png" alt="The Workstreams board: items and asks in Queued, In progress and Built columns"></td>
+    <td><img src="docs/assets/readme-hosts.png" alt="The Host panel: CPU, memory, load, disk and network, usage by thread, and processes with their maocode owner"></td>
+  </tr>
+</table>
+
+![The new-thread page in three themes side by side: Light, Dark and the animated Snow Pines theme](docs/assets/readme-themes.png)
+
+## Usage and traces
+
+1. **What each thread costs.** Usage per thread, model, account, project and participant, charted over the last 24
+   hours, 7 days, 30 days or all time.
+2. **Traces.** One span per operation (opt-in), exported to any OpenTelemetry collector, and a run inspector that
+   shows the journal, the spans and the guard decisions that shaped a run.
+3. **Runs survive.** A run on a server keeps going when every browser disconnects, and a crash or restart resumes it
+   without repeating side effects that already happened.
+
+![The Usage panel: cost, token and request totals for 7 days against the previous 7, then daily cost per model](docs/assets/readme-usage.png)
+
+## Light, and runs where you are
+
+1. **Light.** One embedded SQLite database and no services to run. On an Apple M1 Pro the compiled binary starts in
+   about 36 ms, an idle session uses about 62 MB and `mao serve` idles at about 77 MB
+   ([budgets and measurements](plans/03-harness.md#performance-budgets)).
+2. **Laptop or VPS.** `mao serve install --now` installs a systemd user service on Linux or a launchd agent on macOS,
+   without root. A thread can move from a laptop to a VPS and keep its identity.
+3. **Phone.** Pair a phone by scanning a QR code; it connects through an end-to-end encrypted relay, so the server
+   needs no public address. The whole web UI works at 390 px.
+4. **Other machines.** Send an agent's turn to another Mac, a VPS or a Pi over SSH or Tailscale while the thread
+   stays home; fleet workers can be local, SSH, Docker or microVMs.
+5. **Cloudflare.** A proof profile deploys to Workers and Durable Objects and is read back by a periodic check
+   (partial: the hosted profile serves threads and messages; the full harness does not run there yet).
+
+<img src="docs/assets/readme-phone.png" width="260" alt="A thread on a 390 px phone screen: the agent's answer, the Land card and the composer">
+
+## Together
+
+1. **Shared threads.** Several people and agents work in the same thread live, with per-thread permissions for who may
+   read, queue, steer or approve, and presence showing who is watching.
+2. **Invites and join links.** Invite a guest to one thread, or share a join link for a team; the owner approves.
+3. **Every action is attributed.** Agents, subagents and automations keep the person who started them at the root of
+   every call.
+
+Partial: co-editing a shared draft converges in browser tests, but has no real phone keyboard test yet. Not built:
+merging edits made offline.
+
+## Not built yet
+
+1. **A local-first sync engine.** Live views (threads, runs, the inbox) are snapshot-then-delta streams that resume
+   after a dropped connection without duplicates, but the page keeps no local store: it needs the server to load.
+2. **Registry sources and a public plugin directory** (see [Discover plugins](#discover-plugins)).
+
+[VISION.md](VISION.md) lists every capability with its status.
 
 ## Learn more
 
