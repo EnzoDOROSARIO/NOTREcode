@@ -141,7 +141,7 @@ describe('mao doctor', () => {
           report.findings.map(finding => finding.check),
           // `queries` names which path served the last one-shot query, `tools` reads this machine's developer toolchain, `network` resolves one public name so an offline machine
           // says so, `aliases` compares the one-letter shortcuts plugins claim, `secrets` is what the secret-stores built-in appends, `inhibitor` what keep-awake appends: the store
-          // a new key would land in, and the OS sleep inhibitor it holds.
+          // a new key would land in, and the OS sleep inhibitor it holds; `cli-homes` is ai-accounts' check that no two accounts share one CLI home.
           [
             'home',
             'database',
@@ -160,6 +160,7 @@ describe('mao doctor', () => {
             'aliases',
             'secrets',
             'inhibitor',
+            'cli-homes',
           ],
         )
         // A fresh home has no last known good build; a generated command boots every capability, so ai-accounts runs
