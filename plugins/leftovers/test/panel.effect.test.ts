@@ -243,11 +243,23 @@ describe('the Leftovers panel', () => {
         .resolve(PreviewLeftovers, PanelMessage.Previewed({ receipt }))
         .expect(Locator.attr('data-receipt', 'remove'))
         .toExist()
-        // The blocked copy is named in the receipt, with the reason, not silently dropped.
+        // The blocked copy is named in the receipt, with the work it holds and the reason, not silently dropped.
         .expect(Locator.attr('data-receipt-group', holdingWork.title))
-        .toHaveText(/agent-x 2 commits It holds 2 commit\(s\) nothing durable keeps/u)
+        .toExist()
+        .expect(Locator.attr('data-receipt-holds', ''))
+        .toHaveText('2 commits')
+        .expect(Locator.text('It holds 2 commit(s) nothing durable keeps: land or abandon them first.'))
+        .toExist()
         .expect(Locator.attr('data-receipt-run', 'remove'))
         .toHaveText('Remove 1 copy')
+        // The sheet holds the scroll while the decision is open: the pane behind it stops scrolling, and the sheet
+        // keeps its own (`data-scroll-lock` is the dock body's hook, `overscroll-behavior` the sheet's own).
+        .expect(Locator.attr('data-scroll-lock', ''))
+        .toExist()
+      s.click(Locator.attr('data-receipt-cancel', ''))
+        .expect(Locator.attr('data-receipt', 'remove'))
+        .toBeAbsent()
+      s.expect(Locator.attr('data-scroll-lock')).toBeAbsent()
     }),
   )
 

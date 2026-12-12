@@ -278,6 +278,10 @@ same read retried from the palette shows the same sentence, so the surface is ne
 7. **Settings is the regression control, not a target.** Its grouped, filterable rows keep their geometry, categories
    and control order; a change here that moves a Settings row is a bug in the change, not a restyle. The same holds for
    the documented variants of the primitives: extend the gallery row, never restyle one view in place.
+8. **A sheet holds the scroll.** A view's own sheet (a confirm card, a filters sheet) scrolls inside itself, caps its
+   height in viewport units (`min(90dvh, …)`: a percentage measures the page it sits in — as tall as the list — and caps
+   nothing) and sets `overscroll-behavior: contain`; while it decides something it marks itself `data-scroll-lock`, which
+   stops the pane behind it (`packages/docklayout`, dock body and phone body) from scrolling at all.
 
 Sample: on a 1280 px viewport, a 360 px thread-list pane would take the desktop inset and 14 px rows under a viewport
 rule, truncating each status word to a dot and letting the row menu overlap the title; measuring the pane, it takes the

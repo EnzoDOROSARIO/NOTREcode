@@ -546,6 +546,10 @@ const styles = {
   }),
   barText: css.class({ margin: 0, fontSize: 'sm', fontVariantNumeric: 'tabular-nums', color: 'fg' }),
   spacer: css.class({ marginInlineStart: 'auto' }),
+  // The sheet hangs at the bottom of the page it decides about, in the pane's own scroll. It scrolls itself: a cap in
+  // viewport units (a percentage resolves against the page, which is as tall as the list, so it capped nothing) and
+  // `contain`, so the wheel and the keys that reach the sheet's end never move the list behind it. `data-scroll-lock`
+  // on the sheet is what stops that pane from scrolling at all while the decision is open (the dock body's hook).
   receipt: css.class({
     position: 'sticky',
     bottom: 0,
@@ -553,8 +557,9 @@ const styles = {
     display: 'flex',
     flexDirection: 'column',
     gap: 1.5,
-    maxHeight: '60%',
+    maxHeight: 'min(60%, calc(100dvh - 120px))',
     overflowY: 'auto',
+    overscrollBehavior: 'contain',
     padding: 2,
     borderWidth: '1px',
     borderStyle: 'solid',
@@ -562,7 +567,7 @@ const styles = {
     borderRadius: 'lg',
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
-    phone: { maxHeight: '80%', padding: 1.5 },
+    phone: { maxHeight: 'min(80%, calc(100dvh - 96px))', padding: 1.5 },
   }),
   receiptHead: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }),
   receiptTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
@@ -1091,6 +1096,7 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
   }[receipt.action]
   return h.div
     .attr('data-receipt', receipt.action)
+    .attr('data-scroll-lock', '')
     .attr('role', 'region')
     .attr('aria-label', `${verb} receipt`)
     .class(styles.receipt)

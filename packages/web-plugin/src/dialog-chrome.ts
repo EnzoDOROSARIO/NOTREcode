@@ -34,6 +34,8 @@ export const dialogClasses = {
     maxWidth: '480px',
     maxHeight: 'min(90dvh, 720px)',
     overflowY: 'auto',
+    // Its own scroll stays its own: the wheel and the keys at the card's end must not move the page behind it.
+    overscrollBehavior: 'contain',
     padding: 2.5,
     borderWidth: '1px',
     borderStyle: 'solid',
