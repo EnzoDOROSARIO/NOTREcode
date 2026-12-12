@@ -57,9 +57,17 @@ export const QueueEvents = UiSchema.TaggedEnum({
 /** A queued message's pictures in the order its words name them, `first` leading. */
 const imagesOf = (queued: QueuedMessage, first: string | null) => {
   const images = queued.attachments.flatMap(part =>
-    part._tag === 'AttachmentRef' && part.mediaType.startsWith('image/') ? [{ uri: part.uri, name: part.name ?? part.imageRef ?? part.uri, imageRef: part.imageRef }] : [],
+    part._tag === 'AttachmentRef' && part.mediaType.startsWith('image/')
+      ? [{ uri: part.uri, name: part.name ?? part.imageRef ?? part.uri, imageRef: part.imageRef }]
+      : [],
   )
-  const at = first === null ? 0 : Math.max(0, images.findIndex(image => image.imageRef === first))
+  const at =
+    first === null
+      ? 0
+      : Math.max(
+          0,
+          images.findIndex(image => image.imageRef === first),
+        )
   return [...images.slice(at), ...images.slice(0, at)].map(image => ({ uri: image.uri, name: image.name }))
 }
 
@@ -418,7 +426,10 @@ export const Queue = QueueDef.make({
             .attr('data-tip', 'Drag to reorder')
             .attr('aria-hidden', 'true')
             .children(h.span.class(gripGlyph)),
-          h.span.class(classes(styles.text, stackText)).attrs(stackReadable(queued.text)).children(...wordsOf(queued)),
+          h.span
+            .class(classes(styles.text, stackText))
+            .attrs(stackReadable(queued.text))
+            .children(...wordsOf(queued)),
           carries === ''
             ? null
             : imagesOf(queued, null).length === 0

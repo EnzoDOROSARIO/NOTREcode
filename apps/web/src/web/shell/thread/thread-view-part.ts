@@ -2065,7 +2065,12 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       const first = message.images[0]
       if (first === undefined) return only(model)
       const uris = message.images.map(image => image.uri).filter(uri => !(uri in model.thumbs))
-      const opened = withFull({ ...model, queuedImages: message.images, gallery: first.uri, thumbs: { ...model.thumbs, ...Object.fromEntries(uris.map(uri => [uri, ''])) } })
+      const opened = withFull({
+        ...model,
+        queuedImages: message.images,
+        gallery: first.uri,
+        thumbs: { ...model.thumbs, ...Object.fromEntries(uris.map(uri => [uri, ''])) },
+      })
       return { model: opened.model, commands: [...uris.map(uri => LoadThumb.make({ uri, threadId: model.threadId })), ...opened.commands] }
     }
     case 'OpenedImage': {

@@ -1393,7 +1393,9 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                       onEmit: event =>
                                         inputs.wrap(
                                           event._tag === 'OpenImages'
-                                            ? ThreadPanelMessage.GotThreadViewMessage({ message: ThreadViewMessage.OpenedQueuedImages({ images: event.images }) })
+                                            ? ThreadPanelMessage.GotThreadViewMessage({
+                                                message: ThreadViewMessage.OpenedQueuedImages({ images: event.images }),
+                                              })
                                             : ThreadPanelMessage.ChangedQueue({ id: event.id, change: event.change }),
                                         ),
                                     }),

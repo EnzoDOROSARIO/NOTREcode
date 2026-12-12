@@ -152,7 +152,13 @@ describe('the queue in the composer stack', () => {
   it.effect('a row draws each @ImageN it carries as the composer does, and its pictures open in the gallery', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(Queue, { threadId: 't1', version: 'v1', busy: true, stopped: false })
-      const picture = (n: number) => ({ _tag: 'AttachmentRef' as const, uri: `artifact:${n}`, mediaType: 'image/png', name: `shot-${n}.png`, imageRef: `@Image${n}` })
+      const picture = (n: number) => ({
+        _tag: 'AttachmentRef' as const,
+        uri: `artifact:${n}`,
+        mediaType: 'image/png',
+        name: `shot-${n}.png`,
+        imageRef: `@Image${n}`,
+      })
       const carrying = { ...queued('q1', 'compare @Image1 with @Image2 and @Image9'), attachments: [picture(1), picture(2)] }
       s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [carrying] })).expectMount(DragQueued({}))
       s.expect(Locator.inside(row('q1'), Locator.attr('data-image-reference'))).toHaveCount(2)
