@@ -1100,7 +1100,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         whenLoaded(exposeTools({ name: 'ai-accounts', entries: [...accountModelsExposures, importFromExposure] })),
         ...(dshCredentials === undefined ? [] : registerSecretBackend(dshCredentialsBackend({ ...dshCredentials, fs }))),
         subscriptionRoute({ agents, list: accounts.list({ host: localHost }), status: accounts.status }),
-        adoptRuntimes(agents),
+        ...adoptRuntimes(agents),
         ...accountQuotaSource.map(whenLoaded),
       ]
     }),

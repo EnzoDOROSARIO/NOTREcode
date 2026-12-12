@@ -444,7 +444,7 @@ $ MAOCODE_HOME=<scratch> MAOCODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> MAOCODE
 
 $ MAOCODE_HOME=<scratch> mao accounts add --kind api --provider opencode-go --secret secret:OPENCODE_GO_KEY --id alex
 added alex	api	local
-next: mao accounts login alex
+next: mao accounts status alex
 
 $ MAOCODE_HOME=<scratch> mao accounts list
 ACCOUNT  KIND  HOST   ON  AUTH       LEFT

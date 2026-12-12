@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
-import { adoptTurnsRuntimesOn } from '../src/adopt-runtimes.ts'
-import { type Account, accountsAdopt } from '../src/contracts.ts'
+import { adoptRuntimes } from '../src/adopt-runtimes.ts'
+import { type Account, type AccountKind, accountsAdd, accountsAdopt, accountsStatus } from '../src/contracts.ts'
 
 const agentsGet = defineOperation({
   id: 'agents.get',
@@ -58,7 +58,7 @@ const kernelWith = (options: { readonly accounts: ReadonlyArray<Account>; readon
               return { id: input.id }
             }),
         }),
-        adoptTurnsRuntimesOn({ 'claude-code': 'claude', codex: 'codex' }),
+        ...adoptRuntimes({ 'claude-code': 'claude', codex: 'codex' }),
       ]),
     }),
   ])
@@ -82,6 +82,76 @@ describe('adopting a login turns its runtime on (daily-drive P3)', () => {
       const loaded = yield* kernelWith({ accounts: [adopted('codex-default', 'codex')], loaded: ['codex'], enabled })
       assert.isFalse((yield* loaded.invoke(accountsAdopt, {})).runtimesEnabled)
       assert.deepStrictEqual(enabled, [])
+    }),
+  )
+})
+
+/** An add that stores what it is given, a status that answers `signedIn`, and the same agents and plugins.enable as above. */
+const addKernel = (options: { readonly signedIn: boolean; readonly loaded: Array<string>; readonly enabled: Array<string>; readonly probed: Array<string> }) =>
+  makeKernel([
+    definePlugin({
+      id: 'harness',
+      version: '1.0.0',
+      operations: [accountsAdd, accountsStatus, agentsGet, pluginsEnable],
+      setup: Effect.succeed([
+        contribute(accountsAdd).impl({
+          name: 'store',
+          run: input => Effect.succeed({ ...adopted(input.id ?? 'claude-1', 'claude'), kind: input.kind, profileDir: input.profileDir ?? '/profiles/fresh' }),
+        }),
+        contribute(accountsStatus).impl({
+          name: 'cli',
+          run: input =>
+            Effect.sync(() => {
+              options.probed.push(input.account)
+              return {
+                account: input.account,
+                state: options.signedIn ? ('authenticated' as const) : ('unauthenticated' as const),
+                method: null,
+                detail: '',
+                checkedAt: 0,
+              }
+            }),
+        }),
+        contribute(agentsGet).impl({
+          name: 'runtimes',
+          run: input => (options.loaded.includes(input.id) ? Effect.succeed({ id: input.id }) : Effect.fail({ _tag: 'AgentNotFound' as const })),
+        }),
+        contribute(pluginsEnable).impl({
+          name: 'manager',
+          run: input =>
+            Effect.sync(() => {
+              options.enabled.push(input.id)
+              options.loaded.push('claude-code', 'codex')
+              return { id: input.id }
+            }),
+        }),
+        ...adoptRuntimes({ 'claude-code': 'claude', codex: 'codex' }),
+      ]),
+    }),
+  ])
+
+describe('adding a CLI account turns its runtime on and names the next step from its status (QA 2026-12-12 #1)', () => {
+  it.effect('a signed-in profile added by hand turns agent-runtimes on and points at the models, not at a login', () =>
+    Effect.gen(function* () {
+      const enabled: Array<string> = []
+      const kernel = yield* addKernel({ signedIn: true, loaded: [], enabled, probed: [] })
+      const added = yield* kernel.invoke(accountsAdd, { id: 'claude-r', kind: 'claude', profileDir: '/home/me/.claude' })
+      assert.deepStrictEqual(enabled, ['agent-runtimes'])
+      assert.isTrue(added.runtimesEnabled)
+      assert.strictEqual(added.next, 'mao models list')
+    }),
+  )
+
+  it.effect('a fresh profile is not probed and asks for a login; a loaded runtime is left alone', () =>
+    Effect.gen(function* () {
+      const enabled: Array<string> = []
+      const probed: Array<string> = []
+      const kernel = yield* addKernel({ signedIn: true, loaded: ['codex'], enabled, probed })
+      const kind: AccountKind = 'codex'
+      const added = yield* kernel.invoke(accountsAdd, { id: 'codex-2', kind })
+      assert.deepStrictEqual([enabled, probed], [[], []])
+      assert.isFalse(added.runtimesEnabled)
+      assert.strictEqual(added.next, 'mao accounts login codex-2')
     }),
   )
 })

@@ -196,13 +196,21 @@ export const AccountsAddInput = Schema.Struct({
 })
 export type AccountsAddInput = typeof AccountsAddInput.Type
 
+/** The added account, whether adding it turned the agent-runtimes plugin on, and the one command to run next. */
+export const AddedAccount = Schema.Struct({
+  ...Account.fields,
+  runtimesEnabled: Schema.optionalKey(Schema.Boolean),
+  /** From the account's live sign-in status: `mao accounts login <id>` while signed out, `mao models list` once it answers. */
+  next: Schema.optionalKey(Schema.String),
+})
+
 export const accountsAdd = defineOperation({
   id: 'accounts.add',
   kind: 'mutation',
   description:
-    'Adds an AI account. Subscription kinds get an isolated CLI profile directory (mode 0700); API keys store only a secret:ALIAS reference. Does not sign in: call accounts.login next. Runs only when the user asked.',
+    "Adds an AI account. Subscription kinds get an isolated CLI profile directory (mode 0700), or adopt an existing one (`profileDir`); API keys store only a secret:ALIAS reference. Turns the agent-runtimes plugin on when the account's agent is not loaded (`runtimesEnabled`). Does not sign in: `next` names accounts.login while the profile is signed out. Runs only when the user asked.",
   input: AccountsAddInput,
-  output: Account,
+  output: AddedAccount,
   error: AccountsError,
   idempotencyKey: input => input.idempotencyKey,
 })

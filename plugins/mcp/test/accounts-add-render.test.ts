@@ -5,13 +5,13 @@ import { harnessExposures } from '../src/harness-exposures.ts'
 /**
  * `mao accounts add` answers with the account it stored, and it did print that object as JSON. The exposure's `render`
  * is what the generated command, the TUI and the web palette all show instead: one line naming the account, then the
- * login step, because `accounts.add` never signs in (`accounts.login` does).
+ * step its live status calls for (`next`): the login while the profile is signed out, the models once it answers.
  */
 
 /** One entry from the harness exposures, as the generated command reads it. */
 const entry = harnessExposures.find(exposure => exposure._tag === 'Tool' && exposure.operation === 'accounts.add')
 
-/** A `vibe` account on the worker `emi`, shaped as `accounts.add` answers (its output schema is `Account`). */
+/** A `vibe` account on the worker `emi`, shaped as `accounts.add` answers (`AddedAccount`). */
 const account = {
   id: 'vibe-1',
   kind: 'vibe',
@@ -27,15 +27,22 @@ const account = {
   createdAt: 1_764_547_200_000,
 }
 
+/** What `accounts.add` answers: the account, whether it turned the runtimes on, and the next step. */
+type Added = typeof account & { readonly runtimesEnabled: boolean; readonly next: string }
+
 /** The lines a spec renders, stdout and `! ` status kept apart as a terminal shows them. */
-const linesOf = (spec: RenderSpec) => (renderOutput({ spec, output: account })?.lines ?? []).map(line => `${line.status ? '! ' : ''}${line.text}`)
+const linesOf = (spec: RenderSpec, output: Added) => (renderOutput({ spec, output })?.lines ?? []).map(line => `${line.status ? '! ' : ''}${line.text}`)
 
 describe('accounts.add tells a person what it added and what to run next', () => {
-  it('the exposure renders the account and the login step, not the Account object', () => {
+  it('the exposure renders the account and its next step, not the Account object', () => {
     assert.isDefined(entry, 'harnessExposures must classify accounts.add')
     if (entry?._tag !== 'Tool') return
     assert.isDefined(entry.render, 'accounts.add declares a render; without it the command prints the Account as JSON')
     if (entry.render === undefined) return
-    assert.deepStrictEqual(linesOf(entry.render), ['added vibe-1\tvibe\temi', 'next: mao accounts login vibe-1'])
+    const signedOut = { ...account, runtimesEnabled: false, next: 'mao accounts login vibe-1' }
+    assert.deepStrictEqual(linesOf(entry.render, signedOut), ['added vibe-1\tvibe\temi', 'next: mao accounts login vibe-1'])
+    // QA 2026-12-12 #1: a signed-in profile added by hand turned its runtime on and was still told to log in.
+    const signedIn = { ...account, runtimesEnabled: true, next: 'mao models list' }
+    assert.deepStrictEqual(linesOf(entry.render, signedIn), ['added vibe-1\tvibe\temi', 'agent runtimes turned on', 'next: mao models list'])
   })
 })

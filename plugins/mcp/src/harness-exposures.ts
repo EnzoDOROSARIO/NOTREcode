@@ -1184,8 +1184,11 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'accounts.add',
-    // It stores an account and never signs in, so the human answer is the row it added and the command that logs it in.
-    render: { _tag: 'Text', lines: ['added {id}\t{kind}\t{host}', 'next: mao accounts login {id}'] },
+    // It stores an account and never signs in, so the human answer is the row it added and the next command its live status calls for.
+    render: {
+      _tag: 'Text',
+      lines: ['added {id}\t{kind}\t{host}', '{runtimesEnabled|yes:agent runtimes turned on}', '[[next: {next}]]'],
+    },
   },
   { _tag: 'Tool', operation: 'accounts.login' },
   { _tag: 'Tool', operation: 'accounts.status' },
