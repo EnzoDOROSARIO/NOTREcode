@@ -19,7 +19,7 @@ node poc/claude-live-capture/capture.mjs --sanitize <raw.ndjson> <fixture.ndjson
 
 Scenarios: `two-turns`, `priority-{next,later,now}-during-running-tool`, `priority-{next,later,now}-during-final-request`,
 `priority-now-during-sleep`, `interrupt-held-permission`, `interrupt-running-tool`, `interrupt-with-queued-later`,
-`resume-same-uuid`, `background-agent-late`, `background-agent-stdin-closed`, `real-background-agent`.
+`resume-same-uuid`, `background-agent-late`, `background-agent-stdin-closed`, `nested-agent`, `real-background-agent`.
 
 ## What it proved (2026-12-11)
 
@@ -50,6 +50,13 @@ is one patch line older.
    tee in front of the binary. Three turns ran on one process; `mao threads steer` during a real `sleep 20` Bash call
    went out as `priority: "next"` and the turn's one result listed both uuids; the idle keeper closed its stdin after
    `claudeIdleMs` (30 s) and the CLI exited 0.
+
+10. `nested-agent` (2026-12-12, loopback, `2.1.314` on the Apple M4, `--forward-subagent-text`,
+    `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=2`): the outer subagent's inner `Agent` call is a line keyed by the outer call;
+    the inner subagent's kickoff prompt, steps and answer are lines keyed by the inner call. `task_started` carries
+    `spawn_depth` (1, 2) and, for the inner one, `parent_task_id` = the outer task. The top-level `Agent` call, asked
+    without `run_in_background`, still started backgrounded (`is_backgrounded: true`, an "Async agent launched" result
+    and a wake turn); the inner one ran in the foreground. The outer subagent's own kickoff prompt is not forwarded.
 
 ## Limitations
 

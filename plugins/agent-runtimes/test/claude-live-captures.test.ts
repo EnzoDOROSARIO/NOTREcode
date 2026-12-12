@@ -31,6 +31,15 @@ const ControlResponse = Schema.Struct({
   type: Schema.Literal('control_response'),
   response: Schema.Struct({ request_id: Schema.String, response: Schema.Struct({ still_queued: Schema.optionalKey(Schema.Array(Schema.String)) }) }),
 })
+const TaskStarted = Schema.Struct({
+  type: Schema.Literal('system'),
+  subtype: Schema.Literal('task_started'),
+  task_id: Schema.String,
+  tool_use_id: Schema.String,
+  spawn_depth: Schema.Number,
+  parent_task_id: Schema.optionalKey(Schema.String),
+})
+const Keyed = Schema.Struct({ type: Schema.String, parent_tool_use_id: Schema.NullOr(Schema.String) })
 const ControlCancel = Schema.Struct({ type: Schema.Literal('control_cancel_request'), request_id: Schema.String })
 const Exit = Schema.Struct({ code: Schema.NullOr(Schema.Number) })
 
@@ -56,6 +65,8 @@ const notifications = pick(Schema.decodeUnknownOption(TaskNotification), 'stdout
 const controlResponses = pick(Schema.decodeUnknownOption(ControlResponse), 'stdout')
 const cancels = pick(Schema.decodeUnknownOption(ControlCancel), 'stdout')
 const exits = pick(Schema.decodeUnknownOption(Exit), 'exit')
+const tasksStarted = pick(Schema.decodeUnknownOption(TaskStarted), 'stdout')
+const keyed = pick(Schema.decodeUnknownOption(Keyed), 'stdout')
 
 const read = (name: string) =>
   Effect.gen(function* () {
@@ -241,7 +252,7 @@ describe('recorded claude live sessions', () => {
       }),
     )
 
-    for (const name of ['background-agent-late', 'real-background-agent'])
+    for (const name of ['background-agent-late', 'real-background-agent', 'nested-agent'])
       it.effect(`${name}: a background agent finishing after the turn's result wakes a turn whose result names no message`, () =>
         Effect.gen(function* () {
           const entries = yield* read(name)
@@ -256,6 +267,26 @@ describe('recorded claude live sessions', () => {
           assert.isBelow(late?.at ?? Number.POSITIVE_INFINITY, wake?.at ?? 0)
         }),
       )
+
+    it.effect('nested-agent: with --forward-subagent-text, a subagent’s own subagent streams under the inner Agent call', () =>
+      Effect.gen(function* () {
+        const entries = yield* read('nested-agent')
+        assert.isTrue(
+          entries.some(entry => entry.dir === 'spawn' && JSON.stringify(entry.data).includes('--forward-subagent-text')),
+          'recorded with the flag that forwards depth 2',
+        )
+        const [outer, inner] = tasksStarted(entries).map(each => each.value)
+        assert.deepInclude(outer ?? {}, { spawn_depth: 1 })
+        assert.deepInclude(inner ?? {}, { spawn_depth: 2, parent_task_id: outer?.task_id })
+        const underInner = keyed(entries).filter(each => each.value.parent_tool_use_id === inner?.tool_use_id)
+        assert.deepStrictEqual([...new Set(underInner.map(each => each.value.type))].sort(), ['assistant', 'user'])
+        // The inner Agent call itself is one of the outer subagent's lines, keyed by the outer call.
+        const innerCall = keyed(entries).find(
+          each => each.value.type === 'assistant' && JSON.stringify(entries[each.at]?.data).includes(`"id":"${inner?.tool_use_id}"`),
+        )
+        assert.strictEqual(innerCall?.value.parent_tool_use_id, outer?.tool_use_id)
+      }),
+    )
 
     it.effect("real-background-agent: the subagent's start, steps and answer read apart from the agent's, under its Agent call", () =>
       Effect.gen(function* () {

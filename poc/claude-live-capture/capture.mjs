@@ -139,6 +139,16 @@ const script = body => {
   const all = (body.messages ?? []).map(message => textOf(message.content)).join('\n')
   const isSub = /SUBAGENT-TASK/.test(textOf(body.messages?.[0]?.content))
   if (isSub) return { gate: 'sub', blocks: [text('subagent finished its task')] }
+  // nested-agent: the main turn starts `outer`, whose subagent starts `inner`, whose subagent runs `echo inner`.
+  const first = textOf(body.messages?.[0]?.content)
+  if (/INNER-TASK/.test(first))
+    return hasToolResult(user) ? { blocks: [text('inner')] } : { blocks: [tool('Bash', { command: 'echo inner', description: 'say inner' })] }
+  if (/OUTER-TASK/.test(first))
+    return hasToolResult(user)
+      ? { blocks: [text('outer heard: inner')] }
+      : { blocks: [tool('Agent', { description: 'inner', prompt: 'INNER-TASK: run `echo inner`', subagent_type: 'general-purpose' })] }
+  if (/NESTED-AGENT/.test(first) && !body.messages.some(message => message.role === 'assistant'))
+    return { blocks: [tool('Agent', { description: 'outer', prompt: 'OUTER-TASK: start one agent', subagent_type: 'general-purpose' })] }
   if (hasToolResult(user)) {
     const steers = [...said.matchAll(/STEER-[A-Z]+/g)].map(match => match[0])
     return { gate: 'after-tool', blocks: [text(`tool done${steers.length ? `; I also read ${steers.join(', ')}` : ''}`)] }
@@ -547,6 +557,16 @@ const scenarios = {
     await soft(waitFor(exited(me.pid), 660_000, 'exit while held'))
     release('sub')
     await soft(waitFor(exited(me.pid), 30_000, 'exit'))
+  },
+  // A subagent that starts its own subagent (depth 2), forwarded on stdout keyed by the inner Agent call.
+  'nested-agent': async () => {
+    process.env.CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH = '2'
+    const me = await start(['--permission-mode', 'bypassPermissions', '--forward-subagent-text'])
+    send('NESTED-AGENT start the outer agent')
+    await waitFor(resultAfter(0), 120_000, 'launching turn result')
+    await soft(waitFor(resultAfter(1), 120_000, 'wake result'))
+    me.stdin.end()
+    await soft(waitFor(exited(me.pid), 15_000, 'exit'))
   },
   // Real subscription (with --real): a background Agent through the real model, late notification on a live process.
   'real-background-agent': async () => {

@@ -4,7 +4,7 @@ VISION 33 (◐). Claude Code subagents already show live steps under their turn 
 `8617392a`, `e50d2e52`). Still missing: Codex and OpenCode subagents, nested subagents (a subagent's own subagents) and
 a web proof driven by a recorded Claude Code turn. Planned 2026-12-12 on `main@origin` `ca414a3b`, read-only.
 
-**Resume here:** nothing built. Record R1 first (no tokens), then S1, then S2–S5 in parallel.
+**Resume here:** R1 recorded (`fixtures/claude-live/nested-agent.ndjson`, 2026-12-12; also shows `task_started.spawn_depth`/`parent_task_id` and a top-level `Agent` started backgrounded unasked). Next S1, then S2–S5 in parallel.
 
 ## 1. What each CLI exposes (measured)
 
@@ -76,7 +76,7 @@ Code folds a nested agent inside its parent's transcript the same way.
 
 | # | What | How | Cost |
 | --- | --- | --- | --- |
-| R1 | Claude loopback, nested | new scenario `nested-agent` in `poc/claude-live-capture/capture.mjs`: the scripted API answers the main turn with an `Agent` call, the subagent's request with an inner `Agent` call, the inner one with `echo inner`; run with `--forward-subagent-text` and `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=2`; scratch `CLAUDE_CONFIG_DIR` and fake key (README "Use") | none |
+| R1 ✓ | Claude loopback, nested | new scenario `nested-agent` in `poc/claude-live-capture/capture.mjs`: the scripted API answers the main turn with an `Agent` call, the subagent's request with an inner `Agent` call, the inner one with `echo inner`; run with `--forward-subagent-text` and `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=2`; scratch `CLAUDE_CONFIG_DIR` and fake key (README "Use") | none |
 | R2 | Claude real turn, nested | `CLAUDE_CONFIG_DIR=<profile> node poc/claude-live-capture/capture.mjs real-nested-agent <out> --real` (`--model haiku`, `bypassPermissions`, cwd a `mktemp -d`, the two env/flags above); prompt: "Use the Agent tool once (description outer, model haiku); tell it to use the Agent tool once (description inner) to run `echo inner`; answer with inner's output only." Sanitize with `--sanitize` into `fixtures/claude-live/real-nested-agent.ndjson` | a few haiku calls |
 | R3 | Codex app-server spawn | a 40-line recorder beside `fixtures/codex-app-server/` (tee of stdin/stdout around `codex app-server`), scratch cwd, `-c model_reasoning_effort=low`, prompt "spawn one agent that runs `echo child`, wait for it, answer with its output"; fixture `fixtures/codex-app-server/real-spawn.ndjson`. Settles ⚠ 2 (child items on our connection) | one small turn |
 | R4 | OpenCode subagent | `opencode run --format json` in a scratch cwd with a free model, prompt "start one subagent (description child) that answers 'child'; reply with its answer"; fixture `fixtures/opencode/real-subagent.ndjson` | free tier |
