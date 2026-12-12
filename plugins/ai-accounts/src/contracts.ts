@@ -469,6 +469,31 @@ export const accountsAdopt = defineOperation({
   error: AccountsError,
 })
 
+/** Ids that share one CLI home on one host: `kept` is the oldest, `folded` the ids that become its aliases. */
+export const SharedHome = Schema.Struct({
+  host: Schema.String,
+  profileDir: Schema.String,
+  kept: AccountId,
+  folded: Schema.Array(AccountId),
+})
+
+export const accountsMergeHomes = defineOperation({
+  id: 'accounts.mergeHomes',
+  kind: 'mutation',
+  description:
+    "Folds the account ids that share one CLI home into one account, since a CLI home is one login. Lists the ids sharing a home (from before accounts.add refused a second id on a home). Without `apply: true` it changes nothing. With it, each group keeps its oldest id, which takes the others' thread pins, usage and every stored reference (runs, threads, config files); a folded id stays an alias of the kept one. Runs only when the user asked.",
+  input: Schema.Struct({
+    apply: Schema.optionalKey(Schema.Literal(true)).annotate({ description: 'Fold each group into its oldest id; without it, only the preview.' }),
+  }),
+  output: Schema.Struct({
+    applied: Schema.Boolean,
+    groups: Schema.Array(SharedHome),
+    /** Config and profile files the fold rewrote. */
+    files: Schema.Int,
+  }),
+  error: AccountsError,
+})
+
 /** One account a user profile declares, by reference only: an official CLI login, or a `secret:ALIAS` API key. */
 export const DeclaredAccount = Schema.Struct({
   /** `claude`, `codex`, `opencode`, `copilot` (an official CLI) or `api` (an API key). */
@@ -573,6 +598,7 @@ export const accountsOperations = [
   accountsDeclare,
   accountsDetect,
   accountsAdopt,
+  accountsMergeHomes,
   accountsAdd,
   accountsLogin,
   accountsStatus,

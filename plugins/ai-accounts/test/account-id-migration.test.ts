@@ -91,7 +91,7 @@ describe('the account id migration', () => {
             yield* sql`INSERT INTO ai_accounts_model_settings (account_id, settings) VALUES (${`claude_work_${hexV}`}, '{}')`
             for (const statement of OTHER_TABLES) yield* sql.unsafe(statement)
 
-            const applied = yield* migrate({ plugin: 'ai-accounts', migrations })
+            const applied = yield* migrate({ plugin: 'ai-accounts', migrations: migrations.slice(0, 4) })
             assert.deepStrictEqual(applied, ['010-ai-accounts-slugs'], 'only the slug migration is pending')
             assert.deepStrictEqual(yield* ids(sql), [
               'claude-a',

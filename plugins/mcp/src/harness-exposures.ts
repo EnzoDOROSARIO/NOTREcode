@@ -1234,6 +1234,19 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
+  // One CLI home is one account: the ids that share one, previewed, then folded on --yes (the `apply` opt-in).
+  {
+    _tag: 'Tool',
+    operation: 'accounts.mergeHomes',
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: 'groups', lines: ['{profileDir}\tkeeps {kept}\tfolds {folded|join}'], empty: 'every CLI home is one account' },
+        '[[folded into the kept ids; {files} config file(s) rewritten{applied|yes:x|guard}{groups|guard}]]',
+        '[[next: mao accounts merge-homes --yes{applied|no:x|guard}{groups|guard}]]',
+      ],
+    },
+  },
   // Renaming an account and its extra-usage switch: the AI accounts panel's write, on every channel (golden rule 3).
   {
     _tag: 'Tool',

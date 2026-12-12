@@ -129,6 +129,12 @@ export const migrations: ReadonlyArray<Migration> = [
       for (const rename of renames) yield* renameAccount({ sql, from: rename.from, to: rename.to, usage, receipts })
     }),
   },
+  {
+    // A CLI home is one account: an id folded into the account that holds its home (`accounts.mergeHomes`) keeps
+    // answering as that account. The `ai_accounts` prefix keeps the id sweep from rewriting the alias itself.
+    id: '011-ai-accounts-aliases',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`CREATE TABLE ai_accounts_aliases (alias TEXT PRIMARY KEY, account_id TEXT NOT NULL)`),
+  },
 ]
 
 /** One account's own model settings as stored; `inherit` pauses the rest without dropping it. */
@@ -265,7 +271,9 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     )
 
   const get = (id: string) =>
-    rows(sql`SELECT * FROM ai_accounts WHERE id = ${id}`).pipe(
+    rows(
+      sql`SELECT * FROM ai_accounts WHERE id = ${id} OR id = (SELECT account_id FROM ai_accounts_aliases WHERE alias = ${id}) ORDER BY id = ${id} DESC LIMIT 1`,
+    ).pipe(
       Effect.map(found => Option.fromNullishOr(found[0])),
       Effect.mapError(storeFailure('read the account')),
     )
@@ -328,8 +336,39 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       sql`DELETE FROM ai_accounts_model_settings WHERE account_id = ${id}`,
       sql`DELETE FROM ai_accounts_sticky WHERE account_id = ${id}`,
       sql`DELETE FROM ai_accounts_state WHERE account_id = ${id}`,
+      sql`DELETE FROM ai_accounts_aliases WHERE account_id = ${id}`,
       sql`DELETE FROM ai_accounts WHERE id = ${id}`,
     ]).pipe(sql.withTransaction, Effect.asVoid, Effect.mapError(storeFailure('remove the account')), announce(id, 'removed'))
+
+  /**
+   * Folds the account `from` into `into`, which holds the same CLI home: its thread pins, usage and provisioning
+   * receipts move, its model settings move only when `into` has none, and `from` becomes an alias of `into`. The id
+   * sweep (`rewriteAccountIdReferences`) then follows the `ai_account_ids` row recorded here into every other table and
+   * the config files. Answers what moved, for the log.
+   */
+  const fold = (input: { readonly from: string; readonly into: string }) =>
+    Effect.gen(function* () {
+      const { from, into } = input
+      const count = (query: Effect.Effect<ReadonlyArray<{ readonly moved: number }>, unknown>) => Effect.map(query, found => found[0]?.moved ?? 0)
+      const pins = yield* count(sql<{ readonly moved: number }>`SELECT COUNT(*) AS moved FROM ai_accounts_sticky WHERE account_id = ${from}`)
+      yield* sql`UPDATE ai_accounts_sticky SET account_id = ${into} WHERE account_id = ${from}`
+      yield* sql`UPDATE OR IGNORE ai_accounts_model_settings SET account_id = ${into} WHERE account_id = ${from}`
+      yield* sql`DELETE FROM ai_accounts_model_settings WHERE account_id = ${from}`
+      const usage = (yield* hasTable(sql, 'usage_entries'))
+        ? yield* count(sql<{ readonly moved: number }>`SELECT COUNT(*) AS moved FROM usage_entries WHERE account = ${from}`)
+        : 0
+      if (usage > 0) yield* sql`UPDATE usage_entries SET account = ${into} WHERE account = ${from}`
+      if (yield* hasTable(sql, 'ai_provision_receipts')) yield* sql`UPDATE ai_provision_receipts SET account = ${into} WHERE account = ${from}`
+      // An account in use keeps being used: the kept id is enabled when either was.
+      yield* sql`UPDATE ai_accounts SET enabled = MAX(enabled, (SELECT enabled FROM ai_accounts WHERE id = ${from})) WHERE id = ${into}`
+      yield* sql`DELETE FROM ai_accounts_state WHERE account_id = ${from}`
+      yield* sql`DELETE FROM ai_accounts WHERE id = ${from}`
+      yield* sql`UPDATE ai_accounts_aliases SET account_id = ${into} WHERE account_id = ${from}`
+      yield* sql`INSERT INTO ai_accounts_aliases (alias, account_id) VALUES (${from}, ${into})`
+      yield* sql`CREATE TABLE IF NOT EXISTS ai_account_ids (old_id TEXT PRIMARY KEY, new_id TEXT NOT NULL)`
+      yield* sql`INSERT OR REPLACE INTO ai_account_ids (old_id, new_id) VALUES (${from}, ${into})`
+      return { pins, usage }
+    }).pipe(sql.withTransaction, Effect.mapError(storeFailure('fold the account')), announce(input.from, 'removed'), announce(input.into, 'updated'))
 
   const states = (ids: ReadonlyArray<string>) =>
     Effect.gen(function* () {
@@ -438,6 +477,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     modelSettings,
     saveModelSettings,
     remove,
+    fold,
     states,
     state,
     saveAuth,

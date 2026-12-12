@@ -420,6 +420,8 @@ export const adminOperations: ReadonlyArray<string> = [
   // First-run actions that change what runs: adopting CLI logins, network for isolated plugins, trusting the project,
   // settings (approvals, the default model) and reading other tools' session archives.
   'accounts.adopt',
+  // Folding the account ids that share one CLI home rewrites stored runs, threads and config: the owner's call.
+  'accounts.mergeHomes',
   // Importing another harness's accounts (DSH) reads that harness's store and attaches CLI homes on this machine.
   'accounts.importFrom',
   // Local executable paths and opt-in public registry requests belong to the installation owner.

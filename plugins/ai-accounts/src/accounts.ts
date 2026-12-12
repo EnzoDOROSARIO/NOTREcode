@@ -682,7 +682,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
   const setEnabled = (enabled: boolean) =>
     Effect.fn(enabled ? 'accounts enable' : 'accounts disable')(function* (id: string) {
       const stored = yield* require(id)
-      yield* deps.store.setEnabled(id, enabled)
+      yield* deps.store.setEnabled(stored.account.id, enabled)
       return { ...stored.account, enabled }
     })
 

@@ -33,6 +33,7 @@ import {
   type Account,
   accountsAdd,
   accountsAdopt,
+  accountsMergeHomes,
   accountsDeclare,
   accountsDetect,
   accountsDisable,
@@ -95,6 +96,7 @@ import {
 } from './provision-contracts.ts'
 import { provisionPolicy } from './provision-policy.ts'
 import { rewriteAccountIdReferences } from './account-id-sweep.ts'
+import { homesDoctor, mergeHomes } from './merge-homes.ts'
 import { makeProvisionStore, provisionMigrations } from './provision-store.ts'
 import { SessionCarry } from './session-carry.ts'
 import { makeStore, migrations } from './store.ts'
@@ -220,10 +222,11 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       // A one-time id rename (`010-ai-accounts-slugs`) leaves references behind in other plugins' rows and in the config
       // files; this pass follows them, then clears the mapping. A boot with nothing to rename reads one table name.
       const locations = Option.getOrUndefined(yield* Effect.serviceOption(RuntimeLocations))
-      yield* rewriteAccountIdReferences({
+      const referencePlaces = {
         home: locations?.home ?? Option.getOrNull(yield* installationHome),
         project: locations?.project ?? Option.getOrNull(yield* projectOf),
-      })
+      }
+      yield* rewriteAccountIdReferences(referencePlaces)
       const store = makeStore({ sql, changed: yield* PubSub.unbounded<AccountChange>() })
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -515,7 +518,9 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               const alternative = kind === 'codex' && resetAt !== null ? yield* healthyAlternative({ agents, list: accounts.list({}), refused: kind }) : null
               return yield* strictRefusal(agent, kind, skipped, resetAt, elsewhere, alternative ?? signInHint)
             })
-          const required = input.requiredAccount
+          // A folded id (accounts.mergeHomes) still names its account: the turn leases the account its CLI home is.
+          const asked = input.requiredAccount
+          const required = asked === undefined ? undefined : Option.match(yield* store.get(asked), { onNone: () => asked, onSome: found => found.account.id })
           if (required !== undefined) {
             const entry = (yield* store.list({})).find(stored => stored.account.id === required)
             if (entry === undefined) return yield* refuse([{ account: required, reason: 'no such account; list them with accounts.list' }], null)
@@ -525,7 +530,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               return yield* refuse([{ account: required, reason: `its profile lives on ${entry.account.host}, and turns on workers are off` }], null, [
                 entry.account.host,
               ])
-            const answer = yield* strictAt(agent, kind, entry.account.host, input)
+            const answer = yield* strictAt(agent, kind, entry.account.host, { ...input, requiredAccount: required })
             return answer._tag === 'Lease' ? answer.lease : yield* refuse(answer.skipped, answer.resetAt, [], answer.signInHint)
           }
           const hosts = yield* strictHosts(kind)
@@ -1025,6 +1030,16 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           name: 'sqlite',
           run: input => Effect.map(accounts.adopt(input), adopted => ({ ...adopted, runtimesEnabled: false })),
         }),
+        contribute(accountsMergeHomes).impl({
+          name: 'sqlite',
+          run: input =>
+            mergeHomes({ store, apply: input.apply === true, locations: referencePlaces }).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.provideService(FileSystem.FileSystem, fs),
+              Effect.provideService(Path.Path, path),
+            ),
+        }),
+        homesDoctor(store),
         contribute(accountsImportFrom).impl({
           name: 'dsh',
           run: input => importFromDsh(input).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path)),
