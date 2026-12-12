@@ -179,6 +179,27 @@ describe('notre serve install', () => {
   )
 
   live(
+    'working directory: a fresh installation home exists before the unit starts in it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // A first install on a new machine (the VPS, 2026-12-12): nothing had created `~/.notrecode` yet, so systemd failed
+        // every start at step CHDIR (`status=200/CHDIR`) while the unit named that directory as its WorkingDirectory.
+        const home = path.join(dirs.root, 'fresh-home')
+        const installed = yield* runCliIn({
+          home,
+          project: dirs.project,
+          args: ['serve', 'install', '--dir', path.join(dirs.root, 'units'), '--host', '127.0.0.1', '--port', '9000'],
+        })
+        assert.isTrue(installed.success, installed.output)
+        assert.isTrue(yield* fs.exists(home), 'the unit’s WorkingDirectory exists')
+      }),
+    60_000,
+  )
+
+  live(
     'working directory: the installation home, or the project the user named, never the whole home',
     () =>
       Effect.gen(function* () {

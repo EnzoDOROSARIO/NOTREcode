@@ -303,6 +303,15 @@ export const installServe = (options: InstallOptions) =>
           failure(`cannot create ${directory}: ${error.message}`, 'Check that you own that directory, then retry; or pass --dir to write elsewhere.'),
         ),
       )
+    // The unit starts in its working directory: on a first install nothing has created the home yet, and systemd fails every
+    // start at step CHDIR (launchd likewise) instead of running `notre serve`, which would create it.
+    yield* fs
+      .makeDirectory(workingDirectory, { recursive: true, mode: 0o700 })
+      .pipe(
+        Effect.mapError(error =>
+          failure(`cannot create ${workingDirectory}: ${error.message}`, 'Check that you own its parent directory, then retry; or pass --project <dir>.'),
+        ),
+      )
     const text = flavor === 'systemd' ? systemdUnit(unit) : launchdAgent(unit)
     yield* fs
       .writeFileString(file, text)
