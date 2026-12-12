@@ -11,6 +11,7 @@ import { generatedFor, leadingSettings, needsCurrent } from './exposed/load.ts'
 import { helpTiers } from './help-tiers.ts'
 import { cliLogger } from './log-line.ts'
 import { isKnownCommand, mistypedCommand } from './obvious-command.ts'
+import { type OffPlugin, offPluginFailure } from './off-plugin.ts'
 import { cliErrors, type CliFailure, type ErrorCode, errorCodes } from './errors.ts'
 import { rawTerminal } from './raw-terminal.ts'
 import { remoteFlags, targetOf } from './remote-flags.ts'
@@ -1293,28 +1294,6 @@ const offOwnerOf = (words: ReadonlyArray<string>) =>
     const { offOwnerOf } = yield* Effect.promise(() => import('./exposed/plugin-state.ts'))
     return yield* offOwnerOf(words)
   }).pipe(Effect.orElseSucceed(() => undefined))
-
-/** One plugin this installation has off, the command it would have answered, and why it is off. */
-interface OffPlugin {
-  readonly id: string
-  /** The command a person typed, spelled as the tree spells it (`notre code run`), never an argument. */
-  readonly command: string
-  readonly state: 'disabled' | 'builtin-off'
-  /** Found by the plugin's declaration of the typed line itself, not by its first word naming the plugin. */
-  readonly declared?: boolean
-}
-
-/** The refusal for a command whose plugin is off: which plugin, that it is off, and the one command that turns it on. */
-const offPluginFailure = (off: OffPlugin) =>
-  cliErrors.failure(
-    off.state === 'builtin-off'
-      ? `the ${off.id} plugin is built in and disabled, so ${off.command} is not a command`
-      : `the ${off.id} plugin is disabled, so ${off.command} is not a command`,
-    off.state === 'builtin-off'
-      ? `Enable it: notre plugins enable ${off.id}. See what it does: notre plugins info ${off.id}.`
-      : `Enable it: notre plugins enable ${off.id}. If it will not load, notre plugins history says what its file did, and notre plugins update ${off.id} reinstalls it.`,
-    'unknown_command',
-  )
 
 /**
  * The plugin a typed command line belongs to while it is off. A word that names a plugin of this installation is that

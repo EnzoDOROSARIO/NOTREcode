@@ -201,6 +201,24 @@ describe('a built-in plugin that is off', () => {
           assert.notInclude(refused.failure?.message ?? '', 'UnknownOperation', 'the kernel kind is not a person’s answer')
           assert.notInclude(refused.failure?.message ?? '', 'generation')
         }
+        // Each answer came from the config files and this build's declarations: nothing booted, so no database exists.
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        assert.isFalse(yield* fs.exists(path.join(dirs.home, 'data')), 'a command of a plugin that is off boots nothing')
+        // The same for every plugin a default installation leaves off, whichever command of it was typed. A contributed
+        // command's own module still answers, with nothing booted: the relay says what pairing needs in its own words, a
+        // module with nothing of its own to say gets the refusal above.
+        for (const [args, plugin, said] of [
+          [['devices', 'list'], 'relay', 'the relay is not enabled in this installation'],
+          [['relay', 'status'], 'relay', 'the relay is not enabled in this installation'],
+          [['portals', 'attach', 'notre-portal:x'], 'portals', 'the portals plugin is built in and disabled'],
+        ] as const) {
+          const refused = yield* notre(dirs, args)
+          assert.isFalse(refused.success, `notre ${args.join(' ')}: ${refused.output}`)
+          assert.include(refused.failure?.message ?? '', said, `notre ${args.join(' ')}: ${refused.output}`)
+          assert.include(refused.failure?.hint ?? '', `notre plugins enable ${plugin}`)
+        }
+        assert.isFalse(yield* fs.exists(path.join(dirs.home, 'data')), 'still nothing booted')
 
         // The `--json` envelope keeps its shape, with the same code, message and hint.
         const json = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['drop', 'list', '--json'] })

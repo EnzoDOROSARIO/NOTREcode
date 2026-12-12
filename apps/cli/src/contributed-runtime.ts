@@ -25,6 +25,7 @@ import { confirm } from './confirm.ts'
 import { cliErrors } from './errors.ts'
 import { exposedManifest } from './exposed/manifest.ts'
 import { exposedPlan } from './exposed/plan.ts'
+import { type OffPlugin, offPluginFailure } from './off-plugin.ts'
 import { serverTarget } from './remote.ts'
 import { invokeServer } from './server-call.ts'
 import type { RemoteTarget } from './remote-flags.ts'
@@ -130,6 +131,55 @@ const installationHere = (options: { readonly remote: boolean }) =>
         ).pipe(Effect.provideContext(context)),
     } satisfies CliInstallationShape
   })
+
+/**
+ * A command whose plugin this installation has off, run with nothing booted. Its own module answers in its own words
+ * (the relay names `notre web login` and the settings pairing needs), because every call it makes reaches a caller and a
+ * server that serve none of the plugin's operations, the answer a full boot gave it. A command that only reaches such a
+ * call, that dies on it, or that cannot run without its `prepare` gets the refusal naming `notre plugins enable`.
+ */
+export const runWhileOff = (options: {
+  readonly command: CliCommand
+  readonly input: CliInput
+  readonly off: OffPlugin
+}): Effect.Effect<void, CliFailure, CliRequirements> => {
+  const refusal = Effect.fail(offPluginFailure(options.off))
+  if (options.command.prepare !== undefined) return refusal
+  const notServed = failure(
+    `the ${options.off.id} plugin is off, so this installation serves none of its operations`,
+    `Enable it: notre plugins enable ${options.off.id}.`,
+    'not_found',
+  )
+  const caller: CallerShape = {
+    remote: false,
+    invoke: () => Effect.fail(notServed),
+    invokeTyped: () => Effect.fail(notServed),
+    invokeEncoded: () => Effect.fail(notServed),
+    stream: () => Stream.fail(notServed),
+    streamEncoded: () => Stream.fail(notServed),
+  }
+  const server: ServerShape = { invoke: () => Effect.fail(notServed) }
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const context = yield* Effect.context<CliRequirements>()
+      const scope = yield* Effect.scope
+      return yield* options.command.run({ ...options.input, prepared: undefined }).pipe(
+        Effect.mapError(cliErrors.renderError),
+        Effect.provideService(Scope.Scope, scope),
+        Effect.provideService(Caller, caller),
+        Effect.provideService(Server, server),
+        Effect.provideService(CliKernel, undefined),
+        Effect.provideService(Confirm, question => confirm(question).pipe(Effect.provideContext(context), Effect.mapError(cliErrors.renderError))),
+      )
+    }),
+  ).pipe(
+    Effect.catchIf(
+      error => error.message === notServed.message,
+      () => refusal,
+    ),
+    Effect.catchDefect(() => refusal),
+  )
+}
 
 export const runContribution = (options: {
   readonly command: CliCommand

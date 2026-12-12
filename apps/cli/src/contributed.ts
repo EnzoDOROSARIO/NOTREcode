@@ -7,6 +7,7 @@ import type { parserFor } from './contributed-parser.ts'
 import { commandGroupAlias, describeCommand } from './command-table.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { type Generated, generatedCommands } from './exposed/commands.ts'
+import type { OffPlugin } from './off-plugin.ts'
 import { type RemoteTarget, remoteFlags, targetOf } from './remote-flags.ts'
 import type { CliRequirements } from './runtime.ts'
 
@@ -20,6 +21,26 @@ export interface ContributedValues {
   readonly flags: Readonly<Record<string, Schema.Json | undefined>>
 }
 
+/**
+ * A plugin one of whose own commands switches it on (`notre budgets set` enables budgets before it writes) answers for
+ * itself while it is off: its commands say what is missing in its own words and name that command.
+ */
+const answersWhileOff = (plugin: string) => contributedIndex.some(each => each.plugin === plugin && each.operations.includes('plugins.enable'))
+
+/**
+ * Whether this installation has the command's plugin off, read from the config files and this build's declarations
+ * before anything boots: the runtime would boot only to find that no operation of the plugin is served, so the command's
+ * own module answers with nothing booted (`runWhileOff`). A command another server answers (`--remote`, a server-bound
+ * row) is that server's.
+ */
+const offPlugin = Effect.fn('cli plugin off check')(function* (entry: Declaration, route: string) {
+  if (answersWhileOff(entry.plugin)) return undefined
+  const { pluginState } = yield* Effect.promise(() => import('./exposed/plugin-state.ts'))
+  const state = yield* pluginState(entry.plugin)
+  if (state !== 'disabled' && state !== 'builtin-off') return undefined
+  return { id: entry.plugin, command: `notre ${route.split(' ')[0] ?? route}`, state } satisfies OffPlugin
+})
+
 const invoke = (options: {
   readonly entry: Declaration
   readonly parser: Parser
@@ -31,6 +52,7 @@ const invoke = (options: {
   Effect.gen(function* () {
     const route = options.entry.path.join(' ')
     const usage = `notre ${route}`
+    const off = options.target._tag === 'Local' && options.serverBound !== true ? yield* offPlugin(options.entry, route) : undefined
     const input = yield* options.parser.input(options.values, usage)
     const loaders = yield* Effect.promise(() => import('./contributed-loaders.gen.ts'))
     const load = loaders.contributedLoaders.get(route)
@@ -53,7 +75,8 @@ const invoke = (options: {
             ),
         }),
     })
-    const { runContribution } = yield* Effect.promise(() => import('./contributed-runtime.ts'))
+    const { runContribution, runWhileOff } = yield* Effect.promise(() => import('./contributed-runtime.ts'))
+    if (off !== undefined) return yield* runWhileOff({ command, input: { ...input, usage }, off })
     return yield* runContribution({
       command,
       input: { ...input, usage },
