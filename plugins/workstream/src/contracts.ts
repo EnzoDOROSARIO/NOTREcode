@@ -80,6 +80,7 @@ const CheckIssue = Schema.Struct({
     'dangling-workstream',
     'dangling-phase',
     'phase-in-another-workstream',
+    'bad-link',
     'unknown-id',
     'missing-changelog',
     'landed-not-on-trunk',

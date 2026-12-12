@@ -214,6 +214,38 @@ describe('WorkstreamRecap.compute', () => {
     )
   })
 
+  it('recaps a linked plan exactly like the same plan with no link: the link is not an item', () => {
+    const plain = plan({ id: 'pn000001', lines: ['- [ ] A ^aaaa0001', '- [x] B ^aaaa0002'] })
+    const linked = file(
+      'plans/work/pn000001.md',
+      [
+        '---',
+        'work: plan',
+        'id: pn000001',
+        'workstream: ws000001',
+        'phases: [ph000001]',
+        'links:',
+        '  github:',
+        '    repo: astahmer/NOTREcode',
+        '    number: 182',
+        '    id: I_kwDOissue',
+        '---',
+        '# Plan pn000001',
+        '',
+        '- [ ] A ^aaaa0001',
+        '- [x] B ^aaaa0002',
+      ].join('\n'),
+    )
+    const history = [landed('c1', 'feat\n\nWork-Done: aaaa0002')]
+    const withLink = WorkstreamRecap.compute({ history, before: [], after: [workstream, phase, linked] })
+    const without = WorkstreamRecap.compute({ history, before: [], after: [workstream, phase, plain] })
+    assert.strictEqual(JSON.stringify(withLink), JSON.stringify(without))
+    assert.deepStrictEqual(
+      withLink.items.map(item => [item.id, item.state]),
+      [['aaaa0002', 'done']],
+    )
+  })
+
   it('places a checklist kept straight in a workstream, and a plan in two phases, under its one workstream', () => {
     const loose = file(
       'plans/work/ops.md',
