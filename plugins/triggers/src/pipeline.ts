@@ -32,6 +32,7 @@ const triggerParticipant = (trigger: Trigger): Participant => ({
 
 const AgentRunOutput = Schema.Struct({ runId: Schema.String, started: Schema.Boolean, state: Schema.String, messageId: Schema.optionalKey(Schema.String) })
 const decodeAgentRun = Schema.decodeUnknownEffect(AgentRunOutput)
+const decodeQueue = Schema.decodeUnknownEffect(Schema.Struct({ queued: Schema.Struct({ id: Schema.String }) }))
 const toJson = Schema.decodeUnknownEffect(Schema.Json)
 const ThreadRoute = Schema.Struct({
   route: Schema.NullOr(Schema.Struct({ model: Schema.String, account: Schema.NullOr(Schema.String), effort: Schema.NullOr(Schema.String) })),
@@ -134,6 +135,15 @@ export const makePipeline = (options: {
         Wake: wake =>
           Effect.gen(function* () {
             const requested = Template.renderText(wake.message ?? 'Woken by trigger "{{trigger.name}}": {{event.summary}}', context)
+            if (wake.queue) {
+              const clientId = Template.renderText('trigger:{{fire.id}}', context)
+              // agent.queue.add answers once the row is stored; an idle thread sends it right after, a busy one on its next turn.
+              const delivery = yield* kernel
+                .invokeEncoded('agent.queue.add', { threadId: wake.threadId, text: requested, clientId })
+                .pipe(Effect.flatMap(decodeQueue))
+
+              return { queued: delivery.queued.id } satisfies Json
+            }
             // A scheduled event names the instant it fired for: the prompt says which day it is, so yesterday's output never reads as today's.
             const due = Template.fieldOf(Template.fieldOf(Template.fieldOf(context, 'event'), 'data'), 'due')
             const text = typeof due === 'number' ? `${requested}\n\nScheduled run date: ${new Date(due).toISOString()}` : requested

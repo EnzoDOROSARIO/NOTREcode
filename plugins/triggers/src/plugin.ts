@@ -45,6 +45,7 @@ import { defaultMaxDepth, makePipeline } from './pipeline.ts'
 import { triggerSource } from './source.ts'
 import { commandSources } from './sources/commands.ts'
 import { eventSource, pluginSource, processSource, runSource, threadSource } from './sources/kernel.ts'
+import { armLanding, landingSource } from './sources/landing.ts'
 import { cronSource, timerSource } from './sources/time.ts'
 import { makeStore, migrations, type StoredTrigger } from './store.ts'
 import { type Json, Template } from './template.ts'
@@ -248,6 +249,8 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
                 ? [spec.action]
                 : []
           for (const wake of wakes) {
+            if (wake.queue && (wake.agent !== undefined || wake.model !== undefined))
+              return yield* new InvalidTrigger({ message: 'A queued wake uses the thread’s route.', hint: 'Omit agent and model, or turn off queue.' })
             if (wake.threadId.includes('{{')) continue
             yield* kernel.invoke(threadsGet, { thread: wake.threadId }).pipe(
               Effect.mapError(
@@ -315,7 +318,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           const base: Trigger = {
             id,
             name: input.name,
-            source: input.source,
+            source: input.source.type === 'landing' && Option.isNone(existing) ? yield* armLanding(input.source) : input.source,
             where: input.where ?? [],
             action: input.action,
             dedupKey: input.dedupKey ?? null,
@@ -630,6 +633,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         ...timerSource,
         ...cronSource,
         ...runSource,
+        ...landingSource,
         ...threadSource,
         ...eventSource,
         ...pluginSource,
