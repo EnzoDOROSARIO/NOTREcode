@@ -13,7 +13,7 @@ Build the bundle the way `mao-update` does, on the branch being measured:
     node apps/cli/build.ts --no-binaries
 
 Copy `apps/cli/dist` (before) and the new `dist` (after) to the measuring host and run both against one scratch
-`MAOCODE_HOME`, a warm Node compile cache per build id, and a scratch `mao serve --port 0` on the same home for the
+`NOTRECODE_HOME`, a warm Node compile cache per build id, and a scratch `mao serve --port 0` on the same home for the
 "with a server" rows. Every timed call makes a real change (`agent-runtimes.claudeSessions false` just before it), so the
 write path, its history row and the live apply are all exercised. Alternating A/B order, 10 pairs:
 
@@ -22,7 +22,7 @@ write path, its history row and the live apply are all exercised. Alternating A/
       node after/mao.mjs  config set agent-runtimes.claudeSessions false; time node after/mao.mjs  config set agent-runtimes.claudeSessions true
     done
 
-`MAOCODE_BOOT_TRACE=1` splits the boot from the command. `mao --version` (a bare argv answer) and `mao config get`
+`NOTRECODE_BOOT_TRACE=1` splits the boot from the command. `mao --version` (a bare argv answer) and `mao config get`
 (a narrowed query boot) are the reference rows.
 
 ## Provenance

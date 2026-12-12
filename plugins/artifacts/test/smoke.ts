@@ -1,6 +1,6 @@
 /**
  * Opt-in smoke for plans/17 AT1: does a live vision model read an attached image? It spends one account's tokens, so it
- * never runs under vitest: set MAOCODE_SMOKE_ARTIFACTS=1 and a real ANTHROPIC_API_KEY, then
+ * never runs under vitest: set NOTRECODE_SMOKE_ARTIFACTS=1 and a real ANTHROPIC_API_KEY, then
  * `node plugins/artifacts/test/smoke.ts`.
  *
  * The chart is drawn here and titled with a random word, so an answer that names the title read the pixels: the word
@@ -189,9 +189,9 @@ const program = Effect.gen(function* () {
 })
 
 Effect.gen(function* () {
-  if ((yield* Config.String('MAOCODE_SMOKE_ARTIFACTS').pipe(Config.withDefault(''))) !== '1')
+  if ((yield* Config.String('NOTRECODE_SMOKE_ARTIFACTS').pipe(Config.withDefault(''))) !== '1')
     return yield* Console.log(
-      'Skipped: set MAOCODE_SMOKE_ARTIFACTS=1 to ask a real vision model for the title of a drawn chart (it spends ANTHROPIC_API_KEY tokens).',
+      'Skipped: set NOTRECODE_SMOKE_ARTIFACTS=1 to ask a real vision model for the title of a drawn chart (it spends ANTHROPIC_API_KEY tokens).',
     )
   yield* program.pipe(withInvocation(alice), Effect.scoped)
 }).pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)

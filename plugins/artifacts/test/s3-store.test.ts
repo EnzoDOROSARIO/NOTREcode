@@ -155,7 +155,7 @@ describe('S3 configuration', () => {
       const missing = failureOf(yield* Effect.exit(Effect.scoped(artifactsPlugin({ root: '/tmp/artifacts-s3-test', store: 's3' }).setup)))
       assert.strictEqual(missing._tag, 'ArtifactStorageFailure')
       assert.include(missing.hint, 'plugins.builtin.artifacts.config.s3')
-      assert.include(missing.hint, 'MAOCODE_SECRET_<ALIAS>')
+      assert.include(missing.hint, 'NOTRECODE_SECRET_<ALIAS>')
 
       const noResolver = failureOf(yield* Effect.exit(Effect.scoped(artifactsPlugin({ root: '/tmp/artifacts-s3-test', store: 's3', s3: s3Config }).setup)))
       assert.strictEqual(noResolver._tag, 'ArtifactStorageFailure')
@@ -197,7 +197,7 @@ describe('S3 configuration', () => {
       assert.deepStrictEqual(refs, ['secret:S3_ACCESS_KEY_ID', 'secret:S3_SECRET_ACCESS_KEY'])
       const error = failureOf(exit)
       assert.strictEqual(error._tag, 'ArtifactStorageFailure')
-      assert.include(error.hint, 'MAOCODE_SECRET_S3_ACCESS_KEY_ID')
+      assert.include(error.hint, 'NOTRECODE_SECRET_S3_ACCESS_KEY_ID')
 
       const raw = yield* Effect.exit(Schema.decodeUnknownEffect(ArtifactsOptions)({ store: 's3', s3: { ...s3Config, accessKeyId: 'the-key-itself' } }))
       assert.isTrue(Exit.isFailure(raw), 'a raw access key id is refused: config only takes secret: references')

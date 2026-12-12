@@ -63,7 +63,7 @@ describe('S3 and R2 configuration hint', () => {
         // A `{` outside a code span is the defect this replaced: an object to paste into a config file by hand.
         const outside = spansOf(hint).reduce((rest, span) => rest.replaceAll(span, ''), hint)
         assert.notInclude(outside, '{', `no JSON block outside a command: ${outside}`)
-        assert.notInclude(hint, 'export MAOCODE_SECRET_<', 'the value goes in through `mao secrets set`, not an export')
+        assert.notInclude(hint, 'export NOTRECODE_SECRET_<', 'the value goes in through `mao secrets set`, not an export')
       }),
     ),
   )

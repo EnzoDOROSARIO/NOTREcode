@@ -127,7 +127,7 @@ const s3ConfigHint = (kind: 's3' | 'r2') => {
       ? { accountId: '<account id>', bucket: '<bucket>', accessKeyId: `secret:${accessKeyId}`, secretAccessKey: `secret:${secretAccessKey}` }
       : { endpoint: '<S3 endpoint>', bucket: '<bucket>', accessKeyId: `secret:${accessKeyId}`, secretAccessKey: `secret:${secretAccessKey}` },
   )
-  return `Store the two credentials this bucket references (\`mao secrets set ${accessKeyId}\` and \`mao secrets set ${secretAccessKey}\`: each value is prompted for, never a flag), then write plugins.builtin.artifacts.config.${kind} with \`mao config set artifacts.${kind} '${block}'\`, then retry. A value can also come from MAOCODE_SECRET_<ALIAS> in the server's environment. The filesystem store stays the default.`
+  return `Store the two credentials this bucket references (\`mao secrets set ${accessKeyId}\` and \`mao secrets set ${secretAccessKey}\`: each value is prompted for, never a flag), then write plugins.builtin.artifacts.config.${kind} with \`mao config set artifacts.${kind} '${block}'\`, then retry. A value can also come from NOTRECODE_SECRET_<ALIAS> in the server's environment. The filesystem store stays the default.`
 }
 
 const aliasOf = (ref: string) => (ref.startsWith('secret:') ? ref.slice('secret:'.length) : ref).toUpperCase()
@@ -162,7 +162,7 @@ const s3LayerOf = (input: {
           error =>
             new ArtifactStorageFailure({
               message: `${ref} does not resolve: ${error.message}`,
-              hint: `Export the variable ${ref} names (MAOCODE_SECRET_${aliasOf(ref)} unless the secrets mapping renames it) on the server, then retry.`,
+              hint: `Export the variable ${ref} names (NOTRECODE_SECRET_${aliasOf(ref)} unless the secrets mapping renames it) on the server, then retry.`,
             }),
         ),
       )

@@ -6,7 +6,7 @@ import { maoCli, openSession, platform, seeVisible, type Viewport } from './dev-
  * The thread header's breadcrumb on a sub-thread, in the real app at 1280 and 390 px (owner 2026-12-12): the family list
  * opens under its crumb on its first open too (it landed at the top of a phone's screen until a second open).
  *
- * Screenshots under `apps/web/artifacts/thread-breadcrumb/` with `MAOCODE_SCREENSHOTS=1`.
+ * Screenshots under `apps/web/artifacts/thread-breadcrumb/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -67,7 +67,7 @@ describe('web: the thread breadcrumb', () => {
             )
             assert.isAbove(box.rowTop, box.triggerBottom - 1, `the list opens under its crumb at ${viewport.name}: ${JSON.stringify(box)}`)
             assert.isBelow(box.rowTop - box.triggerBottom, 120, `the list hangs from its crumb at ${viewport.name}: ${JSON.stringify(box)}`)
-            if (process.env.MAOCODE_SCREENSHOTS === '1')
+            if (process.env.NOTRECODE_SCREENSHOTS === '1')
               yield* Effect.promise(() => page.screenshot({ path: path.join(shots, `${viewport.name}-${at === parent ? 'root' : 'child'}-family-open.png`) }))
           }
         }),

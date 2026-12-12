@@ -4,7 +4,7 @@ import { Schema } from 'effect'
 
 const MiB = 1024 * 1024
 
-/** `secret:ALIAS`, resolved server-side through the runtime's Secrets (`MAOCODE_SECRET_<ALIAS>` by default). */
+/** `secret:ALIAS`, resolved server-side through the runtime's Secrets (`NOTRECODE_SECRET_<ALIAS>` by default). */
 const SecretRef = Schema.String.check(
   Schema.isPattern(/^secret:[A-Za-z0-9_]+$/, {
     message: 'the credential is a secret reference such as secret:R2_ACCESS_KEY_ID, never the credential itself',
