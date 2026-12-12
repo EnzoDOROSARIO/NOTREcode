@@ -50,6 +50,10 @@ const pathColumns = new Set([
   'jj_start_defaults.project',
   'jj_auto_land.project',
   'workstream_thread_links.path',
+  // The provider CLIs keep their own stores inside the account profiles under the home: Codex's state database and
+  // OpenCode's project table name files and worktrees there.
+  'threads.rollout_path',
+  'project.worktree',
 ])
 
 const migrateStore = Effect.fn('installation migrate store')(

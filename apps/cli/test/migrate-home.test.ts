@@ -51,6 +51,39 @@ it.effect('migrates only after checking every column, preserves the original and
   }).pipe(Effect.provide(NodeServices.layer)),
 )
 
+it.effect('rewrites the stores the provider CLIs keep in their profiles: Codex rollouts and OpenCode worktrees', () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const user = yield* fs.makeTempDirectoryScoped()
+    const old = `${user}/.maocode`
+    const next = `${user}/.notrecode`
+    const codex = '/ai-accounts/profiles/codex/codex-alex2'
+    const opencode = '/ai-accounts/profiles/opencode/opencode-go-alex/data/opencode'
+    yield* fs.makeDirectory(old + codex, { recursive: true })
+    yield* fs.makeDirectory(old + opencode, { recursive: true })
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`CREATE TABLE threads(id TEXT, rollout_path TEXT)`
+      yield* sql`INSERT INTO threads VALUES ('t1', ${`${old}${codex}/sessions/rollout-1.jsonl`})`
+    }).pipe(Effect.provide(SqlitePlatform.open({ filename: `${old}${codex}/state_5.sqlite` })))
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`CREATE TABLE project(id TEXT, worktree TEXT)`
+      yield* sql`INSERT INTO project VALUES ('p1', ${`${old}/work`})`
+    }).pipe(Effect.provide(SqlitePlatform.open({ filename: `${old}${opencode}/opencode.db` })))
+    yield* migrate({ user, bootEntry })
+    const read = (filename: string, query: string) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        return yield* sql.unsafe<{ value: string }>(query)
+      }).pipe(Effect.provide(SqlitePlatform.open({ filename, readonly: true })))
+    assert.deepStrictEqual(yield* read(`${next}${codex}/state_5.sqlite`, 'SELECT rollout_path AS value FROM threads'), [
+      { value: `${next}${codex}/sessions/rollout-1.jsonl` },
+    ])
+    assert.deepStrictEqual(yield* read(`${next}${opencode}/opencode.db`, 'SELECT worktree AS value FROM project'), [{ value: `${next}/work` }])
+  }).pipe(Effect.provide(NodeServices.layer)),
+)
+
 it.effect('never migrates from a run without a terminal', () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
