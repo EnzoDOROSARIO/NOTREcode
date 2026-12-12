@@ -329,11 +329,40 @@ describe('Update NOTREcode', () => {
         .toBeDisabled(false)
         .resolve(FetchUpdates, UpdateMessage.Loaded({ status: { ...behind, canApply: false, blocked: null }, now }))
         .expect(Locator.attr('id', 'update-headline'))
-        .toHaveText('2 new revisions for notrecode: review them, then Update')
+        .toHaveText('2 new revisions for notrecode: review them, then update by hand')
         .expect(HtmlLocator.role('button', { name: 'Update…' }))
         .toBeDisabled()
         .expect(Locator.attr('id', 'update-blocked'))
         .toHaveText('This checkout cannot be fast-forwarded from here: update it by hand with the commands below.')
+    }),
+  )
+
+  /**
+   * Dogfood 2026-12-04 #19: a jj checkout the update cannot move said "review them, then Update" under a disabled
+   * Update button. The title names the step this panel cannot take: update it by hand.
+   */
+  it.effect('panel: a checkout it cannot update by itself says update by hand in the title, not then Update', () =>
+    Effect.gen(function* () {
+      const s = yield* panel()
+      s.resolve(
+        LoadStatus,
+        UpdateMessage.Loaded({
+          status: {
+            ...behind,
+            checkout: { ...checkout, vcs: 'jj' },
+            canApply: false,
+            blocked: 'This jj checkout carries local revisions: update it by hand with the commands below.',
+            commands: ['cd /srv/notrecode', 'jj git fetch', 'jj new main@origin', 'pnpm install', 'notre serve'],
+          },
+          now,
+        }),
+      )
+        .expect(Locator.attr('id', 'update-headline'))
+        .toHaveText('2 new revisions for notrecode: review them, then update by hand')
+        .expect(HtmlLocator.role('button', { name: 'Update…' }))
+        .toBeDisabled()
+        .expect(Locator.attr('id', 'update-blocked'))
+        .toHaveText('This jj checkout carries local revisions: update it by hand with the commands below.')
     }),
   )
 

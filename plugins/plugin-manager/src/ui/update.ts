@@ -277,7 +277,10 @@ const headlineOf = (status: UpdateStatus | null) => {
   if (status.unavailable !== null) return 'Not checked yet'
   const tracking = `${status.checkout.remote}/${status.checkout.branch}`
   if (status.behind === 0) return `notrecode is up to date with ${tracking}`
-  return `${TextKit.plural({ count: status.behind, one: 'new revision' })} for notrecode: review them, then Update`
+  // The title names the step a person takes: this panel cannot move a checkout it cannot fast-forward (a jj checkout with
+  // local work, uncommitted edits), and a disabled Update under a title saying "then Update" is a dead end (#19).
+  const revisions = TextKit.plural({ count: status.behind, one: 'new revision' })
+  return status.canApply ? `${revisions} for notrecode: review them, then Update` : `${revisions} for notrecode: review them, then update by hand`
 }
 
 /** Where the checkout is and what it follows: DSH's facts line under the headline. */
