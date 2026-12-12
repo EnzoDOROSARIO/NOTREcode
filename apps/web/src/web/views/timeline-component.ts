@@ -251,6 +251,7 @@ const statusWords = {
   approval: 'Waiting for approval',
   done: 'Done',
   failed: 'Failed',
+  stopped: 'Stopped',
   idle: 'Not run',
 } satisfies Record<ToolRow['status'], string>
 
@@ -261,10 +262,11 @@ const steerWords = {
 } as const
 
 /**
- * The states a person has to notice say so in words beside the dot: a row waiting on their approval, and a row that
- * failed. The other states keep the dot alone, with the word for screen readers.
+ * The states a person has to notice say so in words beside the dot: a row waiting on their approval, a row that failed,
+ * and a row whose turn was stopped before it answered. The other states keep the dot alone, with the word for screen
+ * readers.
  */
-const labelled = { idle: false, done: false, running: false, approval: true, failed: true } satisfies Record<ToolRow['status'], boolean>
+const labelled = { idle: false, done: false, running: false, approval: true, failed: true, stopped: true } satisfies Record<ToolRow['status'], boolean>
 
 /** A 14 px mask glyph of a group's head and lines: they load with the timeline, not with the page's own icons. */
 const glyphBase = {
@@ -516,6 +518,7 @@ const styles = {
     fontWeight: 'medium',
     '&[data-status="failed"]': { color: 'danger-ink' },
     '&[data-status="approval"]': { color: 'warning-ink' },
+    '&[data-status="stopped"]': { color: 'fg-muted' },
   }),
   toolName: css.class({ flex: 'none', color: 'fg' }),
   toolArgs: css.class({ minWidth: 0, fontFamily: 'mono', fontSize: 'xs' }),

@@ -13,8 +13,11 @@ import {
 import { Option, Schema } from 'effect'
 import type { Json } from 'effect/Schema'
 
-/** Where a tool call stands, from its result part or the live `agent.events` of the running turn. */
-const ToolStatus = Schema.Literals(['running', 'approval', 'done', 'failed', 'idle'])
+/**
+ * Where a tool call stands, from its result part or the live `agent.events` of the running turn; `stopped`: its turn was
+ * stopped before the call answered.
+ */
+const ToolStatus = Schema.Literals(['running', 'approval', 'done', 'failed', 'stopped', 'idle'])
 type ToolStatus = typeof ToolStatus.Type
 
 const toolRowFields = {
@@ -296,9 +299,16 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     for (const part of message.parts)
       if (part._tag === 'ToolResult') results.set(callKey(stampOf(message), part.callId), { output: part.output, isError: part.isError })
 
-  const statusOf = (key: string, callId: string): ToolStatus => {
+  // The runs someone stopped (`agent.interrupt`): a call of theirs that never answered was cut off, not left to run.
+  const stoppedRuns = new Set(
+    input.messages.flatMap(message =>
+      message.parts.flatMap(part => (part._tag === 'Extension' && part.kind === interruptPartKind ? [Interrupts.decode(part.data)?.runId ?? ''] : [])),
+    ),
+  )
+  const statusOf = (key: string, callId: string, runId: string): ToolStatus => {
     const result = results.get(key)
     if (result !== undefined) return result.isError ? 'failed' : 'done'
+    if (runId !== '' && stoppedRuns.has(runId)) return 'stopped'
     return input.toolStatus[callId] ?? (input.busy ? 'running' : 'idle')
   }
 
@@ -396,7 +406,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
           tool: part.tool,
           input: part.input,
           result: results.get(callKey(stamp, part.callId)),
-          status: statusOf(callKey(stamp, part.callId), part.callId),
+          status: statusOf(callKey(stamp, part.callId), part.callId, runId),
           at: message.at,
         })
       }
@@ -466,7 +476,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
           tool: call.operationId,
           input: call.input,
           result: results.get(callKey(input.live, call.callId)),
-          status: statusOf(callKey(input.live, call.callId), call.callId),
+          status: statusOf(callKey(input.live, call.callId), call.callId, input.live.runId),
           at: 0,
         })
   }
@@ -519,7 +529,8 @@ const groupCalls = (input: {
   readonly expanded: ReadonlySet<string>
   readonly pinned: (tool: string) => boolean
 }): ReadonlyArray<Item> => {
-  const groupable = (item: Item): item is typeof ToolItem.Type => item._tag === 'Tool' && item.status !== 'approval' && !input.pinned(item.tool)
+  const groupable = (item: Item): item is typeof ToolItem.Type =>
+    item._tag === 'Tool' && item.status !== 'approval' && item.status !== 'stopped' && !input.pinned(item.tool)
   const out: Array<Item> = []
   // The run in the order it was drawn, and the thoughts waiting for a call to follow them.
   let run: Array<typeof ToolItem.Type | ThoughtItem> = []
@@ -594,7 +605,8 @@ const foldWork = (input: {
   for (const key of lastProse.values()) answers.add(key)
   const runOf = (item: Item): string | undefined => {
     if (answers.has(item.key)) return undefined
-    if (item._tag === 'Tool' && (item.status === 'approval' || item.status === 'running' || input.pinned(item.tool))) return undefined
+    if (item._tag === 'Tool' && (item.status === 'approval' || item.status === 'running' || item.status === 'stopped' || input.pinned(item.tool)))
+      return undefined
     if (item._tag !== 'Tool' && item._tag !== 'Prose' && item._tag !== 'Thought') return undefined
     const run = input.runOfItem.get(item.key)
     return run === undefined || run === input.running ? undefined : run

@@ -397,6 +397,29 @@ describe('timeline model changes', () => {
     )
   })
 
+  // QA 2026-12-11 codex-b row C: after Stop, the `Run · sleep 91` row of the stopped Codex turn carried no stopped mark.
+  it('marks a call its stopped turn cut off as Stopped, outside the fold, and leaves an answered call alone', () => {
+    const messages = [
+      message(1, me, [{ _tag: 'Text', text: 'Sleep' }]),
+      message(2, agent, [
+        { _tag: 'Extension', kind: 'agent.step', data: { runId: 'r1', step: 1, promptThrough: 1 } },
+        { _tag: 'ToolCall', callId: 'c1', tool: 'shell.run', input: { command: 'ls' } },
+        { _tag: 'ToolResult', callId: 'c1', output: 'a.txt', isError: false },
+        { _tag: 'ToolCall', callId: 'c2', tool: 'shell.run', input: { command: 'sleep 91' } },
+      ]),
+      message(3, agent, [
+        { _tag: 'Extension', kind: 'agent.interrupt', data: { runId: 'r1', state: 'cancelled', by: { id: me.id, as: 'person' }, reason: null } },
+      ]),
+    ]
+    const drawn = rows(input({ messages, toolStatus: { c2: 'running' } }))
+    const cut = drawn.find(item => item._tag === 'Tool' && item.callId === 'c2')
+    assert.deepInclude(cut, { status: 'stopped' })
+    assert.notInclude(
+      drawn.flatMap(item => (item._tag === 'Tool' && item.callId === 'c1' ? [item.status] : [])),
+      'stopped',
+    )
+  })
+
   it('draws a silent remote turn as a notice that names the worker and the next step', () => {
     const messages = [
       message(1, me, [{ _tag: 'Text', text: 'Hi' }]),
