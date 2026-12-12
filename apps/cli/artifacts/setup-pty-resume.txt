@@ -1,6 +1,4 @@
 $ mao setup --skip ai-accounts/import-dsh  # the same scratch home, after Skip, Later and a quit
-(node:43922) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
-(Use `node --trace-warnings ...` to show where the warning was created)
 Picking up where you left off: Recommended plugins
 ✓ Trust this project
 ✓ Bring your accounts over from DSH
