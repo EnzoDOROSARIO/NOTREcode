@@ -2344,18 +2344,34 @@ const watchAgent = (threadId: string, replay: boolean) =>
     ),
   )
 
-// A reopened thread shows the state its latest run ended in; a live turn overwrites it when it starts.
+/**
+ * The thread's turns among its runs: every run but the one that waits on a CLI session's background work, whose kind
+ * the external runtime names `<turn kind>.background`.
+ */
+export class ThreadTurns {
+  static readonly latest = <Run extends { readonly runId: string; readonly kind: string }>(runs: ReadonlyArray<Run>): Run | undefined =>
+    runs.find(run => !run.kind.endsWith('.background'))
+}
+
+// A reopened thread shows the state its latest turn ended in; a live turn overwrites it when it starts. A run that only
+// waits on a CLI session's background work is no turn, and while it waits the thread is not working (owner 2026-12-12: "Working · Thinking" stood there with only subagents at work, as dshfiles never does).
 const readLastRun = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
   Stream.fromEffect(
-    KernelClient.use(client => client.invoke(runsList, { threadId, limit: 1 })).pipe(
-      Effect.map(runs =>
-        ThreadViewMessage.ReceivedLastRun({
-          runId: runs[0]?.runId ?? '',
-          active: runs[0] !== undefined && !RunStates.isTerminal(runs[0].state),
-          agent: runs[0]?.agent?.id ?? '',
-          model: runs[0]?.agent?.model ?? '',
-        }),
+    KernelClient.use(client =>
+      // The newest run is the turn nearly always: only a background wait standing on top of it is worth a longer read.
+      Effect.flatMap(client.invoke(runsList, { threadId, limit: 1 }), newest =>
+        ThreadTurns.latest(newest) !== undefined || newest.length === 0 ? Effect.succeed(newest) : client.invoke(runsList, { threadId, limit: 5 }),
       ),
+    ).pipe(
+      Effect.map(runs => {
+        const turn = ThreadTurns.latest(runs)
+        return ThreadViewMessage.ReceivedLastRun({
+          runId: turn?.runId ?? '',
+          active: turn !== undefined && !RunStates.isTerminal(turn.state),
+          agent: turn?.agent?.id ?? '',
+          model: turn?.agent?.model ?? '',
+        })
+      }),
       Effect.catch(failed),
     ),
   )

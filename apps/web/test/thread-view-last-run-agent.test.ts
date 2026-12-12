@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { openThread, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '../src/web/shell/thread/thread-view-part.ts'
+import { openThread, ThreadTurns, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '../src/web/shell/thread/thread-view-part.ts'
 
 /**
  * Daily-drive P1: after a `mao serve` restart (or a reload, which forgets the page's own picks) a Codex thread's next send
@@ -27,5 +27,15 @@ describe('the composer after a restart', () => {
     const opened = send(openThread(ThreadViewPart.init().model, 't1', 'Fix', undefined), context)
     const reopened = send(opened, ThreadViewMessage.ReceivedLastRun({ runId: 'r1', active: false, agent: '', model: '' }))
     assert.deepStrictEqual(reopened.agent, { id: 'builder', model: 'scripted/default' })
+  })
+})
+
+// Owner 2026-12-12: with only background subagents at work, a run waiting on them read as "Working · Thinking".
+describe("the thread's latest turn", () => {
+  it('is the newest run that is not a wait on background work', () => {
+    const waiting = { runId: 'background-k-12', kind: 'agent.external.claude-code.background', state: 'waiting' }
+    const turn = { runId: 'turn-1', kind: 'agent.external.claude-code', state: 'completed' }
+    assert.strictEqual(ThreadTurns.latest([waiting, turn])?.runId, 'turn-1')
+    assert.isUndefined(ThreadTurns.latest([waiting]))
   })
 })
