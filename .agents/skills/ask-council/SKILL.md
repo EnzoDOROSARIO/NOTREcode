@@ -1,6 +1,6 @@
 ---
 name: ask-council
-description: Convene a council of models from different providers as parallel read-only subagents to review, validate or debate anything — code, a design, a plan, a product decision — and merge their findings over rounds until the core seats are satisfied. Default seats Claude Opus 5.5 (medium), GPT 6.2 Sol (high) and DeepSeek 4.1 Flash (high); a visual or design council adds a second Flash account and always keeps one Opus seat. Use when the owner says "council", asks for several opinions, or a decision is costly to get wrong. Adapted from tbrowang's council skill (gist e412dc9f17766c135706e2d19f3cc797).
+description: Convene a council of models from different providers as parallel read-only subagents to review, validate or debate anything — code, a design, a plan, a product decision — and merge their findings over rounds until the core seats are satisfied. Default seats Claude Opus 5.5 (medium), GPT 6.3 Astra (medium) and DeepSeek 4.1 Flash (high); a visual or design council adds a second Flash account and always keeps one Opus seat. Use when the owner says "council", asks for several opinions, or a decision is costly to get wrong. Adapted from tbrowang's council skill (gist e412dc9f17766c135706e2d19f3cc797).
 ---
 
 # Ask the council
@@ -32,11 +32,13 @@ while blind seats reading the code scored it 5 and found defects the design text
 | Seat           | Route (find it at run time)                           | Effort |
 | -------------- | ----------------------------------------------------- | ------ |
 | Claude Opus    | the Claude account with quota, latest `claude-opus-*` | medium |
-| GPT Sol        | a Codex account, latest `gpt-*-sol`                   | high   |
+| GPT Astra      | a Codex account, latest `gpt-*-astra`                 | medium |
 | DeepSeek Flash | an OpenCode Go account, latest `deepseek-*-flash`     | high   |
 
+Always use Astra at medium effort for the GPT seat (owner, 2026-12-12).
+
 A visual or design council seats four by default (owner, 2026-12-08): Claude Opus 5.5, DeepSeek Flash on two accounts
-(mathias, then alex) and GPT Sol. It always keeps at least one Opus seat, and every round hands each seat the reference
+(mathias, then alex) and GPT Astra. It always keeps at least one Opus seat, and every round hands each seat the reference
 images themselves — a link is not a reference, and a round where a seat saw no image is invalid
 ([replicate-best §5](../replicate-best/SKILL.md#5-visual-council-before-landing)).
 
@@ -74,8 +76,7 @@ The owner may name other seats or efforts; his choice wins.
 
 1. Opus is the strict seat (6–7.5 typical on screens) and scores the chrome around the change; ask it for an
    "outside this change" list scored apart.
-2. Sol sticks at 8 and, run inside a checkout, reads the repository and names the product: run it from outside.
-3. Flash swings the most (8.5 → 7 → 6 on an unchanged pair) and scores a text description as if it were the screen:
+2. Flash swings the most (8.5 → 7 → 6 on an unchanged pair) and scores a text description as if it were the screen:
    it counts only when `flash-seat.sh --image` wrote its `.saw` file, four pictures at most per call.
 
 ## Report
@@ -88,7 +89,7 @@ Rounds: 2
 | Seat           | Round 1 | Round 2 |
 | -------------- | ------- | ------- |
 | Claude Opus    | 7/10    | 9/10    |
-| GPT Sol        | 6/10    | 9/10    |
+| GPT Astra      | 6/10    | 9/10    |
 | DeepSeek Flash | 8/10    | 9/10    |
 ```
 
@@ -101,7 +102,7 @@ When subagents are unavailable (no slot left, a depth limit, a provider not allo
 yourself from bash instead of waiting. Same seats, read-only, prompt saved to a file first, answers saved verbatim:
 
 ```bash
-codex exec --skip-git-repo-check -s read-only -m gpt-6.2-sol "$(cat prompt.txt)" > sol.out 2>&1 &
+codex exec --skip-git-repo-check -s read-only -m gpt-6.3-astra -c model_reasoning_effort=medium "$(cat prompt.txt)" > astra.out 2>&1 &
 claude -p --model claude-opus-5-5 --allowedTools "Read,Grep,Glob" < prompt.txt > opus.out 2>&1 &
 opencode run -m opencode/deepseek-v4.1-flash-free "$(cat prompt.txt)" > flash.out 2>&1 &
 wait
@@ -110,7 +111,8 @@ wait
 1. Opus reads the prompt from stdin, never as an argument.
 2. Start the prompt with "Read-only: read and grep only; no edits, builds or tests." (or "Answer from knowledge only; do
    not run commands or edit files." when the seat needs no code), and keep the asked answer short (≤ 350 words).
-3. Check the newest model ids before a run; the ones above are 2026-12-06's.
+3. Check the newest model ids before a run (`codex debug models`); the ones above are 2026-12-12's. `gpt-6.3-astra`
+   needs Codex CLI 0.177 or newer.
 4. An empty or preamble-only answer is a failed seat: retry once, then report it as failed. For an outside read of the
    whole repository, use [blind-council](../blind-council/SKILL.md), which snapshots it first.
 

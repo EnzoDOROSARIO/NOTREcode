@@ -143,7 +143,7 @@ Load the matching project skill from `.agents/skills/` before the work it covers
 15. `fleet-machine-change` — changing a tool or service on the fleet hosts through nixfiles, one host at a time, with the land queue idle and a rollback.
 16. `replicate-best` — before building or redesigning any panel, page, dashboard or flow: study the best existing software for that exact need, replicate it, compare side by side.
 17. `ask-rephrased` — validating or improving anything of ours that is weak: describe the need neutrally (never our version), ask agents and the other lead which software solved it best, fold the answers in.
-18. `ask-council` — a multi-model council (Opus, Sol, DeepSeek Flash) as read-only subagents to review or debate code, a design or a decision over rounds.
+18. `ask-council` — a multi-model council (Opus, Astra, DeepSeek Flash) as read-only subagents to review or debate code, a design or a decision over rounds.
 19. `blind-council` — an outside read of maocode: a "Harness X" snapshot with agent files and plans removed, one seat set per question through the official CLIs, answers verbatim, every claim verified on main before acting.
 
 Shared skills in `~/.agents/skills/` cover the harness-neutral work: `focused-validation`, `bug-investigation`, `antislop`, `verification-skill`, `complete-plan`, `jj-recover`.
