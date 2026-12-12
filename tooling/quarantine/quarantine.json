@@ -1,6 +1,22 @@
 {
   "entries": [
     {
+      "file": "apps/web/test/timeline-density.system.test.ts",
+      "name": null,
+      "owner": "red-timeline/lead",
+      "since": "2026-12-12",
+      "reason": "red on plain main@origin (cachyos, integ78 2026-12-12): the scripted model routes calls by the thread's first user message, so the follow-up \"One more on …\" steps find no scripted turn left; past that it fails at \"only the lone call's thought keeps a row\". A real red, fixed at the cause in l-main-red-timeline",
+      "issue": "plans/17-verification-debt.md Q18"
+    },
+    {
+      "file": "apps/web/test/timeline-groups.system.test.ts",
+      "name": null,
+      "owner": "red-timeline/lead",
+      "since": "2026-12-12",
+      "reason": "red on plain main@origin (cachyos, integ78 2026-12-12): the subagent-result notice never reaches the timeline, so \"Subagent run completed\" never shows. A real red, fixed at the cause in l-main-red-timeline",
+      "issue": "plans/17-verification-debt.md Q18"
+    },
+    {
       "file": "apps/web/test/composer-keyboard.system.test.ts",
       "name": null,
       "owner": "web-ux lead",
