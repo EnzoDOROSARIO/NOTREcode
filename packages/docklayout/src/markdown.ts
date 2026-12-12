@@ -81,9 +81,7 @@ const listFrom = (lines: ReadonlyArray<string>, index: number): ListRun => {
       const after = lines[ahead] ?? ''
       const marked = markedOf(after)
       const continues =
-        marked === undefined
-          ? indentOf(after) > base && after.trim() !== ''
-          : marked.indent > base || (marked.indent === base && marked.ordered === ordered)
+        marked === undefined ? indentOf(after) > base && after.trim() !== '' : marked.indent > base || (marked.indent === base && marked.ordered === ordered)
       if (ahead >= lines.length || !continues) break
       at = ahead
       continue

@@ -57,5 +57,6 @@ describe('nested markdown lists', () => {
 
 describe('nested markdown list frame', () => {
   it.live('records the answer at 80x24', () =>
-    Effect.promise(() => expect(frame(answer, 80, 24)).toMatchFileSnapshot('./__screens__/markdown-nested-lists-80x24.txt')))
+    Effect.promise(() => expect(frame(answer, 80, 24)).toMatchFileSnapshot('./__screens__/markdown-nested-lists-80x24.txt')),
+  )
 })
