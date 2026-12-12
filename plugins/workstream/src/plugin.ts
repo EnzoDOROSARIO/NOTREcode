@@ -32,6 +32,7 @@ import { WorkstreamBoard } from './board.ts'
 import { type BoardFilter, WorkstreamFilters } from './filters.ts'
 import { type AskLine, claimedOf, type WorkFile, WorkstreamMarkdown } from './markdown.ts'
 import { proposeCaptures } from './asks.ts'
+import { type FieldChange, WorkstreamHistory } from './history.ts'
 import { askRowsOf } from './question-rows.ts'
 import { WorkstreamStale } from './stale.ts'
 import { WorkstreamRecap } from './recap.ts'
@@ -259,6 +260,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'workstream', migrations })
       const store = makeLinkStore(sql)
+      const history = WorkstreamHistory.makeStore(sql)
       const services = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>()
 
       const recap = (input: { readonly root?: string | undefined; readonly from: string; readonly to?: string | undefined }) =>
@@ -295,6 +297,22 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         }).pipe(Effect.provideContext(services))
 
       const view = (threadId: string) => Effect.map(store.list(threadId), nodes => ({ threadId, nodes }))
+
+      /** An ask's fields before a call changes it; none when it cannot be read, and the call then fails on its own. */
+      const askBefore = (named: string | undefined, id: string) =>
+        Effect.option(
+          Effect.flatMap(rootOf(named), root => Effect.map(locateAsk(root, id), found => ({ root, fields: WorkstreamHistory.askFields(found.ask) }))),
+        )
+
+      /** A thread's links before a call changes them, node id → the repository it was linked in. */
+      const linksBefore = (input: { readonly threadId?: string | undefined }) =>
+        Effect.option(
+          Effect.gen(function* () {
+            const threadId = yield* threadOf(input)
+            const links = yield* store.all()
+            return { threadId, roots: new Map(links.filter(link => link.threadId === threadId).map(link => [link.nodeId, link.root] as const)) }
+          }),
+        )
 
       const asksFileFailure = (error: { readonly message: string }) =>
         new WorkstreamFailure({
@@ -822,6 +840,112 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 canonical: yield* viewOfAsk({ root, files: canonical.files, ask: settled, path: canonical.path }),
               }
             }).pipe(Effect.provideContext(services), Effect.withSpan('workstream asks merge')),
+        }),
+        /**
+         * History (docs/research/workstream-history-2026-12-11.md): each mutation reads what it is about to change, runs,
+         * and appends one row per changed field once its write succeeded; a preview, a refusal or a no-op appends nothing.
+         */
+        contribute(workstreamAsksClose).around({
+          name: 'history',
+          wrap: next => input =>
+            Effect.gen(function* () {
+              const before = yield* askBefore(input.root, input.id)
+              const output = yield* next(input)
+              if (output.applied && Option.isSome(before))
+                yield* history.record({
+                  root: before.value.root,
+                  operation: workstreamAsksClose.id,
+                  changes: WorkstreamHistory.askChanges({ item: input.id, before: before.value.fields, after: WorkstreamHistory.askFields(output.ask) }),
+                })
+              return output
+            }),
+        }),
+        contribute(workstreamAsksDecide).around({
+          name: 'history',
+          wrap: next => input =>
+            Effect.gen(function* () {
+              const before = yield* askBefore(input.root, input.id)
+              const output = yield* next(input)
+              if (output.applied && Option.isSome(before))
+                yield* history.record({
+                  root: before.value.root,
+                  operation: workstreamAsksDecide.id,
+                  changes: WorkstreamHistory.askChanges({ item: input.id, before: before.value.fields, after: WorkstreamHistory.askFields(output.ask) }),
+                })
+              return output
+            }),
+        }),
+        contribute(workstreamAsksMerge).around({
+          name: 'history',
+          wrap: next => input =>
+            Effect.gen(function* () {
+              const merged = yield* askBefore(input.root, input.id)
+              const canonical = yield* askBefore(input.root, input.into)
+              const output = yield* next(input)
+              if (output.applied && Option.isSome(merged) && Option.isSome(canonical))
+                yield* history.record({
+                  root: merged.value.root,
+                  operation: workstreamAsksMerge.id,
+                  changes: [
+                    ...WorkstreamHistory.askChanges({ item: input.id, before: merged.value.fields, after: WorkstreamHistory.askFields(output.merged) }),
+                    ...WorkstreamHistory.askChanges({ item: input.into, before: canonical.value.fields, after: WorkstreamHistory.askFields(output.canonical) }),
+                  ],
+                })
+              return output
+            }),
+        }),
+        contribute(workstreamAsksCapture).around({
+          name: 'history',
+          wrap: next => input =>
+            Effect.gen(function* () {
+              const output = yield* next(input)
+              if (!output.applied || output.written.length === 0) return output
+              const texts = new Map(output.proposed.map(proposal => [proposal.id, proposal.text] as const))
+              yield* history.record({
+                root: yield* rootOf(input.root),
+                operation: workstreamAsksCapture.id,
+                changes: output.written.map(written => ({ item: written.id, field: 'created', before: null, after: texts.get(written.id) ?? null })),
+              })
+              return output
+            }),
+        }),
+        contribute(workstreamLink).around({
+          name: 'history',
+          wrap: next => input =>
+            Effect.gen(function* () {
+              const before = yield* linksBefore(input)
+              const output = yield* next(input)
+              if (Option.isNone(before)) return output
+              const threadId = before.value.threadId
+              yield* history.record({
+                root: yield* rootOf(input.root),
+                operation: workstreamLink.id,
+                changes: output.nodes
+                  .filter(node => !before.value.roots.has(node.id))
+                  .map(node => ({ item: node.id, field: 'thread', before: null, after: threadId })),
+              })
+              return output
+            }),
+        }),
+        contribute(workstreamUnlink).around({
+          name: 'history',
+          wrap: next => input =>
+            Effect.gen(function* () {
+              const before = yield* linksBefore(input)
+              const output = yield* next(input)
+              if (Option.isNone(before)) return output
+              const threadId = before.value.threadId
+              const kept = new Set(output.nodes.map(node => node.id))
+              const removed = [...before.value.roots].filter(([node]) => input.nodes.includes(node) && !kept.has(node))
+              const byRoot = Map.groupBy(removed, ([, root]) => root)
+              for (const [root, nodes] of byRoot)
+                yield* history.record({
+                  root,
+                  operation: workstreamUnlink.id,
+                  changes: nodes.map(([node]): FieldChange => ({ item: node, field: 'thread', before: threadId, after: null })),
+                })
+              return output
+            }),
         }),
         whenLoaded(exposures),
         contributeUi({ plugin: 'workstream', entries: [workPanel, workCard, workOpenCommand, threadWorkChip] }),

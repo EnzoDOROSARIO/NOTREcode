@@ -2,6 +2,7 @@ import type { Migration } from '@maocode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ThreadNode, WorkstreamFailure } from './contracts.ts'
+import { WorkstreamHistory } from './history.ts'
 
 /**
  * Which work nodes a thread works on: one row per (thread, node), with the node's kind, title and file as they were when
@@ -32,6 +33,7 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`ALTER TABLE workstream_thread_links ADD COLUMN root TEXT NOT NULL DEFAULT ''`),
     ),
   },
+  WorkstreamHistory.migration,
 ]
 
 const Row = Schema.Struct({ id: Schema.String, kind: Schema.String, title: Schema.String, path: Schema.String, linkedAt: Schema.Number })
