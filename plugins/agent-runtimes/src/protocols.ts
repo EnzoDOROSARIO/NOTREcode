@@ -178,6 +178,39 @@ const claudeRateLimitWindows = (info: typeof ClaudeRateLimitInfo.Type) => {
   return windows
 }
 
+/** Claude Code's subagent tools: `Agent`, and `Task` on CLIs older than its rename. */
+const claudeSubagentTools: ReadonlySet<string> = new Set(['Agent', 'Task'])
+
+const ClaudeAgentInput = Schema.Struct({
+  description: Schema.optionalKey(Schema.String),
+  prompt: Schema.optionalKey(Schema.String),
+  model: Schema.optionalKey(Schema.String),
+  run_in_background: Schema.optionalKey(Schema.Boolean),
+})
+const decodeClaudeAgentInput = Schema.decodeUnknownOption(ClaudeAgentInput)
+
+/**
+ * The subagent an `Agent` call starts, posted with the call itself (top level or inside another subagent), so a reader
+ * knows it from the runtime rather than from the tool's name. Its `task_started` follows and marks a background one.
+ */
+const claudeSubagentStart = (block: { readonly id: string; readonly name: string; readonly input: Schema.Json }): ReadonlyArray<ExternalEvent> => {
+  if (!claudeSubagentTools.has(block.name)) return []
+  const input = Option.getOrNull(decodeClaudeAgentInput(block.input))
+  return [
+    {
+      _tag: 'Subagent',
+      parent: block.id,
+      activity: {
+        _tag: 'Started',
+        background: input?.run_in_background ?? false,
+        name: input?.description ?? null,
+        task: input?.prompt ?? null,
+        model: input?.model ?? null,
+      },
+    },
+  ]
+}
+
 const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>> => {
   const parsed = jsonOf(line)
   if (Option.isNone(parsed)) return Option.none()
@@ -229,12 +262,15 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
       if (parent !== null) {
         if (block.type === 'text' && block.text.trim() !== '') events.push({ _tag: 'Subagent', parent, activity: { _tag: 'Text', text: block.text } })
         if (block.type === 'tool_use')
-          events.push({ _tag: 'Subagent', parent, activity: { _tag: 'ToolCall', callId: block.id, tool: block.name, input: block.input } })
+          events.push(
+            { _tag: 'Subagent', parent, activity: { _tag: 'ToolCall', callId: block.id, tool: block.name, input: block.input } },
+            ...claudeSubagentStart(block),
+          )
         continue
       }
       if (block.type === 'text') events.push({ _tag: 'Text', text: block.text })
       if (block.type === 'thinking') events.push({ _tag: 'Reasoning', text: block.thinking })
-      if (block.type === 'tool_use') events.push({ _tag: 'ToolCall', callId: block.id, tool: block.name, input: block.input })
+      if (block.type === 'tool_use') events.push({ _tag: 'ToolCall', callId: block.id, tool: block.name, input: block.input }, ...claudeSubagentStart(block))
     }
     return Option.some(events)
   }
@@ -500,6 +536,8 @@ const claudeArgs = (input: ExternalProtocolArgs) => [
   '--input-format',
   'stream-json',
   '--verbose',
+  // A subagent's own subagents (depth 2 and deeper) stream only with this flag, keyed by the inner `Agent` call.
+  '--forward-subagent-text',
   '--permission-mode',
   claudePermissionMode(input.fullAccess, input.asks),
   ...(input.fullAccess || input.asks == null ? [] : ['--permission-prompt-tool', 'stdio']),

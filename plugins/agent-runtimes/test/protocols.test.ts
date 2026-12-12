@@ -491,6 +491,8 @@ describe('claude code arguments', () => {
       '--input-format',
       'stream-json',
       '--verbose',
+      // A subagent's own subagents stream only with it (claude-code CHANGELOG: nested forwarding, keyed by the inner Agent call).
+      '--forward-subagent-text',
       '--permission-mode',
       'dontAsk',
     ])

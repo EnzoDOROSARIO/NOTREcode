@@ -288,6 +288,27 @@ describe('recorded claude live sessions', () => {
       }),
     )
 
+    it.effect('nested-agent: each Agent call posts a Started naming it, the inner one under the outer subagent', () =>
+      Effect.gen(function* () {
+        const entries = yield* read('nested-agent')
+        const events = entries.flatMap(entry =>
+          entry.dir === 'stdout' ? Option.getOrElse(claudeCodeProtocol.parseLine(JSON.stringify(entry.data)), () => []) : [],
+        )
+        const outer = events.find(event => event._tag === 'ToolCall' && event.tool === 'Agent')
+        const outerId = outer?._tag === 'ToolCall' ? outer.callId : ''
+        const inner = events.find(event => event._tag === 'Subagent' && event.parent === outerId && event.activity._tag === 'ToolCall')
+        const innerId = inner?._tag === 'Subagent' && inner.activity._tag === 'ToolCall' ? inner.activity.callId : ''
+        const startedOf = (callId: string) =>
+          events.flatMap(event => (event._tag === 'Subagent' && event.parent === callId && event.activity._tag === 'Started' ? [event.activity] : []))
+        assert.deepInclude(startedOf(outerId)[0] ?? {}, { name: 'outer', task: 'OUTER-TASK: start one agent', model: null })
+        assert.deepInclude(startedOf(innerId)[0] ?? {}, { name: 'inner', task: 'INNER-TASK: run `echo inner`', model: null })
+        assert.isTrue(
+          events.some(event => event._tag === 'Subagent' && event.parent === innerId && event.activity._tag === 'ToolCall' && event.activity.tool === 'Bash'),
+          "the inner subagent's own call is under the inner Agent call",
+        )
+      }),
+    )
+
     it.effect("real-background-agent: the subagent's start, steps and answer read apart from the agent's, under its Agent call", () =>
       Effect.gen(function* () {
         const entries = yield* read('real-background-agent')
@@ -301,9 +322,11 @@ describe('recorded claude live sessions', () => {
           own.map(activity =>
             activity._tag === 'ToolCall' ? `call ${activity.tool}` : activity._tag === 'ToolResult' ? `result ${String(activity.isError)}` : activity._tag,
           ),
-          ['Started', 'call Bash', 'result false', 'Text'],
+          // Its call starts it, then the CLI's `task_started` confirms it runs in the background.
+          ['Started', 'Started', 'call Bash', 'result false', 'Text'],
         )
-        assert.deepInclude(own[0] ?? {}, { _tag: 'Started', background: true })
+        assert.deepInclude(own[0] ?? {}, { _tag: 'Started', background: true, name: 'count' })
+        assert.deepInclude(own[1] ?? {}, { _tag: 'Started', background: true })
         assert.isFalse(
           events.some(event => event._tag === 'ToolCall' && event.tool === 'Bash'),
           "the subagent's call is not one of the agent's rows",
