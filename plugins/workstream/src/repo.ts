@@ -233,8 +233,12 @@ const workCommits = Effect.fn('workstream work commits read')(function* (input: 
     args: [
       'log',
       '--no-graph',
+      // `--limit` on a newest-first revset, not `latest(…, N)`: jj stops walking as soon as the page is full, where
+      // `latest` evaluates the whole revset first (`files()` is the expensive part: 95 ms against 350 ms here).
+      '--limit',
+      String(input.limit),
       '-r',
-      `latest(::trunk() & files(${files}) & committer_date(after:"${after}"), ${String(input.limit)})`,
+      `::trunk() & files(${files}) & committer_date(after:"${after}")`,
       '-T',
       `commit_id ++ "\\x1f" ++ committer.timestamp().format("%s") ++ "\\x1f" ++ author.name() ++ "\\x1f" ++ author.email() ++ "\\x1f" ++ description.first_line() ++ "\\x1e"`,
     ],
@@ -257,6 +261,24 @@ interface FileDiff {
 
 const commitMark = '\u001d'
 
+/** One commit's changed work files, from the lines of its diff (a chunk of `--git` output without its header). */
+const filesOf = (lines: ReadonlyArray<string>): ReadonlyArray<FileDiff> => {
+  const files: Array<FileDiff> = []
+  let current: FileDiff | undefined
+  for (const line of lines) {
+    const file = /^diff --git a\/(.+) b\/(.+)$/u.exec(line)
+    if (file !== null) {
+      current = { path: file[2] ?? '', removed: [], added: [] }
+      files.push(current)
+      continue
+    }
+    if (current === undefined || line.startsWith('--- ') || line.startsWith('+++ ')) continue
+    if (line.startsWith('-')) current.removed.push(line.slice(1))
+    else if (line.startsWith('+')) current.added.push(line.slice(1))
+  }
+  return files
+}
+
 /** Splits `jj log --git` output into each commit's changed lines per file, keyed by commit id. */
 const diffsOf = (output: string): ReadonlyMap<string, ReadonlyArray<FileDiff>> => {
   const byCommit = new Map<string, ReadonlyArray<FileDiff>>()
@@ -264,20 +286,7 @@ const diffsOf = (output: string): ReadonlyMap<string, ReadonlyArray<FileDiff>> =
     const [head = '', ...lines] = chunk.split('\n')
     const commit = head.trim()
     if (commit === '') continue
-    const files: Array<FileDiff> = []
-    let current: FileDiff | undefined
-    for (const line of lines) {
-      const file = /^diff --git a\/(.+) b\/(.+)$/u.exec(line)
-      if (file !== null) {
-        current = { path: file[2] ?? '', removed: [], added: [] }
-        files.push(current)
-        continue
-      }
-      if (current === undefined || line.startsWith('--- ') || line.startsWith('+++ ')) continue
-      if (line.startsWith('-')) current.removed.push(line.slice(1))
-      else if (line.startsWith('+')) current.added.push(line.slice(1))
-    }
-    byCommit.set(commit, files)
+    byCommit.set(commit, filesOf(lines))
   }
   return byCommit
 }

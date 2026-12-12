@@ -693,6 +693,11 @@ export const HistoryEntry = Schema.Struct({
   at: Schema.Int,
   project: Schema.String,
   item: Schema.String,
+  /**
+   * The item's words as the work files hold them now (``^<id>`` when they no longer name it), so a row reads as work
+   * rather than a handle; null when the read did not resolve them.
+   */
+  title: Schema.NullOr(Schema.String),
   /** `created`, `removed`, `file`, or the field that changed (`state`, `status`, `text`, `done`, `thread`, `reason`, …). */
   field: Schema.String,
   before: Schema.NullOr(Schema.String),
@@ -711,7 +716,7 @@ export const workstreamHistory = defineOperation({
   id: 'workstream.history',
   kind: 'query',
   description:
-    'What changed on the board, newest first: each field a workstream operation changed (who called it, person or agent, from which surface and thread, old → new), merged with the lines the trunk commits touching the work files added, moved, reworded or dropped (marked `commit`, with the commit and its author). Narrow by item, by actor (participant id, kind or author) and by a start time. Read-only.',
+    'What changed on the board, newest first: each field a workstream operation changed (who called it, person or agent, from which surface and thread, old → new), merged with the lines the trunk commits touching the work files added, moved, reworded or dropped (marked `commit`, with the commit and its author). Cheap by default: the newest 25 trunk commits in the window (widened until a page fills) and every recorded change, with `total`, `more` and the `commits` walked; `all` reads the whole window (up to 200 commits). Narrow by item, by actor (participant id, kind or author) and by a start time. Read-only.',
   input: Schema.Struct({
     root: Root,
     item: Schema.optionalKey(WorkId.annotate({ description: 'Only the changes of this work item or ask (`^id`).' })),
@@ -722,10 +727,25 @@ export const workstreamHistory = defineOperation({
     ),
     since: Schema.optionalKey(Schema.Int.annotate({ description: 'Only changes at or after this time in ms; default 7 days ago.' })),
     limit: Schema.optionalKey(
-      Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(500)).annotate({ description: 'The most entries to return; default 100.' }),
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(500)).annotate({
+        description: 'The most entries to return; default 15, or 500 with `all`.',
+      }),
+    ),
+    all: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: 'Read the whole window (up to 200 trunk commits) instead of the newest 15, and return its 500 newest entries.',
+      }),
     ),
   }),
-  output: Schema.Struct({ entries: Schema.Array(HistoryEntry) }),
+  output: Schema.Struct({
+    entries: Schema.Array(HistoryEntry),
+    /** How many changes the read found, before `limit`: what `more` counts down from. */
+    total: Schema.Int,
+    /** How many the read found beyond `entries`: `--all` and a wider `since` read them. */
+    more: Schema.Int,
+    /** How many trunk commits of work files the read walked, which is what `more` counts within. */
+    commits: Schema.Int,
+  }),
   error: WorkstreamFailure,
 })
 

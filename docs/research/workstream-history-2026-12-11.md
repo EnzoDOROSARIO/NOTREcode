@@ -101,6 +101,25 @@ helper's unlanded edits; trunk shows only landed truth).
    looked" with a per-person cursor), H6 (the recap skill reading `workstream.history`), and a Restore button in the
    sheet: today restore is the operation on every channel (CLI, MCP, agent tool refused, palette).
 
+### The command's page (2026-12-12, owner: "took 6.5s for me + output sucks & contains too much")
+
+Measured before: the bundled `notre workstream history` took 6.1-7.2 s on the M4 (scratch home, the owner's repository);
+160 ms of it was the boot (the command's recorded set boots 3 plugins, not 78), and 4-7 s was one `jj log --git` read of
+200 commits, paid again on every run because the parsed changes lived only in the server process. The page was also the
+raw list: 100 rows of ISO timestamps, item ids, commits and whole old → new texts.
+
+After: the default page is 15 rows, newest first, grouped by day, each `age  kind  item words  who`, with a footer naming
+what it left out (`--all · --since <ms> · --json`). It walks the newest 25 trunk commits (widening by doubling while the
+page is not full, up to 200) and reads those with one `jj log --git`; `--limit` on a newest-first revset replaced
+`latest(…, N)`, which evaluated the whole `files()` walk first (350 → 95 ms). Each commit's parsed changes are kept per
+installation in `workstream_commit_changes` (migration `004`, keyed by commit id and roots, 90-day retention), so a commit
+is diffed once in its life, not once per run. `workstream.history` answers `entries`, `total`, `more` and `commits`; a row
+carries the item's words (from the working files, else the line a commit added or dropped, else `^id`). Measured after:
+**0.3-0.8 s warm** (median 0.36 s over 7 runs, M4 at load 7, same scratch home), 1.1 s on the very first run of a home
+(the page's commits diffed and cached once), 1.3 s warm for `--all` (3.7 s the first time, which reads 200 commits);
+`--json` keeps every field. The 2026-12-11 doc above still calls this a page of an unbounded read: `--all` is the
+unbounded one now.
+
 ### Visual council (replicate-best §5)
 
 Captures: [`workstream-history-2026-12-11/`](workstream-history-2026-12-11/) (`ours-*` round 2, `ref-*` the references).

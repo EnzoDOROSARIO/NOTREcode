@@ -127,9 +127,11 @@ const exposures = exposeTools({
         lines: [
           {
             each: 'entries',
-            lines: ['{at|time}  {item}  {field}: {before|default:—} → {after|default:—}  {actor.name}[[ ({commit.title})]]'],
-            empty: 'no change in this window: widen it with --since <ms>, or drop --item / --actor.',
+            group: '{at|day}',
+            lines: ['{at|ago|pad:9}{field|map:text=reworded,created=added,removed=dropped,status=state|pad:10}{title|brief:58|pad:60}{actor.name|brief:24}'],
+            empty: 'no change in this window: --all reads the whole week, --since <ms> widens the time, or drop --item / --actor.',
           },
+          { status: '[[{more|unless:0} more in the newest {commits} trunk commits — --all (7 days · up to 200) · --since <ms> · --json keeps every field]]' },
         ],
       },
     },
@@ -434,33 +436,77 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       const commitCacheCap = 5_000
       /** The most trunk commits one history read walks (476 touched the work files in one week of 2026-12): cached after. */
       const historyCommits = 200
+      /** The most entries a page shows when nothing asks for more: the last ~15 changes of the board. */
+      const defaultHistoryLimit = 15
+
+      /**
+       * What a history read walks when nothing asks for the whole window: the newest commits are where a page of changes
+       * comes from, and reading the rest is the 4-7 s `jj log --git` a page never needed. It widens (doubling) while the
+       * page is not full, up to `historyCommits`.
+       */
+      const defaultHistoryCommits = 25
+
+      /** The history entries one walk of trunk commits yields, from the changes its diffs showed. */
+      const entriesOf = (
+        commits: ReadonlyArray<{ readonly commit: string; readonly at: number; readonly name: string; readonly email: string; readonly title: string }>,
+        root: string,
+      ) =>
+        commits.flatMap(commit =>
+          (commitChanges.get(commit.commit) ?? []).map((change, index): HistoryEntry => ({
+            id: `${commit.commit}:${String(index)}`,
+            at: commit.at,
+            project: root,
+            item: change.item,
+            title: null,
+            field: change.field,
+            before: change.before,
+            after: change.after,
+            actor: { kind: 'commit', id: commit.email, name: commit.name, onBehalfOf: null },
+            source: 'commit',
+            operation: null,
+            commit: { id: commit.commit, title: commit.title },
+            channel: null,
+            thread: null,
+          })),
+        )
 
       /** The changes the trunk commits touching the work files show, newest first: what hand edits leave. */
       const commitHistory = (input: { readonly root: string; readonly since: number; readonly limit: number }) =>
         Effect.gen(function* () {
           const commits = yield* WorkstreamRepo.workCommits({ root: input.root, roots, since: input.since, limit: input.limit })
+          const rootsKey = roots.join(',')
+          if (commitChanges.size > commitCacheCap) commitChanges.clear()
+          // A landed commit never changes, so what a read parsed is kept per installation: a page pays the diff once in
+          // that commit's life, not once per run. This process's map saves the same commits within one turn.
+          const cached = yield* history.cachedChanges({ roots: rootsKey, commits: commits.map(commit => commit.commit) })
+          for (const [commit, changes] of cached) if (!commitChanges.has(commit)) commitChanges.set(commit, changes)
           const unread = commits.filter(commit => !commitChanges.has(commit.commit)).map(commit => commit.commit)
           const diffs = yield* WorkstreamRepo.workDiffs({ root: input.root, roots, commits: unread })
-          if (commitChanges.size + unread.length > commitCacheCap) commitChanges.clear()
-          for (const commit of unread) commitChanges.set(commit, WorkstreamHistory.diffChanges(diffs.get(commit) ?? []))
-          return commits.flatMap(commit =>
-            (commitChanges.get(commit.commit) ?? []).map((change, index): HistoryEntry => ({
-              id: `${commit.commit}:${String(index)}`,
-              at: commit.at,
-              project: input.root,
-              item: change.item,
-              field: change.field,
-              before: change.before,
-              after: change.after,
-              actor: { kind: 'commit', id: commit.email, name: commit.name, onBehalfOf: null },
-              source: 'commit',
-              operation: null,
-              commit: { id: commit.commit, title: commit.title },
-              channel: null,
-              thread: null,
-            })),
-          )
+          const parsed = unread.map(commit => [commit, WorkstreamHistory.diffChanges(diffs.get(commit) ?? [])] as const)
+          for (const [commit, changes] of parsed) commitChanges.set(commit, changes)
+          yield* history.rememberChanges({ roots: rootsKey, changes: parsed })
+          return { entries: entriesOf(commits, input.root), commits: commits.length }
         }).pipe(Effect.provideContext(services))
+
+      /**
+       * The words each work item and ask reads today, so a history row names work instead of a handle. The work files are
+       * the working copy's (what the board shows), and a read that fails leaves the handles in place rather than failing
+       * the history.
+       */
+      const titlesOf = (root: string) =>
+        Effect.map(
+          Effect.option(WorkstreamRepo.workingFiles({ root, roots }).pipe(Effect.provideContext(services))),
+          Option.match({
+            onNone: () => new Map<string, string>(),
+            onSome: sources =>
+              new Map(
+                workFiles(sources).flatMap(file => [
+                  ...file.items.flatMap(item => (item.id === null ? [] : [[item.id, item.title] as const])),
+                  ...file.asks.map(ask => [ask.id, ask.title] as const),
+                ]),
+              ),
+          }),
+        )
 
       /** One change `workstream.history` listed, by its id: a recorded row, or a field one trunk commit changed. */
       const changeOf = (input: { readonly root: string; readonly jj: boolean; readonly id: string }) =>
@@ -1055,16 +1101,42 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             Effect.gen(function* () {
               const project = yield* projectOf(input.root)
               const since = input.since ?? (yield* Clock.currentTimeMillis) - 7 * day
-              const limit = input.limit ?? 100
+              const everything = input.all === true
+              const narrowed = input.item !== undefined || input.actor !== undefined
+              const limit = input.limit ?? (everything ? 500 : defaultHistoryLimit)
               const recorded = yield* history.list({ root: project.root, item: input.item, actor: input.actor, since, limit })
-              const read = project.jj ? yield* commitHistory({ root: project.root, since, limit: historyCommits }) : []
+              const recordedTotal = yield* history.count({ root: project.root, item: input.item, actor: input.actor, since })
               const actor = input.actor
-              const committed = read.filter(
+              const read = (commits: number) =>
+                project.jj ? commitHistory({ root: project.root, since, limit: commits }) : Effect.succeed({ entries: [] as const, commits: 0 })
+              // A page of changes comes from the newest commits: walk `defaultHistoryCommits` of them, and widen (doubling)
+              // only while that page is not full and the walk hit its cap. `all`, and a read narrowed to one item or
+              // actor, walk the whole window instead: their pages are not sampled.
+              let scope = everything || narrowed ? historyCommits : defaultHistoryCommits
+              let walked = yield* read(scope)
+              while (!everything && !narrowed && recordedTotal + walked.entries.length < limit && walked.commits >= scope && scope < historyCommits) {
+                scope = Math.min(scope * 2, historyCommits)
+                walked = yield* read(scope)
+              }
+              const committed = walked.entries.filter(
                 entry =>
                   (input.item === undefined || entry.item === input.item) &&
                   (actor === undefined || actor === 'commit' || entry.actor.id === actor || entry.actor.name === actor),
               )
-              return { entries: [...recorded, ...committed].toSorted((left, right) => right.at - left.at).slice(0, limit) }
+              const total = recordedTotal + committed.length
+              const merged = [...recorded, ...committed].toSorted((left, right) => right.at - left.at).slice(0, limit)
+              const titles = merged.length === 0 ? new Map<string, string>() : yield* titlesOf(project.root)
+              const titleOf = (entry: HistoryEntry) =>
+                titles.get(entry.item) ??
+                // A row about a line's words carries them (an item changed and later removed may be gone from the files).
+                (entry.field === 'text' || entry.field === 'created' || entry.field === 'removed' ? (entry.after ?? entry.before) : null) ??
+                `^${entry.item}`
+              return {
+                entries: merged.map(entry => ({ ...entry, title: titleOf(entry) })),
+                total,
+                more: total - merged.length,
+                commits: walked.commits,
+              }
             }).pipe(Effect.withSpan('workstream history')),
         }),
         contribute(workstreamRestore).impl({

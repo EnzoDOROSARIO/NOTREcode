@@ -192,6 +192,48 @@
           "test": "records the person decision, previews by default, and stops the ask from waiting on them"
         }
       ]
+    },
+    {
+      "id": "history",
+      "title": "What changed on the board, and putting one change back",
+      "summary": "workstream.history is one feed of what changed in the work files, newest first: each field a workstream operation changed (who called it, from which surface and thread, old → new) merged with the lines the trunk commits touching the work files added, moved, reworded or dropped. The default page is short and readable — the newest 15 changes, grouped by day, a relative age, the item's words and who made it — and reads the newest 25 trunk commits, so it costs a page, not the week; `--all` reads the window (up to 200 commits) and each commit's parsed changes are cached by commit id after its first read. `notre workstream restore --change <id>` puts one field back as a new edit and records the restore.",
+      "surfaces": ["cli", "agent"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/workstream.txt"]
+        }
+      },
+      "evidenceVersion": 1,
+      "operations": ["workstream.history", "workstream.restore"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/workstream.txt"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workstream/test/history.test.ts",
+          "test": "records each applied change with who, the field and old → new; previews, refusals and no-ops record nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workstream/test/history.test.ts",
+          "test": "groups by day, ages each change, names the work item and who made it, and says what it left out"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workstream/test/history.system.test.ts",
+          "test": "walks the newest 25 commits by default and the whole window only when asked"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/runtime-contracts/test/render.test.ts",
+          "test": "prints one heading per run of rows that share it, and the rows under it in the order given"
+        }
+      ]
     }
   ]
 }

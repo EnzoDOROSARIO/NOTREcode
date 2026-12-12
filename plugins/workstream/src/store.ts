@@ -34,6 +34,7 @@ export const migrations: ReadonlyArray<Migration> = [
     ),
   },
   WorkstreamHistory.migration,
+  WorkstreamHistory.cacheMigration,
 ]
 
 const Row = Schema.Struct({ id: Schema.String, kind: Schema.String, title: Schema.String, path: Schema.String, linkedAt: Schema.Number })

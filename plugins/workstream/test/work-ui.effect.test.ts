@@ -611,6 +611,7 @@ describe('Workstreams panel', () => {
       const change = (over: Partial<HistoryEntry> & Pick<HistoryEntry, 'id' | 'at' | 'field'>): HistoryEntry => ({
         project: '/dev/notrecode',
         item: 'tm000001',
+        title: 'A status chip opens the panel',
         before: null,
         after: null,
         actor: { kind: 'human', id: 'local', name: 'local', onBehalfOf: null },

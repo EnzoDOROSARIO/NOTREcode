@@ -82,6 +82,23 @@ describe('the boot set a hand-written command derives', () => {
     }),
   )
 
+  it.effect('the workstream history command reads one plugin plan, and its boot set is small when the snapshot records one', () =>
+    Effect.gen(function* () {
+      // The 6.5 s `notre workstream history` of 2026-12-12 was its read, not its boot: the command's boot set is its plan,
+      // and a row that widens it (an unbounded entry, no recorded set) makes the boot pay for 66-80 plugins again.
+      const { builtinOperations } = yield* Effect.promise(() => import('../src/exposed/builtin-operations.gen.ts'))
+      const row = builtinOperations.find(each => each.operation === 'workstream.history')
+      assert.isDefined(row, 'workstream.history is exposed')
+      assert.isTrue(row.readOnly, 'workstream.history is a read')
+      assert.strictEqual(row.origin?.plugin, 'workstream', 'one plugin serves it')
+      // 2026-12-13: the recorded set is absent on this main because `workstream.backend.apply` (the tracker seam, an
+      // unfilled `MissingImpl` mutation) marks the `workstream` entry open, and every command of an open entry boots every
+      // built-in. When the snapshot records one again it must stay this small; until then `plans/…` and the command budget's
+      // `knownSlow` row hold the debt, and this test keeps a widened set from landing unnoticed.
+      if (row.builtins !== undefined) assert.isAtMost(row.builtins.length, 4, `the boot set grew: ${row.builtins.join(', ')}`)
+    }),
+  )
+
   it('reads the command from argv, and never from a flag or its value', () => {
     assert.deepStrictEqual(invokedCommand(['config', 'get', '--json']), ['config', 'get'])
     assert.deepStrictEqual(invokedCommand(['status', '--remote']), ['status'])

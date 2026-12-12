@@ -43,6 +43,14 @@ describe('TextKit', () => {
     assert.strictEqual(TextKit.moment({ at: older, now }), TextKit.date({ at: older, now }))
   })
 
+  it('names a day in a timeline: Today, Yesterday, else the date with the year when it is not this one', () => {
+    const today = new Date(2026, 11, 12, 18, 0).getTime()
+    assert.strictEqual(TextKit.day({ at: new Date(2026, 11, 12, 0, 30).getTime(), now: today }), 'Today')
+    assert.strictEqual(TextKit.day({ at: new Date(2026, 11, 11, 23, 59).getTime(), now: today }), 'Yesterday')
+    assert.strictEqual(TextKit.day({ at: new Date(2026, 11, 9, 8, 0).getTime(), now: today }), 'Dec 9')
+    assert.strictEqual(TextKit.day({ at: new Date(2025, 11, 9, 8, 0).getTime(), now: today }), 'Dec 9, 2025')
+  })
+
   it('counts a noun', () => {
     assert.strictEqual(TextKit.plural({ count: 1, one: 'file' }), '1 file')
     assert.strictEqual(TextKit.plural({ count: 0, one: 'file' }), '0 files')

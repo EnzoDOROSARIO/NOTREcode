@@ -54,6 +54,18 @@ export class TextKit {
     return `${months[date.getUTCMonth()]} ${date.getUTCDate()}${year}`
   }
 
+  /**
+   * The heading of one day in a timeline: `Today`, `Yesterday`, else the date (`Dec 12`, with the year when it is not
+   * this year's), in the reader's own day.
+   */
+  static readonly day = (options: { readonly at: number; readonly now: number }): string => {
+    const date = new Date(options.at)
+    const today = new Date(options.now)
+    if (date.toDateString() === today.toDateString()) return 'Today'
+    if (date.toDateString() === new Date(options.now - 86_400_000).toDateString()) return 'Yesterday'
+    return (date.getFullYear() === today.getFullYear() ? monthDay() : monthDayYear()).format(date)
+  }
+
   /** An age within the last day (`now`, `5m`, `3h`), the date past it (`Nov 27`): a row that never says `3d`. */
   static readonly recent = (options: { readonly now: number; readonly at: number | null | undefined }): string =>
     missing(options.at) || options.now - options.at < 86_400_000

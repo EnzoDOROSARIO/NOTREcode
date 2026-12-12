@@ -64,3 +64,53 @@ Needs you · 2
 
 2 needs you · 2 queued · 0 in progress · 0 built · 0 landed · 0 closed
 narrow: --stage <stage> --needs-you --kind ask|item --query <text> --limit N
+
+
+# History of the work files: one line per change a trunk commit made — how long ago, the kind (a work item's status, its
+# box, its words; a line added, dropped or reworded), the item's words and who made it — grouped by day, newest first.
+# Ages read at capture time; a page is short by default and the footer counts what it left out.
+$ notre workstream history --root <repo>
+Today
+56m ago  dropped   Edit lines in place                                         Ada
+56m ago  added     Preview before editing                                      Ada
+Yesterday
+22h ago  state     Highlight `lines`                                           Ada
+22h ago  done      Highlight `lines`                                           Ada
+22h ago  reworded  Edit lines in place                                         Ada
+Dec 10
+2d ago   added     Highlight `lines`                                           Ada
+2d ago   added     Edit in place                                               Ada
+
+# `--all` reads the whole window (up to 200 commits, cached per commit after its first read) and `--json` keeps every
+# field: an entry's `id` is what `notre workstream restore --change` takes.
+$ notre workstream history --root <repo> --json | head -n 24
+{
+  "entries": [
+    {
+      "id": "<hash>:0",
+      "at": <ms>,
+      "project": "<repo>",
+      "item": "aaaa0002",
+      "title": "Edit lines in place",
+      "field": "removed",
+      "before": "Edit lines in place",
+      "after": null,
+      "actor": {
+        "kind": "commit",
+        "id": "ada@example.invalid",
+        "name": "Ada",
+        "onBehalfOf": null
+      },
+      "source": "commit",
+      "operation": null,
+      "commit": {
+        "id": "<hash>",
+        "title": "docs(plans): preview replaces edit in place"
+      },
+      "channel": null,
+
+$ notre workstream history --root <repo> --json | tail -n 4
+  "total": 7,
+  "more": 0,
+  "commits": 3
+}
