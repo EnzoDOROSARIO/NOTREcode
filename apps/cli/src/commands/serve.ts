@@ -500,8 +500,7 @@ export const runServe = (options: ServeOptions) =>
               )
             yield* announce({ kernel, runtime, url: running.url, out, page: options.page ?? 'app', open: options.open === true, opener })
             // A plain stop (Ctrl-C, SIGTERM) ends this server, not this home's warm sessions: owner 2026-12-11 — they keep
-            // working under their keepers, and the next server adopts them and posts what they produced meanwhile. Only an
-            // explicit `notre serve stop --keepers` stops them.
+            // working under their keepers, and the next server adopts them and posts what they produced meanwhile.
             const stopWhenAsked = Effect.gen(function* () {
               yield* whenStopped
               yield* serveHandoff.handOver(kernel, { warmOnly: true }).pipe(Effect.ignore)

@@ -625,11 +625,10 @@ const restartAcrossAWarmTurn = (options: { readonly bundle: string }) =>
 const KeeperSchema = Schema.fromJsonString(Schema.Struct({ pid: Schema.Int, childPid: Schema.NullOr(Schema.Int) }))
 
 /**
- * `notre serve stop` with a warm session running (owner, 2026-12-11): a plain stop leaves the keeper and its CLI working,
- * and the next server adopts the run and posts the answer it produced meanwhile; `--keepers` is the explicit way to stop
- * them, and it says how many it stopped.
+ * Ctrl-C (SIGINT) on `notre serve` with a warm session running (owner, 2026-12-11): the server ends, the keeper and its
+ * CLI keep working, and the next server adopts the run and posts the answer it produced meanwhile.
  */
-const stopAcrossAWarmTurn = (options: { readonly bundle: string }) =>
+const interruptAcrossAWarmTurn = (options: { readonly bundle: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -662,9 +661,8 @@ const stopAcrossAWarmTurn = (options: { readonly bundle: string }) =>
       'the session keeper to record itself',
     )
 
-    const stopped = yield* notre({ bundle: options.bundle, home: dirs.home, cwd: dirs.project, args: ['serve', 'stop'], env: dirs.env })
-    assert.strictEqual(stopped.code, 0, `notre serve stop: ${stopped.stderr}${stopped.stdout}`)
-    assert.include(stopped.stdout, 'stopped', 'the command names what it stopped')
+    // Ctrl-C on the server: it ends, and the warm session stays under its keeper.
+    yield* host.signal({ pid: served.pid, signal: 'SIGINT' })
     yield* eventually(
       Effect.map(host.isAlive(served.pid), alive => !alive),
       '30 seconds',
@@ -687,20 +685,13 @@ const stopAcrossAWarmTurn = (options: { readonly bundle: string }) =>
     const page = JSON.stringify(yield* invoke({ url: next.url, token: nextToken, id: 'messages.list', input: { thread: thread.id, limit: 500 } }))
     assert.strictEqual(page.split('echo: first').length - 1, 1, 'the answer was posted once')
 
-    // The explicit flag stops the warm sessions the plain stop left working.
-    const reaped = yield* notre({ bundle: options.bundle, home: dirs.home, cwd: dirs.project, args: ['serve', 'stop', '--keepers'], env: dirs.env })
-    assert.strictEqual(reaped.code, 0, `notre serve stop --keepers: ${reaped.stderr}${reaped.stdout}`)
-    assert.include(reaped.stdout, '1 warm session stopped')
-    yield* eventually(
-      Effect.map(keeperRecords, names => names.length === 0),
-      '30 seconds',
-      'the warm session keeper to stop',
-    )
-    yield* eventually(
-      Effect.map(host.isAlive(cliPid), alive => !alive),
-      '30 seconds',
-      'the warm CLI to stop with it',
-    )
+    // Nothing outlives its owner: stop the keeper this case started and let its CLI go.
+    const records = yield* fs.readDirectory(keepers).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+    for (const name of records.filter(name => name.startsWith('session-') && name.endsWith('.json'))) {
+      const record = Schema.decodeUnknownSync(KeeperSchema)(yield* fs.readFileString(path.join(keepers, name)).pipe(Effect.orElseSucceed(() => '{}')))
+      yield* host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+      if (record.childPid !== null) yield* host.signalGroup({ pid: record.childPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+    }
     yield* next.closeOwnerPipe
   })
 
@@ -801,11 +792,11 @@ describe('notre serve --restart', () => {
   )
 
   live(
-    'a plain `notre serve stop` leaves a warm session working, the next server adopts it, and --keepers stops it',
+    'Ctrl-C on `notre serve` leaves a warm session working, and the next server adopts it',
     () =>
       Effect.gen(function* () {
         const path = yield* Path.Path
-        yield* stopAcrossAWarmTurn({ bundle: path.join(yield* servedBundle, 'notre.mjs') })
+        yield* interruptAcrossAWarmTurn({ bundle: path.join(yield* servedBundle, 'notre.mjs') })
       }),
     // A bundle build on a cold run, two server boots and a warm turn.
     420_000,
