@@ -155,7 +155,7 @@ describe('two thread panels', () => {
     const changed = ThreadPanelPart.update(busy, ThreadPanelMessage.QueueChanged({ error: '', edited: null })).model
     assert.strictEqual(changed.queue, busy.queue + 1, 'the queue part reads again')
     const typed = ThreadPanelPart.update(busy, toView(ThreadViewMessage.UpdatedDraft({ value: 'draft first' }))).model
-    const edited = ThreadPanelPart.update(typed, ThreadPanelMessage.QueueChanged({ error: '', edited: 'then the tests' })).model
+    const edited = ThreadPanelPart.update(typed, ThreadPanelMessage.QueueChanged({ error: '', edited: { text: 'then the tests', files: [] } })).model
     assert.strictEqual(edited.threadView.draft, 'draft first\n\nthen the tests', 'an edit joins the draft, never replaces it')
     const refused = ThreadPanelPart.update(busy, ThreadPanelMessage.QueueChanged({ error: 'QueueFailure', edited: null })).model
     assert.strictEqual(refused.threadView.error, 'The queue did not change: QueueFailure')

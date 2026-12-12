@@ -406,6 +406,8 @@ const Profile = Schema.Struct({ participant: Schema.String, ...AuthorProfile.fie
 
 export const ThreadViewMessage = UiSchema.TaggedEnum({
   UpdatedDraft: { value: Schema.String },
+  /** A queued message taken back to edit: its words and its files return to the composer (`ImageDraft.restore`). */
+  RestoredQueued: { text: Schema.String, files: Schema.Array(Pending) },
   /** The composer's Answering chip moved (`composerAnswers`): the send seat answers `as`, or sends when `''`. */
   GotAnswering: { as: Schema.String },
   /** ↑ / ↓ / Escape in the message box (`page.composer.recall`): an earlier message of the person's, or back to the empty draft. */
@@ -1802,6 +1804,10 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
   switch (message._tag) {
     // The `@` stays the character the person typed, at the caret they typed it in: the completion reads this draft from
     // the field itself (`mention-composer.ts`), so a keystroke costs the page nothing but the draft it records.
+    case 'RestoredQueued': {
+      const restored = ImageDraft.restore({ draft: model.draft, pending: model.pending, text: message.text, items: message.files })
+      return only({ ...model, ...restored, draftCaret: { value: restored.draft, offset: restored.draft.length }, sentBy: null })
+    }
     case 'UpdatedDraft':
       return only({
         ...model,

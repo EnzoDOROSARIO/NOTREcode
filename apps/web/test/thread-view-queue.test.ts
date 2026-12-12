@@ -53,4 +53,23 @@ describe('a message with pictures sent while a turn runs', () => {
     assert.lengthOf(refused.model.pending, 1)
     assert.include(refused.model.error, 'the queue is offline')
   })
+
+  // Owner 2026-12-12: editing a queued message brought back "@Image1" as plain words, its picture gone.
+  it('an edited queued message comes back with its pictures, renamed when the draft already uses their names', () => {
+    const idle = { ...openThread(ThreadViewPart.init().model, 't1', 'Pictures', undefined), draft: '', pending: [] }
+    const back = send(idle, ThreadViewMessage.RestoredQueued({ text: 'what is wrong in @Image1', files: [picture] }))
+    assert.strictEqual(back.model.draft, 'what is wrong in @Image1')
+    assert.deepStrictEqual(back.model.pending, [picture])
+
+    const busyDraft = { ...idle, draft: 'look at @Image1 ', pending: [{ ...picture, name: 'other.png' }] }
+    const merged = send(busyDraft, ThreadViewMessage.RestoredQueued({ text: 'what is wrong in @Image1', files: [picture] }))
+    assert.strictEqual(merged.model.draft, 'look at @Image1\n\nwhat is wrong in @Image2')
+    assert.deepStrictEqual(
+      merged.model.pending.map(file => [file.name, file.imageRef]),
+      [
+        ['other.png', '@Image1'],
+        ['shot.png', '@Image2'],
+      ],
+    )
+  })
 })

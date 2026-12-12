@@ -50,4 +50,35 @@ const retain = (input: { readonly pending: ReadonlyArray<Pending>; readonly draf
 const remove = (input: { readonly draft: string; readonly imageRef: string | undefined }) =>
   input.imageRef === undefined ? input.draft : input.draft.replace(withTrailingSpace, match => (match.trimEnd() === input.imageRef ? '' : match))
 
-export const ImageDraft = { add, retain, remove, pattern }
+/**
+ * A queued message taken back to edit (owner 2026-12-12: an edited queued message came back as plain words, its picture
+ * gone): its words join the draft and its files the pending ones. A picture whose `@ImageN` the draft already uses takes
+ * the next free number, renamed in its words too, so each name still points at one picture.
+ */
+const restore = (input: {
+  readonly draft: string
+  readonly pending: ReadonlyArray<Pending>
+  readonly text: string
+  readonly items: ReadonlyArray<Pending>
+}) => {
+  const used = tokens(input.draft)
+  for (const file of input.pending) if (file.imageRef !== undefined) used.add(file.imageRef)
+  const renames = new Map<string, string>()
+  let number = 1
+  const items = input.items.slice(0, maxPending - input.pending.length).map(file => {
+    if (file.imageRef === undefined || !used.has(file.imageRef)) {
+      if (file.imageRef !== undefined) used.add(file.imageRef)
+      return file
+    }
+    while (used.has(`@Image${number}`)) number++
+    const imageRef = `@Image${number++}`
+    used.add(imageRef)
+    renames.set(file.imageRef, imageRef)
+    return { ...file, imageRef }
+  })
+  const text = renames.size === 0 ? input.text : input.text.replace(pattern, token => renames.get(token) ?? token)
+  const draft = input.draft.trim() === '' ? text : `${input.draft.trimEnd()}\n\n${text}`
+  return { draft, pending: [...input.pending, ...items] }
+}
+
+export const ImageDraft = { add, retain, remove, restore, pattern }

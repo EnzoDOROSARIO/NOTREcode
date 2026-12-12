@@ -12,7 +12,7 @@ import { scopedId } from '../../id-scope.ts'
 import { TimelineRead } from '../../timeline.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { describeError } from '../../errors.ts'
-import { PickedFile } from '../../views/attachments.ts'
+import { Pending, PickedFile } from '../../views/attachments.ts'
 import { QueueChange } from '../../views/queue-change.ts'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { threadHeaderChannels } from '../../views/thread-header-facts.ts'
@@ -165,8 +165,8 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
   /** A queued message's row (or `page.thread.queue`): move, delete, steer with, run next or edit it. */
   ChangedQueue: { id: Schema.String, change: QueueChange },
-  /** The queue changed, or why not; `edited` is the text an edit took out, for the composer. */
-  QueueChanged: { error: Schema.String, edited: Schema.NullOr(Schema.String) },
+  /** The queue changed, or why not; `edited` is what an edit took out (its words and its files), for the composer. */
+  QueueChanged: { error: Schema.String, edited: Schema.NullOr(Schema.Struct({ text: Schema.String, files: Schema.Array(Pending) })) },
   /** A file drag entered the panel, anywhere over the conversation or the composer. */
   DragEntered: {},
   /** It left without a drop, or the drag ended elsewhere. */
@@ -517,14 +517,13 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
             model,
             commands: [ChangeQueue.make({ threadId: model.threadView.threadId, id: message.id, change: message.change, busy: model.threadView.busy })],
           }
-    // A failed change says why where a failed send does; an edit puts the text back in the composer, after any draft.
+    // A failed change says why where a failed send does; an edit puts the words and the files back in the composer.
     case 'QueueChanged': {
       const next = { ...model, queue: model.queue + 1 }
       if (message.error !== '')
         return { model: { ...next, threadView: { ...next.threadView, error: `The queue did not change: ${message.error}`, errorTag: '' } }, commands: [] }
       if (message.edited === null) return { model: next, commands: [] }
-      const draft = next.threadView.draft.trim() === '' ? message.edited : `${next.threadView.draft}\n\n${message.edited}`
-      return threadViewStepped(next, ThreadViewPart.update(next.threadView, ThreadViewMessage.UpdatedDraft({ value: draft })))
+      return threadViewStepped(next, ThreadViewPart.update(next.threadView, ThreadViewMessage.RestoredQueued(message.edited)))
     }
     case 'ResizedColumn': {
       const width = message.width === null ? null : clampColumn(message.width)
