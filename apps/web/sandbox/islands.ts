@@ -28,7 +28,7 @@ export interface SceneIsland {
    * module loads here, so opening a scene is what costs a plugin's UI, and its events are dropped: a scene shows a
    * state, it does not drive the page around it.
    */
-  readonly draw: (scene: SceneDraw) => Effect.Effect<void, Error, Scope.Scope>
+  readonly draw: (scene: SceneDraw) => Effect.Effect<void, Error, Scope.Scope | SceneWait>
 }
 
 /**
@@ -68,47 +68,48 @@ const filesOpened = new Map([
 /** The thread the Review panel reads: its scenes declare one thread's diff (`plugins/reviews/ui/scenes.ts`). */
 const reviewThread = 'thread-review-scene'
 
-/**
- * Presses the first element under `root` that matches `selector`, once the island drew it: the way a scene shows a state
- * its island opens on a press (a popover), with the island's own click handler, never a state forged into its model.
- */
-const pressWhenDrawn = (root: Element, selector: string): Effect.Effect<void> =>
-  Effect.callback<void>(resume => {
-    const press = () => {
-      const found = root.querySelector(selector)
-      if (!(found instanceof HTMLElement)) return false
-      found.click()
-      resume(Effect.void)
-      return true
-    }
-    if (press()) return
-    const observer = new MutationObserver(() => {
-      if (press()) observer.disconnect()
-    })
-    observer.observe(root, { childList: true, subtree: true, attributes: true })
-    return Effect.sync(() => observer.disconnect())
+export class SceneWait extends Context.Service<SceneWait, { readonly scene: string; readonly timeoutMs: number }>()('sandbox/SceneWait') {}
+
+/** The deadline interrupts the observer too: a late match must not click after the viewer refused the scene. */
+const whenDrawn = (root: Element, selector: string, action: 'press' | 'show') =>
+  Effect.gen(function* () {
+    const { scene, timeoutMs } = yield* SceneWait
+    yield* Effect.callback<void>(resume => {
+      const match = () => {
+        const found = root.querySelector(selector)
+        if (found === null) return false
+        if (action === 'press') {
+          if (!(found instanceof HTMLElement)) return false
+          found.click()
+        }
+        resume(Effect.void)
+        return true
+      }
+      if (match()) return
+      const observer = new MutationObserver(() => {
+        if (match()) observer.disconnect()
+      })
+      observer.observe(root, { childList: true, subtree: true, attributes: true })
+      return Effect.sync(() => observer.disconnect())
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: timeoutMs,
+        orElse: () =>
+          Effect.fail(
+            new SandboxReadFailed({
+              message: `Scene ${scene} timed out after ${timeoutMs}ms waiting to ${action} ${selector}. Check the selector and scene fixtures.`,
+              hint: 'Check the selector and scene fixtures, then press Replay.',
+            }),
+          ),
+      }),
+    )
   })
 
-/**
- * Waits until an element under `root` matches `selector`: what a press opened once the island drew it. A press whose
- * answer is a read (a diff, a thread's comments) or a redraw lands after the click, so a scene that presses something
- * returns only once its result is on screen, and the frame is marked mounted with the state the scene declares.
- */
-const shownWhen = (root: Element, selector: string): Effect.Effect<void> =>
-  Effect.callback<void>(resume => {
-    if (root.querySelector(selector) !== null) return resume(Effect.void)
-    const observer = new MutationObserver(() => {
-      if (root.querySelector(selector) === null) return
-      observer.disconnect()
-      resume(Effect.void)
-    })
-    observer.observe(root, { childList: true, subtree: true, attributes: true })
-    return Effect.sync(() => observer.disconnect())
-  })
+const pressWhenDrawn = (root: Element, selector: string) => whenDrawn(root, selector, 'press')
 
 /** Presses `press` once the island drew it, then waits until what it opens (`shows`) is drawn. */
-const pressUntilShown = (root: Element, options: { readonly press: string; readonly shows: string }): Effect.Effect<void> =>
-  Effect.andThen(pressWhenDrawn(root, options.press), shownWhen(root, options.shows))
+const pressUntilShown = (root: Element, options: { readonly press: string; readonly shows: string }) =>
+  Effect.andThen(pressWhenDrawn(root, options.press), whenDrawn(root, options.shows, 'show'))
 
 /**
  * A box of a panel's height to mount into: an island that fills its panel (`height: 100%`) or opens a fixed sheet on a

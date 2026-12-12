@@ -75,9 +75,16 @@ export const matrixFile = (options: { readonly root: string; readonly cell: Matr
     path.join(options.root, 'artifacts', matrixDirectory, `scene-${options.cell.scene}-${options.cell.viewport}-${options.cell.scheme}.png`),
   )
 
+/** A refused scene never sets the mounted mark. Report its card instead of waiting for the outer test cap. */
+const waitForMount = async (page: Page) => {
+  const result = page.locator('#scene-frame[data-scene-mount="mounted"], #scene-refusal')
+  await result.waitFor({ state: 'attached', timeout: 30_000 })
+  if ((await result.getAttribute('id')) === 'scene-refusal') throw new Error(await result.innerText())
+}
+
 /** Whether the mounted island shows: it is marked once mounted, so asking earlier reads a frame that has not drawn it yet. */
 export const islandShows = async (page: Page) => {
-  await page.locator('#scene-frame[data-scene-mount="mounted"]').waitFor({ state: 'attached' })
+  await waitForMount(page)
   return page.locator('#scene-frame [data-scene-island]').isVisible()
 }
 
@@ -114,9 +121,7 @@ export const capturePicture = (page: Page, viewport: '1280' | '390') =>
  */
 export const sceneReady = (page: Page, scene: { readonly state: string }) =>
   Effect.promise(async () => {
-    const frame = page.locator('#scene-frame')
-    await frame.waitFor({ state: 'attached', timeout: 0 })
-    await page.locator('#scene-frame[data-scene-mount="mounted"]').waitFor({ state: 'attached', timeout: 0 })
+    await waitForMount(page)
     if (scene.state === 'loading') return
-    await frame.locator('*').first().waitFor({ state: 'attached', timeout: 0 })
+    await page.locator('#scene-frame *').first().waitFor({ state: 'attached', timeout: 10_000 })
   })

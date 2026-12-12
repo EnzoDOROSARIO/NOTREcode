@@ -3,7 +3,7 @@ import { Effect, Exit, Scope } from 'effect'
 import type { SceneReply } from '../../../tooling/ui-scenes/contracts.ts'
 import type { SceneIndexEntry } from '../../../tooling/ui-scenes/discovery.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
-import { sceneIsland } from './islands.ts'
+import { SceneWait, sceneIsland } from './islands.ts'
 import { Scenes } from './model.ts'
 
 /**
@@ -28,6 +28,8 @@ export interface MountSceneOptions {
   /** The plugin that owns the scene: which island renders it. */
   readonly plugin: string
   readonly scene: string
+  /** Per selector, including the result a press opens. Defaults to ten seconds. */
+  readonly selectorTimeoutMs?: number
   readonly fixtures: ReadonlyArray<{ readonly operation: string; readonly reply: SceneReply }>
   /** The discovered declarations, for the scene's own state (a `loading` scene parks its read on purpose). */
   readonly index: ReadonlyArray<SceneIndexEntry>
@@ -66,7 +68,11 @@ export const mountScene = async (options: MountSceneOptions): Promise<MountedSce
     await Effect.runPromise(
       island
         .draw({ element: options.element, client: kernel.client, state, scene: options.scene })
-        .pipe(Effect.provide(BrowserHost.layer()), Effect.provideService(Scope.Scope, scope)),
+        .pipe(
+          Effect.provideService(SceneWait, { scene: options.scene, timeoutMs: options.selectorTimeoutMs ?? 10_000 }),
+          Effect.provide(BrowserHost.layer()),
+          Effect.provideService(Scope.Scope, scope),
+        ),
     )
   } catch (error) {
     // A mount that throws is one scene's failure, never a page: the frame says so and the rest of the viewer keeps working.
