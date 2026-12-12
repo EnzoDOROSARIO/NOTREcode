@@ -1,11 +1,11 @@
-$ mao plugins add <root>/greeter --grant trusted
-installed greeter 1.0.0 (sha256-4fe38bbf6c45…)
-  <root>/home/plugins.lock.json: greeter: sha256-4fe38bbf6c45081e1ba2c77e6d2a09bbf653c03c1e3269c2396063345f04a638
+$ notre plugins add <root>/greeter --grant trusted
+installed greeter 1.0.0 (sha256-6614f00f8696…)
+  <root>/home/plugins.lock.json: greeter: sha256-6614f00f8696234f8573af19be73836346248f9be1be6fdef57c18909509a21e
   <root>/home/plugins/greeter/greeter.plugin.ts: written
   <root>/home/config.json: plugins.installed.greeter.enabled = true
   generation 3: +greeter
 ◻ Choose a greeting
-  mao plugins info greeter
+  notre plugins info greeter
   · follow the hint above
-1 step left: run `mao setup` again when ready (`--skip <plugin>/<id>` stops asking)
+1 step left: run `notre setup` again when ready (`--skip <plugin>/<id>` stops asking)
 

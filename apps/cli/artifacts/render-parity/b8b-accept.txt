@@ -1,7 +1,7 @@
-$ mao accept <invitation>
-mao://<did>/thread/<id>
+$ notre accept <invitation>
+notre://<did>/thread/<id>
 host       http://127.0.0.1:7340
 operations messages.send, messages.list, messages.watch
 expires    in 24 h (<time>)
-next: mao threads remote list — shows the resources it holds
+next: notre threads remote list — shows the resources it holds
 

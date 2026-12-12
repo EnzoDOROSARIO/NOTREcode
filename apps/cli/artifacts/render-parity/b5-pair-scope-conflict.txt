@@ -1,3 +1,3 @@
-$ mao pair --scope ui --expose @default
+$ notre pair --scope ui --expose @default
 
 [exit 1] --scope and --expose name the same grant

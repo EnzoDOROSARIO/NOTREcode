@@ -1,4 +1,4 @@
-$ mao config diff
+$ notre config diff
 runtime
   federation.enabled = true  [installation]  default false
   federation.publicUrl = http://127.0.0.1:7340  [installation]

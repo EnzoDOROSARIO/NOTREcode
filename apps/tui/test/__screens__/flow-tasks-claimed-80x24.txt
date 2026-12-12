@@ -1,7 +1,7 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ tasks.claim ────────────────────────────────────────────────────────────┐ │
 │ │ claimed by you until <time>                                    │ │
-│ │ contribute what you did with `notre tool tasks.contribute task=<id>        │ │
+│ │ contribute what you did with `notre tool tasks.contribute task=<id>      │ │
 │ │ summary="…"`, then v verifies it                                         │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

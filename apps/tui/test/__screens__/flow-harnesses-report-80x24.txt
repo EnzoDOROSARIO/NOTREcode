@@ -3,7 +3,7 @@
 │ │ peer-ubuntu (machine-ubuntu) · unreachable                               │ │
 │ │   nothing reached peer-ubuntu.                                           │ │
 │ │   peer-ubuntu is enrolled without an address, so nothing was sent to it. │ │
-│ │ Enroll it again with the address its `notre serve` listens on: `notre        │ │
+│ │ Enroll it again with the address its `notre serve` listens on: `notre    │ │
 │ │ harness peer-enroll --peer-id peer-ubuntu --kind worker --principal      │ │
 │ │ installation:coordinator --machine-id machine-ubuntu --url               │ │
 │ │ ws://HOST:PORT --token-ref secret:ALIAS --yes`.                          │ │

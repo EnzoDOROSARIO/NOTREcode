@@ -1,12 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Host, layerNode } from '@notrecode/host'
-import { bootEntry } from '@notrecode/host/compile-cache'
+import { Host, layerNode } from '@notrecode/host/host'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Console, Effect, FileSystem, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 
 class MigrationFailed extends Schema.TaggedError<MigrationFailed>()('MigrationFailed', { message: Schema.String, hint: Schema.String }) {}
 const refused = (message: string) => new MigrationFailed({ message, hint: 'Check the original home and retry the command.' })
+
+/** The entry's synchronous lstat, passed in so this lazy chunk shares no module with the entry chunk. */
+type BootEntry = (path: string) => 'missing' | 'directory' | 'file' | 'link' | 'special'
 
 interface Homes {
   readonly old: string
@@ -133,7 +135,9 @@ const checkOwner = Effect.fn('installation check home owner')(function* (file: s
 
 /** Work only on a verified private copy. The original, including database sidecars, becomes the permanent backup. */
 export const migrate = Effect.fn('installation migrate home')(
-  function* (user: string) {
+  function* (options: { readonly user: string; readonly bootEntry: BootEntry }) {
+    const user = options.user
+    const bootEntry = options.bootEntry
     const fs = yield* FileSystem.FileSystem
     const old = `${user}/.maocode`
     const next = `${user}/.notrecode`
@@ -199,10 +203,10 @@ export const migrate = Effect.fn('installation migrate home')(
 const report = (error: MigrationFailed) => Console.error(`${error.message}\nhint: ${error.hint}`).pipe(Effect.as(false))
 
 /** Resolves `true` when the boot may go on: moved, or nothing to move. */
-export const migrateHome = (options: { readonly user: string; readonly interactive: boolean }) =>
+export const migrateHome = (options: { readonly user: string; readonly interactive: boolean; readonly bootEntry: BootEntry }) =>
   Effect.runPromise(
     (options.interactive
-      ? migrate(options.user).pipe(Effect.as(true))
+      ? migrate(options).pipe(Effect.as(true))
       : Effect.fail(
           new MigrationFailed({
             message: `Your installation is still at ${options.user}/.maocode.`,

@@ -41,7 +41,7 @@ const amount = (metric: BudgetMetric, value: number) => amounts[metric](value)
 const figure = (metric: BudgetMetric, value: number) => (metric === 'costMicros' || metric === 'wallMillis' ? amounts[metric](value) : `${value}`)
 
 /** The one command that defines a budget, short enough to fit the hint line of an 80-column terminal. */
-const firstBudget = 'notre budgets set cap --scope project --metric calls --window day --limit 10'
+const firstBudget = 'notre budgets set c --scope project --metric calls --window day --limit 10'
 
 /** The terminal's width in cells: 80 when it cannot be read (a pipe, a CI job, a terminal reporting 0). */
 const terminalWidth = Effect.gen(function* () {

@@ -1,4 +1,4 @@
-$ mao review comment <id>-r1 greeting.txt:1 'Capitalize it'
+$ notre review comment <id>-r1 greeting.txt:1 'Capitalize it'
 <id>
 greeting.txt:1
 queued: it goes with your next message or request for changes

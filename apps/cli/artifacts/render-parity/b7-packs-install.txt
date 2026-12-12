@@ -1,6 +1,6 @@
-$ mao packs install <root>/project/parity-pack.json
+$ notre packs install <root>/project/parity-pack.json
 installed pack parity-pack: 1 added
   <root>/home/packs/installed/parity-pack.json: 1 item recorded
   <root>/home/packs/before/installation.json: config files before the pack recorded
-  undo: mao packs remove parity-pack
+  undo: notre packs remove parity-pack
 

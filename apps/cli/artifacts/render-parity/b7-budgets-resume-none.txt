@@ -1,4 +1,4 @@
-$ mao budgets resume daily
+$ notre budgets resume daily
 budget daily holds no run
-next: mao budgets override daily — lets the next call through
+next: notre budgets override daily — lets the next call through
 

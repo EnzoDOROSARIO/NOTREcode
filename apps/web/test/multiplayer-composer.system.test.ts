@@ -296,7 +296,7 @@ describe('web: the shared composer’s etiquette', () => {
           // A guest's ceiling holds no `agents.list`: the agent reads by its id, as its messages do on Lee's page.
           yield* Effect.promise(() =>
             lee
-              .locator('#send[aria-label="Queue for notrecode (Enter)"]')
+              .locator('#send[aria-label="Queue for NOTREcode (Enter)"]')
               .waitFor({ state: 'visible', timeout: 30_000 })
               .catch(async (cause: unknown) => {
                 const seat = await lee

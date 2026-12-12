@@ -5,7 +5,7 @@
 │ │ verification: reviewer agent reviewer · a pass moves it to review, where │ │
 │ │ a person marks it done                                                   │ │
 │ │ 0/2 contributors · 0 contributions                                       │ │
-│ │ no contributor holds a claim · time to contribute with `c`, then `notre    │ │
+│ │ no contributor holds a claim · time to contribute with `c`, then `notre  │ │
 │ │ tool tasks.contribute task=<id> summary="…"`                             │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

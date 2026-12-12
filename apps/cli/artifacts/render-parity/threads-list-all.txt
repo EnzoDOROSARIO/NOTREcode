@@ -1,4 +1,4 @@
-$ mao threads list --all --limit 1
+$ notre threads list --all --limit 1
 <id>	<time>	renamed parity thread
-more threads: mao threads list --cursor <ms>:<id>
+more threads: notre threads list --cursor <ms>:<id>
 

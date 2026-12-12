@@ -1,4 +1,4 @@
-$ mao processes start parity 'sleep 30'
+$ notre processes start parity 'sleep 30'
 parity	running	<pid>	<time>	sleep 30
-logs: mao processes logs parity -f
+logs: notre processes logs parity -f
 

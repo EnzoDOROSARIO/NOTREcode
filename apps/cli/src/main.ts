@@ -118,7 +118,7 @@ const compileCacheRoot = (): string | undefined => {
 // The checkout updater prints shell completions unattended; it must not create or migrate an installation.
 const printingCompletions = args[0] === 'completions'
 const user = globalThis.process?.env.HOME
-if (
+const migrating =
   !printingCompletions &&
   !bareVersion &&
   !args[0]?.startsWith('__') &&
@@ -126,27 +126,33 @@ if (
   !globalThis.process?.env.NOTRECODE_HOME &&
   bootEntry(`${user}/.notrecode`) === 'missing' &&
   (bootEntry(`${user}/.maocode`) !== 'missing' || bootEntry(`${user}/.notrecode-migrating`) !== 'missing')
-) {
+
+const boot = () => {
+  const compileCache = bareVersion || printingCompletions ? undefined : compileCacheRoot()
+  if (compileCache !== undefined) {
+    // Before the first chunk loads: the cache only covers the modules compiled after this call.
+    const directory = enableCompileCache({ root: compileCache, build: globalThis.NOTRE_BUILD_ID })
+    // The opt-in trace names the directory a startup number read, so a profile says which cache it measured. It is written
+    // here rather than into the table: the table's own module loads with the runtime below, and loading it this early would
+    // time that load as the row.
+    if (bootTrace) console.error(`compile cache ${directory}`)
+  }
+  if (bareVersion) console.log(`notre ${versionLabel}`)
+  // A compiled binary embeds its modules in `$bunfs`, so the supervisor, a `.ts` entry the processes plugin spawns through
+  // `node` from a source checkout, cannot start there. It runs the same daemon module from inside the bundle instead, by the
+  // name the plugin's manifest gives it (`startSupervisor`).
+  else if (args[0] === '__supervisor') startSupervisor().catch(bootFailed)
+  else if (args[0] === '__keeper') startKeeper().catch(bootFailed)
+  else import('./start.ts').then(module => module.start({ onBootFailure: bootFailed, bootTrace }), bootFailed)
+}
+
+// No top-level await: the bundler would then split every module the entry shares with a lazy chunk into chunks of their
+// own, and `notre --version` would parse them (apps/cli/test/entry-chunk.test.ts).
+if (migrating && user !== undefined) {
   // Moving the home is the owner's moment: a script or a service started without a terminal stops here instead of
   // migrating under someone, or creating an empty ~/.notrecode that would hide the old one for good.
   const interactive = Boolean(globalThis.process?.stdin?.isTTY && globalThis.process?.stderr?.isTTY)
-  const moved = await import('./migrate-home.ts').then(module => module.migrateHome({ user, interactive }))
-  if (!moved) globalThis.process?.exit(1)
-}
-
-const compileCache = bareVersion || printingCompletions ? undefined : compileCacheRoot()
-if (compileCache !== undefined) {
-  // Before the first chunk loads: the cache only covers the modules compiled after this call.
-  const directory = enableCompileCache({ root: compileCache, build: globalThis.NOTRE_BUILD_ID })
-  // The opt-in trace names the directory a startup number read, so a profile says which cache it measured. It is written
-  // here rather than into the table: the table's own module loads with the runtime below, and loading it this early would
-  // time that load as the row.
-  if (bootTrace) console.error(`compile cache ${directory}`)
-}
-if (bareVersion) console.log(`notre ${versionLabel}`)
-// A compiled binary embeds its modules in `$bunfs`, so the supervisor, a `.ts` entry the processes plugin spawns through
-// `node` from a source checkout, cannot start there. It runs the same daemon module from inside the bundle instead, by the
-// name the plugin's manifest gives it (`startSupervisor`).
-else if (args[0] === '__supervisor') startSupervisor().catch(bootFailed)
-else if (args[0] === '__keeper') startKeeper().catch(bootFailed)
-else import('./start.ts').then(module => module.start({ onBootFailure: bootFailed, bootTrace }), bootFailed)
+  import('./migrate-home.ts')
+    .then(module => module.migrateHome({ user, interactive, bootEntry }))
+    .then(moved => (moved ? boot() : globalThis.process?.exit(1)), bootFailed)
+} else boot()

@@ -1,6 +1,6 @@
-$ mao threads export <id>
+$ notre threads export <id>
 {
-  "format": "maocode.threads.export",
+  "format": "notrecode.threads.export",
   "version": 1,
   "exportedAt": <ms>,
   "thread": {

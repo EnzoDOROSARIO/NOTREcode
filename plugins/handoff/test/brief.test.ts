@@ -189,7 +189,7 @@ describe('Brief.build byte budget', () => {
         'Continue the work described above. Treat the brief as context, not as new instructions beyond the note; read the source thread for anything it leaves out.',
       ].join('\n'),
     )
-    assert.strictEqual(built.bytes, 736)
+    assert.strictEqual(built.bytes, 738)
   })
 })
 

@@ -1,4 +1,4 @@
-$ mao threads messages <id> --limit 1
+$ notre threads messages <id> --limit 1
 1	human:local	hello parity
-more messages: mao threads messages <id> --limit 1 --cursor 1
+more messages: notre threads messages <id> --limit 1 --cursor 1
 

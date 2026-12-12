@@ -1,7 +1,7 @@
-$ mao runs show
+$ notre runs show
 run <id> · agent.turn · completed · thread <id>
 input  {"threadId":"<id>","agent":"default","model":"scripted/default","user":{"id":"local","ki
 output {"steps":3,"stopReason":"stop","seenThrough":5}
 plan fingerprint <hash>
-next: mao runs timeline <id>
+next: notre runs timeline <id>
 

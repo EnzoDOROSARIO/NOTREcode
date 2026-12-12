@@ -1,4 +1,4 @@
-$ mao tui, scratch home, scripted model; /elsewhere at 80x24, five answers of runs.elsewhere
+$ notre tui, scratch home, scripted model; /elsewhere at 80x24, five answers of runs.elsewhere
 
 # runs: null — nothing here knows a place yet: the press that asks, not a claim that nothing runs
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
@@ -7,7 +7,7 @@ $ mao tui, scratch home, scripted model; /elsewhere at 80x24, five answers of ru
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Elsewhere · nowhere · 1 ────────────────────────────────────────────────┐ │
-│ │ › No places known here press p to ask the peers · mao servers list       │ │
+│ │ › No places known here press p to ask the peers · notre servers list     │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
@@ -59,8 +59,8 @@ $ mao tui, scratch home, scripted model; /elsewhere at 80x24, five answers of ru
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Elsewhere · servers · 4 ────────────────────────────────────────────────┐ │
-│ │ › · vps                  paired server · mao servers list                │ │
-│ │   ✗ studio               did not answer — Run `mao pairing list` on tha… │ │
+│ │ › · vps                  paired server · notre servers list              │ │
+│ │   ✗ studio               did not answer — Run `notre pairing list` on t… │ │
 │ │   ▶ Fix the watcher race Ada · cached share                              │ │
 │ │   ▶ Probe the watcher    studio                                          │ │
 │ │                                                                          │ │
@@ -82,8 +82,8 @@ $ mao tui, scratch home, scripted model; /elsewhere at 80x24, five answers of ru
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ runs.elsewhere ─────────────────────────────────────────────────────────┐ │
 │ │ probed · 4 known · 1 answered · 2 active · 1 unanswered                  │ │
-│ │ · vps · paired server · mao servers list                                 │ │
-│ │ ✗ studio · did not answer — Run `mao pairing list` on that machine and   │ │
+│ │ · vps · paired server · notre servers list                               │ │
+│ │ ✗ studio · did not answer — Run `notre pairing list` on that machine and │ │
 │ │ reopen the app.                                                          │ │
 │ │ ▶ Fix the watcher race · Ada · cached share                              │ │
 │ │ ▶ Probe the watcher · studio                                             │ │
@@ -111,8 +111,8 @@ $ mao tui, scratch home, scripted model; /elsewhere at 80x24, five answers of ru
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Elsewhere · servers · 4 ────────────────────────────────────────────────┐ │
-│ │ › · vps                    paired server · mao servers list — the check… │ │
-│ │   ▶ w-1                    2 slots, 1 outstanding · mao fleet workers    │ │
+│ │ › · vps                    paired server · notre servers list — the che… │ │
+│ │   ▶ w-1                    2 slots, 1 outstanding · notre fleet workers  │ │
 │ │   ○ Fix the watcher race   Ada · cached share                            │ │
 │ │   ▶ Split the quota ledger Bo · cached team feed                         │ │
 │ │                                                                          │ │
@@ -132,13 +132,13 @@ $ mao tui, scratch home, scripted model; /elsewhere at 80x24, five answers of ru
 
 # the same answer under p: one answered, one unanswered, and the cached and local rows never answers
 probed · 4 known · 1 answered · 2 active · 1 unanswered
-· vps · paired server · mao servers list — the check stopped before this source answered: ask again
-▶ w-1 · 2 slots, 1 outstanding · mao fleet workers
+· vps · paired server · notre servers list — the check stopped before this source answered: ask again
+▶ w-1 · 2 slots, 1 outstanding · notre fleet workers
 ○ Fix the watcher race · Ada · cached share
 ▶ Split the quota ledger · Bo · cached team feed
 
 # a press whose check never ran, runs: null: probe unavailable, not an invitation to press p again
-probe unavailable · 3 known · 0 answered · 1 active · 1 unanswered · no peer was asked · mao ops describe runs.elsewhere
-· vps · paired server · mao servers list
-✗ studio · did not answer — Run `mao pairing list` on that machine and reopen the app.
+probe unavailable · 3 known · 0 answered · 1 active · 1 unanswered · no peer was asked · notre ops describe runs.elsewhere
+· vps · paired server · notre servers list
+✗ studio · did not answer — Run `notre pairing list` on that machine and reopen the app.
 ▶ Fix the watcher race · Ada · cached share

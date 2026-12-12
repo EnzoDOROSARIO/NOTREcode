@@ -3,7 +3,7 @@
 │●│ agent-loop: the last turn (<id>) failed: │ │
 │ │ ModelError: scripted rejected the credentials (InvalidKey) — Check the   │ │
 │ │ secret the scripted account references in models.accounts.               │ │
-│ │ → Read it with notre runs inspect, then send the thread a message to       │ │
+│ │ → Read it with notre runs inspect, then send the thread a message to     │ │
 │ │ retry, or archive it by hand.                                            │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

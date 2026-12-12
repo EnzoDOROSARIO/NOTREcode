@@ -178,7 +178,7 @@ describe('notre inbox prints a row’s declared answers as commands to copy', ()
       [
         '0f5c2a9e  Answer: notre questions list --thread t-1',
         '0f5c2a9e  Skip: notre runs approve r-1',
-        '2 item(s) · `notre inbox read <id>` marks one read, `notre inbox read-all` every one',
+        '2 item(s) · `notre inbox read <id>` marks it read, `notre inbox read-all` all',
       ],
     )
   })

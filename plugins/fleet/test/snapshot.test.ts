@@ -105,7 +105,7 @@ it.live('a snapshot refuses a root that is, is inside, or contains the NOTREcode
     for (const root of [home, inside, parent]) {
       const refused = yield* Effect.flip(takeSnapshot(root, { notrecodeHome: home }))
       assert.strictEqual(refused._tag, 'SnapshotFailed')
-      assert.include(refused.message, 'notrecode home')
+      assert.include(refused.message, 'NOTREcode home')
       assert.include(refused.hint, 'workspace')
     }
 

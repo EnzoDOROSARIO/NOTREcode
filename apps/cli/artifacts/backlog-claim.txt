@@ -1,2 +1,2 @@
-$ mao backlog claim <item3> --holder.id someone --holder.kind agent --lease-minutes 30
+$ notre backlog claim <item3> --holder.id someone --holder.kind agent --lease-minutes 30
 b:<item3>	inbox	-	someone	Fix the login

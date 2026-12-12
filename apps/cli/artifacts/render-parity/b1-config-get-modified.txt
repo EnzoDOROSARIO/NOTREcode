@@ -1,8 +1,8 @@
-$ mao config get server.port
+$ notre config get server.port
 server.port = 8081
   source  installation
   default 7340
   applies live; clients of the old address reconnect; scopes installation
   installation 8081  (<root>/home/config.json)
-  The port `mao serve` binds; 0 picks a free one.
+  The port `notre serve` binds; 0 picks a free one.
 

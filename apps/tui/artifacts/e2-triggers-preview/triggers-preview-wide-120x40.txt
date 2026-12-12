@@ -11,7 +11,7 @@ $ the same row at 120×40: preview is one press, so [x] Remove is back on the fo
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │              ┌─ Triggers · enabled · 1 ───────────────────────────────────────────────────────────────┐              │
-│              │ › ● post     timer · after 1 hour · 1 fire · last now                                  │              │
+│              │ › ● post     timer · after 1 hour · 1 fire · last just now                             │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │

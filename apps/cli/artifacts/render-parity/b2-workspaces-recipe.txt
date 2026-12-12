@@ -1,6 +1,6 @@
-$ mao workspaces recipe
+$ notre workspaces recipe
 preview for <root>/project · slot 1 · no recipe file (defaults)
-env    MAOCODE_WORKSPACE_SLOT=1
-env    MAOCODE_WORKSPACE_PATH=
-env    MAOCODE_WORKSPACE_THREAD=preview
+env    NOTRECODE_WORKSPACE_SLOT=1
+env    NOTRECODE_WORKSPACE_PATH=
+env    NOTRECODE_WORKSPACE_THREAD=preview
 

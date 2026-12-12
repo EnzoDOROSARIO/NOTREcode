@@ -1,4 +1,4 @@
-$ mao runs list --kind nope
+$ notre runs list --kind nope
 no run matches here
-next: mao runs start --kind <kind> — `mao runs kinds` names the kinds this home registers
+next: notre runs start --kind <kind> — `notre runs kinds` names the kinds this home registers
 

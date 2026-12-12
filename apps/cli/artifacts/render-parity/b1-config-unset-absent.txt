@@ -1,3 +1,3 @@
-$ mao config unset server.port
+$ notre config unset server.port
 server.port was not set at the installation scope; it is 7340 [default]
 

@@ -1,3 +1,3 @@
-$ mao triggers fire <trg> --dry-run --data {"ref":"main"}
+$ notre triggers fire <trg> --dry-run --data {"ref":"main"}
 dryRun · <trg> · would fire on timer: test fire
 

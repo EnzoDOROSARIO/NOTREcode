@@ -4,7 +4,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Checkpoints · jj · 2 ───────────────────────────────────────────────────┐ │
-│ │ › ⟲ turn start · seq 4          jj · /p/notrecode-threads/thread-t-1       │ │
+│ │ › ⟲ turn start · seq 4          jj · /p/notrecode-threads/thread-t-1     │ │
 │ │   ⟲ before the refactor · seq 1 blobs · 3 files in storage               │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

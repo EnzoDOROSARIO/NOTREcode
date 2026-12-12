@@ -1,2 +1,2 @@
-$ mao backlog sync
+$ notre backlog sync
 no tracker configured; add one under plugins.builtin.backlog.config.sources.

@@ -1,4 +1,4 @@
-$ mao review show <id>-r2
+$ notre review show <id>-r2
 <id>-r2
 status       accepted  (human, round 2)
 run          <id>

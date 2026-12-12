@@ -9,7 +9,7 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │              ┌─ Review · thread · 1 ──────────────────────────────────────────────────────────────────┐              │
-│              │ › ○ patch omitted `notre threads changes <id> --max-byt… │              │
+│              │ › ○ patch omitted `notre threads changes <id> --max-b… │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │

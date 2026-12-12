@@ -164,7 +164,7 @@ describe('the compute screen', () => {
         assert.include(other.text, '● local · ready')
         assert.include(other.text, 'free · honours cpu, labels')
         assert.include(other.text, '! ssh · not configured')
-        assert.include(other.text, 'Add a host with `notre compute hosts add', 'an unconfigured provider names its fix')
+        assert.include(other.text, 'Add a host with `notre compute hosts', 'an unconfigured provider names its fix')
         yield* snapshot('compute-providers', other)
 
         // `d` on a provider says what it takes, instead of asking `compute.get` for a machine that is not there.

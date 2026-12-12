@@ -1,25 +1,25 @@
-$ mao page tools --pairing 3f5c9a2b   # a pairing id alone is not authority
+$ notre page tools --pairing 3f5c9a2b   # a pairing id alone is not authority
 error: Page tools need an authenticated server connection.
-hint: Pass --remote (or --server); `mao webmcp pairings --remote` lists your paired tabs.
+hint: Pass --remote (or --server); `notre webmcp pairings --remote` lists your paired tabs.
 
-$ mao page call
+$ notre page call
 DESCRIPTION
   Call a tool on a paired tab: --remote [--pairing <id>] --input <json>.
 
 --json: {page: {id, title, url}, tool, text, structuredContent?}
 
 USAGE
-  mao page call [flags] <tool>
+  notre page call [flags] <tool>
 
 ARGUMENTS
-  tool string    Tool name, `mao page tools` lists them.
+  tool string    Tool name, `notre page tools` lists them.
 
 FLAGS
   --input string         The tool input as one JSON object, or - for stdin. Defaults to {}.
-  --pairing string       Pairing id of the tab (`mao webmcp pairings` lists yours); omit it when one tab is paired.
-  --remote               Call it on this installation's running `mao serve` (server.host:server.port); work it starts keeps running there.
-  --remote-url string    Like --remote, at this `mao serve` address (e.g. after `mao serve --port 0`).
-  --server string        Like --remote, at a server `mao servers add` paired: its address and its own token, never this installation’s first one.
+  --pairing string       Pairing id of the tab (`notre webmcp pairings` lists yours); omit it when one tab is paired.
+  --remote               Call it on this installation's running `notre serve` (server.host:server.port); work it starts keeps running there.
+  --remote-url string    Like --remote, at this `notre serve` address (e.g. after `notre serve --port 0`).
+  --server string        Like --remote, at a server `notre servers add` paired: its address and its own token, never this installation’s first one.
 
 GLOBAL FLAGS
   --help, -h       Show help information
@@ -27,7 +27,7 @@ GLOBAL FLAGS
   --json           Results as JSON on stdout (the bare operation output; JSONL for streams); failures as a JSON envelope on stderr.
   --quiet, -q      No human success output; JSON and errors unchanged.
   --no-color       No ANSI styling (also NO_COLOR or TERM=dumb).
-  --safe           Recovery boot: core plugins only, no user profile, no project config, no plugin files (same as MAOCODE_SAFE=1).
+  --safe           Recovery boot: core plugins only, no user profile, no project config, no plugin files (same as NOTRECODE_SAFE=1).
   --verbose        Also show the run's own trace on stderr ([run activity …], queued/running); a normal turn shows only its answer.
-error: mao page call needs <tool>
-hint: Run `mao page call --help` for its arguments and flags; `mao guide commands` lists every command.
+error: notre page call needs <tool>
+hint: Run `notre page call --help` for its arguments and flags; `notre guide commands` lists every command.

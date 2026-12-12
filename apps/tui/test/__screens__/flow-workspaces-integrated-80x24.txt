@@ -4,7 +4,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Workspaces · atelier · 2 ───────────────────────────────────────────────┐ │
-│ │   thread-t-1 · jj base main · /p/notrecode-threads/thread-t-1              │ │
+│ │   thread-t-1 · jj base main · /p/notrecode-threads/thread-t-1            │ │
 │ │ › thread-t-2 · jj base main · /p/atelier-threads/thread-t-2              │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

@@ -49,7 +49,7 @@ describe('web: the composer is an Effect UI body the thread view hosts', () => {
           // Text arrives: the seat becomes Queue (DSH's Enter, `web.busyEnter`), alone on a desktop as DSH's is: a keyboard
           // has Alt+Enter to steer and Mod+Enter to send now, so their buttons draw only for a touch screen.
           yield* fill(page, '#message-draft', 'and more')
-          assert.deepStrictEqual(yield* seatLabels(page), ['Queue for notrecode (Enter)'], 'Queue takes the seat once there is text')
+          assert.deepStrictEqual(yield* seatLabels(page), ['Queue for NOTREcode (Enter)'], 'Queue takes the seat once there is text')
           assert.isFalse(yield* Effect.promise(() => page.locator('#steer').isVisible()), 'a desktop seat stands alone')
           assert.isFalse(yield* Effect.promise(() => page.locator('#interrupt').isVisible()), 'Stop waits for an empty draft on a desktop')
           assert.deepStrictEqual(

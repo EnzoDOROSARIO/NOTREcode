@@ -1,4 +1,4 @@
-$ mao ops explain processes.start
+$ notre ops explain processes.start
 processes.start	generation 2	plan 9ab5d5ea
 impl    processes/supervisor
 admit   members/agent-change-processes.start [members, installation] unordered: verdicts combine as Deny > Ask > Defer > Allow

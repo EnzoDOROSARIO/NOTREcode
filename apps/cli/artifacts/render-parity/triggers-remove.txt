@@ -1,3 +1,3 @@
-$ mao triggers remove <trg>
-removed <trg> · timer · after 30 minutes; its history stays (mao triggers history <trg>).
+$ notre triggers remove <trg>
+removed <trg> · timer · after 30 minutes; its history stays (notre triggers history <trg>).
 

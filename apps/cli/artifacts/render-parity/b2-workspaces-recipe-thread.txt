@@ -1,6 +1,6 @@
-$ mao workspaces recipe <id>
+$ notre workspaces recipe <id>
 applied to <root>/project-threads/thread-<id> · slot 0 · no recipe file (defaults)
-env    MAOCODE_WORKSPACE_SLOT=0
-env    MAOCODE_WORKSPACE_PATH=<root>/project-threads/thread-<id>
-env    MAOCODE_WORKSPACE_THREAD=<id>
+env    NOTRECODE_WORKSPACE_SLOT=0
+env    NOTRECODE_WORKSPACE_PATH=<root>/project-threads/thread-<id>
+env    NOTRECODE_WORKSPACE_THREAD=<id>
 

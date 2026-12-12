@@ -1,4 +1,4 @@
-$ mao review accept <id>-r2
+$ notre review accept <id>-r2
 <id>-r2
 status       accepted
 

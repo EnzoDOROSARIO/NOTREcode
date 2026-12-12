@@ -1,3 +1,3 @@
-$ mao config import <root>/nope.json
+$ notre config import <root>/nope.json
 
 [exit 4] <root>/nope.json cannot be read

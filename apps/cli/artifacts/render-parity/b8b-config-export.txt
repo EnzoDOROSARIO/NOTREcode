@@ -1,6 +1,6 @@
-$ mao config export
+$ notre config export
 {
-  "format": "maocode.config",
+  "format": "notrecode.config",
   "version": 1,
   "exportedAt": "<time>",
   "selection": {

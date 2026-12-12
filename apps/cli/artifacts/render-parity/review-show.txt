@@ -1,4 +1,4 @@
-$ mao review show <id>-r1
+$ notre review show <id>-r1
 <id>-r1
 status       pending  (human, round 1)
 run          <id>
@@ -9,7 +9,7 @@ Added greeting.txt.
 changes (tool-calls): 1 file
 modified  greeting.txt  +0 -0
 
-next: mao review accept <id>-r1 [--integrate]
-      mao review changes <id>-r1 --text …
-      mao review reject <id>-r1
+next: notre review accept <id>-r1 [--integrate]
+      notre review changes <id>-r1 --text …
+      notre review reject <id>-r1
 

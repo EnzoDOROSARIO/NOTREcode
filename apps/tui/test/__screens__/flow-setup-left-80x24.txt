@@ -3,15 +3,15 @@
 │ │ 6 steps left                                                             │ │
 │ │                                                                          │ │
 │ │ ! needs setup Connect a model                                            │ │
-│ │   Adopt a Claude Code or Codex login (notre accounts adopt) or add an API  │ │
-│ │ key; until then nothing answers a turn.                                  │ │
-│ │   next: notre accounts adopt                                               │ │
+│ │   Adopt a Claude Code or Codex login (notre accounts adopt) or add an    │ │
+│ │ API key; until then nothing answers a turn.                              │ │
+│ │   next: notre accounts adopt                                             │ │
 │ │   models.recommend usable is false                                       │ │
 │ │                                                                          │ │
 │ │ · unavailable Choose what agents may do unasked                          │ │
-│ │   config.get is not loaded: enable the plugin that serves it (notre        │ │
+│ │   config.get is not loaded: enable the plugin that serves it (notre      │ │
 │ │ plugins list), then check again.                                         │ │
-│ │   next: notre config set approvals.mode ask                                │ │
+│ │   next: notre config set approvals.mode ask                              │ │
 │ │                                                                          │ │
 │ │ ! needs setup Recommended plugins                                        │ │
 │ │   Off by default and worth having. Discover lists every other plugin.    │ │

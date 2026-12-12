@@ -8,7 +8,7 @@
 │ │ › ○ nothing published nothing is published by this installation yet: al… │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
-│ │  ! nothing is published by this installation yet: allow a kind with `ma… │ │
+│ │  ! nothing is published by this installation yet: allow a kind with `no… │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

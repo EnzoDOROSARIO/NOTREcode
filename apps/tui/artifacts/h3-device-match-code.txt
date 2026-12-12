@@ -1,4 +1,4 @@
-$ mao tui, scratch home, scripted model; /devices at 100x24, two pending devices with 60-character ids
+$ notre tui, scratch home, scripted model; /devices at 100x24, two pending devices with 60-character ids
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────────────────────────┐
 │/ search              ││                                                                          │
 │ no threads yet       ││                                                                          │

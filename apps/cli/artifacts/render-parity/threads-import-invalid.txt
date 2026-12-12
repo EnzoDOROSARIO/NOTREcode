@@ -1,4 +1,4 @@
-$ mao threads import <root>/project/broken.json
+$ notre threads import <root>/project/broken.json
 
-[exit 2] <root>/project/broken.json is not a thread export: Expected "maocode.threads.export"
+[exit 2] <root>/project/broken.json is not a thread export: Expected "notrecode.threads.export"
   at ["format"]

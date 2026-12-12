@@ -6,7 +6,7 @@
 │ │                                                                          │ │
 │ │ rev 1 · agent · local · 127 characters                                   │ │
 │ │                                                                          │ │
-│ │ notre spaces page restore --rev N rewinds it                               │ │
+│ │ notre spaces page restore --rev N rewinds it                             │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

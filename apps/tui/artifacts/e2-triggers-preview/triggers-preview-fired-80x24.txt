@@ -6,7 +6,7 @@ $ f twice on the same row: only the live fire ran the action
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Triggers · enabled · 1 ─────────────────────────────────────────────────┐ │
-│ │ › ● post     timer · after 1 hour · 1 fire · last now                    │ │
+│ │ › ● post     timer · after 1 hour · 1 fire · last just now               │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

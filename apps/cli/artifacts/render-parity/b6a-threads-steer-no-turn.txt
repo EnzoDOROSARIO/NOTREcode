@@ -1,3 +1,3 @@
-$ mao threads steer <id> 'nobody is listening'
+$ notre threads steer <id> 'nobody is listening'
 
 [exit 4] thread <id> has no running turn to steer

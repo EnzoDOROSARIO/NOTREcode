@@ -1,4 +1,4 @@
-$ mao skills show parity-skill
+$ notre skills show parity-skill
 parity-skill  (project)  <root>/project/.agents/skills/parity-skill
 files: SKILL.md, notes.md
 

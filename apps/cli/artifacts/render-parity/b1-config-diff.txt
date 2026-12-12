@@ -1,4 +1,4 @@
-$ mao config diff
+$ notre config diff
 runtime
   server.port = 8081  [installation]  default 7340
   federation.enabled = true  [installation]  default false

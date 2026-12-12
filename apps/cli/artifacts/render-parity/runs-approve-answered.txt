@@ -1,4 +1,4 @@
-$ mao runs approve <id>
+$ notre runs approve <id>
 fs.edit for default in <root>/project
   The agent wants to run fs.edit — fs.edit notes.txt: - hello → + goodbye (approval mode ask)
 

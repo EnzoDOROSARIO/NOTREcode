@@ -6,11 +6,11 @@ $ p once with no trigger: the shared guard answers, nothing is previewed
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Triggers · enabled · 1 ─────────────────────────────────────────────────┐ │
-│ │ › No trigger yet mao triggers create names one; a thread schedules a wa… │ │
+│ │ › No trigger yet notre triggers create names one; a thread schedules a … │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
-│ │  ! there is no trigger here yet: `mao triggers create <name>` names one  │ │
+│ │  ! there is no trigger here yet: `notre triggers create <name>` names o… │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

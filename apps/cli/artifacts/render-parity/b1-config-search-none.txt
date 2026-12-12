@@ -1,4 +1,4 @@
-$ mao config search zzzunmatched
+$ notre config search zzzunmatched
 no setting matches "zzzunmatched"
-next: mao config schema — lists every setting and what it takes
+next: notre config schema — lists every setting and what it takes
 

@@ -4,11 +4,11 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Members · organizations · 1 ────────────────────────────────────────────┐ │
-│ │ › ○ no organization · membership is off `notre orgs create <id>` turns it… │ │
+│ │ › ○ no organization · membership is off `notre orgs create <id>` turns … │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
-│ │  ! no organization yet: `notre orgs create <id>` makes one                 │ │
+│ │  ! no organization yet: `notre orgs create <id>` makes one               │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

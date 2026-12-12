@@ -1,13 +1,13 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ harness.updatePlan ─────────────────────────────────────────────────────┐ │
-│ │ Claude Code · nothing notrecode runs                                       │ │
+│ │ Claude Code · nothing notrecode runs                                     │ │
 │ │   2.1.314 · manual install                                               │ │
-│ │   None: notrecode changed nothing on this machine.                         │ │
+│ │   None: notrecode changed nothing on this machine.                       │ │
 │ │   undo: None needed: nothing changed.                                    │ │
-│ │   Update it the way it was installed: `notre harness versions --json`      │ │
-│ │ shows the owner evidence. `notre harness versions --refresh` looks up the  │ │
-│ │ registry version; pass `--version` when the registry is not the answer.  │ │
-│ │                                                                          │ │
+│ │   Update it the way it was installed: `notre harness versions --json`    │ │
+│ │ shows the owner evidence. `notre harness versions --refresh` looks up    │ │
+│ │ the registry version; pass `--version` when the registry is not the      │ │
+│ │ answer.                                                                  │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

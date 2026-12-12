@@ -1,4 +1,4 @@
-$ mao memory search parity
+$ notre memory search parity
 <score>	n:<note> [project, project] parity note for the render test
 	<time> · <project> · render, parity
 

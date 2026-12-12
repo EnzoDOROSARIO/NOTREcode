@@ -1,3 +1,3 @@
-$ mao code diagnostics readme.txt
+$ notre code diagnostics readme.txt
 unchecked readme.txt: no language server covers this file; add one with code-intel `servers` (.ts/.tsx/.mts/.cts/.js/.jsx/.mjs/.cjs)
 

@@ -1,4 +1,4 @@
-$ mao config import <root>/import.json
+$ notre config import <root>/import.json
 set    runs.pollIntervalMillis = 250  [installation]
-Nothing was written. 1 change would apply: re-run with apply and confirm (`mao config import <file> --apply --yes`).
+Nothing was written. 1 change would apply: re-run with apply and confirm (`notre config import <file> --apply --yes`).
 

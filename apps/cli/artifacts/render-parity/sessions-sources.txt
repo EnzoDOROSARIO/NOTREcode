@@ -1,20 +1,20 @@
-$ mao sessions sources
+$ notre sessions sources
 claude	enabled	0 sessions	never indexed
 	<home>/.claude/projects
-  Enabled, not indexed yet: run `mao sessions index --source claude` (sessions.index).
+  Enabled, not indexed yet: run `notre sessions index --source claude` (sessions.index).
 codex	enabled	0 sessions	never indexed
 	<home>/.codex/sessions
 	<home>/.codex/archived_sessions
-  Enabled, not indexed yet: run `mao sessions index --source codex` (sessions.index).
+  Enabled, not indexed yet: run `notre sessions index --source codex` (sessions.index).
 opencode	enabled	0 sessions	never indexed
 	<home>/.local/share/opencode/storage
-  Enabled, not indexed yet: run `mao sessions index --source opencode` (sessions.index).
+  Enabled, not indexed yet: run `notre sessions index --source opencode` (sessions.index).
 pi	enabled	0 sessions	never indexed
 	<home>/.pi/agent/sessions
-  Enabled, not indexed yet: run `mao sessions index --source pi` (sessions.index).
+  Enabled, not indexed yet: run `notre sessions index --source pi` (sessions.index).
 dsh	disabled	0 sessions	never indexed
 	<home>/.dsh/storages/session_projcache/sessions
-  Disabled: DSH sessions are not read. Enable with `mao sessions enable dsh` (sessions.enable), then `mao sessions index`.
-maocode	enabled	0 sessions	never indexed
-  Enabled, not indexed yet: run `mao sessions index --source maocode` (sessions.index).
+  Disabled: DSH sessions are not read. Enable with `notre sessions enable dsh` (sessions.enable), then `notre sessions index`.
+notrecode	enabled	0 sessions	never indexed
+  Enabled, not indexed yet: run `notre sessions index --source notrecode` (sessions.index).
 

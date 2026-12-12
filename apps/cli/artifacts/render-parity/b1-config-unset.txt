@@ -1,4 +1,4 @@
-$ mao config unset server.port
+$ notre config unset server.port
 server.port reset: 8081 → 7340 [default]
-A running `mao serve` rebinds to it now; connected clients reconnect.
+A running `notre serve` rebinds to it now; connected clients reconnect.
 

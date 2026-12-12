@@ -1,3 +1,3 @@
-$ mao watchtower diff
+$ notre watchtower diff
 no report recorded yet: everything scanned counts as new.
 

@@ -1,4 +1,4 @@
-$ mao mcp add offline --url http://127.0.0.1:9/mcp
+$ notre mcp add offline --url http://127.0.0.1:9/mcp
 offline  failed  0 tools
   target  http://127.0.0.1:9/mcp
   error   MCP HTTP request failed; check the command, URL and secrets, then run

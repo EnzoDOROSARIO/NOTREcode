@@ -1,4 +1,4 @@
-$ mao backlog get <item1>
+$ notre backlog get <item1>
 b:<item1>  Fix the login
 done · high · unclaimed
 spent $0.00 · 0 calls · 0 tokens · last: moved <time>

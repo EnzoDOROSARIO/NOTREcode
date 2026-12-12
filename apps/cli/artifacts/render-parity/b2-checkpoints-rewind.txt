@@ -1,5 +1,5 @@
-$ mao checkpoints rewind <id>
+$ notre checkpoints rewind <id>
 files restored in <root>/project-threads/thread-<id>: 0 put back, 1 removed
 conversation forked at seq 1: continue in thread <id> (<id> keeps its history)
-next: `mao chat <id>` continues in the fork; `mao checkpoints list <id>` still has every point of the source thread.
+next: `notre chat <id>` continues in the fork; `notre checkpoints list <id>` still has every point of the source thread.
 

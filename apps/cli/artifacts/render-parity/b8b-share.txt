@@ -1,8 +1,8 @@
-$ mao share <thread> --with <did>
-{"capability":{"capability":{"id":"<id>","resource":"mao://<did>/thread/<id>","issuer":"did:key:<did>","grantee":"did:key:<did>","operations":["messages.send","messages.list","messages.watch"],"expiresAt":<ms>},"signature":"<sig>"},"host":{"record":{"resource":"mao://<did>/thread/<id>","installation":"did:key:<did>","url":"http://127.0.0.1:7340","version":1,"issuedAt":<ms>},"signature":"<sig>"}}
-mao://<did>/thread/<id>
+$ notre share <thread> --with <did>
+{"capability":{"capability":{"id":"<id>","resource":"notre://<did>/thread/<id>","issuer":"did:key:<did>","grantee":"did:key:<did>","operations":["messages.send","messages.list","messages.watch"],"expiresAt":<ms>},"signature":"<sig>"},"host":{"record":{"resource":"notre://<did>/thread/<id>","installation":"did:key:<did>","url":"http://127.0.0.1:7340","version":1,"issuedAt":<ms>},"signature":"<sig>"}}
+notre://<did>/thread/<id>
 grantee    did:key:<did>
 operations messages.send, messages.list, messages.watch
 expires    in 24 h (<time>)
-next: mao accept '<the json above>' on their installation
+next: notre accept '<the json above>' on their installation
 

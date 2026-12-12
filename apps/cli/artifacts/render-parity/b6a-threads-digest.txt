@@ -1,4 +1,4 @@
-$ mao threads digest <id>
+$ notre threads digest <id>
 # parity thread
 
 `<id>` · project <root>/project · created <time> · updated <time>
@@ -18,5 +18,5 @@ $ mao threads digest <id>
 
 ## Attention
 
-- seq 1 from human:local has no answer yet: mao chat <id> "<text>" starts a turn
+- seq 1 from human:local has no answer yet: notre chat <id> "<text>" starts a turn
 

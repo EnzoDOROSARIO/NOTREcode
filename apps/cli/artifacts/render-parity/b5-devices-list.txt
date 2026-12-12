@@ -1,4 +1,4 @@
-$ mao devices list
+$ notre devices list
 dev_waiting · ! awaiting confirmation
   name      pixel-waiting
   grants    @default, @ui
@@ -6,13 +6,13 @@ dev_waiting · ! awaiting confirmation
   last seen unknown
   expires   on Jan 15, 2027
   approvals it may approve runs
-  next: `mao devices confirm dev_waiting --code ABCD-EFGH`
+  next: `notre devices confirm dev_waiting --code ABCD-EFGH`
 
 dev_a · ✓ confirmed
   name      pixel
   grants    @default
   standing  paired device
   last seen Nov 14, 2023
-  expires   never; `mao devices revoke` ends it
+  expires   never; `notre devices revoke` ends it
   approvals you answer them
 

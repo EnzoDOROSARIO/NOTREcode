@@ -1,4 +1,4 @@
-$ mao --resume  # the lines thread-picker.ts draws for four threads; the run states come from runs.list, absent means recency
+$ notre --resume  # the lines thread-picker.ts draws for four threads; the run states come from runs.list, absent means recency
 resume a thread in <project>
 > 1. 40m   running · budget the nightly sweep
      run the sweep on the small box

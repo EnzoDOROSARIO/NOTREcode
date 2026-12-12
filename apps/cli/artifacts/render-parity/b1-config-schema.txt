@@ -1,4 +1,4 @@
-$ mao config schema --plugin runs
+$ notre config schema --plugin runs
 runs — Durable runs: journal, approvals, pins, recovery at boot.
   runs.enabled                 boolean, installation/project, live, default true
     Load the runs plugin. Durable runs: journal, approvals, pins, recovery at

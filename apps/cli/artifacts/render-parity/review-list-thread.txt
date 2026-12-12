@@ -1,8 +1,8 @@
-$ mao review list --thread <id>
+$ notre review list --thread <id>
 1 pending in thread <id>
-  show    mao review show <id>-r1
-  accept  mao review accept <id>-r1
-  changes mao review changes <id>-r1 --text …
+  show    notre review show <id>-r1
+  accept  notre review accept <id>-r1
+  changes notre review changes <id>-r1 --text …
 
 <id>-r1
   status  pending, round 1, agent default

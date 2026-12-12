@@ -1,4 +1,4 @@
-$ mao trust revoke
-✓ trusted  <root>/project · MAOCODE_TRUST_ALL=1
-still trusted through environment; that setting is not a grant `mao trust revoke` can remove.
+$ notre trust revoke
+✓ trusted  <root>/project · NOTRECODE_TRUST_ALL=1
+still trusted through environment; that setting is not a grant `notre trust revoke` can remove.
 

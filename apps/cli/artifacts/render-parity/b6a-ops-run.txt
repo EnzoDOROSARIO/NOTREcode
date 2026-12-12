@@ -1,4 +1,4 @@
-$ mao ops run threads.list
+$ notre ops run threads.list
 {
   "threads": [
     {

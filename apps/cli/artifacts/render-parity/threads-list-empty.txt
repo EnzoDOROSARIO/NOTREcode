@@ -1,3 +1,3 @@
-$ mao threads list
-no threads yet; create one with `mao threads new "<title>"`, and `mao threads list --all` shows the archived ones.
+$ notre threads list
+no threads yet; create one with `notre threads new "<title>"`, and `notre threads list --all` shows the archived ones.
 

@@ -1,4 +1,4 @@
-$ mao envelopes create --thread <id> --op fs.write --path src/** --max-calls 3
+$ notre envelopes create --thread <id> --op fs.write --path src/** --max-calls 3
 <id>
 state    active until <time>
 allows   fs.write

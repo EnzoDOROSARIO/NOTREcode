@@ -1,4 +1,4 @@
-$ mao packs install <root>/project/parity-pack.json
+$ notre packs install <root>/project/parity-pack.json
 install pack parity-pack@1.0.0
   + skill   skill parity-skill (1 file)  [skills.add]
 

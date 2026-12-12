@@ -1,4 +1,4 @@
-$ mao runs list
+$ notre runs list
 RUN       STATE            KIND        THREAD    UPDATED
 <id>  waitingApproval  agent.turn  <id>  <time>
 <id>  completed        agent.turn  <id>  <time>

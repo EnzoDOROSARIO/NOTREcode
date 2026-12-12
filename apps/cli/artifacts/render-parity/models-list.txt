@@ -1,4 +1,4 @@
-$ mao models list
+$ notre models list
 no account	openrouter/anthropic/claude-sonnet-4.5	openrouter	$3.00/M in · $15.00/M out · cached $0.30
 no account	openrouter/qwen/qwen3-coder	openrouter	$0.30/M in · $1.00/M out · cached $0.10
 no account	openrouter/z-ai/glm-4.6	openrouter	$0.50/M in · $2.00/M out · cached $0.10

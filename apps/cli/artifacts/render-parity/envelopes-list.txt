@@ -1,4 +1,4 @@
-$ mao envelopes list
+$ notre envelopes list
 <id>
   state  active until <time>
   allows fs.write

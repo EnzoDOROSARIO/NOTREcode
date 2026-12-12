@@ -1,4 +1,4 @@
-$ mao workspaces create <id>
+$ notre workspaces create <id>
 <root>/project-threads/thread-<id>
-workspace thread-<id> from main; `mao workspaces remove <id> --yes` undoes it.
+workspace thread-<id> from main; `notre workspaces remove <id> --yes` undoes it.
 

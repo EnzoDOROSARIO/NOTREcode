@@ -8,7 +8,7 @@
 │ │ › no problems: the servers found none in the files this thread wrote     │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
-│ │  ! nothing to read yet: `notre code diagnostics <path>` reads any file on… │ │
+│ │  ! nothing to read yet: `notre code diagnostics <path>` reads any file … │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

@@ -1,4 +1,4 @@
-$ mao review changes <id>-r1 --text 'Use title case.'
+$ notre review changes <id>-r1 --text 'Use title case.'
 <id>-r1
 status       changes-requested
 

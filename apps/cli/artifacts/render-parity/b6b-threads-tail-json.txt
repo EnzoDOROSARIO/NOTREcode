@@ -1,5 +1,5 @@
-$ mao threads tail <id> --poll-ms 20 --json
+$ notre threads tail <id> --poll-ms 20 --json
 {"id":"<id>","thread":"<id>","seq":1,"parts":[{"_tag":"Text","text":"first message"}],"author":{"id":"local","kind":"human","installation":null},"onBehalfOf":null,"correlationId":"<id>","at":<ms>}
 {"id":"<id>","thread":"<id>","seq":2,"parts":[{"_tag":"Text","text":"second message"}],"author":{"id":"local","kind":"human","installation":null},"onBehalfOf":null,"correlationId":"<id>","at":<ms>}
 [interrupted]
-stopped; resume with: mao threads tail <id> --cursor 2
+stopped; resume with: notre threads tail <id> --cursor 2

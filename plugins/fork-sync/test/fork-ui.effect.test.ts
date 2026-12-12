@@ -132,7 +132,7 @@ describe('fork-sync: the Settings card', () => {
           }),
         )
         .expect(part('done'))
-        .toHaveText('Synced a1b2c3d4 → e5f6a7b8Restart notrecode to run the new code:notre serve')
+        .toHaveText('Synced a1b2c3d4 → e5f6a7b8Restart NOTREcode to run the new code:notre serve')
     }),
   )
 

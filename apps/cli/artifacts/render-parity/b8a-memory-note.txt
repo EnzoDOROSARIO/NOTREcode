@@ -1,3 +1,3 @@
-$ mao memory note 'parity note for the remote batch' --tags render,parity
+$ notre memory note 'parity note for the remote batch' --tags render,parity
 n:<id> [project, project] parity note for the remote batch
 

@@ -1,3 +1,3 @@
-$ mao mcp refresh
-no MCP servers; next: mao mcp add <name> -- <command>
+$ notre mcp refresh
+no MCP servers; next: notre mcp add <name> -- <command>
 

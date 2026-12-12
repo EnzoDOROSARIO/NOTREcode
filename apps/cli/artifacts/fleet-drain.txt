@@ -1,7 +1,7 @@
-$ mao fleet drain worker-1
+$ notre fleet drain worker-1
 error: draining stops new work on worker-1 and disconnects it
-hint: Run it again with --confirm; `mao fleet workers` shows what it holds.
+hint: Run it again with --confirm; `notre fleet workers` shows what it holds.
 
-$ mao fleet drain worker-1 --confirm
+$ notre fleet drain worker-1 --confirm
 drained worker-1: 0 still running when it closed
-! run `mao fleet enroll` here for a fresh join command when that machine should serve work again
+! run `notre fleet enroll` here for a fresh join command when that machine should serve work again

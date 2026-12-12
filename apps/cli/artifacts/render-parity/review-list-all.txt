@@ -1,8 +1,8 @@
-$ mao review list --all
+$ notre review list --all
 2 pending in this project
-  show    mao review show <id>-r1
-  accept  mao review accept <id>-r1
-  changes mao review changes <id>-r1 --text …
+  show    notre review show <id>-r1
+  accept  notre review accept <id>-r1
+  changes notre review changes <id>-r1 --text …
 
 <id>-r1
   status  pending, round 1, agent default

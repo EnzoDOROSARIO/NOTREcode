@@ -1,15 +1,17 @@
-$ mao repl  # then: 'Change hello…', '/steer --now keep the trailing newline', '/approve', '/exit'
-maocode REPL · new thread with your first message · /help for commands · Ctrl-D to leave
-mao › [thread <id>]
+$ notre repl  # then: 'Change hello…', '/steer --now keep the trailing newline', '/approve', '/exit'
+NOTREcode REPL · new thread with your first message · /help for commands · Ctrl-D to leave
+notre › [thread <id>]
 Reading.
 [tool fs.read]
+[done]
 [tool fs.edit]
 [run waitingApproval]
-⏸ approval needed: default — fs.edit notes.txt: - hello → + goodbye (approval mode ask)
+⏸ approval needed: The agent wants to run fs.edit — fs.edit notes.txt: - hello → + goodbye (approval mode ask)
   /approve to run it, /reject [reason] to refuse (run <id>) · or y, n, a (allow for this thread)
-mao <id8> › [steer sent now]
-mao <id8> › [run waitingApproval]
+notre <id8> › [steer sent now]
+notre <id8> › [done]
+[done]
 [steer delivered (now)]
 Edited.[steer applied (now)]
 
-mao <id8> › bye — continue with `mao repl --resume <id>` or `mao -c -p "<prompt>"`.
+notre <id8> › bye — continue with `notre repl --resume <id>` or `notre -c -p "<prompt>"`.

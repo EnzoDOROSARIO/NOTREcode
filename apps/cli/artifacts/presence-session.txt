@@ -1,18 +1,18 @@
-$ mao presence list <thread>   # nobody has opened it
+$ notre presence list <thread>   # nobody has opened it
 0 watching <thread> · unattended
 Nobody is watching.
 
-$ mao presence watch <thread> --via cli --session laptop
+$ notre presence watch <thread> --via cli --session laptop
 1 watching <thread> · joined
 heartbeat every 10000 ms; a lease lasts 30000 ms
 
-$ mao presence list <thread>
+$ notre presence list <thread>
 1 watching <thread> · attended
 local · human via cli · since <time> · seen <ms> ago
 
-$ mao presence leave <thread> --session laptop
+$ notre presence leave <thread> --session laptop
 left <thread>
 
-$ mao presence list <thread>
+$ notre presence list <thread>
 0 watching <thread> · unattended
 Nobody is watching.

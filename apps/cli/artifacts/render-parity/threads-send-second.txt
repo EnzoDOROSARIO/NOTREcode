@@ -1,4 +1,4 @@
-$ mao threads send <id> 'second message'
+$ notre threads send <id> 'second message'
 2	<id>
-posted; no turn started. `mao chat <id> "<text>"` runs one, `mao threads steer` reaches a running one.
+posted; no turn started. `notre chat <id> "<text>"` runs one, `notre threads steer` reaches a running one.
 

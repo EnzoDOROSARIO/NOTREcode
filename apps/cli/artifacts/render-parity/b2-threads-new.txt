@@ -1,4 +1,4 @@
-$ mao threads new 'parity thread'
+$ notre threads new 'parity thread'
 <id>
 parity thread
 

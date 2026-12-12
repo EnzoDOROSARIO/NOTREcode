@@ -143,7 +143,7 @@ describe('host-monitor', () => {
       assert.deepStrictEqual(self?.owner, { kind: 'server', label: 'NOTREcode server', thread: null })
       assert.isFalse(self?.killable)
       assert.isTrue(listed.processes.every(row => row.owner !== null))
-      const all = yield* kernel.invoke(hostProcesses, { sort: 'memory', limit: 3 })
+      const all = yield* kernel.invoke(hostProcesses, { scope: 'all', sort: 'memory', limit: 3 })
       assert.strictEqual(all.processes.length, 3)
       assert.isAtLeast(all.processes[0]?.memoryBytes ?? 0, all.processes[1]?.memoryBytes ?? 0)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

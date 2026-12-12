@@ -45,16 +45,16 @@ describe('the composer agent menu', () => {
       const trigger = Locator.attr('id', 'thread-tools-t-1')
       // The tile is decoration: the label beside it carries the name (owner d22#1099: "Agent" until a role is picked).
       s.expect(Locator.attr('data-part', 'tools-label')).toHaveText('Agent')
-      s.expect(trigger).toHaveText('MAgent')
+      s.expect(trigger).toHaveText('NAgent')
       s.expect(trigger).toHaveAttribute('aria-label', 'Agent for this thread: Agent')
-      s.expect(Locator.attr('aria-label', 'Agent for this thread')).toHaveText(/^M?notrecode\s*Default.*Designer.*Reviewer/u)
+      s.expect(Locator.attr('aria-label', 'Agent for this thread')).toHaveText(/^N?notrecode\s*Default.*Designer.*Reviewer/u)
       // Each row wears the Agents panel's tile: the declared glyph on the agent's tone, and the first letter when it declares
       // none (owner r-y3: the menu used to draw a colourless robot for every profile).
       s.expect(Locator.inside(Locator.attr('data-agent-option', 'designer'), Locator.attr('data-agent-glyph', 'pen'))).toHaveAttribute('data-agent-tone', '2')
-      s.expect(Locator.inside(Locator.attr('data-agent-option', 'default'), Locator.attr('data-agent-glyph', 'letter'))).toHaveText('M')
+      s.expect(Locator.inside(Locator.attr('data-agent-option', 'default'), Locator.attr('data-agent-glyph', 'letter'))).toHaveText('N')
       // The trigger is the checked profile's tile: the initial on its hashed tone, since this one chose no colour.
       const triggerTile = Locator.inside(Locator.attr('id', 'thread-tools-t-1'), Locator.attr('data-agent-glyph', 'letter'))
-      s.expect(triggerTile).toHaveText('M')
+      s.expect(triggerTile).toHaveText('N')
       s.expect(triggerTile).toHaveAttribute('data-agent-tone', String(Identity.tone('default')))
       s.expect(Locator.inside(Locator.attr('data-agent-option', 'reviewer'), Locator.attr('data-agent-glyph', 'shield'))).toHaveAttribute(
         'data-agent-tone',

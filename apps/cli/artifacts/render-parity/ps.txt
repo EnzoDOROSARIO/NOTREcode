@@ -1,3 +1,3 @@
-$ mao ps
-no processes yet; `mao processes start <name> "<command>"` starts one.
+$ notre ps
+no processes yet; `notre processes start <name> "<command>"` starts one.
 

@@ -1,4 +1,4 @@
-$ mao envelopes show <id>
+$ notre envelopes show <id>
 <id>
 state    active until <time>
 allows   fs.write

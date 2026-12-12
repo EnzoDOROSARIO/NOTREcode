@@ -1,4 +1,4 @@
-{"kind":"manifest","formatVersion":1,"recordVersion":1,"producer":{"name":"notrecode web replay fixture","revision":"fixture"},"surface":"web","idScheme":"seeded","seed":7,"wallOriginMillis":1700000000000,"monotonicOriginNanos":0,"capturePolicy":{"version":1,"projectors":[]}}
+{"kind":"manifest","formatVersion":1,"recordVersion":1,"producer":{"name":"NOTREcode web replay fixture","revision":"fixture"},"surface":"web","idScheme":"seeded","seed":7,"wallOriginMillis":1700000000000,"monotonicOriginNanos":0,"capturePolicy":{"version":1,"projectors":[]}}
 {"kind":"call","seq":0,"offsetNanos":0,"source":"operation","call":"call:1","operation":"agents.list","input":{}}
 {"kind":"result","seq":1,"offsetNanos":1000000,"source":"operation","call":"call:1","output":[{"id":"default","description":"The default agent","model":"scripted/test","systemPrompt":"","tools":[],"approvalMode":"inherit","maxSteps":6,"isDefault":true}]}
 {"kind":"call","seq":2,"offsetNanos":2000000,"source":"operation","call":"stream:1","operation":"messages.watch","input":{"thread":"t1"}}
@@ -16,4 +16,4 @@
 {"kind":"call","seq":14,"offsetNanos":14000000,"source":"operation","call":"call:4","operation":"agent.run","input":{"threadId":"t1"}}
 {"kind":"fail","seq":15,"offsetNanos":15000000,"source":"operation","call":"call:4","error":{"_tag":"AgentLoopFailure","message":"The provider refused the request.","hint":"Check the provider account, then retry the turn."}}
 {"kind":"witness","seq":16,"offsetNanos":16000000,"source":"operation","message":"SendFailed"}
-{"kind":"footer","status":"complete","seq":17,"digest":"23b12ace2c9a74eee9b860a4d2726e9795d489537ff8597f33566f72032866c4"}
+{"kind":"footer","status":"complete","seq":17,"digest":"87862d5d50fe1166e50d3b3980e90ce5d3447f9315e45e544b7a108e0ad566d9"}

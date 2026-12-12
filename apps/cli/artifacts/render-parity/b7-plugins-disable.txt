@@ -1,4 +1,4 @@
-$ mao plugins disable greeter
+$ notre plugins disable greeter
 disabled greeter
   <root>/home/config.json: plugins.installed.greeter.enabled = false
   generation 3: -greeter

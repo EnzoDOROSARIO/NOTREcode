@@ -1,9 +1,9 @@
-$ mao budgets … (one session: enable, set, alert, refusal before the call, override, raise)
-$ mao budgets
+$ notre budgets … (one session: enable, set, alert, refusal before the call, override, raise)
+$ notre budgets
 error: no budget defined (budgets are off)
-hint: mao budgets set cap --scope project --metric calls --window day --limit 10
+hint: notre budgets set c --scope project --metric calls --window day --limit 10
 
-$ mao budgets set daily-calls --scope installation --metric calls --window day --limit 1 --pause 1000
+$ notre budgets set daily-calls --scope installation --metric calls --window day --limit 1 --pause 1000
 enabled budgets
 created daily-calls
   state      on
@@ -14,46 +14,174 @@ created daily-calls
   thresholds alert 80% pause 1000% deny
   source     stored
 
-$ mao budgets set hourly --scope installation --metric tokens --window rolling --limit 10
+$ notre budgets set hourly --scope installation --metric tokens --window rolling --limit 10
 error: invalid input for budgets.set: a rolling window needs rollingMinutes
-hint: Run `mao budgets set --help` for the flags it takes; `mao ops describe budgets.set` prints the exact input.
+hint: Run `notre budgets set --help` for the flags it takes; `notre ops describe budgets.set` prints the exact input.
 
-$ mao chat new 'count the files'
+$ notre chat new 'count the files'
 Counted.
 run <id-1>: completed
 
-$ mao budgets
+$ notre budgets
 BUDGET       SCOPE         METRIC  SPENT  LIMIT  LEFT  RESETS  STATE
 daily-calls  installation  calls       1      1     0  11h     ✗ exhausted
 
-$ mao chat new 'and now the lines'
-error: agent.run was refused by budgets/spend: budget daily-calls (installation): 1 calls of 1 calls spent in this day. Raise it with `mao budgets set daily-calls --limit <n>` or allow one call with `mao budgets override daily-calls`; held runs continue with `mao budgets resume daily-calls`.
+$ notre chat new 'and now the lines'
+error: agent.run was refused by budgets/spend: budget daily-calls (installation): 1 calls of 1 calls spent in this day. Raise it with `notre budgets set daily-calls --limit <n>` or allow one call with `notre budgets override daily-calls`; held runs continue with `notre budgets resume daily-calls`.
 hint: budgets/spend refused this call: run operations.explain on agent.run to see the guard, then change its configuration or ask a person to allow the call.
 
-$ mao budgets override daily-calls
+$ notre budgets override daily-calls
 allowed 1 more call through daily-calls
 
-$ mao chat new 'and now the lines'
+$ notre chat new 'and now the lines'
 Counted.
 run <id-2>: completed
 
-$ mao chat new 'one more'
-error: agent.run was refused by budgets/spend: budget daily-calls (installation): 2 calls of 1 calls spent in this day. Raise it with `mao budgets set daily-calls --limit <n>` or allow one call with `mao budgets override daily-calls`; held runs continue with `mao budgets resume daily-calls`.
+$ notre chat new 'one more'
+error: agent.run was refused by budgets/spend: budget daily-calls (installation): 2 calls of 1 calls spent in this day. Raise it with `notre budgets set daily-calls --limit <n>` or allow one call with `notre budgets override daily-calls`; held runs continue with `notre budgets resume daily-calls`.
 hint: budgets/spend refused this call: run operations.explain on agent.run to see the guard, then change its configuration or ask a person to allow the call.
 
-$ mao budgets
+$ notre budgets
 BUDGET       SCOPE         METRIC  SPENT  LIMIT  LEFT  RESETS  STATE
 daily-calls  installation  calls       2      1     0  11h     ✗ exhausted
 
-$ mao inbox
-1 needs you, 3 for information.
-<id-3>	!	*	failed	<time>	Budget daily-calls refused a call	
-<id-4>	 	*	finished	<time>	Turn finished	run <id-2>
-<id-5>	 	*	finished	<time>	Turn finished	run <id-1>
-<id-6>	 	*	finished	<time>	Budget daily-calls at 100%	
-`mao inbox read <id…>` marks items read; `mao inbox --all` shows read items too.
+$ notre inbox --json
+{
+  "items": [
+    {
+      "id": "<id-3>",
+      "participant": {
+        "id": "local",
+        "kind": "human",
+        "installation": null
+      },
+      "thread": null,
+      "runId": null,
+      "kind": "failed",
+      "needsYou": true,
+      "title": "Budget daily-calls refused a call",
+      "body": "agent.run: budget daily-calls (installation): 1 calls of 1 calls spent in this day. Raise it with `notre budgets set daily-calls --limit <n>` or allow one call with `notre budgets override daily-calls`; held runs continue with `notre budgets resume daily-calls`.",
+      "url": null,
+      "source": null,
+      "status": "unread",
+      "createdAt": <ms>,
+      "updatedAt": <ms>,
+      "notification": {
+        "producer": "budgets",
+        "kind": "budgets.exceeded",
+        "kindVersion": 1,
+        "eventId": "budget:daily-calls:*:<ms>:refused:local",
+        "severity": "failed",
+        "subject": {
+          "kind": "budget",
+          "id": "daily-calls",
+          "label": "daily-calls"
+        },
+        "actions": [],
+        "groupKey": "budget:daily-calls:*:<ms>:refused"
+      },
+      "seenAt": null,
+      "archivedAt": null,
+      "snooze": null,
+      "expiresAt": null,
+      "resolvedAt": null,
+      "resolution": null
+    },
+    {
+      "id": "<id-4>",
+      "participant": {
+        "id": "local",
+        "kind": "human",
+        "installation": null
+      },
+      "thread": "<id-5>",
+      "runId": "<id-2>",
+      "kind": "finished",
+      "needsYou": false,
+      "title": "Turn finished",
+      "body": "Completed in “and now the lines”.",
+      "url": null,
+      "source": null,
+      "status": "unread",
+      "createdAt": <ms>,
+      "updatedAt": <ms>,
+      "notification": null,
+      "seenAt": null,
+      "archivedAt": null,
+      "snooze": null,
+      "expiresAt": null,
+      "resolvedAt": null,
+      "resolution": null
+    },
+    {
+      "id": "<id-6>",
+      "participant": {
+        "id": "local",
+        "kind": "human",
+        "installation": null
+      },
+      "thread": "<id-7>",
+      "runId": "<id-1>",
+      "kind": "finished",
+      "needsYou": false,
+      "title": "Turn finished",
+      "body": "Completed in “count the files”.",
+      "url": null,
+      "source": null,
+      "status": "unread",
+      "createdAt": <ms>,
+      "updatedAt": <ms>,
+      "notification": null,
+      "seenAt": null,
+      "archivedAt": null,
+      "snooze": null,
+      "expiresAt": null,
+      "resolvedAt": null,
+      "resolution": null
+    },
+    {
+      "id": "<id-8>",
+      "participant": {
+        "id": "local",
+        "kind": "human",
+        "installation": null
+      },
+      "thread": null,
+      "runId": null,
+      "kind": "finished",
+      "needsYou": false,
+      "title": "Budget daily-calls at 100%",
+      "body": "budget daily-calls (installation): 1 calls of 1 calls spent in this day. Work continues; at 1000% running runs pause. Raise it with `notre budgets set daily-calls --limit <n>` or allow one call with `notre budgets override daily-calls`; held runs continue with `notre budgets resume daily-calls`.",
+      "url": null,
+      "source": null,
+      "status": "unread",
+      "createdAt": <ms>,
+      "updatedAt": <ms>,
+      "notification": {
+        "producer": "budgets",
+        "kind": "budgets.threshold",
+        "kindVersion": 1,
+        "eventId": "budget:daily-calls:*:<ms>:alert:local",
+        "severity": "ready",
+        "subject": {
+          "kind": "budget",
+          "id": "daily-calls",
+          "label": "daily-calls"
+        },
+        "actions": [],
+        "groupKey": "budget:daily-calls:*:<ms>:alert"
+      },
+      "seenAt": null,
+      "archivedAt": null,
+      "snooze": null,
+      "expiresAt": null,
+      "resolvedAt": null,
+      "resolution": null
+    }
+  ]
+}
 
-$ mao budgets set daily-calls --limit 10
+$ notre budgets set daily-calls --limit 10
 updated daily-calls
   state      on
   scope      installation
@@ -63,6 +191,6 @@ updated daily-calls
   thresholds alert 80% pause 1000% deny
   source     stored
 
-$ mao budgets list
+$ notre budgets list
 BUDGET       SCOPE         METRIC  SPENT  LIMIT  LEFT  RESETS
 daily-calls  installation  calls       2     10     8  11h

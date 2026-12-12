@@ -1,4 +1,4 @@
-{"kind":"manifest","formatVersion":1,"recordVersion":1,"producer":{"name":"notrecode web replay fixture","revision":"fixture"},"surface":"web","idScheme":"seeded","seed":7,"wallOriginMillis":1700000000000,"monotonicOriginNanos":0,"capturePolicy":{"version":1,"projectors":[]}}
+{"kind":"manifest","formatVersion":1,"recordVersion":1,"producer":{"name":"NOTREcode web replay fixture","revision":"fixture"},"surface":"web","idScheme":"seeded","seed":7,"wallOriginMillis":1700000000000,"monotonicOriginNanos":0,"capturePolicy":{"version":1,"projectors":[]}}
 {"kind":"call","seq":0,"offsetNanos":0,"source":"operation","call":"call:1","operation":"agents.list","input":{}}
 {"kind":"result","seq":1,"offsetNanos":1000000,"source":"operation","call":"call:1","output":[{"id":"default","description":"The default agent","model":"scripted/test","systemPrompt":"","tools":[],"approvalMode":"inherit","maxSteps":6,"isDefault":true}]}
 {"kind":"call","seq":2,"offsetNanos":2000000,"source":"operation","call":"stream:1","operation":"messages.watch","input":{"thread":"t1"}}
@@ -27,4 +27,4 @@
 {"kind":"item","seq":25,"offsetNanos":25000000,"source":"operation","call":"stream:2","item":{"_tag":"Delivery","cursor":4,"event":{"_tag":"TurnFinished","runId":"run-1","threadId":"t1","step":0,"stopReason":"stop"}}}
 {"kind":"witness","seq":26,"offsetNanos":26000000,"source":"operation","message":"ReceivedAgentEvent"}
 {"kind":"render","seq":27,"offsetNanos":27000000,"source":"ui","frame":1}
-{"kind":"footer","status":"complete","seq":28,"digest":"e783c8142979d0f3010cba7f9dbecdac238dfa15409f27bdc3cc1c13cdbb325e"}
+{"kind":"footer","status":"complete","seq":28,"digest":"8b6311e52afa4d76bde8b61ba67c5dc9e4f462a35845635d314dc5b1ed0b8b5b"}

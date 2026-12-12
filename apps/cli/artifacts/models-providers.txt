@@ -1,4 +1,4 @@
-$ MAOCODE_HOME=<scratch> mao models list
+$ NOTRECODE_HOME=<scratch> notre models list
 no account	openrouter/anthropic/claude-sonnet-4.5	openrouter	$3.00/M in · $15.00/M out · cached $0.30
 no account	openrouter/qwen/qwen3-coder	openrouter	$0.30/M in · $1.00/M out · cached $0.10
 no account	openrouter/z-ai/glm-4.6	openrouter	$0.50/M in · $2.00/M out · cached $0.10
@@ -54,7 +54,7 @@ no account	opencode-go/minimax-m3	opencode-go	$0.30/M in · $1.20/M out · cache
 no account	opencode-go/glm-5.2	opencode-go	$1.40/M in · $4.40/M out · cached $0.26
 no account	opencode-go/hy3	opencode-go	$0.14/M in · $0.58/M out · cached $0.04
 
-$ MAOCODE_HOME=<scratch> mao models list --provider opencode-go
+$ NOTRECODE_HOME=<scratch> notre models list --provider opencode-go
 no account	opencode-go/deepseek-v4.1-flash	opencode-go	$0.15/M in · $0.60/M out · cached $0.00
 no account	opencode-go/mimo-v2.5-pro	opencode-go	$0.43/M in · $0.87/M out · cached $0.00
 no account	opencode-go/hy4-preview	opencode-go	$0.83/M in · $2.50/M out · cached $0.04
@@ -90,24 +90,24 @@ no account	opencode-go/minimax-m3	opencode-go	$0.30/M in · $1.20/M out · cache
 no account	opencode-go/glm-5.2	opencode-go	$1.40/M in · $4.40/M out · cached $0.26
 no account	opencode-go/hy3	opencode-go	$0.14/M in · $0.58/M out · cached $0.04
 
-$ MAOCODE_HOME=<scratch> mao models recommend
+$ NOTRECODE_HOME=<scratch> notre models recommend
 {
   "recommended": null,
   "choices": [],
   "fallback": true,
   "usable": false,
-  "reason": "no model account is configured: add an account (mao setup, or mao accounts add) and pick again",
+  "reason": "no model account is configured: add an account (notre setup, or notre accounts add) and pick again",
   "answering": [],
   "agents": [],
   "runtimesMissing": [],
   "starts": []
 }
 
-$ MAOCODE_HOME=<scratch> mao config set models.accounts '[{"id":"alex","provider":"opencode-go","apiKey":"secret:OPENCODE_GO_KEY"},{"id":"work","provider":"anthropic","apiKey":"secret:ANTHROPIC_API_KEY"}]'
+$ NOTRECODE_HOME=<scratch> notre config set models.accounts '[{"id":"alex","provider":"opencode-go","apiKey":"secret:OPENCODE_GO_KEY"},{"id":"work","provider":"anthropic","apiKey":"secret:ANTHROPIC_API_KEY"}]'
 models.accounts = [{"id":"alex","provider":"opencode-go","apiKey":"secret:OPENCODE_GO_KEY"},{"id":"work","provider":"anthropic","apiKey":"secret:ANTHROPIC_API_KEY"}]  [installation: <scratch>/config.json]
-A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 
-$ MAOCODE_HOME=<scratch> MAOCODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> MAOCODE_SECRET_ANTHROPIC_API_KEY=<not-a-real-key> mao models list
+$ NOTRECODE_HOME=<scratch> NOTRECODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> NOTRECODE_SECRET_ANTHROPIC_API_KEY=<not-a-real-key> notre models list
 no account	openrouter/anthropic/claude-sonnet-4.5	openrouter	$3.00/M in · $15.00/M out · cached $0.30
 no account	openrouter/qwen/qwen3-coder	openrouter	$0.30/M in · $1.00/M out · cached $0.10
 no account	openrouter/z-ai/glm-4.6	openrouter	$0.50/M in · $2.00/M out · cached $0.10
@@ -163,7 +163,7 @@ ready	opencode-go/minimax-m3	opencode-go	$0.30/M in · $1.20/M out · cached $0.
 ready	opencode-go/glm-5.2	opencode-go	$1.40/M in · $4.40/M out · cached $0.26
 ready	opencode-go/hy3	opencode-go	$0.14/M in · $0.58/M out · cached $0.04
 
-$ MAOCODE_HOME=<scratch> MAOCODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> mao models list --provider opencode-go
+$ NOTRECODE_HOME=<scratch> NOTRECODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> notre models list --provider opencode-go
 ready	opencode-go/deepseek-v4.1-flash	opencode-go	$0.15/M in · $0.60/M out · cached $0.00
 ready	opencode-go/mimo-v2.5-pro	opencode-go	$0.43/M in · $0.87/M out · cached $0.00
 ready	opencode-go/hy4-preview	opencode-go	$0.83/M in · $2.50/M out · cached $0.04
@@ -199,7 +199,7 @@ ready	opencode-go/minimax-m3	opencode-go	$0.30/M in · $1.20/M out · cached $0.
 ready	opencode-go/glm-5.2	opencode-go	$1.40/M in · $4.40/M out · cached $0.26
 ready	opencode-go/hy3	opencode-go	$0.14/M in · $0.58/M out · cached $0.04
 
-$ MAOCODE_HOME=<scratch> MAOCODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> MAOCODE_SECRET_ANTHROPIC_API_KEY=<not-a-real-key> mao models recommend
+$ NOTRECODE_HOME=<scratch> NOTRECODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> NOTRECODE_SECRET_ANTHROPIC_API_KEY=<not-a-real-key> notre models recommend
 {
   "recommended": "opencode-go/deepseek-v4.1-flash",
   "choices": [
@@ -442,11 +442,11 @@ $ MAOCODE_HOME=<scratch> MAOCODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> MAOCODE
   ]
 }
 
-$ MAOCODE_HOME=<scratch> mao accounts add --kind api --provider opencode-go --secret secret:OPENCODE_GO_KEY --id alex
+$ NOTRECODE_HOME=<scratch> notre accounts add --kind api --provider opencode-go --secret secret:OPENCODE_GO_KEY --id alex
 added alex	api	local
-next: mao accounts status alex
+next: notre accounts status alex
 
-$ MAOCODE_HOME=<scratch> mao accounts list
+$ NOTRECODE_HOME=<scratch> notre accounts list
 ACCOUNT  KIND  HOST   ON  AUTH       LEFT
 alex     api   local  on  unchecked  -
-1 account(s); `mao accounts status <id>` checks a login, `mao models list` shows which models they serve
+1 account(s); `notre accounts status <id>` checks a login, `notre models list` shows which models they serve

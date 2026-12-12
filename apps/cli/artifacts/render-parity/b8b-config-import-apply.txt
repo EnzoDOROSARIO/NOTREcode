@@ -1,4 +1,4 @@
-$ mao config import <root>/import.json --apply --yes
+$ notre config import <root>/import.json --apply --yes
 set    runs.pollIntervalMillis = 250  [installation]
 Wrote 1 change; a running runtime applies them now.
 

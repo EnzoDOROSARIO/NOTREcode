@@ -6,8 +6,8 @@
 │ │ › opencode                            scanned just now · 1 new commit s… │ │
 │ │   t3code                              never scanned · stale · changes u… │ │
 │ │   changes unavailable                 press s to scan: a count needs a … │ │
-│ │   1. attach a terminal to a running … UI/CLI · 1 project has it · maoco… │ │
-│ │   2. a configurable undo window befo… agent loop · 1 project has it · m… │ │
+│ │   1. attach a terminal to a running … UI/CLI · 1 project has it · notre… │ │
+│ │   2. a configurable undo window befo… agent loop · 1 project has it · n… │ │
 │ │                                                                          │ │
 │ │ [⏎] Changes since the report  [s] Scan now (fetches every project) twic… │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │

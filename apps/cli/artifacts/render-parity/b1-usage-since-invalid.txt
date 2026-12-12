@@ -1,3 +1,3 @@
-$ mao usage --since bogus
+$ notre usage --since bogus
 
 [exit 2] --since bogus is not a duration or a date

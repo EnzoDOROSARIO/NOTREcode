@@ -1,2 +1,2 @@
-$ mao backlog move <item1> --status done
+$ notre backlog move <item1> --status done
 b:<item1> → done (revision 3)

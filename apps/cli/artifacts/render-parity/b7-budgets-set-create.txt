@@ -1,4 +1,4 @@
-$ mao budgets set daily --scope installation --metric calls --window day --limit 5
+$ notre budgets set daily --scope installation --metric calls --window day --limit 5
 enabled budgets
 created daily
   state      on

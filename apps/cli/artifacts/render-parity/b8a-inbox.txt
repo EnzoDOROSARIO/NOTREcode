@@ -1,6 +1,6 @@
-$ mao inbox
+$ notre inbox
 ID                                    KIND          TITLE
 <id>  notification  Build done
 <id>  finished      Review: default finished (1…
-2 item(s) · `mao inbox read <id>` marks one read, `mao inbox read-all` every one
+2 item(s) · `notre inbox read <id>` marks it read, `notre inbox read-all` all
 

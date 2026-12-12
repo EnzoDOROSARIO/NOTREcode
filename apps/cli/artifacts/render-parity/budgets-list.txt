@@ -1,4 +1,4 @@
-$ mao budgets list
+$ notre budgets list
 BUDGET   SCOPE         METRIC  SPENT  LIMIT  LEFT  RESETS
 counted  installation  calls       1      5     4
 temp     installation  calls       1      7     6

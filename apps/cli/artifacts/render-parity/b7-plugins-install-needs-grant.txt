@@ -1,4 +1,4 @@
-$ mao plugins install <root>/vault
+$ notre plugins install <root>/vault
 vault asks for:
   fs.write:$data
   secret:TOKEN

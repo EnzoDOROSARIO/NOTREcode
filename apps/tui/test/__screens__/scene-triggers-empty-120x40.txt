@@ -9,7 +9,7 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │              ┌─ Triggers · enabled · 1 ───────────────────────────────────────────────────────────────┐              │
-│              │ › No trigger yet notre triggers create names one; a thread schedules a wake-up with wak… │              │
+│              │ › No trigger yet notre triggers create names one; a thread schedules a wake-up with w… │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │

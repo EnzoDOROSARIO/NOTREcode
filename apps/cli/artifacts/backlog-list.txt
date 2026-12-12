@@ -1,4 +1,4 @@
-$ mao backlog
+$ notre backlog
 Inbox (inbox)
   b:<item1>	high	-	-	Fix the login
   b:<item2>	-	-	-	Write docs
@@ -12,4 +12,4 @@ Done (done)
   -
 Dropped (dropped)
   -
-2 item(s); `mao backlog get <id>` shows one, `mao backlog move <id> --status <column>` moves it.
+2 item(s); `notre backlog get <id>` shows one, `notre backlog move <id> --status <column>` moves it.

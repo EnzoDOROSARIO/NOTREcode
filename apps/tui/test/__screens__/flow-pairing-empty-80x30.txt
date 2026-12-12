@@ -6,7 +6,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Pairing · waiting for you · 3 ──────────────────────────────────────────┐ │
-│ │ › No pairing request is waiting notre pairing offer code                   │ │
+│ │ › No pairing request is waiting notre pairing offer code                 │ │
 │ │   ? Door code                   shows code · you decide                  │ │
 │ │   ? One-time link               shows link, qr · you decide              │ │
 │ │                                                                          │ │

@@ -1,4 +1,4 @@
-$ mao checkpoints diff --checkpoint <id>
+$ notre checkpoints diff --checkpoint <id>
 no file changed since this checkpoint.
 5 message(s) after seq 1
 

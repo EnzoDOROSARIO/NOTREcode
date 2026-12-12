@@ -7,7 +7,7 @@
 │ │   ● box-one · local      ready · worker box-one · $1.00/h                │ │
 │ │   ✗ box-two · ssh        failed · ssh: connection refused · $1.00/h      │ │
 │ │ › ● local · ready        free · honours cpu, labels                      │ │
-│ │   ! ssh · not configured free · Add a host with `notre compute hosts add … │ │
+│ │   ! ssh · not configured free · Add a host with `notre compute hosts ad… │ │
 │ │                                                                          │ │
 │ │ [d] Detail  [esc] close                                                  │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │

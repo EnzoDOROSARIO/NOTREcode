@@ -1,4 +1,4 @@
-$ mao sessions enable claude --off
+$ notre sessions enable claude --off
 claude	disabled (its sessions were dropped from the index)
-Disabled: Claude Code sessions are not read. Enable with `mao sessions enable claude` (sessions.enable), then `mao sessions index`.
+Disabled: Claude Code sessions are not read. Enable with `notre sessions enable claude` (sessions.enable), then `notre sessions index`.
 

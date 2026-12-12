@@ -2,7 +2,7 @@ $ Enter: triggers.history keeps the dryRun row with its reason
 
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ triggers.history ───────────────────────────────────────────────────────┐ │
-│ │ dryRun · now · would fire on timer: test fire                            │ │
+│ │ dryRun · just now · would fire on timer: test fire                       │ │
 │ │   test fire                                                              │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

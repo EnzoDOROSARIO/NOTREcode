@@ -17,15 +17,15 @@ const thread = (id: string, project: string | null, updatedAt: number): Thread =
 describe('thread list project groups', () => {
   it('groups threads by project, named projects first in name order and the projectless last', () => {
     const groups = ThreadRow.projectGroups(
-      [thread('a', '/work/notrecode', 5), thread('b', null, 9), thread('c', '/work/alpha', 7), thread('d', '/work/notrecode', 3)],
+      [thread('a', '/work/harness', 5), thread('b', null, 9), thread('c', '/work/alpha', 7), thread('d', '/work/harness', 3)],
       [],
     )
     assert.deepStrictEqual(
       groups.map(group => group.key),
-      ['/work/alpha', '/work/notrecode', ''],
+      ['/work/alpha', '/work/harness', ''],
     )
     assert.deepStrictEqual(
-      groups.find(group => group.key === '/work/notrecode')?.threads.map(item => item.id),
+      groups.find(group => group.key === '/work/harness')?.threads.map(item => item.id),
       ['a', 'd'],
       'a group keeps newest first',
     )
@@ -33,11 +33,11 @@ describe('thread list project groups', () => {
   })
 
   it('a known project with no thread yet keeps its own empty group', () => {
-    const groups = ThreadRow.projectGroups([thread('a', '/work/notrecode', 5)], [], 'recent', ['/work/new-app', '/work/notrecode'])
+    const groups = ThreadRow.projectGroups([thread('a', '/work/harness', 5)], [], 'recent', ['/work/new-app', '/work/harness'])
     assert.deepStrictEqual(
       groups.map(group => [group.key, group.threads.length]),
       [
-        ['/work/notrecode', 1],
+        ['/work/harness', 1],
         ['/work/new-app', 0],
       ],
     )
@@ -45,7 +45,7 @@ describe('thread list project groups', () => {
 
   it('heads two folders of the same name with the parent that tells them apart', () => {
     const groups = ThreadRow.projectGroups(
-      [thread('a', '/home/me/a/project', 5), thread('b', '/home/me/b/project', 4), thread('c', '/home/me/dev/notrecode', 3)],
+      [thread('a', '/home/me/a/project', 5), thread('b', '/home/me/b/project', 4), thread('c', '/home/me/dev/harness', 3)],
       [],
     )
     assert.deepStrictEqual(
@@ -53,20 +53,20 @@ describe('thread list project groups', () => {
       [
         ['/home/me/a/project', 'a/project'],
         ['/home/me/b/project', 'b/project'],
-        ['/home/me/dev/notrecode', 'notrecode'],
+        ['/home/me/dev/harness', 'harness'],
       ],
       'only the namesakes grow a parent',
     )
   })
 
   it('collapses a group without touching the others', () => {
-    const threads = [thread('a', '/work/notrecode', 5), thread('b', null, 9)]
+    const threads = [thread('a', '/work/harness', 5), thread('b', null, 9)]
     const groups = ThreadRow.projectGroups(threads, [''])
     assert.deepStrictEqual(
       groups.map(group => group.collapsed),
       [false, true],
     )
-    assert.strictEqual(ThreadRow.projectLabel('/work/notrecode'), 'notrecode', 'a group is named by its folder')
+    assert.strictEqual(ThreadRow.projectLabel('/work/harness'), 'harness', 'a group is named by its folder')
   })
 
   it('names the archived toast and normalises a typed title', () => {

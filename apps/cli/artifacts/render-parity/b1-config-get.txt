@@ -1,4 +1,4 @@
-$ mao config get --plugin threads
+$ notre config get --plugin threads
    KEY                        VALUE  SOURCE
    threads.enabled            true   default
 *  threads.autoArchive        false  installation

@@ -1,4 +1,4 @@
-$ mao budgets set daily --limit 9
+$ notre budgets set daily --limit 9
 updated daily
   state      on
   scope      installation

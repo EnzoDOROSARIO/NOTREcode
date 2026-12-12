@@ -1,6 +1,6 @@
-$ mao packs update parity-pack
+$ notre packs update parity-pack
 updated pack parity-pack: nothing to change
   <root>/home/packs/installed/parity-pack.json: 1 item recorded
   <root>/home/packs/before/installation.json: config files before the pack recorded
-  undo: mao packs remove parity-pack
+  undo: notre packs remove parity-pack
 

@@ -1,5 +1,5 @@
-$ mao trust status
+$ notre trust status
 ✓ trusted  <root>/project · nothing to load
 fingerprint <hash>
-plugins <root>/project/.maocode/plugins (missing)
+plugins <root>/project/.notrecode/plugins (missing)
 

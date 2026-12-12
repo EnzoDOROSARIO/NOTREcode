@@ -1,4 +1,4 @@
-$ mao workspaces integrate <id>
+$ notre workspaces integrate <id>
 integrated 1 revision(s) of thread <id>: main → <change>
-`jj new main` starts on it; `mao workspaces remove <id>` drops the workspace.
+`jj new main` starts on it; `notre workspaces remove <id>` drops the workspace.
 

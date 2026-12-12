@@ -1,4 +1,4 @@
-$ mao agents show default
+$ notre agents show default
 default	The default coding agent.	(default)
 model     (no model)
 approvals inherit

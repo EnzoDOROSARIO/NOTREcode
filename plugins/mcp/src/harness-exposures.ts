@@ -570,7 +570,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       after: [
         // A row waiting on a tool whose plugin declares its answers (a question's Answer and Skip): one copyable line each.
         { each: 'items', lines: [{ each: 'answers', lines: ['[[{id|head:8}  {label}: {cli}]]'] }] },
-        '[[{@count|unless:0} item(s) · `notre inbox read <id>` marks one read, `notre inbox read-all` every one]]',
+        '[[{@count|unless:0} item(s) · `notre inbox read <id>` marks it read, `notre inbox read-all` all]]',
       ],
     },
   },

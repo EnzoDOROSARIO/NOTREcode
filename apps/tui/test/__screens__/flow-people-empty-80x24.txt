@@ -4,7 +4,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ People · 1 ─────────────────────────────────────────────────────────────┐ │
-│ │ › no profile yet `notre participants set --name <you>` stores the first o… │ │
+│ │ › no profile yet `notre participants set --name <you>` stores the first… │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

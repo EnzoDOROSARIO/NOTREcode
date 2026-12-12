@@ -1,3 +1,3 @@
-$ mao budgets set hourly --scope installation --metric tokens --window rolling --limit 10
+$ notre budgets set hourly --scope installation --metric tokens --window rolling --limit 10
 
 [exit 2] invalid input for budgets.set: a rolling window needs rollingMinutes

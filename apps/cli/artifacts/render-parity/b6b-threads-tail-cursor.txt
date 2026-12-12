@@ -1,4 +1,4 @@
-$ mao threads tail <id> --cursor 1 --poll-ms 20
+$ notre threads tail <id> --cursor 1 --poll-ms 20
 <time>	2	human:local	second message
 [interrupted]
-stopped; resume with: mao threads tail <id> --cursor 2
+stopped; resume with: notre threads tail <id> --cursor 2

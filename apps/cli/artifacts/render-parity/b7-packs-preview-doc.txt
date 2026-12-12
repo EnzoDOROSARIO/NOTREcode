@@ -1,5 +1,5 @@
-$ mao packs preview <root>/project/parity-pack.json
+$ notre packs preview <root>/project/parity-pack.json
 preview: install pack parity-pack@1.0.0
   + skill   skill parity-skill (1 file)  [skills.add]
-nothing applied yet: `mao packs install <root>/project/parity-pack.json` applies it
+nothing applied yet: `notre packs install <root>/project/parity-pack.json` applies it
 

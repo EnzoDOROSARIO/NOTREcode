@@ -1,3 +1,3 @@
-$ mao workspaces list
-no thread workspaces yet; `mao chat new "<text>" --workspace` creates one with its thread.
+$ notre workspaces list
+no thread workspaces yet; `notre chat new "<text>" --workspace` creates one with its thread.
 

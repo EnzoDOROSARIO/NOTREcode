@@ -1,4 +1,4 @@
-$ mao triggers list
+$ notre triggers list
 ID            STATE  SOURCE  FIRES  WHAT FIRES IT
 <trg>  on     timer   0      after 30 minutes
 

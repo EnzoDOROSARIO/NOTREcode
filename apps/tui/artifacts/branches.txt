@@ -1,7 +1,7 @@
 ┌─ threads 2 ──────────┐┌─ Why does login fail? ─────────────────────────────────────────┐
 │/┌─ threads.tree ─────────────────────────────────────────────────────────────────────┐ │
-│ │ f2b11f4f-5df1-4e63-8772-9d0001480079  Why does login fail?  2 msg                  │ │
-│●│ └ 40a61231-c7b3-4c9f-b650-5efd5d7aae39  Why does login fail? (fork)  (fork@1)  1   │ │
+│ │ 7a8deff4-6214-4fee-9461-16b60c3deb87  Why does login fail?  2 msg                  │ │
+│●│ └ 791a91ed-e89e-4994-8174-13c67584a6b9  Why does login fail? (fork)  (fork@1)  1   │ │
 │ │ msg                                                                                │ │
 │ │                                                                                    │ │
 │ │                                                                                    │ │
@@ -17,8 +17,8 @@
 │ │                                                                                    │ │
 │ │                                                                                    │ │
 │ │                                                                                    │ │
-│ │                                                                                    │─┘
+│ │ ↑↓ scroll · c copy · [esc] close                                                   │─┘
 │ └────────────────────────────────────────────────────────────────────────────────────┘─┐
 │                      ││                                                                │
 └──────────────────────┘└────────────────────────────────────────────────────────────────┘
- local  ✓ done  default  ctx 0.9% · cache 0%       esc close · ↑↓ scroll · pgup pgdn page
+ local  ✓ done  default · scripted/default  pair <lease>           esc close · ↑↓ scroll

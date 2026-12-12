@@ -1,5 +1,5 @@
-$ mao packs preview <root>/project/parity-pack.json
+$ notre packs preview <root>/project/parity-pack.json
 preview: update pack parity-pack@1.0.0
   = skill   skill parity-skill (1 file)
-nothing applied yet: `mao packs update <root>/project/parity-pack.json` applies it
+nothing applied yet: `notre packs update <root>/project/parity-pack.json` applies it
 

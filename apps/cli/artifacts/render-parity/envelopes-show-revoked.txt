@@ -1,4 +1,4 @@
-$ mao envelopes show <id>
+$ notre envelopes show <id>
 <id>
 state    revoked at <time>
 allows   fs.write

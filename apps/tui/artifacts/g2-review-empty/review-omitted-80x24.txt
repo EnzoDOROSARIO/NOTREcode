@@ -4,7 +4,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Review · thread · 1 ────────────────────────────────────────────────────┐ │
-│ │ › ○ patch omitted `mao threads changes <id>… │ │
+│ │ › ○ patch omitted `notre threads changes <id>… │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
@@ -21,4 +21,4 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default  pair <lease>  ctx 1.9%   esc close · ↑↓ move · d Diff
+ local  ● idle  default  pair <lease>  ctx 2.1%   esc close · ↑↓ move · d Diff

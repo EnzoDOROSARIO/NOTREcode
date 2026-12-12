@@ -1,4 +1,4 @@
-$ mao budgets status --id counted
+$ notre budgets status --id counted
 BUDGET   SCOPE         METRIC  SPENT  LIMIT  LEFT  RESETS  STATE
 counted  installation  calls       1      5     4          ✓ ok
 

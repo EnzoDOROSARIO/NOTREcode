@@ -1,13 +1,13 @@
 ┌─ threads <n> ──────────┐┌─ the handoff brief drops the last line of every to… ─┐
 │/┌─ handoff.brief ──────────────────────────────────────────────────────────┐ │
-│ │ 697 bytes · through seq 2 · 1 recent message(s) · 0 left in the source   │ │
+│ │ 699 bytes · through seq 2 · 1 recent message(s) · 0 left in the source   │ │
 │ │                                                                          │ │
 │ │ # Handoff: the handoff brief drops the last line of every tool result    │ │
 │ │                                                                          │ │
 │ │ Handed off by local from default to default. Source thread               │ │
 │ │ `<id>`: 2 message(s) through seq 2.      │ │
 │ │ The full history stays there: read it with `messages.list { thread:      │ │
-│ │ "<id>" }` (`notre threads messages         │ │
+│ │ "<id>" }` (`notre threads messages       │ │
 │ │ <id>`).                                  │ │
 │ │                                                                          │ │
 │ │ ## Original request                                                      │ │

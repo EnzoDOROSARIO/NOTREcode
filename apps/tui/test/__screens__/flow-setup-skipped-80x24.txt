@@ -2,14 +2,14 @@
 │/ search              ││                                                      │
 │ no threads yet       ││                                                      │
 │ ┌─ Setup · installation · 8 ───────────────────────────────────────────────┐ │
-│ │   ✓ done Trust this project             harness · notre trust              │ │
-│ │   ! needs setup Connect a model         harness · notre accounts adopt     │ │
-│ │   · unavailable Choose what agents may… harness · notre config set approv… │ │
+│ │   ✓ done Trust this project             harness · notre trust            │ │
+│ │   ! needs setup Connect a model         harness · notre accounts adopt   │ │
+│ │   · unavailable Choose what agents may… harness · notre config set appr… │ │
 │ │   ! needs setup Recommended plugins     harness · optional · Enable wit… │ │
-│ │   ! needs setup Explain this repo       harness · optional · notre onboar… │ │
-│ │   ✓ done Network for isolated plugins   harness · notre plugins enable <i… │ │
-│ │ › · skipped Add an API-key model accou… harness · optional · notre accoun… │ │
-│ │   · unavailable Serve this installatio… harness · optional · notre serve   │ │
+│ │   ! needs setup Explain this repo       harness · optional · notre onbo… │ │
+│ │   ✓ done Network for isolated plugins   harness · notre plugins enable … │ │
+│ │ › · skipped Add an API-key model accou… harness · optional · notre acco… │ │
+│ │   · unavailable Serve this installatio… harness · optional · notre serve │ │
 │ │                                                                          │ │
 │ │ [⏎] Run the step twice  [s] Skip  [o] Offer again  [esc] close           │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │

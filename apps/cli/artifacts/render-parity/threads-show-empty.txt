@@ -1,9 +1,9 @@
-$ mao threads show <id>
+$ notre threads show <id>
 parity thread
   id      <id>
   created just now
   updated just now
   project <root>/project
 no messages yet.
-next: `mao chat <id> "<text>"`
+next: `notre chat <id> "<text>"`
 

@@ -1,4 +1,4 @@
-$ mao devices revoke dev_revoked
+$ notre devices revoke dev_revoked
 dev_revoked · revoked Mar 9, 2024
   name      old-phone
   grants    @default

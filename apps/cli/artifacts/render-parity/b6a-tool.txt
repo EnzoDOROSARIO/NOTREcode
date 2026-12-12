@@ -1,4 +1,4 @@
-$ mao tool threads.list
+$ notre tool threads.list
 {
   "threads": [
     {

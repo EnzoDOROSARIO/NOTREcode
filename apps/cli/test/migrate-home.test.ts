@@ -4,6 +4,7 @@ import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { migrate, migrateHome } from '../src/migrate-home.ts'
+import { bootEntry } from '@notrecode/host/compile-cache'
 
 it.effect('migrates only after checking every column, preserves the original and does not repeat', () =>
   Effect.gen(function* () {
@@ -21,15 +22,15 @@ it.effect('migrates only after checking every column, preserves the original and
       yield* sql`CREATE TABLE projects(path TEXT, note TEXT)`
       yield* sql`INSERT INTO projects VALUES (${`${old}/work`},${`${old}/unknown`})`
     }).pipe(Effect.provide(db))
-    const error = yield* Effect.flip(migrate(user))
+    const error = yield* Effect.flip(migrate({ user, bootEntry }))
     assert.include(String(error), 'projects.note')
     assert.isFalse(yield* fs.exists(next))
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* sql`UPDATE projects SET note='unchanged'`
     }).pipe(Effect.provide(db))
-    yield* migrate(user)
-    yield* migrate(user)
+    yield* migrate({ user, bootEntry })
+    yield* migrate({ user, bootEntry })
     assert.isFalse(yield* fs.exists(old))
     const backups = (yield* fs.readDirectory(user)).filter(name => name.startsWith('.maocode.backup-'))
     assert.lengthOf(backups, 1)
@@ -55,10 +56,10 @@ it.effect('never migrates from a run without a terminal', () =>
     const fs = yield* FileSystem.FileSystem
     const user = yield* fs.makeTempDirectoryScoped()
     yield* fs.makeDirectory(`${user}/.maocode`)
-    assert.isFalse(yield* Effect.promise(() => migrateHome({ user, interactive: false })))
+    assert.isFalse(yield* Effect.promise(() => migrateHome({ user, interactive: false, bootEntry })))
     assert.isTrue(yield* fs.exists(`${user}/.maocode`))
     assert.isFalse(yield* fs.exists(`${user}/.notrecode`))
-    assert.isTrue(yield* Effect.promise(() => migrateHome({ user, interactive: true })))
+    assert.isTrue(yield* Effect.promise(() => migrateHome({ user, interactive: true, bootEntry })))
     assert.isTrue(yield* fs.exists(`${user}/.notrecode`))
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -70,9 +71,9 @@ it.effect('does not migrate a running server or overwrite an existing home', () 
     const file = `${user}/.maocode/servers/serve.lock`
     yield* fs.makeDirectory(`${user}/.maocode/servers`, { recursive: true })
     yield* fs.writeFileString(file, JSON.stringify({ pid: process.pid }))
-    assert.include(String(yield* Effect.flip(migrate(user))), 'Stop the old server')
+    assert.include(String(yield* Effect.flip(migrate({ user, bootEntry }))), 'Stop the old server')
     yield* fs.makeDirectory(`${user}/.notrecode`)
-    yield* migrate(user)
+    yield* migrate({ user, bootEntry })
     assert.isTrue(yield* fs.exists(file))
   }).pipe(Effect.provide(NodeServices.layer)),
 )

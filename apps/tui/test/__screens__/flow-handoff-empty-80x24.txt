@@ -4,7 +4,7 @@
 │                      ││  result                                              │
 │                      ││                                                      │
 │ ┌─ Handoff · this thread · 2 ──────────────────────────────────────────────┐ │
-│ │ › ○ no handoffs yet `notre threads handoff <thread>` makes one             │ │
+│ │ › ○ no handoffs yet `notre threads handoff <thread>` makes one           │ │
 │ │   ◆ default         scripted/default · h hands off                       │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

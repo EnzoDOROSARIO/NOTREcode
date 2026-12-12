@@ -8,7 +8,7 @@
 │ │   ✗ thread thread-9 · …aAAAaaAA 2025-11-25 · messages.send, messages.li… │ │
 │ │ › ✓ thread/thread-1             2025-11-25 · messages.send, messages.li… │ │
 │ │                                                                          │ │
-│ │  ! only its owner can revoke it: this installation holds notre://z6Mkpeer… │ │
+│ │  ! only its owner can revoke it: this installation holds notre://z6Mkpe… │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

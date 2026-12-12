@@ -1,4 +1,4 @@
-$ mao triggers show <trg>
+$ notre triggers show <trg>
 {
   "id": "<trg>",
   "name": "wake <id> on timer 30m",

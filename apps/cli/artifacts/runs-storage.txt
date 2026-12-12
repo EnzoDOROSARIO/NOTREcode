@@ -1,7 +1,7 @@
-$ mao runs storage   # a fresh home
+$ notre runs storage   # a fresh home
 runs 0 (0 settled, prunable) · held artifacts 0 (0 bytes)
 
-$ mao runs storage --json   # a fresh home
+$ notre runs storage --json   # a fresh home
 {
   "runs": 0,
   "settled": 0,
@@ -9,14 +9,14 @@ $ mao runs storage --json   # a fresh home
   "heldBytes": 0
 }
 
-$ MAOCODE_SCRIPTED_MODEL=turns.json mao -p "hi" --model scripted/default   # one scripted turn
+$ NOTRECODE_SCRIPTED_MODEL=turns.json notre -p "hi" --model scripted/default   # one scripted turn
 Recorded.
 run <run>: completed
 
-$ mao runs storage
+$ notre runs storage
 runs 1 (1 settled, prunable) · held artifacts 1 (565 bytes)
 
-$ mao runs storage --json
+$ notre runs storage --json
 {
   "runs": 1,
   "settled": 1,

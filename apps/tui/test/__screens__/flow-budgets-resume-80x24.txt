@@ -1,7 +1,7 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ budgets.resume ─────────────────────────────────────────────────────────┐ │
-│ │ no runs were held by this budget: raise its limit with `notre budgets      │ │
-│ │ set`, or let one call through with `notre budgets override`.               │ │
+│ │ no runs were held by this budget: raise its limit with `notre budgets    │ │
+│ │ set`, or let one call through with `notre budgets override`.             │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

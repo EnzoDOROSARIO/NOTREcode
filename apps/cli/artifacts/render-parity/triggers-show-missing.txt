@@ -1,3 +1,3 @@
-$ mao triggers show <trg>
+$ notre triggers show <trg>
 
 [exit 4] TriggerNotFound (id <trg>)

@@ -1,4 +1,4 @@
-$ mao devices confirm dev_waiting --code ABCD-EFGH
+$ notre devices confirm dev_waiting --code ABCD-EFGH
 dev_waiting · ✓ confirmed
   name      pixel-waiting
   grants    @default, @ui

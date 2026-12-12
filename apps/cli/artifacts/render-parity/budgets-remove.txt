@@ -1,3 +1,3 @@
-$ mao budgets remove temp --confirm
+$ notre budgets remove temp --confirm
 removed temp
 

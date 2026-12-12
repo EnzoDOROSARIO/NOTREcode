@@ -1,4 +1,4 @@
-$ mao sessions enable claude
+$ notre sessions enable claude
 claude	enabled
-Enabled, not indexed yet: run `mao sessions index --source claude` (sessions.index).
+Enabled, not indexed yet: run `notre sessions index --source claude` (sessions.index).
 

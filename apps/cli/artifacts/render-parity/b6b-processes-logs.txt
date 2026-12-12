@@ -1,4 +1,4 @@
-$ mao processes logs parity
+$ notre processes logs parity
 --- parity started <time> ---
 one
 two

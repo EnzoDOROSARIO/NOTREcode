@@ -1,4 +1,4 @@
-$ mao budgets show counted
+$ notre budgets show counted
 budget     counted
 state      on
 scope      installation

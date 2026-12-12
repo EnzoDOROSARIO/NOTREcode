@@ -1,5 +1,5 @@
-$ mao status
-! needs an account — nothing answers yet: run mao accounts adopt, or mao setup to add one
+$ notre status
+! needs an account — nothing answers yet: run notre accounts adopt, or notre setup to add one
 
 Installation
   mode      local
@@ -14,5 +14,5 @@ Model & approvals
   model     none — nothing answers yet
   approvals ask: a change waits for you
 
-· nothing runs here · elsewhere not checked (mao servers list, mao harness peers)
+· nothing runs here · elsewhere not checked (notre servers list, notre harness peers)
 

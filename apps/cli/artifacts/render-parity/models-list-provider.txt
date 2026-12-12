@@ -1,3 +1,3 @@
-$ mao models list --provider nobody
-no model from provider nobody; `mao models list` shows every provider.
+$ notre models list --provider nobody
+no model from provider nobody; `notre models list` shows every provider.
 

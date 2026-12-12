@@ -1,4 +1,4 @@
-$ mao triggers history <trg>
+$ notre triggers history <trg>
 FIRED                     OUTCOME  TRIGGER       WHY
 <time>  dryRun   <trg>  would fire on timer: test fire
 

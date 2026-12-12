@@ -467,7 +467,7 @@ describe('the header’s avatar stack is one control', () => {
       assert.isNotNull(square.querySelector('[data-part="glyph"][data-glyph="flask"]'), 'the agent’s glyph, not initials')
       assert.notInclude(square.textContent ?? '', 'AG')
       const initialed = yield* appeared(shown, '#presence-chip [data-watcher="run:r2"]')
-      assert.strictEqual(initialed.textContent, 'M', 'no glyph: its name’s first letter, as the agent directory’s tile')
+      assert.strictEqual(initialed.textContent, 'N', 'no glyph: its name’s first letter, as the agent directory’s tile')
       assert.match(initialed.getAttribute('data-tone') ?? '', /^[0-5]$/u, 'no chosen tone: the directory’s hashed slot')
       assert.include(shown.querySelector('#presence-chip')?.getAttribute('data-tip') ?? '', 'notrecode')
       for (const node of shown.querySelectorAll('[data-tip]')) assert.notMatch(node.getAttribute('data-tip') ?? '', /^Agent\b/u)

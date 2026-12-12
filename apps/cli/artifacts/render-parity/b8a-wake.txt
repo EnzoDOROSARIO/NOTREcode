@@ -1,7 +1,7 @@
-$ mao wake <id> on timer 30m --message 'Check the deploy.'
+$ notre wake <id> on timer 30m --message 'Check the deploy.'
 ✓ created trigger <trg>
 source timer · after 30 minutes (once)
 wakes  <id>
-runs   while `mao serve` (or `mao triggers run`) is up
-next   mao triggers history <trg>
+runs   while `notre serve` (or `notre triggers run`) is up
+next   notre triggers history <trg>
 

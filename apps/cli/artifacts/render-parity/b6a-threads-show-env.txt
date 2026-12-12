@@ -1,4 +1,4 @@
-$ mao threads show
+$ notre threads show
 parity thread
   id      <id>
   created just now
