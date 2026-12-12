@@ -1472,7 +1472,10 @@ const view = (h: H, model: Model) => {
   const essentials = steps.filter(step => isEssential(step) && step.status !== 'unavailable')
   const nextTodo = essentials.find(step => step.status === 'todo')
   const current = model.layout === 'steps' ? nextTodo : undefined
-  if (model.collapsed)
+  // Finish later left a place on the setup page: the empty page keeps one line back to it, not a second full card under
+  // the composer (QA 2026-12-12).
+  const left = report.resume !== undefined
+  if (model.collapsed || left)
     return h.section
       .attr('id', 'onboarding')
       .attr('aria-labelledby', 'onboarding-title')
@@ -1481,11 +1484,13 @@ const view = (h: H, model: Model) => {
       .children(
         h.h2.attr('id', 'onboarding-title').class(styles.collapsedTitle).children('Set up NOTREcode'),
         h.span.attr('id', 'onboarding-progress').class(classes(settingsNote, styles.collapsedProgress)).children(progress),
-        Button(h, { props: { type: 'button' }, onPress: OnboardingMessage.Expanded() })
-          .attr('data-onboarding-expand', '')
-          .attr('aria-expanded', 'false')
-          .class(buttonClasses.secondarySm)
-          .children('Continue'),
+        left
+          ? h.a.attr('id', 'onboarding-open-setup').attr('href', '?setup').class(buttonClasses.secondarySm).children('Continue setup')
+          : Button(h, { props: { type: 'button' }, onPress: OnboardingMessage.Expanded() })
+              .attr('data-onboarding-expand', '')
+              .attr('aria-expanded', 'false')
+              .class(buttonClasses.secondarySm)
+              .children('Continue'),
         skipButton(h, 'Skip'),
       )
   return h.section

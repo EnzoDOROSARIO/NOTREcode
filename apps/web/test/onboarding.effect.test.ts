@@ -210,6 +210,21 @@ describe('the first-run card', () => {
     }),
   )
 
+  // QA 2026-12-12 #9: after Finish later the new-thread page drew a second full card, whose button sat under the composer.
+  it.effect('scene: after Finish later the card is one line whose Continue setup returns to the page where the person left', () =>
+    Effect.gen(function* () {
+      const left: OnboardingReport = { ...given, resume: { screen: 'accounts', savedAt: 1 } }
+      const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(left) })
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: left }))
+        .expect(Locator.attr('data-onboarding-collapsed', ''))
+        .toExist()
+        .expect(Locator.attr('id', 'onboarding-essentials'))
+        .toBeAbsent()
+        .expect(HtmlLocator.role('link', { name: 'Continue setup' }))
+        .toHaveAttribute('href', '?setup')
+    }),
+  )
+
   it.effect('story: Skip sends onboarding.skip for that step', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(OnboardingNoDeps, { report: JSON.stringify(given) })
