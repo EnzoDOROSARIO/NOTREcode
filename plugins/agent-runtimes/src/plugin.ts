@@ -15,7 +15,7 @@ import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { EventBus } from '@notrecode/events-bus'
 import { Host } from '@notrecode/host'
-import { contribute, CurrentInvocation, definePlugin, Kernel, Verdict, whenLoaded } from '@notrecode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, Verdict, whenLoaded, withInvocation } from '@notrecode/kernel'
 import {
   awaitEvent,
   makeApprovalGrants,
@@ -31,7 +31,7 @@ import {
   runsStart,
   type RunSummary,
 } from '@notrecode/runs'
-import { messagesSend, ThreadArchived, threadsGet } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, ThreadArchived, threadsGet } from '@notrecode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
@@ -66,7 +66,7 @@ import { CliLedger, makeCliLedger } from './cli-ledger.ts'
 import { KeeperClient } from './keeper/client.ts'
 import { RunStates } from '@notrecode/runs/contracts'
 import { ClaudeSessions, type WarmTurn } from './claude-session.ts'
-import { agentExternalSessionsUnposted, agentExternalSessionsWake, unpostedOf, wakeRunIdOf } from './warm-unposted.ts'
+import { agentExternalSessionsUnposted, agentExternalSessionsWake, WarmSpool } from './warm-unposted.ts'
 
 const activeStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused'] as const
 const runErrorTags = ['RunNotFound', 'UnknownRunKind', 'RunStateConflict', 'JournalError', 'StaleEpoch'] as const
@@ -341,7 +341,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           if (Option.isSome(reported)) {
             yield* kernel.invoke(runsStart, {
               kind,
-              runId: wakeRunIdOf(wake),
+              runId: WarmSpool.wakeRunIdOf(wake),
               input: { ...wake.turn, wake: { keeperId: wake.keeperId, after: wake.after } },
               threadId: wake.turn.threadId,
             })
@@ -355,9 +355,16 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           Effect.forkIn(forkScope),
           Effect.asVoid,
         )
-      /** Every warm session's spool, or the one named: its keeper id and contents. */
-      const sessionSpools = (keeperId: string | undefined) =>
+      /** Every warm session's spool, the one keeper named, or the one spool file named: its keeper id and contents. */
+      const sessionSpools = (named: { readonly keeperId?: string | undefined; readonly spool?: string | undefined }) =>
         Effect.gen(function* () {
+          const keeperId = named.keeperId
+          if (named.spool !== undefined) {
+            const fromName = WarmSpool.keeperIdOfSpool(path.basename(named.spool))
+            if (Option.isNone(fromName) || (keeperId !== undefined && keeperId !== fromName.value)) return []
+            const spool = yield* KeeperClient.readSpoolFile(named.spool)
+            return Option.isSome(spool) ? [{ keeperId: fromName.value, spool: spool.value }] : []
+          }
           if (keeperHome === null) return []
           const directory = path.dirname(KeeperClient.recordOf({ path, home: keeperHome, runId: 'any' }))
           const names = yield* fileSystem.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
@@ -376,12 +383,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         contribute(agentExternalSessionsUnposted).impl({
           name: definition.id,
           run: input =>
-            Effect.map(sessionSpools(input.keeperId), spools =>
+            Effect.map(sessionSpools(input), spools =>
               spools.map(each => ({
                 keeperId: each.keeperId,
                 acked: each.spool.acked,
                 ended: each.spool.exit !== null,
-                unposted: [...unpostedOf(each.spool)],
+                unposted: [...WarmSpool.unpostedOf(each.spool)],
               })),
             ),
         }),
@@ -390,39 +397,66 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           run: input =>
             Effect.gen(function* () {
               const kernel = yield* Kernel
-              const spool = (yield* sessionSpools(input.keeperId))[0]
+              const spool = (yield* sessionSpools(input))[0]
+              const keeperId = spool?.keeperId ?? input.keeperId ?? ''
               const after = spool?.spool.acked ?? 0
-              const runId = wakeRunIdOf({ keeperId: input.keeperId, after })
-              const unposted = spool === undefined ? 0 : unpostedOf(spool.spool).length
-              const refused = (reason: string) => ({ runId, after, unposted, started: false, reason })
+              const keeperAlive =
+                input.spool === undefined && keeperHome !== null && Option.isSome(yield* KeeperClient.find({ home: keeperHome, runId: keeperId }))
+              const mode = spool !== undefined && spool.spool.exit === null && keeperAlive ? ('wake' as const) : ('recover' as const)
+              const runId = mode === 'wake' ? WarmSpool.wakeRunIdOf({ keeperId, after }) : null
+              const unposted = spool === undefined ? 0 : WarmSpool.unpostedOf(spool.spool).length
+              const refused = (reason: string) => ({ mode, runId, after, unposted, started: false, recovered: 0, reason })
+              if (input.keeperId === undefined && input.spool === undefined) return refused('Name the session: its `keeperId`, or the `spool` file it left.')
               if (spool === undefined)
-                return refused(`No warm session keeper ${input.keeperId} on this server: notre ops run agent.external.sessions.unposted '{}' lists them.`)
-              if (spool.spool.exit !== null) return refused('That session has ended: its answers can no longer be read by a wake run.')
+                return refused(
+                  input.spool === undefined
+                    ? `No warm session keeper ${keeperId} on this server: notre ops run agent.external.sessions.unposted '{}' lists them, and a copied spool is named with "spool".`
+                    : `No readable session spool at ${input.spool}: name a session-….spool.jsonl file this server can read.`,
+                )
               if (unposted === 0) return refused('Nothing to post: the session printed no answer after the last line a server read.')
               // The thread's own turns name the keeper they ran on: another thread's session is never posted here.
-              const runs = yield* kernel.invoke(runsList, { kind, threadId: input.threadId, limit: 20 })
-              const records = yield* Effect.forEach(runs, run => kernel.invoke(runsRecord, { runId: run.runId }).pipe(Effect.option))
-              const owned = records.some(record =>
-                Option.exists(record, each =>
-                  each.entries.some(
-                    entry => entry.name === warmStep && Option.exists(ExternalReceipt.readWarm(entry.data), warm => warm.keeperId === input.keeperId),
+              const runs = [...(yield* kernel.invoke(runsList, { kind, threadId: input.threadId, limit: 1000 }))].sort((a, b) => b.createdAt - a.createdAt)
+              const ranOn = (runId: string) =>
+                kernel.invoke(runsRecord, { runId }).pipe(
+                  Effect.option,
+                  Effect.map(record =>
+                    Option.exists(record, each =>
+                      each.entries.some(
+                        entry => entry.name === warmStep && Option.exists(ExternalReceipt.readWarm(entry.data), warm => warm.keeperId === keeperId),
+                      ),
+                    ),
                   ),
-                ),
-              )
-              if (!owned) return refused(`No turn of thread ${input.threadId} ran on ${input.keeperId}: pick the thread whose session it is.`)
-              const newest = [...runs].sort((a, b) => b.createdAt - a.createdAt)
-              const last = yield* Effect.forEach(newest.slice(0, 5), run => kernel.invoke(runsGet, { runId: run.runId }).pipe(Effect.option))
+                )
+              const owned = yield* Effect.findFirst(runs, run => ranOn(run.runId))
+              if (Option.isNone(owned)) return refused(`No turn of thread ${input.threadId} ran on ${keeperId}: pick the thread whose session it is.`)
+              const last = yield* Effect.forEach(runs.slice(0, 5), run => kernel.invoke(runsGet, { runId: run.runId }).pipe(Effect.option))
               const turn = last.flatMap(each => (Option.isSome(each) ? Option.toArray(decodeTurnInput(each.value.input)) : []))[0]
               if (turn === undefined) return refused(`Thread ${input.threadId} has no ${definition.id} turn to wake from.`)
-              if (!input.confirm) return { runId, after, unposted, started: false, reason: null }
+              if (!input.confirm) return { mode, runId, after, unposted, started: false, recovered: 0, reason: null }
+              if (mode === 'recover') {
+                // No model turn: each answer the CLI already printed is posted as the agent's own message, keyed by its line.
+                const as = { participant: { id: `agent:${turn.agent}`, kind: 'agent' as const, onBehalfOf: turn.user }, scope: { thread: input.threadId } }
+                const posted = yield* Effect.forEach(WarmSpool.recoveredOf(spool.spool), answer =>
+                  Effect.gen(function* () {
+                    const key = WarmSpool.recoveredKeyOf({ keeperId, seq: answer.seq })
+                    const existing = yield* kernel.invoke(messagesList, { thread: input.threadId, correlationId: key, order: 'desc', limit: 1 })
+                    if (existing.messages.length > 0) return false
+                    yield* kernel
+                      .invoke(messagesSend, { thread: input.threadId, parts: [{ _tag: 'Text', text: answer.text }] })
+                      .pipe(withInvocation({ ...as, correlationId: key }))
+                    return true
+                  }),
+                )
+                return { mode, runId, after, unposted, started: false, recovered: posted.filter(Boolean).length, reason: null }
+              }
               yield* kernel.invoke(runsStart, {
                 kind,
-                runId,
-                input: { ...turn, wake: { keeperId: input.keeperId, after } },
+                runId: WarmSpool.wakeRunIdOf({ keeperId, after }),
+                input: { ...turn, wake: { keeperId, after } },
                 threadId: input.threadId,
               })
-              return { runId, after, unposted, started: true, reason: null }
-            }).pipe(Effect.orDie),
+              return { mode, runId, after, unposted, started: true, recovered: 0, reason: null }
+            }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem), Effect.provideService(Path.Path, path), Effect.orDie),
         }),
       ]
       /** At boot: every wake a previous server of this home was waiting on is followed again. */

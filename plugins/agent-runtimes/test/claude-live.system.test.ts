@@ -665,6 +665,72 @@ describe('a warm Claude Code turn across a server crash', () => {
       )
     }),
   )
+
+  // The incident's keeper was gone by the time it was found: only a copy of its spool was left. Its unread answers are
+  // posted from that copy as the agent's messages, once, and no model turn starts.
+  live("a gone keeper's copied spool is recovered onto its thread: previewed, posted once, no new turn", () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks })
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'recovered' })
+          assert.strictEqual((yield* turn(thread.id, 'hello')).state, 'completed')
+          const keeperId = (yield* sessionsOf(dirs.home))[0]?.slice(0, -'.json'.length) ?? ''
+          assert.match(keeperId, /^session-/u)
+          const line = (seq: number, text: string) => JSON.stringify({ _tag: 'Line', seq, text })
+          const said = (text: string) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
+          const result = (text: string) => JSON.stringify({ type: 'result', result: text })
+          const copy = path.join(path.dirname(dirs.home), 'incident', `${keeperId}.spool.jsonl`)
+          yield* fs.makeDirectory(path.dirname(copy), { recursive: true })
+          yield* fs.writeFileString(
+            copy,
+            [
+              line(1, said('already read')),
+              line(2, result('already read')),
+              JSON.stringify({ _tag: 'Ack', seq: 2 }),
+              line(3, said('RECOVERED one')),
+              line(4, result('RECOVERED one')),
+              line(5, result('RECOVERED two')),
+            ].join('\n'),
+          )
+          const listed = yield* kernel.invoke(agentExternalSessionsUnposted, { spool: copy })
+          assert.deepStrictEqual(
+            listed.map(each => ({ keeperId: each.keeperId, seqs: each.unposted.map(result => result.seq) })),
+            [{ keeperId, seqs: [4, 5] }],
+          )
+          const runsBefore = (yield* kernel.invoke(runsList, { threadId: thread.id })).length
+          const preview = yield* kernel.invoke(agentExternalSessionsWake, { threadId: thread.id, spool: copy, confirm: false })
+          assert.deepInclude(preview, { mode: 'recover', started: false, unposted: 2, recovered: 0, reason: null })
+          assert.notInclude(textOf(yield* messagesOf(thread.id)), 'RECOVERED', 'a preview posts nothing')
+          const other = yield* kernel.invoke(threadsCreate, { title: 'another thread' })
+          const refused = yield* kernel.invoke(agentExternalSessionsWake, { threadId: other.id, spool: copy, confirm: true })
+          assert.strictEqual(refused.recovered, 0, "another thread's session is never posted there")
+          assert.isNotNull(refused.reason)
+          const posted = yield* kernel.invoke(agentExternalSessionsWake, { threadId: thread.id, spool: copy, confirm: true })
+          assert.deepInclude(posted, { mode: 'recover', started: false, recovered: 2 })
+          const again = yield* kernel.invoke(agentExternalSessionsWake, { threadId: thread.id, spool: copy, confirm: true })
+          assert.strictEqual(again.recovered, 0, 'a repeated recovery posts nothing twice')
+          const messages = yield* messagesOf(thread.id)
+          const recovered = messages.filter(message => textOf([message]).startsWith('RECOVERED'))
+          assert.deepStrictEqual(
+            recovered.map(message => ({ text: textOf([message]), author: message.author.id })),
+            [
+              { text: 'RECOVERED one', author: 'agent:claude-code' },
+              { text: 'RECOVERED two', author: 'agent:claude-code' },
+            ],
+          )
+          assert.strictEqual((yield* kernel.invoke(runsList, { threadId: thread.id })).length, runsBefore, 'no model turn started')
+        }),
+      )
+    }),
+  )
 })
 
 // plans/work/runtime-hardening.md R3, the turn path: a recorded session replayed through agent.run in each mode reads

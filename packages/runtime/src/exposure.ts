@@ -397,6 +397,9 @@ export const adminOperations: ReadonlyArray<string> = [
   'tui.pair',
   'tui.tools',
   'tui.call',
+  // Recovering a warm session's unposted answers reads a spool file the caller names and posts as the agent: the owner's.
+  'agent.external.sessions.unposted',
+  'agent.external.sessions.wake',
   'plugins.revert',
   // Forgetting the versions that were rejected rewrites the plugin history the next boot reads.
   'plugins.forget',

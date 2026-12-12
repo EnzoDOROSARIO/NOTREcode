@@ -46,6 +46,8 @@ agent.context
 agent.context.inject
 agent.delegate
 agent.events
+agent.external.sessions.unposted
+agent.external.sessions.wake
 agent.interrupt
 agent.mode
 agent.plan.approve

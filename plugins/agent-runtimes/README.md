@@ -206,9 +206,12 @@ uncertain". Every message a line posts is keyed by its line, so nothing is poste
 line, so it never starts twice. A turn counts the session's background tasks wherever they started (its spool before
 the turn, `background_tasks_changed` listing them all), so each turn the CLI starts on its own while any task still runs
 is followed by its own wake run. A session whose own answers no run read (incident 2026-12-12-warm-unposted) lists them
-with `notre ops run agent.external.sessions.unposted '{}'` (read-only, from the keepers' spools); `agent.external.sessions.wake`
-with the thread, the keeper and `confirm: true` starts a wake run from the last line a server read, which posts them in
-order (`confirm: false` previews it).
+with `notre ops run --remote agent.external.sessions.unposted '{}'` (read-only, from the keepers' spools, or from the one
+`spool` file named); `agent.external.sessions.wake` with the thread, the keeper and `confirm: true` starts a wake run from
+the last line a server read, which posts them in order (`confirm: false` previews it). When the keeper is gone, the
+session ended or only a copy of its spool is left (`"spool": "<path>/session-….spool.jsonl"`), the wake posts each unread
+answer as the agent's message instead, keyed by its line so a repeat posts nothing twice, and starts no model turn. Both
+are `@admin` on a server: they read a file the caller names and post as the agent.
 
 Not under a keeper: a turn on a fleet worker, a CLI that writes a report file (Vibe: the file lives in a directory the
 attempt owns) and Codex's app-server mode. Why not the processes supervisor: it is one daemon per

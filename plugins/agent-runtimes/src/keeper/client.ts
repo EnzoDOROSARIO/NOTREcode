@@ -258,9 +258,14 @@ const stop = Effect.fn('keeper stop')(function* (record: KeeperRecord) {
  * highest acknowledged one, and the CLI's end if it was recorded. None when there is no spool.
  */
 const readSpool = Effect.fn('keeper spool read')(function* (options: { readonly home: string; readonly runId: string }) {
-  const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const text = yield* fs.readFileString(spoolOf({ path, home: options.home, runId: options.runId })).pipe(Effect.option)
+  return yield* readSpoolFile(spoolOf({ path, home: options.home, runId: options.runId }))
+})
+
+/** A spool read from any file: a keeper's own, or a copy kept after its keeper and home were gone. None when unreadable. */
+const readSpoolFile = Effect.fn('keeper spool file read')(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
+  const text = yield* fs.readFileString(file).pipe(Effect.option)
   if (Option.isNone(text)) return Option.none<Spooled>()
   const lines: Array<{ readonly seq: number; readonly text: string }> = []
   let acked = 0
@@ -326,4 +331,4 @@ const reap = Effect.fn('keeper reap')(function* (record: KeeperRecord) {
   ).pipe(Effect.timeout('15 seconds'), Effect.ignore)
 })
 
-export const KeeperClient = { start, find, attach, stop, finish, reap, readSpool, recordOf, spoolOf } as const
+export const KeeperClient = { start, find, attach, stop, finish, reap, readSpool, readSpoolFile, recordOf, spoolOf } as const

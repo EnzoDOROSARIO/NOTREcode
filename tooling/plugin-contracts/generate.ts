@@ -95,6 +95,8 @@ export const contractModules: ReadonlyArray<ContractModule> = [
   { package: '@notrecode/prompt-stash', subpath: 'contracts' },
   { package: '@notrecode/whiteboard', subpath: 'contracts', array: 'whiteboardOperations' },
   { package: '@notrecode/ui-kit', subpath: 'contracts', array: 'kitOperations' },
+  // Recovering a warm Claude Code session's unposted answers (incident 2026-12-12-warm-unposted): `notre ops run` reaches them.
+  { package: '@notrecode/agent-runtimes', subpath: 'warm-unposted', array: 'warmUnpostedOperations' },
   { package: '@notrecode/ai-accounts', subpath: 'provision-contracts', array: 'provisionOperations' },
   { package: '@notrecode/ai-accounts', subpath: 'panel-contracts', array: 'accountPanelOperations' },
   // The account commands `notre --help` offers and `plugins/mcp/src/harness-exposures.ts` exposes as tools, named one by one:

@@ -91,6 +91,7 @@ export const contractRows: ReadonlyArray<ContractRow> = [
   { package: '@notrecode/prompt-stash', operations: () => import('@notrecode/prompt-stash/contracts').then(module => module.operations) },
   { package: '@notrecode/whiteboard', operations: () => import('@notrecode/whiteboard/contracts').then(module => module.whiteboardOperations) },
   { package: '@notrecode/ui-kit', operations: () => import('@notrecode/ui-kit/contracts').then(module => module.kitOperations) },
+  { package: '@notrecode/agent-runtimes', operations: () => import('@notrecode/agent-runtimes/warm-unposted').then(module => module.warmUnpostedOperations) },
   { package: '@notrecode/ai-accounts', operations: () => import('@notrecode/ai-accounts/provision-contracts').then(module => module.provisionOperations) },
   { package: '@notrecode/ai-accounts', operations: () => import('@notrecode/ai-accounts/panel-contracts').then(module => module.accountPanelOperations) },
   { package: '@notrecode/ai-accounts', operations: () => import('@notrecode/ai-accounts/contracts').then(module => aiAccountsContractsValues(module)) },
