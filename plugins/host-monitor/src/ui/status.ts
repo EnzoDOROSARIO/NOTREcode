@@ -39,6 +39,9 @@ const Message = UiSchema.TaggedEnum({
 /** How often an item reads; the server shares one reading between calls closer than its own interval. */
 const readEvery = '5 seconds'
 
+/** A read the server has not answered by then ends, so the next tick can start another. */
+const readWithin = '30 seconds'
+
 /** The reading one metric shows, or null when its probe did not answer (the item then draws nothing). */
 const readingOf = (metric: Metric, metrics: HostMetrics): Reading | null => {
   if (metric === 'cpu')
@@ -100,6 +103,7 @@ class ReadHost extends Command.Service<ReadHost>()('host-monitor-status/ReadHost
           shared = { at: now, metrics, meters }
           return Message.Loaded({ reading: readingOf(metric, metrics), meters })
         }).pipe(
+          Effect.timeout(readWithin),
           // A status bar reports no errors: a machine this page cannot read is an item that is not there.
           Effect.orElseSucceed(() => Message.Loaded({ reading: null, meters: metersByDefault })),
         )
@@ -156,17 +160,18 @@ const toneOf = (fill: number) => (fill >= 95 ? 'full' : fill >= 80 ? 'high' : 'o
 
 const HostStatusDef = Html.component({
   name: 'HostStatus',
-  model: Schema.Struct({ metric: Metric, reading: Schema.NullOr(Reading), meters: Schema.Boolean }),
+  /** `inFlight`: a read runs, so a tick starts none (a busy server's slow answer is waited for, not cancelled). */
+  model: Schema.Struct({ metric: Metric, reading: Schema.NullOr(Reading), meters: Schema.Boolean, inFlight: Schema.Boolean }),
   message: Message,
   events: IslandEvents,
 })
 
 const make = (metric: Metric) =>
   HostStatusDef.make({
-    init: $ => $.set({ metric, reading: null, meters: metersByDefault }).run(ReadHost.make({ metric })),
+    init: $ => $.set({ metric, reading: null, meters: metersByDefault, inFlight: true }).run(ReadHost.make({ metric })),
     update: {
-      Ticked: $ => $.run(ReadHost.make({ metric: $.model.metric })),
-      Loaded: ($, { reading, meters }) => $.evolve({ reading, meters }),
+      Ticked: $ => ($.model.inFlight ? $ : $.evolve({ inFlight: true }).run(ReadHost.make({ metric: $.model.metric }))),
+      Loaded: ($, { reading, meters }) => $.evolve({ reading, meters, inFlight: false }),
       Pressed: $ => $.emit(IslandEvents.OpenPanel({ kind: 'host', params: {} })),
     },
     subscriptions: () => [Subscription.make('tick', Stream.tick(readEvery).pipe(Stream.map(() => Message.Ticked())))],

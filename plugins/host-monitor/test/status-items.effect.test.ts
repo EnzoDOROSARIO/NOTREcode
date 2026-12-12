@@ -81,6 +81,25 @@ describe('the host status items', () => {
     }),
   )
 
+  // Owner 2026-12-12: a tab opened on a busy server never showed the items. A read slower than the tick was cancelled by
+  // the next tick, every tick, so none ever answered.
+  it.effect('scene: a tick waits for the read in flight instead of cancelling it, and reads again once it answered', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(HostStatus.scene('cpu'), {})
+      s.expectExact(HostStatus.read)
+        .subscription('tick', HostStatus.message.Ticked())
+        .subscription('tick', HostStatus.message.Ticked())
+        .check(current => assert.lengthOf(current.interrupted, 0, 'no read was cancelled'))
+        .expectExact(HostStatus.read)
+        .resolve(HostStatus.read, HostStatus.message.Loaded({ reading: HostStatus.readingOf('cpu', metrics), meters: false }))
+        .expect(Locator.attr('data-host-status', 'cpu'))
+        .toHaveText('CPU35%')
+        .subscription('tick', HostStatus.message.Ticked())
+        .expectExact(HostStatus.read)
+        .resolve(HostStatus.read, HostStatus.message.Loaded({ reading: HostStatus.readingOf('cpu', metrics), meters: false }))
+    }),
+  )
+
   it('declares the meters setting off by default', () => {
     assert.isFalse(HostStatus.metersByDefault)
     assert.strictEqual(HostStatus.metersKey, 'host-monitor.statusMeters')
