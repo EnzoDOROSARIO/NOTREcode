@@ -172,7 +172,7 @@ describe('the status bar account chips', () => {
       const unreported = yield* shown({ windows: [] })
       unreported
         .expect(Locator.attr('data-account-chip', 'codex-default'))
-        .toHaveText(/^CEL/u)
+        .toHaveText(/^CO/u)
         .expect(Locator.attr('data-part', 'account-words'))
         .toHaveText('?')
         .expect(Locator.attr('data-part', 'account-meter'))
@@ -222,12 +222,21 @@ describe('the status bar account chips', () => {
     }),
   )
 
-  it.effect('scene: a chip names the account by its initials, punctuation left out', () =>
+  // QA rerun 2026-12-12 N6: `Codex (existing login)` read `CEL`, initials of a note rather than of the account, and cut the
+  // 390 px meter to `CEL ▪`. A parenthesised note is left out, and a one-word name keeps two letters, never one.
+  it.effect('scene: a chip names the account by its initials, punctuation and a parenthesised note left out', () =>
     Effect.gen(function* () {
       const s = yield* mounted()
-      s.resolve(RefreshAccounts, loaded([chip()]))
+      s.resolve(
+        RefreshAccounts,
+        loaded([chip(), chip({ id: 'claude-alex', name: 'Claude Alex', kind: 'claude' }), chip({ id: 'copilot', name: 'Copilot', kind: 'copilot' })]),
+      )
         .expect(Locator.attr('data-account-chip', 'codex-default'))
-        .toHaveText(/^CEL/)
+        .toHaveText(/^CO(?![A-Z\d])/u)
+        .expect(Locator.attr('data-account-chip', 'claude-alex'))
+        .toHaveText(/^CA(?![A-Z\d])/u)
+        .expect(Locator.attr('data-account-chip', 'copilot'))
+        .toHaveText(/^CO2/u)
     }),
   )
 

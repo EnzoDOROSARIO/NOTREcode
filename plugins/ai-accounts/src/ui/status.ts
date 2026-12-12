@@ -476,17 +476,23 @@ const extraUsed = (extra: ExtraUsage) => {
 }
 
 /**
- * `CA` for "Claude Alex", `MV1` for "Mistral Vibe 1", `CR2` for "Claude R2", `CEL` for "Claude (existing login)": the
- * chip's short name, as DSH's `badgeFromName` draws it, without the punctuation it would keep ("C(L"), and with the
- * number a word ends in, which is what tells two logins of one provider apart.
+ * `CA` for "Claude Alex", `MV1` for "Mistral Vibe 1", `CR2` for "Claude R2", `CO` for "Codex (existing login)": the
+ * chip's short name, as DSH's `badgeFromName` draws it, without the punctuation it would keep ("C(L") or a parenthesised
+ * note (QA rerun 2026-12-12 N6: `CEL`), with the number a word ends in, which is what tells two logins of one provider
+ * apart, and two letters for a one-word name, never one.
  */
-const initials = (name: string) =>
-  name
+const initials = (name: string) => {
+  const words = name
+    .replaceAll(/\([^)]*\)/gu, ' ')
     .split(/[^\p{L}\p{N}]+/u)
     .filter(word => word !== '')
+  const [only] = words
+  if (words.length === 1 && only !== undefined && !/\p{L}\p{N}+$/u.test(only)) return only.slice(0, 2).toUpperCase()
+  return words
     .slice(0, 3)
     .map(word => `${word[0]?.toUpperCase() ?? ''}${/\p{L}(\p{N}+)$/u.exec(word)?.[1] ?? ''}`)
     .join('')
+}
 
 /**
  * Each account's short name, distinct across the bar (QA 2026-12-12: `Claude R` and `Claude R2` both read `CR`): a tie
