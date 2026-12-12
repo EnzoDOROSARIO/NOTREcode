@@ -432,6 +432,8 @@ export const runServe = (options: ServeOptions) =>
         servingAgain,
       })
       const handoff = Option.isSome(previous) ? serveHandoff.handoffTo(previous.value) : undefined
+      /** The scope this server's background fibers live in: a boot recovery pass rides an adopted run to its end. */
+      const servingScope = yield* Effect.scope
       return yield* withCliRuntime(
         ({ kernel }) =>
           Effect.gen(function* () {
@@ -477,9 +479,12 @@ export const runServe = (options: ServeOptions) =>
             )
             if (Option.isSome(previous)) {
               yield* out.status(`took ${running.url} over from pid ${String(previous.value)} (${why}), which finishes its runs and exits`)
-              yield* Effect.forkChild(serveHandoff.recoverWhenGone({ kernel, previous: previous.value }))
               yield* Effect.forkChild(serveHandoff.startBackgroundWhenTrusted({ runtime, previous: previous.value }))
             }
+            // Runs no project claims are adopted on every boot, take-over or plain stop: a run started over HTTP records no
+            // project, and a warm session's keeper outlives the server that drove it, so its run is `running` with nobody
+            // driving it until this pass. Past a take-over it waits for the replaced pid to leave first.
+            yield* Effect.forkChild(serveHandoff.recoverUnclaimed({ kernel, previous: Option.getOrUndefined(previous), scope: servingScope }))
             // Record the address before announcing: `notre web login` in another terminal, a launcher or a test that reacts to
             // the printed URL must find where the page answers.
             const servedVersion = Option.getOrUndefined(yield* served.versionOf(kernel.invokeEncoded('installation.version', {})))
@@ -494,8 +499,15 @@ export const runServe = (options: ServeOptions) =>
                 `a shared server (pid ${String(other.pid)}) also serves this home at ${other.url}: it keeps running after this pid stops, and \`notre server stop --yes\` stops it`,
               )
             yield* announce({ kernel, runtime, url: running.url, out, page: options.page ?? 'app', open: options.open === true, opener })
+            // A plain stop (Ctrl-C, SIGTERM) ends this server, not this home's warm sessions: owner 2026-12-11 — they keep
+            // working under their keepers, and the next server adopts them and posts what they produced meanwhile. Only an
+            // explicit `notre serve stop --keepers` stops them.
+            const stopWhenAsked = Effect.gen(function* () {
+              yield* whenStopped
+              yield* serveHandoff.handOver(kernel, { warmOnly: true }).pipe(Effect.ignore)
+            })
             return yield* Effect.raceFirst(
-              Effect.scoped(whenStopped),
+              Effect.scoped(stopWhenAsked),
               Effect.scoped(
                 serveHandoff.whenHandedOff({ kernel, runtime, url: running.url, out, draining, hot: options.hot === true, version: servedVersion }),
               ),
