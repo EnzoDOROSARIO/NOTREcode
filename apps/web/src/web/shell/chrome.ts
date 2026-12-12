@@ -254,7 +254,9 @@ export const shellStyles = {
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
     color: 'fg-muted',
-    phone: { maxWidth: '6ch' },
+    // A 148 px chip read `Claude… hai…` (QA 2026-12-12): narrow, the model keeps the room and the tip names the account.
+    phone: { display: 'none' },
+    paneNarrow: { display: 'none' },
   }),
   // The short name a tight pane draws instead: whole up to about twelve letters, never cut to one.
   chipShort: css.class({

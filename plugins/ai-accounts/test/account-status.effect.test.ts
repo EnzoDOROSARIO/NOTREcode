@@ -174,7 +174,7 @@ describe('the status bar account chips', () => {
         .expect(Locator.attr('data-account-chip', 'codex-default'))
         .toHaveText(/^CEL/u)
         .expect(Locator.attr('data-part', 'account-words'))
-        .toHaveText('')
+        .toHaveText('?')
         .expect(Locator.attr('data-part', 'account-meter'))
         .toBeAbsent()
       // Signed out: its word is the next step.
@@ -228,6 +228,27 @@ describe('the status bar account chips', () => {
       s.resolve(RefreshAccounts, loaded([chip()]))
         .expect(Locator.attr('data-account-chip', 'codex-default'))
         .toHaveText(/^CEL/)
+    }),
+  )
+
+  // QA 2026-12-12 #6: `Claude R` and `Claude R2` both drew `CR`, so the bar showed `CR 52%` twice.
+  it.effect('scene: two accounts never share a short name: a trailing number stays, a tie takes the next number', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted()
+      s.resolve(
+        RefreshAccounts,
+        loaded([
+          chip({ id: 'claude-r', name: 'Claude R', kind: 'claude' }),
+          chip({ id: 'claude-r2', name: 'Claude R2', kind: 'claude' }),
+          chip({ id: 'claude-rx', name: 'Claude-R', kind: 'claude' }),
+        ]),
+      )
+        .expect(Locator.attr('data-account-chip', 'claude-r'))
+        .toHaveText(/^CR(?!\d)/u)
+        .expect(Locator.attr('data-account-chip', 'claude-r2'))
+        .toHaveText(/^CR2/u)
+        .expect(Locator.attr('data-account-chip', 'claude-rx'))
+        .toHaveText(/^CR3/u)
     }),
   )
 

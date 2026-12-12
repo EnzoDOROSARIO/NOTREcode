@@ -476,16 +476,35 @@ const extraUsed = (extra: ExtraUsage) => {
 }
 
 /**
- * `CA` for "Claude Alex", `MV1` for "Mistral Vibe 1", `CEL` for "Claude (existing login)": the chip's short name, as
- * DSH's `badgeFromName` draws it, without the punctuation it would keep ("C(L").
+ * `CA` for "Claude Alex", `MV1` for "Mistral Vibe 1", `CR2` for "Claude R2", `CEL` for "Claude (existing login)": the
+ * chip's short name, as DSH's `badgeFromName` draws it, without the punctuation it would keep ("C(L"), and with the
+ * number a word ends in, which is what tells two logins of one provider apart.
  */
 const initials = (name: string) =>
   name
     .split(/[^\p{L}\p{N}]+/u)
     .filter(word => word !== '')
     .slice(0, 3)
-    .map(word => word[0]?.toUpperCase() ?? '')
+    .map(word => `${word[0]?.toUpperCase() ?? ''}${/\p{L}(\p{N}+)$/u.exec(word)?.[1] ?? ''}`)
     .join('')
+
+/**
+ * Each account's short name, distinct across the bar (QA 2026-12-12: `Claude R` and `Claude R2` both read `CR`): a tie
+ * takes the first number no other account uses, in the list's order.
+ */
+const shortNamesOf = (chips: ReadonlyArray<{ readonly id: string; readonly name: string }>) => {
+  const bases = chips.map(chip => initials(chip.name))
+  const taken = new Set<string>()
+  const names = new Map<string, string>()
+  for (const [index, chip] of chips.entries()) {
+    const base = bases[index] ?? ''
+    let name = base
+    for (let suffix = 2; taken.has(name) || (name !== base && bases.includes(name)); suffix += 1) name = `${base}${suffix}`
+    taken.add(name)
+    names.set(chip.id, name)
+  }
+  return names
+}
 
 /** "Working for 2 threads": what the chip's count stands for, said in full. */
 const workingWords = (count: number) => `Working for ${TextKit.plural({ count: count, one: 'thread' })}`
@@ -1158,6 +1177,7 @@ export const AccountStatusNoDeps = StatusDef.make({
     const drawn = listed.slice(0, Math.min(model.fit ?? listed.length, listed.length))
     const folded = listed.slice(drawn.length)
     const mark = (each: Chip) => chipMark(h, each)
+    const shortNames = shortNamesOf(model.chips)
     const tipLines = (each: Chip) => [
       h.span.class(styles.tipName).children(each.name),
       ...(each.enabled ? [] : [h.span.children('Off · not used for model routing')]),
@@ -1213,7 +1233,9 @@ export const AccountStatusNoDeps = StatusDef.make({
                 )
                 .children(
                   mark(each),
-                  h.span.class(model.prefs.shortNames ? styles.name : styles.longName).children(model.prefs.shortNames ? initials(each.name) : each.name),
+                  h.span
+                    .class(model.prefs.shortNames ? styles.name : styles.longName)
+                    .children(model.prefs.shortNames ? (shortNames.get(each.id) ?? '') : each.name),
                   // No known percentage, no meter: a mark and a word, never an empty bar that reads as a spent account.
                   ...(segment.metered
                     ? [

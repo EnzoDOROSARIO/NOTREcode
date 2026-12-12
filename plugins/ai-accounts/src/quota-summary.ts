@@ -78,7 +78,10 @@ interface AccountQuota {
 
 interface QuotaSegment {
   readonly window: QuotaWindow | undefined
-  /** DSH's `segmentWords`: "51%", "limit", "off", "sign in", or nothing without a reading. */
+  /**
+   * DSH's `segmentWords`: "51%", "limit", "off", "sign in", `?` when no window was read (unknown, never absent), or
+   * nothing when every window read has reset since.
+   */
   readonly words: string
   /** DSH's `segmentReset`: the binding window's compact reset, null when off, unread, unknown or due now. */
   readonly reset: string | null
@@ -93,12 +96,16 @@ interface QuotaSegment {
   readonly metered: boolean
 }
 
+/** The word of an account whose quota nobody read: unknown, so a mark, never a blank that reads as fine. */
+const unread = '?'
+
 /** One account's status-bar segment: the words, the reset, the tone and the meter, as DSH's strip draws them. */
 const quotaSegment = (account: AccountQuota, now: number): QuotaSegment => {
   const window = bindingWindow(account.windows, now)
   if (!account.enabled) return { window, words: 'off', reset: null, tone: 'ok', fill: 0, metered: false }
   if (window === undefined) {
-    return { window, words: account.signedOut ? 'sign in' : '', reset: null, tone: 'ok', fill: 0, metered: false }
+    const words = account.signedOut ? 'sign in' : account.windows.length === 0 ? unread : ''
+    return { window, words, reset: null, tone: 'ok', fill: 0, metered: false }
   }
   const short = formatResetShort(window.resetsAt, now)
   const reset = short === 'now' ? null : short
@@ -140,7 +147,10 @@ const chipsThatFit = (options: {
  * or a reading whose windows all reset since — is not known, so the bar leaves it out unless the person asks for every
  * account (`ai-accounts.statusBar`).
  */
-const hasKnownQuota = (account: AccountQuota, now: number) => quotaSegment(account, now).words !== ''
+const hasKnownQuota = (account: AccountQuota, now: number) => {
+  const words = quotaSegment(account, now).words
+  return words !== '' && words !== unread
+}
 
 /** The status bar's quota words, one namespace for the chip, its hover card and the account cards. */
 export class QuotaSummary {

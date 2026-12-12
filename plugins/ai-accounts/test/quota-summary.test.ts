@@ -71,8 +71,8 @@ describe("the status bar's quota summary (DSH's UsageOverviewModel)", () => {
       fill: 0,
       metered: false,
     })
-    // No reading: nothing to say and no meter to draw (an empty bar read as a spent account).
-    assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [] }, now), { words: '', reset: null, metered: false })
+    // No reading: unknown is not absent, so `?` and no meter (an empty bar read as a spent account; QA 2026-12-12 #6).
+    assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [] }, now), { words: '?', reset: null, metered: false })
     assert.deepInclude(QuotaSummary.segment({ ...fresh, signedOut: true, windows: [] }, now), { words: 'sign in', metered: false })
     // A reset already due is dropped: the next reading replaces it.
     assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [window('weekly', 10, now - minute)] }, now), { reset: null })
